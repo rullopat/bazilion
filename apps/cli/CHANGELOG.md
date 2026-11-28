@@ -1,5 +1,21 @@
 # bazilion
 
+## 0.67.0
+
+### Minor Changes
+
+- [#141](https://github.com/rullopat/bazilion/pull/141) [`b7bd37b`](https://github.com/rullopat/bazilion/commit/b7bd37bdd9d9fd6d1d55c501e730db58ad4dd86f) Thanks [@rullopat](https://github.com/rullopat)! - **AGENTS.md and TOOLS.md removed from Agents and templates.** Both were in every Agent's instructions on every turn and mostly repeated its `SOUL.md` and Bazilion's own instructions. `SOUL.md` now holds who an Agent is and how it works: the role you give it at the top, its personality and boundaries, and the rules you give it under **How you work**. When the daemon starts it moves into `SOUL.md` what the two files said that the built-in defaults did not, roles and approved lessons included, and keeps the old files in `upgrades/agent-files-<time>/`. An Agent with a Telegram topic is told how its replies read there. `bazilion profile create` no longer takes `--agents-file`, `--skip-agents`, `--tools-file` or `--skip-tools`. A project's `AGENTS.md` in the Team workspace is read as before.
+
+- [#141](https://github.com/rullopat/bazilion/pull/141) [`b7bd37b`](https://github.com/rullopat/bazilion/commit/b7bd37bdd9d9fd6d1d55c501e730db58ad4dd86f) Thanks [@rullopat](https://github.com/rullopat)! - **An Agent changes one passage of its SOUL.md.** The new `home_edit` tool replaces one passage of an Agent's `SOUL.md` or `IDENTITY.md`, or adds to the end, so a rule you give it goes under **How you work** without the rest of the file being rewritten. `home_write`, which replaces a whole file, says to prefer it.
+
+- [#141](https://github.com/rullopat/bazilion/pull/141) [`b7bd37b`](https://github.com/rullopat/bazilion/commit/b7bd37bdd9d9fd6d1d55c501e730db58ad4dd86f) Thanks [@rullopat](https://github.com/rullopat)! - **Background job logs without secrets.** A background job's output now reaches its `output.log` through the daemon with the saved API keys and the Agent's own secrets replaced by `[REDACTED]`, as a command's output in a turn is, so the file in the home never holds them, even when a value is printed in two pieces. Output that waits for an answer, such as a prompt, shows at once: the turn's output and the job's hold back only an ending that could be the start of a secret. A job ends when its command does; what a process it started in the background still prints is added afterwards.
+
+- [#141](https://github.com/rullopat/bazilion/pull/141) [`b7bd37b`](https://github.com/rullopat/bazilion/commit/b7bd37bdd9d9fd6d1d55c501e730db58ad4dd86f) Thanks [@rullopat](https://github.com/rullopat)! - **Search posts on X.** With an xAI key saved under Models, Agents get `x_search`: xAI searches X, reads the posts and answers from them, and the Agent gets the answer, the links of the posts it cites and how many it read (xAI bills by them). It narrows by accounts (`handles` or `exclude_handles`) and by days. **Posts on X** on the Web search card turns it off; **X search model** picks the Grok model (`grok-4.7` by default).
+
+### Patch Changes
+
+- [#141](https://github.com/rullopat/bazilion/pull/141) [`b7bd37b`](https://github.com/rullopat/bazilion/commit/b7bd37bdd9d9fd6d1d55c501e730db58ad4dd86f) Thanks [@rullopat](https://github.com/rullopat)! - **Embedded Pi 1.7.0:** the AI, agent, coding-agent and MCP packages move together to 1.7.0. With it, Kimi K3.1 and GLM 5.3 on Amazon Bedrock follow the thinking level you chose, and Kimi K3 turns on Bedrock no longer fail after the first. On GitHub Copilot, Claude 5.x and GPT-6 keep their prompt cache when the thinking level changes, and models on the completions API keep their reasoning between turns. Qwen Token Plan Individual offers `qwen4-max` in place of the retired `qwen4-max-preview`.
+
 ## 0.66.0
 
 ### Minor Changes
