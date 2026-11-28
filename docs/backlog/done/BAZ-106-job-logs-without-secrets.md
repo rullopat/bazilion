@@ -1,8 +1,9 @@
 ---
 id: BAZ-106
 title: "Background job logs without secrets"
-status: in_progress
+status: done
 created: 2026-11-28
+shipped: 2026-11-28
 release: v0.67.0
 ---
 

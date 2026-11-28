@@ -1,8 +1,9 @@
 ---
 id: BAZ-105
 title: "One file for who an Agent is: AGENTS.md and TOOLS.md removed"
-status: in_progress
+status: done
 created: 2026-11-28
+shipped: 2026-11-28
 release: v0.67.0
 ---
 
