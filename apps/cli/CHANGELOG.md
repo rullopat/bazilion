@@ -1,5 +1,17 @@
 # bazilion
 
+## 0.68.0
+
+### Minor Changes
+
+- [#144](https://github.com/rullopat/bazilion/pull/144) [`32cc7b4`](https://github.com/rullopat/bazilion/commit/32cc7b41dfe63ece25551cce33023bbdc7cd94b6) Thanks [@rullopat](https://github.com/rullopat)! - **Bazilion in the background on Linux.** `bazilion service install` makes a systemd service of yours that runs Bazilion from login on and again when it fails, as the Bazilion app does on macOS. `bazilion service status` and `bazilion service remove` say how it is and take it away, and `bazilion open` starts it when it is stopped. The one-line installer sets it up where systemd runs services for your user, and says how to start Bazilion elsewhere.
+
+- [#144](https://github.com/rullopat/bazilion/pull/144) [`32cc7b4`](https://github.com/rullopat/bazilion/commit/32cc7b41dfe63ece25551cce33023bbdc7cd94b6) Thanks [@rullopat](https://github.com/rullopat)! - **Bazilion says when a newer release is out, and updates itself.** When it starts and once a day it asks the npm registry for the latest release; **Update** then shows at the top of every page and on the Version card of **Setup → System**, with a link to What's new. **Update now** there, or `bazilion update` in a terminal, waits for the turns that are running, installs the release and starts Bazilion again, in about a minute; open pages say that Bazilion is updating and come back by themselves. A release that does not start is replaced by the one before, with the database as it was. Where Bazilion cannot replace itself (a source checkout, an install that needs `sudo`, a daemon started with `bazilion serve`) it says why and gives the command. **Look for new releases** on the card, or `BAZILION_UPDATE_CHECK`, switches the look off; nothing is installed by itself.
+
+### Patch Changes
+
+- [#144](https://github.com/rullopat/bazilion/pull/144) [`32cc7b4`](https://github.com/rullopat/bazilion/commit/32cc7b41dfe63ece25551cce33023bbdc7cd94b6) Thanks [@rullopat](https://github.com/rullopat)! - **`bazilion dashboard` waits for a daemon that is still starting, says at once when it has ended, and ends when the daemon does.** It used to give up after twenty seconds either way: too long for a daemon that had already failed, and too short for one upgrading a large database. And when the daemon died while the web UI ran on, it kept running with nothing behind the pages: now it stops the web UI and ends, so the Bazilion app's service, or the Linux service, starts both again. A stop that comes while Bazilion is still starting stops what was started so far. The Bazilion app's service gives Bazilion a minute to stop, as the Linux service does, in place of launchd's twenty seconds.
+
 ## 0.67.0
 
 ### Minor Changes
