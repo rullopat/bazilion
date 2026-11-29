@@ -29,10 +29,11 @@ const SETUP_OPEN_PREFIXES = [
   '/api/tokens',
   '/api/sessions',
   '/api/logout',
-  // The rest of the Setup pages (/config/*) and its backup download.
+  // The rest of the Setup pages (/config/*), its backup download and its updates.
   '/api/mcp-servers',
   '/api/notifications',
   '/api/backup',
+  '/api/update',
   // A fresh installation must be able to prove provider connectivity before
   // the provider gate opens the rest of the product.
   '/api/providers/test',

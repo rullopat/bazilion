@@ -42,7 +42,9 @@ There is no build step for development: `tsx` runs the TypeScript directly.
     prompt), `providers/` (Pi model runtime), `auth/` (ChatGPT OAuth), `tools/`, `shell/` (host
     and Docker bash, approval), `memory/` (qmd), `worker/` (the per-turn process and its IPC).
 - `apps/cli`: the citty CLI (`src/index.ts`, `src/commands/`); its tsup build bundles the daemon,
-  the worker and the web UI into the published `bazilion` package.
+  the worker and the web UI into the published `bazilion` package. `bazilion dashboard` starts
+  the daemon and the web server and carries updates out (`src/update.ts`); `src/mac-app.ts` and
+  `src/linux-service.ts` make the background service.
 - `apps/web`: TanStack Start and React. `src/start.ts` checks Host/Origin and CSRF for every
   request; `src/routes/api/$.ts` forwards `/api/*` to the daemon and caps request bodies (64 KiB
   without a credential, 64 MiB with one); `src/lib/daemon-client.ts` is server-only.
@@ -80,6 +82,19 @@ Paths in this section are relative to `apps/daemon/`.
   needs a reset.
 - `bazilion.db` and `auth.json` are a pair: the bootstrap token in `auth.json` seeds secret
   encryption and cannot be revoked. Effective settings: process env over secrets over config.
+- Updating (`docs/upgrades.md`): the daemon knows which release is out and waits for running
+  turns (`src/lib/update.ts`), then writes `update.json` in the home and exits with
+  `UPDATE_EXIT_CODE`. The `bazilion dashboard` that started it has npm install the release
+  beside the running one, swaps them, starts it and puts the previous release (and the database
+  from before an upgrade) back when it does not answer. That code runs while its own package is
+  not at its place, so it must not load anything late. A dashboard started that way hands the
+  next update request up instead of handling it (`BAZILION_SUPERVISED`). An update is over only
+  when the new release has answered or the previous one is back: stopped or cut short before
+  that, the next `bazilion dashboard` goes on with it (`unfinishedUpdate`). A release started
+  that way is a process group of its own, stopped and ended as one, and ends at once when the
+  dashboard that watches it is gone (it holds the other end of its input). The dashboard that
+  carried an update out keeps running the code of the release it was until the service next
+  starts, so a mistake there outlives the release that fixes it.
 - Agent fetches go through `src/runtime/tools/web-ssrf.ts`, browser traffic through
   `src/lib/browser/proxy.ts`. Bazilion's own credentials are removed from worker, shell and MCP
   environments (`toolEnvironment` in `src/runtime/shell/security.ts`).
@@ -116,17 +131,25 @@ Daemon paths are again relative to `apps/daemon/`.
 ## Tests
 
 - `vitest.setup.ts` gives every test file a throwaway `BAZILION_HOME` under a temporary root that
-  is removed after the run. Never point a test or a manual run at the real `~/.bazilion`; use a
-  scratch home and a free port when you start a daemon by hand.
+  is removed after the run, and keeps the daemons tests boot from asking the npm registry for
+  releases. Never point a test or a manual run at the real `~/.bazilion`; use a scratch home and
+  a free port when you start a daemon by hand.
 - CLI tests boot the real daemon from source on a free port.
 - Opt-in suite: `BAZILION_TEST_DOCKER=1` (Docker sandbox).
 - `scripts/install.sh` is the one-line installer that bazilion.com serves (copy it to the website
   when it changes). `bash scripts/install-check.sh <packed .tgz>` runs it in a scratch HOME and
   checks the result, the Bazilion app on macOS included; CI runs it on a Mac and on Linux. On a Mac
   you use, set `SKIP_OPENING_APP=1`: the app opens your browser, and its 127.0.0.1 session
-  cookie would replace the one of your own Bazilion.
+  cookie would replace the one of your own Bazilion. It also updates the install as **Update
+  now** does, against a stand-in registry (`scripts/release-registry.mjs`) that offers the same
+  package under the next version numbers (`scripts/repack-release.sh`): one release that works,
+  one that does not start, and a slow one during whose start Bazilion is stopped and started
+  again. Under a service it also ends the daemon alone, which must bring Bazilion back, and
+  after an update it kills the process that watches Bazilion, which must take Bazilion with it.
+  Unit tests do not reach a dashboard started by another one: this check is what does.
 - `e2e/` drives the built package in Chrome on a scratch home against a stand-in model server
-  (`model-server.ts`, scripted per conversation), with the Paperboat demo (`demo.ts`). A test
+  (`model-server.ts`, scripted per conversation), with the Paperboat demo (`demo.ts`); the
+  instance has a stand-in registry too (`instance.release` says which release is the latest). A test
   fails on any page error, console error or failed request. Every page also passes axe-core's
   WCAG 2.1 A/AA rules, light and dark (`accessibility.ts`), and a keyboard walk.
   `scripts/site-pictures.ts` uses the same harness for the website's pictures.

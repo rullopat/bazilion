@@ -84,6 +84,8 @@ export interface ToolsResponse {
   tools: ServiceCard[]
   /** Model functions (image generation): chosen on the Models page, listed by `config list`. */
   functions: ServiceCard[]
+  /** Settings of the installation itself (updates): set on the System page. */
+  system: ServiceCard[]
 }
 
 export interface SetFieldRequest {

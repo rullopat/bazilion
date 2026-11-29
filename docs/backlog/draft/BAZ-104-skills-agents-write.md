@@ -3,7 +3,7 @@ id: BAZ-104
 title: "Skills Agents write for themselves"
 status: draft
 created: 2026-11-28
-release: later
+release: v1.0.0
 ---
 
 # BAZ-104 — Skills Agents write for themselves

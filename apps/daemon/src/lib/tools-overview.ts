@@ -267,5 +267,5 @@ export async function toolsOverview(ctx: {
       ? { ...card, note: image.ready ? `Ready: ${image.model}.` : image.reason }
       : card
   })
-  return { tools, functions }
+  return { tools, functions, system: servicesByCategory('system').map(base) }
 }

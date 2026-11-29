@@ -159,6 +159,9 @@ test("the tool environment keeps provider keys but never Bazilion's own credenti
         MCP_TOKEN_ABC123: 'mcp-bearer',
         BAZILION_TOKEN: 'cli-bearer',
         COPIED_BOOTSTRAP: 'bootstrap-token',
+        // What the dashboard told this daemon about updates is not for a Bazilion an Agent starts.
+        BAZILION_SUPERVISED: '1',
+        BAZILION_UPDATER: '{"inPlace":true}',
       },
       'bootstrap-token',
     ),

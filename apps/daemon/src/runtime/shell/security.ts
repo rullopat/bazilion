@@ -375,14 +375,25 @@ const INTERNAL_SECRET_NAME =
   /^(?:OPENAI_CODEX_OAUTH|TELEGRAM_BOT_TOKEN|BAZILION_TOKEN|MCP_TOKEN_.*|MCP_ENV_.*|MCP_ASK_.*)$/
 
 /**
+ * What Bazilion's own processes tell each other about updates (apps/cli/src/commands/dashboard.ts):
+ * that this daemon's dashboard is watched by another, and how this install is updated. A Bazilion
+ * an Agent starts from its shell (a checkout it works on, its tests) is neither.
+ */
+const INTERNAL_NOTE_NAME = /^(?:BAZILION_SUPERVISED|BAZILION_UPDATER)$/
+
+/**
  * The environment for Agent tools (the turn worker, so its shell commands, and MCP stdio servers):
  * `env` without Bazilion's own credentials — the ChatGPT OAuth blob, MCP bearer tokens, the Telegram
- * bot token and the bootstrap token, under whatever name it appears. Provider API keys stay.
+ * bot token and the bootstrap token, under whatever name it appears — and without what its own
+ * processes tell each other. Provider API keys stay.
  */
 export function toolEnvironment(env: NodeJS.ProcessEnv, bootstrapToken: string): NodeJS.ProcessEnv {
   return Object.fromEntries(
     Object.entries(env).filter(
-      ([name, value]) => !INTERNAL_SECRET_NAME.test(name) && value !== bootstrapToken,
+      ([name, value]) =>
+        !INTERNAL_SECRET_NAME.test(name) &&
+        !INTERNAL_NOTE_NAME.test(name) &&
+        value !== bootstrapToken,
     ),
   )
 }

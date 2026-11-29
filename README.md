@@ -19,8 +19,8 @@ curl -fsSL https://bazilion.com/install.sh | bash
 
 It brings its own Node.js and installs Bazilion for your user only. On a Mac it also adds the
 **Bazilion** app to Applications, keeps Bazilion running in the background from login on, and
-opens it in your browser, signed in ([installing](docs/install.md)). With Node.js `^26.12.1`
-already installed, npm works too:
+opens it in your browser, signed in; on Linux with systemd it runs in the background too
+([installing](docs/install.md)). With Node.js `^26.12.1` already installed, npm works too:
 
 ```sh
 npm install -g bazilion         # or run each command below as `npx bazilion …`
@@ -86,7 +86,7 @@ Most commands talk to the daemon over HTTP; `serve` and `dashboard` start it, an
 
 | Area | Commands |
 | --- | --- |
-| Setup | `serve`, `dashboard`, `open`, `app`, `doctor`, `backup`, `uninstall`, `completion` |
+| Setup | `serve`, `dashboard`, `open`, `app`, `service`, `doctor`, `update`, `backup`, `uninstall`, `completion` |
 | Catalog | `profile`, `team`, `team-template`, `skill`, `provider`, `config`, `auth`, `mcp` |
 | Agents | `agent`, `activity`, `usage`, `conversation`, `queue`, `question`, `result`, `memory`, `send`, `inbox`, `trigger`, `attention` |
 | Integrations | `telegram`, `notification` |
@@ -131,6 +131,7 @@ are most likely to change:
 | `BAZILION_WEB_SEARCH_ROUTE` | `auto` | `brave`, `searxng`, `native` or `off` ([web research](docs/web-research.md)) |
 | `BAZILION_IMAGE_MODEL` | `off` | the image model and account ([image generation](docs/image-generation.md)) |
 | `BROWSER_ENABLED` | `true` | the managed browser ([browser](docs/browser-research.md)) |
+| `BAZILION_UPDATE_CHECK` | `true` | looks for a newer release when it starts and once a day ([upgrades](docs/upgrades.md)) |
 
 Read only from the process environment: `BAZILION_HOME` (the home directory), `HOST` and `PORT`
 (the daemon, `127.0.0.1:4321`), `BAZILION_PUBLIC_ORIGIN` (the [private gateway](docs/private-gateway.md)),
@@ -153,8 +154,10 @@ bazilion backup restore <file> [--identity key.txt] [--force]    # with the daem
 bazilion uninstall [--yes] [--all]           # reset the home; --all also removes skills
 ```
 
-An upgrade keeps the home: the daemon copies the database aside, then migrates it to the new
-release when it starts ([upgrades](docs/upgrades.md), [backup](docs/backup.md)).
+Bazilion says when a newer release is out and updates itself from **Setup → System**, or with
+`bazilion update`; a release that does not start is replaced by the one before. An upgrade keeps
+the home: the daemon copies the database aside, then migrates it to the new release when it
+starts ([upgrades](docs/upgrades.md), [backup](docs/backup.md)).
 
 ## Development
 

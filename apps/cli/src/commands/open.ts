@@ -1,5 +1,6 @@
 import { existsSync } from 'node:fs'
 import { defineCommand } from 'citty'
+import { ensureUnitStarted, serviceLayout, unitPorts } from '../linux-service.ts'
 import { appLayout, installedPorts, startService } from '../mac-app.ts'
 import { requestedHome } from '../paths.ts'
 import { openBrowser, signInUrl } from '../sign-in.ts'
@@ -21,7 +22,7 @@ export const openCommand = defineCommand({
   meta: {
     name: 'open',
     description:
-      'Open the dashboard in your browser, signed in; on macOS, start the Bazilion app first when it is not running',
+      'Open the dashboard in your browser, signed in; start the Bazilion app (macOS) or service (Linux) first when it is not running',
   },
   args: {
     port: { type: 'string', description: 'Web UI port (default 4322, or the app’s)' },
@@ -32,29 +33,38 @@ export const openCommand = defineCommand({
     },
   },
   async run({ args }) {
+    // The background service of this home, when one is installed: the Bazilion app's on macOS
+    // (`bazilion app install`), a systemd service on Linux (`bazilion service install`).
     const layout = process.platform === 'darwin' ? appLayout(requestedHome()) : null
     const app = layout && existsSync(layout.plist) ? layout : null
-    const ports = (app && installedPorts(app)) ?? { web: '4322', daemon: '4321' }
+    const unitLayout = process.platform === 'linux' ? serviceLayout(requestedHome()) : null
+    const unit = unitLayout && existsSync(unitLayout.file) ? unitLayout : null
+    const ports = (app && installedPorts(app)) ??
+      (unit && unitPorts(unit)) ?? { web: '4322', daemon: '4321' }
     const webUrl = `http://127.0.0.1:${args.port ?? ports.web}`
     const daemonUrl = `http://127.0.0.1:${args['daemon-port'] ?? ports.daemon}`
 
     if (!((await healthy(daemonUrl)) && (await responds(webUrl)))) {
-      if (!app) {
+      if (!app && !unit) {
         throw new Error(
           `Bazilion is not running at ${webUrl}. Start it with \`bazilion dashboard\`${
             process.platform === 'darwin'
               ? ', or install the Bazilion app: `bazilion app install`'
-              : ''
+              : process.platform === 'linux'
+                ? ', or have it run in the background: `bazilion service install`'
+                : ''
           }.`,
         )
       }
-      await startService(app)
+      if (app) await startService(app)
+      else if (unit) ensureUnitStarted(unit)
+      const said = app ? app.log : `journalctl --user -u ${unit?.unit}`
       try {
         await waitFor(`${daemonUrl}/api/health`, 'the Bazilion daemon', START_MS)
         await waitFor(webUrl, 'the Bazilion web UI', START_MS)
       } catch {
         throw new Error(
-          `Bazilion did not start within ${START_MS / 60_000} minutes. What it said is in ${app.log}`,
+          `Bazilion did not start within ${START_MS / 60_000} minutes. What it said is in ${said}`,
         )
       }
     }

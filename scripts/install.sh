@@ -9,8 +9,11 @@
 #   ~/.local/bin. Shell settings are not changed.
 # - On macOS: the Bazilion app in Applications, Bazilion running in the background from login on,
 #   and the browser opened, signed in. Data lives in ~/.bazilion, as with any install.
+# - On Linux with systemd: Bazilion running in the background from login on, as a service of
+#   yours (`bazilion service`). Elsewhere it says how to start it.
 #
-# Running it again updates everything. The website serves a copy of this file.
+# Running it again updates everything; a running Bazilion also updates itself from Setup → System.
+# The website serves a copy of this file.
 #
 # Settings, all optional:
 #   BAZILION_VERSION       the version to install (default: latest)
@@ -112,6 +115,15 @@ WRAPPER
   chmod +x "$wrapper"
 }
 
+# Whether systemd runs services for this user (not so in most containers, nor without systemd).
+has_user_services() {
+  command -v systemctl >/dev/null 2>&1 || return 1
+  case "$(XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}" systemctl --user is-system-running 2>/dev/null || true)" in
+    running | degraded | starting | initializing) return 0 ;;
+  esac
+  return 1
+}
+
 install_node
 install_bazilion
 install_command
@@ -140,7 +152,30 @@ Bazilion ${version} is ${opened}
 
   - Next time, open Bazilion from your Applications folder, Launchpad or Spotlight.
   - It keeps running in the background, and starts by itself when you log in.
-  - To update it, run the same install line again.
+  - It says when a newer release is out, and updates from Setup → System.
+DONE
+elif has_user_services; then
+  say "Starting Bazilion in the background (the first start can take a minute)"
+  "$NODE" "$CLI" service install ${ports[@]+"${ports[@]}"} ||
+    fail "Bazilion was installed but did not start; what it printed above says why."
+  # A browser to open only where there is a desktop; a server prints the link.
+  if [ "${BAZILION_NO_OPEN:-}" != 1 ] && [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ] &&
+    command -v xdg-open >/dev/null 2>&1; then
+    opened="installed and open in your browser."
+    "$NODE" "$CLI" open ${ports[@]+"${ports[@]}"} >/dev/null
+  else
+    link="$("$NODE" "$CLI" open --print ${ports[@]+"${ports[@]}"})"
+    opened="installed. Open this link once, within two minutes, on this computer, to sign in:
+
+  ${link}"
+  fi
+  cat <<DONE
+
+Bazilion ${version} is ${opened}
+
+  - Next time, open it with: ${BIN_DIR}/bazilion open
+  - It keeps running in the background, and starts by itself when you log in.
+  - It says when a newer release is out, and updates from Setup → System.
 DONE
 else
   cat <<DONE
@@ -148,6 +183,8 @@ else
 Bazilion ${version} is installed. Start it, and open it in your browser, with:
 
   ${BIN_DIR}/bazilion dashboard
+
+It says when a newer release is out, and updates from Setup → System.
 DONE
 fi
 

@@ -4,7 +4,8 @@ One file per user story, `BAZ-NNN-short-slug.md`, in `draft/` (an idea), `in_pro
 `done/`; move the file when its state changes. A story holds the outcome, the scope, a short
 as-built summary and the known limits, in 25 to 60 lines. Current behaviour belongs in the
 [guides](../README.md). Stories of removed features are deleted (Git history keeps them), and IDs
-are never reused, so the gaps below are deliberate.
+are never reused, so the gaps below are deliberate. An epic is a story that lists the stories of
+one goal.
 
 ## Planned
 
@@ -17,17 +18,20 @@ in the conversation (BAZ-100 to BAZ-102), and removed reviewed learning (BAZ-103
 (asked for on 2026-11-28) removed AGENTS.md and TOOLS.md from Agent homes, leaving SOUL.md for who
 an Agent is and how it works (BAZ-105), kept secrets out of background job logs (BAZ-106) and
 added searching posts on X (BAZ-107). What replaces reviewed learning, skills Agents write for
-themselves (BAZ-104), has no release yet; later releases take up the rest. Four ideas of
-2026-11-29 are drafts with their research and the choices still open: About you shared by every
-Team (BAZ-108), more than one person (BAZ-109), other machines, phone and tablet (BAZ-110), and
-databases and apps Agents make (BAZ-111).
+themselves (BAZ-104), is part of 1.0. Four ideas of 2026-11-29 are drafts with their research
+and the choices still open: About you shared by every Team (BAZ-108), more than one person
+(BAZ-109), other machines, phone and tablet (BAZ-110), and databases and apps Agents make
+(BAZ-111). The 1.0 epic (BAZ-112, asked for on 2026-11-29) lists what 1.0 takes: BAZ-104, BAZ-108
+and BAZ-110, updating from the web UI (BAZ-113, shipped in 0.68.0), and items that get a
+story when picked.
 
 | ID | Story | Release |
 | --- | --- | --- |
-| [BAZ-104](draft/BAZ-104-skills-agents-write.md) | Skills Agents write for themselves | later |
-| [BAZ-108](draft/BAZ-108-about-you-shared.md) | About you, shared by every Team | later |
+| [BAZ-112](draft/BAZ-112-bazilion-1-0.md) | Bazilion 1.0 (epic) | 1.0 |
+| [BAZ-104](draft/BAZ-104-skills-agents-write.md) | Skills Agents write for themselves | 1.0 |
+| [BAZ-108](draft/BAZ-108-about-you-shared.md) | About you, shared by every Team | 1.0 |
 | [BAZ-109](draft/BAZ-109-more-than-one-person.md) | More than one person | later |
-| [BAZ-110](draft/BAZ-110-machines-phone-tablet.md) | Other machines, phone and tablet | later |
+| [BAZ-110](draft/BAZ-110-machines-phone-tablet.md) | Other machines, phone and tablet | 1.0 |
 | [BAZ-111](draft/BAZ-111-agents-own-apps.md) | Databases and apps Agents make | later |
 | [BAZ-093](draft/BAZ-093-later-tools.md) | The rest of OpenClaw's tool list | later |
 
@@ -100,3 +104,4 @@ databases and apps Agents make (BAZ-111).
 | [BAZ-105](done/BAZ-105-soul-only.md) | One file for who an Agent is: AGENTS.md and TOOLS.md removed | 0.67.0 | [upgrading](../upgrades.md), [agent engine](../agent-engine.md) |
 | [BAZ-106](done/BAZ-106-job-logs-without-secrets.md) | Background job logs without secrets | 0.67.0 | [coding](../coding-environments.md#background-jobs) |
 | [BAZ-107](done/BAZ-107-x-search.md) | Search posts on X | 0.67.0 | [web research](../web-research.md) |
+| [BAZ-113](done/BAZ-113-updating-from-the-web-ui.md) | Updating from the web UI | 0.68.0 | [upgrading](../upgrades.md), [installing](../install.md) |

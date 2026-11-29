@@ -3,7 +3,7 @@ id: BAZ-108
 title: "About you, shared by every Team"
 status: draft
 created: 2026-11-29
-release: later
+release: v1.0.0
 ---
 
 # BAZ-108 — About you, shared by every Team

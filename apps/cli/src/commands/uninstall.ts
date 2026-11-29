@@ -1,9 +1,11 @@
 import { existsSync, lstatSync, readdirSync, rmdirSync, rmSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
+import { UPDATE_FILE } from '@bazilion/api-types'
 import { defineCommand } from 'citty'
 import { assertDaemonStopped, DAEMON_PID_FILE } from '../../../daemon/src/lib/daemon-liveness.ts'
 import { confirm } from '../command-helpers.ts'
+import { serviceLayout } from '../linux-service.ts'
 import { appLayout } from '../mac-app.ts'
 import { canonicalPath, requestedHome } from '../paths.ts'
 
@@ -14,6 +16,7 @@ const RESET_ENTRIES = [
   'teams',
   'browsers',
   'upgrades',
+  UPDATE_FILE,
   DAEMON_PID_FILE,
   'bazilion.db-wal',
   'bazilion.db-shm',
@@ -56,6 +59,11 @@ export const uninstallCommand = defineCommand({
     if (process.platform === 'darwin' && existsSync(appLayout(home).plist)) {
       throw new Error(
         'Bazilion runs in the background as the Bazilion app: remove it first with `bazilion app remove`, then run this again',
+      )
+    }
+    if (process.platform === 'linux' && existsSync(serviceLayout(home).file)) {
+      throw new Error(
+        'Bazilion runs in the background as a service: remove it first with `bazilion service remove`, then run this again',
       )
     }
     assertDaemonStopped(home)

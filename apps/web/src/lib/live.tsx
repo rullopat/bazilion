@@ -1,5 +1,5 @@
-// The live feed (GET /api/events): what every Agent is doing and what is open in Attention,
-// pushed by the daemon when it changes. One tab per browser holds the stream (a Web Lock picks
+// The live feed (GET /api/events): what every Agent is doing, what is open in Attention and
+// which release is out, pushed by the daemon when it changes. One tab per browser holds the stream (a Web Lock picks
 // it) and passes each event to the others over a BroadcastChannel, so many open tabs still use
 // one connection. Where the browser has no Web Locks (an http:// address other than this
 // computer), each tab holds a stream only while it is visible, so hidden tabs cannot use up the
@@ -21,7 +21,7 @@ import { apiFetch } from './api'
 
 const CHANNEL = 'bazilion-live'
 const LOCK = 'bazilion-live'
-const EVENT_TYPES: readonly LiveEvent['type'][] = ['activity', 'attention', 'workspace']
+const EVENT_TYPES: readonly LiveEvent['type'][] = ['activity', 'attention', 'workspace', 'update']
 /** After a failed stream: wait, then try again, longer each time up to the last. */
 const RETRY_MS = [1_000, 3_000, 10_000, 30_000]
 

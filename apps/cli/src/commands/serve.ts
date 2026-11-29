@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { defineCommand } from 'citty'
+import { describeInstall, updaterFor } from '../update.ts'
 
 // A published build has dist/daemon.js beside dist/cli.js; a source checkout runs the .ts entry.
 const bundledDaemonEntry = join(import.meta.dirname, 'daemon.js')
@@ -28,7 +29,11 @@ export const serveCommand = defineCommand({
   },
   async run({ args }) {
     if (!existsSync(daemonEntry)) throw new Error(`bazilion daemon not found at ${daemonEntry}`)
-    const env: NodeJS.ProcessEnv = { ...process.env }
+    // The daemon alone is not started again after an update: it says how to update by hand.
+    const env: NodeJS.ProcessEnv = {
+      ...process.env,
+      BAZILION_UPDATER: JSON.stringify(updaterFor(describeInstall(), false)),
+    }
     if (args.port) env.PORT = args.port
     if (args.host) env.HOST = args.host
     console.log("web UI: run 'bazilion dashboard' (it reuses this daemon)")

@@ -1,5 +1,7 @@
+import { existsSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
+import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { makeHome, runCli } from './helpers.ts'
 
@@ -22,6 +24,13 @@ function startOccupant(): Promise<{ port: number; close: () => Promise<void> }> 
       })
     })
   })
+}
+
+/** A port nothing listens on. */
+async function freePort(): Promise<number> {
+  const taken = await startOccupant()
+  await taken.close()
+  return taken.port
 }
 
 describe('dashboard command', () => {
@@ -55,4 +64,34 @@ describe('dashboard command', () => {
       await occupant.close()
     }
   })
+
+  it('stops the daemon it started, before it ends, when the web UI cannot start', async () => {
+    const occupant = await startOccupant()
+    const daemonPort = await freePort()
+    const h = makeHome()
+    try {
+      const r = await runCli(
+        [
+          'dashboard',
+          '--no-open',
+          '--daemon-port',
+          String(daemonPort),
+          '--port',
+          String(occupant.port),
+        ],
+        h.home,
+        { BAZILION_SCHEDULER: 'off', BROWSER_ENABLED: 'false' },
+      )
+      const output = `${r.stdout}\n${r.stderr}`
+      expect(output).toContain(`starting bazilion daemon at http://127.0.0.1:${daemonPort}`)
+      expect(output).toContain('is not the bazilion web UI')
+      expect(r.exitCode).not.toBe(0)
+      // Nothing of it is left behind: the daemon is gone and has let go of the home.
+      await expect(fetch(`http://127.0.0.1:${daemonPort}/api/health`)).rejects.toThrow()
+      expect(existsSync(join(h.home, 'daemon.pid'))).toBe(false)
+    } finally {
+      h.cleanup()
+      await occupant.close()
+    }
+  }, 120_000)
 })

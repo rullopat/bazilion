@@ -280,6 +280,13 @@ export function runningHelperCount(agentId: string): number {
   return listHelpers(agentId).filter((helper) => helper.status === 'running').length
 }
 
+/** How many helpers run now, of every Agent. */
+export function runningHelpersTotal(): number {
+  let count = 0
+  for (const entry of helpers.values()) if (entry.helper.status === 'running') count++
+  return count
+}
+
 /** A turn that may start helpers begins: until it ends, their answers are its to wait for. */
 export function turnOpened(turnId: string): void {
   openTurns.add(turnId)

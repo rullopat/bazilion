@@ -45,14 +45,14 @@ const listCmd = defineCommand({
   meta: {
     name: 'list',
     description:
-      'List every setting of providers, model functions and tools, and what is in effect',
+      'List every setting of providers, model functions, tools and the installation, and what is in effect',
   },
   async run() {
     const client = createClient()
     // Providers, model functions and tools all carry fields: merge and print.
     const { providers } = await client.get<ProviderConfigResponse>('/api/config/providers')
-    const { tools, functions } = await client.get<ToolsResponse>('/api/config/tools')
-    const cards = [...functions, ...tools]
+    const { tools, functions, system } = await client.get<ToolsResponse>('/api/config/tools')
+    const cards = [...functions, ...tools, ...system]
     const all: Pick<ServiceCard, 'id' | 'fields'>[] = [...providers, ...cards]
 
     printRows(

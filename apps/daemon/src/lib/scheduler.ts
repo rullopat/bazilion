@@ -437,6 +437,8 @@ async function fireWake(agentId: string): Promise<void> {
   // A deleted Agent's wakes go; an archived one's wait until it is restored.
   if (!agent) {
     while (takeWakes(agentId).length > 0) {}
+    // What waited for these wakes (an update, lib/update.ts) hears that they are gone.
+    signalLiveChange()
     return
   }
   if (agent.status !== 'idle') return
@@ -445,7 +447,9 @@ async function fireWake(agentId: string): Promise<void> {
   const wakes = takeWakes(agentId)
   const first = wakes[0]
   if (!first) {
+    // None was still wanted.
     s.firing.delete(key)
+    signalLiveChange()
     return
   }
   registerAgent(agentId, controller)
@@ -511,6 +515,21 @@ async function fireWake(agentId: string): Promise<void> {
   } finally {
     s.firing.delete(key)
   }
+}
+
+/**
+ * How many Agents have a wake that this scheduler will make a turn of: the Agent is there and
+ * not archived, and the last try to start its turn did not fail. An update waits for them as
+ * it waits for running turns (lib/update.ts): wakes do not outlive the daemon, so what a helper
+ * answered would never reach its Agent.
+ */
+export function wakesDue(): number {
+  const s = state()
+  if (s.stopped || !s.timer) return 0
+  const { db } = getCtx()
+  return agentsWithWakes().filter(
+    (agentId) => !s.wakeBackoff.has(agentId) && agentRepo.get(db, agentId)?.status === 'idle',
+  ).length
 }
 
 async function runTick(): Promise<void> {

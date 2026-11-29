@@ -21,7 +21,7 @@ import {
   seedDemoBase,
   seedDemoHistory,
 } from './demo.ts'
-import { type Instance, startInstance } from './instance.ts'
+import { BUILT_VERSION, connectStandIn, type Instance, startInstance } from './instance.ts'
 import { type ModelServer, startModelServer } from './model-server.ts'
 
 let model: ModelServer
@@ -810,6 +810,125 @@ test('Setup → System says first which release the installation runs', async ()
     'system-version',
   )
   expect(session.problems).toEqual([])
+})
+
+test('a newer release is said at the top of every page and on Setup → System', async () => {
+  const session = await open()
+  await session.go('/config/system')
+  const card = session.page.getByRole('region', { name: 'Version' })
+  const chip = session.page.getByRole('link', { name: 'Update: Bazilion 99.0.0 is out' })
+  await pw(card).toContainText('Up to date')
+  await pw(card).toContainText(`${BUILT_VERSION}, the one that runs`)
+  await pw(chip).toHaveCount(0)
+  await instance.release('99.0.0')
+  try {
+    // The live feed says so: nothing was reloaded.
+    await pw(chip).toBeVisible()
+    await pw(card).toContainText('Update available')
+    await pw(card).toContainText('Bazilion 99.0.0 is out.')
+    await pw(card.getByRole('link', { name: 'What’s new' })).toHaveAttribute(
+      'href',
+      'https://bazilion.com/docs/whats-new/',
+    )
+    // This Bazilion was started with `bazilion serve` from the repository: it says why it
+    // cannot update itself, and offers no button.
+    await pw(card).toContainText('This install cannot update itself.')
+    await pw(card.getByRole('button', { name: 'Update now' })).toHaveCount(0)
+    expect(await accessibilityProblems(session.page, 'a newer release on System')).toEqual([])
+
+    // Not looking for releases takes the notice from the top of the page; looking again brings
+    // it back.
+    const look = card.getByRole('switch', { name: 'Look for new releases' })
+    await look.click()
+    await pw(look).toHaveAttribute('aria-checked', 'false')
+    await pw(chip).toHaveCount(0)
+    await look.click()
+    await pw(look).toHaveAttribute('aria-checked', 'true')
+    await pw(chip).toBeVisible()
+
+    // From any page, the notice leads to the card.
+    await session.go('/agents')
+    await chip.click()
+    await pw(session.page).toHaveURL(/\/config\/system#system-version$/)
+    await pw(card).toBeVisible()
+  } finally {
+    await instance.release(BUILT_VERSION)
+  }
+  await pw(chip).toHaveCount(0)
+  expect(session.problems).toEqual([])
+})
+
+// Run in the page: a dialog fades in, and is only as it will stay once that has ended.
+const ANIMATIONS_OVER = `Promise.allSettled(document.getAnimations()
+  .filter((animation) => animation.effect?.getComputedTiming().iterations !== Infinity)
+  .map((animation) => animation.finished))`
+
+test('Update now asks first, says that Bazilion is updating, and then how it went', async () => {
+  // A Bazilion of its own, told that whoever started it installs releases; the test plays that
+  // part.
+  const own = await startInstance({
+    modelUrl: model.url,
+    updater: { inPlace: true, command: 'curl -fsSL https://bazilion.com/install.sh | bash' },
+  })
+  try {
+    await connectStandIn(own, DEMO_MODEL)
+    await own.release('99.0.0')
+    const session = await signIn(browser, own)
+    sessions.push(session)
+    await session.go('/config/system')
+    const card = session.page.getByRole('region', { name: 'Version' })
+    await card.getByRole('button', { name: 'Update now' }).click()
+    const question = session.page.getByRole('dialog', { name: 'Update Bazilion to 99.0.0?' })
+    await pw(question).toContainText(`Bazilion ${BUILT_VERSION} restarts as 99.0.0`)
+    await pw(question).toContainText(`${BUILT_VERSION} comes back by itself`)
+    await session.page.evaluate(ANIMATIONS_OVER)
+    expect(await accessibilityProblems(session.page, 'the update question')).toEqual([])
+
+    const ended = own.daemonEnded()
+    await question.getByRole('button', { name: 'Update now' }).click()
+    // No turn runs: the daemon ends at once, with the status that asks for the install.
+    expect(await ended).toBe(75)
+    const updating = session.page.getByRole('dialog', { name: 'Updating Bazilion to 99.0.0' })
+    await pw(updating).toBeVisible({ timeout: 10_000 })
+    await pw(updating).toContainText('this page comes back by itself')
+    await session.page.evaluate(ANIMATIONS_OVER)
+    expect(await accessibilityProblems(session.page, 'Bazilion updating')).toEqual([])
+
+    // Whoever started the daemon found that the release does not start, and put this one back.
+    const file = join(own.home, 'update.json')
+    const request = JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>
+    expect(request).toMatchObject({ from: BUILT_VERSION, to: '99.0.0', state: 'requested' })
+    const message = `Bazilion 99.0.0 did not start, so ${BUILT_VERSION} is back.`
+    writeFileSync(
+      file,
+      JSON.stringify({
+        ...request,
+        state: 'failed',
+        finishedAt: Date.now(),
+        message,
+        detail: 'bazilion daemon failed to start: the release said why',
+      }),
+    )
+    await own.restart()
+
+    await pw(updating).toBeHidden({ timeout: 30_000 })
+    // Every page says how it went, until it is dismissed; the card keeps what the release said.
+    const outcome = session.page.getByRole('status').filter({ hasText: message })
+    await pw(outcome.first()).toBeVisible({ timeout: 15_000 })
+    await pw(card.getByRole('alert')).toContainText(message)
+    await card.getByText('What it said').click()
+    await pw(card).toContainText('the release said why')
+    expect(await accessibilityProblems(session.page, 'a failed update')).toEqual([])
+    await card.getByRole('button', { name: 'Dismiss' }).click()
+    await pw(card.getByRole('alert')).toHaveCount(0)
+    await pw(session.page.getByText(message)).toHaveCount(0)
+    // The release is still out, and can be tried again.
+    await pw(card.getByRole('button', { name: 'Update now' })).toBeVisible()
+    // Requests failed while the daemon was down, as they should; the page itself did not.
+    expect(session.problems.filter((problem) => problem.startsWith('page error'))).toEqual([])
+  } finally {
+    await own.stop()
+  }
 })
 
 test('an exchange between Agents going on shows in Connections, with what it used, and stops', async () => {

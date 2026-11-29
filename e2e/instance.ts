@@ -4,13 +4,21 @@
 
 import { type ChildProcess, spawn } from 'node:child_process'
 import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs'
+import { createServer as createHttpServer } from 'node:http'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 const ROOT = join(import.meta.dirname, '..')
 const CLI = join(ROOT, 'apps', 'cli', 'dist', 'cli.js')
+const DAEMON = join(ROOT, 'apps', 'cli', 'dist', 'daemon.js')
 const WEB_SERVER = join(ROOT, 'apps', 'cli', 'dist', 'web-server.js')
+/** The release the built package is. */
+export const BUILT_VERSION = (
+  JSON.parse(readFileSync(join(ROOT, 'apps', 'cli', 'package.json'), 'utf8')) as {
+    version: string
+  }
+).version
 
 export interface Instance {
   home: string
@@ -25,6 +33,14 @@ export interface Instance {
   chat(agentId: string, message: string, options?: { questionMode?: 'web' }): Promise<string>
   /** Stop the daemon and the web server and start them again on the same home and ports. */
   restart(): Promise<void>
+  /**
+   * Have the registry the daemon asks say that `version` is the latest release, and the daemon
+   * ask it. The daemon never asks the real registry: until this is called, the latest release is
+   * the one it runs.
+   */
+  release(version: string): Promise<void>
+  /** Resolves with the daemon's exit status when it ends by itself, as for an update. */
+  daemonEnded(): Promise<number | null>
   /** Stop both; a scratch home is removed. */
   stop(): Promise<void>
 }
@@ -80,12 +96,19 @@ export async function startInstance({
   modelUrl,
   home: given,
   env = {},
+  updater,
 }: {
   /** The stand-in model server's base URL (…/v1), served as LM Studio. */
   modelUrl: string
   /** A home to use (kept afterwards); a new scratch home otherwise (removed by stop). */
   home?: string
   env?: Record<string, string>
+  /**
+   * What the daemon is told about how it is updated, as `bazilion dashboard` tells it. With it
+   * the daemon is started by itself rather than by `bazilion serve` (which says it cannot
+   * restart Bazilion), and the test plays the part of whoever started it.
+   */
+  updater?: { inPlace: boolean; why?: string; command?: string }
 }): Promise<Instance> {
   if (!existsSync(CLI) || !existsSync(WEB_SERVER))
     throw new Error('the built CLI is missing: run `pnpm build` first')
@@ -96,15 +119,34 @@ export async function startInstance({
   const web = `http://127.0.0.1:${webPort}`
   let output = ''
   const children: ChildProcess[] = []
+  // The npm registry, as far as the daemon's look for a newer release goes.
+  let latest = BUILT_VERSION
+  const registryPort = await freePort()
+  const registry = createHttpServer((request, response) => {
+    if (request.url !== '/bazilion/latest') {
+      response.writeHead(404).end()
+      return
+    }
+    response.writeHead(200, { 'content-type': 'application/json' })
+    response.end(
+      JSON.stringify({ name: 'bazilion', version: latest, engines: { node: '^26.12.1' } }),
+    )
+  })
+  await new Promise<void>((resolve) => registry.listen(registryPort, '127.0.0.1', resolve))
+  let daemonChild: ChildProcess | undefined
+  // The test run switches the look for releases off for the daemons it boots; this one asks the
+  // stand-in registry instead.
+  const { BAZILION_UPDATE_CHECK: _off, ...inherited } = process.env
   const start = (args: string[], extra: Record<string, string>) => {
     const child = spawn(process.execPath, args, {
       cwd: home,
       env: {
-        ...process.env,
+        ...inherited,
         BAZILION_HOME: home,
         BAZILION_SCHEDULER: 'off',
         PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1',
         LMSTUDIO_URL: modelUrl,
+        npm_config_registry: `http://127.0.0.1:${registryPort}`,
         ...env,
         ...extra,
       },
@@ -122,7 +164,9 @@ export async function startInstance({
   }
 
   const boot = async () => {
-    start([CLI, 'serve', '--port', String(daemonPort)], { PORT: String(daemonPort) })
+    daemonChild = updater
+      ? start([DAEMON], { PORT: String(daemonPort), BAZILION_UPDATER: JSON.stringify(updater) })
+      : start([CLI, 'serve', '--port', String(daemonPort)], { PORT: String(daemonPort) })
     await waitFor(
       `${daemon}/api/health`,
       (status) => status === 200 || status === 401,
@@ -179,8 +223,19 @@ export async function startInstance({
       await Promise.all(children.splice(0).map(stopGroup))
       await boot()
     },
+    async release(version) {
+      latest = version
+      await instance.api('/api/update/check', { method: 'POST' })
+    },
+    daemonEnded() {
+      const child = daemonChild
+      if (!child) return Promise.resolve(null)
+      if (child.exitCode !== null) return Promise.resolve(child.exitCode)
+      return new Promise((resolve) => child.once('close', resolve))
+    },
     async stop() {
       await Promise.all(children.splice(0).map(stopGroup))
+      await new Promise((resolve) => registry.close(resolve))
       if (!given) rmSync(home, { recursive: true, force: true })
     },
   }

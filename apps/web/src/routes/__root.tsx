@@ -17,6 +17,7 @@ import '@fontsource/jetbrains-mono/latin-500.css'
 import { Footer } from '../components/Footer'
 import { TopBar } from '../components/TopBar'
 import { UpdatedNotice } from '../components/UpdatedNotice'
+import { UpdateNotices } from '../components/UpdateNotices'
 import { AttentionCountProvider } from '../lib/attention-count'
 import { fetchAuthState, isSetupOpen, PUBLIC_PATHS } from '../lib/auth'
 import { DesktopNotifier } from '../lib/desktop-notifications'
@@ -24,6 +25,7 @@ import { LiveProvider } from '../lib/live'
 import { PageTitleProvider } from '../lib/page-title'
 import { RosterWatcher } from '../lib/roster'
 import { StaleBuildReloader } from '../lib/stale-build'
+import { UpdateWatcher } from '../lib/update'
 import appCss from '../styles.css?url'
 
 // Sync, runs in <head> before paint. Reads 'baziu-theme' from localStorage
@@ -119,6 +121,8 @@ function RootComponent() {
             <RosterWatcher />
             <StaleBuildReloader />
             {!isLogin && <UpdatedNotice />}
+            <UpdateWatcher enabled={!isLogin} />
+            {!isLogin && <UpdateNotices />}
             <PageTitleProvider>
               {isLogin ? (
                 <Outlet />

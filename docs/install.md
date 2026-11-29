@@ -17,10 +17,14 @@ It needs nothing installed first, and asks for no password. On a Mac, open **Ter
   `bazilion` command in `~/.local/bin`. Shell settings are not changed: when `~/.local/bin` is
   not in your `PATH`, the script says so.
 - **On macOS**, it then runs `bazilion app install` and `bazilion open` (below): Bazilion runs in
-  the background, the Bazilion app is in Applications, and the browser opens signed in. On Linux
-  it says how to start Bazilion: `~/.local/bin/bazilion dashboard`.
+  the background, the Bazilion app is in Applications, and the browser opens signed in.
+- **On Linux**, where systemd runs services for your user, it runs `bazilion service install`
+  (below): Bazilion runs in the background, and the browser opens signed in, or on a computer
+  without a desktop the sign-in link is printed. Elsewhere (most containers, a system without
+  systemd) it says how to start Bazilion: `~/.local/bin/bazilion dashboard`.
 
-Running the line again updates Bazilion to the latest release and restarts it. Settings, all
+Running the line again updates Bazilion to the latest release and restarts it; a running Bazilion
+also says when a release is out and updates itself ([upgrading](upgrades.md)). Settings, all
 optional: `BAZILION_VERSION` (a release instead of the latest), `BAZILION_PORT` and
 `BAZILION_DAEMON_PORT` (4322 and 4321 otherwise), `BAZILION_NO_OPEN=1` (print the sign-in link
 instead of opening it), and `BAZILION_PACKAGE` (a package file to install, for testing).
@@ -47,8 +51,27 @@ Run `bazilion app install` again after moving or upgrading the install it runs; 
 app and restarts the service. `bazilion app status` says whether both are there and running;
 `bazilion app remove` stops the service and removes the app, the service file and its log, and
 keeps your data. A Bazilion already running on the same ports, such as `bazilion dashboard` in a
-terminal, keeps them: the service starts once that one stops, or at the next login. A home other
-than `~/.bazilion` (`BAZILION_HOME`) gets a service of its own, named after it.
+terminal, keeps them: the service starts at the next login, or when you run `bazilion open` once
+that one has stopped. A home other than `~/.bazilion` (`BAZILION_HOME`) gets a service of its
+own, named after it.
+
+## The background service (Linux)
+
+`bazilion service install` makes a systemd service of yours, `bazilion.service` in
+`~/.config/systemd/user`, that runs `bazilion dashboard --no-open` of this very install from
+login on, and again ten seconds after it fails. It needs no password. What it prints is in the
+journal: `journalctl --user -u bazilion`. Like the Mac service it sees the `PATH` of the terminal
+it was installed from, not the rest of that shell's variables.
+
+Services of a user stop when their last session ends, as when you log out of a server reached
+over SSH. `loginctl enable-linger` keeps yours running; `bazilion service install` says so when
+it is not set.
+
+Run `bazilion service install` again after moving the install; it restarts the service.
+`bazilion service status` says whether it is there and running; `bazilion service remove` stops
+and removes it, and keeps your data. `bazilion open` starts a stopped service, then opens the web
+UI. A Bazilion already running on the same ports keeps them, as on a Mac. A home other than
+`~/.bazilion` gets a service of its own, named after it.
 
 ## Signing in
 
@@ -63,9 +86,10 @@ device token from `bazilion token create`).
 
 ```sh
 ~/.local/bin/bazilion app remove           # macOS: the app and the background service
+~/.local/bin/bazilion service remove       # Linux: the background service
 ~/.local/bin/bazilion uninstall --all      # your data in ~/.bazilion, after asking
 rm -rf ~/.local/share/bazilion ~/.local/bin/bazilion
 ```
 
-`bazilion uninstall` refuses while the Bazilion app's service is installed, since the service
-would start Bazilion again.
+`bazilion uninstall` refuses while the Bazilion app's service, or the Linux service, is
+installed, since the service would start Bazilion again.

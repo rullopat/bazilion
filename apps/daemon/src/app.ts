@@ -39,6 +39,7 @@ import { teamTemplatesRouter } from './routes/team-templates.ts'
 import { teamsRouter } from './routes/teams.ts'
 import { agentTelegramRouter, teamTelegramRouter, telegramRouter } from './routes/telegram.ts'
 import { agentTriggersRouter, triggersRouter } from './routes/triggers.ts'
+import { updateRouter } from './routes/update.ts'
 import { usageRouter } from './routes/usage.ts'
 import { userQueueRouter } from './routes/user-queue.ts'
 
@@ -94,6 +95,7 @@ export function createApp(): Hono {
   app.route('/api/messages', messagesRouter)
   app.route('/api/exchanges', exchangesRouter)
   app.route('/api/mcp-servers', mcpRouter)
+  app.route('/api/update', updateRouter)
   // Mounted before /api/config so it claims /api/config/telegram*, which the generic
   // /fields/:envVar handler would otherwise shadow.
   app.route('/api/config/telegram', telegramRouter)
