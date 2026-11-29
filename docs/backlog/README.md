@@ -17,11 +17,18 @@ in the conversation (BAZ-100 to BAZ-102), and removed reviewed learning (BAZ-103
 (asked for on 2026-11-28) removed AGENTS.md and TOOLS.md from Agent homes, leaving SOUL.md for who
 an Agent is and how it works (BAZ-105), kept secrets out of background job logs (BAZ-106) and
 added searching posts on X (BAZ-107). What replaces reviewed learning, skills Agents write for
-themselves (BAZ-104), has no release yet; later releases take up the rest.
+themselves (BAZ-104), has no release yet; later releases take up the rest. Four ideas of
+2026-11-29 are drafts with their research and the choices still open: About you shared by every
+Team (BAZ-108), more than one person (BAZ-109), other machines, phone and tablet (BAZ-110), and
+databases and apps Agents make (BAZ-111).
 
 | ID | Story | Release |
 | --- | --- | --- |
 | [BAZ-104](draft/BAZ-104-skills-agents-write.md) | Skills Agents write for themselves | later |
+| [BAZ-108](draft/BAZ-108-about-you-shared.md) | About you, shared by every Team | later |
+| [BAZ-109](draft/BAZ-109-more-than-one-person.md) | More than one person | later |
+| [BAZ-110](draft/BAZ-110-machines-phone-tablet.md) | Other machines, phone and tablet | later |
+| [BAZ-111](draft/BAZ-111-agents-own-apps.md) | Databases and apps Agents make | later |
 | [BAZ-093](draft/BAZ-093-later-tools.md) | The rest of OpenClaw's tool list | later |
 
 **Schema.** Since 0.63.0 (BAZ-094) an upgrade migrates the home instead of needing a fresh one
