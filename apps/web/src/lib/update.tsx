@@ -1,11 +1,12 @@
 // Which release is out, and an update on its way (BAZ-113): what GET /api/update answers, kept
 // current by the live feed's `update` event. While an update is on its way the daemon goes away
 // and comes back, so this asks every two seconds until an answer says how it went. When the new
-// release is the one that answers, this page is the old one's, and it reloads itself.
+// release is the one that answers and this page is the old one's, it reloads itself.
 
 import type { StartUpdateRequest, UpdateStatus } from '@bazilion/api-types'
 import { useEffect, useSyncExternalStore } from 'react'
 import { api } from './api'
+import { isServerUpdated } from './build'
 import { useLive } from './live'
 
 /** How often the page asks while an update is on its way. */
@@ -37,10 +38,11 @@ export function noteUpdateStatus(status: UpdateStatus): void {
     set({ status, away: false, following: status.target ?? followed })
     return
   }
-  // The update this page followed is over. The release it installed runs: the page is the
-  // previous release's, so it loads the new one (what was typed and not sent is kept, as for
-  // any reload). Otherwise the outcome, in `status.last`, says why not.
-  if (followed !== null && status.current === followed) {
+  // The update this page followed is over. The release it installed runs: a page of the
+  // previous release loads the new one (what was typed and not sent is kept, as for any
+  // reload). A page that is the new release's already (it was loaded since) stays. Otherwise
+  // the outcome, in `status.last`, says why not.
+  if (followed !== null && status.current === followed && isServerUpdated()) {
     set({ status, away: true })
     window.location.reload()
     return
@@ -116,7 +118,12 @@ export function UpdateWatcher({ enabled }: { enabled: boolean }) {
   useEffect(() => {
     if (!enabled) return
     void ask()
-    return subscribe('update', (event) => noteUpdateStatus(event.status))
+    return subscribe('update', (event) => {
+      // The end of an update this page follows is asked for instead: the answer also says
+      // which build the server is, which the live feed does not, and so whether to reload.
+      if (store.following && event.status.phase === 'idle') void ask()
+      else noteUpdateStatus(event.status)
+    })
   }, [enabled, subscribe])
 
   useEffect(() => {

@@ -15,6 +15,7 @@ import { homedir, userInfo } from 'node:os'
 import { dirname, join } from 'node:path'
 import { cliCommand, type Ports, serviceEnvironment } from './mac-app.ts'
 import { canonicalPath } from './paths.ts'
+import { STOP_MS } from './update.ts'
 
 const DEFAULT_UNIT = 'bazilion'
 
@@ -88,8 +89,9 @@ ${env}
 WorkingDirectory=${opts.workingDirectory.replace(/%/g, '%%')}
 Restart=on-failure
 RestartSec=10
-# The daemon lets its running turns settle before it stops.
-TimeoutStopSec=60
+# The daemon lets its running turns settle before it stops; an update that puts the
+# previous release back ends a release that hangs after the same time.
+TimeoutStopSec=${STOP_MS / 1000}
 
 [Install]
 WantedBy=default.target

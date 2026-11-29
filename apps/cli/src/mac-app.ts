@@ -122,7 +122,8 @@ export function serviceEnvironment(
   }
   if (layout.customUserHome) env.HOME = homedir()
   if (layout.customHome) env.BAZILION_HOME = layout.home
-  const registry = process.env.npm_config_registry?.trim()
+  const registry =
+    process.env.npm_config_registry?.trim() || process.env.NPM_CONFIG_REGISTRY?.trim()
   if (registry) env.npm_config_registry = registry
   return env
 }

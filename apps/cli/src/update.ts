@@ -9,10 +9,14 @@
 // start, the previous one comes back: its folder is kept until the new one answers, and the
 // database is put back as it was when the new release had already upgraded it.
 //
+// An update is over only when the new release has answered, or the previous one is back. One cut
+// short before that (a power cut, Bazilion told to stop) leaves `update.json` saying how far it
+// got, and the next `bazilion dashboard` goes on from there.
+//
 // This file must not load code late (a dynamic import, a module read on first use): while it
 // works, the package it was loaded from is not at its place.
 
-import { type ChildProcess, spawn } from 'node:child_process'
+import { type ChildProcess, spawn, spawnSync } from 'node:child_process'
 import {
   accessSync,
   constants,
@@ -34,6 +38,13 @@ const NPM_COMMAND = 'npm install -g bazilion@latest'
 // Both in `node_modules`, under names npm leaves alone (it skips what starts with a dot).
 const KEPT = '.bazilion-previous'
 const STAGING = '.bazilion-next'
+const ASIDE = '.bazilion-failed'
+/**
+ * How long a Bazilion that was told to stop may take before what is left of it is ended. The
+ * daemon gives its own stop 30 seconds (apps/daemon/src/index.ts); the Linux service has systemd
+ * wait as long as this (linux-service.ts).
+ */
+export const STOP_MS = 60_000
 /** How much of what npm or the new release said is kept for the person to read. */
 const DETAIL_LINES = 30
 
@@ -135,6 +146,7 @@ export function updaterFor(install: Install, restarts: boolean): Updater {
     inPlace: why === null,
     ...(why ? { why } : {}),
     ...(command ? { command } : {}),
+    ...(install.kind === 'installer' ? { bringsNode: true } : {}),
   }
 }
 
@@ -171,6 +183,11 @@ function stagingPrefix(install: Install): string {
   return join(dirname(install.packageDir ?? ''), STAGING)
 }
 
+/** Where a release that did not start goes while the previous one takes its place again. */
+function asideDir(install: Install): string {
+  return join(dirname(install.packageDir ?? ''), ASIDE)
+}
+
 /** A child's output, passed on to ours as it comes, with its last lines kept. */
 export function follow(child: ChildProcess): { tail: () => string } {
   const lines: string[] = []
@@ -196,6 +213,7 @@ export function follow(child: ChildProcess): { tail: () => string } {
 export async function stageRelease(
   install: Install,
   version: string,
+  stop?: AbortSignal,
 ): Promise<{ ok: true; dir: string } | { ok: false; said: string }> {
   if (!install.npm || !install.packageDir) {
     return { ok: false, said: 'this install cannot be replaced where it is' }
@@ -221,20 +239,36 @@ export async function stageRelease(
         PATH: `${dirname(install.node)}${delimiter}${process.env.PATH ?? ''}`,
       },
       stdio: ['ignore', 'pipe', 'pipe'],
+      // A process group of its own, so that npm and what it runs (a package's install script)
+      // can be stopped together.
+      detached: true,
     },
   )
   const output = follow(child)
+  // Bazilion told to stop meanwhile: npm stops too, and what it had installed is not used.
+  const end = (): void => {
+    if (child.pid === undefined) return
+    try {
+      process.kill(-child.pid, 'SIGTERM')
+    } catch {
+      // It has ended already.
+    }
+  }
+  if (stop?.aborted) end()
+  stop?.addEventListener('abort', end, { once: true })
   const code = await new Promise<number | null>((resolve) => {
     child.on('error', () => resolve(null))
     child.on('close', resolve)
   })
+  stop?.removeEventListener('abort', end)
   const dir = join(prefix, 'lib', 'node_modules', 'bazilion')
-  if (code !== 0 || !existsSync(join(dir, 'dist', 'cli.js'))) {
+  if (stop?.aborted || code !== 0 || !existsSync(join(dir, 'dist', 'cli.js'))) {
     rmSync(prefix, { recursive: true, force: true })
     return {
       ok: false,
-      said:
-        code === 0
+      said: stop?.aborted
+        ? 'Bazilion was told to stop'
+        : code === 0
           ? 'the package npm installed has no dist/cli.js'
           : output.tail() || 'npm could not be run',
     }
@@ -260,23 +294,34 @@ export function swapIn(install: Install, staged: string): void {
   }
 }
 
-/** Put the release that was kept back, in place of the new one. */
+/**
+ * Put the release that was kept back, in place of the new one. Two renames, as in `swapIn`: the
+ * new release is moved aside, not deleted where it is, so that a cut leaves a whole release at
+ * its place. `dropLeftovers` deletes it afterwards.
+ */
 export function putBack(install: Install): void {
   if (!install.packageDir || !existsSync(keptDir(install))) return
-  rmSync(install.packageDir, { recursive: true, force: true })
+  rmSync(asideDir(install), { recursive: true, force: true })
+  if (existsSync(install.packageDir)) renameSync(install.packageDir, asideDir(install))
   renameSync(keptDir(install), install.packageDir)
 }
 
-/** The new release runs: the previous one is no longer needed. */
-export function dropKept(install: Install): void {
+/** Whether the previous release is still kept beside the one installed. */
+export function hasKept(install: Install): boolean {
+  return install.packageDir !== null && existsSync(keptDir(install))
+}
+
+/** What an update left beside the package: nothing of it is needed once the update is over. */
+export function dropLeftovers(install: Install): void {
   if (!install.packageDir) return
-  rmSync(keptDir(install), { recursive: true, force: true })
-  rmSync(stagingPrefix(install), { recursive: true, force: true })
+  for (const dir of [keptDir(install), stagingPrefix(install), asideDir(install)]) {
+    rmSync(dir, { recursive: true, force: true })
+  }
 }
 
 // ─── The database ────────────────────────────────────────────────────────
 
-const COPY = /^bazilion-schema-\d+-.*\.db$/
+const COPY = /^bazilion-schema-(\d+)-.*\.db$/
 
 /** The copies of the database that upgrades have kept in the home (core/db/schema.ts). */
 export function databaseCopies(home: string): string[] {
@@ -284,18 +329,28 @@ export function databaseCopies(home: string): string[] {
   return existsSync(dir) ? readdirSync(dir).filter((name) => COPY.test(name)) : []
 }
 
+/** The schema a copy was at, from its name. */
+function schemaOf(copy: string): number {
+  return Number(COPY.exec(copy)?.[1] ?? 0)
+}
+
 /**
  * The release that did not start had already upgraded the database, which the previous release
  * refuses: put back the copy that upgrade made first. The upgraded database is kept beside it.
  * Returns where, or null when the database had not been upgraded. No daemon may run meanwhile.
+ *
+ * `copiesBefore` is what `upgrades/` held before the release first started; without it (null)
+ * the copy this update made cannot be told from earlier ones, and the database is left alone.
  */
 export function putDatabaseBack(
   home: string,
-  copiesBefore: string[],
+  copiesBefore: readonly string[] | null,
   version: string,
 ): string | null {
+  if (copiesBefore === null) return null
   const made = databaseCopies(home).filter((name) => !copiesBefore.includes(name))
-  const copy = made.sort().at(-1)
+  // The database from before the release's first upgrade: the copy at the lowest schema.
+  const copy = made.sort((a, b) => schemaOf(a) - schemaOf(b) || a.localeCompare(b))[0]
   if (!copy) return null
   const database = join(home, 'bazilion.db')
   const stamp = new Date().toISOString().replace(/[:.]/g, '-')
@@ -318,8 +373,10 @@ async function endDaemon(home: string): Promise<void> {
   for (let pid = runningDaemonPid(home); pid !== null; pid = runningDaemonPid(home)) {
     try {
       process.kill(pid, 'SIGKILL')
-    } catch {
-      // Gone between the look and the signal.
+    } catch (error) {
+      // Not ours to end: the pidfile names a process of someone else, so it is stale. Any
+      // other error: gone between the look and the signal.
+      if ((error as NodeJS.ErrnoException).code === 'EPERM') return
     }
     await new Promise((resolve) => setTimeout(resolve, 100))
   }
@@ -327,12 +384,16 @@ async function endDaemon(home: string): Promise<void> {
 
 // ─── Carrying an update out ──────────────────────────────────────────────
 
-/** Bazilion started from the installed package: `stop` ends it and waits until it is gone. */
+/** Bazilion started from the installed package. */
 export interface Started {
-  /** Resolves with true once the daemon and the web UI answer, false when it ended first or never did. */
-  answers: Promise<boolean>
+  /**
+   * How its start went. `yes`: the daemon and the web UI answer. `stopped`: it was told to stop
+   * first, and ended without an error. `no`: it ended with one, or never answered.
+   */
+  answers: Promise<'yes' | 'no' | 'stopped'>
   /** The last lines it printed. */
   tail: () => string
+  /** Ends it and what it started, and waits until all of it is gone. */
   stop: () => Promise<void>
 }
 
@@ -342,6 +403,8 @@ export interface UpdateSteps<T extends Started> {
   /** Start the Bazilion that is installed now. */
   start: () => T
   say: (line: string) => void
+  /** Aborted when Bazilion is told to stop (a signal). */
+  stop: AbortSignal
 }
 
 function shown(path: string): string {
@@ -349,33 +412,52 @@ function shown(path: string): string {
   return path.startsWith(`${home}/`) ? `~${path.slice(home.length)}` : path
 }
 
+/** How an update ended, for the daemon to tell. */
+function outcome(
+  file: UpdateFile,
+  state: 'done' | 'failed',
+  message: string,
+  detail?: string,
+): UpdateFile {
+  return {
+    from: file.from,
+    to: file.to,
+    requestedAt: file.requestedAt,
+    state,
+    finishedAt: Date.now(),
+    message,
+    ...(detail ? { detail } : {}),
+  }
+}
+
 /**
- * Install the release `update.json` asks for and start it. Whatever happens, a Bazilion is
- * started at the end and returned: the new release, or the previous one. `update.json` says
- * which, for the daemon to tell.
+ * Install the release `update.json` asks for and start it. A Bazilion is started at the end and
+ * returned: the new release, or the previous one; `update.json` says which, for the daemon to
+ * tell. Null when Bazilion was told to stop meanwhile: nothing runs then.
  */
-export async function carryOutUpdate<T extends Started>(steps: UpdateSteps<T>): Promise<T> {
-  const { home, install, say } = steps
+export async function carryOutUpdate<T extends Started>(steps: UpdateSteps<T>): Promise<T | null> {
+  const { home, install, say, stop } = steps
   const request = readUpdateFile(home)
   if (request?.state !== 'requested') {
     say('update: the daemon asked for an update but left no request; starting Bazilion as it is')
     return steps.start()
   }
-  const fail = (message: string, detail: string): void => {
+  const fail = (message: string, detail?: string): void => {
     say(`update: ${message}`)
-    writeUpdateFile(home, {
-      ...request,
-      state: 'failed',
-      finishedAt: Date.now(),
-      message,
-      ...(detail ? { detail } : {}),
-    })
+    writeUpdateFile(home, outcome(request, 'failed', message, detail))
   }
   const notInstalled = `Bazilion ${request.to} could not be installed, so ${request.from} runs on.`
 
   say(`update: installing Bazilion ${request.to} (this is ${request.from})`)
-  writeUpdateFile(home, { ...request, state: 'installing' })
-  const staged = await stageRelease(install, request.to)
+  writeUpdateFile(home, { ...request, state: 'installing', by: process.pid })
+  const staged = await stageRelease(install, request.to, stop)
+  if (stop.aborted) {
+    // Nothing was changed yet: the release that ran is still the one installed.
+    fail(
+      `The update to Bazilion ${request.to} was stopped before it was installed, so ${request.from} runs on.`,
+    )
+    return null
+  }
   if (!staged.ok) {
     fail(notInstalled, staged.said)
     return steps.start()
@@ -386,55 +468,131 @@ export async function carryOutUpdate<T extends Started>(steps: UpdateSteps<T>): 
     fail(notInstalled, `the release could not be put in place: ${(error as Error).message}`)
     return steps.start()
   }
+  return tryRelease(steps, {
+    ...request,
+    state: 'starting',
+    by: process.pid,
+    copies: databaseCopies(home),
+  })
+}
 
-  say(`update: starting Bazilion ${request.to}`)
-  writeUpdateFile(home, { ...request, state: 'starting' })
-  const copiesBefore = databaseCopies(home)
+/**
+ * Start the release that was just installed and look whether it answers; put the previous one
+ * back when it does not. `file` is what `update.json` says meanwhile: an update cut short here
+ * is gone on with from it (`unfinishedUpdate`).
+ */
+export async function tryRelease<T extends Started>(
+  steps: UpdateSteps<T>,
+  file: UpdateFile,
+): Promise<T | null> {
+  const { home, install, say, stop } = steps
+  say(`update: starting Bazilion ${file.to}`)
+  writeUpdateFile(home, file)
   const started = steps.start()
-  if (await started.answers) {
-    dropKept(install)
-    const message = `Bazilion was updated from ${request.from} to ${request.to}.`
+  const how = await started.answers
+  // A signal that ended it reached this process as well: it is handled before this decides.
+  await new Promise((resolve) => setImmediate(resolve))
+  if (stop.aborted || how === 'stopped') {
+    // Told to stop before it had answered, so whether it starts is not known. The previous
+    // release stays kept, and the next start goes on from here.
+    await started.stop()
+    say(`update: stopped before Bazilion ${file.to} had answered; the next start goes on with it`)
+    return null
+  }
+  if (how === 'yes') {
+    const message = `Bazilion was updated from ${file.from} to ${file.to}.`
     say(`update: ${message}`)
-    writeUpdateFile(home, { ...request, state: 'done', finishedAt: Date.now(), message })
+    writeUpdateFile(home, outcome(file, 'done', message))
+    dropLeftovers(install)
     return started
   }
 
   const said = started.tail()
   await started.stop()
   await endDaemon(home)
+  // The database first. A cut after it leaves the new release with the database from before its
+  // upgrade, and the next start goes on from there; the other order would leave the previous
+  // release with a database it refuses.
+  const upgraded = putDatabaseBack(home, file.copies ?? null, file.to)
   putBack(install)
-  const upgraded = putDatabaseBack(home, copiesBefore, request.to)
-  fail(
-    upgraded
-      ? `Bazilion ${request.to} did not start, so ${request.from} is back, with the database as it was before the update. The database ${request.to} had upgraded is kept at ${shown(upgraded)}.`
-      : `Bazilion ${request.to} did not start, so ${request.from} is back.`,
-    said,
-  )
-  return steps.start()
+  const message = upgraded
+    ? `Bazilion ${file.to} did not start, so ${file.from} is back, with the database as it was before the update. The database ${file.to} had upgraded is kept at ${shown(upgraded)}.`
+    : `Bazilion ${file.to} did not start, so ${file.from} is back.`
+  say(`update: ${message}`)
+  writeUpdateFile(home, outcome(file, 'failed', message, said))
+  dropLeftovers(install)
+  return stop.aborted ? null : steps.start()
+}
+
+/** What a process runs, as the system tells it; null when that cannot be read. */
+function commandOf(pid: number): string | null {
+  try {
+    return readFileSync(`/proc/${pid}/cmdline`, 'utf8').replaceAll('\0', ' ')
+  } catch {
+    // No /proc (macOS), or the process is gone.
+  }
+  const ps = spawnSync('ps', ['-p', String(pid), '-o', 'command='], { encoding: 'utf8' })
+  return ps.status === 0 && ps.stdout.trim() !== '' ? ps.stdout : null
 }
 
 /**
- * An update that was cut short (a power cut, a killed service) leaves `update.json` on its way.
- * Called when Bazilion starts: say how it ended, by which release is running now, and drop the
- * release kept aside when the new one is the one that runs.
+ * Whether the `bazilion dashboard` an update names as carrying it out still runs. After a
+ * restart of the computer its number may be another process's, so what that process runs is
+ * looked at too. When it cannot be told, it counts as gone: a start is never refused wrongly.
  */
-export function settleInterruptedUpdate(home: string, install: Install, running: string): void {
-  const file = readUpdateFile(home)
-  if (!file || file.state === 'done' || file.state === 'failed') return
-  if (running === file.to) {
-    dropKept(install)
-    writeUpdateFile(home, {
-      ...file,
-      state: 'done',
-      finishedAt: Date.now(),
-      message: `Bazilion was updated from ${file.from} to ${file.to}.`,
-    })
-  } else {
-    writeUpdateFile(home, {
-      ...file,
-      state: 'failed',
-      finishedAt: Date.now(),
-      message: `The update to Bazilion ${file.to} was interrupted, so ${running} runs on.`,
-    })
+function stillCarriedOut(pid: number | undefined): boolean {
+  if (pid === undefined || pid === process.pid) return false
+  try {
+    process.kill(pid, 0)
+  } catch {
+    return false
   }
+  return /\bdashboard\b/.test(commandOf(pid) ?? '')
+}
+
+/**
+ * Called when `bazilion dashboard` starts, with the release it is: an update that was cut short
+ * (a power cut, Bazilion told to stop) left `update.json` on its way.
+ *
+ * - The release asked for is installed and the previous one is still kept: whether it starts
+ *   was never seen. What is returned goes to `tryRelease`, which finds out.
+ * - The release asked for is installed and nothing is kept: the update is done.
+ * - Another release is installed: the update did not happen, and `update.json` says so.
+ *
+ * Null when there is nothing to go on with. Throws while another `bazilion dashboard` is still
+ * carrying the update out.
+ */
+export function unfinishedUpdate(
+  home: string,
+  install: Install,
+  running: string,
+): UpdateFile | null {
+  const file = readUpdateFile(home)
+  if (!file || file.state === 'done' || file.state === 'failed') {
+    dropLeftovers(install)
+    return null
+  }
+  if (stillCarriedOut(file.by)) {
+    throw new Error(
+      `Bazilion is being updated to ${file.to} by another \`bazilion dashboard\` (process ${file.by}). Start it again when that is over.`,
+    )
+  }
+  if (running === file.to && hasKept(install)) {
+    return {
+      ...file,
+      state: 'starting',
+      by: process.pid,
+      // Cut short before the release first started: what is there now was there before it.
+      copies: file.state === 'starting' ? file.copies : databaseCopies(home),
+    }
+  }
+  if (running === file.to) {
+    const message = `Bazilion was updated from ${file.from} to ${file.to}.`
+    writeUpdateFile(home, outcome(file, 'done', message))
+  } else {
+    const message = `The update to Bazilion ${file.to} was interrupted, so ${running} runs on.`
+    writeUpdateFile(home, outcome(file, 'failed', message))
+  }
+  dropLeftovers(install)
+  return null
 }

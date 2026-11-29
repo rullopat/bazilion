@@ -190,6 +190,9 @@ export function VersionCard({ version, update }: { version: string; update: Upda
               tone="warning"
               title={`Bazilion ${latest} needs Node.js ${status.needsNode}, which this install does not have.`}
             >
+              {status.updater.command && !status.updater.bringsNode && (
+                <p className="m-0">Install that Node.js first, then update Bazilion.</p>
+              )}
               {status.updater.command && <ByHand command={status.updater.command} />}
             </Notice>
           )}

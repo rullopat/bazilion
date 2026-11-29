@@ -13,34 +13,45 @@ releases** on that card switches this off (the `BAZILION_UPDATE_CHECK` setting);
 
 **Update now** on that card, or `bazilion update` in a terminal, updates Bazilion:
 
-1. After you confirm, it waits for the turns that are running to finish; **Do not update**, or
-   `bazilion update --cancel`, gives it up meanwhile. Background jobs are stopped and their
-   Agents told, as at any restart.
+1. After you confirm, it waits for the turns that are running to finish, and for what a helper
+   or a background job that just ended has to tell its Agent; **Do not update**, or
+   `bazilion update --cancel`, gives it up meanwhile. Background jobs still running are stopped
+   and their Agents told, as at any restart.
 2. Bazilion stops, and npm installs the release beside the one that was running; then the two
    change places. A release that cannot be downloaded changes nothing.
 3. The new release starts. Open pages say **Updating Bazilion** and come back by themselves; all
    of it takes about a minute.
-4. If the new release does not start, the release before is put back and started. When the new
-   one had already upgraded the database, the copy from before that upgrade is put back as well,
-   and the upgraded database is kept as `upgrades/bazilion-failed-update-<version>-<time>.db`.
-   Every page says that the update failed, and the Version card keeps what the release said,
-   until you dismiss it. What the release had changed in other files of the home stays.
+4. If the new release does not start (it ends with an error, or does not answer within five
+   minutes), the release before is put back and started. When the new one had already upgraded
+   the database, the copy from before that upgrade is put back as well, and the upgraded
+   database is kept as `upgrades/bazilion-failed-update-<version>-<time>.db`: what Bazilion
+   wrote to it in those minutes is there, not in the one put back. Every page says that the
+   update failed, and the Version card keeps what the release said, until you dismiss it. What
+   the release had changed in other files of the home stays.
+
+An update is over when the new release has answered, or the one before is back. Stopping Bazilion
+before that (Ctrl+C, a stop of the service, a power cut) puts nothing back: the next start goes
+on where the update was, with the release before still kept in case the new one does not start.
+Should Bazilion not start at all after a power cut during an update, run the installer again
+(below); it installs the release anew and keeps the home.
 
 Bazilion can update itself when it was started by `bazilion dashboard`, as the Bazilion app on
 macOS and the service on Linux start it, and was installed by the one-line installer or by
-`npm install -g` into a folder you may write. Otherwise the card and `bazilion update` say why and
-give the command to run: a source checkout, an install that needs `sudo`, a daemon started alone
-with `bazilion serve`, or a release that needs a newer Node.js than this install has (the
-installer brings its own).
+`npm install -g` into a folder you may write. Otherwise the card and `bazilion update` say why,
+and give the command to run where there is one: a source checkout, an install that needs `sudo`,
+a daemon started alone with `bazilion serve`, or a release that needs a newer Node.js than this
+install has (the installer brings its own; with npm, install that Node.js first).
 
 The update is carried out by the `bazilion dashboard` that was running. It stays the release it
 was until Bazilion is next started from nothing (a login, a restart of the service); the daemon
 and the web UI it runs are the new release. The daemon and that process pass the update to each
-other in `update.json` in the home, which is removed when you dismiss the outcome.
+other in `update.json` in the home, which is removed when you dismiss the outcome. While one
+`bazilion dashboard` carries an update out, a second one started on the same home refuses.
 
-The registry asked, and installed from, is npm's own, or the one `npm_config_registry` names
-where Bazilion was started; `bazilion app install` and `bazilion service install` keep it for the
-service they make.
+The registry asked, and installed from, is npm's own, or the one the `npm_config_registry`
+environment variable names where Bazilion was started; `bazilion app install` and
+`bazilion service install` keep it for the service they make. A registry set only in an `.npmrc`
+is the one npm installs from, but not the one asked for the latest release.
 
 ## By hand
 

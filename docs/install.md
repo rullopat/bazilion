@@ -51,8 +51,9 @@ Run `bazilion app install` again after moving or upgrading the install it runs; 
 app and restarts the service. `bazilion app status` says whether both are there and running;
 `bazilion app remove` stops the service and removes the app, the service file and its log, and
 keeps your data. A Bazilion already running on the same ports, such as `bazilion dashboard` in a
-terminal, keeps them: the service starts once that one stops, or at the next login. A home other
-than `~/.bazilion` (`BAZILION_HOME`) gets a service of its own, named after it.
+terminal, keeps them: the service starts at the next login, or when you run `bazilion open` once
+that one has stopped. A home other than `~/.bazilion` (`BAZILION_HOME`) gets a service of its
+own, named after it.
 
 ## The background service (Linux)
 
@@ -69,7 +70,8 @@ it is not set.
 Run `bazilion service install` again after moving the install; it restarts the service.
 `bazilion service status` says whether it is there and running; `bazilion service remove` stops
 and removes it, and keeps your data. `bazilion open` starts a stopped service, then opens the web
-UI. A home other than `~/.bazilion` gets a service of its own, named after it.
+UI. A Bazilion already running on the same ports keeps them, as on a Mac. A home other than
+`~/.bazilion` gets a service of its own, named after it.
 
 ## Signing in
 

@@ -1,21 +1,26 @@
 // Updating Bazilion (BAZ-113), the daemon's part: which release is out, the wait for running
 // turns, the request it leaves for whoever started it, and the outcome it reads back.
 
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import {
   compareReleases,
   isReleaseVersion,
+  isUpdateFile,
+  isVersion,
   nodeSatisfies,
   parseUpdater,
   type UpdateFile,
   type UpdateStatus,
 } from '@bazilion/api-types'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { openConfig } from '../../src/core/index.ts'
+import { createProfile, openConfig, spawnAgent } from '../../src/core/index.ts'
 import { registerAgent, unregisterAgent } from '../../src/lib/agent-cancel.ts'
+import { signalLiveChange } from '../../src/lib/live-signal.ts'
+import { _resetSchedulerForTest, startScheduler } from '../../src/lib/scheduler.ts'
 import { _resetUpdatesForTest, startUpdates } from '../../src/lib/update.ts'
 import { BAZILION_VERSION } from '../../src/lib/version.ts'
+import { _resetWakesForTest, queueWake, takeWakes } from '../../src/lib/wakes.ts'
 import { configRouter } from '../../src/routes/config.ts'
 import { updateRouter } from '../../src/routes/update.ts'
 import { makeTestEnv, type TestEnv } from '../core/helpers.ts'
@@ -52,6 +57,8 @@ beforeEach(() => {
 })
 afterEach(() => {
   _resetUpdatesForTest()
+  _resetSchedulerForTest()
+  _resetWakesForTest()
   vi.unstubAllEnvs()
   vi.unstubAllGlobals()
   env.cleanup()
@@ -80,6 +87,25 @@ test('release versions compare by their numbers, and a Node.js range is a caret 
   expect(compareReleases('0.9.0', '0.10.0')).toBeLessThan(0)
   expect(compareReleases('1.0.0', '1.0.0')).toBe(0)
   expect(() => compareReleases('1.0', '1.0.0')).toThrow('not a release version: 1.0')
+  // A Bazilion that is a prerelease compares too: it is older than its release, and nothing
+  // but a release is ever offered.
+  expect(isVersion('1.0.0-rc.1')).toBe(true)
+  expect(isVersion('1.0.0-')).toBe(false)
+  expect(compareReleases('1.0.0', '1.0.0-rc.1')).toBeGreaterThan(0)
+  expect(compareReleases('1.0.0-rc.1', '0.71.0')).toBeGreaterThan(0)
+  expect(compareReleases('1.0.0-rc.2', '1.0.0-rc.10')).toBeLessThan(0)
+  expect(compareReleases('1.0.0-rc.1', '1.0.0-rc.1')).toBe(0)
+  expect(compareReleases('1.0.0-rc', '1.0.0-rc.1')).toBeLessThan(0)
+  expect(compareReleases('1.0.0-beta', '1.0.0-rc')).toBeLessThan(0)
+
+  const file = { from: '1.0.0-rc.1', to: '1.0.0', requestedAt: 1, state: 'starting' }
+  expect(isUpdateFile(file)).toBe(true)
+  expect(isUpdateFile({ ...file, by: 4711, copies: ['bazilion-schema-5-x.db'] })).toBe(true)
+  // What is installed is a release, and what the file carries is what it says it is.
+  expect(isUpdateFile({ ...file, to: '1.0.1-rc.1' })).toBe(false)
+  expect(isUpdateFile({ ...file, to: '1.0.0; rm -rf /' })).toBe(false)
+  expect(isUpdateFile({ ...file, copies: 'all of them' })).toBe(false)
+  expect(isUpdateFile({ ...file, by: '4711' })).toBe(false)
 
   expect(nodeSatisfies('26.12.1', '^26.12.1')).toBe(true)
   expect(nodeSatisfies('26.13.0', '^26.12.1')).toBe(true)
@@ -95,6 +121,9 @@ test('release versions compare by their numbers, and a Node.js range is a caret 
     inPlace: false,
     why: 'a checkout',
   })
+  expect(parseUpdater('{"inPlace":true,"command":"the installer line","bringsNode":true}')).toEqual(
+    { inPlace: true, command: 'the installer line', bringsNode: true },
+  )
 })
 
 test('the registry is asked for the latest release, and a failure is said, not thrown', async () => {
@@ -214,6 +243,98 @@ test('an update waits for the running turns, then leaves its request and ends th
   expect(await status()).toMatchObject({ phase: 'restarting', target: NEWER })
   // It cannot be given up any more.
   expect((await updateRouter.request('/', { method: 'DELETE' })).status).toBe(409)
+})
+
+test('an update waits for what a helper has to tell its Agent, which would not outlive the daemon', async () => {
+  vi.stubEnv('BAZILION_UPDATER', IN_PLACE)
+  createProfile(env.db, env.paths, { id: 'base', defaultModel: 'anthropic:claude-opus-4-6' })
+  const agent = spawnAgent(env.db, env.paths, { profileId: 'base', teamId: env.teamId })
+  startScheduler()
+  startUpdates(restart)
+  await check()
+  // A helper has just ended: its answer waits for the scheduler to make a turn of it.
+  queueWake({
+    id: 'helper:1',
+    agentId: agent.id,
+    conversationId: 'main',
+    summary: 'Your helper finished',
+    text: 'Its answer',
+    at: Date.now(),
+  })
+
+  expect(await (await start(NEWER)).json()).toMatchObject({
+    phase: 'waiting',
+    running: { turns: 1 },
+  })
+  await answered()
+  expect(restart).not.toHaveBeenCalled()
+
+  // The wake has become a turn and that turn has ended (or the wake was no longer wanted).
+  takeWakes(agent.id)
+  signalLiveChange()
+  expect(restart).toHaveBeenCalledTimes(1)
+  expect(written().state).toBe('requested')
+})
+
+test('wakes nothing will make a turn of do not hold an update', async () => {
+  vi.stubEnv('BAZILION_UPDATER', IN_PLACE)
+  startUpdates(restart)
+  await check()
+  // No scheduler runs (BAZILION_SCHEDULER=off), and the Agent is not there either.
+  queueWake({
+    id: 'helper:1',
+    agentId: 'gone',
+    conversationId: 'main',
+    summary: 'Your helper finished',
+    text: 'Its answer',
+    at: Date.now(),
+  })
+  await start(NEWER)
+  await answered()
+  expect(restart).toHaveBeenCalledTimes(1)
+
+  // The same with a scheduler: the Agent of that wake is gone.
+  _resetUpdatesForTest()
+  rmSync(file())
+  restart.mockReset()
+  startScheduler()
+  startUpdates(restart)
+  await check()
+  await start(NEWER)
+  await answered()
+  expect(restart).toHaveBeenCalledTimes(1)
+})
+
+test.skipIf(process.getuid?.() === 0)(
+  'a request that cannot be written updates nothing, and the update can be asked for again',
+  async () => {
+    vi.stubEnv('BAZILION_UPDATER', IN_PLACE)
+    startUpdates(restart)
+    await check()
+    const said = vi.spyOn(console, 'error').mockImplementation(() => {})
+    chmodSync(env.home, 0o555)
+    try {
+      await start(NEWER)
+      await answered()
+    } finally {
+      chmodSync(env.home, 0o755)
+    }
+    expect(restart).not.toHaveBeenCalled()
+    expect(said.mock.calls[0]?.[0]).toContain('could not be written, so nothing is updated')
+    said.mockRestore()
+    expect(await status()).toMatchObject({ phase: 'idle', target: null, available: true })
+
+    await start(NEWER)
+    await answered()
+    expect(restart).toHaveBeenCalledTimes(1)
+  },
+)
+
+test('the registry named in capitals is asked too, as npm reads it', async () => {
+  vi.stubEnv('npm_config_registry', undefined)
+  vi.stubEnv('NPM_CONFIG_REGISTRY', 'http://capitals.test')
+  await check()
+  expect(asked).toEqual(['http://capitals.test/bazilion/latest'])
 })
 
 test('with nothing running the daemon ends once its answer has left', async () => {

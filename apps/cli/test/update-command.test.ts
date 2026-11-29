@@ -13,6 +13,8 @@ const [major = 0, minor = 0, patch = 0] = pkg.version.split('.').map(Number)
 const NEWER = `${major}.${minor}.${patch + 1}`
 
 let latest = pkg.version
+/** The Node.js the latest release asks for. */
+let node = '^26.12.1'
 let registry: Server
 let server: TestServer
 beforeAll(async () => {
@@ -22,7 +24,7 @@ beforeAll(async () => {
       return
     }
     response.writeHead(200, { 'content-type': 'application/json' })
-    response.end(JSON.stringify({ version: latest, engines: { node: '^26.12.1' } }))
+    response.end(JSON.stringify({ version: latest, engines: { node } }))
   })
   await new Promise<void>((resolve) => registry.listen(0, '127.0.0.1', resolve))
   server = await startTestServer({
@@ -71,6 +73,25 @@ test('it says which release is out, and how this install is updated', async () =
     phase: 'idle',
     updater: { inPlace: false },
   })
+})
+
+test('a release that needs another Node.js is said before how to update', async () => {
+  latest = NEWER
+  node = '^99.0.0'
+  try {
+    const checked = await server.cli(['update', '--check'])
+    expect(checked.exitCode).toBe(0)
+    expect(checked.stdout).toContain(
+      `Bazilion ${NEWER} needs Node.js ^99.0.0, which this install does not have.`,
+    )
+    expect(checked.stdout).not.toContain('Update with:  bazilion update')
+    const refused = await server.cli(['update', '--yes'])
+    expect(refused.exitCode).toBe(1)
+    expect(refused.stderr).toContain(`Bazilion ${NEWER} needs Node.js ^99.0.0`)
+  } finally {
+    node = '^26.12.1'
+    await server.cli(['update', '--check'])
+  }
 })
 
 test('nothing waits, so there is nothing to give up; and the look is a setting', async () => {

@@ -3,7 +3,7 @@
 // - The check. Once the daemon listens, and once a day after, it asks the npm registry for the
 //   latest `bazilion` release; the BAZILION_UPDATE_CHECK setting stops that. The registry is
 //   npm's own unless `npm_config_registry` names another, which npm then installs from too.
-// - The update. `startUpdate` waits until no turn runs, writes `update.json` in the home and has
+// - The update. `startUpdate` waits until no turn runs or is about to, writes `update.json` in the home and has
 //   the daemon end with UPDATE_EXIT_CODE. The process that started the daemon (`bazilion
 //   dashboard`) installs the release, starts Bazilion again and puts the previous release back
 //   when the new one does not start; the daemon that then runs reads how it went from that file.
@@ -34,6 +34,7 @@ import { getCtx } from './ctx.ts'
 import { runningHelpersTotal } from './helpers.ts'
 import { runningJobsTotal } from './jobs.ts'
 import { onLiveChange, signalLiveChange } from './live-signal.ts'
+import { wakesDue } from './scheduler.ts'
 import { effectiveValue } from './setting-fields.ts'
 import { BAZILION_VERSION } from './version.ts'
 
@@ -87,11 +88,21 @@ function changed(): void {
   signalLiveChange()
 }
 
+/** npm reads the name in either case; a registry named only in an `.npmrc` is not seen here. */
 function registry(): string {
-  return (process.env.npm_config_registry?.trim() || 'https://registry.npmjs.org').replace(
-    /\/+$/,
-    '',
-  )
+  return (
+    process.env.npm_config_registry?.trim() ||
+    process.env.NPM_CONFIG_REGISTRY?.trim() ||
+    'https://registry.npmjs.org'
+  ).replace(/\/+$/, '')
+}
+
+/**
+ * The turns an update waits for: those that run, helpers, and the wakes that are about to
+ * become a turn (what a helper or a job has to tell its Agent).
+ */
+function turnsToWaitFor(): number {
+  return activeTurnCount() + runningHelpersTotal() + wakesDue()
 }
 
 /** How this install is updated: what the process that started the daemon said, if one did. */
@@ -231,7 +242,7 @@ export function updateStatus(): UpdateStatus {
     updater: how,
     phase: onItsWay ? 'restarting' : current.phase,
     target: onItsWay ?? current.target,
-    running: { turns: activeTurnCount() + runningHelpersTotal(), jobs: runningJobsTotal() },
+    running: { turns: turnsToWaitFor(), jobs: runningJobsTotal() },
     last: outcomeOf(file),
     whatsNew: WHATS_NEW_URL,
   }
@@ -295,17 +306,28 @@ export function proceedWhenIdle(): void {
   const whenIdle = () => {
     const version = current.target
     if (current.phase !== 'waiting' || version === null) return
-    if (activeTurnCount() + runningHelpersTotal() > 0) return
+    if (turnsToWaitFor() > 0) return
     current.stopWaiting?.()
     current.stopWaiting = null
+    try {
+      writeUpdateFile({
+        from: BAZILION_VERSION,
+        to: version,
+        requestedAt: Date.now(),
+        state: 'requested',
+      })
+    } catch (error) {
+      // Nothing was asked of whoever started the daemon: Bazilion runs on as it is.
+      current.phase = 'idle'
+      current.target = null
+      changed()
+      console.error(
+        `update: ${updateFile()} could not be written, so nothing is updated: ${error instanceof Error ? error.message : error}`,
+      )
+      return
+    }
     current.phase = 'restarting'
     changed()
-    writeUpdateFile({
-      from: BAZILION_VERSION,
-      to: version,
-      requestedAt: Date.now(),
-      state: 'requested',
-    })
     console.log(`bazilion is updating from ${BAZILION_VERSION} to ${version}`)
     // In this same step, so that no turn starts between the look above and the stop.
     current.restart?.()

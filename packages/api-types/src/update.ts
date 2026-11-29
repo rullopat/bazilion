@@ -27,6 +27,8 @@ export interface Updater {
   why?: string
   /** The command that updates this install by hand. */
   command?: string
+  /** That command brings the Node.js a release needs (the installer does; npm does not). */
+  bringsNode?: boolean
 }
 
 /** `waiting`: for running turns to finish; `restarting`: the daemon is stopping for the update. */
@@ -88,12 +90,23 @@ export interface StartUpdateRequest {
  * `update.json` in the home. The daemon writes `requested` and ends with UPDATE_EXIT_CODE; the
  * process that started it goes through the next states, and the daemon that then starts reads
  * how it went. `seen` is set once the person has dismissed the outcome.
+ *
+ * `starting` lasts until the new release has answered: an update cut short in it (a power cut, a
+ * stop) is gone on with at the next start, with the previous release still kept.
  */
 export interface UpdateFile {
+  /** The release that ran when the update was asked for; it may be a prerelease. */
   from: string
   to: string
   requestedAt: number
   state: 'requested' | 'installing' | 'starting' | 'done' | 'failed'
+  /** The process carrying the update out, while it is on its way. */
+  by?: number
+  /**
+   * From `starting` on: the copies of the database that were in `upgrades/` before the new
+   * release first started, so that the one its upgrade made can be told from them.
+   */
+  copies?: string[]
   finishedAt?: number
   message?: string
   detail?: string
@@ -101,22 +114,52 @@ export interface UpdateFile {
 }
 
 const RELEASE = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/
+const VERSION =
+  /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?$/
 
 /** A release version as Bazilion publishes them: three numbers, nothing after. */
 export function isReleaseVersion(text: unknown): text is string {
   return typeof text === 'string' && RELEASE.test(text)
 }
 
-/** Negative when release `a` is older than `b`, positive when newer, 0 when the same. */
+/** A release version, or a prerelease of one (`1.0.0-rc.1`). */
+export function isVersion(text: unknown): text is string {
+  return typeof text === 'string' && VERSION.test(text)
+}
+
+/** The parts of a prerelease compare as numbers when both are, else as text; fewer parts are older. */
+function comparePrereleases(a: string, b: string): number {
+  const left = a.split('.')
+  const right = b.split('.')
+  for (let index = 0; index < Math.max(left.length, right.length); index++) {
+    const [one, other] = [left[index], right[index]]
+    if (one === undefined) return -1
+    if (other === undefined) return 1
+    if (one === other) continue
+    const [oneIsNumber, otherIsNumber] = [/^\d+$/.test(one), /^\d+$/.test(other)]
+    if (oneIsNumber && otherIsNumber) return Number(one) - Number(other)
+    if (oneIsNumber !== otherIsNumber) return oneIsNumber ? -1 : 1
+    return one < other ? -1 : 1
+  }
+  return 0
+}
+
+/**
+ * Negative when version `a` is older than `b`, positive when newer, 0 when the same. A
+ * prerelease is older than its release, as in semver.
+ */
 export function compareReleases(a: string, b: string): number {
-  const left = RELEASE.exec(a)
-  const right = RELEASE.exec(b)
+  const left = VERSION.exec(a)
+  const right = VERSION.exec(b)
   if (!left || !right) throw new Error(`not a release version: ${left ? b : a}`)
   for (const part of [1, 2, 3]) {
     const difference = Number(left[part]) - Number(right[part])
     if (difference !== 0) return difference
   }
-  return 0
+  if (left[4] === undefined || right[4] === undefined) {
+    return left[4] === right[4] ? 0 : left[4] === undefined ? 1 : -1
+  }
+  return comparePrereleases(left[4], right[4])
 }
 
 /**
@@ -151,6 +194,7 @@ export function parseUpdater(raw: string | undefined): Updater | null {
       inPlace: value.inPlace,
       ...(typeof value.why === 'string' ? { why: value.why } : {}),
       ...(typeof value.command === 'string' ? { command: value.command } : {}),
+      ...(value.bringsNode === true ? { bringsNode: true } : {}),
     }
   } catch {
     return null
@@ -162,10 +206,13 @@ export function isUpdateFile(value: unknown): value is UpdateFile {
   if (!value || typeof value !== 'object') return false
   const file = value as Record<string, unknown>
   return (
-    isReleaseVersion(file.from) &&
+    isVersion(file.from) &&
     isReleaseVersion(file.to) &&
     typeof file.requestedAt === 'number' &&
     typeof file.state === 'string' &&
-    ['requested', 'installing', 'starting', 'done', 'failed'].includes(file.state)
+    ['requested', 'installing', 'starting', 'done', 'failed'].includes(file.state) &&
+    (file.by === undefined || (typeof file.by === 'number' && Number.isSafeInteger(file.by))) &&
+    (file.copies === undefined ||
+      (Array.isArray(file.copies) && file.copies.every((name) => typeof name === 'string')))
   )
 }

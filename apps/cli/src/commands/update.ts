@@ -23,6 +23,19 @@ function byHand(status: UpdateStatus): string[] {
   ]
 }
 
+/** The same when the release needs a Node.js this install does not have. */
+function needsNode(status: UpdateStatus): string[] {
+  const { command, bringsNode } = status.updater
+  return [
+    `Bazilion ${status.latest} needs Node.js ${status.needsNode}, which this install does not have.`,
+    ...(command && !bringsNode ? ['Install that Node.js first.'] : []),
+    ...(command ? [`${bringsNode ? 'Update it with' : 'Then update with'}:  ${command}`] : []),
+  ]
+}
+
+/** What a proxy in front of Bazilion answers while Bazilion is away. */
+const AWAY = [502, 503, 504]
+
 export const updateCommand = defineCommand({
   meta: {
     name: 'update',
@@ -63,18 +76,12 @@ export const updateCommand = defineCommand({
     console.log(`Bazilion ${status.latest} is out; this is ${status.current}.`)
     console.log(`What's new: ${status.whatsNew}`)
     if (args.check) {
-      if (status.updater.inPlace && !status.needsNode) console.log('Update with:  bazilion update')
+      if (status.needsNode) for (const line of needsNode(status)) console.log(line)
+      else if (status.updater.inPlace) console.log('Update with:  bazilion update')
       else for (const line of byHand(status)) console.log(line)
       return
     }
-    if (status.needsNode) {
-      throw new Error(
-        [
-          `Bazilion ${status.latest} needs Node.js ${status.needsNode}, which this install does not have.`,
-          ...(status.updater.command ? [`Update it with:  ${status.updater.command}`] : []),
-        ].join('\n'),
-      )
-    }
+    if (status.needsNode) throw new Error(needsNode(status).join('\n'))
     if (!status.updater.inPlace) {
       throw new Error(['This install cannot update itself.', ...byHand(status)].join('\n'))
     }
@@ -103,7 +110,7 @@ export const updateCommand = defineCommand({
         now = await client.get<UpdateStatus>('/api/update')
       } catch (error) {
         // A refusal is an answer; anything else is Bazilion being away while it restarts.
-        if (error instanceof ApiClientError) throw error
+        if (error instanceof ApiClientError && !AWAY.includes(error.status)) throw error
         say(`installing Bazilion ${target} and starting it (Ctrl+C stops waiting, not the update)…`)
         await sleep(POLL_MS)
         continue

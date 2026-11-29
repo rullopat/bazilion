@@ -4,9 +4,10 @@
 #
 #   bash scripts/repack-release.sh <package.tgz> <version> <folder> [how]
 #
-# It writes <folder>/bazilion-<version>.tgz. `how` makes a release that fails:
+# It writes <folder>/bazilion-<version>.tgz. `how` makes a release that fails, or is slow:
 #   broken     its daemon ends as soon as it starts
 #   upgrades   its daemon upgrades the database (a table more), then ends
+#   slow       its daemon waits twenty seconds before it starts
 #
 # The version is in package.json and, built in, in dist/cli.js and dist/daemon.js.
 
@@ -37,6 +38,10 @@ case "$how" in
   broken)
     sed -i.bak "2s/^/${stop}\\
 /" dist/daemon.js
+    ;;
+  slow)
+    sed -i.bak '2s/^/await new Promise((resolve) => setTimeout(resolve, 20000));\
+/' dist/daemon.js
     ;;
   upgrades)
     last="$(ls dist/migrations | sort | tail -n 1)"

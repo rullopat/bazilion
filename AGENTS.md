@@ -88,7 +88,11 @@ Paths in this section are relative to `apps/daemon/`.
   beside the running one, swaps them, starts it and puts the previous release (and the database
   from before an upgrade) back when it does not answer. That code runs while its own package is
   not at its place, so it must not load anything late. A dashboard started that way hands the
-  next update request up instead of handling it (`BAZILION_SUPERVISED`).
+  next update request up instead of handling it (`BAZILION_SUPERVISED`). An update is over only
+  when the new release has answered or the previous one is back: stopped or cut short before
+  that, the next `bazilion dashboard` goes on with it (`unfinishedUpdate`). The dashboard that
+  carried an update out keeps running the code of the release it was until the service next
+  starts, so a mistake there outlives the release that fixes it.
 - Agent fetches go through `src/runtime/tools/web-ssrf.ts`, browser traffic through
   `src/lib/browser/proxy.ts`. Bazilion's own credentials are removed from worker, shell and MCP
   environments (`toolEnvironment` in `src/runtime/shell/security.ts`).
@@ -136,8 +140,9 @@ Daemon paths are again relative to `apps/daemon/`.
   you use, set `SKIP_OPENING_APP=1`: the app opens your browser, and its 127.0.0.1 session
   cookie would replace the one of your own Bazilion. It also updates the install as **Update
   now** does, against a stand-in registry (`scripts/release-registry.mjs`) that offers the same
-  package under the next version numbers (`scripts/repack-release.sh`): one release that works
-  and one that does not start.
+  package under the next version numbers (`scripts/repack-release.sh`): one release that works,
+  one that does not start, and a slow one during whose start Bazilion is stopped and started
+  again. Under a service it also ends the daemon alone, which must bring Bazilion back.
 - `e2e/` drives the built package in Chrome on a scratch home against a stand-in model server
   (`model-server.ts`, scripted per conversation), with the Paperboat demo (`demo.ts`); the
   instance has a stand-in registry too (`instance.release` says which release is the latest). A test

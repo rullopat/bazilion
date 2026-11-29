@@ -90,7 +90,7 @@ const installCmd = defineCommand({
     console.log(`app:       ${shown(layout.app)}`)
     console.log(
       elsewhere
-        ? `service:   ${layout.label}; another Bazilion already runs on these ports (a terminal?), so this one starts once that one stops, or when you log in`
+        ? `service:   ${layout.label}; another Bazilion already runs on these ports (a terminal?), so this one starts when you next log in, or once that one has stopped and you run \`bazilion open\``
         : `service:   ${layout.label}, running; it starts again when you log in`,
     )
     console.log(`dashboard: ${webUrl}`)

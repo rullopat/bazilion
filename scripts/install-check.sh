@@ -7,13 +7,15 @@
 # 54321 and 54322 unless BAZILION_DAEMON_PORT and BAZILION_PORT say otherwise. On macOS it then
 # opens the Bazilion app once, restarts it after a crash, installs again and removes it all. On
 # Linux it uses the service the installer started where systemd runs one, and starts and stops
-# `bazilion dashboard` elsewhere.
+# `bazilion dashboard` elsewhere. Under a service it also ends the daemon alone, which the
+# service must answer by starting Bazilion again.
 #
 # On both it then updates Bazilion as **Update now** does (`bazilion update`), against a stand-in
 # registry (scripts/release-registry.mjs, port 54323 unless BAZILION_REGISTRY_PORT says
 # otherwise) that offers the same package under the next version numbers: one release that
-# works, which must be running afterwards, and one whose daemon does not start, after which the
-# release before it must be back.
+# works, which must be running afterwards, one whose daemon does not start, after which the
+# release before it must be back, and one that is slow to start: Bazilion is stopped while it
+# starts, which must put nothing back, and the next start must go on with the update.
 #
 # Opening the app opens the default browser signed in, and a browser keeps cookies per host, not
 # per port: on a computer where you use Bazilion, that session would replace yours. CI opens it;
@@ -63,6 +65,7 @@ fail() {
 bazilion() {
   env -i HOME="$user_home" USER="${USER:-runner}" PATH=/usr/bin:/bin:/usr/sbin:/sbin LANG=en_US.UTF-8 \
     BAZILION_SERVER="http://127.0.0.1:${daemon_port}" \
+    ${use_registry:+npm_config_registry="$registry_url"} \
     "${user_home}/.local/bin/bazilion" "$@"
 }
 run_installer() {
@@ -95,13 +98,16 @@ check_link() {
 }
 
 # The stand-in registry, run by the Node the installer brought: the package itself, a next
-# release that works and one after it whose daemon does not start. Nothing is newer at first.
+# release that works, one after it whose daemon does not start and one that is slow to start.
+# Nothing is newer at first.
 start_registry() {
   local releases="${scratch}/releases"
   bash "${root}/scripts/repack-release.sh" "$package" "$next" "$releases" >/dev/null
   bash "${root}/scripts/repack-release.sh" "$package" "$broken" "$releases" broken >/dev/null
+  bash "${root}/scripts/repack-release.sh" "$package" "$slow" "$releases" slow >/dev/null
   "${user_home}/.local/share/bazilion/node/bin/node" "${root}/scripts/release-registry.mjs" \
-    "$registry_port" "$package" "${releases}/bazilion-${next}.tgz" "${releases}/bazilion-${broken}.tgz" \
+    "$registry_port" "$package" "${releases}/bazilion-${next}.tgz" \
+    "${releases}/bazilion-${broken}.tgz" "${releases}/bazilion-${slow}.tgz" \
     >"${scratch}/registry.log" 2>&1 &
   registry=$!
   wait_until 30 "the stand-in registry did not start" curl -sf -o /dev/null "${registry_url}/bazilion/latest"
@@ -130,6 +136,50 @@ check_updates() {
     fail "the failed update did not say that ${next} is back: $said"
   [ "$(bazilion --version)" = "$next" ] || fail "after the failed update the installed version is not ${next}"
   wait_until 120 "Bazilion does not answer after the failed update" answers
+
+  # `stop_bazilion` and `start_bazilion` are what stops and starts Bazilion where this runs.
+  step "an update stopped while the release starts goes on at the next start"
+  local kept="${user_home}/.local/share/bazilion/lib/node_modules/.bazilion-previous" asking
+  latest_is "$slow"
+  # Without the function, so that $! is the command itself, which waits until it is ended.
+  env -i HOME="$user_home" PATH=/usr/bin:/bin BAZILION_SERVER="http://127.0.0.1:${daemon_port}" \
+    "${user_home}/.local/bin/bazilion" update --yes >"${scratch}/update.log" 2>&1 &
+  asking=$!
+  wait_until 120 "the update did not get as far as starting ${slow}" update_is starting
+  stop_bazilion
+  kill "$asking" 2>/dev/null || true
+  wait "$asking" 2>/dev/null || true
+  wait_until 60 "Bazilion did not stop" down
+  [ "$(bazilion --version)" = "$slow" ] || fail "stopping Bazilion took ${slow} away again"
+  [ -d "$kept" ] || fail "${next} is no longer kept, though ${slow} never answered"
+  update_is starting || fail "the stopped update is no longer on its way: $(cat "${user_home}/.bazilion/update.json")"
+  start_bazilion
+  wait_until 180 "the update to ${slow} was not gone on with" update_is done
+  wait_until 120 "Bazilion does not answer after the update that was stopped" answers
+  wait_until 60 "${next} is still kept after ${slow} answered" gone "$kept"
+  [ "$(bazilion update --check)" = "Bazilion ${slow} is the newest release." ] ||
+    fail "after the update that was stopped Bazilion does not say it is the newest release"
+}
+# Where a service keeps Bazilion running: the daemon dies, `bazilion dashboard` ends with it
+# (the web UI is of no use alone), and the service starts both again.
+check_daemon_restart() {
+  step "a daemon that dies is started again, $1"
+  local was
+  was="$(cat "${user_home}/.bazilion/daemon.pid")"
+  kill -9 "$was"
+  wait_until 90 "Bazilion did not come back after its daemon died" another_daemon_than "$was"
+}
+another_daemon_than() {
+  local now
+  now="$(cat "${user_home}/.bazilion/daemon.pid")"
+  [ -n "$now" ] && [ "$now" != "$1" ] && answers &&
+    curl -sf -o /dev/null "http://127.0.0.1:${daemon_port}/api/health"
+}
+gone() { [ ! -e "$1" ]; }
+# What `update.json` in the home says of the update to the slow release.
+update_is() {
+  grep -q "\"to\": \"${slow}\"" "${user_home}/.bazilion/update.json" &&
+    grep -q "\"state\": \"$1\"" "${user_home}/.bazilion/update.json"
 }
 
 step "install"
@@ -143,6 +193,7 @@ version="$(tar -xzOf "$package" package/package.json | sed -n 's/.*"version": "\
 IFS=. read -r major minor patch <<<"$version"
 next="${major}.${minor}.$((patch + 1))"
 broken="${major}.${minor}.$((patch + 2))"
+slow="${major}.${minor}.$((patch + 3))"
 
 if [ "$(uname -s)" = Darwin ]; then
   app="${user_home}/Applications/Bazilion.app"
@@ -164,6 +215,7 @@ if [ "$(uname -s)" = Darwin ]; then
   launchctl kill SIGKILL "$service"
   sleep 2
   wait_until 60 "the service did not come back after a crash" answers
+  check_daemon_restart "as installed"
 
   step "uninstall waits for the app to go"
   if bazilion uninstall --yes 2>"${scratch}/uninstall.err"; then fail "uninstall ran beside the app"; fi
@@ -178,7 +230,15 @@ if [ "$(uname -s)" = Darwin ]; then
   }
   check_link "$(printf '%s\n' "$output" | grep -o "${web}/api/login/link?code=[A-Za-z0-9_-]*")"
 
+  # launchd starts a service only once it has ended: the stop waits for that.
+  stopped() { launchctl print "$service" | grep -q 'state = not running'; }
+  stop_bazilion() {
+    launchctl kill SIGTERM "$service"
+    wait_until 90 "the service did not stop" stopped
+  }
+  start_bazilion() { launchctl kickstart "$service"; }
   check_updates
+  check_daemon_restart "after the updates"
   launchctl print "$service" | grep -q 'state = running' || fail "the service is not running after the updates"
 
   step "remove"
@@ -189,6 +249,8 @@ if [ "$(uname -s)" = Darwin ]; then
 elif bazilion service status 2>/dev/null | grep -q ', running'; then
   # systemd runs services for this user: the installer started Bazilion as one.
   check_link "$(printf '%s\n' "$output" | grep -o "${web}/api/login/link?code=[A-Za-z0-9_-]*")"
+
+  check_daemon_restart "as installed"
 
   step "uninstall waits for the service to go"
   if bazilion uninstall --yes 2>"${scratch}/uninstall.err"; then fail "uninstall ran beside the service"; fi
@@ -203,7 +265,13 @@ elif bazilion service status 2>/dev/null | grep -q ', running'; then
   }
   check_link "$(printf '%s\n' "$output" | grep -o "${web}/api/login/link?code=[A-Za-z0-9_-]*")"
 
+  # Taking the service away stops it as systemd stops any service; making it starts it.
+  stop_bazilion() { bazilion service remove >/dev/null; }
+  start_bazilion() {
+    bazilion service install --port "$web_port" --daemon-port "$daemon_port" >/dev/null
+  }
   check_updates
+  check_daemon_restart "after the updates"
   bazilion service status | grep -q ', running' || fail "the service is not running after the updates"
 
   step "remove"
@@ -213,11 +281,19 @@ elif bazilion service status 2>/dev/null | grep -q ', running'; then
 else
   step "dashboard"
   start_registry
-  # Without the function, so that $! is the dashboard itself (env and the command exec into it).
-  env -i HOME="$user_home" PATH=/usr/bin:/bin npm_config_registry="$registry_url" \
-    "${user_home}/.local/bin/bazilion" dashboard --no-open \
-    --port "$web_port" --daemon-port "$daemon_port" >"${scratch}/dashboard.log" 2>&1 &
-  dashboard=$!
+  start_bazilion() {
+    # Without the function, so that $! is the dashboard itself (env and the command exec into it).
+    env -i HOME="$user_home" PATH=/usr/bin:/bin npm_config_registry="$registry_url" \
+      "${user_home}/.local/bin/bazilion" dashboard --no-open \
+      --port "$web_port" --daemon-port "$daemon_port" >>"${scratch}/dashboard.log" 2>&1 &
+    dashboard=$!
+  }
+  stop_bazilion() {
+    kill "$dashboard"
+    wait "$dashboard" || true
+    dashboard=""
+  }
+  start_bazilion
   wait_until 120 "the dashboard did not start" answers
   check_link "$(bazilion open --print --port "$web_port" --daemon-port "$daemon_port")"
 

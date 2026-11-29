@@ -11,8 +11,11 @@ import {
   carryOutUpdate,
   describeInstall,
   follow,
+  STOP_MS,
   type Started,
-  settleInterruptedUpdate,
+  tryRelease,
+  type UpdateSteps,
+  unfinishedUpdate,
   updaterFor,
 } from '../update.ts'
 import { daemonEntry, nodeArgs } from './serve.ts'
@@ -127,6 +130,13 @@ function spawnProcess(label: string, entry: string, env: NodeJS.ProcessEnv): Chi
   })
 }
 
+function hasEnded(child: ChildProcess): boolean {
+  return child.exitCode !== null || child.signalCode !== null
+}
+
+/** Told to stop while Bazilion was still starting. */
+class Stopped extends Error {}
+
 export const dashboardCommand = defineCommand({
   meta: {
     name: 'dashboard',
@@ -167,11 +177,150 @@ export const dashboardCommand = defineCommand({
     const home = resolveCliPaths().home
     const updater =
       (supervised && process.env.BAZILION_UPDATER) || JSON.stringify(updaterFor(install, true))
-    if (!supervised) settleInterruptedUpdate(home, install, pkg.version)
+
+    // From its first update on, this process only keeps a Bazilion running: the release that
+    // was installed, or the previous one, each started as its own `bazilion dashboard`.
+    const keepRunning = async (
+      first: (steps: UpdateSteps<Running>) => Promise<Running | null>,
+    ): Promise<void> => {
+      const entry = join(install.packageDir ?? '', 'dist', 'cli.js')
+      const stop = new AbortController()
+      let running: Running | undefined
+      // The whole of what runs is told to stop, so that it stops even if this process is gone
+      // before it has (a terminal that was closed).
+      const onSignal = (): void => {
+        stop.abort()
+        running?.tell('SIGTERM')
+      }
+      for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) process.on(signal, onSignal)
+
+      const start = (): Running => {
+        const child = spawn(
+          process.execPath,
+          [
+            entry,
+            'dashboard',
+            '--no-open',
+            '--port',
+            webPort,
+            '--host',
+            webHost,
+            '--daemon-port',
+            daemonPort,
+            '--daemon-host',
+            daemonHost,
+          ],
+          {
+            env: { ...process.env, BAZILION_SUPERVISED: '1', BAZILION_UPDATER: updater },
+            stdio: ['ignore', 'pipe', 'pipe'],
+            // A process group of its own: it, the daemon and the web UI it starts can then be
+            // told to stop, or ended, together.
+            detached: true,
+          },
+        )
+        const output = follow(child)
+        const tell = (signal: NodeJS.Signals): void => {
+          if (child.pid === undefined) return
+          try {
+            process.kill(-child.pid, signal)
+          } catch {
+            // Nothing of it is left.
+          }
+        }
+        let notStarted = false
+        const ended = new Promise<number | null>((resolve) => {
+          child.on('error', () => {
+            notStarted = true
+            resolve(null)
+          })
+          // It stops what it started before it ends. What is left when it has ended was left
+          // behind (it was killed, or failed while starting), and must not outlive it: the
+          // daemon would keep the home, the web UI its port.
+          child.on('exit', () => tell('SIGKILL'))
+          child.on('close', resolve)
+        })
+        const answers = Promise.all([
+          // The dashboard started here waits that long for each of the two itself, then ends.
+          waitFor(`${daemonUrl}/api/health`, 'bazilion daemon', 2 * START_MS, child),
+          waitFor(webUrl, 'bazilion web UI', 2 * START_MS, child),
+        ]).then(
+          () => 'yes' as const,
+          async () => {
+            // It still runs and never answered, or it could not be started at all.
+            if (notStarted || !hasEnded(child)) return 'no' as const
+            await ended
+            // One that fails to start ends with an error; one told to stop ends without.
+            const stopped =
+              child.exitCode === 0 ||
+              child.signalCode === 'SIGTERM' ||
+              child.signalCode === 'SIGINT' ||
+              child.signalCode === 'SIGHUP'
+            return stopped ? ('stopped' as const) : ('no' as const)
+          },
+        )
+        running = {
+          ended,
+          answers,
+          tell,
+          tail: output.tail,
+          stop: async () => {
+            if (!notStarted && !hasEnded(child)) {
+              tell('SIGTERM')
+              // One that hangs is ended, with everything it started.
+              const late = setTimeout(() => tell('SIGKILL'), STOP_MS)
+              await ended
+              clearTimeout(late)
+            }
+            await ended
+          },
+        }
+        return running
+      }
+
+      const steps: UpdateSteps<Running> = {
+        home,
+        install,
+        start,
+        say: console.log,
+        stop: stop.signal,
+      }
+      let current = await first(steps)
+      while (true) {
+        if (current === null) {
+          // Stopped before a Bazilion was running. Told to by a signal, that is no failure;
+          // otherwise whoever keeps Bazilion running (the service) starts it again.
+          process.exitCode = stop.signal.aborted ? 0 : 1
+          return
+        }
+        // Told to stop while the release was being installed: the Bazilion just started stops.
+        if (stop.signal.aborted) await current.stop()
+        const code = await current.ended
+        if (code === UPDATE_EXIT_CODE && !stop.signal.aborted) {
+          current = await carryOutUpdate(steps)
+          continue
+        }
+        process.exitCode = stop.signal.aborted ? 0 : (code ?? 1)
+        return
+      }
+    }
+
+    // An update that was cut short before the new release had answered is gone on with.
+    const unfinished = supervised ? null : unfinishedUpdate(home, install, pkg.version)
+    if (unfinished) {
+      console.log(`update: going on with the update to Bazilion ${unfinished.to}`)
+      await keepRunning((steps) => tryRelease(steps, unfinished))
+      return
+    }
 
     const children: ChildProcess[] = []
+    const ends: Promise<void>[] = []
     let daemon: ChildProcess | undefined
     let signalled = false
+    let updating = false
+    /** The first of the two that ended by itself, and with what. */
+    let lost: { label: string; code: number } | undefined
+    /** Bazilion could not start: what was started is being stopped. */
+    let giving = false
     const terminateChildren = (): void => {
       for (const child of children) {
         try {
@@ -182,6 +331,35 @@ export const dashboardCommand = defineCommand({
     const onSignal = (): void => {
       signalled = true
       terminateChildren()
+    }
+    // Before anything is started: a stop that comes while Bazilion starts stops what was
+    // started so far.
+    process.on('SIGINT', onSignal)
+    process.on('SIGTERM', onSignal)
+    const stillWanted = (): void => {
+      if (signalled) throw new Stopped()
+    }
+    const run = (label: string, entry: string, env: NodeJS.ProcessEnv): ChildProcess => {
+      stillWanted()
+      const child = spawnProcess(label, entry, env)
+      children.push(child)
+      ends.push(
+        new Promise((resolve) => {
+          child.on('error', () => resolve())
+          child.on('close', (code) => {
+            if (!signalled && !updating && !lost && !giving) {
+              // The daemon asks for an update: the web UI stops too, and both start again
+              // after it. Otherwise one of the two ended by itself, and the other is of no
+              // use alone: it stops, and whoever keeps Bazilion running starts both again.
+              if (child === daemon && code === UPDATE_EXIT_CODE) updating = true
+              else lost = { label, code: code ?? 1 }
+              terminateChildren()
+            }
+            resolve()
+          })
+        }),
+      )
+      return child
     }
 
     try {
@@ -195,13 +373,12 @@ export const dashboardCommand = defineCommand({
           )
         }
         console.log(`starting bazilion daemon at ${daemonUrl}`)
-        daemon = spawnProcess('daemon', daemonEntry, {
+        daemon = run('bazilion daemon', daemonEntry, {
           ...process.env,
           HOST: daemonHost,
           PORT: daemonPort,
           BAZILION_UPDATER: updater,
         })
-        children.push(daemon)
         await waitFor(`${daemonUrl}/api/health`, 'bazilion daemon', START_MS, daemon)
       }
 
@@ -220,16 +397,16 @@ export const dashboardCommand = defineCommand({
           )
         }
         console.log(`starting bazilion web UI at ${webUrl}`)
-        const web = spawnProcess('web UI', webServerEntry, {
+        const web = run('bazilion web UI', webServerEntry, {
           ...process.env,
           WEB_HOST: webHost,
           WEB_PORT: webPort,
           BAZILION_DAEMON: daemonUrl,
           BAZILION_WEB_DIST: webDist,
         })
-        children.push(web)
         await waitFor(webUrl, 'bazilion web UI', START_MS, web)
       }
+      stillWanted()
 
       console.log('')
       console.log(`dashboard: ${webUrl}`)
@@ -242,117 +419,49 @@ export const dashboardCommand = defineCommand({
         console.log('sign in:   bazilion open (or the token: bazilion token show-local)')
       }
     } catch (err) {
-      terminateChildren()
-      throw err
+      // An update asked for while the web UI was still starting is carried out below.
+      if (!updating) {
+        giving = true
+        terminateChildren()
+        // What was started ends before this does, so that nothing of it is left behind.
+        await Promise.all(ends)
+        if (signalled) {
+          process.exitCode = 0
+          return
+        }
+        // Which of the two ended says more than which one was being waited for.
+        if (lost && !(err instanceof Stopped)) {
+          throw new Error(`the ${lost.label} ended while Bazilion was starting`)
+        }
+        throw err
+      }
     }
 
     if (children.length === 0) return
-
-    process.on('SIGINT', onSignal)
-    process.on('SIGTERM', onSignal)
-
-    let updating = false
-    await new Promise<void>((resolve) => {
-      let remaining = children.length
-      for (const child of children) {
-        child.on('close', (code) => {
-          remaining--
-          // The daemon asks for an update: the web UI stops too, and both start again after it.
-          if (child === daemon && code === UPDATE_EXIT_CODE && !signalled) {
-            updating = true
-            terminateChildren()
-          } else if (!signalled && !updating && code && code !== 0) process.exitCode = code
-          if (remaining === 0) resolve()
-        })
-      }
-    })
+    await Promise.all(ends)
 
     if (signalled) {
       process.exitCode = 0
       return
     }
-    if (!updating) return
+    if (!updating) {
+      if (lost?.code) process.exitCode = lost.code
+      return
+    }
     if (supervised) {
       process.exitCode = UPDATE_EXIT_CODE
       return
     }
-
-    // From here on this process only keeps a Bazilion running: the release that was installed,
-    // or the previous one, each started as its own `bazilion dashboard`.
-    const entry = join(install.packageDir ?? '', 'dist', 'cli.js')
-    type Running = Started & { child: ChildProcess; ended: Promise<number | null> }
-    let running: Running | undefined
     process.removeListener('SIGINT', onSignal)
     process.removeListener('SIGTERM', onSignal)
-    const forward = (signal: NodeJS.Signals) => () => {
-      signalled = true
-      try {
-        running?.child.kill(signal)
-      } catch {}
-    }
-    process.on('SIGINT', forward('SIGINT'))
-    process.on('SIGTERM', forward('SIGTERM'))
-
-    const start = (): Running => {
-      const child = spawn(
-        process.execPath,
-        [
-          entry,
-          'dashboard',
-          '--no-open',
-          '--port',
-          webPort,
-          '--host',
-          webHost,
-          '--daemon-port',
-          daemonPort,
-          '--daemon-host',
-          daemonHost,
-        ],
-        {
-          env: { ...process.env, BAZILION_SUPERVISED: '1', BAZILION_UPDATER: updater },
-          stdio: ['inherit', 'pipe', 'pipe'],
-        },
-      )
-      const output = follow(child)
-      const ended = new Promise<number | null>((resolve) => {
-        child.on('error', () => resolve(null))
-        child.on('close', resolve)
-      })
-      const answers = Promise.race([
-        ended.then(() => false),
-        Promise.all([
-          // The dashboard started here waits that long for each of the two itself, then ends.
-          waitFor(`${daemonUrl}/api/health`, 'bazilion daemon', 2 * START_MS),
-          waitFor(webUrl, 'bazilion web UI', 2 * START_MS),
-        ]).then(
-          () => true,
-          () => false,
-        ),
-      ])
-      running = {
-        child,
-        ended,
-        answers,
-        tail: output.tail,
-        stop: async () => {
-          try {
-            child.kill('SIGTERM')
-          } catch {}
-          await ended
-        },
-      }
-      return running
-    }
-
-    while (true) {
-      const current = await carryOutUpdate({ home, install, start, say: console.log })
-      // Asked to stop while the release was being installed: the Bazilion just started stops.
-      if (signalled) await current.stop()
-      const code = await current.ended
-      if (code === UPDATE_EXIT_CODE && !signalled) continue
-      process.exitCode = signalled ? 0 : (code ?? 1)
-      return
-    }
+    await keepRunning(carryOutUpdate)
   },
 })
+
+/** A Bazilion started as its own `bazilion dashboard`, for the process that carries updates out. */
+type Running = Started & {
+  /** Resolves with its exit status once it, and all it started, are gone. */
+  ended: Promise<number | null>
+  /** Signal it and everything it started. */
+  tell: (signal: NodeJS.Signals) => void
+}

@@ -1,7 +1,8 @@
 // Updating Bazilion (BAZ-113), the part `bazilion dashboard` carries out: which installs it can
-// replace, the new release staged beside the running one and swapped in, and the previous one
-// (with its database) put back when the new one does not start. npm is a script that stands in
-// for it; the installer's run in CI (scripts/install-check.sh) updates a real install.
+// replace, the new release staged beside the running one and swapped in, the previous one (with
+// its database) put back when the new one does not start, and an update that was cut short gone
+// on with. npm is a script that stands in for it; the installer's run in CI
+// (scripts/install-check.sh) updates a real install.
 
 import {
   chmodSync,
@@ -23,12 +24,15 @@ import {
   describeInstall,
   type Install,
   manualCommand,
+  putBack,
   putDatabaseBack,
   readUpdateFile,
   type Started,
-  settleInterruptedUpdate,
   stageRelease,
   swapIn,
+  tryRelease,
+  type UpdateSteps,
+  unfinishedUpdate,
   updaterFor,
   writeUpdateFile,
 } from '../src/update.ts'
@@ -63,6 +67,8 @@ function installed(version: string): Install {
 prefix="$4"
 version="\${8#bazilion@}"
 if [ "$version" = 0.0.0 ]; then echo "npm error 404 no such release" >&2; exit 1; fi
+# A download that takes long: it ends when npm is told to stop.
+if [ "$version" = 9.9.9 ]; then touch "$prefix.started"; sleep 30 & wait $!; fi
 mkdir -p "$prefix/lib/node_modules/bazilion/dist"
 [ "$version" = 0.0.1 ] || printf '%s' "$version" > "$prefix/lib/node_modules/bazilion/dist/cli.js"
 echo "added 1 package"
@@ -91,7 +97,7 @@ function starter(install: Install, broken: string[] = []) {
     const release = runs(install)
     started.push(release)
     return {
-      answers: Promise.resolve(!broken.includes(release)),
+      answers: Promise.resolve(broken.includes(release) ? 'no' : 'yes'),
       tail: () => `${release} said why`,
       stop: async () => {
         stopped++
@@ -99,6 +105,15 @@ function starter(install: Install, broken: string[] = []) {
     }
   }
   return { start, started, stopped: () => stopped }
+}
+
+/** What `bazilion dashboard` gives the update: nobody tells Bazilion to stop unless `stop` does. */
+function steps(
+  install: Install,
+  start: () => Started,
+  more: Partial<UpdateSteps<Started>> = {},
+): UpdateSteps<Started> {
+  return { home, install, start, say: () => {}, stop: new AbortController().signal, ...more }
 }
 
 test('an install is one the installer made, one of npm, a source checkout or something else', () => {
@@ -114,6 +129,8 @@ test('an install is one the installer made, one of npm, a source checkout or som
   expect(updaterFor(byInstaller, true)).toEqual({
     inPlace: true,
     command: 'curl -fsSL https://bazilion.com/install.sh | bash',
+    // The installer brings the Node.js a release needs; npm, below, does not.
+    bringsNode: true,
   })
   // `bazilion serve` does not start Bazilion again: the daemon is told so.
   const served = updaterFor(byInstaller, false)
@@ -202,13 +219,30 @@ test('an update that goes well leaves the new release running and says so', asyn
   writeUpdateFile(home, request('1.1.0'))
   const bazilion = starter(install)
   const said: string[] = []
-  await carryOutUpdate({ home, install, start: bazilion.start, say: (line) => said.push(line) })
+  // While the release starts, `update.json` says who carries the update out and which copies
+  // of the database were there before.
+  writeFileSync(join(home, 'upgrades', 'bazilion-schema-4-2026-01-01T00-00-00-000Z.db'), 'older')
+  let meanwhile: UpdateFile | null = null
+  const start = (): Started => {
+    meanwhile = readUpdateFile(home)
+    return bazilion.start()
+  }
+  await carryOutUpdate(steps(install, start, { say: (line) => said.push(line) }))
 
+  expect(meanwhile).toMatchObject({
+    state: 'starting',
+    by: process.pid,
+    copies: ['bazilion-schema-4-2026-01-01T00-00-00-000Z.db'],
+  })
   expect(bazilion.started).toEqual(['1.1.0'])
   expect(runs(install)).toBe('1.1.0')
   expect(modules(install)).toEqual(['bazilion'])
-  expect(readUpdateFile(home)).toMatchObject({
+  expect(readUpdateFile(home)).toEqual({
+    from: '1.0.0',
+    to: '1.1.0',
+    requestedAt: 1_000,
     state: 'done',
+    finishedAt: expect.any(Number),
     message: 'Bazilion was updated from 1.0.0 to 1.1.0.',
   })
   expect(said.at(-1)).toBe('update: Bazilion was updated from 1.0.0 to 1.1.0.')
@@ -218,7 +252,7 @@ test('a release that cannot be installed leaves the running one, started again',
   const install = installed('1.0.0')
   writeUpdateFile(home, request('0.0.0'))
   const bazilion = starter(install)
-  await carryOutUpdate({ home, install, start: bazilion.start, say: () => {} })
+  await carryOutUpdate(steps(install, bazilion.start))
 
   expect(bazilion.started).toEqual(['1.0.0'])
   expect(modules(install)).toEqual(['bazilion'])
@@ -233,11 +267,11 @@ test('a release that does not start is stopped, and the previous one is back', a
   const install = installed('1.0.0')
   writeUpdateFile(home, request('1.1.0'))
   const bazilion = starter(install, ['1.1.0'])
-  const back = await carryOutUpdate({ home, install, start: bazilion.start, say: () => {} })
+  const back = await carryOutUpdate(steps(install, bazilion.start))
 
   expect(bazilion.started).toEqual(['1.1.0', '1.0.0'])
   expect(bazilion.stopped()).toBe(1)
-  expect(await back.answers).toBe(true)
+  expect(await back?.answers).toBe('yes')
   expect(runs(install)).toBe('1.0.0')
   expect(modules(install)).toEqual(['bazilion'])
   expect(readUpdateFile(home)).toMatchObject({
@@ -267,7 +301,7 @@ test('the database a release upgraded before it failed is put back as it was', a
     }
     return bazilion.start()
   }
-  await carryOutUpdate({ home, install, start, say: () => {} })
+  await carryOutUpdate(steps(install, start))
 
   expect(readFileSync(database, 'utf8')).toBe('as 1.0.0 left it')
   expect(existsSync(`${database}-wal`)).toBe(false)
@@ -287,13 +321,114 @@ test('the database a release upgraded before it failed is put back as it was', a
   // A release that failed before it touched the database leaves it alone.
   expect(putDatabaseBack(home, databaseCopies(home), '1.2.0')).toBeNull()
   expect(readFileSync(database, 'utf8')).toBe('as 1.0.0 left it')
+  // So does an update that does not know which copies were there before: an earlier copy is
+  // never taken for the one this update made.
+  expect(putDatabaseBack(home, null, '1.2.0')).toBeNull()
+  expect(readFileSync(database, 'utf8')).toBe('as 1.0.0 left it')
+  expect(databaseCopies(home)).toEqual(['bazilion-schema-4-2026-01-01T00-00-00-000Z.db'])
+})
+
+test('the copy put back is the one from before the first upgrade, whatever its schema number', () => {
+  const database = join(home, 'bazilion.db')
+  writeFileSync(database, 'at schema 11')
+  writeFileSync(join(home, 'upgrades', 'bazilion-schema-9-2026-11-29T10-00-00-000Z.db'), 'at 9')
+  writeFileSync(join(home, 'upgrades', 'bazilion-schema-10-2026-11-29T10-00-01-000Z.db'), 'at 10')
+  expect(putDatabaseBack(home, [], '1.1.0')).not.toBeNull()
+  expect(readFileSync(database, 'utf8')).toBe('at 9')
+})
+
+test('Bazilion told to stop while the release starts keeps both releases for the next start', async () => {
+  const install = installed('1.0.0')
+  const database = join(home, 'bazilion.db')
+  writeFileSync(database, 'as 1.0.0 left it')
+  writeUpdateFile(home, request('1.1.0'))
+  const stop = new AbortController()
+  let stopped = 0
+  // The release upgrades the database, then is told to stop before it has answered: its start
+  // ends as one that failed would, and only the stop tells the two apart.
+  const start = (): Started => {
+    writeFileSync(join(home, 'upgrades', 'bazilion-schema-5-2026-11-29T10-00-00-000Z.db'), 'copy')
+    writeFileSync(database, 'upgraded by 1.1.0')
+    return {
+      answers: new Promise((resolve) =>
+        setTimeout(() => {
+          stop.abort()
+          resolve('no')
+        }, 10),
+      ),
+      tail: () => '',
+      stop: async () => {
+        stopped++
+      },
+    }
+  }
+  expect(await carryOutUpdate(steps(install, start, { stop: stop.signal }))).toBeNull()
+
+  expect(stopped).toBe(1)
+  expect(runs(install)).toBe('1.1.0')
+  expect(modules(install)).toEqual(['.bazilion-previous', 'bazilion'])
+  expect(readFileSync(database, 'utf8')).toBe('upgraded by 1.1.0')
+  expect(readUpdateFile(home)).toMatchObject({ state: 'starting', copies: [] })
+
+  // The same when only the release was told to stop, by someone else.
+  const told: Started = {
+    answers: Promise.resolve('stopped'),
+    tail: () => '',
+    stop: async () => {},
+  }
+  const file = readUpdateFile(home)
+  if (!file) throw new Error('no update.json')
+  expect(
+    await tryRelease(
+      steps(install, () => told),
+      file,
+    ),
+  ).toBeNull()
+  expect(modules(install)).toEqual(['.bazilion-previous', 'bazilion'])
+  expect(readUpdateFile(home)?.state).toBe('starting')
+})
+
+test('Bazilion told to stop while npm installs stops npm and changes nothing', async () => {
+  const install = installed('1.0.0')
+  writeUpdateFile(home, request('9.9.9'))
+  const stop = new AbortController()
+  const bazilion = starter(install)
+  const staging = join(install.prefix ?? '', 'lib', 'node_modules', '.bazilion-next')
+  const carried = carryOutUpdate(steps(install, bazilion.start, { stop: stop.signal }))
+  await expect.poll(() => existsSync(`${staging}.started`)).toBe(true)
+  const before = Date.now()
+  stop.abort()
+
+  expect(await carried).toBeNull()
+  // npm was ended, not waited for.
+  expect(Date.now() - before).toBeLessThan(10_000)
+  expect(bazilion.started).toEqual([])
+  expect(runs(install)).toBe('1.0.0')
+  expect(existsSync(staging)).toBe(false)
+  expect(readUpdateFile(home)).toMatchObject({
+    state: 'failed',
+    message: 'The update to Bazilion 9.9.9 was stopped before it was installed, so 1.0.0 runs on.',
+  })
+})
+
+test('the previous release comes back by renames, so a cut leaves a whole release in place', () => {
+  const install = installed('1.0.0')
+  const dir = join(install.prefix ?? '', 'lib', 'node_modules')
+  mkdirSync(join(dir, '.bazilion-next', 'dist'), { recursive: true })
+  writeFileSync(join(dir, '.bazilion-next', 'dist', 'cli.js'), '1.1.0')
+  swapIn(install, join(dir, '.bazilion-next'))
+  putBack(install)
+  expect(runs(install)).toBe('1.0.0')
+  // The release that failed is still whole, beside it, until the update is over.
+  expect(readFileSync(join(dir, '.bazilion-failed', 'dist', 'cli.js'), 'utf8')).toBe('1.1.0')
+  expect(modules(install)).toEqual(['.bazilion-failed', 'bazilion'])
 })
 
 test('without a request Bazilion is started as it is', async () => {
   const install = installed('1.0.0')
   const bazilion = starter(install)
   const said: string[] = []
-  await carryOutUpdate({ home, install, start: bazilion.start, say: (line) => said.push(line) })
+  await carryOutUpdate(steps(install, bazilion.start, { say: (line) => said.push(line) }))
   expect(bazilion.started).toEqual(['1.0.0'])
   expect(said[0]).toContain('left no request')
   expect(readUpdateFile(home)).toBeNull()
@@ -303,21 +438,99 @@ test('without a request Bazilion is started as it is', async () => {
   expect(readUpdateFile(home)).toBeNull()
 })
 
-test('an update that was cut short is settled by which release runs at the next start', () => {
-  const install = installed('1.1.0')
-  mkdirSync(join(install.prefix ?? '', 'lib', 'node_modules', '.bazilion-previous'))
-  writeUpdateFile(home, { ...request('1.1.0'), state: 'starting' })
-  settleInterruptedUpdate(home, install, '1.1.0')
-  expect(readUpdateFile(home)).toMatchObject({ state: 'done' })
-  expect(modules(install)).toEqual(['bazilion'])
+/** The new release in place, the previous one kept: where an update is while the release starts. */
+function midUpdate(): Install {
+  const install = installed('1.0.0')
+  const dir = join(install.prefix ?? '', 'lib', 'node_modules')
+  mkdirSync(join(dir, '.bazilion-next', 'dist'), { recursive: true })
+  writeFileSync(join(dir, '.bazilion-next', 'dist', 'cli.js'), '1.1.0')
+  swapIn(install, join(dir, '.bazilion-next'))
+  return install
+}
 
+test('an update cut short while the release started is gone on with, and can still go back', async () => {
+  const install = midUpdate()
+  const database = join(home, 'bazilion.db')
+  const copy = 'bazilion-schema-5-2026-11-29T10-00-00-000Z.db'
+  // The release had upgraded the database before the cut.
+  writeFileSync(join(home, 'upgrades', copy), 'as 1.0.0 left it')
+  writeFileSync(database, 'upgraded by 1.1.0')
+  writeUpdateFile(home, { ...request('1.1.0'), state: 'starting', by: 999_999_999, copies: [] })
+
+  // The release that starts next is the new one: it is not taken as done unseen.
+  const file = unfinishedUpdate(home, install, '1.1.0')
+  expect(file).toMatchObject({ state: 'starting', by: process.pid, copies: [] })
+  expect(modules(install)).toEqual(['.bazilion-previous', 'bazilion'])
+  if (!file) throw new Error('nothing to go on with')
+
+  // It does not start this time either: the previous release and its database are back.
+  const bazilion = starter(install, ['1.1.0'])
+  await tryRelease(steps(install, bazilion.start), file)
+  expect(bazilion.started).toEqual(['1.1.0', '1.0.0'])
+  expect(runs(install)).toBe('1.0.0')
+  expect(readFileSync(database, 'utf8')).toBe('as 1.0.0 left it')
+  expect(modules(install)).toEqual(['bazilion'])
+  expect(readUpdateFile(home)).toMatchObject({ state: 'failed' })
+  expect(readUpdateFile(home)?.message).toContain('did not start, so 1.0.0 is back')
+})
+
+test('an update cut short before the release ever started takes the copies that are there as earlier ones', () => {
+  const install = midUpdate()
+  writeFileSync(join(home, 'upgrades', 'bazilion-schema-4-2026-01-01T00-00-00-000Z.db'), 'older')
+  writeUpdateFile(home, { ...request('1.1.0'), state: 'installing' })
+  expect(unfinishedUpdate(home, install, '1.1.0')).toMatchObject({
+    state: 'starting',
+    copies: ['bazilion-schema-4-2026-01-01T00-00-00-000Z.db'],
+  })
+})
+
+test('an update cut short is settled by which release is installed when nothing is kept', () => {
+  // The release asked for runs and nothing is kept: it is done.
+  const install = installed('1.1.0')
+  writeUpdateFile(home, { ...request('1.1.0'), state: 'starting', copies: [] })
+  expect(unfinishedUpdate(home, install, '1.1.0')).toBeNull()
+  expect(readUpdateFile(home)).toMatchObject({
+    state: 'done',
+    message: 'Bazilion was updated from 1.0.0 to 1.1.0.',
+  })
+
+  // Another release runs: the update did not happen, and what it left beside it goes.
+  const dir = join(install.prefix ?? '', 'lib', 'node_modules')
+  for (const left of ['.bazilion-previous', '.bazilion-next', '.bazilion-failed']) {
+    mkdirSync(join(dir, left))
+  }
   writeUpdateFile(home, { ...request('1.2.0'), state: 'installing' })
-  settleInterruptedUpdate(home, install, '1.1.0')
+  expect(unfinishedUpdate(home, install, '1.1.0')).toBeNull()
   expect(readUpdateFile(home)).toMatchObject({
     state: 'failed',
     message: 'The update to Bazilion 1.2.0 was interrupted, so 1.1.0 runs on.',
   })
-  // An outcome is left as it is.
-  settleInterruptedUpdate(home, install, '1.2.0')
+  expect(modules(install)).toEqual(['bazilion'])
+
+  // An outcome is left as it is, and so is a home without an update.
+  expect(unfinishedUpdate(home, install, '1.2.0')).toBeNull()
   expect(readUpdateFile(home)?.state).toBe('failed')
+})
+
+test('a second `bazilion dashboard` refuses while the first still carries the update out', async () => {
+  const install = midUpdate()
+  // A process that runs, and is a `bazilion dashboard` by what it runs.
+  const { spawn } = await import('node:child_process')
+  const other = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)', 'dashboard'], {
+    stdio: 'ignore',
+  })
+  try {
+    writeUpdateFile(home, { ...request('1.1.0'), state: 'starting', by: other.pid, copies: [] })
+    expect(() => unfinishedUpdate(home, install, '1.1.0')).toThrow(
+      `Bazilion is being updated to 1.1.0 by another \`bazilion dashboard\` (process ${other.pid})`,
+    )
+    expect(readUpdateFile(home)?.state).toBe('starting')
+
+    // A process of that number that is something else (the number was given out again after a
+    // restart of the computer) does not hold the update.
+    writeUpdateFile(home, { ...request('1.1.0'), state: 'starting', by: process.ppid, copies: [] })
+    expect(unfinishedUpdate(home, install, '1.1.0')).toMatchObject({ by: process.pid })
+  } finally {
+    other.kill('SIGKILL')
+  }
 })

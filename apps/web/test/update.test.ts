@@ -6,6 +6,7 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, expect, test, vi } from 'vitest'
 import { VersionCard } from '../src/components/setup/SystemCards.tsx'
+import { _resetBuildForTest, noteServerBuild } from '../src/lib/build.ts'
 import { _resetUpdateForTest, noteUpdateStatus, useUpdateStore } from '../src/lib/update.tsx'
 
 const idle: UpdateStatus = {
@@ -29,6 +30,7 @@ const newer: UpdateStatus = { ...idle, latest: '0.69.0', available: true }
 
 afterEach(() => {
   _resetUpdateForTest()
+  _resetBuildForTest()
   vi.unstubAllGlobals()
 })
 
@@ -91,11 +93,25 @@ test('where it cannot, the card says why and gives the command', () => {
   expect(sudo).toContain('In a terminal:')
   expect(sudo).toContain('npm install -g bazilion@latest')
 
-  // A release that needs another Node.js is left to the installer.
-  const node = card({ ...newer, needsNode: '^28.0.0' })
+  // A release that needs another Node.js is left to the installer, which brings it.
+  const node = card({
+    ...newer,
+    needsNode: '^28.0.0',
+    updater: { ...newer.updater, bringsNode: true },
+  })
   expect(node).toContain('Bazilion 0.69.0 needs Node.js ^28.0.0')
   expect(node).toContain('curl -fsSL https://bazilion.com/install.sh | bash')
+  expect(node).not.toContain('Install that Node.js first')
   expect(node).not.toContain('Update now')
+  // npm would install the release for a Node.js that refuses to run it.
+  const byNpm = card({
+    ...newer,
+    needsNode: '^28.0.0',
+    updater: { inPlace: true, command: 'npm install -g bazilion@latest' },
+  })
+  expect(byNpm).toContain('Install that Node.js first, then update Bazilion.')
+  expect(byNpm).toContain('npm install -g bazilion@latest')
+  expect(byNpm).not.toContain('Update now')
 })
 
 test('an update that waits says for what, and the last one how it went', () => {
@@ -170,9 +186,11 @@ test('a page follows an update until the daemon says how it went', () => {
   expect(reload).not.toHaveBeenCalled()
 })
 
-test('when the release it installed answers, the page loads that release', () => {
+test('when the release it installed answers, a page of the release before loads that release', () => {
   const reload = vi.fn()
   vi.stubGlobal('window', { location: { reload } })
+  // The server has answered from another build than this page's.
+  noteServerBuild('the build of 0.69.0')
   noteUpdateStatus({ ...newer, phase: 'restarting', target: '0.69.0' })
   // Still being looked at by whoever started it.
   noteUpdateStatus({
@@ -188,4 +206,15 @@ test('when the release it installed answers, the page loads that release', () =>
   expect(reload).toHaveBeenCalledTimes(1)
   // Until the new page is there, this one still says that Bazilion is updating.
   expect(store()).toMatchObject({ following: '0.69.0', away: true })
+})
+
+test('a page that is the new release already does not load itself again', () => {
+  const reload = vi.fn()
+  vi.stubGlobal('window', { location: { reload } })
+  // Loaded since the update, it is handed the last thing the live feed kept: still restarting.
+  noteUpdateStatus({ ...idle, current: '0.69.0', phase: 'restarting', target: '0.69.0' })
+  expect(store().following).toBe('0.69.0')
+  noteUpdateStatus({ ...idle, current: '0.69.0', latest: '0.69.0' })
+  expect(reload).not.toHaveBeenCalled()
+  expect(store()).toMatchObject({ following: null, away: false })
 })
