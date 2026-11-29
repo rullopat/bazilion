@@ -90,7 +90,9 @@ Paths in this section are relative to `apps/daemon/`.
   not at its place, so it must not load anything late. A dashboard started that way hands the
   next update request up instead of handling it (`BAZILION_SUPERVISED`). An update is over only
   when the new release has answered or the previous one is back: stopped or cut short before
-  that, the next `bazilion dashboard` goes on with it (`unfinishedUpdate`). The dashboard that
+  that, the next `bazilion dashboard` goes on with it (`unfinishedUpdate`). A release started
+  that way is a process group of its own, stopped and ended as one, and ends at once when the
+  dashboard that watches it is gone (it holds the other end of its input). The dashboard that
   carried an update out keeps running the code of the release it was until the service next
   starts, so a mistake there outlives the release that fixes it.
 - Agent fetches go through `src/runtime/tools/web-ssrf.ts`, browser traffic through
@@ -142,7 +144,9 @@ Daemon paths are again relative to `apps/daemon/`.
   now** does, against a stand-in registry (`scripts/release-registry.mjs`) that offers the same
   package under the next version numbers (`scripts/repack-release.sh`): one release that works,
   one that does not start, and a slow one during whose start Bazilion is stopped and started
-  again. Under a service it also ends the daemon alone, which must bring Bazilion back.
+  again. Under a service it also ends the daemon alone, which must bring Bazilion back, and
+  after an update it kills the process that watches Bazilion, which must take Bazilion with it.
+  Unit tests do not reach a dashboard started by another one: this check is what does.
 - `e2e/` drives the built package in Chrome on a scratch home against a stand-in model server
   (`model-server.ts`, scripted per conversation), with the Paperboat demo (`demo.ts`); the
   instance has a stand-in registry too (`instance.release` says which release is the latest). A test

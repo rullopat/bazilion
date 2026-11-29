@@ -48,6 +48,8 @@ cleanup() {
   fi
   [ -n "$dashboard" ] && kill "$dashboard" 2>/dev/null || true
   [ -n "$registry" ] && kill "$registry" 2>/dev/null || true
+  # A check that failed may have left a Bazilion of this install behind, which nothing watches.
+  pkill -9 -f "$(basename "$scratch")/home/.local/share/bazilion/" 2>/dev/null || true
   rm -rf "$scratch"
 }
 trap cleanup EXIT
@@ -85,6 +87,7 @@ wait_until() { # seconds, description, command…
 }
 answers() { curl -sf -o /dev/null "$web/login"; }
 down() { ! curl -s -o /dev/null "$web/login"; }
+daemon_down() { ! curl -s -o /dev/null "http://127.0.0.1:${daemon_port}/api/health"; }
 # A sign-in link signs a browser in once: then it is refused.
 check_link() {
   local link="$1" jar="${scratch}/cookies"
@@ -128,6 +131,8 @@ check_updates() {
   wait_until 120 "Bazilion does not answer after the update" answers
   [ "$(bazilion update --check)" = "Bazilion ${next} is the newest release." ] ||
     fail "after the update Bazilion does not say it is the newest release"
+  # Now the process that was started first only watches the Bazilion it started.
+  crash_after_update
 
   step "a release that does not start is put back"
   latest_is "$broken"
@@ -160,6 +165,8 @@ check_updates() {
   [ "$(bazilion update --check)" = "Bazilion ${slow} is the newest release." ] ||
     fail "after the update that was stopped Bazilion does not say it is the newest release"
 }
+# What a service does about its process being killed after an update; nothing where none runs.
+crash_after_update() { :; }
 # Where a service keeps Bazilion running: the daemon dies, `bazilion dashboard` ends with it
 # (the web UI is of no use alone), and the service starts both again.
 check_daemon_restart() {
@@ -237,6 +244,19 @@ if [ "$(uname -s)" = Darwin ]; then
     wait_until 90 "the service did not stop" stopped
   }
   start_bazilion() { launchctl kickstart "$service"; }
+  # After an update the service's process only watches the Bazilion it started, which runs
+  # in a process group of its own. Killed, it must take that Bazilion with it: launchd ends
+  # only the service's own group, and a Bazilion left running would be in the way of the
+  # service when it starts again.
+  crash_after_update() {
+    step "a crash after an update is restarted"
+    local was
+    was="$(cat "${user_home}/.bazilion/daemon.pid")"
+    launchctl kill SIGKILL "$service"
+    wait_until 90 "Bazilion did not come back after the crash" another_daemon_than "$was"
+    launchctl print "$service" | grep -q 'state = running' ||
+      fail "the service does not run after a crash that followed an update"
+  }
   check_updates
   check_daemon_restart "after the updates"
   launchctl print "$service" | grep -q 'state = running' || fail "the service is not running after the updates"
@@ -299,10 +319,19 @@ else
 
   check_updates
 
-  step "stop"
-  kill "$dashboard"
-  wait "$dashboard" || true
+  # After an update the dashboard only watches the Bazilion it started. Killed, it must take
+  # that Bazilion with it.
+  step "a dashboard that is killed after an update takes Bazilion with it"
+  kill -9 "$dashboard"
+  wait "$dashboard" 2>/dev/null || true
   dashboard=""
+  wait_until 30 "Bazilion runs on without its dashboard" down
+  wait_until 30 "the daemon runs on without its dashboard" daemon_down
+  start_bazilion
+  wait_until 120 "the dashboard did not start again" answers
+
+  step "stop"
+  stop_bazilion
   wait_until 30 "the dashboard did not stop" down
 fi
 

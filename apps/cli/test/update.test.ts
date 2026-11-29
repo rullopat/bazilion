@@ -516,9 +516,15 @@ test('a second `bazilion dashboard` refuses while the first still carries the up
   const install = midUpdate()
   // A process that runs, and is a `bazilion dashboard` by what it runs.
   const { spawn } = await import('node:child_process')
-  const other = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)', 'dashboard'], {
-    stdio: 'ignore',
-  })
+  const cli = join(root, 'cli.js')
+  writeFileSync(cli, 'setTimeout(() => {}, 60000)')
+  const other = spawn(process.execPath, [cli, 'dashboard', '--no-open'], { stdio: 'ignore' })
+  // Not one: it only has the word in what it runs, as a test run of dashboard.test.ts has.
+  const unrelated = spawn(
+    process.execPath,
+    ['-e', 'setTimeout(() => {}, 60000)', 'apps/cli/test/dashboard.test.ts', 'dashboard'],
+    { stdio: 'ignore' },
+  )
   try {
     writeUpdateFile(home, { ...request('1.1.0'), state: 'starting', by: other.pid, copies: [] })
     expect(() => unfinishedUpdate(home, install, '1.1.0')).toThrow(
@@ -528,9 +534,15 @@ test('a second `bazilion dashboard` refuses while the first still carries the up
 
     // A process of that number that is something else (the number was given out again after a
     // restart of the computer) does not hold the update.
-    writeUpdateFile(home, { ...request('1.1.0'), state: 'starting', by: process.ppid, copies: [] })
+    writeUpdateFile(home, {
+      ...request('1.1.0'),
+      state: 'starting',
+      by: unrelated.pid,
+      copies: [],
+    })
     expect(unfinishedUpdate(home, install, '1.1.0')).toMatchObject({ by: process.pid })
   } finally {
     other.kill('SIGKILL')
+    unrelated.kill('SIGKILL')
   }
 })

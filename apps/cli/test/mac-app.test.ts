@@ -83,6 +83,8 @@ test('the service runs the dashboard from login on, restarts it when it fails, a
   expect(plist).toContain('<string>/h &lt;1&gt;</string>')
   expect(plist).toMatch(/<key>RunAtLoad<\/key>\s*<true\/>/)
   expect(plist).toMatch(/<key>SuccessfulExit<\/key>\s*<false\/>/)
+  // A minute to stop, as the Linux service gets: the daemon lets its turns settle first.
+  expect(plist).toMatch(/<key>ExitTimeOut<\/key>\s*<integer>60<\/integer>/)
   mkdirSync(join(layout.plist, '..'), { recursive: true })
   writeFileSync(layout.plist, plist)
   expect(installedPorts(layout)).toEqual({ web: '4422', daemon: '4421' })

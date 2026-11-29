@@ -41,8 +41,8 @@ const STAGING = '.bazilion-next'
 const ASIDE = '.bazilion-failed'
 /**
  * How long a Bazilion that was told to stop may take before what is left of it is ended. The
- * daemon gives its own stop 30 seconds (apps/daemon/src/index.ts); the Linux service has systemd
- * wait as long as this (linux-service.ts).
+ * daemon gives its own stop 30 seconds (apps/daemon/src/index.ts); the services have systemd
+ * and launchd wait as long as this (linux-service.ts, mac-app.ts).
  */
 export const STOP_MS = 60_000
 /** How much of what npm or the new release said is kept for the person to read. */
@@ -535,6 +535,9 @@ function commandOf(pid: number): string | null {
   return ps.status === 0 && ps.stdout.trim() !== '' ? ps.stdout : null
 }
 
+/** Bazilion's CLI, however it was started (the package, its command, the sources), told to `dashboard`. */
+const DASHBOARD = /(?:^|[\s/])(?:cli\.js|bazilion|index\.ts)\s+dashboard(?:\s|$)/
+
 /**
  * Whether the `bazilion dashboard` an update names as carrying it out still runs. After a
  * restart of the computer its number may be another process's, so what that process runs is
@@ -547,7 +550,7 @@ function stillCarriedOut(pid: number | undefined): boolean {
   } catch {
     return false
   }
-  return /\bdashboard\b/.test(commandOf(pid) ?? '')
+  return DASHBOARD.test(commandOf(pid) ?? '')
 }
 
 /**

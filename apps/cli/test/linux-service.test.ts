@@ -75,6 +75,7 @@ test('the unit runs the dashboard, again when it fails, with every word as it wa
     serviceUnit({ command: ['/bin/echo', '$HOME'], env: {}, workingDirectory: '/' }),
   ).toContain('ExecStart="/bin/echo" "$$HOME"')
   expect(unit).toContain('Restart=on-failure')
+  expect(unit).toContain('TimeoutStopSec=60')
   expect(unit).toContain('WantedBy=default.target')
   expect(unit).toContain('WorkingDirectory=/home/me\n')
 })

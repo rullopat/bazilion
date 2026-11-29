@@ -21,19 +21,22 @@ releases** on that card switches this off (the `BAZILION_UPDATE_CHECK` setting);
    change places. A release that cannot be downloaded changes nothing.
 3. The new release starts. Open pages say **Updating Bazilion** and come back by themselves; all
    of it takes about a minute.
-4. If the new release does not start (it ends with an error, or does not answer within five
-   minutes), the release before is put back and started. When the new one had already upgraded
-   the database, the copy from before that upgrade is put back as well, and the upgraded
-   database is kept as `upgrades/bazilion-failed-update-<version>-<time>.db`: what Bazilion
-   wrote to it in those minutes is there, not in the one put back. Every page says that the
-   update failed, and the Version card keeps what the release said, until you dismiss it. What
-   the release had changed in other files of the home stays.
+4. If the new release does not start (it ends with an error, or its daemon or its web UI does
+   not answer within five minutes), the release before is put back and started. When the new
+   one had already upgraded the database, the copy from before that upgrade is put back as
+   well, and the upgraded database is kept as
+   `upgrades/bazilion-failed-update-<version>-<time>.db`: what Bazilion wrote to it in those
+   minutes is there, not in the one put back. Every page says that the update failed, and the
+   Version card keeps what the release said, until you dismiss it. What the release had changed
+   in other files of the home stays.
 
 An update is over when the new release has answered, or the one before is back. Stopping Bazilion
-before that (Ctrl+C, a stop of the service, a power cut) puts nothing back: the next start goes
-on where the update was, with the release before still kept in case the new one does not start.
-Should Bazilion not start at all after a power cut during an update, run the installer again
-(below); it installs the release anew and keeps the home.
+while the release is still being downloaded gives the update up: the release that ran runs on,
+and the update can be asked for again. From then on, stopping it (Ctrl+C, a stop of the service,
+a power cut) puts nothing back: the next start goes on with the update, with the release before
+still kept in case the new one does not start. Should Bazilion not start at all after a power cut
+during an update, run the installer again (below); it installs the release anew and keeps the
+home.
 
 Bazilion can update itself when it was started by `bazilion dashboard`, as the Bazilion app on
 macOS and the service on Linux start it, and was installed by the one-line installer or by
@@ -46,7 +49,8 @@ The update is carried out by the `bazilion dashboard` that was running. It stays
 was until Bazilion is next started from nothing (a login, a restart of the service); the daemon
 and the web UI it runs are the new release. The daemon and that process pass the update to each
 other in `update.json` in the home, which is removed when you dismiss the outcome. While one
-`bazilion dashboard` carries an update out, a second one started on the same home refuses.
+`bazilion dashboard` carries an update out, a second one started on the same home refuses. If
+that process is killed, the Bazilion it runs ends with it, and the service starts Bazilion again.
 
 The registry asked, and installed from, is npm's own, or the one the `npm_config_registry`
 environment variable names where Bazilion was started; `bazilion app install` and

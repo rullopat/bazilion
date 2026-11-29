@@ -27,6 +27,7 @@ import { homedir, userInfo } from 'node:os'
 import { delimiter, dirname, join } from 'node:path'
 import { nodeArgs } from './commands/serve.ts'
 import { canonicalPath } from './paths.ts'
+import { STOP_MS } from './update.ts'
 
 export const APP_NAME = 'Bazilion'
 const DEFAULT_LABEL = 'com.bazilion.dashboard'
@@ -171,6 +172,8 @@ ${env}
   </dict>
   <key>ThrottleInterval</key>
   <integer>10</integer>
+  <key>ExitTimeOut</key>
+  <integer>${STOP_MS / 1000}</integer>
   <key>ProcessType</key>
   <string>Interactive</string>
   <key>StandardOutPath</key>

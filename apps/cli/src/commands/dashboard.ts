@@ -1,5 +1,5 @@
 import { type ChildProcess, spawn } from 'node:child_process'
-import { existsSync } from 'node:fs'
+import { existsSync, fstatSync } from 'node:fs'
 import { connect } from 'node:net'
 import { join } from 'node:path'
 import { UPDATE_EXIT_CODE } from '@bazilion/api-types'
@@ -186,11 +186,10 @@ export const dashboardCommand = defineCommand({
       const entry = join(install.packageDir ?? '', 'dist', 'cli.js')
       const stop = new AbortController()
       let running: Running | undefined
-      // The whole of what runs is told to stop, so that it stops even if this process is gone
-      // before it has (a terminal that was closed).
+      // What runs is told to stop, and ended if it hangs.
       const onSignal = (): void => {
         stop.abort()
-        running?.tell('SIGTERM')
+        void running?.stop()
       }
       for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) process.on(signal, onSignal)
 
@@ -212,7 +211,9 @@ export const dashboardCommand = defineCommand({
           ],
           {
             env: { ...process.env, BAZILION_SUPERVISED: '1', BAZILION_UPDATER: updater },
-            stdio: ['ignore', 'pipe', 'pipe'],
+            // Its input is a pipe nothing is ever written to: it ends when this process does,
+            // which is how the dashboard started here knows that nobody watches it any more.
+            stdio: ['pipe', 'pipe', 'pipe'],
             // A process group of its own: it, the daemon and the web UI it starts can then be
             // told to stop, or ended, together.
             detached: true,
@@ -228,16 +229,27 @@ export const dashboardCommand = defineCommand({
           }
         }
         let notStarted = false
+        /** Ends what does not stop by itself, with everything it started. */
+        let late: NodeJS.Timeout | undefined
+        const endIfLate = (): void => {
+          late ??= setTimeout(() => tell('SIGKILL'), STOP_MS)
+        }
         const ended = new Promise<number | null>((resolve) => {
           child.on('error', () => {
             notStarted = true
             resolve(null)
           })
           // It stops what it started before it ends. What is left when it has ended was left
-          // behind (it was killed, or failed while starting), and must not outlive it: the
-          // daemon would keep the home, the web UI its port.
-          child.on('exit', () => tell('SIGKILL'))
-          child.on('close', resolve)
+          // behind (it was killed), and must not outlive it: the daemon would keep the home,
+          // the web UI its port. That is told to stop, as it would have been.
+          child.on('exit', () => {
+            tell('SIGTERM')
+            endIfLate()
+          })
+          child.on('close', (code) => {
+            clearTimeout(late)
+            resolve(code)
+          })
         })
         const answers = Promise.all([
           // The dashboard started here waits that long for each of the two itself, then ends.
@@ -266,10 +278,7 @@ export const dashboardCommand = defineCommand({
           stop: async () => {
             if (!notStarted && !hasEnded(child)) {
               tell('SIGTERM')
-              // One that hangs is ended, with everything it started.
-              const late = setTimeout(() => tell('SIGKILL'), STOP_MS)
-              await ended
-              clearTimeout(late)
+              endIfLate()
             }
             await ended
           },
@@ -319,6 +328,31 @@ export const dashboardCommand = defineCommand({
     let updating = false
     /** The first of the two that ended by itself, and with what. */
     let lost: { label: string; code: number } | undefined
+    // Started by a dashboard that carries updates out, which holds the other end of this
+    // one's input and waits for this one to end before it does. When that end closes, that
+    // dashboard is gone (killed, crashed), and nothing may run on unwatched: an update asked
+    // for later would have nobody to carry it out, and the service that starts Bazilion again
+    // would find this one in its way. All of it ends at once, as launchd ends what is left
+    // of a service whose first process is gone: the daemon and the web UI first, so that this
+    // process, which started them, sees them end (where nothing else collects what has ended,
+    // as in a container without an init, a daemon that was only killed would still count as
+    // running), then this process group, which is this dashboard's own.
+    // (What Node gives a child for a pipe is a socket; a terminal or /dev/null is neither.)
+    const input = supervised ? fstatSync(0) : null
+    if (input?.isSocket() || input?.isFIFO()) {
+      process.stdin.on('end', () => {
+        for (const child of children) {
+          try {
+            child.kill('SIGKILL')
+          } catch {}
+        }
+        void Promise.all(ends).then(() => process.kill(0, 'SIGKILL'))
+      })
+      process.stdin.resume()
+      // Listening for that must not keep this process from ending when it is done.
+      const listening: { unref?: () => void } = process.stdin
+      listening.unref?.()
+    }
     /** Bazilion could not start: what was started is being stopped. */
     let giving = false
     const terminateChildren = (): void => {
@@ -347,13 +381,14 @@ export const dashboardCommand = defineCommand({
         new Promise((resolve) => {
           child.on('error', () => resolve())
           child.on('close', (code) => {
-            if (!signalled && !updating && !lost && !giving) {
+            if (!signalled && !updating && !giving) {
               // The daemon asks for an update: the web UI stops too, and both start again
-              // after it. Otherwise one of the two ended by itself, and the other is of no
-              // use alone: it stops, and whoever keeps Bazilion running starts both again.
+              // after it. Otherwise it ended by itself, and the web UI has nothing behind
+              // its pages: that stops too, and whoever keeps Bazilion running starts both
+              // again. A web UI that ends leaves the daemon, and the turns it runs, alone.
               if (child === daemon && code === UPDATE_EXIT_CODE) updating = true
-              else lost = { label, code: code ?? 1 }
-              terminateChildren()
+              else lost ??= { label, code: code ?? 1 }
+              if (child === daemon) terminateChildren()
             }
             resolve()
           })
