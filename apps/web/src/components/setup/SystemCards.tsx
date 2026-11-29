@@ -1,9 +1,33 @@
-// The cards of the System page: the release it runs, whether the installation is in order, how
-// Agents run commands, and a backup of everything.
+// The cards of the System page: the release it runs and updating to a newer one, whether the
+// installation is in order, how Agents run commands, and a backup of everything.
 
-import type { HealthReport, ServiceState } from '@bazilion/api-types'
-import { Archive, Download, HeartPulse, SquareTerminal, Tag } from 'lucide-react'
+import type { HealthReport, ServiceState, UpdateStatus } from '@bazilion/api-types'
+import {
+  Archive,
+  ArrowUpCircle,
+  Download,
+  HeartPulse,
+  RefreshCw,
+  SquareTerminal,
+  Tag,
+} from 'lucide-react'
+import { useState } from 'react'
+import { errorMessage } from '../../lib/api'
+import { dayLabel, timeOfDay } from '../../lib/message-time'
 import type { Tone } from '../../lib/model-facts'
+import {
+  cancelUpdate,
+  checkForUpdate,
+  dismissUpdateOutcome,
+  setUpdateChecks,
+  startUpdate,
+  useUpdateStatus,
+} from '../../lib/update'
+import { useHydrated } from '../../lib/use-resource'
+import { Button } from '../Button'
+import { ConfirmDialog } from '../ConfirmDialog'
+import { CopyButton } from '../CopyButton'
+import { Problem, SwitchRow } from '../ui/form'
 import { CardBody, CardRow, Chip, Fact, Facts, Notice, SetupCard } from '../ui/parts'
 
 const TONE: Record<ServiceState['tone'], Tone> = {
@@ -12,19 +36,259 @@ const TONE: Record<ServiceState['tone'], Tone> = {
   off: 'neutral',
 }
 
-/** The Bazilion release this installation runs, as its daemon reports it. */
-export function VersionCard({ version }: { version: string }) {
+/** One line of what a failed update said, as it was printed. */
+function Said({ text }: { text: string }) {
+  return (
+    <details className="mt-2">
+      <summary className="cursor-pointer font-semibold">What it said</summary>
+      <pre className="m-0 mt-2 max-h-64 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-muted p-3 text-xs">
+        {text}
+      </pre>
+    </details>
+  )
+}
+
+function running(count: number, one: string, many: string): string {
+  return count === 1 ? one : many.replace('#', String(count))
+}
+
+/**
+ * The Bazilion release this installation runs, the newest one, and updating to it (BAZ-113).
+ * `update` is what the page was rendered with; the live feed keeps it current.
+ */
+export function VersionCard({ version, update }: { version: string; update: UpdateStatus | null }) {
+  const status = useUpdateStatus(update)
+  const hydrated = useHydrated()
+  const [asking, setAsking] = useState(false)
+  const [confirming, setConfirming] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  const run = async (action: () => Promise<void>) => {
+    setBusy(true)
+    setError(null)
+    try {
+      await action()
+    } catch (cause) {
+      setError(errorMessage(cause))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const latest = status?.latest ?? null
+  const available = Boolean(status?.available && latest)
+  const idle = status?.phase === 'idle'
+  const canUpdate = available && idle && status?.updater.inPlace && !status.needsNode
+
   return (
     <SetupCard
       labelledBy="system-version"
       icon={<Tag className="size-5" />}
       title="Version"
-      description="The Bazilion release this installation runs."
+      description="The Bazilion release this installation runs, and the newest one."
+      action={
+        status &&
+        latest &&
+        (available ? (
+          <Chip tone="warning">Update available</Chip>
+        ) : (
+          <Chip tone="success">Up to date</Chip>
+        ))
+      }
     >
       <Facts>
         <Fact label="Bazilion">{version}</Fact>
+        {status && (
+          <Fact label="Newest release">
+            {latest ? (
+              <>
+                {available ? latest : `${latest}, the one that runs`}
+                {' · '}
+                <a href={status.whatsNew} target="_blank" rel="noreferrer" className="underline">
+                  What’s new
+                </a>
+              </>
+            ) : status.checkError ? (
+              <span className="text-warning">
+                The registry could not be asked: {status.checkError}
+              </span>
+            ) : status.checks ? (
+              'Not asked yet'
+            ) : (
+              'Not looked for'
+            )}
+          </Fact>
+        )}
+        {status && (
+          <Fact label="Last looked">
+            <span className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+              <span>
+                {status.checkedAt === null
+                  ? 'Not yet'
+                  : hydrated
+                    ? `${dayLabel(status.checkedAt)}, ${timeOfDay(status.checkedAt)}`
+                    : '…'}
+              </span>
+              <Button
+                variant="ghost"
+                disabled={asking}
+                onClick={() => {
+                  setAsking(true)
+                  setError(null)
+                  checkForUpdate()
+                    .catch((cause) => setError(errorMessage(cause)))
+                    .finally(() => setAsking(false))
+                }}
+              >
+                <RefreshCw className="size-4" aria-hidden="true" />
+                {asking ? 'Looking…' : 'Look now'}
+              </Button>
+            </span>
+          </Fact>
+        )}
       </Facts>
+
+      {status && (status.last || available || error) && (
+        <CardBody>
+          {error && <Problem>{error}</Problem>}
+          {status.last && (
+            <Notice
+              tone={status.last.ok ? 'success' : 'warning'}
+              role={status.last.ok ? 'status' : 'alert'}
+              title={status.last.message}
+              actions={
+                <Button
+                  variant="ghost"
+                  disabled={busy}
+                  onClick={() => void run(dismissUpdateOutcome)}
+                >
+                  Dismiss
+                </Button>
+              }
+            >
+              {status.last.detail && <Said text={status.last.detail} />}
+            </Notice>
+          )}
+          {available && status.phase === 'waiting' && (
+            <Notice
+              tone="neutral"
+              title={`Bazilion updates to ${status.target} once ${running(
+                status.running.turns,
+                'the turn that is running has',
+                'the # turns that are running have',
+              )} finished.`}
+              actions={
+                <Button variant="ghost" disabled={busy} onClick={() => void run(cancelUpdate)}>
+                  Do not update
+                </Button>
+              }
+            />
+          )}
+          {available && idle && status.needsNode && (
+            <Notice
+              tone="warning"
+              title={`Bazilion ${latest} needs Node.js ${status.needsNode}, which this install does not have.`}
+            >
+              {status.updater.command && <ByHand command={status.updater.command} />}
+            </Notice>
+          )}
+          {available && idle && !status.needsNode && !status.updater.inPlace && (
+            <Notice tone="neutral" title={`Bazilion ${latest} is out.`}>
+              <p className="m-0">This install cannot update itself. {status.updater.why}</p>
+              {status.updater.command && <ByHand command={status.updater.command} />}
+            </Notice>
+          )}
+          {canUpdate && (
+            <Notice
+              tone="neutral"
+              title={`Bazilion ${latest} is out.`}
+              actions={
+                <Button variant="primary" disabled={busy} onClick={() => setConfirming(true)}>
+                  <ArrowUpCircle className="size-4" aria-hidden="true" />
+                  Update now
+                </Button>
+              }
+            >
+              Updating restarts Bazilion, which takes about a minute. If {latest} does not start,{' '}
+              {version} comes back by itself.
+            </Notice>
+          )}
+        </CardBody>
+      )}
+
+      {status && (
+        <CardRow className="py-4">
+          <div className="min-w-0 flex-1">
+            <SwitchRow
+              label="Look for new releases"
+              description="When it starts and once a day, Bazilion asks the npm registry which release is the newest, and says so here and at the top of every page. It installs nothing by itself."
+              notes={
+                status.checksFromEnvironment && (
+                  <div className="text-sm text-muted-foreground">
+                    Set by <code>BAZILION_UPDATE_CHECK</code> in the daemon’s environment.
+                  </div>
+                )
+              }
+              checked={status.checks}
+              disabled={busy || status.checksFromEnvironment}
+              onChange={(on) => void run(() => setUpdateChecks(on))}
+            />
+          </div>
+        </CardRow>
+      )}
+
+      {status && latest && (
+        <ConfirmDialog
+          open={confirming}
+          title={`Update Bazilion to ${latest}?`}
+          confirmLabel="Update now"
+          confirmVariant="primary"
+          onOpenChange={setConfirming}
+          onConfirm={() => startUpdate(latest)}
+          description={
+            <>
+              <p className="m-0">
+                Bazilion {version} restarts as {latest}, which takes about a minute. If {latest}{' '}
+                does not start, {version} comes back by itself.
+              </p>
+              {status.running.turns > 0 && (
+                <p className="m-0 mt-2">
+                  It waits until{' '}
+                  {running(
+                    status.running.turns,
+                    'the turn that is running has',
+                    'the # turns that are running have',
+                  )}{' '}
+                  finished.
+                </p>
+              )}
+              {status.running.jobs > 0 && (
+                <p className="m-0 mt-2">
+                  {running(
+                    status.running.jobs,
+                    'The background job that is running is stopped, and its Agent told',
+                    'The # background jobs that are running are stopped, and their Agents told',
+                  )}
+                  , as at any restart.
+                </p>
+              )}
+            </>
+          }
+        />
+      )}
     </SetupCard>
+  )
+}
+
+/** The command that updates this install, to copy into a terminal. */
+function ByHand({ command }: { command: string }) {
+  return (
+    <p className="m-0 mt-1.5 flex flex-wrap items-center gap-2">
+      <span>In a terminal:</span>
+      <code className="break-all">{command}</code>
+      <CopyButton value={command} ariaLabel="Copy the command" title="Copy the command" />
+    </p>
   )
 }
 

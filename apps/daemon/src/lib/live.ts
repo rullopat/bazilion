@@ -1,7 +1,8 @@
-// The live feed behind GET /api/events: the activity feed and what is open in Attention, pushed to
-// every connected browser when they change. A change signal (lib/live-signal.ts) has the feed look
-// at both at once; besides, the activity is looked at every second (saved files, follow-ups) and
-// Attention every five (recorded failures). It runs only while someone is connected.
+// The live feed behind GET /api/events: the activity feed, what is open in Attention and which
+// release is out, pushed to every connected browser when they change. A change signal
+// (lib/live-signal.ts) has the feed look at all three at once; besides, the activity is looked at
+// every second (saved files, follow-ups) and the other two every five (recorded failures, an
+// update's outcome). It runs only while someone is connected.
 
 import { createHash } from 'node:crypto'
 import type { LiveActivityEvent, LiveAttentionEvent, LiveEvent } from '@bazilion/api-types'
@@ -10,9 +11,10 @@ import { readActivity, rosterRevision } from './activity.ts'
 import { waitingAttention } from './attention-waiting.ts'
 import { getCtx } from './ctx.ts'
 import { onLiveChange } from './live-signal.ts'
+import { readLiveUpdate } from './update.ts'
 
 const CHECK_MS = 1_000
-/** Attention is looked at every this many checks, unless a signal asks for it sooner. */
+/** Attention and updates are looked at every this many checks, unless a signal asks sooner. */
 const ATTENTION_EVERY = 5
 /** Several signals in a row (a turn starting, its first step) make one look. */
 const SETTLE_MS = 25
@@ -111,6 +113,11 @@ class LiveFeed {
       events.push(readLiveAttention())
     } catch (error) {
       console.warn(`live feed: attention: ${error instanceof Error ? error.message : error}`)
+    }
+    try {
+      events.push(readLiveUpdate())
+    } catch (error) {
+      console.warn(`live feed: update: ${error instanceof Error ? error.message : error}`)
     }
     return events
   }

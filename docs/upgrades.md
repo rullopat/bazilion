@@ -1,7 +1,51 @@
 # Upgrading Bazilion
 
-Installed with the one-line installer, run it again: it updates Bazilion and, on a Mac,
-restarts it ([installing](install.md)).
+Bazilion says when a newer release is out, and updates itself when you say so. Running the
+installer again, or npm, works as before ([by hand](#by-hand)).
+
+## From Bazilion itself
+
+When it starts and once a day, Bazilion asks the npm registry which release is the latest. When
+one is newer than the one that runs, **Update** shows at the top of every page, and the Version
+card of **Setup → System** says which release it is, with a link to What's new. **Look for new
+releases** on that card switches this off (the `BAZILION_UPDATE_CHECK` setting); **Look now** and
+`bazilion update --check` ask at once, whatever the switch says. Nothing is installed by itself.
+
+**Update now** on that card, or `bazilion update` in a terminal, updates Bazilion:
+
+1. After you confirm, it waits for the turns that are running to finish; **Do not update**, or
+   `bazilion update --cancel`, gives it up meanwhile. Background jobs are stopped and their
+   Agents told, as at any restart.
+2. Bazilion stops, and npm installs the release beside the one that was running; then the two
+   change places. A release that cannot be downloaded changes nothing.
+3. The new release starts. Open pages say **Updating Bazilion** and come back by themselves; all
+   of it takes about a minute.
+4. If the new release does not start, the release before is put back and started. When the new
+   one had already upgraded the database, the copy from before that upgrade is put back as well,
+   and the upgraded database is kept as `upgrades/bazilion-failed-update-<version>-<time>.db`.
+   Every page says that the update failed, and the Version card keeps what the release said,
+   until you dismiss it. What the release had changed in other files of the home stays.
+
+Bazilion can update itself when it was started by `bazilion dashboard`, as the Bazilion app on
+macOS and the service on Linux start it, and was installed by the one-line installer or by
+`npm install -g` into a folder you may write. Otherwise the card and `bazilion update` say why and
+give the command to run: a source checkout, an install that needs `sudo`, a daemon started alone
+with `bazilion serve`, or a release that needs a newer Node.js than this install has (the
+installer brings its own).
+
+The update is carried out by the `bazilion dashboard` that was running. It stays the release it
+was until Bazilion is next started from nothing (a login, a restart of the service); the daemon
+and the web UI it runs are the new release. The daemon and that process pass the update to each
+other in `update.json` in the home, which is removed when you dismiss the outcome.
+
+The registry asked, and installed from, is npm's own, or the one `npm_config_registry` names
+where Bazilion was started; `bazilion app install` and `bazilion service install` keep it for the
+service they make.
+
+## By hand
+
+Installed with the one-line installer, run it again: it updates Bazilion and restarts it where
+it runs in the background ([installing](install.md)).
 
 ```sh
 curl -fsSL https://bazilion.com/install.sh | bash
@@ -12,6 +56,7 @@ Installed with npm:
 ```sh
 npm install -g bazilion@latest     # or run npx bazilion@latest dashboard
 bazilion app install               # macOS, when you use the Bazilion app: restarts it
+bazilion service install           # Linux, when you use the service: restarts it
 ```
 
 Bazilion needs Node.js 26.12.1 or a later 26.x release; the CLI refuses any other Node before it

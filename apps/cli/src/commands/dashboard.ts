@@ -2,9 +2,28 @@ import { type ChildProcess, spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { connect } from 'node:net'
 import { join } from 'node:path'
+import { UPDATE_EXIT_CODE } from '@bazilion/api-types'
 import { defineCommand } from 'citty'
+import pkg from '../../package.json' with { type: 'json' }
+import { resolveCliPaths } from '../paths.ts'
 import { openBrowser, signInUrl } from '../sign-in.ts'
+import {
+  carryOutUpdate,
+  describeInstall,
+  follow,
+  type Started,
+  settleInterruptedUpdate,
+  updaterFor,
+} from '../update.ts'
 import { daemonEntry, nodeArgs } from './serve.ts'
+
+/**
+ * How long the daemon and the web UI this command starts may take to answer. A first start
+ * after an update copies and upgrades the database, which takes as long as the database is big.
+ * Only a start that hangs gets this far: one that fails ends its process, which is noticed at
+ * once.
+ */
+const START_MS = 300_000
 
 const bundledWebServerEntry = join(import.meta.dirname, 'web-server.js')
 const sourceWebServerEntry = join(import.meta.dirname, '..', 'web-server.ts')
@@ -80,10 +99,19 @@ async function bazilionWebRunning(url: string, port: string): Promise<boolean> {
   )
 }
 
-export async function waitFor(url: string, label: string, timeoutMs = 20_000): Promise<void> {
+/** Wait until `url` answers. With `child`, the process that should answer: its end ends the wait. */
+export async function waitFor(
+  url: string,
+  label: string,
+  timeoutMs = 20_000,
+  child?: ChildProcess,
+): Promise<void> {
   const start = Date.now()
   while (Date.now() - start < timeoutMs) {
     if (await responds(url)) return
+    if (child && (child.exitCode !== null || child.signalCode !== null)) {
+      throw new Error(`${label} ended before it answered at ${url}`)
+    }
     await new Promise((r) => setTimeout(r, 150))
   }
   throw new Error(`timed out waiting for ${label} at ${url}`)
@@ -132,15 +160,28 @@ export const dashboardCommand = defineCommand({
       console.error('')
     }
 
+    // Updates (../update.ts). A dashboard started by another one, after an update, leaves them
+    // to it: it passes on what it was told and hands an update request up.
+    const supervised = process.env.BAZILION_SUPERVISED === '1'
+    const install = describeInstall()
+    const home = resolveCliPaths().home
+    const updater =
+      (supervised && process.env.BAZILION_UPDATER) || JSON.stringify(updaterFor(install, true))
+    if (!supervised) settleInterruptedUpdate(home, install, pkg.version)
+
     const children: ChildProcess[] = []
+    let daemon: ChildProcess | undefined
     let signalled = false
     const terminateChildren = (): void => {
-      signalled = true
       for (const child of children) {
         try {
           child.kill('SIGTERM')
         } catch {}
       }
+    }
+    const onSignal = (): void => {
+      signalled = true
+      terminateChildren()
     }
 
     try {
@@ -154,13 +195,14 @@ export const dashboardCommand = defineCommand({
           )
         }
         console.log(`starting bazilion daemon at ${daemonUrl}`)
-        const daemon = spawnProcess('daemon', daemonEntry, {
+        daemon = spawnProcess('daemon', daemonEntry, {
           ...process.env,
           HOST: daemonHost,
           PORT: daemonPort,
+          BAZILION_UPDATER: updater,
         })
         children.push(daemon)
-        await waitFor(`${daemonUrl}/api/health`, 'bazilion daemon')
+        await waitFor(`${daemonUrl}/api/health`, 'bazilion daemon', START_MS, daemon)
       }
 
       const webRunning = await bazilionWebRunning(webUrl, webPort)
@@ -186,7 +228,7 @@ export const dashboardCommand = defineCommand({
           BAZILION_WEB_DIST: webDist,
         })
         children.push(web)
-        await waitFor(webUrl, 'bazilion web UI')
+        await waitFor(webUrl, 'bazilion web UI', START_MS, web)
       }
 
       console.log('')
@@ -206,20 +248,111 @@ export const dashboardCommand = defineCommand({
 
     if (children.length === 0) return
 
-    process.on('SIGINT', terminateChildren)
-    process.on('SIGTERM', terminateChildren)
+    process.on('SIGINT', onSignal)
+    process.on('SIGTERM', onSignal)
 
+    let updating = false
     await new Promise<void>((resolve) => {
       let remaining = children.length
       for (const child of children) {
         child.on('close', (code) => {
           remaining--
-          if (!signalled && code && code !== 0) process.exitCode = code
+          // The daemon asks for an update: the web UI stops too, and both start again after it.
+          if (child === daemon && code === UPDATE_EXIT_CODE && !signalled) {
+            updating = true
+            terminateChildren()
+          } else if (!signalled && !updating && code && code !== 0) process.exitCode = code
           if (remaining === 0) resolve()
         })
       }
     })
 
-    if (signalled) process.exitCode = 0
+    if (signalled) {
+      process.exitCode = 0
+      return
+    }
+    if (!updating) return
+    if (supervised) {
+      process.exitCode = UPDATE_EXIT_CODE
+      return
+    }
+
+    // From here on this process only keeps a Bazilion running: the release that was installed,
+    // or the previous one, each started as its own `bazilion dashboard`.
+    const entry = join(install.packageDir ?? '', 'dist', 'cli.js')
+    type Running = Started & { child: ChildProcess; ended: Promise<number | null> }
+    let running: Running | undefined
+    process.removeListener('SIGINT', onSignal)
+    process.removeListener('SIGTERM', onSignal)
+    const forward = (signal: NodeJS.Signals) => () => {
+      signalled = true
+      try {
+        running?.child.kill(signal)
+      } catch {}
+    }
+    process.on('SIGINT', forward('SIGINT'))
+    process.on('SIGTERM', forward('SIGTERM'))
+
+    const start = (): Running => {
+      const child = spawn(
+        process.execPath,
+        [
+          entry,
+          'dashboard',
+          '--no-open',
+          '--port',
+          webPort,
+          '--host',
+          webHost,
+          '--daemon-port',
+          daemonPort,
+          '--daemon-host',
+          daemonHost,
+        ],
+        {
+          env: { ...process.env, BAZILION_SUPERVISED: '1', BAZILION_UPDATER: updater },
+          stdio: ['inherit', 'pipe', 'pipe'],
+        },
+      )
+      const output = follow(child)
+      const ended = new Promise<number | null>((resolve) => {
+        child.on('error', () => resolve(null))
+        child.on('close', resolve)
+      })
+      const answers = Promise.race([
+        ended.then(() => false),
+        Promise.all([
+          // The dashboard started here waits that long for each of the two itself, then ends.
+          waitFor(`${daemonUrl}/api/health`, 'bazilion daemon', 2 * START_MS),
+          waitFor(webUrl, 'bazilion web UI', 2 * START_MS),
+        ]).then(
+          () => true,
+          () => false,
+        ),
+      ])
+      running = {
+        child,
+        ended,
+        answers,
+        tail: output.tail,
+        stop: async () => {
+          try {
+            child.kill('SIGTERM')
+          } catch {}
+          await ended
+        },
+      }
+      return running
+    }
+
+    while (true) {
+      const current = await carryOutUpdate({ home, install, start, say: console.log })
+      // Asked to stop while the release was being installed: the Bazilion just started stops.
+      if (signalled) await current.stop()
+      const code = await current.ended
+      if (code === UPDATE_EXIT_CODE && !signalled) continue
+      process.exitCode = signalled ? 0 : (code ?? 1)
+      return
+    }
   },
 })

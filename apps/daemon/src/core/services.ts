@@ -51,9 +51,10 @@ export interface ServiceField {
 
 /**
  * `function` is a model function with its own place on the Models page (image generation);
- * `tool` is a card on the Tools page.
+ * `tool` is a card on the Tools page; `system` is a setting of the installation itself, set on
+ * the System page.
  */
-export type ServiceCategory = 'provider' | 'function' | 'tool' | 'integration'
+export type ServiceCategory = 'provider' | 'function' | 'tool' | 'integration' | 'system'
 
 export interface ServiceDef {
   /** For providers, the provider id (e.g. 'anthropic'). */
@@ -538,6 +539,26 @@ export const SERVICES: ServiceDef[] = [
         label: 'Supergroup chat ID',
         placeholder: '-1001234567890',
         description: 'Numeric id of the forum-enabled supergroup the bot is admin in.',
+      },
+    ],
+  },
+
+  // --- The installation itself ---
+  // The switch is on the Version card of the System page; the field is here for
+  // `bazilion config` and the stores.
+  {
+    id: 'updates',
+    displayName: 'Updates',
+    category: 'system',
+    hint: 'Whether Bazilion looks for a newer release by itself.',
+    fields: [
+      {
+        envVar: 'BAZILION_UPDATE_CHECK',
+        kind: 'config',
+        label: 'Look for new releases',
+        description:
+          'When it starts and once a day, Bazilion asks the npm registry for the latest release and says when there is one. It installs nothing by itself.',
+        input: yesNo(true),
       },
     ],
   },

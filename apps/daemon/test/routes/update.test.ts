@@ -1,0 +1,282 @@
+// Updating Bazilion (BAZ-113), the daemon's part: which release is out, the wait for running
+// turns, the request it leaves for whoever started it, and the outcome it reads back.
+
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import {
+  compareReleases,
+  isReleaseVersion,
+  nodeSatisfies,
+  parseUpdater,
+  type UpdateFile,
+  type UpdateStatus,
+} from '@bazilion/api-types'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { openConfig } from '../../src/core/index.ts'
+import { registerAgent, unregisterAgent } from '../../src/lib/agent-cancel.ts'
+import { _resetUpdatesForTest, startUpdates } from '../../src/lib/update.ts'
+import { BAZILION_VERSION } from '../../src/lib/version.ts'
+import { configRouter } from '../../src/routes/config.ts'
+import { updateRouter } from '../../src/routes/update.ts'
+import { makeTestEnv, type TestEnv } from '../core/helpers.ts'
+
+let env: TestEnv
+vi.mock('../../src/lib/ctx.ts', () => ({
+  getCtx: () => ({ db: env.db, paths: env.paths, authToken: 'test-only' }),
+}))
+
+const [major = 0, minor = 0, patch = 0] = BAZILION_VERSION.split('.').map(Number)
+const NEWER = `${major}.${minor}.${patch + 1}`
+const IN_PLACE = JSON.stringify({ inPlace: true, command: 'the installer line' })
+
+/** What the registry answers; a function may throw, as a network that is down does. */
+let registry: () => Response
+const asked: string[] = []
+const restart = vi.fn()
+
+beforeEach(() => {
+  env = makeTestEnv()
+  asked.length = 0
+  restart.mockReset()
+  registry = () => Response.json({ version: NEWER, engines: { node: '^26.12.1' } })
+  vi.stubEnv('npm_config_registry', 'http://registry.test/')
+  vi.stubEnv('BAZILION_UPDATE_CHECK', undefined)
+  vi.stubEnv('BAZILION_UPDATER', undefined)
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) => {
+      asked.push(url)
+      return registry()
+    }),
+  )
+})
+afterEach(() => {
+  _resetUpdatesForTest()
+  vi.unstubAllEnvs()
+  vi.unstubAllGlobals()
+  env.cleanup()
+})
+
+const status = async () => (await (await updateRouter.request('/')).json()) as UpdateStatus
+const check = async () =>
+  (await (await updateRouter.request('/check', { method: 'POST' })).json()) as UpdateStatus
+const start = (version: string) =>
+  updateRouter.request('/', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ version }),
+  })
+const file = () => join(env.home, 'update.json')
+const written = () => JSON.parse(readFileSync(file(), 'utf8')) as UpdateFile
+/** The daemon goes on with an update once its answer has left: one turn of the loop here. */
+const answered = () => new Promise((resolve) => setImmediate(resolve))
+
+test('release versions compare by their numbers, and a Node.js range is a caret range', () => {
+  expect(isReleaseVersion('0.68.0')).toBe(true)
+  for (const not of ['0.68', '0.68.0-rc.1', 'v0.68.0', '01.2.3', '', 68]) {
+    expect(isReleaseVersion(not)).toBe(false)
+  }
+  expect(compareReleases('0.68.0', '0.67.9')).toBeGreaterThan(0)
+  expect(compareReleases('0.9.0', '0.10.0')).toBeLessThan(0)
+  expect(compareReleases('1.0.0', '1.0.0')).toBe(0)
+  expect(() => compareReleases('1.0', '1.0.0')).toThrow('not a release version: 1.0')
+
+  expect(nodeSatisfies('26.12.1', '^26.12.1')).toBe(true)
+  expect(nodeSatisfies('26.13.0', '^26.12.1')).toBe(true)
+  expect(nodeSatisfies('26.12.0', '^26.12.1')).toBe(false)
+  expect(nodeSatisfies('28.0.0', '^26.12.1')).toBe(false)
+  // A range written another way is not understood: the installer decides.
+  expect(nodeSatisfies('26.12.1', '>=26')).toBe(false)
+
+  expect(parseUpdater(undefined)).toBeNull()
+  expect(parseUpdater('not json')).toBeNull()
+  expect(parseUpdater('{"why":"no word on inPlace"}')).toBeNull()
+  expect(parseUpdater('{"inPlace":false,"why":"a checkout","command":7}')).toEqual({
+    inPlace: false,
+    why: 'a checkout',
+  })
+})
+
+test('the registry is asked for the latest release, and a failure is said, not thrown', async () => {
+  const before = await status()
+  expect(before).toMatchObject({
+    current: BAZILION_VERSION,
+    latest: null,
+    available: false,
+    checks: true,
+    checksFromEnvironment: false,
+    checkedAt: null,
+    phase: 'idle',
+    last: null,
+  })
+  expect(asked).toEqual([])
+
+  const found = await check()
+  expect(asked).toEqual(['http://registry.test/bazilion/latest'])
+  expect(found).toMatchObject({ latest: NEWER, available: true, checkError: null, needsNode: null })
+  expect(found.checkedAt).toBeGreaterThan(0)
+  expect(found.revision).toBeGreaterThan(before.revision)
+
+  // The release that runs is the latest: nothing to update to.
+  registry = () => Response.json({ version: BAZILION_VERSION })
+  expect(await check()).toMatchObject({ latest: BAZILION_VERSION, available: false })
+
+  // What was found stays when the registry cannot be asked.
+  registry = () => new Response('down', { status: 503 })
+  expect(await check()).toMatchObject({
+    latest: BAZILION_VERSION,
+    checkError: 'the registry answered 503',
+  })
+  registry = () => {
+    throw new TypeError('fetch failed')
+  }
+  expect((await check()).checkError).toBe('fetch failed')
+  registry = () => Response.json({ version: '1.0.0-rc.1' })
+  expect((await check()).checkError).toBe('the registry named no release')
+})
+
+test('a release that needs another Node.js is said, and not installed from here', async () => {
+  vi.stubEnv('BAZILION_UPDATER', IN_PLACE)
+  registry = () => Response.json({ version: NEWER, engines: { node: '^99.0.0' } })
+  startUpdates(restart)
+  expect(await check()).toMatchObject({ available: true, needsNode: '^99.0.0' })
+  const refused = await start(NEWER)
+  expect(refused.status).toBe(409)
+  expect(await refused.json()).toMatchObject({ code: 'update_needs_node' })
+})
+
+test('the setting stops the look by itself; the environment wins over what is stored', async () => {
+  startUpdates(restart)
+  await vi.waitFor(() => expect(asked).toHaveLength(1))
+  _resetUpdatesForTest()
+  asked.length = 0
+
+  await configRouter.request('/fields/BAZILION_UPDATE_CHECK', {
+    method: 'PUT',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ value: 'false' }),
+  })
+  expect(openConfig(env.db).get('BAZILION_UPDATE_CHECK')).toBe('false')
+  startUpdates(restart)
+  await answered()
+  expect(asked).toEqual([])
+  expect(await status()).toMatchObject({ checks: false, checksFromEnvironment: false })
+  // Asked for by hand, the registry is asked all the same.
+  expect((await check()).latest).toBe(NEWER)
+
+  vi.stubEnv('BAZILION_UPDATE_CHECK', 'on')
+  expect(await status()).toMatchObject({ checks: true, checksFromEnvironment: true })
+})
+
+test('an update is refused where Bazilion cannot install it, or when it is not the release shown', async () => {
+  startUpdates(restart)
+  await check()
+  // Nobody said how this daemon is updated: it was not started by `bazilion dashboard`.
+  expect((await status()).updater).toMatchObject({ inPlace: false })
+  const byHand = await start(NEWER)
+  expect(byHand.status).toBe(409)
+  expect(await byHand.json()).toMatchObject({ code: 'update_by_hand' })
+
+  vi.stubEnv('BAZILION_UPDATER', IN_PLACE)
+  expect((await start('99.0.0')).status).toBe(409)
+  expect(await (await start('99.0.0')).json()).toMatchObject({ code: 'update_changed' })
+  expect((await updateRouter.request('/', { method: 'POST', body: '{}' })).status).toBe(400)
+
+  registry = () => Response.json({ version: BAZILION_VERSION })
+  await check()
+  expect((await start(NEWER)).status).toBe(409)
+  expect(restart).not.toHaveBeenCalled()
+  expect(existsSync(file())).toBe(false)
+})
+
+test('an update waits for the running turns, then leaves its request and ends the daemon', async () => {
+  vi.stubEnv('BAZILION_UPDATER', IN_PLACE)
+  startUpdates(restart)
+  await check()
+  registerAgent('busy-agent', new AbortController())
+
+  const accepted = await start(NEWER)
+  expect(accepted.status).toBe(202)
+  expect(await accepted.json()).toMatchObject({
+    phase: 'waiting',
+    target: NEWER,
+    running: { turns: 1, jobs: 0 },
+  })
+  await answered()
+  expect(restart).not.toHaveBeenCalled()
+  expect(existsSync(file())).toBe(false)
+  // Asked again for the same release, it is the same update.
+  expect((await start(NEWER)).status).toBe(202)
+
+  unregisterAgent('busy-agent')
+  expect(restart).toHaveBeenCalledTimes(1)
+  expect(written()).toMatchObject({ from: BAZILION_VERSION, to: NEWER, state: 'requested' })
+  expect(await status()).toMatchObject({ phase: 'restarting', target: NEWER })
+  // It cannot be given up any more.
+  expect((await updateRouter.request('/', { method: 'DELETE' })).status).toBe(409)
+})
+
+test('with nothing running the daemon ends once its answer has left', async () => {
+  vi.stubEnv('BAZILION_UPDATER', IN_PLACE)
+  startUpdates(restart)
+  await check()
+  expect(await (await start(NEWER)).json()).toMatchObject({ phase: 'waiting' })
+  expect(restart).not.toHaveBeenCalled()
+  await answered()
+  expect(restart).toHaveBeenCalledTimes(1)
+  expect(written().state).toBe('requested')
+})
+
+test('an update that waits can be given up', async () => {
+  vi.stubEnv('BAZILION_UPDATER', IN_PLACE)
+  startUpdates(restart)
+  await check()
+  registerAgent('busy-agent', new AbortController())
+  await start(NEWER)
+  await answered()
+  const given = await updateRouter.request('/', { method: 'DELETE' })
+  expect(await given.json()).toMatchObject({ phase: 'idle', target: null, available: true })
+  unregisterAgent('busy-agent')
+  expect(restart).not.toHaveBeenCalled()
+  expect(existsSync(file())).toBe(false)
+})
+
+test('the daemon that starts after an update says how it went, until that is dismissed', async () => {
+  const request = { from: '0.1.0', to: BAZILION_VERSION, requestedAt: 1_000 }
+  // Still being looked at by whoever started this daemon: the update is on its way.
+  writeFileSync(file(), JSON.stringify({ ...request, state: 'starting' }))
+  expect(await status()).toMatchObject({ phase: 'idle', last: null })
+  vi.stubEnv('BAZILION_UPDATER', IN_PLACE)
+  expect(await status()).toMatchObject({ phase: 'restarting', target: BAZILION_VERSION })
+  expect((await start(NEWER)).status).toBe(409)
+
+  writeFileSync(
+    file(),
+    JSON.stringify({ ...request, state: 'done', finishedAt: 2_000, message: 'It went well.' }),
+  )
+  expect(await status()).toMatchObject({
+    phase: 'idle',
+    last: { from: '0.1.0', to: BAZILION_VERSION, at: 2_000, ok: true, message: 'It went well.' },
+  })
+
+  writeFileSync(
+    file(),
+    JSON.stringify({ ...request, state: 'failed', message: 'It did not.', detail: 'why' }),
+  )
+  expect((await status()).last).toEqual({
+    from: '0.1.0',
+    to: BAZILION_VERSION,
+    at: 1_000,
+    ok: false,
+    message: 'It did not.',
+    detail: 'why',
+  })
+
+  const seen = await updateRouter.request('/seen', { method: 'POST' })
+  expect(((await seen.json()) as UpdateStatus).last).toBeNull()
+  expect(existsSync(file())).toBe(false)
+
+  // A file that is not an update's is no outcome.
+  writeFileSync(file(), '{"state":"done"}')
+  expect((await status()).last).toBeNull()
+})

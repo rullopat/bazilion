@@ -124,6 +124,11 @@ export function runningJobCount(agentId: string): number {
   return count
 }
 
+/** How many background jobs run now, of every Agent. */
+export function runningJobsTotal(): number {
+  return live().size
+}
+
 /** The Agent's jobs, newest first. */
 export function listJobs(paths: Paths, agentId: string): Job[] {
   const dir = jobsDir(paths, agentId)

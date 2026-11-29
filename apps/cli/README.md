@@ -59,6 +59,9 @@ Agent), `4` authentication failure.
 
 ## Upgrading
 
+Bazilion says when a newer release is out, on **Setup → System** and at the top of every page,
+and updates itself from there or with `bazilion update`. By hand:
+
 ```sh
 npm install -g bazilion@latest
 ```

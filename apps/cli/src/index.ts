@@ -26,6 +26,7 @@ import { queueCommand } from './commands/queue.ts'
 import { resultCommand } from './commands/result.ts'
 import { sendCommand } from './commands/send.ts'
 import { serveCommand } from './commands/serve.ts'
+import { serviceCommand } from './commands/service.ts'
 import { sessionCommand } from './commands/session.ts'
 import { skillCommand } from './commands/skill.ts'
 import { speechCommand } from './commands/speech.ts'
@@ -35,6 +36,7 @@ import { telegramCommand } from './commands/telegram.ts'
 import { tokenCommand } from './commands/token.ts'
 import { triggerCommand } from './commands/trigger.ts'
 import { uninstallCommand } from './commands/uninstall.ts'
+import { updateCommand } from './commands/update.ts'
 import { usageCommand } from './commands/usage.ts'
 import { exitCodeForError, printError } from './errors.ts'
 
@@ -73,7 +75,9 @@ const main = defineCommand({
     dashboard: dashboardCommand,
     open: openCommand,
     app: appCommand,
+    service: serviceCommand,
     doctor: doctorCommand,
+    update: updateCommand,
     backup: backupCommand,
     trigger: triggerCommand,
     job: jobCommand,
@@ -114,7 +118,17 @@ async function resolveSubCommand(
 // Top-level `bazilion --help` groups the commands by their own descriptions; `bazilion <command>
 // --help` uses citty's renderer. A command missing from these groups is listed under "other".
 const HELP_GROUPS: Record<string, string[]> = {
-  setup: ['serve', 'dashboard', 'open', 'app', 'doctor', 'backup', 'uninstall'],
+  setup: [
+    'serve',
+    'dashboard',
+    'open',
+    'app',
+    'service',
+    'doctor',
+    'update',
+    'backup',
+    'uninstall',
+  ],
   catalog: [
     'profile',
     'team-template',

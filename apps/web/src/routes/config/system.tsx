@@ -1,4 +1,4 @@
-import type { HealthReport, ToolsResponse } from '@bazilion/api-types'
+import type { HealthReport, ToolsResponse, UpdateStatus } from '@bazilion/api-types'
 import { createFileRoute } from '@tanstack/react-router'
 import { createServerFn } from '@tanstack/react-start'
 import { ConfigPage } from '../../components/ConfigPage'
@@ -12,12 +12,15 @@ import { daemonClient } from '../../lib/daemon-client'
 
 const fetchSystem = createServerFn({ method: 'GET' }).handler(async () => {
   const daemon = daemonClient()
-  const [health, { tools }] = await Promise.all([
+  const [health, { tools }, update] = await Promise.all([
     daemon.get<HealthReport>('/api/health/details'),
     daemon.get<ToolsResponse>('/api/config/tools'),
+    // The card says what it can without it.
+    daemon.get<UpdateStatus>('/api/update').catch(() => null),
   ])
   return {
     version: health.version,
+    update,
     ok: health.ok,
     problems: health.problems ?? [],
     runtime: health.shellSecurity,
@@ -32,13 +35,13 @@ export const Route = createFileRoute('/config/system')({
 })
 
 function SystemPage() {
-  const { version, ok, problems, runtime, commands } = Route.useLoaderData()
+  const { version, update, ok, problems, runtime, commands } = Route.useLoaderData()
   return (
     <ConfigPage
       title="System"
-      description="The installation itself: its version, its health, how Agents run commands, and a backup of everything."
+      description="The installation itself: its version and updates, its health, how Agents run commands, and a backup of everything."
     >
-      <VersionCard version={version} />
+      <VersionCard version={version} update={update} />
       <HealthCard ok={ok} problems={problems} />
       <RuntimeCard shell={runtime} state={commands} />
       <BackupCard />

@@ -75,6 +75,11 @@ export function isActiveAgent(agentId: string): boolean {
   return registry().active.has(agentId)
 }
 
+/** How many Agents have a turn, or a change that counts as one, running now. */
+export function activeTurnCount(): number {
+  return registry().active.size
+}
+
 /** True while this controller is the Agent's active turn, not a later turn of the same Agent. */
 export function ownsActiveAgent(agentId: string, controller: AbortController): boolean {
   return registry().active.get(agentId) === controller

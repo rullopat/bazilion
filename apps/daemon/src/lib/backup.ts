@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
+import { UPDATE_FILE } from '@bazilion/api-types'
 import { create } from 'tar'
 import type { BazilionDb, Paths } from '../core/index.ts'
 import { DAEMON_PID_FILE } from './daemon-liveness.ts'
@@ -74,7 +75,10 @@ export function createBackupArchive(paths: Paths, snapshot: BackupSnapshot) {
           entry.startsWith('browsers/') ||
           // The databases kept from before schema upgrades belong to this home, not to a backup.
           entry === 'upgrades' ||
-          entry.startsWith('upgrades/')
+          entry.startsWith('upgrades/') ||
+          // How this install's last update went is not something a restored home should say.
+          entry === UPDATE_FILE ||
+          entry.startsWith(`${UPDATE_FILE}.`)
         )
       },
       onWriteEntry(entry) {

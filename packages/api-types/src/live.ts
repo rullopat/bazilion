@@ -1,9 +1,10 @@
 // GET /api/events: a server-sent event stream that pushes what the web UI shows live, when it
 // changes, instead of being asked every few seconds. Each event's `data` is one of these, as JSON;
-// the SSE event name is its `type`. The first two events after connecting are the current state.
+// the SSE event name is its `type`. The first three events after connecting are the current state.
 
 import type { AgentActivity } from './activity.ts'
 import type { AttentionItem, AttentionSummary } from './attention.ts'
+import type { UpdateStatus } from './update.ts'
 
 /** What every Agent is doing, as GET /api/activity answers. */
 export interface LiveActivityEvent {
@@ -58,4 +59,14 @@ export interface LiveWorkspaceEvent {
   action: WorkspaceAction
 }
 
-export type LiveEvent = LiveActivityEvent | LiveAttentionEvent | LiveWorkspaceEvent
+/** Which release is out, and an update on its way: as GET /api/update answers. */
+export interface LiveUpdateEvent {
+  type: 'update'
+  status: UpdateStatus
+}
+
+export type LiveEvent =
+  | LiveActivityEvent
+  | LiveAttentionEvent
+  | LiveWorkspaceEvent
+  | LiveUpdateEvent

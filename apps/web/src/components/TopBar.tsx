@@ -1,10 +1,12 @@
 // The bar above every page: home, "Jump to", and three places: Attention (what needs you, with a
 // live count), Manage (Agents, Teams, templates, skills) and Setup (models, tools, connections).
+// A newer release of Bazilion is said before them, with the way to it (Setup → System).
 // Theme and Log out are in the session menu at the end. Agents and Teams themselves are reached
 // through the workspace's list, not from here.
 
 import { Link, useRouterState } from '@tanstack/react-router'
 import {
+  ArrowUpCircle,
   Bell,
   BellOff,
   BellRing,
@@ -30,6 +32,7 @@ import {
 } from '../lib/desktop-notifications'
 import { isTyping } from '../lib/shortcuts'
 import { setThemeMode, THEME_MODES, type ThemeMode, useThemeMode } from '../lib/theme'
+import { useUpdateStatus } from '../lib/update'
 import { BaziuLogo } from './BaziuLogo'
 import { JumpPalette } from './JumpPalette'
 import { ShortcutsDialog } from './ShortcutsDialog'
@@ -56,6 +59,9 @@ export function TopBar() {
   useEffect(() => setMac(/Mac|iPhone|iPad/.test(navigator.userAgent)), [])
   const setupOnly = pathname === '/welcome'
   const { open: openAttention } = useAttentionCount()
+  // A newer release, while Bazilion looks for them and none is being installed.
+  const update = useUpdateStatus()
+  const newer = update?.available && update.checks && update.phase === 'idle' ? update.latest : null
 
   // ⌘K on macOS, Ctrl+K elsewhere; ? lists the shortcuts.
   useEffect(() => {
@@ -127,6 +133,18 @@ export function TopBar() {
       )}
 
       <div className="ml-auto flex items-center gap-1">
+        {!setupOnly && newer && (
+          <Link
+            to="/config/system"
+            hash="system-version"
+            aria-label={`Update: Bazilion ${newer} is out`}
+            title={`Bazilion ${newer} is out`}
+            className="unstyled inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-warning/40 bg-warning/10 px-2 text-sm font-semibold text-foreground transition-colors hover:bg-warning/20 sm:px-2.5"
+          >
+            <ArrowUpCircle className="size-4 shrink-0 text-warning" aria-hidden="true" />
+            <span className="hidden sm:inline">Update</span>
+          </Link>
+        )}
         {!setupOnly && (
           <>
             <Link

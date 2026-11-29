@@ -98,12 +98,18 @@ export function cliCommand(...args: string[]): string[] {
   return [process.execPath, ...nodeArgs(entry), ...args]
 }
 
-/** What the service and the app need from this shell: this Node first, and the home. */
-export function serviceEnvironment(layout: AppLayout): Record<string, string> {
+/**
+ * What the service and the app need from this shell: this Node first, the home, and the npm
+ * registry when the shell names one, since updates are looked for and installed from it. The
+ * Linux service (linux-service.ts) takes the same.
+ */
+export function serviceEnvironment(
+  layout: Pick<AppLayout, 'home' | 'customHome' | 'customUserHome'>,
+): Record<string, string> {
   const dirs = [
     dirname(process.execPath),
     ...(process.env.PATH ?? '').split(delimiter),
-    '/opt/homebrew/bin',
+    ...(process.platform === 'darwin' ? ['/opt/homebrew/bin'] : []),
     '/usr/local/bin',
     '/usr/bin',
     '/bin',
@@ -116,6 +122,8 @@ export function serviceEnvironment(layout: AppLayout): Record<string, string> {
   }
   if (layout.customUserHome) env.HOME = homedir()
   if (layout.customHome) env.BAZILION_HOME = layout.home
+  const registry = process.env.npm_config_registry?.trim()
+  if (registry) env.npm_config_registry = registry
   return env
 }
 

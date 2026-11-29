@@ -5,7 +5,7 @@
 // remote clients all talk to it over HTTP.
 
 import { writeSync } from 'node:fs'
-import { isLoopbackHost, publicOriginConfig } from '@bazilion/api-types'
+import { isLoopbackHost, publicOriginConfig, UPDATE_EXIT_CODE } from '@bazilion/api-types'
 import { serve } from '@hono/node-server'
 import { createApp } from './app.ts'
 import {
@@ -26,6 +26,7 @@ import { startNotifications } from './lib/notifications.ts'
 import { shutdownResources } from './lib/resources.ts'
 import { startScheduler, stopScheduler } from './lib/scheduler.ts'
 import { isTelegramBotRunning, maybeStartTelegramBot, stopTelegramBot } from './lib/telegram/bot.ts'
+import { startUpdates, stopUpdates } from './lib/update.ts'
 import { startUserQueuePump } from './lib/user-queue.ts'
 import { homeContainerPrefix, removeDockerContainers } from './runtime/shell/docker.ts'
 
@@ -106,11 +107,15 @@ const server = serve({ fetch: app.fetch, hostname: host, port }, (info) => {
   const env = mergeSecretsIntoEnv(db, authToken)
   const browser = resolveBrowserConfig(env)
   if (isBrowserEnabled(env) && !browser.attach) prepareBrowser(browser.executablePath)
+  // Which release is out; an update asked for ends the daemon as any stop does, with the status
+  // that has whoever started it install the release (lib/update.ts).
+  startUpdates(() => shutdown('update'))
 })
 
-const shutdown = (signal: NodeJS.Signals): void => {
+const shutdown = (reason: NodeJS.Signals | 'update'): void => {
   if (shuttingDown) return
   shuttingDown = true
+  stopUpdates()
   notificationPump?.stop()
   const schedulerStop = stopScheduler()
   const turnsStop = stopAgentTurns()
@@ -123,7 +128,11 @@ const shutdown = (signal: NodeJS.Signals): void => {
     console.error('jobs: stop on shutdown failed:', e instanceof Error ? e.message : e),
   )
   const queueStop = queuePump?.stop() ?? Promise.resolve()
-  console.log(`\nbazilion daemon caught ${signal}, shutting down…`)
+  console.log(
+    reason === 'update'
+      ? '\nbazilion daemon is stopping for the update…'
+      : `\nbazilion daemon caught ${reason}, shutting down…`,
+  )
   // Stop the telegram bot before HTTP server close — the in-flight getUpdates
   // long-poll can hold us for up to ~25s, so we run it in parallel with the
   // server's connection drain. The DB stays open until process.exit so any
@@ -161,7 +170,7 @@ const shutdown = (signal: NodeJS.Signals): void => {
       }
       // Release the home only after the SQLite handle is closed.
       releasePidFile()
-      process.exit(0)
+      process.exit(reason === 'update' ? UPDATE_EXIT_CODE : 0)
     })
   })
 }
