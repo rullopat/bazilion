@@ -1,4 +1,5 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -24,9 +25,45 @@ export interface BackupSnapshot {
 // or not a snapshot fails, so one failure never blocks the backups after it.
 let snapshotTail: Promise<unknown> = Promise.resolve()
 
-/** Online SQLite snapshot of the live database, checked for corruption. Call cleanup() after. */
-export function createBackupSnapshot(db: BazilionDb): Promise<BackupSnapshot> {
-  const snapshot = snapshotTail.then(() => takeSnapshot(db))
+// A snapshot is a copy of the database with the token that opens its secrets, outside the home
+// while its archive is read. A daemon that stops meanwhile takes its snapshots away, and the
+// next one on the same home removes what a daemon that was killed left.
+const snapshotDirs = new Set<string>()
+
+/** What the snapshot folders of one home start with, in the system's temporary folder. */
+function snapshotPrefix(home: string): string {
+  return `bazilion-backup-${createHash('sha256').update(home).digest('hex').slice(0, 12)}-`
+}
+
+/** When the daemon stops: no snapshot stays behind. */
+export function removeBackupSnapshots(): void {
+  for (const directory of snapshotDirs) rmSync(directory, { recursive: true, force: true })
+  snapshotDirs.clear()
+}
+
+/** When the daemon starts: the snapshots a daemon killed during a backup left of this home. */
+export function removeStaleBackupSnapshots(home: string): void {
+  const prefix = snapshotPrefix(home)
+  let names: string[]
+  try {
+    names = readdirSync(tmpdir())
+  } catch {
+    return
+  }
+  for (const name of names) {
+    if (!name.startsWith(prefix)) continue
+    const directory = join(tmpdir(), name)
+    if (!snapshotDirs.has(directory)) rmSync(directory, { recursive: true, force: true })
+  }
+}
+
+/**
+ * Online SQLite snapshot of the live database, checked for corruption. Call cleanup() after.
+ * `holder` is the bootstrap token the daemon holds: it goes into the snapshot's `auth.json`
+ * when the file in the home names another one (a tool that put an old copy back).
+ */
+export function createBackupSnapshot(db: BazilionDb, holder?: string): Promise<BackupSnapshot> {
+  const snapshot = snapshotTail.then(() => takeSnapshot(db, holder))
   snapshotTail = snapshot.catch(() => {})
   return snapshot
 }
@@ -39,21 +76,30 @@ const BOOTSTRAP_ROW =
  * that database holds, and nothing of a replacement on its way. False when the file names no
  * such token: the token was replaced between the snapshot and this look.
  */
-function captureAuthFile(snapshot: DatabaseSync, authFile: string, into: string): boolean {
+function captureAuthFile(
+  snapshot: DatabaseSync,
+  authFile: string,
+  into: string,
+  holder: string | undefined,
+): boolean {
   const { next, ...held } = JSON.parse(readFileSync(authFile, 'utf8')) as Record<string, unknown>
   const holds = (token: unknown): token is string =>
     typeof token === 'string' &&
     token.length > 0 &&
     snapshot.prepare(BOOTSTRAP_ROW).get(webTokenRepo.hashToken(token)) !== undefined
-  const token = [held.token, next].find(holds)
+  const token = [held.token, next, holder].find(holds)
   if (token === undefined) return false
   writeFileSync(into, `${JSON.stringify({ ...held, token }, null, 2)}\n`, { mode: 0o600 })
   return true
 }
 
-async function takeSnapshot(db: BazilionDb): Promise<BackupSnapshot> {
-  const directory = mkdtempSync(join(tmpdir(), 'bazilion-backup-'))
-  const cleanup = () => rmSync(directory, { recursive: true, force: true })
+async function takeSnapshot(db: BazilionDb, holder?: string): Promise<BackupSnapshot> {
+  const directory = mkdtempSync(join(tmpdir(), snapshotPrefix(db.home)))
+  snapshotDirs.add(directory)
+  const cleanup = () => {
+    snapshotDirs.delete(directory)
+    rmSync(directory, { recursive: true, force: true })
+  }
   try {
     // A name other than bazilion.db, so the archive filter can tell it from the live file.
     const database = join(directory, 'bazilion.snapshot')
@@ -70,7 +116,7 @@ async function takeSnapshot(db: BazilionDb): Promise<BackupSnapshot> {
         if (check?.integrity_check !== 'ok') {
           throw new Error(`SQLite snapshot failed integrity_check: ${check?.integrity_check}`)
         }
-        if (authFile === null || captureAuthFile(snapshot, liveAuth, authFile)) break
+        if (authFile === null || captureAuthFile(snapshot, liveAuth, authFile, holder)) break
         if (again) throw new Error('auth.json does not hold the bootstrap token of the database')
       } finally {
         snapshot.close()

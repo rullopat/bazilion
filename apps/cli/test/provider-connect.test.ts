@@ -85,7 +85,18 @@ test('connect tests before it saves, switches the provider on and finishes first
     setupComplete: false,
     setup: { model: true, commands: false },
   })
-  // The Setup routes stay open, the setting among them.
+  // Nothing is shown as chosen, in the list of settings either.
+  const settings = await server.cli(['config', 'list'])
+  expect(settings.stdout).toMatch(/BAZILION_BASH_SANDBOX\s+config\s+\(not chosen yet\)/)
+  expect(settings.stdout).toContain('Not chosen yet')
+  // The Setup routes stay open, the setting among them, and what the Tools page lists.
+  expect(
+    (
+      await fetch(`${server.url}/api/command-rules`, {
+        headers: { authorization: `Bearer ${server.token}` },
+      })
+    ).status,
+  ).toBe(200)
   expect(
     (await server.cli(['config', 'set', 'BAZILION_BASH_SANDBOX', 'nowhere'])).exitCode,
   ).not.toBe(0)

@@ -75,7 +75,6 @@ export interface DaemonCtx {
  */
 function closeToOthersOnce(db: BazilionDb, home: string): void {
   const config = openConfig(db)
-  if (config.get(HOME_CLOSED_KEY) !== undefined) return
   try {
     const itself = (path: string) => {
       try {
@@ -214,13 +213,15 @@ function bootstrap(paths: Paths): { db: BazilionDb; authToken: string } {
       if (/^auth\.json\.\d+\.partial$/.test(name)) rmSync(join(paths.home, name), { force: true })
     }
 
-    closeToOthersOnce(db, paths.home)
+    // What a home from before 0.69.0 is given once, the first time this release starts on it.
+    const upgrade = openConfig(db).get(HOME_CLOSED_KEY) === undefined
+    if (upgrade) closeToOthersOnce(db, paths.home)
 
     // An Agent home or template from before 0.67.0 still has AGENTS.md and TOOLS.md.
     moveOldFilesIntoSoul(paths)
 
     // Where commands run, when it was said without the question (`core/setup.ts`).
-    const kept = keepWhereCommandsRun(db)
+    const kept = keepWhereCommandsRun(db, { upgrade })
     if (kept?.from === 'before') {
       console.log(
         'bazilion stored where commands run as it has been until now: on this computer ' +

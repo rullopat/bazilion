@@ -30,7 +30,7 @@ export function replacementRefusal(): string | null {
   // A release that does not start gets the database from before its upgrade back, which goes
   // with the token of that moment.
   if (updateUnfinished()) {
-    return 'Bazilion is updating: replace the token once the update is over.'
+    return 'Bazilion is updating: replace the token once the update is over. An update that was cut short is finished by starting Bazilion with `bazilion dashboard` (the Bazilion app and the Linux service do).'
   }
   return null
 }

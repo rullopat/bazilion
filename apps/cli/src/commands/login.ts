@@ -1,4 +1,14 @@
-import { existsSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs'
+import {
+  closeSync,
+  existsSync,
+  fsyncSync,
+  openSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  writeSync,
+} from 'node:fs'
 import { defineCommand } from 'citty'
 import type { AuthFile } from '../auth-file.ts'
 import { resolveCliPaths } from '../paths.ts'
@@ -40,8 +50,20 @@ function changeAuthFile(authFile: string, change: (auth: AuthFile) => boolean): 
   const auth = JSON.parse(readFileSync(file, 'utf8')) as AuthFile
   if (!change(auth)) return false
   const partial = `${file}.${process.pid}.partial`
-  writeFileSync(partial, `${JSON.stringify(auth, null, 2)}\n`, { mode: 0o600 })
-  renameSync(partial, file)
+  try {
+    const fd = openSync(partial, 'w', 0o600)
+    try {
+      writeSync(fd, `${JSON.stringify(auth, null, 2)}\n`)
+      fsyncSync(fd)
+    } finally {
+      closeSync(fd)
+    }
+    renameSync(partial, file)
+  } catch (error) {
+    // It holds a token, and may sit beside a link's target, where nothing else looks.
+    rmSync(partial, { force: true })
+    throw error
+  }
   return true
 }
 

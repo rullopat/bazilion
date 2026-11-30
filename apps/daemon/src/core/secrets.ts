@@ -14,6 +14,7 @@ import {
   readFileSync,
   realpathSync,
   renameSync,
+  rmSync,
   writeSync,
 } from 'node:fs'
 import { dirname } from 'node:path'
@@ -26,6 +27,7 @@ import {
   PROVIDER_CHECKS_KEY,
 } from './repos/config.ts'
 import { openSecrets } from './repos/secrets.ts'
+import { findFieldByEnvVar } from './services.ts'
 
 export interface AuthFile {
   token: string
@@ -88,14 +90,21 @@ export function writeAuthTokens(link: string, tokens: { token: string; next: str
     ...(tokens.next === null ? {} : { next: tokens.next }),
   }
   const partial = `${authFile}.${process.pid}.partial`
-  const fd = openSync(partial, 'w', 0o600)
   try {
-    writeSync(fd, `${JSON.stringify(value, null, 2)}\n`)
-    fsyncSync(fd)
-  } finally {
-    closeSync(fd)
+    const fd = openSync(partial, 'w', 0o600)
+    try {
+      writeSync(fd, `${JSON.stringify(value, null, 2)}\n`)
+      fsyncSync(fd)
+    } finally {
+      closeSync(fd)
+    }
+    renameSync(partial, authFile)
+  } catch (error) {
+    // It holds a token, and may sit beside a link's target, where the start's cleanup of the
+    // home does not look.
+    rmSync(partial, { force: true })
+    throw error
   }
-  renameSync(partial, authFile)
   syncPath(dirname(authFile))
 }
 
@@ -123,5 +132,12 @@ export function mergeSecretsIntoEnv(
   const secrets = Object.fromEntries(
     Object.entries(openSecrets(db, password).getAll()).filter(([key]) => !isAgentSecretKey(key)),
   )
-  return { ...config, ...secrets, ...env }
+  // A setting the owner was asked for holds against an empty variable of the same name
+  // (`NAME=` in a shell or a unit file): empty would otherwise mean its fallback.
+  const environment = Object.fromEntries(
+    Object.entries(env).filter(
+      ([key, value]) => value !== '' || !(key in config) || !findFieldByEnvVar(key)?.asked,
+    ),
+  )
+  return { ...config, ...secrets, ...environment }
 }

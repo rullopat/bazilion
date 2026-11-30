@@ -8,9 +8,9 @@ where commands run, which a new installation is asked on its first-run page.
 ## Who can reach Bazilion
 
 - **The daemon and the web UI listen on this computer only** (`127.0.0.1:4321` and `:4322`).
-  They can be told to listen elsewhere (`HOST`, `bazilion dashboard --host`); the daemon warns
-  and goes on, so do not: a token would be all that stands between your network and your
-  Agents. From another device, use the [private gateway](private-gateway.md) (Tailscale Serve),
+  They can be told to listen elsewhere (`HOST`, `bazilion dashboard --host` and
+  `--daemon-host`); Bazilion warns and goes on, so do not: a token would be all that stands
+  between your network and your Agents. From another device, use the [private gateway](private-gateway.md) (Tailscale Serve),
   where the daemon refuses any other address and the web UI answers for that one host only.
 - **Everything needs a token**, except signing in and a bare `/api/health`. A token is 24 random
   bytes, stored as a hash. A browser trades it for a session cookie (HttpOnly, SameSite=Strict)
@@ -32,8 +32,9 @@ than one person.
 
 `~/.bazilion` (or `BAZILION_HOME`) is closed to the other users of the computer (mode 700). A
 home made before 0.69.0 was not: the daemon closes it once, the first time it starts, and leaves
-it alone if you open it again on purpose. Inside it, `auth.json`, the database and the
-conversations are closed file by file as well; the other files rely on the home being closed.
+it alone if you open it again on purpose (a `BAZILION_HOME` that is your own home directory is
+never touched). Inside it, `auth.json`, the database and the conversations are closed file by
+file as well; the other files rely on the home being closed.
 
 - **What you enter as a key, token or password is encrypted** in the database (AES-256-GCM, the
   key derived from the bootstrap token in `auth.json`). This protects a database that travels
@@ -118,7 +119,8 @@ browser or an MCP tool.
 Saved secrets are replaced by `[REDACTED]`, by exact value, in what commands print, tool results,
 transcripts and job logs. Not caught: a value a command transforms (base64, split in two), a
 saved setting shorter than eight characters (an Agent's own secrets are caught at any length),
-what a command writes into a file, and what it sends elsewhere.
+a value saved under a name that does not read as a key, token or password (an MCP server's
+`DATABASE_URL`), what a command writes into a file, and what it sends elsewhere.
 
 ## Installing and updating
 

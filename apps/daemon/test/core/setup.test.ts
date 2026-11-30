@@ -8,6 +8,7 @@ import {
   createProfile,
   isSetupComplete,
   keepWhereCommandsRun,
+  mergeSecretsIntoEnv,
   openConfig,
   providerModelRepo,
   providerStateRepo,
@@ -79,15 +80,14 @@ test('a home that already has Agents goes on as it is, with nothing stored', () 
 
 test('a start stores an answer given without the question, so that it cannot go away', () => {
   const stored = () => openConfig(env.db).get(COMMANDS_SETTING)
+  const keep = (environment: NodeJS.ProcessEnv, upgrade = true) =>
+    keepWhereCommandsRun(env.db, { upgrade, env: environment })
   // A new home, and nothing said: nothing is stored, and the question stays.
-  expect(keepWhereCommandsRun(env.db, {})).toBeNull()
-  expect(stored()).toBeUndefined()
-  // The environment names no place: every command is refused as it is; nothing is kept.
-  expect(keepWhereCommandsRun(env.db, { [COMMANDS_SETTING]: 'true' })).toBeNull()
+  expect(keep({})).toBeNull()
   expect(stored()).toBeUndefined()
 
   // The environment answers: a later start without it must not fall back to this computer.
-  expect(keepWhereCommandsRun(env.db, { [COMMANDS_SETTING]: ' docker ' })).toEqual({
+  expect(keep({ [COMMANDS_SETTING]: ' docker ' }, false)).toEqual({
     from: 'environment',
     place: 'docker',
   })
@@ -96,19 +96,56 @@ test('a start stores an answer given without the question, so that it cannot go 
   connectModel()
   expect(isSetupComplete(env.db, {})).toBe(true)
   // What is stored is never replaced by a start.
-  expect(keepWhereCommandsRun(env.db, { [COMMANDS_SETTING]: 'off' })).toBeNull()
-  expect(keepWhereCommandsRun(env.db, {})).toBeNull()
+  expect(keep({ [COMMANDS_SETTING]: 'off' })).toBeNull()
+  expect(keep({})).toBeNull()
   expect(stored()).toBe('docker')
+})
+
+test('a variable that names no place is no answer, and leaves nothing to fall back on later', () => {
+  connectModel()
+  // Mistyped: every command is refused while it is there. It must not open the rest, or an
+  // Agent made now would run its commands on this computer once the variable is gone.
+  const mistyped = { [COMMANDS_SETTING]: 'Docker' }
+  expect(setupState(env.db, mistyped)).toEqual({ model: true, commands: false })
+  expect(keepWhereCommandsRun(env.db, { upgrade: true, env: mistyped })).toBeNull()
+  expect(openConfig(env.db).get(COMMANDS_SETTING)).toBeUndefined()
+
+  // The same once Agents exist (made before the question, or by hand): only the first start
+  // of this release stores what the home lived with; a later one stores nothing by itself.
+  createProfile(env.db, env.paths, { id: 'p', defaultModel: 'lmstudio:qa' })
+  spawnAgent(env.db, env.paths, { profileId: 'p', teamId: env.teamId })
+  expect(keepWhereCommandsRun(env.db, { upgrade: false, env: {} })).toBeNull()
+  expect(openConfig(env.db).get(COMMANDS_SETTING)).toBeUndefined()
 })
 
 test('a home from before the question has what it lived with stored, and is not asked later', () => {
   connectModel()
   createProfile(env.db, env.paths, { id: 'p', defaultModel: 'lmstudio:qa' })
   const agent = spawnAgent(env.db, env.paths, { profileId: 'p', teamId: env.teamId })
-  expect(keepWhereCommandsRun(env.db, {})).toEqual({ from: 'before', place: 'off' })
+  expect(keepWhereCommandsRun(env.db, { upgrade: true, env: {} })).toEqual({
+    from: 'before',
+    place: 'off',
+  })
   expect(openConfig(env.db).get(COMMANDS_SETTING)).toBe('off')
   // Its last Agent deleted, it still has its answer: the question does not come back.
   agentRepo.remove(env.db, agent.id)
   expect(agentRepo.list(env.db, { includeArchived: true })).toEqual([])
   expect(setupState(env.db, {})).toEqual({ model: true, commands: true })
+})
+
+test('an empty variable does not replace the place that is stored', () => {
+  openConfig(env.db).set(COMMANDS_SETTING, 'docker')
+  openConfig(env.db).set('BAZILION_BASH_APPROVAL', 'dangerous')
+  // `BAZILION_BASH_SANDBOX=` in a shell or a unit file: empty would mean this computer.
+  const merged = mergeSecretsIntoEnv(env.db, 'test-only', {
+    [COMMANDS_SETTING]: '',
+    BAZILION_BASH_APPROVAL: '',
+  })
+  expect(merged[COMMANDS_SETTING]).toBe('docker')
+  // Any other setting is as the environment has it, as before.
+  expect(merged.BAZILION_BASH_APPROVAL).toBe('')
+  // A place the environment names still wins over the stored one.
+  expect(
+    mergeSecretsIntoEnv(env.db, 'test-only', { [COMMANDS_SETTING]: 'off' })[COMMANDS_SETTING],
+  ).toBe('off')
 })

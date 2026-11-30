@@ -32,6 +32,8 @@ const SETUP_OPEN_PREFIXES = [
   '/api/logout',
   // The rest of the Setup pages (/config/*), its backup download and its updates.
   '/api/mcp-servers',
+  // The rules listed on the Tools page: none yet, but the card is there during first run.
+  '/api/command-rules',
   '/api/notifications',
   '/api/backup',
   '/api/update',

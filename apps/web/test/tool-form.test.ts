@@ -217,6 +217,15 @@ test('a setting the owner is asked for shows nothing chosen until it is answered
   // The image matters with Docker only, and nothing is chosen.
   expect(applies(unanswered.fields[1] as ServiceFieldState, initialDraft(unanswered))).toBe(false)
 
+  // A stored value that names no place (from before values were checked): every command is
+  // refused, and the card must not show this computer as chosen nor send anything unasked.
+  const mistyped = commands({ set: true, value: 'Docker', effective: 'off', unusable: true })
+  const untouched = initialDraft(mistyped)
+  expect(untouched.values.BAZILION_BASH_SANDBOX).toBe('')
+  expect(changedValues(mistyped, untouched)).toEqual({})
+  untouched.values.BAZILION_BASH_SANDBOX = 'docker'
+  expect(changedValues(mistyped, untouched)).toEqual({ BAZILION_BASH_SANDBOX: 'docker' })
+
   // Answered, or said by the environment: it shows what holds.
   const answered = commands({ set: true, value: 'docker', effective: 'docker' })
   expect(initialDraft(answered).values.BAZILION_BASH_SANDBOX).toBe('docker')

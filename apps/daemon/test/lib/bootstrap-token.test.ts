@@ -358,12 +358,47 @@ test('a backup holds the auth.json its database goes with, whenever the token is
   expect(during.auth).not.toHaveProperty('next')
   expect(during.files.filter((name) => name.startsWith('auth'))).toEqual(['auth.json'])
 
-  // A file that names no token of the database is no pair, and no backup.
-  writeFileSync(authFile(), `${JSON.stringify({ token: 'f'.repeat(48) })}\n`)
+  // A tool put an old copy of the file back: the daemon still holds the token, and its backup
+  // is a pair with it. Without it, a file that names no token of the database is no backup.
+  writeFileSync(authFile(), `${JSON.stringify({ token: old })}\n`)
+  const reverted = await createBackupSnapshot(db, now)
+  const held = await archivedPair(daemon, reverted)
+  reverted.cleanup()
+  expect(held).toMatchObject({ auth: { token: now }, pair: true })
   await expect(createBackupSnapshot(db)).rejects.toThrow(
     'auth.json does not hold the bootstrap token of the database',
   )
   writeFileSync(authFile(), `${JSON.stringify({ token: now })}\n`)
+})
+
+test('a backup snapshot does not outlive its daemon', async () => {
+  const daemon = await start()
+  const { db, paths } = daemon.getCtx()
+  const { createBackupSnapshot, removeBackupSnapshots, removeStaleBackupSnapshots } = await import(
+    '../../src/lib/backup.ts'
+  )
+  // The archive is still being read when the daemon stops: the copy of the database and its
+  // token goes with it.
+  const reading = await createBackupSnapshot(db)
+  expect(existsSync(reading.authFile ?? '')).toBe(true)
+  // A start does not take away a snapshot of the daemon that runs.
+  removeStaleBackupSnapshots(paths.home)
+  expect(existsSync(reading.directory)).toBe(true)
+  removeBackupSnapshots()
+  expect(existsSync(reading.directory)).toBe(false)
+
+  // A daemon that was killed left one: the next start on the same home removes it, and leaves
+  // another home's alone.
+  const left = await createBackupSnapshot(db)
+  const other = mkdtempSync(join(tmpdir(), 'bazilion-backup-000000000000-'))
+  await stop()
+  const again = await start()
+  const backup = await import('../../src/lib/backup.ts')
+  expect(existsSync(left.directory)).toBe(true)
+  backup.removeStaleBackupSnapshots(again.getCtx().paths.home)
+  expect(existsSync(left.directory)).toBe(false)
+  expect(existsSync(other)).toBe(true)
+  rmSync(other, { recursive: true, force: true })
 })
 
 test('auth.json that is a link is written where it points', async () => {

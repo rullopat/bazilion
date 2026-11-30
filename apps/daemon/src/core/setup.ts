@@ -28,37 +28,45 @@ function hasAgents(db: BazilionDb): boolean {
   return db.raw.query<{ ok: number }, []>('SELECT 1 AS ok FROM agents LIMIT 1').get() !== null
 }
 
+/** The places the setting can name. */
+function places(): string[] {
+  const input = findFieldByEnvVar(COMMANDS_SETTING)?.input
+  return input?.type === 'choice' ? input.options.map((option) => option.value) : []
+}
+
 function saysWhereCommandsRun(db: BazilionDb, env: NodeJS.ProcessEnv): boolean {
-  if (env[COMMANDS_SETTING]?.trim()) return true
+  // A value in the environment that names no place is no answer: every command is refused
+  // while it is there, and nothing must be made that would run on the host once it is gone.
+  const named = env[COMMANDS_SETTING]?.trim()
+  if (named && places().includes(named)) return true
   if (openConfig(db).get(COMMANDS_SETTING)?.trim()) return true
-  // Agents are made only after the answer, and a start stores it for a home from before the
-  // question: this holds between the two.
+  // A home from before the question, until its first start has stored what it lived with.
   return hasAgents(db)
 }
 
 /**
  * When the daemon starts: store an answer that was given without the question, so that it
  * cannot go away. `environment`: the daemon's environment names a place, and a later start
- * without it must not fall back to the host. `before`: the home has Agents and nothing stored,
- * as every home from before 0.69.0, whose commands have run on this computer. Returns which
- * one it stored, with the place, or null.
+ * without it must not fall back to the host. `before`: on the first start of 0.69.0 or later
+ * (`upgrade`), a home that has Agents and nothing stored, as every home from before the
+ * question, whose commands have run on this computer. Returns which one it stored, with the
+ * place, or null.
  */
 export function keepWhereCommandsRun(
   db: BazilionDb,
-  env: NodeJS.ProcessEnv = process.env,
+  options: { upgrade: boolean; env?: NodeJS.ProcessEnv },
 ): { from: 'environment' | 'before'; place: string } | null {
   const config = openConfig(db)
   if (config.get(COMMANDS_SETTING)?.trim()) return null
-  const input = findFieldByEnvVar(COMMANDS_SETTING)?.input
-  const places = input?.type === 'choice' ? input.options.map((option) => option.value) : []
-  const named = env[COMMANDS_SETTING]?.trim()
+  const named = (options.env ?? process.env)[COMMANDS_SETTING]?.trim()
   if (named) {
     // A value that is no place stops every command already; there is nothing to keep.
-    if (!places.includes(named)) return null
+    if (!places().includes(named)) return null
     config.set(COMMANDS_SETTING, named)
     return { from: 'environment', place: named }
   }
-  if (!hasAgents(db)) return null
+  if (!options.upgrade || !hasAgents(db)) return null
+  const input = findFieldByEnvVar(COMMANDS_SETTING)?.input
   const place = input?.type === 'choice' ? input.default : 'off'
   config.set(COMMANDS_SETTING, place)
   return { from: 'before', place }

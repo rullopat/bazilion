@@ -220,14 +220,14 @@ function publicShellSecurityError(error: unknown): string {
 // /api/backup — streams a tar.gz containing a consistent live SQLite snapshot
 // plus the non-transient contents of $BAZILION_HOME.
 miscRouter.get('/backup', async (c) => {
-  const { db, paths } = getCtx()
+  const { db, paths, authToken } = getCtx()
   if (!existsSync(paths.home)) {
     return c.json({ error: `bazilion home not found at ${paths.home}` }, 404)
   }
 
   let snapshot: Awaited<ReturnType<typeof createBackupSnapshot>>
   try {
-    snapshot = await createBackupSnapshot(db)
+    snapshot = await createBackupSnapshot(db, authToken)
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
     return c.json({ error: `could not create database snapshot: ${message}` }, 500)
