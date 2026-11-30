@@ -41,7 +41,8 @@ export function assertDaemonStopped(home: string): void {
 export function claimDaemonPidFile(home: string): () => void {
   const path = join(home, DAEMON_PID_FILE)
   const content = `${process.pid}\n`
-  mkdirSync(home, { recursive: true })
+  // The first thing that makes a new home: for its owner alone, as bootstrap means it to be.
+  mkdirSync(home, { recursive: true, mode: 0o700 })
   try {
     writeFileSync(path, content, { flag: 'wx', mode: 0o600 })
   } catch (error) {

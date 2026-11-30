@@ -41,6 +41,11 @@ async function boot() {
     "INSERT INTO provider_models (provider, model, added_at) VALUES ('lmstudio', 'qa', ?)",
     [now],
   )
+  // The other thing first run settles before the first Agent: where commands run.
+  ctx.db.raw.run(
+    "INSERT INTO config (key, value, updated_at) VALUES ('BAZILION_BASH_SANDBOX', 'off', ?)",
+    [now],
+  )
   const app = createApp()
   const headers = { authorization: `Bearer ${ctx.authToken}`, 'content-type': 'application/json' }
   return { app, ctx, headers }

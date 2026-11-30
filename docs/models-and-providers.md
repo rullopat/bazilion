@@ -27,7 +27,8 @@ provider refuses for your account is left out and the next one is asked. With no
 because a local server is off or lists none, nothing is saved either. **Save without testing**
 (`--no-test`) skips the request and leaves the provider "not tested".
 
-On a first run, `/welcome` is the same step on one screen: choose, connect, **Start chatting**.
+On a first run, `/welcome` is the same step on one screen: choose, connect, say where commands
+run ([coding](coding-environments.md#host-or-docker)), **Start chatting**.
 **On this computer** looks for LM Studio, Ollama and llama.cpp at their usual addresses.
 
 `--set NAME=value` sets any other field of a provider (`bazilion provider models <id>` lists

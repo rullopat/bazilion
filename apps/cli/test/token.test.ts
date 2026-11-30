@@ -79,7 +79,8 @@ test('the bootstrap token cannot be revoked', async () => {
 
   const revoke = await server.cli(['token', 'revoke', bootstrap?.id as string])
   expect(revoke.exitCode).toBe(3)
-  expect(revoke.stderr).toContain('cannot revoke the bootstrap token')
+  expect(revoke.stderr).toContain('the bootstrap token cannot be revoked')
+  expect(revoke.stderr).toContain('bazilion token replace')
   const res = await fetch(`${server.url}/api/profiles`, {
     headers: { authorization: `Bearer ${server.token}` },
   })

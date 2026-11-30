@@ -14,7 +14,12 @@ import { spawnTeamTemplate, teamTemplateRepo } from '../../../core/index.ts'
 import { notifyDirectoryDirty } from '../directory.ts'
 import { htmlEscape } from '../html.ts'
 import { ensureAgentTopic } from '../topic-autocreate.ts'
-import type { CommandCtx, CommandHandler, CommandResult } from './types.ts'
+import {
+  type CommandCtx,
+  type CommandHandler,
+  type CommandResult,
+  firstRunUnfinished,
+} from './types.ts'
 
 /** Callback_data prefix for template-pick buttons. Parsed by routing.ts. */
 export const SPAWN_TEAM_CALLBACK_PREFIX = 'spawn:team:'
@@ -74,6 +79,8 @@ export async function spawnTeamAndBind(
   templateId: string,
   teamSlug: string | null,
 ): Promise<CommandResult> {
+  const unfinished = firstRunUnfinished(ctx.db)
+  if (unfinished) return unfinished
   let result: ReturnType<typeof spawnTeamTemplate>
   try {
     result = spawnTeamTemplate(ctx.db, ctx.paths, { templateId, teamId: teamSlug ?? 'default' })

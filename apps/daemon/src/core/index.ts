@@ -11,7 +11,7 @@ export {
   attentionSummary,
   projectAttention,
 } from './attention.ts'
-export { isSetupComplete, listAvailableModels } from './availableModels.ts'
+export { hasUsableModel, listAvailableModels } from './availableModels.ts'
 export { replaceCuratedModels } from './curatedModels.ts'
 export type { BazilionDb } from './db/client.ts'
 export { openDb, openInMemoryDb } from './db/client.ts'
@@ -43,7 +43,7 @@ export * as messageRepo from './repos/messages.ts'
 export * as profileRepo from './repos/profiles.ts'
 export * as providerModelRepo from './repos/providerModels.ts'
 export * as providerStateRepo from './repos/providerState.ts'
-export { openSecrets } from './repos/secrets.ts'
+export { openSecrets, passwordReplaced, rekeySecrets } from './repos/secrets.ts'
 export * as skillMetaRepo from './repos/skillMeta.ts'
 export * as teamPolicyRepo from './repos/teamPolicies.ts'
 export * as teamRepo from './repos/teams.ts'
@@ -54,9 +54,16 @@ export * as triggerDispatchRepo from './repos/triggerDispatches.ts'
 export * as triggerRepo from './repos/triggers.ts'
 export * as webSessionRepo from './repos/webSessions.ts'
 export * as webTokenRepo from './repos/webTokens.ts'
-export { mergeSecretsIntoEnv, readAuthFile } from './secrets.ts'
+export { mergeSecretsIntoEnv, readAuthFile, writeAuthTokens } from './secrets.ts'
 export type { ServiceDef } from './services.ts'
 export { findFieldByEnvVar, servicesByCategory } from './services.ts'
+export {
+  COMMANDS_SETTING,
+  isSetupComplete,
+  type SetupState,
+  setupMissing,
+  setupState,
+} from './setup.ts'
 export { discoverSkills } from './skills/discover.ts'
 export { importSkills, SkillScanBlockedError } from './skills/import.ts'
 export { parseSkillFile } from './skills/parse.ts'

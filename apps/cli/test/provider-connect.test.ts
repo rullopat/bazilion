@@ -67,12 +67,49 @@ test('connect tests before it saves, switches the provider on and finishes first
   expect(listed.stdout).not.toContain('anthropic')
   expect((await server.cli(['provider', 'list', '--all'])).stdout).toMatch(/anthropic\s+not set up/)
 
+  // One thing is left, and nobody answers it for the owner: where commands run (BAZ-114).
+  expect(connected.stdout).toContain('One thing is left before the first Agent')
+  expect(connected.stdout).toContain('bazilion config set BAZILION_BASH_SANDBOX docker')
+  expect(connected.stdout).toContain('bazilion config set BAZILION_BASH_SANDBOX off')
+  const early = await server.cli(['agent', 'spawn', '--profile', 'default'])
+  expect(early.exitCode).not.toBe(0)
+  expect(early.stderr).toContain('setup incomplete: say where Agents run commands first')
+  expect(early.stderr).toContain('bazilion config set BAZILION_BASH_SANDBOX docker')
+  const whoami = async () =>
+    (await (
+      await fetch(`${server.url}/api/auth/whoami`, {
+        headers: { authorization: `Bearer ${server.token}` },
+      })
+    ).json()) as { setupComplete: boolean; setup: { model: boolean; commands: boolean } }
+  expect(await whoami()).toMatchObject({
+    setupComplete: false,
+    setup: { model: true, commands: false },
+  })
+  // The Setup routes stay open, the setting among them.
+  expect(
+    (await server.cli(['config', 'set', 'BAZILION_BASH_SANDBOX', 'nowhere'])).exitCode,
+  ).not.toBe(0)
+  expect((await server.cli(['config', 'set', 'BAZILION_BASH_SANDBOX', 'off'])).exitCode).toBe(0)
+  expect(await whoami()).toMatchObject({
+    setupComplete: true,
+    setup: { model: true, commands: true },
+  })
+
   // Setup is complete: the default template and Team exist, on the first model.
   const spawned = await server.cli(['agent', 'spawn', '--profile', 'default'])
   expect(spawned.exitCode).toBe(0)
   expect((await server.cli(['profile', 'show', 'default'])).stdout).toContain(
     'lmstudio:qwen3-coder-30b',
   )
+
+  // A home that has Agents has made its choice: taking the setting away closes nothing, and
+  // nothing is said twice (a home from before 0.69.0 is like this one).
+  expect((await server.cli(['config', 'rm', 'BAZILION_BASH_SANDBOX'])).exitCode).toBe(0)
+  expect(await whoami()).toMatchObject({ setupComplete: true })
+  expect((await server.cli(['agent', 'list'])).exitCode).toBe(0)
+  const again = await server.cli(['provider', 'connect', 'lmstudio', '--url', mock.url])
+  expect(again.exitCode).toBe(0)
+  expect(again.stdout).not.toContain('One thing is left')
 })
 
 test('provider test remembers the outcome; a paused provider says so', async () => {

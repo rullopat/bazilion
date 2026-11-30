@@ -35,14 +35,22 @@ export interface CreatedToken {
   token: string
 }
 
-/** Every token has full access. `expiresAt` null (the default) means it never expires. */
+/** A new token's plaintext. */
+export function mint(): string {
+  return randomBytes(24).toString('hex')
+}
+
+/**
+ * Every token has full access. `expiresAt` null (the default) means it never expires. `token`
+ * is for a plaintext that had to exist before its row (replacing the bootstrap token).
+ */
 export function create(
   db: BazilionDb,
   label: string,
-  opts: { kind?: 'bootstrap' | 'device'; expiresAt?: number | null } = {},
+  opts: { kind?: 'bootstrap' | 'device'; expiresAt?: number | null; token?: string } = {},
 ): CreatedToken {
   const id = randomUUID()
-  const token = randomBytes(24).toString('hex')
+  const token = opts.token ?? mint()
   const now = Date.now()
   const kind = opts.kind ?? 'device'
   const expiresAt = kind === 'bootstrap' ? null : (opts.expiresAt ?? null)

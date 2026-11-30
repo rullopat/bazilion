@@ -41,6 +41,11 @@ export interface HealthReport {
   triggers: { active: number; disabled: number }
   tokens: { active: number }
   scheduler: { enabled: boolean; tickMs: number }
+  /**
+   * What first run settles before the first Agent: a model, and where commands run. Until it is
+   * said where they run, `shellSecurity` shows the setting's default, which no turn has used.
+   */
+  setup: { model: boolean; commands: boolean }
   /** One rule for every turn origin; unattended turns only auto-deny dangerous commands. */
   shellSecurity:
     | {

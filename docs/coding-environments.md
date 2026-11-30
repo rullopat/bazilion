@@ -26,12 +26,17 @@ nothing.
 ## Host or Docker
 
 `BAZILION_BASH_SANDBOX` applies to every turn: chat, Telegram, follow-ups, schedules and inbox.
-Set it on the **Commands** card under **Setup → Tools** (`/config/tools`), which says whether
-Docker has the image before you save, or with `bazilion config set BAZILION_BASH_SANDBOX docker`.
+A new installation is asked for it on the first-run page, after the provider is connected:
+nothing is chosen for you, and until it is said no Agent can be made (the API answers only the
+Setup routes). From a terminal, `bazilion config set BAZILION_BASH_SANDBOX docker` or `off`
+answers it. Change it later on the **Commands** card under **Setup → Tools** (`/config/tools`),
+which says whether Docker has the image before you save. A home that had Agents before 0.69.0 is
+not asked: it goes on running commands on the host until you change it.
+[Security](security.md) says what each choice leaves an Agent able to reach.
 
 | Setting | What runs |
 | --- | --- |
-| `off` (default) | `bash` and Pi's file tools (`read`, `edit`, `write`, `grep`, `find`, `ls`) run on the host as the daemon's user, in the Team directory. Nothing is isolated. |
+| `off` | `bash` and Pi's file tools (`read`, `edit`, `write`, `grep`, `find`, `ls`) run on the host as the daemon's user, in the Team directory. Nothing is isolated. |
 | `docker` | `bash` runs each command in a fresh container. The file tools take the container's paths (`/workspace`, `/inputs`, `/skills`) and reach only what commands see. |
 
 `apply_patch` works in both: one patch that adds, changes, moves and deletes several files, every

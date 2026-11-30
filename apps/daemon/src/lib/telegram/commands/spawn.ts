@@ -20,7 +20,12 @@ import { notifyDirectoryDirty } from '../directory.ts'
 import { htmlEscape } from '../html.ts'
 import { setPendingSpawn } from '../spawn-state.ts'
 import { ensureAgentTopic } from '../topic-autocreate.ts'
-import type { CommandCtx, CommandHandler, CommandResult } from './types.ts'
+import {
+  type CommandCtx,
+  type CommandHandler,
+  type CommandResult,
+  firstRunUnfinished,
+} from './types.ts'
 
 /** Callback_data prefix for profile-pick buttons. Parsed by routing.ts. */
 export const SPAWN_PROFILE_CALLBACK_PREFIX = 'spawn:profile:'
@@ -135,6 +140,8 @@ export async function spawnAndBind(
   rawName: string,
   teamSlug: string | null = null,
 ): Promise<CommandResult> {
+  const unfinished = firstRunUnfinished(ctx.db)
+  if (unfinished) return unfinished
   const requestedName = rawName === '-' ? autoName(ctx, profile, teamSlug ?? 'default') : rawName
 
   let agent: Awaited<ReturnType<typeof spawnAgent>>

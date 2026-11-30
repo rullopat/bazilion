@@ -1,5 +1,5 @@
 import { DEFAULT_PROFILE_ID, DEFAULT_TEAM_ID, type Profile, type Team } from '@bazilion/api-types'
-import { isSetupComplete, listAvailableModels } from '../availableModels.ts'
+import { hasUsableModel, listAvailableModels } from '../availableModels.ts'
 import type { BazilionDb } from '../db/client.ts'
 import type { Paths } from '../paths.ts'
 import * as profileRepo from '../repos/profiles.ts'
@@ -55,7 +55,7 @@ function seedDefaults(db: BazilionDb, paths: Paths, input: SeedDefaultsInput): S
  * Returns the seed result only on the cold-start transition.
  */
 export function ensureSetupSeeded(db: BazilionDb, paths: Paths): SeedResult | null {
-  if (!isSetupComplete(db)) return null
+  if (!hasUsableModel(db)) return null
   if (profileRepo.get(db, DEFAULT_PROFILE_ID)) return null
   const first = listAvailableModels(db)[0]
   if (!first) return null

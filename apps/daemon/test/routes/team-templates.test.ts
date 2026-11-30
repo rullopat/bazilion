@@ -45,6 +45,8 @@ async function setup() {
   const ctx = getCtx()
   core.providerStateRepo.setEnabled(ctx.db, 'lmstudio', true)
   core.providerModelRepo.replace(ctx.db, 'lmstudio', ['model'])
+  // The other thing first run settles before the first Agent: where commands run.
+  core.openConfig(ctx.db).set(core.COMMANDS_SETTING, 'off')
   core.createProfile(ctx.db, ctx.paths, { id: 'p', defaultModel: 'm' })
   const app = createApp()
   const call = (path: string, init: { method?: string; body?: unknown } = {}) =>

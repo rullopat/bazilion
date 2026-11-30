@@ -7,6 +7,8 @@ import type { Agent } from '@bazilion/api-types'
 import type { InlineKeyboardMarkup, User } from 'grammy/types'
 import type { BazilionDb } from '../../../core/db/client.ts'
 import type { Paths } from '../../../core/paths.ts'
+import { setupMissing, setupState } from '../../../core/setup.ts'
+import { htmlEscape } from '../html.ts'
 import type { TopicCreateApi } from '../topic-autocreate.ts'
 
 /**
@@ -15,6 +17,18 @@ import type { TopicCreateApi } from '../topic-autocreate.ts'
  */
 export interface CommandApi extends TopicCreateApi {
   closeForumTopic(chatId: number, messageThreadId: number): Promise<boolean>
+}
+
+/**
+ * What stands in the way of making an Agent from Telegram, which does not pass the HTTP gate:
+ * it must have been said where commands run (`core/setup.ts`), so that no Agent runs them
+ * somewhere the owner never chose. Null when nothing does.
+ */
+export function firstRunUnfinished(db: BazilionDb): CommandResult | null {
+  const setup = setupState(db)
+  if (setup.commands) return null
+  const missing = setupMissing({ ...setup, model: true })
+  return { text: `First run is not finished: ${htmlEscape(missing ?? '')}.`, parseMode: 'HTML' }
 }
 
 export interface CommandCtx {

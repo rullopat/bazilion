@@ -41,11 +41,11 @@ still have waiting in a queue; resetting the pairing or clearing the credentials
 everyone. Anyone else in the group can still read the topics, so keep the group to people you
 trust. Messages from other bots and from anonymous admins are ignored.
 
-Everyone on the list drives Agents with your rights: with `BAZILION_BASH_SANDBOX=off` (the default)
-their messages can run commands on the host as the daemon's user. Set it to `docker`, and
-`BAZILION_BASH_APPROVAL=dangerous` (or `review`) so Telegram turns deny classified commands nobody
-answers, before you
-allow anyone else ([coding environments](coding-environments.md)).
+Everyone on the list drives Agents with your rights: with `BAZILION_BASH_SANDBOX=off` their
+messages can run commands on the host as the daemon's user. Set it to `docker`, and
+`BAZILION_BASH_APPROVAL=dangerous` so Telegram turns deny flagged commands nobody answers (with
+`review`, the review model may still allow one), before you allow anyone else
+([coding environments](coding-environments.md), [security](security.md)).
 
 ## Service topic commands
 

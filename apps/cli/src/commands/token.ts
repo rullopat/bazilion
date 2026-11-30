@@ -1,13 +1,16 @@
 import type {
+  AuthenticatedOwnerResponse,
   CreateTokenRequest,
   CreateTokenResponse,
   ListTokensResponse,
+  ReplaceBootstrapTokenResponse,
   WebToken,
 } from '@bazilion/api-types'
 import { defineCommand } from 'citty'
 import { readAuthFile } from '../auth-file.ts'
-import { createClient } from '../client.ts'
-import { apiPath, positional, printRows } from '../command-helpers.ts'
+import { createClient, loadClientConfig } from '../client.ts'
+import { apiPath, confirm, positional, printRows } from '../command-helpers.ts'
+import { UsageError } from '../errors.ts'
 import { resolveCliPaths } from '../paths.ts'
 
 function tokenRow(t: WebToken): string[] {
@@ -64,7 +67,7 @@ const listCmd = defineCommand({
 const showLocalCmd = defineCommand({
   meta: {
     name: 'show-local',
-    description: 'Print the bootstrap web token stored in ~/.bazilion/auth.json',
+    description: 'Print the bootstrap token stored in ~/.bazilion/auth.json',
   },
   run() {
     const paths = resolveCliPaths()
@@ -81,12 +84,78 @@ const revokeCmd = defineCommand({
   },
 })
 
+const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
+
+/** Whether this CLI talks to the daemon of this computer's own home. */
+function talksToLocalDaemon(): boolean {
+  const { serverUrl } = loadClientConfig()
+  try {
+    return ['127.0.0.1', 'localhost', '[::1]'].includes(new URL(serverUrl).hostname)
+  } catch {
+    return false
+  }
+}
+
+const replaceCmd = defineCommand({
+  meta: {
+    name: 'replace',
+    description:
+      'Replace the bootstrap token in auth.json: the old one stops working at once (for one that leaked)',
+  },
+  args: {
+    yes: { type: 'boolean', description: 'Do not ask for confirmation' },
+  },
+  async run({ args }) {
+    const client = createClient()
+    const local = talksToLocalDaemon()
+    // Asked first, so that a daemon that is not there says so before the question.
+    const { principal } = await client.get<AuthenticatedOwnerResponse>('/api/auth/whoami')
+    if (!args.yes) {
+      if (!process.stdin.isTTY) {
+        throw new UsageError('pass --yes to replace the bootstrap token without being asked')
+      }
+      console.log('The bootstrap token in auth.json is replaced by a new one:')
+      console.log('  - the old one stops signing in at once, here and on every other device;')
+      console.log('  - browsers signed in with it are signed out;')
+      console.log('  - the saved keys and passwords are encrypted again with the new one.')
+      if (!(await confirm('Replace the bootstrap token?'))) {
+        console.log('not replaced')
+        return
+      }
+    }
+    const res = await client.post<ReplaceBootstrapTokenResponse>('/api/tokens/bootstrap', {})
+    const where = local
+      ? `${resolveCliPaths().authFile} (bazilion token show-local prints it)`
+      : 'auth.json on the server (bazilion token show-local prints it there)'
+    console.log(`replaced the bootstrap token; the new one is in ${where}`)
+    console.log(`encrypted ${count(res.secrets, 'saved secret', 'saved secrets')} again with it`)
+    if (res.unreadable > 0) {
+      console.log(
+        `${count(res.unreadable, 'saved secret was', 'saved secrets were')} unreadable before, and still ${res.unreadable === 1 ? 'is' : 'are'}: set ${res.unreadable === 1 ? 'it' : 'them'} again`,
+      )
+    }
+    if (res.sessionsEnded > 0) {
+      console.log(
+        `ended ${count(res.sessionsEnded, 'browser session', 'browser sessions')} opened with the old one; \`bazilion open\` signs a browser in again`,
+      )
+    }
+    console.log(`the auth.json from before is kept at ${res.kept}`)
+    console.log('  (the database copies made before now, in upgrades/, open with it)')
+    if (!local && principal.kind === 'bootstrap') {
+      console.log('')
+      console.log('This CLI was signed in with the old token and no longer is. Sign it in again:')
+      console.log('  bazilion login --server <url> --token <the new token, or a device token>')
+    }
+  },
+})
+
 export const tokenCommand = defineCommand({
   meta: { name: 'token', description: 'Manage web tokens for API/CLI clients' },
   subCommands: {
     create: createCmd,
     list: listCmd,
     revoke: revokeCmd,
+    replace: replaceCmd,
     'show-local': showLocalCmd,
   },
 })

@@ -8,7 +8,7 @@
 
 import { readdirSync } from 'node:fs'
 import { afterEach, beforeEach, expect, test } from 'vitest'
-import { isSetupComplete } from '../../src/core/availableModels.ts'
+import { hasUsableModel } from '../../src/core/availableModels.ts'
 import { ensureSetupSeeded } from '../../src/core/profile/seed.ts'
 import * as profileRepo from '../../src/core/repos/profiles.ts'
 import * as providerModelRepo from '../../src/core/repos/providerModels.ts'
@@ -23,13 +23,13 @@ beforeEach(() => {
 afterEach(() => env.cleanup())
 
 test('ensureSetupSeeded creates the default profile + team once a provider is configured', () => {
-  expect(isSetupComplete(env.db)).toBe(false)
+  expect(hasUsableModel(env.db)).toBe(false)
   expect(ensureSetupSeeded(env.db, env.paths)).toBeNull()
 
   // Enable a provider + curate one model — the minimal "setup complete" state.
   providerStateRepo.setEnabled(env.db, 'anthropic', true)
   providerModelRepo.replace(env.db, 'anthropic', ['claude-opus-4-6'])
-  expect(isSetupComplete(env.db)).toBe(true)
+  expect(hasUsableModel(env.db)).toBe(true)
 
   const result = ensureSetupSeeded(env.db, env.paths)
   expect(result).not.toBeNull()

@@ -242,8 +242,15 @@ export async function startInstance({
   return instance
 }
 
-/** Connect LM Studio (the stand-in) and choose its model, as Setup's first run does. */
-export async function connectStandIn(instance: Instance, model: string): Promise<void> {
+/**
+ * Connect LM Studio (the stand-in), choose its model and say where commands run, as first run
+ * does. `commands: null` leaves that unsaid, as someone who has only connected a provider.
+ */
+export async function connectStandIn(
+  instance: Instance,
+  model: string,
+  { commands = 'off' }: { commands?: 'off' | 'docker' | null } = {},
+): Promise<void> {
   await instance.api('/api/config/providers/lmstudio/enabled', {
     method: 'PUT',
     body: { enabled: true },
@@ -252,4 +259,10 @@ export async function connectStandIn(instance: Instance, model: string): Promise
     method: 'PUT',
     body: { models: [model] },
   })
+  if (commands) {
+    await instance.api('/api/config/fields/BAZILION_BASH_SANDBOX', {
+      method: 'PUT',
+      body: { value: commands },
+    })
+  }
 }

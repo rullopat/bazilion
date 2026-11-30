@@ -98,6 +98,8 @@ beforeEach(() => {
   vi.stubEnv('TELEGRAM_CHAT_ID', String(CHAT_ID))
   // Stash the service topic id so routing can recognize the ⚙ bazilion chat.
   openConfig(env.db).set('TELEGRAM_SERVICE_TOPIC_ID', String(SERVICE_TOPIC))
+  // A home past first run: it has been said where commands run.
+  openConfig(env.db).set('BAZILION_BASH_SANDBOX', 'off')
   createProfile(env.db, env.paths, {
     id: 'base',
     defaultModel: 'anthropic:claude-opus-4-6',

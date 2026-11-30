@@ -796,6 +796,80 @@ test('a model whose server does not say its window gets one set by hand, and its
   }
 })
 
+test('first run connects a model, asks where commands run, and only then makes the first Agent', async () => {
+  // A new installation of its own.
+  const own = await startInstance({ modelUrl: model.url })
+  try {
+    const session = await signIn(browser, own)
+    sessions.push(session)
+    const { page } = session
+    await pw(page).toHaveURL(/\/welcome$/)
+    const steps = page.getByRole('list', { name: 'Steps' })
+    await pw(steps.getByRole('listitem')).toHaveCount(4)
+    await pw(steps.locator('[aria-current=step]')).toContainText('Choose a provider')
+
+    // A model server on this computer: the stand-in answers as LM Studio.
+    await page.getByRole('button', { name: /On this computer/ }).click()
+    await page.getByRole('button', { name: 'Use LM Studio' }).click()
+    await page.getByRole('button', { name: 'Connect and test' }).click()
+
+    // The model works, and the page asks its one question instead of going on.
+    const question = page.getByRole('region', { name: 'Where commands run' })
+    await pw(question).toBeVisible({ timeout: 30_000 })
+    await pw(steps.locator('[aria-current=step]')).toContainText('Where commands run')
+    await pw(question.getByRole('status')).toContainText('LM Studio is connected.')
+    const here = question.getByRole('radio', { name: 'On this computer' })
+    const docker = question.getByRole('radio', { name: 'In a Docker container' })
+    // Nothing is chosen for the person, and nothing goes on without a choice.
+    await pw(here).not.toBeChecked()
+    await pw(docker).not.toBeChecked()
+    await pw(question.getByRole('button', { name: 'Continue' })).toBeDisabled()
+    await pw(question).toContainText('can read, change and delete what you can')
+    await pw(question.getByRole('link', { name: /What Bazilion protects/ })).toHaveAttribute(
+      'href',
+      'https://bazilion.com/docs/security/',
+    )
+    expect(await accessibilityProblems(page, 'the first-run question')).toEqual([])
+
+    // Until it is answered the rest stays closed: for the API, and for every other page.
+    expect(
+      await own.api('/api/agents', { body: { profileId: 'default' } }).then(
+        () => 'made',
+        (error: Error) => error.message,
+      ),
+    ).toContain('say where Agents run commands first')
+    await session.go('/')
+    await pw(page).toHaveURL(/\/welcome$/)
+    // Opened again, the page is at the question: the provider is there already.
+    await pw(question).toBeVisible()
+    await pw(steps.locator('[aria-current=step]')).toContainText('Where commands run')
+
+    // Docker says what it would meet on this computer, whatever that is here.
+    await docker.check()
+    await pw(question).toContainText(/Docker (is|could not)/)
+    await here.check()
+    await question.getByRole('button', { name: 'Continue' }).click()
+
+    await pw(steps.locator('[aria-current=step]')).toContainText('Start chatting')
+    await pw(page.getByText('Commands run on this computer.')).toBeVisible()
+    expect(await accessibilityProblems(page, 'first run, done')).toEqual([])
+    await page.getByRole('button', { name: 'Start chatting' }).click()
+    await pw(page).toHaveURL(/\/\?agent=/, { timeout: 30_000 })
+    const tools = await own.api<{
+      tools: { id: string; fields: { envVar: string; set: boolean; value?: string }[] }[]
+    }>('/api/config/tools')
+    expect(
+      tools.tools
+        .find((tool) => tool.id === 'commands')
+        ?.fields.find((field) => field.envVar === 'BAZILION_BASH_SANDBOX'),
+    ).toMatchObject({ set: true, value: 'off' })
+    // The refused request above was this test's own.
+    expect(session.problems).toEqual([])
+  } finally {
+    await own.stop()
+  }
+})
+
 test('Setup → System says first which release the installation runs', async () => {
   const { version } = JSON.parse(
     readFileSync(join(import.meta.dirname, '../apps/cli/package.json'), 'utf8'),

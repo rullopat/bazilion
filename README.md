@@ -33,16 +33,19 @@ your browser, signed in with a one-time link. On first start the daemon creates 
 signs a browser in again, and another device signs in with a token
 (`bazilion token show-local` prints this one). The CLI reads it by itself.
 
-Until one provider works, every page leads to the first-run screen: choose a provider, sign in
-with ChatGPT or paste an API key (or pick a model server running on this computer), and press
+Until first run is done, every page leads to its screen: choose a provider, sign in with ChatGPT
+or paste an API key (or pick a model server running on this computer), and press
 **Connect and test**. Bazilion asks the model for a short reply, then creates a `default` Profile
-and a `default` Team, and **Start chatting** opens your first Agent.
+and a `default` Team. It then asks where your Agents run commands, on this computer or in a
+Docker container, and chooses neither for you ([security](docs/security.md) says what each
+leaves an Agent able to reach). **Start chatting** opens your first Agent.
 
 The same from a second terminal:
 
 ```sh
 bazilion provider connect anthropic       # asks for the key, tests it, switches it on
 bazilion auth openai login && bazilion provider connect openai-codex    # or a ChatGPT plan
+bazilion config set BAZILION_BASH_SANDBOX docker    # or off: commands on this computer, as you
 
 bazilion agent spawn --profile default --name first
 bazilion agent chat <agent-id> --message "say hi"
@@ -126,7 +129,7 @@ are most likely to change:
 
 | Key | Default | |
 | --- | --- | --- |
-| `BAZILION_BASH_SANDBOX` | `off` | `docker` runs each `bash` command in a fresh network-less container ([coding](docs/coding-environments.md)) |
+| `BAZILION_BASH_SANDBOX` | asked at first run | `docker` runs each `bash` command in a fresh network-less container, `off` on this computer as you ([coding](docs/coding-environments.md)) |
 | `BAZILION_BASH_APPROVAL` | `off` | `dangerous` pauses flagged shell commands for approval in chat |
 | `BAZILION_WEB_SEARCH_ROUTE` | `auto` | `brave`, `searxng`, `native` or `off` ([web research](docs/web-research.md)) |
 | `BAZILION_IMAGE_MODEL` | `off` | the image model and account ([image generation](docs/image-generation.md)) |
@@ -144,7 +147,9 @@ web UI, choose ChatGPT under **Add a provider**. Credentials are stored encrypte
 by the daemon.
 
 Telegram, MCP servers and remote access each have a guide: [Telegram](docs/telegram.md),
-[MCP](docs/mcp.md), [private gateway](docs/private-gateway.md).
+[MCP](docs/mcp.md), [private gateway](docs/private-gateway.md). What Bazilion protects, what it
+does not, and what to do when a token or a key leaked (`bazilion token replace` for the one in
+`auth.json`) is in [security](docs/security.md).
 
 ## Backup and reset
 

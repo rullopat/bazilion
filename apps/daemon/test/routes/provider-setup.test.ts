@@ -11,7 +11,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { spawnAgent } from '../../src/core/agent/spawn.ts'
 import {
   createProfile,
-  isSetupComplete,
+  hasUsableModel,
   mergeSecretsIntoEnv,
   openConfig,
   openSecrets,
@@ -114,7 +114,7 @@ test('connecting saves the fields, switches the provider on and remembers the te
   const asked: string[] = []
   const url = await modelServer({ models: ['qwen3-coder-30b', 'gemma-3-12b'], asked })
   expect((await provider('lmstudio')).state).toBe('off')
-  expect(isSetupComplete(env.db)).toBe(false)
+  expect(hasUsableModel(env.db)).toBe(false)
 
   const result = await connect('lmstudio', {
     fields: { LMSTUDIO_URL: url },
@@ -136,7 +136,7 @@ test('connecting saves the fields, switches the provider on and remembers the te
   expect(openConfig(env.db).get('LMSTUDIO_URL')).toBe(url)
   expect(providerStateRepo.listEnabled(env.db).has('lmstudio')).toBe(true)
   // The first working provider also makes the default Team and template.
-  expect(isSetupComplete(env.db)).toBe(true)
+  expect(hasUsableModel(env.db)).toBe(true)
   expect(profileRepo.get(env.db, 'default')?.defaultModel).toBe('lmstudio:qwen3-coder-30b')
   // The record of tests is state: it never reaches a turn's or a tool's environment.
   expect(Object.keys(readProviderChecks(env.db))).toEqual(['lmstudio'])
@@ -171,7 +171,7 @@ test('a key the provider rejects is not saved and switches nothing on', async ()
   expect(openConfig(env.db).get('LMSTUDIO_URL')).toBeUndefined()
   expect(openSecrets(env.db, 'test-only').get('LMSTUDIO_API_KEY')).toBeUndefined()
   expect(await provider('lmstudio')).toMatchObject({ enabled: false, listed: false, state: 'off' })
-  expect(isSetupComplete(env.db)).toBe(false)
+  expect(hasUsableModel(env.db)).toBe(false)
 
   // The same request without a test saves it, untested.
   const saved = await connect('lmstudio', {

@@ -1,5 +1,13 @@
 import { spawn } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import {
+  chmodSync,
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
@@ -43,11 +51,36 @@ function createCanonicalDatabase(): ReturnType<typeof openDb> {
 
 test('a fresh home is owner-only: the home, the database and auth.json', async () => {
   rmSync(home, { recursive: true, force: true })
-  const { getCtx } = await import('../../src/lib/ctx.ts')
-  getCtx()
+  // As the daemon starts: the pidfile is claimed first, and that is what makes the home. A new
+  // folder would otherwise be open to the other users of the computer.
+  const umask = process.umask(0o022)
+  try {
+    const { claimDaemonPidFile } = await import('../../src/lib/daemon-liveness.ts')
+    const release = claimDaemonPidFile(home)
+    expect(statSync(home).mode & 0o777).toBe(0o700)
+    const { getCtx } = await import('../../src/lib/ctx.ts')
+    getCtx()
+    release()
+  } finally {
+    process.umask(umask)
+  }
   expect(statSync(home).mode & 0o777).toBe(0o700)
   for (const name of ['bazilion.db', 'auth.json']) {
     expect(statSync(join(home, name)).mode & 0o777).toBe(0o600)
+  }
+})
+
+test('a home that was open to other users is closed to them when the daemon starts', async () => {
+  // As every home made before 0.69.0 is.
+  chmodSync(home, 0o755)
+  const said = vi.spyOn(console, 'log').mockImplementation(() => {})
+  try {
+    const { getCtx } = await import('../../src/lib/ctx.ts')
+    getCtx()
+    expect(statSync(home).mode & 0o777).toBe(0o700)
+    expect(said.mock.calls.flat().join('\n')).toContain('its mode was 755, and is now 700')
+  } finally {
+    said.mockRestore()
   }
 })
 

@@ -129,6 +129,13 @@ export const doctorCommand = defineCommand({
         )
         todo.push('    or a local lmstudio / ollama; `bazilion provider list --all` has the rest)')
       }
+      if (!r.setup.commands) {
+        todo.push(
+          '  - say where Agents run commands: bazilion config set BAZILION_BASH_SANDBOX docker',
+          '    (a fresh container without network for every command), or `off` (on this computer,',
+          '    as you, with nothing isolated). A new installation is asked; nothing is assumed.',
+        )
+      }
       if (!hasAgents) todo.push('  - spawn an agent: bazilion agent spawn --profile <id>')
       for (const line of todo) console.log(line)
     }
@@ -136,11 +143,20 @@ export const doctorCommand = defineCommand({
 })
 
 /** Sandbox and approval apply the same way to every turn: chat, Telegram, schedules and inbox. */
-export function runtimeDoctorLines(report: Pick<HealthReport, 'shellSecurity'>): string[] {
+export function runtimeDoctorLines(
+  report: Pick<HealthReport, 'shellSecurity'> & Partial<Pick<HealthReport, 'setup'>>,
+): string[] {
   const shell = report.shellSecurity
   const lines = ['agent runtime (every turn: chat, Telegram, schedules, inbox)']
   if (!shell.ok) {
     lines.push(checkLine('valid shell-security configuration', false, shell.error))
+    return lines
+  }
+  if (report.setup && !report.setup.commands) {
+    lines.push(
+      '  - sandbox: not said yet — no Agent is made until you say where commands run',
+      '    bazilion config set BAZILION_BASH_SANDBOX docker   (or off: this computer, unisolated)',
+    )
     return lines
   }
   if (shell.sandboxMode === 'docker') {

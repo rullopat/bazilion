@@ -16,7 +16,7 @@ import {
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Browser } from 'playwright'
-import type { Instance } from './instance.ts'
+import { connectStandIn, type Instance } from './instance.ts'
 import type { Script } from './model-server.ts'
 
 // The scratch folders the demo makes (its project, the skills it imports) go when the run ends.
@@ -512,14 +512,7 @@ export async function createLaunchSite(browser?: Browser): Promise<string> {
 
 /** The Teams and Agents, with the stand-in model connected. */
 export async function seedDemoBase(instance: Instance, launchSite: string): Promise<DemoIds> {
-  await instance.api('/api/config/providers/lmstudio/enabled', {
-    method: 'PUT',
-    body: { enabled: true },
-  })
-  await instance.api('/api/config/providers/lmstudio/models', {
-    method: 'PUT',
-    body: { models: [DEMO_MODEL] },
-  })
+  await connectStandIn(instance, DEMO_MODEL)
   await instance.api('/api/teams', { body: { id: 'launch', name: 'Launch', link: launchSite } })
   await instance.api('/api/teams', { body: { id: 'research', name: 'Research' } })
   const ids: Partial<DemoIds> = {}

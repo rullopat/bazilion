@@ -359,6 +359,11 @@ async function setupPictures(browser: Browser): Promise<void> {
     await instance.api('/api/config/providers/lmstudio/connect', {
       body: { models: ['qwen3-coder-30b', 'llama3.3-70b'] },
     })
+    // The other thing first run settles before the first Agent: where commands run.
+    await instance.api('/api/config/fields/BAZILION_BASH_SANDBOX', {
+      method: 'PUT',
+      body: { value: 'off' },
+    })
     // A made-up key, saved without a request to the provider.
     await instance.api('/api/config/providers/anthropic/connect', {
       body: {

@@ -6,7 +6,7 @@
 import { publicOriginConfig } from '@bazilion/api-types'
 import type { Context, Next } from 'hono'
 import { getCookie } from 'hono/cookie'
-import { isSetupComplete, webSessionRepo, webTokenRepo } from '../core/index.ts'
+import { setupMissing, setupState, webSessionRepo, webTokenRepo } from '../core/index.ts'
 import { authenticateToken, extractBearer } from './auth.ts'
 import { getCtx } from './ctx.ts'
 
@@ -19,7 +19,8 @@ const PUBLIC_PATHS = new Set(['/api/login', '/api/login/link', '/api/health'])
 /**
  * Once authenticated, these paths still pass through the first-run gate so
  * users can finish their initial setup. Everything else 409s until the user
- * has at least one enabled provider with ≥1 curated model.
+ * has at least one enabled provider with ≥1 curated model and has said where
+ * commands run (`core/setup.ts`).
  */
 const SETUP_OPEN_PREFIXES = [
   '/api/config',
@@ -109,8 +110,10 @@ export async function authMiddleware(c: Context, next: Next): Promise<Response |
   c.set('authPrincipal', principal)
   if (session) c.set('authSession', session)
 
-  if (!isSetupOpen(path) && !isSetupComplete(getCtx().db)) {
-    return c.json({ error: 'setup incomplete' }, 409)
+  if (!isSetupOpen(path)) {
+    const setup = setupState(getCtx().db)
+    const missing = setupMissing(setup)
+    if (missing) return c.json({ error: `setup incomplete: ${missing}`, setup }, 409)
   }
 
   await next()

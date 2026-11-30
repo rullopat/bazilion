@@ -17,6 +17,7 @@ import {
   ensureSetupSeeded,
   isSetupComplete,
   mergeSecretsIntoEnv,
+  setupState,
   webSessionRepo,
   webTokenRepo,
 } from '../core/index.ts'
@@ -55,9 +56,11 @@ export const authRouter = newRouter<{ Variables: AuthVariables }>()
 authRouter.get('/auth/whoami', (c) => {
   const { db } = getCtx()
   const principal = c.get('authPrincipal') as AuthenticatedOwnerResponse['principal']
+  const setup = setupState(db)
   return c.json({
     authenticated: true,
-    setupComplete: isSetupComplete(db),
+    setupComplete: setup.model && setup.commands,
+    setup,
     publicOrigin: publicOriginConfig(process.env.BAZILION_PUBLIC_ORIGIN).origin,
     principal,
   } satisfies AuthenticatedOwnerResponse)

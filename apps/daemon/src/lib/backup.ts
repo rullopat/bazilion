@@ -18,9 +18,38 @@ export interface BackupSnapshot {
 // or not a snapshot fails, so one failure never blocks the backups after it.
 let snapshotTail: Promise<unknown> = Promise.resolve()
 
+// A backup reads `auth.json` some time after its snapshot of the database, and the two must be
+// the pair they were: the bootstrap token is not replaced while one is being made.
+let underWay = 0
+
+/** Backups between their snapshot and the end of their archive. */
+export function backupsUnderWay(): number {
+  return underWay
+}
+
 /** Online SQLite snapshot of the live database, checked for corruption. Call cleanup() after. */
 export function createBackupSnapshot(db: BazilionDb): Promise<BackupSnapshot> {
-  const snapshot = snapshotTail.then(() => takeSnapshot(db))
+  underWay++
+  let counted = true
+  const done = () => {
+    if (counted) underWay--
+    counted = false
+  }
+  const snapshot = snapshotTail
+    .then(() => takeSnapshot(db))
+    .then(
+      (taken) => ({
+        ...taken,
+        cleanup() {
+          done()
+          taken.cleanup()
+        },
+      }),
+      (error: unknown) => {
+        done()
+        throw error
+      },
+    )
   snapshotTail = snapshot.catch(() => {})
   return snapshot
 }
