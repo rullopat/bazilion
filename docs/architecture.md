@@ -55,7 +55,9 @@ helpers (pidfile, schema), and CLI tests reach into the daemon for setup.
 | --- | --- | --- |
 | Agent documents | `agents/<id>/` | Copied from the Profile at spawn; the Agent edits them with `home_write` and `home_edit`. `BOOTSTRAP.md` is read-only to it and removed by `bootstrap_done` |
 | Profile documents | `profiles/<id>/` | You; existing Agents keep their own copies |
-| Team USER.md | `teams.user_md` | You; Agents through `user_md_get` / `user_md_write` with an etag |
+| About you | `about_you` | You (Setup → About you, `bazilion about-you`); Agents through `user_md_get` / `user_md_write` with an etag ([About you](about-you.md)) |
+| A Team's notes about you | `teams.user_md` | You (the Team's sheet, `bazilion team user-md`); its Agents through the same tools, part `team` |
+| Skills | `skills/<name>/`; who wrote one in `skill_meta` | Imports; an Agent's `skill_write` for a skill of its own; your edits under Manage → Skills ([skills](skills.md)) |
 | Team memory | `teams/<slug>/memory/` | `memory_*` tools, the Team's memory sheet in the web workspace, `bazilion memory`; the qmd index beside the notes is rebuilt from them |
 | Conversations | `agents/<id>/sessions/<id>.jsonl` | Pi; the database keeps titles and which one is active |
 | Uploaded files | `agents/<id>/uploads/` | The daemon, for non-image attachments |
@@ -138,12 +140,13 @@ token over IPC.
 
 - **Tools and skills.** Each turn gets an explicit tool list; Pi discovers no extensions, skills,
   prompt templates or context files. Skills are prompt text: each attached `SKILL.md` body is
-  added to the system prompt, and its scripts run through `bash`.
+  added to the system prompt, and its scripts run through `bash`. An Agent writes skills for
+  itself with `skill_write`; they are its own until you attach them elsewhere.
 - **Shell.** With `BAZILION_BASH_SANDBOX=off` Pi's file tools and `bash` run on the
   host in the Team directory, unisolated. With `docker`, each command runs in a fresh
   network-less container, and the file tools reach only the folders mounted into it. Optional dangerous-command approval pauses flagged commands.
   See [coding](coding-environments.md).
-- **Teams and messages.** An Agent belongs to one Team: its workspace, USER.md, shared memory and
+- **Teams and messages.** An Agent belongs to one Team: its workspace, its notes about you, shared memory and
   policy. Agents message each other through the mailbox; [Team Policy](team-policy.md) limits who
   may message whom; an exchange whose Agents repeat themselves stops, and you can stop one.
 - **Scheduling.** An in-process scheduler (5 s tick) fires interval and cron triggers and wakes

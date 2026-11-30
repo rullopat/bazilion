@@ -3,6 +3,7 @@
 
 import { Hono } from 'hono'
 import { authMiddleware } from './lib/middleware-auth.ts'
+import { aboutYouRouter } from './routes/about-you.ts'
 import { activityRouter } from './routes/activity.ts'
 import { agentBrowserRouter } from './routes/agent-browser.ts'
 import { agentChatRouter } from './routes/agent-chat.ts'
@@ -77,6 +78,7 @@ export function createApp(): Hono {
   app.route('/api/teams', teamCodingEnvironmentRouter)
   app.route('/api/teams', teamTelegramRouter)
   app.route('/api/team-templates', teamTemplatesRouter)
+  app.route('/api/about-you', aboutYouRouter)
   app.route('/api/results', resultsRouter)
   app.route('/api/speech', speechRouter)
   app.route('/api/transcription', transcriptionRouter)

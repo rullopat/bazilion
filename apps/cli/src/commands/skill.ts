@@ -4,14 +4,33 @@ import type {
   ImportSkillsRequest,
   ImportSkillsResponse,
   ResolvedSkillsResponse,
+  SetSkillRequest,
+  SkillDetail,
   SkillInfo,
   SkillScanFinding,
 } from '@bazilion/api-types'
 import { defineCommand } from 'citty'
 import { createClient } from '../client.ts'
 import { columnize } from '../columnize.ts'
-import { apiPath, findingLines, positional, printRows } from '../command-helpers.ts'
+import {
+  apiPath,
+  findingLines,
+  givenText,
+  positional,
+  printRows,
+  terminalSafe,
+  textFlags,
+} from '../command-helpers.ts'
 import { explainScanBlock } from '../errors.ts'
+
+/** "written by Rosa (Content)", for a skill an Agent wrote for itself. */
+function writtenBy(skill: SkillInfo): string | null {
+  if (!skill.author) return null
+  const { name, teamName } = skill.author
+  return `written by ${terminalSafe(name)} (${teamName === null ? 'an Agent that is gone' : terminalSafe(teamName)})`
+}
+
+const day = (at: number) => new Date(at).toISOString().slice(0, 10)
 
 function printFindings(title: string, findings: Record<string, SkillScanFinding[]>): void {
   const flagged = Object.entries(findings).filter(([, list]) => list.length > 0)
@@ -25,7 +44,11 @@ function printFindings(title: string, findings: Record<string, SkillScanFinding[
 }
 
 const listCmd = defineCommand({
-  meta: { name: 'list', description: 'List installed skills (or those attached to an agent)' },
+  meta: {
+    name: 'list',
+    description:
+      'List the skills in the library (or those attached to an agent), with the Agent that wrote each one an Agent wrote',
+  },
   args: {
     agent: { type: 'string', description: 'Filter to skills attached to this agent' },
   },
@@ -38,7 +61,13 @@ const listCmd = defineCommand({
         console.log('(no skills attached to this agent)')
         return
       }
-      for (const line of columnize(set.resolved.map((s) => [s.name, s.description]))) {
+      for (const line of columnize(
+        set.resolved.map((s) => [
+          terminalSafe(s.name),
+          terminalSafe(s.description),
+          writtenBy(s) ?? '',
+        ]),
+      )) {
         console.log(line)
       }
       for (const m of set.missing) console.log(`(missing: ${m.name} — ${m.reason})`)
@@ -47,7 +76,11 @@ const listCmd = defineCommand({
 
     const skills = await client.get<SkillInfo[]>('/api/skills')
     printRows(
-      skills.map((s) => [s.name, s.parseError ? `(parse error: ${s.parseError})` : s.description]),
+      skills.map((s) => [
+        terminalSafe(s.name),
+        s.parseError ? `(parse error: ${s.parseError})` : terminalSafe(s.description),
+        writtenBy(s) ?? '',
+      ]),
       '(no skills installed; use "bazilion skill import" to add some)',
     )
     printFindings(
@@ -109,8 +142,68 @@ const importCmd = defineCommand({
   },
 })
 
+const showCmd = defineCommand({
+  meta: {
+    name: 'show',
+    description: "Print a skill's SKILL.md, and who wrote it when an Agent did",
+  },
+  args: {
+    name: positional('Skill name'),
+    raw: {
+      type: 'boolean',
+      description:
+        'Only the SKILL.md, byte for byte (to edit and set again); without it, control characters are shown escaped',
+    },
+  },
+  async run({ args }) {
+    const skill = await createClient().get<SkillDetail>(apiPath('skills', args.name))
+    if (!args.raw) {
+      const facts = [
+        ...(skill.author
+          ? [`${writtenBy(skill)} on ${day(skill.author.writtenAt)}`]
+          : skill.importedAt !== null
+            ? [`imported on ${day(skill.importedAt)}${skill.source ? ` from ${skill.source}` : ''}`]
+            : []),
+        ...(skill.changedAt !== null && skill.changedAt !== skill.author?.writtenAt
+          ? [`changed on ${day(skill.changedAt)}`]
+          : []),
+      ]
+      console.error(`# ${skill.name}${facts.length > 0 ? `: ${facts.join(', ')}` : ''}`)
+      for (const line of findingLines(skill.scanFindings ?? [])) console.error(`# ${line}`)
+    }
+    // A skill's text may be an Agent's or a stranger's: nothing in it drives the terminal.
+    const content = args.raw ? skill.content : terminalSafe(skill.content, true)
+    process.stdout.write(content)
+    if (content && !content.endsWith('\n')) process.stdout.write('\n')
+  },
+})
+
+const setCmd = defineCommand({
+  meta: {
+    name: 'set',
+    description:
+      "Replace a skill's SKILL.md, frontmatter included (from --file, --from-stdin, or inline text)",
+  },
+  args: {
+    name: positional('Skill name'),
+    ...textFlags,
+    force: { type: 'boolean', description: 'Save despite scan findings' },
+  },
+  async run({ args }) {
+    const body: SetSkillRequest = { content: await givenText(args), force: args.force }
+    const skill = await createClient()
+      .put<SkillInfo>(apiPath('skills', args.name), body)
+      .catch(explainScanBlock('--force'))
+    console.log(`updated skill ${skill.name}; Agents that have it read it from their next turn`)
+    printFindings('confirmed scan findings:', { [skill.name]: skill.scanFindings ?? [] })
+  },
+})
+
 const rmCmd = defineCommand({
-  meta: { name: 'rm', description: 'Remove an installed skill' },
+  meta: {
+    name: 'rm',
+    description: 'Remove a skill from the library and from every Agent that has it',
+  },
   args: { name: positional('Skill name') },
   async run({ args }) {
     await createClient().del(apiPath('skills', args.name))
@@ -122,6 +215,8 @@ export const skillCommand = defineCommand({
   meta: { name: 'skill', description: 'Manage the skill library' },
   subCommands: {
     list: listCmd,
+    show: showCmd,
+    set: setCmd,
     import: importCmd,
     rm: rmCmd,
   },

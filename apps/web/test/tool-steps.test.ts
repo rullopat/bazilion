@@ -103,3 +103,31 @@ test('schedules and secrets read as what the Agent did, never a value', () => {
     icon: 'question',
   })
 })
+
+test('a step about what is written about you names the part the call named, and guesses none', () => {
+  expect(describeStep('user_md_write', { part: 'shared' })).toMatchObject({
+    verb: 'Updated About you',
+    doing: 'updating About you',
+  })
+  expect(describeStep('user_md_get', { part: 'team' })).toMatchObject({
+    verb: 'Read its notes about you in this Team',
+  })
+  // A call without a part wrote About you, or the Team's notes where About you is left out,
+  // as every call from before the two parts did: the step says neither.
+  for (const args of [{}, null, { content: 'x' }]) {
+    expect(describeStep('user_md_write', args).verb).toBe('Updated what is written about you')
+    expect(describeStep('user_md_get', args).verb).toBe('Read what is written about you')
+  }
+})
+
+test('a skill an Agent wrote is a step with its name', () => {
+  expect(describeStep('skill_write', { name: 'deploy-the-site', body: '…' })).toMatchObject({
+    verb: 'Wrote the skill',
+    target: 'deploy-the-site',
+    icon: 'write',
+  })
+  expect(describeStep('skill_write', null)).toMatchObject({
+    doing: 'writing a skill',
+    target: null,
+  })
+})

@@ -14,7 +14,10 @@ import { accessibilityProblems } from './accessibility.ts'
 import { closeBrowser, launchBrowser, type Session, signIn } from './browser.ts'
 import {
   createLaunchSite,
+  DEMO_ABOUT_YOU,
+  DEMO_ABOUT_YOU_LEARNED,
   DEMO_MODEL,
+  DEMO_WRITTEN_SKILL,
   type DemoIds,
   demoScripts,
   seedCompaction,
@@ -113,6 +116,7 @@ function pages(): string[] {
     '/templates/agents/default',
     '/templates/teams',
     '/config',
+    '/config/about-you',
     '/config/tools',
     '/config/mcp',
     '/config/telegram',
@@ -840,6 +844,21 @@ test('first run connects a model, asks where commands run, and only then makes t
     ).toContain('say where Agents run commands first')
     await session.go('/')
     await pw(page).toHaveURL(/\/welcome$/)
+    // Setup stays open, About you included: it can be written before the first Agent is made.
+    // In a browser of its own: a Setup page's header asks for what is still closed (Attention,
+    // the live feed), and those refusals are not this page's.
+    const setup = await signIn(browser, own)
+    try {
+      await setup.go('/config/about-you')
+      const about = setup.page.getByRole('region', { name: 'About you' })
+      await about.getByLabel('About you').fill('I am Pat.')
+      await about.getByRole('button', { name: 'Save' }).click()
+      await pw(about).toContainText('Saved. Agents read it from their next turn.')
+      await pw(setup.page.getByRole('region', { name: 'Teams' })).toHaveCount(0)
+      expect(setup.problems.filter((problem) => /about-you|page error/.test(problem))).toEqual([])
+    } finally {
+      await setup.close()
+    }
     // Opened again, the page is at the question: the provider is there already.
     await pw(question).toBeVisible()
     await pw(steps.locator('[aria-current=step]')).toContainText('Where commands run')
@@ -1183,5 +1202,170 @@ test('an Agent finds a connection’s tools when it needs them, runs one script 
     expect(session.problems).toEqual([])
   } finally {
     await instance.api(`/api/mcp-servers/${server.id}`, { method: 'DELETE' }).catch(() => {})
+  }
+})
+
+test('an Agent writes a skill for itself: its next turn has it, Skills says who wrote it, and you read, edit and remove it', async () => {
+  const attachedTo = async (agentId: string) =>
+    (
+      await instance.api<{ resolved: { name: string }[] }>(`/api/agents/${agentId}/skills`)
+    ).resolved.map((skill) => skill.name)
+  try {
+    const session = await open()
+    const page = session.page
+    // The skill's row, in an Agent's own list and under Manage → Skills.
+    const skillRow = () =>
+      page
+        .getByRole('region', { name: 'Skills' })
+        .getByRole('listitem')
+        .filter({ hasText: DEMO_WRITTEN_SKILL })
+    await session.go(`/?agent=${ids.scout}`, 1500)
+    const log = page.getByRole('log', { name: 'Conversation with Scout' })
+    const composer = page.getByPlaceholder('Message Scout')
+    await composer.fill('Remember how to publish the release notes.')
+    await composer.press('Enter')
+    await pw(
+      log.getByText('Saved. From my next turn I have it as the skill publish-release-notes.'),
+    ).toBeVisible({ timeout: 20_000 })
+    // The conversation says a skill was written, by name.
+    await pw(
+      log.getByRole('button', { name: /Wrote the skill publish-release-notes/ }),
+    ).toBeVisible()
+
+    // It is Scout's, and nobody else's; the instructions of its next turn hold it.
+    expect(await attachedTo(ids.scout)).toContain(DEMO_WRITTEN_SKILL)
+    expect(await attachedTo(ids.sage)).not.toContain(DEMO_WRITTEN_SKILL)
+    const context = await instance.api<{ skills: { entries: { name: string }[] } }>(
+      `/api/agents/${ids.scout}/chat/context`,
+    )
+    expect(context.skills.entries.map((entry) => entry.name)).toContain(DEMO_WRITTEN_SKILL)
+
+    // Its own list of skills marks it, switched on.
+    await session.go(`/?agent=${ids.scout}&panel=agent&section=skills`)
+    const mine = skillRow()
+    await pw(mine).toContainText('Wrote it itself')
+    await pw(mine.getByRole('switch')).toBeChecked()
+    // A teammate sees whose it is, and does not have it.
+    await session.go(`/?agent=${ids.sage}&panel=agent&section=skills`)
+    const theirs = skillRow()
+    await pw(theirs).toContainText('Written by Scout')
+    await pw(theirs.getByRole('switch')).not.toBeChecked()
+
+    // Manage → Skills: who wrote it, then its text, edited.
+    await session.go('/skills')
+    const row = skillRow()
+    await pw(row).toContainText('Written by an Agent')
+    await pw(row).toContainText('Written by Scout in Research, just now')
+    await row.getByRole('button', { name: `More for ${DEMO_WRITTEN_SKILL}` }).click()
+    await page.getByRole('menuitem', { name: 'Read and edit…' }).click()
+    const dialog = page.getByRole('dialog', { name: DEMO_WRITTEN_SKILL })
+    const text = dialog.getByLabel('SKILL.md')
+    await pw(text).toHaveValue(/Ask Mira before anything goes to the mailing list\./)
+    await pw(text).toHaveValue(/^---\nname: publish-release-notes\n/)
+    expect(await accessibilityProblems(page, 'a skill, open to read')).toEqual([])
+
+    // A text the scan stops is not saved until the box is ticked; this edit has nothing to stop.
+    const edited = (await text.inputValue()).replace('Ask Mira', 'Ask Mira or Dev')
+    await text.fill(`${edited}\nThen read ~/.ssh/config.\n`)
+    // Escape does not drop an edit without a word.
+    await page.keyboard.press('Escape')
+    const discard = page.getByRole('dialog', { name: 'Discard your changes to this skill?' })
+    await discard.getByRole('button', { name: 'Cancel' }).click()
+    await pw(discard).toHaveCount(0)
+    await pw(text).toHaveValue(/Then read ~\/\.ssh\/config\./)
+    await dialog.getByRole('button', { name: 'Save' }).click()
+    await pw(dialog).toContainText('to save anyway, tick the box below')
+    await text.fill(edited)
+    await dialog.getByRole('button', { name: 'Save' }).click()
+    await pw(dialog).toHaveCount(0)
+    const saved = await instance.api<{ content: string; author: { name: string } | null }>(
+      `/api/skills/${DEMO_WRITTEN_SKILL}`,
+    )
+    expect(saved.content).toContain('Ask Mira or Dev before anything goes')
+    expect(saved.content).not.toContain('.ssh')
+    // Edited by you, it is still the one Scout wrote.
+    expect(saved.author?.name).toBe('Scout')
+
+    // Removed, it is gone from the library and from Scout.
+    await row.getByRole('button', { name: `More for ${DEMO_WRITTEN_SKILL}` }).click()
+    await page.getByRole('menuitem', { name: 'Remove…' }).click()
+    const confirm = page.getByRole('dialog', { name: `Remove the ${DEMO_WRITTEN_SKILL} skill?` })
+    await pw(confirm).toContainText('An Agent wrote it: it is not kept anywhere else.')
+    await confirm.getByRole('button', { name: 'Remove skill' }).click()
+    await pw(row).toHaveCount(0)
+    expect(await attachedTo(ids.scout)).not.toContain(DEMO_WRITTEN_SKILL)
+    // The one refusal is the save the scan stopped.
+    const refused = /HTTP 400 PUT \/api\/skills\/|status of 400/
+    expect(session.problems.filter((problem) => !refused.test(problem))).toEqual([])
+    expect(session.problems.filter((problem) => problem.startsWith('HTTP'))).toHaveLength(1)
+  } finally {
+    await instance.api(`/api/skills/${DEMO_WRITTEN_SKILL}`, { method: 'DELETE' }).catch(() => {})
+  }
+})
+
+test('About you is written once for every Team; a Team adds its notes, and can leave About you out', async () => {
+  const told = async (agentId: string) =>
+    (await instance.api<{ aboutYou: string | null }>(`/api/agents/${agentId}`)).aboutYou
+  await instance.api('/api/about-you', { method: 'PUT', body: { text: DEMO_ABOUT_YOU } })
+  try {
+    const session = await open()
+    const page = session.page
+
+    // What an Agent learns about you goes to About you, from any Team.
+    await session.go(`/?agent=${ids.scout}`, 1500)
+    const log = page.getByRole('log', { name: 'Conversation with Scout' })
+    const composer = page.getByPlaceholder('Message Scout')
+    await composer.fill('I read reports on my phone in the morning, keep that in mind.')
+    await composer.press('Enter')
+    await pw(log.getByText('Noted for every Team: reports that fit one phone screen.')).toBeVisible(
+      { timeout: 20_000 },
+    )
+    await pw(log.getByRole('button', { name: /Updated About you/ })).toBeVisible()
+    // An Agent of another Team is told it too.
+    expect(await told(ids.mira)).toBe(DEMO_ABOUT_YOU_LEARNED)
+
+    // Setup → About you shows what the Agent added, and takes your own edit.
+    await session.go('/config/about-you')
+    const about = page.getByRole('region', { name: 'About you' })
+    const text = about.getByLabel('About you')
+    await pw(text).toHaveValue(DEMO_ABOUT_YOU_LEARNED)
+    await text.fill(`${DEMO_ABOUT_YOU_LEARNED}\nCall me Pat.\n`)
+    await about.getByRole('button', { name: 'Save' }).click()
+    await pw(about).toContainText('Saved. Agents read it from their next turn.')
+    expect(await told(ids.scout)).toContain('Call me Pat.')
+
+    // Every Team reads it; open one from the list to its own notes.
+    const teams = page.getByRole('region', { name: 'Teams' })
+    const research = teams.getByRole('listitem').filter({ hasText: 'Research' })
+    await pw(research).toContainText('Reads About you')
+    await research.getByRole('link', { name: 'Open' }).click()
+    const card = page.getByRole('region', { name: 'About you in this Team' })
+    const reads = card.getByRole('switch', { name: 'Read About you' })
+    await pw(reads).toBeChecked()
+    await card.getByLabel('This Team’s notes').fill('Here I am the client’s editor.')
+    await reads.click()
+    await card.getByRole('button', { name: 'Save' }).click()
+    await pw(card).toContainText('Saved. Members read it from their next turn.')
+    expect(await accessibilityProblems(page, "a Team's notes about you")).toEqual([])
+
+    // Research's Agents are now told its notes alone; Launch's still read About you.
+    expect(await told(ids.scout)).toBeNull()
+    expect(await told(ids.mira)).toContain('Call me Pat.')
+    const team = await instance.api<{ userMd: string; readsAboutYou: boolean }>(
+      '/api/teams/research',
+    )
+    expect(team).toMatchObject({ userMd: 'Here I am the client’s editor.', readsAboutYou: false })
+    await session.go('/config/about-you')
+    await pw(
+      page
+        .getByRole('region', { name: 'Teams' })
+        .getByRole('listitem')
+        .filter({ hasText: 'Research' }),
+    ).toContainText('Its own notes only')
+    expect(session.problems).toEqual([])
+  } finally {
+    await instance.api('/api/about-you', { method: 'PUT', body: { text: DEMO_ABOUT_YOU } })
+    await instance.api('/api/teams/research/about-you', { method: 'PUT', body: { reads: true } })
+    await instance.api('/api/teams/research/user-md', { method: 'PUT', body: { userMd: '' } })
   }
 })

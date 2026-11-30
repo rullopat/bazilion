@@ -6,7 +6,11 @@ import { useState } from 'react'
 import { Button } from '../../components/Button'
 import { ConfirmDialog } from '../../components/ConfirmDialog'
 import { ManagePage } from '../../components/ManagePage'
-import { FindingsNotice, ImportSkillsDialog } from '../../components/manage/SkillsParts'
+import {
+  FindingsNotice,
+  ImportSkillsDialog,
+  SkillDialog,
+} from '../../components/manage/SkillsParts'
 import {
   Banner,
   CardBody,
@@ -28,12 +32,11 @@ import {
   listed,
   matchesSkill,
   skillChosenBy,
-  skillSourceLabel,
+  skillOrigin,
   skillState,
   skillsNeedingALook,
   skillUseSentence,
 } from '../../lib/manage'
-import { ago } from '../../lib/model-facts'
 
 const fetchSkills = createServerFn({ method: 'GET' }).handler(async () => {
   const client = daemonClient()
@@ -56,6 +59,7 @@ function SkillsPage() {
   const [importing, setImporting] = useState(false)
   const [imported, setImported] = useState<ImportSkillsResponse | null>(null)
   const [removing, setRemoving] = useState<SkillInfo | null>(null)
+  const [reading, setReading] = useState<SkillInfo | null>(null)
   const [query, setQuery] = useState('')
   const shown = skills.filter((skill) => matchesSkill(skill, query))
   const look = skillsNeedingALook(skills)
@@ -68,7 +72,7 @@ function SkillsPage() {
   return (
     <ManagePage
       title="Skills"
-      description="Prompt-only skills: a skill's SKILL.md is added to the system prompt of every Agent it is attached to. Templates attach skills at spawn; each Agent can change its own."
+      description="Prompt-only skills: a skill's SKILL.md is added to the system prompt of every Agent it is attached to. Templates attach imported skills at spawn. An Agent also writes skills for itself, which are its own until you attach them to another Agent."
       actions={
         <Button variant="primary" onClick={() => setImporting(true)}>
           Import skills
@@ -93,8 +97,8 @@ function SkillsPage() {
       <SetupCard
         labelledBy="manage-skills"
         icon={<Sparkles className="size-5" />}
-        title="Installed skills"
-        description={`Each was scanned when it was imported. ${allSkillsLine(templates) ?? ''}`}
+        title="Skills"
+        description={`Each was scanned when it was imported or written. ${allSkillsLine(templates) ?? ''}`}
         action={<Chip tone="neutral">{count(skills.length, 'skill')}</Chip>}
       >
         {imported && (
@@ -122,7 +126,7 @@ function SkillsPage() {
           <CardToolbar>
             <SearchField
               label="Find a skill"
-              placeholder="Find by name or description"
+              placeholder="Find by name, description or author"
               value={query}
               onChange={setQuery}
               className="min-w-0 flex-1 basis-60"
@@ -132,18 +136,19 @@ function SkillsPage() {
         {skills.length === 0 ? (
           <CardEmpty
             icon={<Sparkles className="size-5" />}
-            title="No skills installed"
+            title="No skills yet"
             action={
               <Button variant="primary" onClick={() => setImporting(true)}>
                 Import skills
               </Button>
             }
           >
-            Import them from OpenClaw, a folder or a ZIP file.
+            Import them from OpenClaw, a folder or a ZIP file. The ones your Agents write for
+            themselves show here too.
           </CardEmpty>
         ) : shown.length === 0 ? (
           <CardEmpty title={`No skill matches “${query.trim()}”`}>
-            Try another word from its name or description.
+            Try another word from its name or description, or the name of the Agent that wrote it.
           </CardEmpty>
         ) : (
           <CardList>
@@ -155,7 +160,14 @@ function SkillsPage() {
                   inline
                   key={skill.name}
                   title={<span className="font-mono text-[0.92em]">{skill.name}</span>}
-                  chip={state && <Chip tone={state.tone}>{state.label}</Chip>}
+                  chip={
+                    (state || skill.author) && (
+                      <>
+                        {skill.author && <Chip tone="neutral">Written by an Agent</Chip>}
+                        {state && <Chip tone={state.tone}>{state.label}</Chip>}
+                      </>
+                    )
+                  }
                   meta={
                     <>
                       {skill.description && (
@@ -164,16 +176,14 @@ function SkillsPage() {
                       {skillChosenBy(skill.name, templates) && (
                         <span>{skillChosenBy(skill.name, templates)}</span>
                       )}
-                      <span title={skill.source ?? undefined}>
-                        {skillSourceLabel(skill.source)}
-                        {skill.importedAt !== null && `, ${ago(skill.importedAt, now)}`}
-                      </span>
+                      <span title={skill.source ?? undefined}>{skillOrigin(skill, now)}</span>
                     </>
                   }
                   actions={
                     <RowMenu
                       label={`More for ${skill.name}`}
                       items={[
+                        { label: 'Read and edit…', onSelect: () => setReading(skill) },
                         { label: 'Remove…', danger: true, onSelect: () => setRemoving(skill) },
                       ]}
                     />
@@ -206,6 +216,16 @@ function SkillsPage() {
           }}
         />
       )}
+      {reading && (
+        <SkillDialog
+          skill={reading}
+          onClose={() => setReading(null)}
+          onSaved={async () => {
+            setReading(null)
+            await router.invalidate({ sync: true })
+          }}
+        />
+      )}
       <ConfirmDialog
         open={removing !== null}
         onOpenChange={(open) => {
@@ -214,9 +234,12 @@ function SkillsPage() {
         title={`Remove the ${removing?.name ?? ''} skill?`}
         description={
           <p className="m-0">
-            This deletes its SKILL.md and every script and file in its folder. No Agent or template
-            can use it until it is imported again.{' '}
-            {removing && skillUseSentence(removing.name, templates)}
+            This deletes its SKILL.md and every script and file in its folder, and detaches it from
+            every Agent that has it.{' '}
+            {removing?.author
+              ? 'An Agent wrote it: it is not kept anywhere else.'
+              : 'No Agent or template can use it until it is imported again.'}{' '}
+            {removing && skillUseSentence(removing, templates)}
           </p>
         }
         confirmLabel="Remove skill"

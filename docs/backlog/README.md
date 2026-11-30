@@ -17,20 +17,18 @@ the Agent in the workspace, and three changes to the workspace itself (BAZ-095 t
 in the conversation (BAZ-100 to BAZ-102), and removed reviewed learning (BAZ-103). 0.67.0
 (asked for on 2026-11-28) removed AGENTS.md and TOOLS.md from Agent homes, leaving SOUL.md for who
 an Agent is and how it works (BAZ-105), kept secrets out of background job logs (BAZ-106) and
-added searching posts on X (BAZ-107). What replaces reviewed learning, skills Agents write for
-themselves (BAZ-104), is part of 1.0. Four ideas of 2026-11-29 are drafts with their research
-and the choices still open: About you shared by every Team (BAZ-108), more than one person
-(BAZ-109), other machines, phone and tablet (BAZ-110), and databases and apps Agents make
-(BAZ-111). The 1.0 epic (BAZ-112, asked for on 2026-11-29) lists what 1.0 takes: BAZ-104, BAZ-108
-and BAZ-110, updating from the web UI (BAZ-113, shipped in 0.68.0), a safe start and a
-replaceable bootstrap token (BAZ-114 and BAZ-115, shipped in 0.69.0), and items that get a
+added searching posts on X (BAZ-107). Three ideas of 2026-11-29 are drafts with their research
+and the choices still open: more than one person (BAZ-109), other machines, phone and tablet
+(BAZ-110), and databases and apps Agents make (BAZ-111). The 1.0 epic (BAZ-112, asked for on
+2026-11-29) lists what 1.0 takes: BAZ-110, updating from the web UI (BAZ-113, shipped in 0.68.0),
+a safe start and a replaceable bootstrap token (BAZ-114 and BAZ-115, shipped in 0.69.0), skills
+Agents write for themselves, which replace reviewed learning, and About you shared by every Team
+(BAZ-104 and BAZ-108, asked for on 2026-11-30 and shipped in 0.70.0), and items that get a
 story when picked.
 
 | ID | Story | Release |
 | --- | --- | --- |
 | [BAZ-112](draft/BAZ-112-bazilion-1-0.md) | Bazilion 1.0 (epic) | 1.0 |
-| [BAZ-104](draft/BAZ-104-skills-agents-write.md) | Skills Agents write for themselves | 1.0 |
-| [BAZ-108](draft/BAZ-108-about-you-shared.md) | About you, shared by every Team | 1.0 |
 | [BAZ-109](draft/BAZ-109-more-than-one-person.md) | More than one person | later |
 | [BAZ-110](draft/BAZ-110-machines-phone-tablet.md) | Other machines, phone and tablet | 1.0 |
 | [BAZ-111](draft/BAZ-111-agents-own-apps.md) | Databases and apps Agents make | later |
@@ -108,3 +106,5 @@ story when picked.
 | [BAZ-113](done/BAZ-113-updating-from-the-web-ui.md) | Updating from the web UI | 0.68.0 | [upgrading](../upgrades.md), [installing](../install.md) |
 | [BAZ-114](done/BAZ-114-safe-to-start.md) | Safe to start: first run asks where commands run, and a security page | 0.69.0 | [security](../security.md), [coding](../coding-environments.md#host-or-docker) |
 | [BAZ-115](done/BAZ-115-replaceable-bootstrap-token.md) | A bootstrap token that can be replaced | 0.69.0 | [security](../security.md#when-something-leaked), [private gateway](../private-gateway.md#lost-device) |
+| [BAZ-104](done/BAZ-104-skills-agents-write.md) | Skills Agents write for themselves | 0.70.0 | [skills](../skills.md) |
+| [BAZ-108](done/BAZ-108-about-you-shared.md) | About you, shared by every Team | 0.70.0 | [About you](../about-you.md) |

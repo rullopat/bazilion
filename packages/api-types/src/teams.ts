@@ -20,6 +20,31 @@ export interface SetTeamUserMdRequest {
   expected?: string
 }
 
+/** Body for `PUT /api/teams/:id/about-you`: whether the Team's Agents are told About you. */
+export interface SetTeamReadsAboutYouRequest {
+  reads: boolean
+}
+
+/**
+ * About you (`GET /api/about-you`): what the Agents of every Team that reads it are told about
+ * the human, beside their Team's own notes.
+ */
+export interface AboutYou {
+  text: string
+  /** When it was last written; null while nothing has been. */
+  updatedAt: number | null
+}
+
+/** Body for `PUT /api/about-you`. */
+export interface SetAboutYouRequest {
+  text: string
+  /**
+   * The text the editor started from. When given, the save is refused (409, code
+   * `about_you_changed`) if About you no longer reads so: an Agent wrote to it meanwhile.
+   */
+  expected?: string
+}
+
 /**
  * Body for `PUT /api/teams/order` (the Teams) and `PUT /api/teams/:id/agents/order` (one Team's
  * Agents): those named come first, in this order, and the rest follow in the order they had.

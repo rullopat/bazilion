@@ -11,7 +11,7 @@ import type {
   Team,
   TeamTemplate,
 } from '@bazilion/api-types'
-import { modelName, type Tone } from './model-facts'
+import { ago, modelName, type Tone } from './model-facts'
 import { MODE_NAME } from './team-policy'
 
 /** A chip: a few words and how loud they are. */
@@ -117,6 +117,7 @@ function unknownTeam(id: string): Team {
     name: id,
     path: '',
     userMd: '',
+    readsAboutYou: true,
     telegramTopicNameFormat: null,
     policyMode: 'open',
     createdAt: 0,
@@ -251,6 +252,23 @@ export function skillSourceLabel(source: string | null): string {
   return folder ? `From the folder ${folder}` : `From ${source}`
 }
 
+/** Where a skill came from and when: the Agent that wrote it, or the import. */
+export function skillOrigin(skill: SkillInfo, now: number): string {
+  if (skill.author) {
+    const { name, teamName, writtenAt } = skill.author
+    const who = teamName === null ? `${name}, an Agent that is gone` : `${name} in ${teamName}`
+    const changed =
+      skill.changedAt !== null && skill.changedAt !== writtenAt
+        ? `, changed ${ago(skill.changedAt, now)}`
+        : ''
+    return `Written by ${who}, ${ago(writtenAt, now)}${changed}`
+  }
+  const imported = `${skillSourceLabel(skill.source)}${
+    skill.importedAt !== null ? `, ${ago(skill.importedAt, now)}` : ''
+  }`
+  return skill.changedAt !== null ? `${imported}, edited ${ago(skill.changedAt, now)}` : imported
+}
+
 /** The skill's scan, as a chip: nothing when it is clean. */
 export function skillState(skill: SkillInfo): Label | null {
   if (skill.parseError) return { label: 'Cannot be read', tone: 'warning' }
@@ -273,19 +291,20 @@ export function skillChosenBy(name: string, templates: readonly ProfileSummary[]
   return named.length > 0 ? `Chosen by ${listed(named)}` : null
 }
 
-/** The templates that attach every installed skill, or null when there are none. */
+/** The templates that attach every imported skill, or null when there are none. */
 export function allSkillsLine(templates: readonly ProfileSummary[]): string | null {
   const all = templates.filter((template) => template.skillsMode === 'all').map(templateName)
   if (all.length === 0) return null
   return all.length === 1
-    ? `${all[0]} attaches every skill to the Agents it spawns.`
-    : `${listed(all)} attach every skill to the Agents they spawn.`
+    ? `${all[0]} attaches every imported skill to the Agents it spawns.`
+    : `${listed(all)} attach every imported skill to the Agents they spawn.`
 }
 
 /** Who gets a skill at spawn, as a sentence for the confirmation to remove it. */
-export function skillUseSentence(name: string, templates: readonly ProfileSummary[]): string {
-  const chosen = skillChosenBy(name, templates)
-  const all = templates.some((template) => template.skillsMode === 'all')
+export function skillUseSentence(skill: SkillInfo, templates: readonly ProfileSummary[]): string {
+  const chosen = skillChosenBy(skill.name, templates)
+  // A skill an Agent wrote is not among "all skills": those are the imported ones.
+  const all = !skill.author && templates.some((template) => template.skillsMode === 'all')
   if (!chosen && !all) return 'No template attaches it.'
   const parts = [chosen, all ? 'templates that take all skills attach it' : null].filter(Boolean)
   const sentence = `${parts.join('; ')}.`
@@ -303,7 +322,7 @@ export function skillsNeedingALook(skills: readonly SkillInfo[]): SkillInfo[] {
 
 export function matchesSkill(skill: SkillInfo, query: string): boolean {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean)
-  const text = `${skill.name} ${skill.description}`.toLowerCase()
+  const text = `${skill.name} ${skill.description} ${skill.author?.name ?? ''}`.toLowerCase()
   return words.every((word) => text.includes(word))
 }
 

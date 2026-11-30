@@ -119,6 +119,13 @@ home it cannot move, because one of those files is a link, is left as it is with
 daemon log, and what its old files say is not in the Agent's instructions until you replace the
 link with the file it points to and restart Bazilion.
 
+0.70.0 made [About you](about-you.md) the home's: upgrading a home from before it turns the
+USER.md of the Default Team (the one whose ID is `default`, whatever it is called now) into About
+you, which every Team reads from then on, and leaves that
+Team's own notes empty, so its Agents are told what they were told before. Every other Team
+keeps its text as its notes. A line that both then hold is said twice to those Agents until you
+or an Agent tidy it; a Team that should not be told About you has a switch for that.
+
 Copies in `upgrades/` stay until you delete them. Backups leave them out, and
 `bazilion uninstall` deletes them with the rest of the home.
 
@@ -141,4 +148,5 @@ A release refuses a home that a later release has already upgraded, and says so.
 What changed in the database since that upgrade is lost; files in the home (conversations,
 memory, Team workspaces) are not touched. Going back before 0.67.0, the Agents keep working with
 their `SOUL.md` alone; to have their old `AGENTS.md` and `TOOLS.md` again, copy them back from
-`upgrades/agent-files-<time>/`, with the `SOUL.md` kept there.
+`upgrades/agent-files-<time>/`, with the `SOUL.md` kept there. Going back before 0.70.0, the
+skills Agents wrote since stay in `skills/` as files the earlier release treats as imported.

@@ -1,15 +1,14 @@
-import { readFileSync } from 'node:fs'
-import { stdin } from 'node:process'
 import type {
   RegisterTeamRequest,
   SetOrderRequest,
+  SetTeamReadsAboutYouRequest,
   SetTeamTopicFormatRequest,
   SetTeamUserMdRequest,
   Team,
 } from '@bazilion/api-types'
 import { defineCommand } from 'citty'
 import { createClient } from '../client.ts'
-import { apiPath, printRows, teamArg } from '../command-helpers.ts'
+import { apiPath, givenText, printRows, teamArg, textFlags } from '../command-helpers.ts'
 import { UsageError } from '../errors.ts'
 import { teamEnvironmentCommand } from './team-environment.ts'
 import { teamMessagesCommand } from './team-messages.ts'
@@ -47,7 +46,12 @@ const listCmd = defineCommand({
   async run() {
     const list = await createClient().get<Team[]>('/api/teams')
     printRows(
-      list.map((team) => [team.id, team.path]),
+      list.map((team) => [
+        team.id,
+        team.path,
+        // A server from before 0.70.0 does not say: its Teams are not marked.
+        ...(team.readsAboutYou === false ? ['(does not read About you)'] : []),
+      ]),
       '(no teams)',
     )
   },
@@ -83,14 +87,8 @@ const rmCmd = defineCommand({
   },
 })
 
-async function readStdin(): Promise<string> {
-  const chunks: Buffer[] = []
-  for await (const chunk of stdin) chunks.push(chunk as Buffer)
-  return Buffer.concat(chunks).toString('utf8')
-}
-
 const userMdShowCmd = defineCommand({
-  meta: { name: 'show', description: "Print the team's USER.md" },
+  meta: { name: 'show', description: "Print the Team's own notes about you (its USER.md)" },
   args: { id: teamArg },
   async run({ args }) {
     const team = await createClient().get<Team>(apiPath('teams', args.id))
@@ -102,20 +100,12 @@ const userMdShowCmd = defineCommand({
 const userMdSetCmd = defineCommand({
   meta: {
     name: 'set',
-    description: "Replace the team's USER.md (from --file, --from-stdin, or inline text)",
+    description:
+      "Replace the Team's own notes about you (from --file, --from-stdin, or inline text)",
   },
-  args: {
-    id: teamArg,
-    file: { type: 'string', description: 'Read content from a file path' },
-    'from-stdin': { type: 'boolean', description: 'Read content from stdin' },
-    text: { type: 'string', description: 'Inline content' },
-  },
+  args: { id: teamArg, ...textFlags },
   async run({ args }) {
-    let content: string
-    if (args['from-stdin']) content = await readStdin()
-    else if (args.file) content = readFileSync(args.file, 'utf8')
-    else if (args.text !== undefined) content = args.text
-    else throw new UsageError('provide --file, --from-stdin, or --text')
+    const content = await givenText(args)
     const body: SetTeamUserMdRequest = { userMd: content }
     await createClient().put(apiPath('teams', args.id, 'user-md'), body)
     console.log(`updated USER.md for team ${args.id} (${content.length} bytes)`)
@@ -123,7 +113,7 @@ const userMdSetCmd = defineCommand({
 })
 
 const userMdClearCmd = defineCommand({
-  meta: { name: 'clear', description: "Clear the team's USER.md to empty" },
+  meta: { name: 'clear', description: "Clear the Team's own notes about you" },
   args: { id: teamArg },
   async run({ args }) {
     const body: SetTeamUserMdRequest = { userMd: '' }
@@ -133,11 +123,46 @@ const userMdClearCmd = defineCommand({
 })
 
 const userMdCmd = defineCommand({
-  meta: { name: 'user-md', description: "View or edit a team's USER.md" },
+  meta: {
+    name: 'user-md',
+    description:
+      "View or edit a Team's own notes about you; what every Team reads is `bazilion about-you`",
+  },
   subCommands: {
     show: userMdShowCmd,
     set: userMdSetCmd,
     clear: userMdClearCmd,
+  },
+})
+
+const aboutYouCmd = defineCommand({
+  meta: {
+    name: 'about-you',
+    description:
+      "Say whether a Team's Agents are told About you (on) or its own notes only (off); without on or off, print which",
+  },
+  args: {
+    id: teamArg,
+    reads: { type: 'positional', required: false, description: 'on or off' },
+  },
+  async run({ args }) {
+    const client = createClient()
+    const says = (team: Team) =>
+      team.readsAboutYou
+        ? `${team.id} reads About you, beside its own notes`
+        : `${team.id} does not read About you: its Agents are told its own notes only`
+    if (args.reads === undefined) {
+      const team = await client.get<Team>(apiPath('teams', args.id))
+      // A server from before 0.70.0 has one USER.md per Team and no About you.
+      if (typeof team.readsAboutYou !== 'boolean') {
+        throw new UsageError('this server has no About you: it runs a release before 0.70.0')
+      }
+      console.log(says(team))
+      return
+    }
+    if (args.reads !== 'on' && args.reads !== 'off') throw new UsageError('say on or off')
+    const body: SetTeamReadsAboutYouRequest = { reads: args.reads === 'on' }
+    console.log(says(await client.put<Team>(apiPath('teams', args.id, 'about-you'), body)))
   },
 })
 
@@ -205,6 +230,7 @@ export const teamCommand = defineCommand({
     order: orderCmd,
     rm: rmCmd,
     'user-md': userMdCmd,
+    'about-you': aboutYouCmd,
     'topic-format': topicFormatCmd,
     policy: teamPolicyCommand,
   },

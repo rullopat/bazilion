@@ -344,7 +344,7 @@ export function JumpPalette({
         key: `team:${team.id}`,
         group: 'Teams',
         label: team.name,
-        hint: 'Members, USER.md, memory',
+        hint: 'Members, about you, memory',
         search: { team: team.id, panel: 'team' },
       })
     }

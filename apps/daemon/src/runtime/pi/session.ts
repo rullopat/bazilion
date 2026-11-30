@@ -61,6 +61,7 @@ import type {
   ResultContent,
   ScheduleHost,
   SecretHost,
+  SkillHost,
   SpeechHost,
   TeamHost,
   TranscriptionHost,
@@ -133,6 +134,8 @@ export interface CreateBazilionSessionOptions {
   recallHost?: RecallHost
   /** The Agent's schedules: schedule_add, schedule_list, schedule_remove. */
   scheduleHost?: ScheduleHost
+  /** skill_write: the skills the Agent writes for itself. */
+  skillHost?: SkillHost
   /** secret_list, and secret_request where the owner can answer (`askSecret`). */
   secretHost?: SecretHost
   /** One of the Agent's saved results, for view_image. */
@@ -379,6 +382,7 @@ function turnSurface(opts: TurnOptions, recall: RecallSource) {
     teamHost: opts.teamHost,
     jobHost: opts.jobHost,
     scheduleHost: opts.scheduleHost,
+    skillHost: opts.skillHost,
     secretHost: opts.secretHost,
     secrets,
     readFile: shellTools.readFile,
@@ -394,6 +398,7 @@ function turnSurface(opts: TurnOptions, recall: RecallSource) {
   })
   const promptOptions: BuildSystemPromptOptions = {
     skills: promptSkills,
+    ...(opts.skillHost ? { canWriteSkills: true } : {}),
     sandboxMode: shellTools.config.sandboxMode,
     // The guides ride along exactly when their tools are admitted. The browser is the one this
     // conversation switched to, or the default (BAZ-102).

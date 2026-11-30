@@ -177,7 +177,7 @@ export function Rail({ initialOpenGroups }: { initialOpenGroups: Record<string, 
       {createTeamOpen && (
         <Dialog
           title="Create a Team"
-          description="A Team is one workspace: its folder, its Agents, its USER.md and shared memory, and who may message whom."
+          description="A Team is one workspace: its folder, its Agents, its notes about you and shared memory, and who may message whom."
           busy={createTeamBusy}
           onClose={() => {
             setCreateTeamOpen(false)

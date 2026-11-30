@@ -20,10 +20,12 @@ import {
   groupAgents,
   listed,
   matchesAgent,
+  matchesSkill,
   rosterCounts,
   rosterLine,
   severityLabel,
   skillChosenBy,
+  skillOrigin,
   skillSourceLabel,
   skillState,
   skillsLine,
@@ -42,6 +44,7 @@ const team = (id: string, name: string, more: Partial<Team> = {}): Team => ({
   name,
   path: `/home/teams/${id}`,
   userMd: '',
+  readsAboutYou: true,
   telegramTopicNameFormat: null,
   policyMode: 'open',
   createdAt: 0,
@@ -222,6 +225,8 @@ test('a skill says where it came from, what the scan found, and who chose it', (
     description: '',
     source: null,
     importedAt: null,
+    author: null,
+    changedAt: null,
     ...more,
   })
   const clean = skill('brand-voice')
@@ -254,17 +259,61 @@ test('a skill says where it came from, what the scan found, and who chose it', (
   expect(skillChosenBy('brand-voice', templates)).toBe('Chosen by Writer and Editor')
   expect(skillChosenBy('deploy', templates)).toBeNull()
   expect(allSkillsLine(templates)).toBe(
-    'Default and Researcher attach every skill to the Agents they spawn.',
+    'Default and Researcher attach every imported skill to the Agents they spawn.',
   )
   expect(allSkillsLine([template('default')])).toBe(
-    'Default attaches every skill to the Agents it spawns.',
+    'Default attaches every imported skill to the Agents it spawns.',
   )
   expect(allSkillsLine([template('writer', { skillsMode: 'selected' })])).toBeNull()
-  expect(skillUseSentence('brand-voice', templates)).toBe(
+  expect(skillUseSentence(clean, templates)).toBe(
     'Chosen by Writer and Editor; templates that take all skills attach it.',
   )
-  expect(skillUseSentence('deploy', [template('writer', { skillsMode: 'selected' })])).toBe(
+  expect(skillUseSentence(risky, [template('writer', { skillsMode: 'selected' })])).toBe(
     'No template attaches it.',
+  )
+})
+
+test('a skill an Agent wrote says who wrote it and when, and is no part of "all skills"', () => {
+  const HOUR = 3_600_000
+  const now = 100 * HOUR
+  const base: SkillInfo = {
+    name: 'deploy-the-site',
+    description: 'Deploys.',
+    source: null,
+    importedAt: null,
+    author: { agentId: 'a1', name: 'Rosa', teamName: 'Content', writtenAt: now - 48 * HOUR },
+    changedAt: now - 48 * HOUR,
+  }
+  expect(skillOrigin(base, now)).toBe('Written by Rosa in Content, 2 days ago')
+  expect(skillOrigin({ ...base, changedAt: now - 2 * HOUR }, now)).toBe(
+    'Written by Rosa in Content, 2 days ago, changed 2 hours ago',
+  )
+  // Its author was deleted: the skill stays, with the name it had.
+  expect(
+    skillOrigin(
+      { ...base, author: { ...base.author, teamName: null } as SkillInfo['author'] },
+      now,
+    ),
+  ).toBe('Written by Rosa, an Agent that is gone, 2 days ago')
+
+  const imported: SkillInfo = {
+    ...base,
+    author: null,
+    changedAt: null,
+    source: 'openclaw',
+    importedAt: now - 24 * HOUR,
+  }
+  expect(skillOrigin(imported, now)).toBe('From OpenClaw, yesterday')
+  expect(skillOrigin({ ...imported, changedAt: now - 2 * HOUR }, now)).toBe(
+    'From OpenClaw, yesterday, edited 2 hours ago',
+  )
+
+  // Found by its author's name; and "all skills" templates do not attach it.
+  expect(matchesSkill(base, 'rosa')).toBe(true)
+  expect(matchesSkill(imported, 'rosa')).toBe(false)
+  expect(skillUseSentence(base, [template('default')])).toBe('No template attaches it.')
+  expect(skillUseSentence(imported, [template('default')])).toBe(
+    'Templates that take all skills attach it.',
   )
 })
 
