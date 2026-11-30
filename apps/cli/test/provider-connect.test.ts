@@ -102,11 +102,12 @@ test('connect tests before it saves, switches the provider on and finishes first
     'lmstudio:qwen3-coder-30b',
   )
 
-  // A home that has Agents has made its choice: taking the setting away closes nothing, and
-  // nothing is said twice (a home from before 0.69.0 is like this one).
-  expect((await server.cli(['config', 'rm', 'BAZILION_BASH_SANDBOX'])).exitCode).toBe(0)
+  // Said once, it cannot be taken away again: the fallback would be this computer.
+  const removed = await server.cli(['config', 'rm', 'BAZILION_BASH_SANDBOX'])
+  expect(removed.exitCode).not.toBe(0)
+  expect(removed.stderr).toContain('has nothing to fall back on')
   expect(await whoami()).toMatchObject({ setupComplete: true })
-  expect((await server.cli(['agent', 'list'])).exitCode).toBe(0)
+  // Nothing is said twice.
   const again = await server.cli(['provider', 'connect', 'lmstudio', '--url', mock.url])
   expect(again.exitCode).toBe(0)
   expect(again.stdout).not.toContain('One thing is left')

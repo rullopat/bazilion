@@ -3,11 +3,14 @@
 
 import {
   existsSync,
+  lstatSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
+  renameSync,
   rmSync,
   statSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -257,36 +260,131 @@ test('a replacement the database refuses changes nothing', async () => {
   expect((await daemon.app.request('/api/tokens', bearer(old))).status).toBe(200)
 })
 
-test('it waits for an update and for a backup to be over', async () => {
-  vi.stubEnv('BAZILION_UPDATER', JSON.stringify({ inPlace: true, command: 'the installer line' }))
+test('it waits for an update to be over, whoever carries the update out', async () => {
+  const update = join(home, 'update.json')
+  const unfinished = JSON.stringify({
+    from: '0.68.0',
+    to: '0.69.0',
+    requestedAt: 1,
+    state: 'starting',
+  })
+  // A daemon that can update itself, and one started alone with `bazilion serve` on a home whose
+  // update was cut short: for both, a failed update would put back a database that goes with
+  // the token of before.
+  for (const updater of [
+    JSON.stringify({ inPlace: true, command: 'the installer line' }),
+    undefined,
+  ]) {
+    vi.stubEnv('BAZILION_UPDATER', updater)
+    const daemon = await start()
+    const { authToken: old } = daemon.getCtx()
+    const replace = () =>
+      daemon.app.request('/api/tokens/bootstrap', { method: 'POST', ...bearer(old) })
+    writeFileSync(update, unfinished)
+    const updating = await replace()
+    expect(updating.status).toBe(409)
+    expect(((await updating.json()) as { error: string }).error).toContain('Bazilion is updating')
+    expect(daemon.getCtx().authToken).toBe(old)
+    // Once the file says how it went, the update is over.
+    writeFileSync(update, JSON.stringify({ ...JSON.parse(unfinished), state: 'done' }))
+    expect((await replace()).status).toBe(200)
+    rmSync(update)
+    await stop()
+  }
+})
+
+/** The pair a backup's archive holds: the token of its auth.json, and whether its database knows it. */
+async function archivedPair(
+  daemon: Awaited<ReturnType<typeof start>>,
+  snapshot: Awaited<ReturnType<typeof import('../../src/lib/backup.ts').createBackupSnapshot>>,
+) {
+  const { createBackupArchive } = await import('../../src/lib/backup.ts')
+  const { extract } = await import('tar')
+  const { DatabaseSync } = await import('node:sqlite')
+  const into = mkdtempSync(join(tmpdir(), 'bazilion-token-restored-'))
+  try {
+    const chunks: Buffer[] = []
+    for await (const chunk of createBackupArchive(daemon.getCtx().paths, snapshot)) {
+      chunks.push(Buffer.from(chunk))
+    }
+    const archive = join(into, 'backup.tar.gz')
+    writeFileSync(archive, Buffer.concat(chunks))
+    await extract({ file: archive, cwd: into })
+    const auth = JSON.parse(readFileSync(join(into, 'auth.json'), 'utf8')) as Record<
+      string,
+      unknown
+    >
+    const db = new DatabaseSync(join(into, 'bazilion.db'), { readOnly: true })
+    try {
+      const known = db
+        .prepare(
+          "SELECT 1 AS ok FROM web_tokens WHERE token_hash = ? AND kind = 'bootstrap' AND revoked_at IS NULL",
+        )
+        .get(daemon.webTokenRepo.hashToken(String(auth.token)))
+      return { auth, pair: known !== undefined, files: readdirSync(into).sort() }
+    } finally {
+      db.close()
+    }
+  } finally {
+    rmSync(into, { recursive: true, force: true })
+  }
+}
+
+test('a backup holds the auth.json its database goes with, whenever the token is replaced', async () => {
   const daemon = await start()
   const { db, authToken: old } = daemon.getCtx()
-  const replace = () =>
-    daemon.app.request('/api/tokens/bootstrap', { method: 'POST', ...bearer(old) })
+  const { createBackupSnapshot } = await import('../../src/lib/backup.ts')
 
-  // An update is on its way until the file says how it went: its failure would put back a
-  // database that goes with the token of before.
-  const update = join(home, 'update.json')
-  writeFileSync(
-    update,
-    JSON.stringify({ from: '0.68.0', to: '0.69.0', requestedAt: 1, state: 'starting' }),
-  )
-  const updating = await replace()
-  expect(updating.status).toBe(409)
-  expect(((await updating.json()) as { error: string }).error).toContain('Bazilion is updating')
-  rmSync(update)
-
-  // A backup holds the token its database goes with.
-  const { createBackupSnapshot, backupsUnderWay } = await import('../../src/lib/backup.ts')
+  // The snapshot is taken; the token is replaced while the archive is still to be read.
   const snapshot = await createBackupSnapshot(db)
-  expect(backupsUnderWay()).toBe(1)
-  const backingUp = await replace()
-  expect(backingUp.status).toBe(409)
-  expect(((await backingUp.json()) as { error: string }).error).toContain('backup')
+  daemon.replaceBootstrapToken()
+  const now = daemon.getCtx().authToken
+  expect(now).not.toBe(old)
+  const before = await archivedPair(daemon, snapshot)
   snapshot.cleanup()
-  snapshot.cleanup()
-  expect(backupsUnderWay()).toBe(0)
+  // It is the home as it was: the old token, with the database that knows it.
+  expect(before).toMatchObject({ auth: { token: old }, pair: true })
+  expect(before.files).toContain('auth.json')
+  expect(before.files.filter((name) => name.startsWith('auth'))).toEqual(['auth.json'])
 
-  expect(daemon.getCtx().authToken).toBe(old)
-  expect((await replace()).status).toBe(200)
+  // A replacement whose last write of auth.json failed: the file names both, the database
+  // holds the new one, and a backup taken then holds the new one alone.
+  writeFileSync(authFile(), `${JSON.stringify({ token: old, next: now })}\n`)
+  writeFileSync(join(home, 'auth.json.4242.partial'), '{"token":"half"}')
+  const unsettled = await createBackupSnapshot(db)
+  const during = await archivedPair(daemon, unsettled)
+  unsettled.cleanup()
+  expect(during).toMatchObject({ auth: { token: now }, pair: true })
+  expect(during.auth).not.toHaveProperty('next')
+  expect(during.files.filter((name) => name.startsWith('auth'))).toEqual(['auth.json'])
+
+  // A file that names no token of the database is no pair, and no backup.
+  writeFileSync(authFile(), `${JSON.stringify({ token: 'f'.repeat(48) })}\n`)
+  await expect(createBackupSnapshot(db)).rejects.toThrow(
+    'auth.json does not hold the bootstrap token of the database',
+  )
+  writeFileSync(authFile(), `${JSON.stringify({ token: now })}\n`)
+})
+
+test('auth.json that is a link is written where it points', async () => {
+  const daemon = await start()
+  const { authToken: old } = daemon.getCtx()
+  // As a dotfile manager keeps it: the file elsewhere, a link in the home.
+  const elsewhere = mkdtempSync(join(tmpdir(), 'bazilion-token-dotfiles-'))
+  try {
+    const target = join(elsewhere, 'auth.json')
+    renameSync(authFile(), target)
+    symlinkSync(target, authFile())
+    daemon.replaceBootstrapToken()
+    const now = daemon.getCtx().authToken
+    expect(lstatSync(authFile()).isSymbolicLink()).toBe(true)
+    expect(JSON.parse(readFileSync(target, 'utf8'))).toEqual({ token: now })
+    expect(now).not.toBe(old)
+    expect(readdirSync(elsewhere)).toEqual(['auth.json'])
+    // Back in the home, for the cleanup and the next start.
+    rmSync(authFile())
+    renameSync(target, authFile())
+  } finally {
+    rmSync(elsewhere, { recursive: true, force: true })
+  }
 })

@@ -82,12 +82,20 @@ export function effectiveValue(input: FieldInput, raw: string): string {
  * The value to store for what was typed, or why it cannot be stored. An empty value clears the
  * setting. Yes/no settings accept their usual spellings and are stored as `true` or `false`.
  */
+/** Why a setting the owner is asked for cannot be taken away. */
+export function cannotBeCleared(field: Pick<ServiceField, 'envVar' | 'input'>): string {
+  const input = field.input ?? TEXT
+  const values =
+    input.type === 'choice' ? input.options.map((option) => option.value).join(' or ') : 'a value'
+  return `${field.envVar} has nothing to fall back on: set it to ${values} instead of removing it`
+}
+
 export function normalizeSetting(
-  field: Pick<ServiceField, 'envVar' | 'kind' | 'input'>,
+  field: Pick<ServiceField, 'envVar' | 'kind' | 'input' | 'asked'>,
   raw: string,
 ): { value: string } | { error: string } {
   const value = raw.trim()
-  if (value === '') return { value: '' }
+  if (value === '') return field.asked ? { error: cannotBeCleared(field) } : { value: '' }
   const input = field.input ?? TEXT
   const name = field.envVar
   switch (input.type) {
@@ -180,6 +188,7 @@ export function fieldStates(
       ...(field.placeholder ? { placeholder: field.placeholder } : {}),
       ...(field.description ? { description: field.description } : {}),
       ...(field.advanced ? { advanced: true } : {}),
+      ...(field.asked ? { asked: true } : {}),
       ...(field.when
         ? { when: field.when.map((rule) => ({ envVar: rule.envVar, is: [...rule.is] })) }
         : {}),

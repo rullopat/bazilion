@@ -186,3 +186,40 @@ test('what the daemon’s environment sets is shown and left alone', () => {
   expect(initialDraft(card).values.SEARXNG_URL).toBe('https://from-env.example.com')
   expect(changedValues(card, typed(card, { SEARXNG_URL: 'https://typed.example.com' }))).toEqual({})
 })
+
+test('a setting the owner is asked for shows nothing chosen until it is answered', () => {
+  const place: ServiceFieldState['input'] = {
+    type: 'choice',
+    default: 'off',
+    options: [
+      { value: 'off', label: 'On this computer' },
+      { value: 'docker', label: 'In a Docker container' },
+    ],
+  }
+  const commands = (more: Partial<ServiceFieldState>): ServiceCard => ({
+    id: 'commands',
+    displayName: 'Commands',
+    fields: [
+      field('BAZILION_BASH_SANDBOX', { input: place, effective: 'off', asked: true, ...more }),
+      field('BAZILION_BASH_SANDBOX_IMAGE', {
+        when: [{ envVar: 'BAZILION_BASH_SANDBOX', is: ['docker'] }],
+      }),
+    ],
+  })
+  // Not answered: what would be in effect is not shown as a choice made, and choosing it is a
+  // change that is saved.
+  const unanswered = commands({})
+  const draft = initialDraft(unanswered)
+  expect(draft.values.BAZILION_BASH_SANDBOX).toBe('')
+  expect(isDirty(unanswered, draft)).toBe(false)
+  draft.values.BAZILION_BASH_SANDBOX = 'off'
+  expect(changedValues(unanswered, draft)).toEqual({ BAZILION_BASH_SANDBOX: 'off' })
+  // The image matters with Docker only, and nothing is chosen.
+  expect(applies(unanswered.fields[1] as ServiceFieldState, initialDraft(unanswered))).toBe(false)
+
+  // Answered, or said by the environment: it shows what holds.
+  const answered = commands({ set: true, value: 'docker', effective: 'docker' })
+  expect(initialDraft(answered).values.BAZILION_BASH_SANDBOX).toBe('docker')
+  const environment = commands({ environment: true, effective: 'docker' })
+  expect(initialDraft(environment).values.BAZILION_BASH_SANDBOX).toBe('docker')
+})

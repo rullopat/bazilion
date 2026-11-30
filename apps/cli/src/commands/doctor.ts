@@ -129,7 +129,8 @@ export const doctorCommand = defineCommand({
         )
         todo.push('    or a local lmstudio / ollama; `bazilion provider list --all` has the rest)')
       }
-      if (!r.setup.commands) {
+      // A daemon from before 0.69.0 says nothing of it, and asks nothing.
+      if (r.setup && !r.setup.commands) {
         todo.push(
           '  - say where Agents run commands: bazilion config set BAZILION_BASH_SANDBOX docker',
           '    (a fresh container without network for every command), or `off` (on this computer,',

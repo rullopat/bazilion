@@ -36,6 +36,11 @@ export interface ServiceFieldState {
   description?: string
   /** A setting most installations never touch; the web shows it under "More settings". */
   advanced?: boolean
+  /**
+   * A setting the owner is asked for and that has nothing to fall back on: it can be changed,
+   * not cleared, and while it is not `set` (nor in the environment) nothing has been chosen.
+   */
+  asked?: boolean
   input: SettingInput
   /** True when the setting has a non-empty value in its storage backend. */
   set: boolean

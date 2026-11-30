@@ -136,7 +136,9 @@ export async function startInstance({
   let daemonChild: ChildProcess | undefined
   // The test run switches the look for releases off for the daemons it boots; this one asks the
   // stand-in registry instead.
-  const { BAZILION_UPDATE_CHECK: _off, ...inherited } = process.env
+  // Nor does it take over where commands run from the shell that runs the tests: first run
+  // asks.
+  const { BAZILION_UPDATE_CHECK: _off, BAZILION_BASH_SANDBOX: _place, ...inherited } = process.env
   const start = (args: string[], extra: Record<string, string>) => {
     const child = spawn(process.execPath, args, {
       cwd: home,

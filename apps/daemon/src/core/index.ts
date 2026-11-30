@@ -23,7 +23,7 @@ export {
 } from './db/schema.ts'
 export { modelWindowSetting, readModelWindows, writeModelWindow } from './model-windows.ts'
 export type { Paths } from './paths.ts'
-export { resolvePaths } from './paths.ts'
+export { makeHome, resolvePaths } from './paths.ts'
 export { createProfile } from './profile/create.ts'
 export { deleteProfile } from './profile/delete.ts'
 export { loadIdentityFromFile } from './profile/identity.ts'
@@ -60,6 +60,7 @@ export { findFieldByEnvVar, servicesByCategory } from './services.ts'
 export {
   COMMANDS_SETTING,
   isSetupComplete,
+  keepWhereCommandsRun,
   type SetupState,
   setupMissing,
   setupState,

@@ -22,19 +22,15 @@ import {
   webTokenRepo,
   writeAuthTokens,
 } from '../core/index.ts'
-import { backupsUnderWay } from './backup.ts'
 import { getCtx, setAuthToken } from './ctx.ts'
-import { updateStatus } from './update.ts'
+import { updateUnfinished } from './update.ts'
 
 /** Why the token cannot be replaced right now; null when it can. */
 export function replacementRefusal(): string | null {
   // A release that does not start gets the database from before its upgrade back, which goes
   // with the token of that moment.
-  if (updateStatus().phase !== 'idle') {
+  if (updateUnfinished()) {
     return 'Bazilion is updating: replace the token once the update is over.'
-  }
-  if (backupsUnderWay() > 0) {
-    return 'A backup is being made, and it must hold the token its database goes with: replace the token once it is done.'
   }
   return null
 }
@@ -59,12 +55,17 @@ export function replaceBootstrapToken(
   copyFileSync(paths.authFile, kept)
   chmodSync(kept, 0o600)
 
-  // The commit must be on disk before `auth.json` forgets the old token.
-  const sync = db.raw.query<{ synchronous: number }, []>('PRAGMA synchronous').get()?.synchronous
-  let replaced: Omit<ReplaceBootstrapTokenResponse, 'kept'>
+  // The commit must be on the disk before `auth.json` forgets the old token: synced, and on a
+  // Mac flushed through the drive's own cache.
+  const pragma = (name: string) =>
+    db.raw.query<Record<string, number>, []>(`PRAGMA ${name}`).get()?.[name]
+  const before = { synchronous: pragma('synchronous'), fullfsync: pragma('fullfsync') }
+  let replaced: Omit<ReplaceBootstrapTokenResponse, 'kept'> | undefined
+  let failure: unknown
   try {
     writeAuthTokens(paths.authFile, { token: old, next })
     db.raw.exec('PRAGMA synchronous = FULL')
+    db.raw.exec('PRAGMA fullfsync = ON')
     replaced = db.raw.transaction(() => {
       const counts = rekeySecrets(db, old, next)
       const created = webTokenRepo.create(db, current.label, { kind: 'bootstrap', token: next })
@@ -76,6 +77,19 @@ export function replaceBootstrapToken(
       return { token: created.meta, sessionsEnded, ...counts }
     })()
   } catch (error) {
+    failure = error
+  }
+  for (const [name, value] of Object.entries(before)) {
+    try {
+      if (value !== undefined) db.raw.exec(`PRAGMA ${name} = ${value}`)
+    } catch {
+      // Stricter than it was until the daemon next starts: slower, never wrong.
+    }
+  }
+
+  // What the database holds now decides, not how the attempt ended.
+  const holder = webTokenRepo.findActiveByToken(db, next)
+  if (holder?.kind !== 'bootstrap') {
     // Nothing changed in the database: the file names the old token alone again.
     try {
       writeAuthTokens(paths.authFile, { token: old, next: null })
@@ -83,9 +97,7 @@ export function replaceBootstrapToken(
       // The next start settles it: the database holds the old one.
     }
     rmSync(kept, { force: true })
-    throw error
-  } finally {
-    if (sync !== undefined) db.raw.exec(`PRAGMA synchronous = ${sync}`)
+    throw failure ?? new Error('the bootstrap token was not replaced')
   }
 
   // Committed. Whoever still holds the old token in this process reads the secrets with the new.
@@ -100,5 +112,8 @@ export function replaceBootstrapToken(
         'Restart Bazilion: it finishes the replacement when it starts.',
     )
   }
-  return { ...replaced, kept }
+  return {
+    ...(replaced ?? { token: holder, sessionsEnded: 0, secrets: 0, unreadable: 0 }),
+    kept,
+  }
 }

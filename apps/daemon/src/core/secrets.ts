@@ -12,13 +12,19 @@ import {
   fsyncSync,
   openSync,
   readFileSync,
+  realpathSync,
   renameSync,
   writeSync,
 } from 'node:fs'
 import { dirname } from 'node:path'
 import { isAgentSecretKey } from './agent-secrets.ts'
 import type { BazilionDb } from './db/client.ts'
-import { MODEL_WINDOWS_KEY, openConfig, PROVIDER_CHECKS_KEY } from './repos/config.ts'
+import {
+  HOME_CLOSED_KEY,
+  MODEL_WINDOWS_KEY,
+  openConfig,
+  PROVIDER_CHECKS_KEY,
+} from './repos/config.ts'
 import { openSecrets } from './repos/secrets.ts'
 
 export interface AuthFile {
@@ -70,7 +76,10 @@ function syncPath(path: string): void {
  * place, synced and renamed, so that a reader, or a power cut, sees the file before or after,
  * never half of it. `next: null` takes that field away.
  */
-export function writeAuthTokens(authFile: string, tokens: { token: string; next: string | null }) {
+export function writeAuthTokens(link: string, tokens: { token: string; next: string | null }) {
+  // A file that is a link (a dotfile manager's) is written where it points: replacing the link
+  // would leave its target with a token that no longer holds.
+  const authFile = realpathSync(link)
   const held = JSON.parse(readFileSync(authFile, 'utf8')) as Record<string, unknown>
   const { next: _next, ...rest } = held
   const value = {
@@ -107,6 +116,7 @@ export function mergeSecretsIntoEnv(
   const {
     [PROVIDER_CHECKS_KEY]: _checks,
     [MODEL_WINDOWS_KEY]: _windows,
+    [HOME_CLOSED_KEY]: _closed,
     ...config
   } = openConfig(db).getAll()
   // An Agent's own secrets reach only that Agent's turns (`agent-secrets.ts`).

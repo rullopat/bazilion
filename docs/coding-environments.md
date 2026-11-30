@@ -30,8 +30,11 @@ A new installation is asked for it on the first-run page, after the provider is 
 nothing is chosen for you, and until it is said no Agent can be made (the API answers only the
 Setup routes). From a terminal, `bazilion config set BAZILION_BASH_SANDBOX docker` or `off`
 answers it. Change it later on the **Commands** card under **Setup → Tools** (`/config/tools`),
-which says whether Docker has the image before you save. A home that had Agents before 0.69.0 is
-not asked: it goes on running commands on the host until you change it.
+which says whether Docker has the image before you save. It can be changed, not removed: there
+is nothing to fall back on. A place named in the daemon's own environment answers the question
+too, and is stored, so that a later start without it runs commands where the first did. A home
+that had Agents before 0.69.0 is not asked: `off`, what it lived with, is stored the first time
+0.69.0 starts on it, and it goes on running commands on the host until you change it.
 [Security](security.md) says what each choice leaves an Agent able to reach.
 
 | Setting | What runs |

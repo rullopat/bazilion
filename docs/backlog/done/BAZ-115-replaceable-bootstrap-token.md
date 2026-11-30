@@ -30,8 +30,10 @@ secrets are encrypted with it, so a leaked one had no fix. It can now be replace
   a token refresh) still reads and writes the secrets.
 - **The `auth.json` from before** is kept as `upgrades/auth-until-<time>.json`: the database
   copies made before now open with it, not with the new one.
-- **Refused meanwhile:** during an update (a release that does not start gets the database of
-  before back, which goes with the token of then) and while a backup is being made.
+- **Refused during an update:** a release that does not start gets the database of before
+  back, which goes with the token of then.
+- **A backup** takes `auth.json` with its snapshot and checks the two against each other, so it
+  is a pair whenever the token is replaced. `bazilion login` writes the file in one go.
 - The new token is never sent or printed: `bazilion token show-local` prints it on the
   daemon's computer.
 

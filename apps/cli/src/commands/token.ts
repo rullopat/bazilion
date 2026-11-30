@@ -86,13 +86,16 @@ const revokeCmd = defineCommand({
 
 const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
 
-/** Whether this CLI talks to the daemon of this computer's own home. */
-function talksToLocalDaemon(): boolean {
+/** The daemon this CLI talks to, and whether it is the one of this computer's own home. */
+function target(): { serverUrl: string; local: boolean } {
   const { serverUrl } = loadClientConfig()
   try {
-    return ['127.0.0.1', 'localhost', '[::1]'].includes(new URL(serverUrl).hostname)
+    return {
+      serverUrl,
+      local: ['127.0.0.1', 'localhost', '[::1]'].includes(new URL(serverUrl).hostname),
+    }
   } catch {
-    return false
+    return { serverUrl, local: false }
   }
 }
 
@@ -107,14 +110,18 @@ const replaceCmd = defineCommand({
   },
   async run({ args }) {
     const client = createClient()
-    const local = talksToLocalDaemon()
+    const { serverUrl, local } = target()
     // Asked first, so that a daemon that is not there says so before the question.
     const { principal } = await client.get<AuthenticatedOwnerResponse>('/api/auth/whoami')
     if (!args.yes) {
       if (!process.stdin.isTTY) {
         throw new UsageError('pass --yes to replace the bootstrap token without being asked')
       }
-      console.log('The bootstrap token in auth.json is replaced by a new one:')
+      console.log(
+        local
+          ? 'The bootstrap token in auth.json is replaced by a new one:'
+          : `The bootstrap token of the Bazilion at ${serverUrl} is replaced by a new one, in auth.json on that computer:`,
+      )
       console.log('  - the old one stops signing in at once, here and on every other device;')
       console.log('  - browsers signed in with it are signed out;')
       console.log('  - the saved keys and passwords are encrypted again with the new one.')
@@ -126,7 +133,7 @@ const replaceCmd = defineCommand({
     const res = await client.post<ReplaceBootstrapTokenResponse>('/api/tokens/bootstrap', {})
     const where = local
       ? `${resolveCliPaths().authFile} (bazilion token show-local prints it)`
-      : 'auth.json on the server (bazilion token show-local prints it there)'
+      : `auth.json on the computer of ${serverUrl} (bazilion token show-local prints it there)`
     console.log(`replaced the bootstrap token; the new one is in ${where}`)
     console.log(`encrypted ${count(res.secrets, 'saved secret', 'saved secrets')} again with it`)
     if (res.unreadable > 0) {

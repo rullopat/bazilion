@@ -205,6 +205,17 @@ function outcomeOf(file: UpdateFile | null): UpdateOutcome | null {
   }
 }
 
+/**
+ * An update is on its way: asked for here, or left in the home by whoever carries it out, until
+ * `update.json` says how it went. True also for a daemon that cannot update itself (one started
+ * with `bazilion serve` on a home whose update was cut short).
+ */
+export function updateUnfinished(): boolean {
+  if (state().phase !== 'idle') return true
+  const file = readUpdateFile()
+  return file !== null && !isOutcome(file)
+}
+
 /** The outcome has been read: it is not shown again. */
 export function dismissOutcome(): void {
   const file = readUpdateFile()

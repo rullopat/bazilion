@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs'
 import { defineCommand } from 'citty'
 import type { AuthFile } from '../auth-file.ts'
 import { resolveCliPaths } from '../paths.ts'
@@ -29,6 +29,22 @@ async function verifyToken(server: string, token: string): Promise<void> {
   }
 }
 
+/**
+ * Change `auth.json` in one go: read at the moment of writing, never before a wait, because the
+ * daemon may replace the bootstrap token meanwhile and what was read earlier would put the old
+ * one back. Written beside its place and renamed, to where a link points when the file is one.
+ * `change` returns false to leave the file alone.
+ */
+function changeAuthFile(authFile: string, change: (auth: AuthFile) => boolean): boolean {
+  const file = realpathSync(authFile)
+  const auth = JSON.parse(readFileSync(file, 'utf8')) as AuthFile
+  if (!change(auth)) return false
+  const partial = `${file}.${process.pid}.partial`
+  writeFileSync(partial, `${JSON.stringify(auth, null, 2)}\n`, { mode: 0o600 })
+  renameSync(partial, file)
+  return true
+}
+
 export const loginCommand = defineCommand({
   meta: {
     name: 'login',
@@ -47,16 +63,17 @@ export const loginCommand = defineCommand({
         `${paths.authFile} not found. Start the daemon with "bazilion serve" first — login stores the remote there.`,
       )
     }
-    const auth = JSON.parse(readFileSync(paths.authFile, 'utf8')) as AuthFile
-
     if (args.clear) {
-      if (!auth.remote) {
-        console.log('no remote stored — nothing to clear')
-        return
-      }
-      delete auth.remote
-      writeFileSync(paths.authFile, `${JSON.stringify(auth, null, 2)}\n`, { mode: 0o600 })
-      console.log('cleared stored remote; CLI will fall back to the local daemon')
+      const cleared = changeAuthFile(paths.authFile, (auth) => {
+        if (!auth.remote) return false
+        delete auth.remote
+        return true
+      })
+      console.log(
+        cleared
+          ? 'cleared stored remote; CLI will fall back to the local daemon'
+          : 'no remote stored — nothing to clear',
+      )
       return
     }
 
@@ -69,8 +86,11 @@ export const loginCommand = defineCommand({
     if (!args['skip-verify']) {
       await verifyToken(server, args.token)
     }
-    auth.remote = { server, token: args.token }
-    writeFileSync(paths.authFile, `${JSON.stringify(auth, null, 2)}\n`, { mode: 0o600 })
+    const token = args.token
+    changeAuthFile(paths.authFile, (auth) => {
+      auth.remote = { server, token }
+      return true
+    })
     console.log(`saved remote: ${server}`)
     console.log('CLI will now target this server unless BAZILION_SERVER is set in the env.')
   },

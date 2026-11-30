@@ -186,7 +186,8 @@ const connectCmd = defineCommand({
     // On a new installation one thing is left before the first Agent, and nobody answers it
     // for the owner: where commands run.
     const { setup } = await client.get<AuthenticatedOwnerResponse>('/api/auth/whoami')
-    if (setup.model && !setup.commands) {
+    // A daemon from before 0.69.0 says nothing of it, and asks nothing.
+    if (setup?.model && !setup.commands) {
       console.log('')
       console.log('One thing is left before the first Agent: say where Agents run commands.')
       console.log('  bazilion config set BAZILION_BASH_SANDBOX docker')

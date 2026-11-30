@@ -21,7 +21,8 @@ export const fetchAuthState = createServerFn({ method: 'GET' }).handler(
       return {
         authed: whoami.authenticated,
         setupComplete: whoami.setupComplete,
-        setup: whoami.setup,
+        // A daemon from before 0.69.0 says nothing of it, and asks nothing.
+        setup: whoami.setup ?? { model: whoami.setupComplete, commands: true },
       }
     } catch (error) {
       if (error instanceof ApiClientError && error.status === 401) {

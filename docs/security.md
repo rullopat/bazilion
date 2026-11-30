@@ -8,9 +8,10 @@ where commands run, which a new installation is asked on its first-run page.
 ## Who can reach Bazilion
 
 - **The daemon and the web UI listen on this computer only** (`127.0.0.1:4321` and `:4322`).
-  `HOST` and `WEB_HOST` can make them listen elsewhere, with a warning and nothing more: do not.
-  From another device, use the [private gateway](private-gateway.md) (Tailscale Serve), where the
-  daemon refuses any other address and the web UI answers for that one host only.
+  They can be told to listen elsewhere (`HOST`, `bazilion dashboard --host`); the daemon warns
+  and goes on, so do not: a token would be all that stands between your network and your
+  Agents. From another device, use the [private gateway](private-gateway.md) (Tailscale Serve),
+  where the daemon refuses any other address and the web UI answers for that one host only.
 - **Everything needs a token**, except signing in and a bare `/api/health`. A token is 24 random
   bytes, stored as a hash. A browser trades it for a session cookie (HttpOnly, SameSite=Strict)
   with a CSRF token; a session ends after 30 days without use, or with its token. A sign-in link
@@ -19,25 +20,32 @@ where commands run, which a new installation is asked on its first-run page.
   can, running commands through an Agent included. Give each other device a token of its own, so
   that it can be revoked alone.
 - **Other users of this computer** can connect to those ports but need a token, and cannot read
-  the home.
+  the home. They can reach, without a token, what an Agent's browser opens on this computer for
+  Bazilion to drive it (a debugging port, and its proxy), and so the pages and logins of that
+  browser. On a computer you share with people you do not trust, switch the browser off
+  (`BROWSER_ENABLED=false`).
 
 Not there: a limit on sign-in attempts (the tokens are too long to guess), rights per token, more
 than one person.
 
 ## The home
 
-`~/.bazilion` (or `BAZILION_HOME`) is closed to the other users of the computer (mode 700); a
-home made before 0.69.0 was not, and is closed when the daemon next starts. `auth.json`, the
-database, conversations and uploads are yours alone file by file as well.
+`~/.bazilion` (or `BAZILION_HOME`) is closed to the other users of the computer (mode 700). A
+home made before 0.69.0 was not: the daemon closes it once, the first time it starts, and leaves
+it alone if you open it again on purpose. Inside it, `auth.json`, the database and the
+conversations are closed file by file as well; the other files rely on the home being closed.
 
-- **Saved keys and passwords are encrypted** in the database (AES-256-GCM, the key derived from
-  the bootstrap token in `auth.json`). This protects a database that travels alone: a copy sent
-  with a bug report, a file in the wrong backup. It does not protect against whoever can read
-  both files, which is every program that runs as you.
+- **What you enter as a key, token or password is encrypted** in the database (AES-256-GCM, the
+  key derived from the bootstrap token in `auth.json`). This protects a database that travels
+  alone: a copy sent with a bug report, a file in the wrong backup. It does not protect against
+  whoever can read both files, which is every program that runs as you. Stored as written: a
+  key typed into the address or the arguments of an MCP server, and the token of another
+  Bazilion that `bazilion login` keeps in `auth.json`.
 - **Nothing else is encrypted:** conversations, Agent documents, memory, results and the rest of
   the database are plain files. Use the disk encryption of your system.
-- **A backup holds everything**, `auth.json` included, and is plain unless made with
-  `--recipient` ([backup](backup.md)). Browser profiles, which hold site logins, are left out.
+- **A backup holds every saved credential**, with the `auth.json` that opens them, and is plain
+  unless made with `--recipient` ([backup](backup.md)). Browser profiles, which hold site
+  logins, are left out.
 
 ## What an Agent can reach
 
@@ -76,8 +84,10 @@ Docker mode confines commands and files, not the other tools:
 - **Web fetch and search** have the network. A fetch refuses loopback, private and link-local
   addresses, also behind a name or a redirect ([web research](web-research.md)).
 - **The browser** is a Chrome on this computer with a profile of its own, behind a proxy with
-  the same refusals. In [your running browser](browser-research.md#your-running-browser) the
-  Agent acts as you, with your logins, and the checks are weaker; moving there asks first.
+  the same refusals (unless `BROWSER_ALLOW_PRIVATE_NETWORK` takes them away). In
+  [your running browser](browser-research.md#your-running-browser) the Agent acts as you, with
+  your logins, and the checks are weaker; a conversation that moves there asks first, unless
+  you made it where conversations start.
 - **MCP servers** started as programs (stdio) run as you, with your provider keys in their
   environment, whatever the commands setting: they are programs you trust ([MCP](mcp.md)).
 
@@ -90,14 +100,16 @@ browser or an MCP tool.
   carry instructions, and a model may follow them. On this computer that ends in commands run as
   you. Docker mode, and care with what unattended Agents (schedules, Telegram) are pointed at,
   are the defences; no setting makes a model immune.
-- **Dangerous-command approval** (`BAZILION_BASH_APPROVAL`) stops flagged commands to ask you.
-  It recognises commands by pattern: a tripwire against accidents, not a boundary. A rule you
-  keep, or the review model, can let a flagged command run with nobody there.
+- **Dangerous-command approval** (`BAZILION_BASH_APPROVAL`, off until you switch it on) stops
+  flagged commands to ask you, and denies them when nobody is there to answer. It recognises
+  commands by pattern: a tripwire against accidents, not a boundary. A rule you keep, or the
+  review model, can let a flagged command run with nobody there.
 - **Skills** are instructions and scripts that run with the Agent's rights. An imported
-  `SKILL.md` is scanned for suspicious text and refused until you force it; its scripts are not
-  scanned.
-- **Telegram:** everyone on the allowed list drives Agents with your rights, and everyone in the
-  group can read the topics ([Telegram](telegram.md)).
+  `SKILL.md` is scanned for suspicious text, and one in which something is found is refused
+  until you force it; its scripts are not scanned.
+- **Telegram:** everyone on the allowed list drives Agents with your rights (only you approve
+  commands and change the list), and everyone in the group can read the topics
+  ([Telegram](telegram.md)).
 - **Team Policy** limits which Agents may message which ([Team Policy](team-policy.md)); it does
   not limit files.
 
@@ -105,8 +117,8 @@ browser or an MCP tool.
 
 Saved secrets are replaced by `[REDACTED]`, by exact value, in what commands print, tool results,
 transcripts and job logs. Not caught: a value a command transforms (base64, split in two), a
-saved key shorter than eight characters, what a command writes into a file, and what it sends
-elsewhere.
+saved setting shorter than eight characters (an Agent's own secrets are caught at any length),
+what a command writes into a file, and what it sends elsewhere.
 
 ## Installing and updating
 
@@ -123,11 +135,14 @@ set with `npm_config_registry` is trusted the same way.
   **Setup → Access** or `bazilion token replace`. The old one stops signing in at once, the
   browsers signed in with it are signed out (other than the one that asked), and the saved
   secrets are encrypted again with the new one, which `bazilion token show-local` prints.
+  Device tokens and their sessions stay: whoever held the token could have made one, so look
+  through the tokens and sessions on that page and revoke what you do not know.
 - **`auth.json` together with the database, or a backup:** every saved key was readable. Replace
-  the bootstrap token, then replace each key where it comes from (the model providers, the
-  Telegram bot, MCP servers) and sign in to ChatGPT again.
+  the bootstrap token, then replace each key where it comes from (the model providers, search
+  and the other tools, the Telegram bot, MCP servers, what you gave single Agents) and sign in
+  to ChatGPT again.
 - **A provider key:** replace it at the provider, then save the new one under Setup.
 
 Restoring a backup brings back the tokens of its time, the bootstrap token included: revoke and
-replace again afterwards. A lost `auth.json` cannot be made again: the saved secrets cannot be
-read without it.
+replace again afterwards. A lost `auth.json` cannot be made again: Bazilion does not start on
+that home, and the saved secrets cannot be read without it. Keep a backup.

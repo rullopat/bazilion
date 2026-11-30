@@ -30,6 +30,7 @@ import {
   testProvider,
 } from '../lib/provider-setup.ts'
 import {
+  cannotBeCleared,
   fieldStates,
   normalizeSetting,
   readStoredSettings,
@@ -203,6 +204,7 @@ configRouter.delete('/fields/:envVar', (c) => {
   const field = findFieldByEnvVar(envVar)
   if (!field) return c.json({ error: `unknown envVar: ${envVar}` }, 404)
 
+  if (field.asked) return c.json({ error: cannotBeCleared(field) }, 400)
   const { db, authToken } = getCtx()
   writeSetting(db, authToken, field, '')
   forgetChecksFor(db, envVar)

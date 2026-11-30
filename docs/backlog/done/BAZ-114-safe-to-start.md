@@ -27,9 +27,11 @@ does not.
   run, as before a provider works. The refusal says what is missing and the two commands.
 - **In a terminal:** `bazilion provider connect` says what is left; `bazilion config set
   BAZILION_BASH_SANDBOX docker|off` answers; `bazilion doctor` says "not said yet".
-- **Setup → Tools:** the Commands card says **Not chosen yet** until then.
-- **A home that already has Agents** made its choice before it was asked for: it goes on as it
-  is and is not asked. This needs no change to the database.
+- **Setup → Tools:** the Commands card says **Not chosen yet** until then, with neither chosen.
+- **Said once, it stays said:** the setting can be changed, not removed, since a missing value
+  would fall back to the host. A place named in the daemon's environment is stored at start.
+- **A home that already has Agents** is not asked: `off`, what it lived with, is stored the
+  first time 0.69.0 starts on it. No change to the database's schema.
 - **The security page:** [docs/security.md](../../security.md), and on bazilion.com, linked from
   the question: who can reach Bazilion, what the home holds, what an Agent can reach on the
   host and in Docker, what the approval modes are and are not, what to do after a leak.

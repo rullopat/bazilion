@@ -3,6 +3,7 @@ import {
   existsSync,
   mkdirSync,
   readdirSync,
+  realpathSync,
   rmSync,
   statSync,
   writeFileSync,
@@ -12,6 +13,9 @@ import { join, resolve } from 'node:path'
 import {
   type BazilionDb,
   initSchema,
+  keepWhereCommandsRun,
+  makeHome,
+  openConfig,
   openDb,
   type Paths,
   readAuthFile,
@@ -20,6 +24,7 @@ import {
   webTokenRepo,
   writeAuthTokens,
 } from '../core/index.ts'
+import { HOME_CLOSED_KEY } from '../core/repos/config.ts'
 import { recoverInterrupted as recoverInterruptedQueue } from '../core/repos/user-queue.ts'
 import {
   type ApprovedLessons,
@@ -35,10 +40,12 @@ let _authToken: string | null = null
 export const INCOMPATIBLE_BOOTSTRAP_IDENTITY_MESSAGE =
   'Bazilion cannot start because auth.json does not match an active bootstrap credential in ' +
   'bazilion.db. Preserve the entire Bazilion home directory as a filesystem backup first, ' +
-  'keeping bazilion.db and auth.json together. Then perform the reset with ' +
-  '`bazilion uninstall --yes` (from the repository root of a source checkout: ' +
-  '`pnpm tsx apps/cli/src/index.ts uninstall --yes`) and start Bazilion again. ' +
-  'Use `--all` only if you also want to remove installed skills.'
+  'keeping bazilion.db and auth.json together. If one of the two was put back from an earlier ' +
+  'time, put back the other from the same time: a database from before the bootstrap token ' +
+  'was replaced goes with the auth.json kept as upgrades/auth-until-<time>.json. Only when no ' +
+  'matching pair is left, start an empty home with `bazilion uninstall --yes` (from the ' +
+  'repository root of a source checkout: `pnpm tsx apps/cli/src/index.ts uninstall --yes`), ' +
+  'which deletes upgrades/ too. Use `--all` only if you also want to remove installed skills.'
 
 export class IncompatibleBootstrapIdentityError extends Error {
   constructor() {
@@ -62,24 +69,44 @@ export interface DaemonCtx {
 /**
  * A home made before 0.69.0 got the mode of any new folder, so the other users of the computer
  * could list it and read what is not closed file by file (Agent documents, Team workspaces,
- * skills). Close it to them. A home that is the user's own home directory is left as it is.
+ * skills). Close it to them, once: a home its owner opens again afterwards, for a group or a
+ * backup user, is left as they made it. A home that is the user's own home directory is not
+ * touched.
  */
-function closeToOthers(home: string): void {
-  if (resolve(home) === resolve(homedir())) return
+function closeToOthersOnce(db: BazilionDb, home: string): void {
+  const config = openConfig(db)
+  if (config.get(HOME_CLOSED_KEY) !== undefined) return
   try {
+    const itself = (path: string) => {
+      try {
+        return realpathSync(path)
+      } catch {
+        return resolve(path)
+      }
+    }
     const mode = statSync(home).mode & 0o777
-    if ((mode & 0o077) === 0) return
-    chmodSync(home, 0o700)
-    console.log(
-      `bazilion closed ${home} to the other users of this computer ` +
-        `(its mode was ${mode.toString(8)}, and is now 700)`,
-    )
+    if ((mode & 0o077) !== 0 && itself(home) !== itself(homedir())) {
+      chmodSync(home, 0o700)
+      const now = statSync(home).mode & 0o777
+      if ((now & 0o077) === 0) {
+        console.log(
+          `bazilion closed ${home} to the other users of this computer ` +
+            `(its mode was ${mode.toString(8)}, and is now 700)`,
+        )
+      } else {
+        console.warn(
+          `bazilion could not close ${home} to the other users of this computer: ` +
+            `its mode stays ${now.toString(8)} (the file system does not keep modes)`,
+        )
+      }
+    }
   } catch (error) {
     console.warn(
       `bazilion could not close ${home} to the other users of this computer: ` +
         `${error instanceof Error ? error.message : String(error)}`,
     )
   }
+  config.set(HOME_CLOSED_KEY, String(Date.now()))
 }
 
 /**
@@ -106,8 +133,7 @@ function isBootstrapToken(db: BazilionDb, token: string): boolean {
  */
 function bootstrap(paths: Paths): { db: BazilionDb; authToken: string } {
   // Transcripts, token hashes and the encrypted secrets are the owner's alone.
-  mkdirSync(paths.home, { recursive: true, mode: 0o700 })
-  closeToOthers(paths.home)
+  makeHome(paths.home)
 
   // auth.json is both the plaintext bootstrap credential and the PBKDF2 seed
   // for encrypted DB rows. Treat it and bazilion.db as an inseparable pair:
@@ -188,8 +214,23 @@ function bootstrap(paths: Paths): { db: BazilionDb; authToken: string } {
       if (/^auth\.json\.\d+\.partial$/.test(name)) rmSync(join(paths.home, name), { force: true })
     }
 
+    closeToOthersOnce(db, paths.home)
+
     // An Agent home or template from before 0.67.0 still has AGENTS.md and TOOLS.md.
     moveOldFilesIntoSoul(paths)
+
+    // Where commands run, when it was said without the question (`core/setup.ts`).
+    const kept = keepWhereCommandsRun(db)
+    if (kept?.from === 'before') {
+      console.log(
+        'bazilion stored where commands run as it has been until now: on this computer ' +
+          '(BAZILION_BASH_SANDBOX=off). Change it on the Commands card under Setup, Tools.',
+      )
+    } else if (kept) {
+      console.log(
+        `bazilion stored where commands run as its environment says: BAZILION_BASH_SANDBOX=${kept.place}`,
+      )
+    }
 
     // Work a daemon stop cut short fails and is not run again: a trigger run, a follow-up (whose
     // queue is paused).

@@ -39,6 +39,9 @@ function initialValue(field: ServiceFieldState): string {
       // What the environment sets is shown, though it cannot be changed here.
       return field.environment ? (field.effective ?? '') : (field.value ?? '')
     default:
+      // A setting the owner is asked for, and has not answered: nothing is chosen, so that
+      // choosing what would otherwise be shown is a change, and is saved.
+      if (field.asked && !field.set && !field.environment) return ''
       return field.effective ?? ''
   }
 }

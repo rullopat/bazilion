@@ -23,9 +23,13 @@ export const PROVIDER_CHECKS_KEY = 'PROVIDER_CHECKS'
 /** The context windows set by hand, by `provider:model`, as JSON; core/model-windows.ts owns it. */
 export const MODEL_WINDOWS_KEY = 'MODEL_CONTEXT_WINDOWS'
 
+/** When the home was closed to the other users of the computer; lib/ctx.ts does it once. */
+export const HOME_CLOSED_KEY = 'HOME_CLOSED_AT'
+
 const INTERNAL_CONFIG_KEYS: readonly string[] = [
   PROVIDER_CHECKS_KEY,
   MODEL_WINDOWS_KEY,
+  HOME_CLOSED_KEY,
   // Telegram: polling watermark + derived topic/message ids.
   'TELEGRAM_LAST_UPDATE_ID',
   'TELEGRAM_SERVICE_TOPIC_ID',

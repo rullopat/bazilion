@@ -8,6 +8,8 @@ import {
   initSchema,
   openDb,
   openSecrets,
+  passwordReplaced,
+  rekeySecrets,
   resolvePaths,
 } from '../../src/core/index.ts'
 import {
@@ -152,6 +154,44 @@ test('loadAccessToken single-flights concurrent refreshes and persists rotated c
   await expect(Promise.all([first, second])).resolves.toEqual([access, access])
   expect(oauthMocks.refreshOpenAICodexToken).toHaveBeenCalledOnce()
   const stored = JSON.parse(openSecrets(db, authToken).get(OPENAI_CODEX_SECRET_KEY) as string)
+  expect(stored).toMatchObject({ refresh: 'refresh-after-rotation', access })
+})
+
+test('after the bootstrap token is replaced, a holder of the old one and of the new share one refresh', async () => {
+  const access = fakeAccessJwt('acct-refreshed')
+  saveLoginCredentials(db, authToken, {
+    refresh: 'refresh-before-rotation',
+    access: fakeAccessJwt('acct-expired'),
+    expires: Date.now() - 1,
+  })
+  // The token is replaced: a turn that started before holds the old one, a newer one the new.
+  const replacement = 'the-token-that-took-its-place'
+  db.raw.transaction(() => rekeySecrets(db, authToken, replacement))()
+  passwordReplaced(db, authToken, replacement)
+
+  let releaseRefresh: (() => void) | undefined
+  const refreshGate = new Promise<void>((resolve) => {
+    releaseRefresh = resolve
+  })
+  oauthMocks.refreshOpenAICodexToken.mockImplementation(async () => {
+    await refreshGate
+    return {
+      refresh: 'refresh-after-rotation',
+      access,
+      expires: Date.now() + 30 * 60_000,
+      accountId: 'acct-refreshed',
+    }
+  })
+
+  const before = loadAccessToken(db, authToken)
+  const after = loadAccessToken(db, replacement)
+  await vi.waitFor(() => expect(oauthMocks.refreshOpenAICodexToken).toHaveBeenCalledOnce())
+  releaseRefresh?.()
+
+  // Two refreshes with one refresh token would have the provider refuse the second.
+  await expect(Promise.all([before, after])).resolves.toEqual([access, access])
+  expect(oauthMocks.refreshOpenAICodexToken).toHaveBeenCalledOnce()
+  const stored = JSON.parse(openSecrets(db, replacement).get(OPENAI_CODEX_SECRET_KEY) as string)
   expect(stored).toMatchObject({ refresh: 'refresh-after-rotation', access })
 })
 

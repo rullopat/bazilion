@@ -7,6 +7,7 @@ import {
   COMMANDS_SETTING,
   createProfile,
   isSetupComplete,
+  keepWhereCommandsRun,
   openConfig,
   providerModelRepo,
   providerStateRepo,
@@ -74,4 +75,40 @@ test('a home that already has Agents goes on as it is, with nothing stored', () 
   // An archived Agent has run commands too.
   agentRepo.archive(env.db, agent.id)
   expect(isSetupComplete(env.db, {})).toBe(true)
+})
+
+test('a start stores an answer given without the question, so that it cannot go away', () => {
+  const stored = () => openConfig(env.db).get(COMMANDS_SETTING)
+  // A new home, and nothing said: nothing is stored, and the question stays.
+  expect(keepWhereCommandsRun(env.db, {})).toBeNull()
+  expect(stored()).toBeUndefined()
+  // The environment names no place: every command is refused as it is; nothing is kept.
+  expect(keepWhereCommandsRun(env.db, { [COMMANDS_SETTING]: 'true' })).toBeNull()
+  expect(stored()).toBeUndefined()
+
+  // The environment answers: a later start without it must not fall back to this computer.
+  expect(keepWhereCommandsRun(env.db, { [COMMANDS_SETTING]: ' docker ' })).toEqual({
+    from: 'environment',
+    place: 'docker',
+  })
+  expect(stored()).toBe('docker')
+  expect(isSetupComplete(env.db, {})).toBe(false)
+  connectModel()
+  expect(isSetupComplete(env.db, {})).toBe(true)
+  // What is stored is never replaced by a start.
+  expect(keepWhereCommandsRun(env.db, { [COMMANDS_SETTING]: 'off' })).toBeNull()
+  expect(keepWhereCommandsRun(env.db, {})).toBeNull()
+  expect(stored()).toBe('docker')
+})
+
+test('a home from before the question has what it lived with stored, and is not asked later', () => {
+  connectModel()
+  createProfile(env.db, env.paths, { id: 'p', defaultModel: 'lmstudio:qa' })
+  const agent = spawnAgent(env.db, env.paths, { profileId: 'p', teamId: env.teamId })
+  expect(keepWhereCommandsRun(env.db, {})).toEqual({ from: 'before', place: 'off' })
+  expect(openConfig(env.db).get(COMMANDS_SETTING)).toBe('off')
+  // Its last Agent deleted, it still has its answer: the question does not come back.
+  agentRepo.remove(env.db, agent.id)
+  expect(agentRepo.list(env.db, { includeArchived: true })).toEqual([])
+  expect(setupState(env.db, {})).toEqual({ model: true, commands: true })
 })
