@@ -3,16 +3,39 @@
 // `auth.json` carries one mandatory field — `token` — written by the daemon's
 // first-run bootstrap. The daemon uses it as the PBKDF2 seed for the `secrets`
 // table; the CLI uses it as the bearer for loopback HTTP. CLI-side `remote`
-// overrides (set by `bazilion login`) coexist in the same file.
+// overrides (set by `bazilion login`) coexist in the same file. While the token is being replaced
+// (`lib/bootstrap-token.ts`) the file also names the one that takes over, as `next`.
 
-import { existsSync, readFileSync } from 'node:fs'
+import {
+  closeSync,
+  existsSync,
+  fsyncSync,
+  openSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  writeSync,
+} from 'node:fs'
+import { dirname } from 'node:path'
 import { isAgentSecretKey } from './agent-secrets.ts'
 import type { BazilionDb } from './db/client.ts'
-import { MODEL_WINDOWS_KEY, openConfig, PROVIDER_CHECKS_KEY } from './repos/config.ts'
+import {
+  HOME_CLOSED_KEY,
+  MODEL_WINDOWS_KEY,
+  openConfig,
+  PROVIDER_CHECKS_KEY,
+} from './repos/config.ts'
 import { openSecrets } from './repos/secrets.ts'
+import { findFieldByEnvVar } from './services.ts'
 
 export interface AuthFile {
   token: string
+  /**
+   * Only while the token is being replaced: the one that takes over. Which of the two holds is
+   * what the database says (the active bootstrap row); the daemon settles it when it starts.
+   */
+  next?: string
   remote?: { server: string; token: string } | null
 }
 
@@ -33,8 +56,56 @@ export function readAuthFile(authFile: string): AuthFile {
   }
   return {
     token: parsed.token,
+    ...(typeof parsed.next === 'string' && parsed.next ? { next: parsed.next } : {}),
     remote: parsed.remote ?? null,
   }
+}
+
+function syncPath(path: string): void {
+  let fd: number | undefined
+  try {
+    fd = openSync(path, 'r')
+    fsyncSync(fd)
+  } catch {
+    // A directory cannot be synced everywhere; the rename itself is what readers see.
+  } finally {
+    if (fd !== undefined) closeSync(fd)
+  }
+}
+
+/**
+ * Set the tokens of `auth.json` and keep whatever else it holds (`remote`). Written beside its
+ * place, synced and renamed, so that a reader, or a power cut, sees the file before or after,
+ * never half of it. `next: null` takes that field away.
+ */
+export function writeAuthTokens(link: string, tokens: { token: string; next: string | null }) {
+  // A file that is a link (a dotfile manager's) is written where it points: replacing the link
+  // would leave its target with a token that no longer holds.
+  const authFile = realpathSync(link)
+  const held = JSON.parse(readFileSync(authFile, 'utf8')) as Record<string, unknown>
+  const { next: _next, ...rest } = held
+  const value = {
+    ...rest,
+    token: tokens.token,
+    ...(tokens.next === null ? {} : { next: tokens.next }),
+  }
+  const partial = `${authFile}.${process.pid}.partial`
+  try {
+    const fd = openSync(partial, 'w', 0o600)
+    try {
+      writeSync(fd, `${JSON.stringify(value, null, 2)}\n`)
+      fsyncSync(fd)
+    } finally {
+      closeSync(fd)
+    }
+    renameSync(partial, authFile)
+  } catch (error) {
+    // It holds a token, and may sit beside a link's target, where the start's cleanup of the
+    // home does not look.
+    rmSync(partial, { force: true })
+    throw error
+  }
+  syncPath(dirname(authFile))
 }
 
 /**
@@ -54,11 +125,19 @@ export function mergeSecretsIntoEnv(
   const {
     [PROVIDER_CHECKS_KEY]: _checks,
     [MODEL_WINDOWS_KEY]: _windows,
+    [HOME_CLOSED_KEY]: _closed,
     ...config
   } = openConfig(db).getAll()
   // An Agent's own secrets reach only that Agent's turns (`agent-secrets.ts`).
   const secrets = Object.fromEntries(
     Object.entries(openSecrets(db, password).getAll()).filter(([key]) => !isAgentSecretKey(key)),
   )
-  return { ...config, ...secrets, ...env }
+  // A setting the owner was asked for holds against an empty variable of the same name
+  // (`NAME=` in a shell or a unit file): empty would otherwise mean its fallback.
+  const environment = Object.fromEntries(
+    Object.entries(env).filter(
+      ([key, value]) => value !== '' || !(key in config) || !findFieldByEnvVar(key)?.asked,
+    ),
+  )
+  return { ...config, ...secrets, ...environment }
 }

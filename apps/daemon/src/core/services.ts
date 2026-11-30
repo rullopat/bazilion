@@ -45,6 +45,11 @@ export interface ServiceField {
   input?: FieldInput
   /** A field most installations never set; shown under "More settings". */
   advanced?: boolean
+  /**
+   * A setting with no value to fall back on: the owner is asked for it, and it can be changed
+   * but not cleared. Its `default` only says what a home from before the question lived with.
+   */
+  asked?: boolean
   /** It matters only while these other fields of its card have one of these values. */
   when?: readonly { envVar: string; is: readonly string[] }[]
 }
@@ -458,6 +463,7 @@ export const SERVICES: ServiceDef[] = [
         envVar: 'BAZILION_BASH_SANDBOX',
         kind: 'config',
         label: 'Commands run',
+        asked: true,
         input: {
           type: 'choice',
           default: 'off',

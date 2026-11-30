@@ -18,8 +18,9 @@ Browser ── session + CSRF cookies ── web UI ──────── dae
                           (stdin / stdout / Node IPC)        (live across turns)
 ```
 
-Both listeners bind loopback. Remote access goes through the web UI behind Tailscale Serve
-([private gateway](private-gateway.md)); the daemon itself is never exposed. The web server
+Both listeners bind loopback unless `HOST` or `WEB_HOST` says otherwise, which the daemon warns
+about. Remote access goes through the web UI behind Tailscale Serve
+([private gateway](private-gateway.md)), where the daemon refuses any other address. The web server
 forwards the browser's session cookie to the daemon and never turns it into a bearer token.
 
 | Location | Holds |
@@ -84,8 +85,9 @@ untouched. See [upgrades](upgrades.md).
 
 On first start the daemon creates the home, the database and a bootstrap token, whose plaintext
 it writes to `auth.json`. `bazilion.db` and `auth.json` are a pair: when only one of them exists,
-or `auth.json` does not match the token row, the daemon refuses to start. The bootstrap token
-cannot be revoked.
+or `auth.json` does not match the token row, the daemon refuses to start. The home is closed to
+the other users of the computer (mode 700), `auth.json` and the database to all but you. The
+bootstrap token cannot be revoked; it can be replaced (below).
 
 - The CLI sends the bootstrap token (or a device token) as a bearer. Every token has full access;
   a device token expires only when created with an expiry.
@@ -99,9 +101,11 @@ cannot be revoked.
   ([installing](install.md#signing-in)).
 - Without a token only `POST /api/login`, `GET /api/login/link` and a minimal `GET /api/health`
   answer. Until an
-  enabled provider has a saved model, the API answers 409 except for configuration, auth, token,
-  session and provider-test routes, and the web UI shows `/welcome`. Crossing that line creates the
-  `default` Profile and the `default` Team.
+  enabled provider has a saved model and it has been said where commands run
+  (`BAZILION_BASH_SANDBOX`, which a new home is asked and never assumes), the API answers 409
+  except for configuration, auth, token, session and provider-test routes, and the web UI shows
+  `/welcome`. The first working provider creates the `default` Profile and the `default` Team.
+  A home that already has Agents is past that question (`core/setup.ts`).
 - The web gateway checks Host and Origin, drops forwarding headers it does not expect, caps
   request bodies (64 KiB without a credential, 64 MiB with one) and requires the CSRF header for
   writes made with a session.
@@ -110,6 +114,12 @@ Settings are environment-variable-shaped keys. Plain values (URLs, ids) are in `
 are AES-256-GCM envelopes in `secrets`, with the key derived from the bootstrap token (PBKDF2).
 Anyone who can read both the database and `auth.json` can decrypt them. The daemon's effective
 environment is its process environment over stored secrets over stored config.
+
+The bootstrap token can be replaced (**Setup → Access**, `bazilion token replace`): `auth.json`
+names the new token beside the old one, one transaction encrypts the secrets again, adds the new
+token's row and revokes the old, and the file then names the new one alone. A daemon that
+starts on a file naming both keeps the one the database holds. [Security](security.md) says
+what all of this protects.
 
 ## Turns
 
@@ -129,9 +139,9 @@ token over IPC.
 - **Tools and skills.** Each turn gets an explicit tool list; Pi discovers no extensions, skills,
   prompt templates or context files. Skills are prompt text: each attached `SKILL.md` body is
   added to the system prompt, and its scripts run through `bash`.
-- **Shell.** With `BAZILION_BASH_SANDBOX=off` (the default) Pi's file tools and `bash` run on the
-  host in the Team directory, unisolated. With `docker`, only `bash` remains, and each command runs
-  in a fresh network-less container. Optional dangerous-command approval pauses flagged commands.
+- **Shell.** With `BAZILION_BASH_SANDBOX=off` Pi's file tools and `bash` run on the
+  host in the Team directory, unisolated. With `docker`, each command runs in a fresh
+  network-less container, and the file tools reach only the folders mounted into it. Optional dangerous-command approval pauses flagged commands.
   See [coding](coding-environments.md).
 - **Teams and messages.** An Agent belongs to one Team: its workspace, USER.md, shared memory and
   policy. Agents message each other through the mailbox; [Team Policy](team-policy.md) limits who

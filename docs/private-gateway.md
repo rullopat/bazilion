@@ -51,4 +51,8 @@ environment variables.
 
 Revoke its token (`bazilion token revoke <id>` or the Tokens page); every browser session opened
 with it ends at once. A single session can be revoked with `bazilion session revoke <id>`. The
-bootstrap token cannot be revoked.
+bootstrap token cannot be revoked, but it can be replaced: **Replace** on its row under
+**Setup → Access**, or `bazilion token replace` on the server. The old one stops signing in at
+once, every browser session opened with it ends (other than the one that asked), and the saved
+secrets are encrypted again with the new one, which `bazilion token show-local` prints on the
+server. A remote CLI that used the old one signs in again ([security](security.md)).

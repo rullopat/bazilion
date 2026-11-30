@@ -15,6 +15,11 @@
 // `deriveKey` therefore runs PBKDF2 once per (password, salt) pair and keeps
 // the key in memory. Each write draws a fresh salt, so the cache never needs
 // invalidating; it is only bounded.
+//
+// Replacing the bootstrap token (`lib/bootstrap-token.ts`) encrypts every row again with the new
+// one. Code that started before then (a turn, the Telegram bot, a token refresh in flight) still
+// holds the old password: for the rest of the process, a store opened with it reads and writes
+// with the one that took its place.
 
 import { createCipheriv, createDecipheriv, pbkdf2Sync, randomBytes } from 'node:crypto'
 import type { BazilionDb } from '../db/client.ts'
@@ -33,6 +38,25 @@ interface EncryptedEnvelope {
 
 const derivedKeys = new Map<string, Buffer>()
 
+/** Per database: the passwords this process replaced, each with the one that took its place. */
+const replacedPasswords = new WeakMap<BazilionDb, Map<string, string>>()
+
+/** The password the rows of `db` are encrypted with now, for a caller that holds `password`. */
+function passwordNow(db: BazilionDb, password: string): string {
+  const replaced = replacedPasswords.get(db)
+  if (!replaced) return password
+  let now = password
+  for (let next = replaced.get(now); next !== undefined; next = replaced.get(now)) now = next
+  return now
+}
+
+/** After `rekeySecrets` has been committed: `from` now means `to` for every store of `db`. */
+export function passwordReplaced(db: BazilionDb, from: string, to: string): void {
+  const replaced = replacedPasswords.get(db) ?? new Map<string, string>()
+  replaced.set(from, to)
+  replacedPasswords.set(db, replaced)
+}
+
 function deriveKey(password: string, salt: Buffer): Buffer {
   const id = `${salt.toString('hex')}:${password}`
   let key = derivedKeys.get(id)
@@ -44,8 +68,11 @@ function deriveKey(password: string, salt: Buffer): Buffer {
   return key
 }
 
-function encrypt(plaintext: string, password: string): EncryptedEnvelope {
-  const salt = randomBytes(16)
+function encrypt(
+  plaintext: string,
+  password: string,
+  salt: Buffer = randomBytes(16),
+): EncryptedEnvelope {
   const key = deriveKey(password, salt)
   const iv = randomBytes(12)
   const cipher = createCipheriv(ALGORITHM, key, iv)
@@ -78,6 +105,44 @@ interface RawRow {
   updated_at: number
 }
 
+function openEnvelope(text: string, password: string): string | undefined {
+  try {
+    return decrypt(JSON.parse(text) as EncryptedEnvelope, password)
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * Encrypt every row again, from the password `from` to `to`. Call it inside a transaction, and
+ * `passwordReplaced` once that is committed. A row `from` does not open (it was unreadable
+ * before) is left as it is and counted. The rows share one new salt, so the key is derived once;
+ * each keeps an IV of its own.
+ */
+export function rekeySecrets(
+  db: BazilionDb,
+  from: string,
+  to: string,
+): { secrets: number; unreadable: number } {
+  const rows = db.raw.query<RawRow, []>('SELECT * FROM secrets ORDER BY key ASC').all()
+  const salt = randomBytes(16)
+  let secrets = 0
+  let unreadable = 0
+  for (const row of rows) {
+    const value = openEnvelope(row.envelope, from)
+    if (value === undefined) {
+      unreadable++
+      continue
+    }
+    db.raw.run('UPDATE secrets SET envelope = ? WHERE key = ?', [
+      JSON.stringify(encrypt(value, to, salt)),
+      row.key,
+    ])
+    secrets++
+  }
+  return { secrets, unreadable }
+}
+
 export interface SecretsStore {
   get(key: string): string | undefined
   set(key: string, value: string): void
@@ -103,12 +168,7 @@ export function openSecrets(db: BazilionDb, password: string): SecretsStore {
   }
 
   function tryDecrypt(row: RawRow): string | undefined {
-    try {
-      const envelope = JSON.parse(row.envelope) as EncryptedEnvelope
-      return decrypt(envelope, password)
-    } catch {
-      return undefined
-    }
+    return openEnvelope(row.envelope, passwordNow(db, password))
   }
 
   return {
@@ -118,7 +178,7 @@ export function openSecrets(db: BazilionDb, password: string): SecretsStore {
       return tryDecrypt(row)
     },
     set(key, value) {
-      const envelope = JSON.stringify(encrypt(value, password))
+      const envelope = JSON.stringify(encrypt(value, passwordNow(db, password)))
       db.raw.run(
         `INSERT INTO secrets (key, envelope, updated_at) VALUES (?, ?, ?)
          ON CONFLICT(key) DO UPDATE SET envelope = excluded.envelope, updated_at = excluded.updated_at`,

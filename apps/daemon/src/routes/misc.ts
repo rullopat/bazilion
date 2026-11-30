@@ -16,12 +16,15 @@ import {
   mergeSecretsIntoEnv,
   parseSkillFile,
   profileRepo,
+  setupState,
   teamRepo,
   webSessionRepo,
   webTokenRepo,
 } from '../core/index.ts'
 import { isProviderConfigured, PROVIDERS } from '../core/providers.ts'
+import type { AuthVariables } from '../lib/auth.ts'
 import { createBackupArchive, createBackupSnapshot } from '../lib/backup.ts'
+import { replaceBootstrapToken, replacementRefusal } from '../lib/bootstrap-token.ts'
 import { getCtx } from '../lib/ctx.ts'
 import { BAZILION_VERSION } from '../lib/version.ts'
 import { hasOpenAICodexCredentials } from '../runtime/index.ts'
@@ -29,7 +32,7 @@ import { checkDockerImage } from '../runtime/shell/docker.ts'
 import { resolveShellSecurityConfig } from '../runtime/shell/security.ts'
 import { jsonBody, newRouter } from './http.ts'
 
-export const miscRouter = newRouter()
+export const miscRouter = newRouter<{ Variables: AuthVariables }>()
 
 // Minimal unauthenticated liveness; all operator diagnostics are protected.
 miscRouter.get('/health', (c) => {
@@ -187,6 +190,14 @@ miscRouter.get('/health/details', async (c) => {
       enabled: process.env.BAZILION_SCHEDULER !== 'off',
       tickMs: Number(process.env.BAZILION_SCHEDULER_TICK_MS ?? 5_000),
     },
+    setup: (() => {
+      try {
+        return setupState(getCtx().db)
+      } catch {
+        // No database to ask: the report already says so.
+        return { model: false, commands: false }
+      }
+    })(),
     shellSecurity,
   }
   return c.json(report)
@@ -209,14 +220,14 @@ function publicShellSecurityError(error: unknown): string {
 // /api/backup — streams a tar.gz containing a consistent live SQLite snapshot
 // plus the non-transient contents of $BAZILION_HOME.
 miscRouter.get('/backup', async (c) => {
-  const { db, paths } = getCtx()
+  const { db, paths, authToken } = getCtx()
   if (!existsSync(paths.home)) {
     return c.json({ error: `bazilion home not found at ${paths.home}` }, 404)
   }
 
   let snapshot: Awaited<ReturnType<typeof createBackupSnapshot>>
   try {
-    snapshot = await createBackupSnapshot(db)
+    snapshot = await createBackupSnapshot(db, authToken)
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
     return c.json({ error: `could not create database snapshot: ${message}` }, 500)
@@ -303,7 +314,7 @@ miscRouter.delete('/tokens/:id', (c) => {
     return c.json(
       {
         error:
-          'cannot revoke the bootstrap token — it lives in ~/.bazilion/auth.json and is the local CLI loopback credential',
+          'the bootstrap token cannot be revoked: the CLI on this computer signs in with it, and the saved secrets are encrypted with it. Replace it instead (`bazilion token replace`, or Replace on the Access page)',
       },
       409,
     )
@@ -311,4 +322,19 @@ miscRouter.delete('/tokens/:id', (c) => {
   webTokenRepo.revoke(db, id)
   webSessionRepo.revokeForToken(db, id)
   return c.body(null, 204)
+})
+
+/**
+ * A new bootstrap token in place of the one in `auth.json`: the old one stops signing in at
+ * once, and the saved secrets are encrypted again with the new one.
+ */
+miscRouter.post('/tokens/bootstrap', (c) => {
+  const refusal = replacementRefusal()
+  if (refusal) return c.json({ error: refusal }, 409)
+  const principal = c.get('authPrincipal')
+  try {
+    return c.json(replaceBootstrapToken({ keepSession: principal.sessionId }))
+  } catch (error) {
+    return c.json({ error: error instanceof Error ? error.message : String(error) }, 500)
+  }
 })

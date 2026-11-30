@@ -70,3 +70,19 @@ test('doctor reports an invalid shell-security configuration', () => {
     '✗ valid shell-security configuration — Sandbox mode must be "off" or "docker".',
   )
 })
+
+test('doctor says that where commands run has not been said, instead of naming the default', () => {
+  const output = runtimeDoctorLines({
+    shellSecurity: hostShell,
+    setup: { model: true, commands: false },
+  }).join('\n')
+  expect(output).toContain('sandbox: not said yet')
+  expect(output).toContain('bazilion config set BAZILION_BASH_SANDBOX docker')
+  expect(output).not.toContain('sandbox: off')
+
+  const said = runtimeDoctorLines({
+    shellSecurity: hostShell,
+    setup: { model: true, commands: true },
+  }).join('\n')
+  expect(said).toContain('sandbox: off — bash and file tools run on the host, unisolated')
+})

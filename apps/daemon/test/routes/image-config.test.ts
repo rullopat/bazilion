@@ -1,7 +1,7 @@
 import type { ToolsResponse } from '@bazilion/api-types'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { IMAGE_MODEL_CHOICES } from '../../src/core/image-generation-config.ts'
-import { isSetupComplete, openSecrets } from '../../src/core/index.ts'
+import { hasUsableModel, openSecrets } from '../../src/core/index.ts'
 import { configRouter } from '../../src/routes/config.ts'
 import { clearCredentials, saveLoginCredentials } from '../../src/runtime/auth/openai-codex.ts'
 import { makeTestEnv, type TestEnv } from '../core/helpers.ts'
@@ -65,7 +65,7 @@ test('one image-model setting; its note says whether the chosen account is ready
   expect((await card()).note).toContain('OPENROUTER_API_KEY')
   expect((await set('BAZILION_IMAGE_MODEL', 'off')).status).toBe(200)
   expect((await card()).note).toBe('Image generation is off.')
-  expect(isSetupComplete(env.db)).toBe(false)
+  expect(hasUsableModel(env.db)).toBe(false)
 })
 
 test('image models cannot be added as chat models', async () => {
@@ -78,5 +78,5 @@ test('image models cannot be added as chat models', async () => {
       })
     ).status,
   ).toBe(400)
-  expect(isSetupComplete(env.db)).toBe(false)
+  expect(hasUsableModel(env.db)).toBe(false)
 })

@@ -44,8 +44,9 @@ function AccessPage() {
       description={
         <>
           Every token has full access to the HTTP API, the CLI and browser login. The{' '}
-          <code>bootstrap</code> token from <code>~/.bazilion/auth.json</code> cannot be revoked;
-          mint a separate, revocable token for each other device.
+          <code>bootstrap</code> token from <code>~/.bazilion/auth.json</code> is the one the CLI on
+          this computer uses: it can be replaced, not revoked. Mint a separate, revocable token for
+          each other device.
         </>
       }
     >

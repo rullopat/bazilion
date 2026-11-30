@@ -39,6 +39,10 @@ function initialValue(field: ServiceFieldState): string {
       // What the environment sets is shown, though it cannot be changed here.
       return field.environment ? (field.effective ?? '') : (field.value ?? '')
     default:
+      // A setting the owner is asked for, and has not answered (or whose stored value names
+      // none of the choices): nothing is chosen, so that choosing what would otherwise be shown
+      // is a change, and is saved.
+      if (field.asked && !field.environment && (!field.set || field.unusable)) return ''
       return field.effective ?? ''
   }
 }
@@ -88,6 +92,8 @@ export function changedValues(card: ServiceCard, draft: Draft): Record<string, s
       else if (draft.removed.includes(field.envVar) && field.set) changed[field.envVar] = ''
       continue
     }
+    // What the owner is asked for is never sent empty: it is chosen, or left as it is.
+    if (field.asked && typed === '') continue
     // A stored value the daemon cannot use is replaced by what the card shows, touched or not.
     if ((typed === initialValue(field) && !field.unusable) || !applies(field, draft)) continue
     changed[field.envVar] =

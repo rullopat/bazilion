@@ -1,4 +1,5 @@
 import type {
+  AuthenticatedOwnerResponse,
   ConnectProviderRequest,
   ConnectProviderResponse,
   ModelsResponse,
@@ -182,6 +183,21 @@ const connectCmd = defineCommand({
     console.log(`  models: ${result.provider.models.join(', ') || '(none)'}`)
     for (const dropped of result.dropped) console.log(`  left out: ${dropped.model}`)
     for (const t of result.movedTemplates) console.log(`  template ${t.id} now uses ${t.model}`)
+    // On a new installation one thing is left before the first Agent, and nobody answers it
+    // for the owner: where commands run.
+    const { setup } = await client.get<AuthenticatedOwnerResponse>('/api/auth/whoami')
+    // A daemon from before 0.69.0 says nothing of it, and asks nothing.
+    if (setup?.model && !setup.commands) {
+      console.log('')
+      console.log('One thing is left before the first Agent: say where Agents run commands.')
+      console.log('  bazilion config set BAZILION_BASH_SANDBOX docker')
+      console.log('      a fresh container without network for every command (needs Docker)')
+      console.log('  bazilion config set BAZILION_BASH_SANDBOX off')
+      console.log('      on this computer, as you: a command can reach whatever you can')
+      console.log(
+        'What Bazilion protects, and what it does not: https://bazilion.com/docs/security/',
+      )
+    }
   },
 })
 

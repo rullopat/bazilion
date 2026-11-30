@@ -22,7 +22,8 @@ themselves (BAZ-104), is part of 1.0. Four ideas of 2026-11-29 are drafts with t
 and the choices still open: About you shared by every Team (BAZ-108), more than one person
 (BAZ-109), other machines, phone and tablet (BAZ-110), and databases and apps Agents make
 (BAZ-111). The 1.0 epic (BAZ-112, asked for on 2026-11-29) lists what 1.0 takes: BAZ-104, BAZ-108
-and BAZ-110, updating from the web UI (BAZ-113, shipped in 0.68.0), and items that get a
+and BAZ-110, updating from the web UI (BAZ-113, shipped in 0.68.0), a safe start and a
+replaceable bootstrap token (BAZ-114 and BAZ-115, shipped in 0.69.0), and items that get a
 story when picked.
 
 | ID | Story | Release |
@@ -105,3 +106,5 @@ story when picked.
 | [BAZ-106](done/BAZ-106-job-logs-without-secrets.md) | Background job logs without secrets | 0.67.0 | [coding](../coding-environments.md#background-jobs) |
 | [BAZ-107](done/BAZ-107-x-search.md) | Search posts on X | 0.67.0 | [web research](../web-research.md) |
 | [BAZ-113](done/BAZ-113-updating-from-the-web-ui.md) | Updating from the web UI | 0.68.0 | [upgrading](../upgrades.md), [installing](../install.md) |
+| [BAZ-114](done/BAZ-114-safe-to-start.md) | Safe to start: first run asks where commands run, and a security page | 0.69.0 | [security](../security.md), [coding](../coding-environments.md#host-or-docker) |
+| [BAZ-115](done/BAZ-115-replaceable-bootstrap-token.md) | A bootstrap token that can be replaced | 0.69.0 | [security](../security.md#when-something-leaked), [private gateway](../private-gateway.md#lost-device) |

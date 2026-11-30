@@ -1,5 +1,6 @@
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { makeHome } from '../core/paths.ts'
 
 /** `<home>/daemon.pid` holds the PID of the daemon that owns the home. */
 export const DAEMON_PID_FILE = 'daemon.pid'
@@ -41,7 +42,8 @@ export function assertDaemonStopped(home: string): void {
 export function claimDaemonPidFile(home: string): () => void {
   const path = join(home, DAEMON_PID_FILE)
   const content = `${process.pid}\n`
-  mkdirSync(home, { recursive: true })
+  // The first thing that makes a new home: for its owner alone, as bootstrap means it to be.
+  makeHome(home)
   try {
     writeFileSync(path, content, { flag: 'wx', mode: 0o600 })
   } catch (error) {

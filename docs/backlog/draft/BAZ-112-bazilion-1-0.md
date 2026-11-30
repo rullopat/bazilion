@@ -23,11 +23,11 @@ Stories exist where a number is given; the others get one when picked. The order
    setting names, the HTTP API) and how a removal is announced. Today `AGENTS.md` says "no
    deprecation periods", 26 releases came out from 2026-11-20 to 2026-11-28, and 0.66.0 and
    0.67.0 removed features. **Needs your word:** it changes that standing decision.
-2. **Safe to start:** setup asks where commands run, the host or Docker, instead of the host
-   without asking; a security page says what Bazilion protects and what it does not (a command
-   on the host can read the home, `auth.json` and the database included).
-3. **A bootstrap token that can be replaced:** today it cannot be revoked, and it seeds the
-   encryption of the saved secrets, so a leaked one has no fix.
+2. **Safe to start** ([BAZ-114](../done/BAZ-114-safe-to-start.md)): first run asks where
+   commands run, the host or Docker, instead of the host without asking; a security page says
+   what Bazilion protects and what it does not. Shipped in 0.69.0.
+3. **A bootstrap token that can be replaced** when it has leaked
+   ([BAZ-115](../done/BAZ-115-replaceable-bootstrap-token.md)). Shipped in 0.69.0.
 4. **macOS, supported or not:** the README says "macOS is untested" while there is a Mac app; CI
    runs the tests on Linux only. Run the whole suite on macOS in CI and say supported, or leave
    macOS out of the promise.
@@ -37,8 +37,8 @@ Stories exist where a number is given; the others get one when picked. The order
    when reviewed learning was removed.
 7. **About you, shared by every Team** ([BAZ-108](BAZ-108-about-you-shared.md)).
 8. **Other machines, phone and tablet** ([BAZ-110](BAZ-110-machines-phone-tablet.md)).
-9. **Updating from the web UI** ([BAZ-113](../done/BAZ-113-updating-from-the-web-ui.md)):
-   a notice when a newer release exists, and one click to take it. Shipped in 0.68.0.
+9. **Updating from the web UI** ([BAZ-113](../done/BAZ-113-updating-from-the-web-ui.md)): a
+   notice when a newer release exists, and one click to take it. Shipped in 0.68.0.
 10. **Housekeeping:** npm publishing without a token that expires every 90 days; backups on a
     schedule (today they are made by hand).
 11. **A release candidate:** features frozen, then the owner's own home (on 0.65.x on

@@ -171,7 +171,16 @@ test('the Commands settings are the same from the CLI and the Tools page, and ar
     set: true,
     value: 'docker',
   })
-  expect((await server.cli(['config', 'rm', 'BAZILION_BASH_SANDBOX'])).exitCode).toBe(0)
+  // It is the one setting with nothing to fall back on: changed, never cleared (BAZ-114).
+  const removed = await server.cli(['config', 'rm', 'BAZILION_BASH_SANDBOX'])
+  expect(removed.exitCode).not.toBe(0)
+  expect(removed.stderr).toContain(
+    'BAZILION_BASH_SANDBOX has nothing to fall back on: set it to off or docker',
+  )
+  const emptied = await server.cli(['config', 'set', 'BAZILION_BASH_SANDBOX', ''])
+  expect(emptied.exitCode).not.toBe(0)
+  expect((await findService('commands')).fields[0]).toMatchObject({ set: true, value: 'docker' })
+  expect((await server.cli(['config', 'set', 'BAZILION_BASH_SANDBOX', 'off'])).exitCode).toBe(0)
 })
 
 test('several settings are saved together or not at all; yes and no are stored as true and false', async () => {

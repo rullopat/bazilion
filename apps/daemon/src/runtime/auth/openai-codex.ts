@@ -22,12 +22,13 @@ export const OPENAI_CODEX_SECRET_KEY = 'OPENAI_CODEX_OAUTH'
 const REFRESH_MARGIN_MS = 60_000
 
 /**
- * One refresh flight per daemon DB/auth context. Multiple Agents can reach the
- * expiry margin at the same time; without single-flight they would all submit
- * the same (potentially rotating) refresh token and race the credentials write.
- * The WeakMap lets closed DB handles and their nested maps be collected.
+ * One refresh flight per daemon database. Multiple Agents can reach the expiry margin at the
+ * same time; without single-flight they would all submit the same (potentially rotating)
+ * refresh token and race the credentials write. Not per bootstrap token: after the token is
+ * replaced, callers hold either one, and would start a flight each. The WeakMap lets closed DB
+ * handles be collected.
  */
-const refreshFlights = new WeakMap<BazilionDb, Map<string, Promise<string>>>()
+const refreshFlights = new WeakMap<BazilionDb, Promise<string>>()
 
 function openAICodexOAuth() {
   const oauth = openaiCodexProvider().auth.oauth
@@ -118,25 +119,18 @@ export async function loadAccessToken(db: BazilionDb, authToken: string): Promis
   }
   if (creds.expires > Date.now() + REFRESH_MARGIN_MS) return creds.access
 
-  let dbFlights = refreshFlights.get(db)
-  if (!dbFlights) {
-    dbFlights = new Map()
-    refreshFlights.set(db, dbFlights)
-  }
-
-  const existing = dbFlights.get(authToken)
+  const existing = refreshFlights.get(db)
   if (existing) return existing
 
   // Publish the flight before starting it. The microtask boundary makes the
   // credential re-read below happen after publication, so every concurrent
   // caller observes this same Promise instead of starting a second refresh.
   const pending = Promise.resolve().then(() => refreshExpiredAccessToken(db, authToken))
-  dbFlights.set(authToken, pending)
+  refreshFlights.set(db, pending)
   try {
     return await pending
   } finally {
-    if (dbFlights.get(authToken) === pending) dbFlights.delete(authToken)
-    if (dbFlights.size === 0) refreshFlights.delete(db)
+    if (refreshFlights.get(db) === pending) refreshFlights.delete(db)
   }
 }
 

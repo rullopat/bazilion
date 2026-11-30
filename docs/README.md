@@ -14,6 +14,7 @@ Start with the [README](../README.md): install, first run and the CLI.
   use, and read what its state means
 - [Tools](tools.md): web search, the page reader, the browser and commands on one page, each card
   saved whole
+- [Security](security.md): what Bazilion protects, what it does not, and what to do after a leak
 - [Private gateway](private-gateway.md): reach the web UI from other devices over Tailscale
 - [Backup, restore and reset](backup.md)
 - [Installing](install.md) and [upgrades](upgrades.md)

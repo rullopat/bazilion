@@ -81,7 +81,22 @@ Paths in this section are relative to `apps/daemon/`.
   newer or unknown schema untouched. The owner's home holds real work: never make a change that
   needs a reset.
 - `bazilion.db` and `auth.json` are a pair: the bootstrap token in `auth.json` seeds secret
-  encryption and cannot be revoked. Effective settings: process env over secrets over config.
+  encryption. It cannot be revoked, only replaced (`src/lib/bootstrap-token.ts`): `auth.json`
+  names the new token beside the old, one transaction encrypts the secrets again and swaps the
+  token rows, then the file names the new one alone; a start on a file that names both keeps the
+  one the database holds. Code that holds the old token goes on reading the secrets
+  (`passwordReplaced` in `src/core/repos/secrets.ts`), so never compare or cache a secret store
+  by its password. Whatever else writes `auth.json` reads it at the moment of writing, never
+  before a wait (`bazilion login`), and a backup takes the file with its snapshot and checks the
+  two against each other (`src/lib/backup.ts`). Effective settings: process env over secrets
+  over config.
+- First run settles two things before the first Agent (`src/core/setup.ts`): a provider with a
+  model, and where commands run (`BAZILION_BASH_SANDBOX`), which a new home is asked and never
+  assumes. Until then the API answers only the Setup routes, and Telegram's `/spawn` refuses.
+  The answer is stored and cannot be cleared (`asked` in `src/core/services.ts`), because a
+  missing value falls back to the host; a start stores a place named in the daemon's
+  environment, and `off` for a home from before 0.69.0 that has Agents. A test home that needs
+  the rest stores the setting, as `apps/cli/test/server-fixture.ts` does.
 - Updating (`docs/upgrades.md`): the daemon knows which release is out and waits for running
   turns (`src/lib/update.ts`), then writes `update.json` in the home and exits with
   `UPDATE_EXIT_CODE`. The `bazilion dashboard` that started it has npm install the release

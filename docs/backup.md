@@ -12,7 +12,8 @@ On the web, **Download backup** under **Setup → System** (`/config/system`) sa
 archive, unencrypted.
 
 The backup works while the daemon runs: the archive is a tar.gz of the home around an online,
-integrity-checked SQLite snapshot. Left out: browser profiles (they hold site logins), the qmd
+integrity-checked SQLite snapshot, with the `auth.json` that snapshot goes with (the bootstrap
+token may be replaced while the archive is still being read). Left out: browser profiles (they hold site logins), the qmd
 search indexes (rebuilt from the memory notes), the databases kept from before upgrades
 (`upgrades/`) and the pidfile. A Team registered with `--link`
 is archived as the link only, not the project it points to: back that up yourself.
@@ -39,7 +40,8 @@ backup from a later release is refused: restore it with that release.
 
 A restored home is the home as it was when the backup was taken, access included: tokens and
 browser sessions revoked after the backup are valid again, so revoke them again
-(`bazilion token revoke`, `bazilion session revoke`). Follow-ups still waiting in the backup run
+(`bazilion token revoke`, `bazilion session revoke`). A bootstrap token replaced after the
+backup is the old one again: replace it again (`bazilion token replace`). Follow-ups still waiting in the backup run
 again. Restore only archives you trust: the configuration it brings (MCP server commands, skills,
 Agent documents) runs as you.
 

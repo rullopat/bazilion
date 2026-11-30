@@ -122,6 +122,10 @@ link with the file it points to and restart Bazilion.
 Copies in `upgrades/` stay until you delete them. Backups leave them out, and
 `bazilion uninstall` deletes them with the rest of the home.
 
+A copy belongs with the `auth.json` of its time: the saved secrets in it are encrypted with that
+bootstrap token. When the token is replaced (`bazilion token replace`), the file from before is
+kept as `upgrades/auth-until-<time>.json`, for the copies made until then.
+
 ### Going back to an earlier release
 
 A release refuses a home that a later release has already upgraded, and says so. Releases up to
@@ -129,7 +133,9 @@ A release refuses a home that a later release has already upgraded, and says so.
 
 1. Stop the daemon.
 2. Copy the file from `upgrades/` that the upgrade made over `bazilion.db`, and delete
-   `bazilion.db-wal` and `bazilion.db-shm`.
+   `bazilion.db-wal` and `bazilion.db-shm`. When the bootstrap token was replaced after that
+   copy was made, also copy the earliest `upgrades/auth-until-<time>.json` whose time is after
+   the copy's over `auth.json`. The old token signs in again: replace it once more afterwards.
 3. Install the earlier release and start it.
 
 What changed in the database since that upgrade is lost; files in the home (conversations,

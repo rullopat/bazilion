@@ -67,12 +67,61 @@ test('connect tests before it saves, switches the provider on and finishes first
   expect(listed.stdout).not.toContain('anthropic')
   expect((await server.cli(['provider', 'list', '--all'])).stdout).toMatch(/anthropic\s+not set up/)
 
+  // One thing is left, and nobody answers it for the owner: where commands run (BAZ-114).
+  expect(connected.stdout).toContain('One thing is left before the first Agent')
+  expect(connected.stdout).toContain('bazilion config set BAZILION_BASH_SANDBOX docker')
+  expect(connected.stdout).toContain('bazilion config set BAZILION_BASH_SANDBOX off')
+  const early = await server.cli(['agent', 'spawn', '--profile', 'default'])
+  expect(early.exitCode).not.toBe(0)
+  expect(early.stderr).toContain('setup incomplete: say where Agents run commands first')
+  expect(early.stderr).toContain('bazilion config set BAZILION_BASH_SANDBOX docker')
+  const whoami = async () =>
+    (await (
+      await fetch(`${server.url}/api/auth/whoami`, {
+        headers: { authorization: `Bearer ${server.token}` },
+      })
+    ).json()) as { setupComplete: boolean; setup: { model: boolean; commands: boolean } }
+  expect(await whoami()).toMatchObject({
+    setupComplete: false,
+    setup: { model: true, commands: false },
+  })
+  // Nothing is shown as chosen, in the list of settings either.
+  const settings = await server.cli(['config', 'list'])
+  expect(settings.stdout).toMatch(/BAZILION_BASH_SANDBOX\s+config\s+\(not chosen yet\)/)
+  expect(settings.stdout).toContain('Not chosen yet')
+  // The Setup routes stay open, the setting among them, and what the Tools page lists.
+  expect(
+    (
+      await fetch(`${server.url}/api/command-rules`, {
+        headers: { authorization: `Bearer ${server.token}` },
+      })
+    ).status,
+  ).toBe(200)
+  expect(
+    (await server.cli(['config', 'set', 'BAZILION_BASH_SANDBOX', 'nowhere'])).exitCode,
+  ).not.toBe(0)
+  expect((await server.cli(['config', 'set', 'BAZILION_BASH_SANDBOX', 'off'])).exitCode).toBe(0)
+  expect(await whoami()).toMatchObject({
+    setupComplete: true,
+    setup: { model: true, commands: true },
+  })
+
   // Setup is complete: the default template and Team exist, on the first model.
   const spawned = await server.cli(['agent', 'spawn', '--profile', 'default'])
   expect(spawned.exitCode).toBe(0)
   expect((await server.cli(['profile', 'show', 'default'])).stdout).toContain(
     'lmstudio:qwen3-coder-30b',
   )
+
+  // Said once, it cannot be taken away again: the fallback would be this computer.
+  const removed = await server.cli(['config', 'rm', 'BAZILION_BASH_SANDBOX'])
+  expect(removed.exitCode).not.toBe(0)
+  expect(removed.stderr).toContain('has nothing to fall back on')
+  expect(await whoami()).toMatchObject({ setupComplete: true })
+  // Nothing is said twice.
+  const again = await server.cli(['provider', 'connect', 'lmstudio', '--url', mock.url])
+  expect(again.exitCode).toBe(0)
+  expect(again.stdout).not.toContain('One thing is left')
 })
 
 test('provider test remembers the outcome; a paused provider says so', async () => {

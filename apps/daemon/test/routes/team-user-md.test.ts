@@ -38,6 +38,11 @@ test('a save from an editor that is behind an Agent is refused, and nothing chan
     "INSERT INTO provider_models (provider, model, added_at) VALUES ('lmstudio', 'qa', ?)",
     [now],
   )
+  // The other thing first run settles before the first Agent: where commands run.
+  ctx.db.raw.run(
+    "INSERT INTO config (key, value, updated_at) VALUES ('BAZILION_BASH_SANDBOX', 'off', ?)",
+    [now],
+  )
   ctx.db.raw.run("INSERT INTO teams (id, name, created_at) VALUES ('team', 'Team', ?)", [now])
   const app = createApp()
   const headers = { authorization: `Bearer ${ctx.authToken}`, 'content-type': 'application/json' }

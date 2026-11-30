@@ -1,0 +1,82 @@
+// `bazilion login` and the daemon both write auth.json. The daemon may replace the bootstrap
+// token while login waits for the remote server's answer: what login read before the wait must
+// not go back into the file (BAZ-115).
+
+import {
+  lstatSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs'
+import { createServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, beforeEach, expect, test } from 'vitest'
+import { makeHome, runCli, type TestHome } from './helpers.ts'
+
+let h: TestHome
+beforeEach(() => {
+  h = makeHome()
+})
+afterEach(() => h.cleanup())
+
+const authFile = () => join(h.home, 'auth.json')
+const readAuth = () => JSON.parse(readFileSync(authFile(), 'utf8')) as Record<string, unknown>
+const cli = (args: string[]) => runCli(args, h.home, { BAZILION_SERVER: '', BAZILION_TOKEN: '' })
+
+test('a token replaced while login checks the remote is not put back', async () => {
+  writeFileSync(authFile(), `${JSON.stringify({ token: 'the-old-token' })}\n`, { mode: 0o600 })
+  // The remote server takes its time; meanwhile the local daemon replaces the token.
+  const remote = createServer((_request, response) => {
+    writeFileSync(authFile(), `${JSON.stringify({ token: 'the-new-token' })}\n`)
+    response.writeHead(200, { 'content-type': 'application/json' })
+    response.end(JSON.stringify({ authenticated: true, publicOrigin: null }))
+  })
+  await new Promise<void>((resolve) => remote.listen(0, '127.0.0.1', resolve))
+  const url = `http://127.0.0.1:${(remote.address() as AddressInfo).port}`
+  try {
+    const login = await cli(['login', '--server', url, '--token', 'a-device-token'])
+    expect(login.stderr).toBe('')
+    expect(login.exitCode).toBe(0)
+    expect(readAuth()).toEqual({
+      token: 'the-new-token',
+      remote: { server: url, token: 'a-device-token' },
+    })
+    expect(readdirSync(h.home)).toEqual(['auth.json'])
+
+    expect((await cli(['login', '--clear'])).stdout).toContain('cleared stored remote')
+    expect(readAuth()).toEqual({ token: 'the-new-token' })
+    expect((await cli(['login', '--clear'])).stdout).toContain('nothing to clear')
+  } finally {
+    await new Promise((resolve) => remote.close(resolve))
+  }
+})
+
+test('an auth.json that is a link stays one', async () => {
+  const elsewhere = mkdtempSync(join(tmpdir(), 'bazilion-login-dotfiles-'))
+  try {
+    const target = join(elsewhere, 'auth.json')
+    writeFileSync(target, `${JSON.stringify({ token: 'the-token' })}\n`, { mode: 0o600 })
+    symlinkSync(target, authFile())
+    const login = await cli([
+      'login',
+      '--server',
+      'https://bazilion.example.ts.net',
+      '--token',
+      'a-device-token',
+      '--skip-verify',
+    ])
+    expect(login.exitCode).toBe(0)
+    expect(lstatSync(authFile()).isSymbolicLink()).toBe(true)
+    expect(JSON.parse(readFileSync(target, 'utf8'))).toEqual({
+      token: 'the-token',
+      remote: { server: 'https://bazilion.example.ts.net', token: 'a-device-token' },
+    })
+  } finally {
+    rmSync(elsewhere, { recursive: true, force: true })
+  }
+})

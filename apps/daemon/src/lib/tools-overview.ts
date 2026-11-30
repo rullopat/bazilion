@@ -16,6 +16,7 @@ import {
   providerStateRepo,
   type ServiceDef,
   servicesByCategory,
+  setupState,
 } from '../core/index.ts'
 import { hasCredentials as codexSignedIn } from '../runtime/auth/openai-codex.ts'
 import { checkDockerImage } from '../runtime/shell/docker.ts'
@@ -139,7 +140,7 @@ function dockerProblem(error: string, image: string): string {
   return `Docker could not be used: ${error}`
 }
 
-async function describeCommands(env: NodeJS.ProcessEnv): Promise<Described> {
+async function describeCommands(env: NodeJS.ProcessEnv, said: boolean): Promise<Described> {
   let config: ReturnType<typeof resolveShellSecurityConfig>
   try {
     config = resolveShellSecurityConfig(env)
@@ -168,6 +169,14 @@ async function describeCommands(env: NodeJS.ProcessEnv): Promise<Described> {
       : config.approvalMode === 'review'
         ? ', reviewed first'
         : ''
+  // A new home has not been asked yet: the default below is what no command has run with.
+  if (!said) {
+    return {
+      state: warning('Not chosen yet'),
+      note: 'Nobody has said where commands run, so no Agent can be made yet. Choose, and save this card.',
+      options: { BAZILION_BASH_SANDBOX: { docker: dockerNote } },
+    }
+  }
   const state =
     config.sandboxMode !== 'docker'
       ? on(`Runs on this computer${asks}`)
@@ -206,7 +215,7 @@ async function describe(
         ),
       }
     case 'commands':
-      return describeCommands(env)
+      return describeCommands(env, setupState(db).commands)
     default:
       return undefined
   }

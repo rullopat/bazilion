@@ -4,6 +4,7 @@ import {
   type LocalProvidersResponse,
   type ProviderConfigEntry,
   type ProviderConfigResponse,
+  type ToolsResponse,
 } from '@bazilion/api-types'
 import { createFileRoute, redirect, useNavigate } from '@tanstack/react-router'
 import { createServerFn } from '@tanstack/react-start'
@@ -14,7 +15,8 @@ import { PageShell } from '../components/Page'
 import { ConnectedSummary, hostOf, ProviderChooser } from '../components/setup/AddProviderDialog'
 import { type Connected, ProviderConnect } from '../components/setup/ProviderConnect'
 import { ProviderAvatar } from '../components/setup/provider-parts'
-import { api } from '../lib/api'
+import { type Choice, ChoiceCards } from '../components/ui/form'
+import { api, errorMessage } from '../lib/api'
 import { fetchAuthState } from '../lib/auth'
 import { daemonClient } from '../lib/daemon-client'
 import { usePageTitle } from '../lib/page-title'
@@ -27,39 +29,56 @@ const fetchProviders = createServerFn({ method: 'GET' }).handler(async () => {
 
 export const Route = createFileRoute('/welcome')({
   beforeLoad: async () => {
-    // The root route sends an installation without a working provider here. Once one works
-    // (set up in another tab, or a reload after finishing), there is nothing left to do here.
+    // The root route sends an installation here until a provider works and it has been said
+    // where commands run. Once both are (set up in another tab, or a reload after finishing),
+    // there is nothing left to do here.
     const auth = await fetchAuthState()
     if (auth.setupComplete) {
       throw redirect({ to: '/' })
     }
+    return { setup: auth.setup }
   },
-  loader: () => fetchProviders(),
+  loader: async ({ context }) => ({ providers: await fetchProviders(), setup: context.setup }),
   component: WelcomePage,
 })
 
+/** `result` is what the connect on this page said; null when the provider was there already. */
 type Step =
   | { at: 'choose' }
   | { at: 'local' }
   | { at: 'more' }
   | { at: 'connect'; id: string; from: 'choose' | 'local' | 'more' }
-  | { at: 'done'; result: Connected }
+  | { at: 'commands'; result: Connected | null }
+  | { at: 'done'; result: Connected | null; commands: CommandsPlace | null }
+
+/** Where commands run: this computer, or a Docker container (BAZILION_BASH_SANDBOX). */
+type CommandsPlace = 'off' | 'docker'
+
+const COMMANDS_SETTING = 'BAZILION_BASH_SANDBOX'
+const SECURITY_GUIDE = 'https://bazilion.com/docs/security/'
+const STEPS = ['Choose a provider', 'Connect', 'Where commands run', 'Start chatting']
 
 const CARD = 'rounded-2xl border border-border bg-card shadow-baziu-sm'
 
-/** First run: choose a provider, connect it, start chatting. One screen, no other page needed. */
+/**
+ * First run: choose a provider, connect it, say where commands run, start chatting. One screen,
+ * no other page needed.
+ */
 function WelcomePage() {
-  const providers = Route.useLoaderData()
+  const { providers, setup } = Route.useLoaderData()
   usePageTitle('Welcome')
   const navigate = useNavigate()
-  const [step, setStep] = useState<Step>({ at: 'choose' })
+  // A provider connected before this page was opened (from a terminal) leaves the one question.
+  const [step, setStep] = useState<Step>(
+    setup.model && !setup.commands ? { at: 'commands', result: null } : { at: 'choose' },
+  )
   const [starting, setStarting] = useState(false)
   // The four most used get a tile of their own; the rest are a search away.
   const featured = providers.filter((provider) => provider.group === 'popular').slice(0, 4)
   const others = providers.filter(
     (provider) => provider.group !== 'local' && !featured.includes(provider),
   )
-  const stage = step.at === 'done' ? 3 : step.at === 'connect' ? 2 : 1
+  const stage = step.at === 'done' ? 4 : step.at === 'commands' ? 3 : step.at === 'connect' ? 2 : 1
   const connecting =
     step.at === 'connect' ? providers.find((provider) => provider.id === step.id) : undefined
 
@@ -84,16 +103,23 @@ function WelcomePage() {
           First run
         </div>
         <h1 className="m-0 font-display text-4xl leading-tight text-foreground">
-          Connect a model to start
+          {stage === 3
+            ? 'One question before you start'
+            : stage === 4
+              ? 'Ready to start'
+              : 'Connect a model to start'}
         </h1>
         <p className="mt-3 max-w-2xl text-base leading-6 text-muted-foreground">
-          Bazilion needs one provider to think with. More providers, web search, the browser and
-          Telegram can wait until you want them.
+          {stage === 3
+            ? 'Your model works. This is asked once, and Bazilion does not answer it for you.'
+            : stage === 4
+              ? 'More providers, web search, the browser and Telegram can wait until you want them.'
+              : 'Bazilion needs one provider to think with. More providers, web search, the browser and Telegram can wait until you want them.'}
         </p>
       </header>
 
       <ol aria-label="Steps" className="flex list-none flex-wrap items-center gap-x-3 gap-y-2 p-0">
-        {['Choose a provider', 'Connect', 'Start chatting'].map((name, index) => {
+        {STEPS.map((name, index) => {
           const number = index + 1
           const done = number < stage
           const now = number === stage
@@ -119,7 +145,7 @@ function WelcomePage() {
               >
                 {name}
               </span>
-              {number < 3 && <span aria-hidden="true" className="h-px w-10 bg-fawn" />}
+              {number < STEPS.length && <span aria-hidden="true" className="h-px w-10 bg-fawn" />}
             </li>
           )
         })}
@@ -191,18 +217,42 @@ function WelcomePage() {
             <ProviderConnect
               key={connecting.id}
               provider={connecting}
-              onConnected={(result) => setStep({ at: 'done', result })}
+              onConnected={(result) =>
+                // Said already (the daemon's environment sets it): nothing to ask.
+                setStep(
+                  setup.commands
+                    ? { at: 'done', result, commands: null }
+                    : { at: 'commands', result },
+                )
+              }
             />
           </div>
         </section>
       )}
 
+      {step.at === 'commands' && (
+        <CommandsStep
+          result={step.result}
+          onSaved={(commands) => setStep({ at: 'done', result: step.result, commands })}
+        />
+      )}
+
       {step.at === 'done' && (
         <section className={`${CARD} p-6`}>
-          <ConnectedSummary result={step.result} imageRoutes={[]} />
-          <p className="m-0 mt-3 pl-[3.75rem] text-sm text-muted-foreground">
+          {step.result ? (
+            <ConnectedSummary result={step.result} imageRoutes={[]} />
+          ) : (
+            <div role="status" className="text-base font-semibold text-foreground">
+              Bazilion is ready
+            </div>
+          )}
+          <p
+            className={`m-0 mt-3 text-sm text-muted-foreground ${step.result ? 'pl-[3.75rem]' : ''}`}
+          >
             Bazilion made a Default team and a Default Agent template
-            {step.result.provider.models[0] ? ` on ${step.result.provider.models[0]}` : ''}.
+            {step.result?.provider.models[0] ? ` on ${step.result.provider.models[0]}` : ''}.
+            {step.commands === 'docker' && ' Commands run in a Docker container.'}
+            {step.commands === 'off' && ' Commands run on this computer.'}
           </p>
           <div className="mt-6 flex flex-wrap items-center gap-x-4 gap-y-3 border-t border-frost pt-5">
             <Button
@@ -224,6 +274,128 @@ function WelcomePage() {
         </section>
       )}
     </PageShell>
+  )
+}
+
+const PLACES: Choice<CommandsPlace>[] = [
+  {
+    value: 'off',
+    label: 'On this computer',
+    hint: 'Commands run as you, with nothing in between: an Agent can read, change and delete what you can, and use the network. That includes your own files and keys, and Bazilion’s. Nothing to install.',
+  },
+  {
+    value: 'docker',
+    label: 'In a Docker container',
+    hint: 'Every command gets a fresh container that sees the Team’s folder and nothing else of this computer, and has no network. Needs Docker and an image here.',
+  },
+]
+
+/**
+ * The one question a new installation is asked, and never answered for: where the commands of
+ * its Agents run. What Docker would meet right now comes from the daemon, as on Setup → Tools.
+ */
+function CommandsStep({
+  result,
+  onSaved,
+}: {
+  result: Connected | null
+  onSaved: (place: CommandsPlace) => void
+}) {
+  const [place, setPlace] = useState<CommandsPlace | ''>('')
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const tools = useResource((signal) => api<ToolsResponse>('/api/config/tools', { signal }), [])
+  const field = tools.data?.tools
+    .find((tool) => tool.id === 'commands')
+    ?.fields.find((entry) => entry.envVar === COMMANDS_SETTING)
+  const docker =
+    field?.input.type === 'choice'
+      ? field.input.options.find((option) => option.value === 'docker')?.note
+      : undefined
+  const options = PLACES.map((option) =>
+    option.value === 'docker' && docker ? { ...option, note: docker } : option,
+  )
+  const dockerNotReady = place === 'docker' && docker?.tone === 'warning'
+
+  async function save() {
+    if (!place || saving) return
+    setSaving(true)
+    setError(null)
+    try {
+      await api(`/api/config/fields/${COMMANDS_SETTING}`, { method: 'PUT', body: { value: place } })
+      onSaved(place)
+    } catch (cause) {
+      setError(errorMessage(cause))
+      setSaving(false)
+    }
+  }
+
+  return (
+    <section aria-label="Where commands run" className={`${CARD} p-5`}>
+      {result && (
+        <p role="status" className="m-0 mb-4 text-sm font-semibold text-success">
+          {result.check
+            ? `${result.provider.displayName} is connected.`
+            : `${result.provider.displayName} is saved.`}
+        </p>
+      )}
+      <h2 className="m-0 font-display text-2xl text-foreground">
+        Where should Agents run commands?
+      </h2>
+      <p className="mt-2 mb-4 max-w-2xl text-sm leading-6 text-muted-foreground">
+        Agents work by running commands: they read and write files, run scripts and install what
+        they need. You can change this later under Setup, Tools.
+      </p>
+      <ChoiceCards
+        legend="Commands run"
+        name="commands-place"
+        value={place}
+        options={options}
+        disabled={saving}
+        onChange={(value) => {
+          setError(null)
+          setPlace(value)
+        }}
+      />
+      {dockerNotReady && (
+        <p className="m-0 mt-3 text-sm text-muted-foreground">
+          Until Docker is ready, Agents cannot run commands: Bazilion never falls back to this
+          computer.{' '}
+          <button
+            type="button"
+            className="cursor-pointer border-0 bg-transparent p-0 font-semibold text-primary underline"
+            disabled={tools.loading}
+            onClick={() => void tools.reload()}
+          >
+            {tools.loading ? 'Looking…' : 'Look again'}
+          </button>
+        </p>
+      )}
+      <div className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-3 border-t border-frost pt-5">
+        <Button
+          variant="primary"
+          disabled={!place || saving}
+          onClick={() => void save()}
+          className="min-h-12 px-6 text-base"
+        >
+          {saving ? 'Saving…' : 'Continue'}
+        </Button>
+        {error ? (
+          <p role="alert" className="m-0 min-w-0 flex-1 basis-56 text-sm font-medium text-warning">
+            Nothing was saved: {error}
+          </p>
+        ) : (
+          <a
+            href={SECURITY_GUIDE}
+            target="_blank"
+            rel="noreferrer"
+            className="min-w-0 flex-1 basis-56 text-sm font-semibold sm:text-right"
+          >
+            What Bazilion protects, and what it does not
+          </a>
+        )}
+      </div>
+    </section>
   )
 }
 

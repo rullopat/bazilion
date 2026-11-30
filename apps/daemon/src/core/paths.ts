@@ -1,6 +1,21 @@
-import { realpathSync } from 'node:fs'
+import { existsSync, mkdirSync, realpathSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
+
+/**
+ * Make the home when it is not there: for its owner alone (mode 700). Folders missing above it
+ * are ordinary folders, made with the mode of any new one.
+ */
+export function makeHome(home: string): void {
+  if (existsSync(home)) return
+  mkdirSync(dirname(home), { recursive: true })
+  try {
+    mkdirSync(home, { mode: 0o700 })
+  } catch (error) {
+    // Made meanwhile by someone else.
+    if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
+  }
+}
 
 export interface Paths {
   home: string

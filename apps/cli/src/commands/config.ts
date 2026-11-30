@@ -16,6 +16,8 @@ function displayValue(f: ServiceFieldState): string {
   if (f.kind === 'secret') return f.set ? `${f.preview ?? '(set)'}${source}` : `(unset)${source}`
   if (f.environment) return `${f.effective ?? ''}${source}`
   if (f.set) return f.value ?? '(set)'
+  // What the owner is asked for has no default to show.
+  if (f.asked) return '(not chosen yet)'
   return f.effective ? `${f.effective} (default)` : '(unset)'
 }
 

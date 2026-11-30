@@ -13,6 +13,10 @@ if (!process.env.BAZILION_HOME) {
 // A test that boots a daemon on a machine without a browser must not download Chromium.
 process.env.PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD ??= '1'
 
+// Where commands run is what first run asks: a value exported in the shell that runs the tests
+// would answer it for every daemon and every test of the question.
+delete process.env.BAZILION_BASH_SANDBOX
+
 // A daemon a test boots must not ask the npm registry which release is the latest (BAZ-113);
 // the tests of that check point it at a registry of their own.
 process.env.BAZILION_UPDATE_CHECK ??= 'false'

@@ -1,7 +1,12 @@
 // The cards of the Access page: minting a token, the tokens there are, and the browsers that
 // are signed in with them.
 
-import type { CreateTokenResponse, WebSession, WebToken } from '@bazilion/api-types'
+import type {
+  CreateTokenResponse,
+  ReplaceBootstrapTokenResponse,
+  WebSession,
+  WebToken,
+} from '@bazilion/api-types'
 import { KeyRound, MonitorSmartphone, Plus } from 'lucide-react'
 import { useState } from 'react'
 import { api, errorMessage } from '../../lib/api'
@@ -115,12 +120,22 @@ export function TokensCard({
   includeRevoked: boolean
   /** The moment the list was loaded: expiry is counted from one clock. */
   now: number
-  /** Called after a token is revoked; `signedOut` when this browser was signed in with it. */
+  /**
+   * Called after a token is revoked or replaced; `signedOut` when this browser was signed in
+   * with a token that was revoked.
+   */
   onRevoked: (signedOut: boolean) => Promise<void>
 }) {
   const [revoking, setRevoking] = useState<WebToken | null>(null)
+  const [replacing, setReplacing] = useState(false)
+  const [replaced, setReplaced] = useState<ReplaceBootstrapTokenResponse | null>(null)
   const usedHere = (token: WebToken | null) =>
     sessions.some((session) => session.current && session.tokenId === token?.id)
+  const bootstrapToken = tokens.find((token) => token.kind === 'bootstrap' && !token.revokedAt)
+  /** The sessions a replacement ends: those of the bootstrap token, other than this browser's. */
+  const others = sessions.filter(
+    (session) => session.tokenId === bootstrapToken?.id && !session.current,
+  ).length
 
   return (
     <SetupCard
@@ -159,7 +174,15 @@ export function TokensCard({
                 }
                 actions={
                   !token.revokedAt &&
-                  !bootstrap && (
+                  (bootstrap ? (
+                    <Button
+                      variant="danger"
+                      aria-label="Replace the bootstrap token"
+                      onClick={() => setReplacing(true)}
+                    >
+                      Replace
+                    </Button>
+                  ) : (
                     <Button
                       variant="danger"
                       aria-label={`Revoke ${token.label}`}
@@ -167,13 +190,51 @@ export function TokensCard({
                     >
                       Revoke
                     </Button>
-                  )
+                  ))
                 }
               />
             )
           })}
         </CardList>
       )}
+      {replaced && (
+        <CardRow className="py-3">
+          <Notice tone="success" title="The bootstrap token was replaced.">
+            <p className="m-0">{replacedSummary(replaced)}</p>
+          </Notice>
+        </CardRow>
+      )}
+      <ConfirmDialog
+        open={replacing}
+        onOpenChange={setReplacing}
+        title="Replace the bootstrap token?"
+        description={
+          <>
+            <p className="m-0">
+              For a token that leaked. A new one is written to <code>auth.json</code> in the
+              Bazilion home, and the saved keys and passwords are encrypted again with it.
+            </p>
+            <p className="m-0 mt-2">
+              The old token stops working at once, on every device.{' '}
+              {others === 0
+                ? 'No other browser is signed in with it.'
+                : `${others === 1 ? 'One other browser session' : `${others} other browser sessions`} opened with it will be ended.`}{' '}
+              This browser stays signed in.
+            </p>
+            <p className="m-0 mt-2">
+              The CLI on this computer reads the new token by itself. Another device that used the
+              old one needs the new one: <code>bazilion token show-local</code> prints it.
+            </p>
+          </>
+        }
+        confirmLabel="Replace the token"
+        onConfirm={async () => {
+          setReplaced(
+            await api<ReplaceBootstrapTokenResponse>('/api/tokens/bootstrap', { body: {} }),
+          )
+          await onRevoked(false)
+        }}
+      />
       <ConfirmDialog
         open={revoking !== null}
         onOpenChange={(open) => {
@@ -196,6 +257,30 @@ export function TokensCard({
       />
     </SetupCard>
   )
+}
+
+/** What a replacement did, in a sentence or two. */
+export function replacedSummary(replaced: ReplaceBootstrapTokenResponse): string {
+  const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
+  const parts = [
+    `The old one no longer signs in. ${
+      replaced.secrets === 0
+        ? 'There were no saved secrets to encrypt again.'
+        : `${count(replaced.secrets, 'saved secret was', 'saved secrets were')} encrypted again with the new one.`
+    }`,
+  ]
+  if (replaced.unreadable > 0) {
+    parts.push(
+      `${count(replaced.unreadable, 'saved secret was', 'saved secrets were')} unreadable before and still ${replaced.unreadable === 1 ? 'is' : 'are'}: set ${replaced.unreadable === 1 ? 'it' : 'them'} again.`,
+    )
+  }
+  if (replaced.sessionsEnded > 0) {
+    parts.push(
+      `${count(replaced.sessionsEnded, 'other browser session was', 'other browser sessions were')} ended.`,
+    )
+  }
+  parts.push(`The auth.json from before is kept at ${replaced.kept}.`)
+  return parts.join(' ')
 }
 
 /** The browsers that are signed in. */

@@ -130,6 +130,14 @@ export function revoke(db: BazilionDb, id: string): boolean {
   return db.raw.run('DELETE FROM web_sessions WHERE id = ?', [id]).changes > 0
 }
 
+/** A session goes on under the token that replaced the one it was opened with. */
+export function moveToToken(db: BazilionDb, id: string, from: string, to: string): boolean {
+  return (
+    db.raw.run('UPDATE web_sessions SET token_id = ? WHERE id = ? AND token_id = ?', [to, id, from])
+      .changes > 0
+  )
+}
+
 export function revokeForToken(db: BazilionDb, tokenId: string): number {
   return db.raw.run('DELETE FROM web_sessions WHERE token_id = ?', [tokenId]).changes
 }

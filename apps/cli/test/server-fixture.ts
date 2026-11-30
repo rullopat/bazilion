@@ -4,7 +4,9 @@ import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
+  COMMANDS_SETTING,
   initSchema,
+  openConfig,
   openDb,
   providerModelRepo,
   providerStateRepo,
@@ -73,10 +75,12 @@ function initHome(options: TestServerFixtureOptions = {}): { home: string; token
     providerStateRepo.setEnabled(db, 'lmstudio', true)
     providerStateRepo.setEnabled(db, 'ollama', true)
     // Curate a placeholder model so the first-run middleware gate sees setup
-    // as complete (isSetupComplete = any enabled provider has ≥1 curated model).
+    // as complete (hasUsableModel = any enabled provider has ≥1 curated model).
     // Tests that care about a specific model still override via --model.
     providerModelRepo.replace(db, 'lmstudio', ['test-model'])
     providerModelRepo.replace(db, 'ollama', ['test-model'])
+    // The other thing first run settles: where commands run (this computer, as before 0.69.0).
+    openConfig(db).set(COMMANDS_SETTING, 'off')
     // Seed the 'default' team so spawnAgent's default-team fallback works
     // without tests having to register one first. Matches the fresh-install
     // post-first-run-setup state.
@@ -157,6 +161,7 @@ function resetHome(home: string): void {
   // Re-curate the placeholder model so the first-run gate stays open.
   providerModelRepo.replace(db, 'lmstudio', ['test-model'])
   providerModelRepo.replace(db, 'ollama', ['test-model'])
+  openConfig(db).set(COMMANDS_SETTING, 'off')
   // Wipe + re-create the teams directory so the auto-seeded slot is fresh.
   rmSync(paths.teamsDir, { recursive: true, force: true })
   mkdirSync(paths.teamsDir, { recursive: true })

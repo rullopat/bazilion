@@ -136,7 +136,9 @@ export async function startInstance({
   let daemonChild: ChildProcess | undefined
   // The test run switches the look for releases off for the daemons it boots; this one asks the
   // stand-in registry instead.
-  const { BAZILION_UPDATE_CHECK: _off, ...inherited } = process.env
+  // Nor does it take over where commands run from the shell that runs the tests: first run
+  // asks.
+  const { BAZILION_UPDATE_CHECK: _off, BAZILION_BASH_SANDBOX: _place, ...inherited } = process.env
   const start = (args: string[], extra: Record<string, string>) => {
     const child = spawn(process.execPath, args, {
       cwd: home,
@@ -242,8 +244,15 @@ export async function startInstance({
   return instance
 }
 
-/** Connect LM Studio (the stand-in) and choose its model, as Setup's first run does. */
-export async function connectStandIn(instance: Instance, model: string): Promise<void> {
+/**
+ * Connect LM Studio (the stand-in), choose its model and say where commands run, as first run
+ * does. `commands: null` leaves that unsaid, as someone who has only connected a provider.
+ */
+export async function connectStandIn(
+  instance: Instance,
+  model: string,
+  { commands = 'off' }: { commands?: 'off' | 'docker' | null } = {},
+): Promise<void> {
   await instance.api('/api/config/providers/lmstudio/enabled', {
     method: 'PUT',
     body: { enabled: true },
@@ -252,4 +261,10 @@ export async function connectStandIn(instance: Instance, model: string): Promise
     method: 'PUT',
     body: { models: [model] },
   })
+  if (commands) {
+    await instance.api('/api/config/fields/BAZILION_BASH_SANDBOX', {
+      method: 'PUT',
+      body: { value: commands },
+    })
+  }
 }

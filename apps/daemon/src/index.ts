@@ -16,6 +16,7 @@ import {
   resolvePaths,
 } from './core/index.ts'
 import { stopAgentTurns } from './lib/agent-cancel.ts'
+import { removeBackupSnapshots, removeStaleBackupSnapshots } from './lib/backup.ts'
 import { isBrowserEnabled, resolveBrowserConfig } from './lib/browser/config.ts'
 import { prepareBrowser } from './lib/browser/install.ts'
 import { closeCtxForShutdown, getCtx, IncompatibleBootstrapIdentityError } from './lib/ctx.ts'
@@ -79,6 +80,8 @@ try {
 // Jobs a previous daemon left (their containers were removed above): stopped, and their Agents
 // told when the scheduler next runs.
 recoverJobs(resolvePaths())
+// What a daemon killed during a backup left in the temporary folder: the database and its token.
+removeStaleBackupSnapshots(resolvePaths().home)
 
 const app = createApp()
 let shuttingDown = false
@@ -158,6 +161,8 @@ const shutdown = (reason: NodeJS.Signals | 'update'): void => {
         console.error('shutdown error:', err)
         process.exit(1)
       }
+      // A backup still being read loses its snapshot: a copy of the database with its token.
+      removeBackupSnapshots()
       try {
         closeCtxForShutdown()
       } catch (closeError) {

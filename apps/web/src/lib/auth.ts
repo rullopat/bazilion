@@ -8,19 +8,28 @@ import { daemonClient } from './daemon-client'
 export interface AuthState {
   authed: boolean
   setupComplete: boolean
+  /** What first run has settled: a model, and where commands run. */
+  setup: AuthenticatedOwnerResponse['setup']
 }
+
+const SETTLED = { model: true, commands: true }
 
 export const fetchAuthState = createServerFn({ method: 'GET' }).handler(
   async (): Promise<AuthState> => {
     try {
       const whoami = await daemonClient().get<AuthenticatedOwnerResponse>('/api/auth/whoami')
-      return { authed: whoami.authenticated, setupComplete: whoami.setupComplete }
+      return {
+        authed: whoami.authenticated,
+        setupComplete: whoami.setupComplete,
+        // A daemon from before 0.69.0 says nothing of it, and asks nothing.
+        setup: whoami.setup ?? { model: whoami.setupComplete, commands: true },
+      }
     } catch (error) {
       if (error instanceof ApiClientError && error.status === 401) {
-        return { authed: false, setupComplete: false }
+        return { authed: false, setupComplete: false, setup: { model: false, commands: false } }
       }
       // Any other failure (the daemon is down) lets the page load and show its own error.
-      return { authed: true, setupComplete: true }
+      return { authed: true, setupComplete: true, setup: SETTLED }
     }
   },
 )

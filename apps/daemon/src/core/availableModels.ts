@@ -34,8 +34,9 @@ export function listAvailableModels(db: BazilionDb): AvailableModel[] {
 
 /**
  * True once the user has at least one usable model — i.e. at least one enabled
- * provider with at least one curated model. Gates the first-run flow.
+ * provider with at least one curated model. One of the two things first run settles
+ * (`setup.ts`); crossing it makes the default Profile and Team.
  */
-export function isSetupComplete(db: BazilionDb): boolean {
+export function hasUsableModel(db: BazilionDb): boolean {
   return listAvailableModels(db).length > 0
 }

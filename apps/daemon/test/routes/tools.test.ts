@@ -69,7 +69,8 @@ test('four tools on a new home, each with what it is doing', async () => {
     ['web-search', 'Web search', { label: 'Nothing to search with', tone: 'warning' }],
     ['web-pages', 'Web pages', { label: 'Built-in reader', tone: 'on' }],
     ['browser', 'Browser', { label: 'On: a browser per Agent', tone: 'on' }],
-    ['commands', 'Commands', { label: 'Runs on this computer', tone: 'on' }],
+    // A new home is asked where commands run; until then the card names no place.
+    ['commands', 'Commands', { label: 'Not chosen yet', tone: 'warning' }],
   ])
   expect(functions.map((card) => card.id)).toEqual([
     'image-generation',
@@ -231,7 +232,14 @@ test('commands say where they run, and whether Docker is ready before it is chos
     error: 'Error response from daemon: No such image: debian:bookworm-slim',
   })
   let commands = await tool('commands')
-  // Still on this computer, so nothing is wrong; the Docker choice says what it would meet.
+  // Nobody has said yet: the card says so, and the Docker choice says what it would meet.
+  expect(commands.state).toEqual({ label: 'Not chosen yet', tone: 'warning' })
+  expect(commands.note).toContain('no Agent can be made yet')
+  expect(optionNote(commands, 'BAZILION_BASH_SANDBOX', 'docker')?.tone).toBe('warning')
+  expect(field(commands, 'BAZILION_BASH_SANDBOX')).toMatchObject({ set: false, effective: 'off' })
+  await set('BAZILION_BASH_SANDBOX', 'off')
+  commands = await tool('commands')
+  // On this computer, so nothing is wrong; the Docker choice still says what it would meet.
   expect(commands.state).toEqual({ label: 'Runs on this computer', tone: 'on' })
   expect(commands.note).toBeUndefined()
   expect(optionNote(commands, 'BAZILION_BASH_SANDBOX', 'docker')).toEqual({
@@ -327,7 +335,7 @@ test('a value stored before values were checked is flagged when the daemon canno
     effective: 'off',
     unusable: true,
   })
-  await save({ BAZILION_BASH_APPROVAL: 'off' })
+  await save({ BAZILION_BASH_APPROVAL: 'off', BAZILION_BASH_SANDBOX: 'off' })
   expect((await tool('commands')).state).toEqual({ label: 'Runs on this computer', tone: 'on' })
 })
 
