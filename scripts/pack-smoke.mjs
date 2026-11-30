@@ -183,6 +183,15 @@ try {
   const cli = (...args) => run(bin, args, { BAZILION_HOME: home, BAZILION_SERVER: daemonUrl })
   await cli('provider', 'enable', 'lmstudio')
   await cli('provider', 'models-set', 'lmstudio', 'smoke-model')
+  // A new home is asked where commands run, and no Agent is made before the answer.
+  const early = await cli('agent', 'spawn', '--profile', 'default').then(
+    () => 'made',
+    (error) => String(error.stderr ?? error.message),
+  )
+  if (!early.includes('say where Agents run commands first')) {
+    throw new Error(`an Agent before it was said where commands run: ${early}`)
+  }
+  await cli('config', 'set', 'BAZILION_BASH_SANDBOX', 'off')
   const spawned = await cli('agent', 'spawn', '--profile', 'default')
   const agentId = /spawned agent (\S+)/.exec(spawned)?.[1]
   if (!agentId) throw new Error('agent spawn printed no id')

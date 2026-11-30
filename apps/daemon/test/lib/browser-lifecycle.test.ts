@@ -286,11 +286,22 @@ test('reset kills a browser that a dead daemon left running on the profile', asy
   const userDataDir = join(paths.browserDir('o'), 'user-data')
   mkdirSync(userDataDir, { recursive: true })
   // Stands in for the orphaned browser: a long-lived process whose argv names the profile.
-  const orphan = spawn('sh', ['-c', 'sleep 60; :', 'sh', `--user-data-dir=${userDataDir}`], {
-    detached: true,
-    stdio: 'ignore',
-  })
+  const orphan = spawn(
+    'sh',
+    ['-c', 'echo up; sleep 60; :', 'sh', `--user-data-dir=${userDataDir}`],
+    {
+      detached: true,
+      stdio: ['ignore', 'pipe', 'ignore'],
+    },
+  )
   const exited = new Promise((resolve) => orphan.once('exit', resolve))
+  // It has been running for a while, as a browser a daemon left has: just after a process
+  // starts, Linux still shows no command line for it (1 or 2 in 3,000 on a busy CI runner), and
+  // the check that it runs on this profile would then leave it alone.
+  await new Promise((resolve, reject) => {
+    orphan.stdout?.once('data', resolve)
+    orphan.once('error', reject)
+  })
   symlinkSync(`${hostname()}-${orphan.pid}`, join(userDataDir, 'SingletonLock'))
   await removeBrowserProfile('o', paths)
   await expect(exited).resolves.toBeDefined()
