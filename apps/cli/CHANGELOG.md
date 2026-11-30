@@ -1,5 +1,13 @@
 # bazilion
 
+## 0.70.0
+
+### Minor Changes
+
+- [#149](https://github.com/rullopat/bazilion/pull/149) [`ec1385d`](https://github.com/rullopat/bazilion/commit/ec1385daa1e16c44523e7d9544d92356d7c2c61f) Thanks [@rullopat](https://github.com/rullopat)! - **About you, written once for every Team.** What your Agents are told about you was one USER.md per Team. **Setup → About you** (`bazilion about-you`) now holds what is true of you everywhere, and the Agents of every Team read it on every turn; each Team keeps its own notes beside it (**About you in this Team**), for your role there. What an Agent learns about you in one Team goes to About you and reaches the others. A Team that works for someone else can leave About you out, with the switch **Read About you** or `bazilion team about-you <team> off`. On the upgrade the USER.md of the Default Team (the one with the ID `default`) becomes About you, and every other Team keeps its text as its notes. The database moves to schema 7.
+
+- [#149](https://github.com/rullopat/bazilion/pull/149) [`ec1385d`](https://github.com/rullopat/bazilion/commit/ec1385daa1e16c44523e7d9544d92356d7c2c61f) Thanks [@rullopat](https://github.com/rullopat)! - **Agents write skills for themselves.** When an Agent has worked out how to do something that will come back (a deploy, a report, the quirks of an API), it writes that down as a skill with the new `skill_write` tool, on your word ("remember how to do this") or on its own, and its next turn has it. Nobody is asked first: this is what replaces the reviewed learning removed in 0.66.0. The skill is its author's alone: you attach it to another Agent as any skill, and from then on only you change it; templates that take all skills leave it out, and an Agent cannot write under a name another Agent or a template already points at. It passes the scan imported skills get, and one with findings is not saved. The conversation says **Wrote the skill**; **Manage → Skills** says which skills an Agent wrote, who and when, and **Read and edit…** there opens any skill's `SKILL.md` (`bazilion skill show` and `skill set`). Removing a skill now detaches it from every Agent that had it.
+
 ## 0.69.0
 
 ### Minor Changes
