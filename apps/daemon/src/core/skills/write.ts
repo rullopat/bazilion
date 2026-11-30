@@ -4,8 +4,9 @@
 // or deletes it afterwards (Manage → Skills).
 //
 // What it must never do is reach another Agent: a skill is its author's alone until the owner
-// attaches it elsewhere. So an Agent writes only where nothing is, or over a skill it wrote,
-// and never under a name another Agent or a template already points at.
+// attaches it elsewhere, and from then on it is the owner's to change. So an Agent writes only
+// where nothing is, or over a skill it wrote that nobody else has, and never under a name
+// another Agent or a template points at.
 
 import {
   lstatSync,
@@ -33,7 +34,7 @@ const WRITTEN_SKILL_NAME = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
 
 /** Characters no text has: they hide what a terminal or a page shows of a skill. */
 // biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what it finds.
-const CONTROL_CHARACTER = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F]/
+const CONTROL_CHARACTER = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F\u2028\u2029]/
 
 /** A SKILL.md being written, before it takes its place. */
 const PARTIAL = /^SKILL\.md\.\d+\.partial$/
@@ -70,8 +71,8 @@ export class SkillScanRefusedError extends DomainError {
 }
 
 /**
- * SKILL.md as the library keeps it: the frontmatter imported skills have, then the body. A long
- * description stays on its line: folded, the scan would read it in pieces.
+ * SKILL.md as the library keeps it: the frontmatter imported skills have, then the body. The
+ * description is one line, however long: folded or broken, the scan would read it in pieces.
  */
 export function composeSkill(input: WriteAgentSkillInput): string {
   const frontmatter = stringifyYaml(
@@ -104,18 +105,35 @@ export function writeSkillFile(dir: string, raw: string): void {
 
 type Place = 'free' | 'own' | 'taken'
 
-/** What is at the skill's place, for this Agent; `writtenBy` is who the library says wrote it. */
-function placeOf(dir: string, writtenBy: string | null, authorId: string): Place {
+/**
+ * What is at the skill's place, for this Agent. `writer` is the Agent the library says wrote
+ * it, and whether that Agent is still there.
+ */
+function placeOf(
+  paths: Paths,
+  name: string,
+  authorId: string,
+  writer: { id: string; gone: boolean } | null,
+): Place {
+  const dir = join(paths.skillsDir, name)
+  // A folder whose name differs only by case is another skill's, and on a disk that does not
+  // tell the two apart (macOS) it is this very place.
+  const sameButCase = readdirSync(paths.skillsDir, { withFileTypes: true }).some(
+    (entry) => entry.name !== name && entry.name.toLowerCase() === name.toLowerCase(),
+  )
+  if (sameButCase) return 'taken'
   const there = lstatSync(dir, { throwIfNoEntry: false })
   if (!there) return 'free'
   // A link, a file: not a skill's folder, and nothing to write into or through.
   if (!there.isDirectory()) return 'taken'
   // A skill this Agent wrote, also one whose last write was cut short before its file was there.
-  if (writtenBy === authorId) return 'own'
-  // Another Agent's, also when its file is not there yet.
-  if (writtenBy !== null) return 'taken'
+  if (writer?.id === authorId) return 'own'
+  const unfinished = readdirSync(dir).every((entry) => PARTIAL.test(entry))
+  // Another Agent's. One whose first write was cut short stays its author's to finish, unless
+  // that Agent is gone: nobody could then write or remove it.
+  if (writer && !(unfinished && writer.gone)) return 'taken'
   // A folder a cut-short first write left, with nothing of a skill in it yet.
-  return readdirSync(dir).every((entry) => PARTIAL.test(entry)) ? 'free' : 'taken'
+  return unfinished ? 'free' : 'taken'
 }
 
 export function writeAgentSkill(
@@ -125,7 +143,8 @@ export function writeAgentSkill(
   input: WriteAgentSkillInput,
 ): WrittenSkill {
   const name = input.name.trim()
-  const description = input.description.trim()
+  // One line, whatever was given: a description is read by its line, in lists and by the scan.
+  const description = input.description.trim().replace(/\s+/g, ' ')
   if (!WRITTEN_SKILL_NAME.test(name)) {
     throw new DomainError(
       400,
@@ -134,7 +153,7 @@ export function writeAgentSkill(
   }
   if (!description) throw new DomainError(400, 'A skill needs a description: when to use it.')
   if (!input.body.trim()) throw new DomainError(400, 'A skill needs a body: how to do it.')
-  if (CONTROL_CHARACTER.test(description) || CONTROL_CHARACTER.test(input.body)) {
+  if (CONTROL_CHARACTER.test(input.description) || CONTROL_CHARACTER.test(input.body)) {
     throw new DomainError(
       400,
       'A skill is plain text: its description or body has a control character. Write it without.',
@@ -142,7 +161,16 @@ export function writeAgentSkill(
   }
 
   const dir = join(paths.skillsDir, name)
-  const place = placeOf(dir, skillMetaRepo.get(db, name)?.writtenBy ?? null, author.id)
+  mkdirSync(paths.skillsDir, { recursive: true })
+  const writtenBy = skillMetaRepo.get(db, name)?.writtenBy ?? null
+  const place = placeOf(
+    paths,
+    name,
+    author.id,
+    writtenBy === null
+      ? null
+      : { id: writtenBy, gone: agentRepo.get(db, writtenBy)?.id !== writtenBy },
+  )
   if (place === 'taken') {
     throw new DomainError(
       400,
@@ -150,15 +178,16 @@ export function writeAgentSkill(
     )
   }
   const created = place === 'free'
-  // A name that is nobody's skill can still be pointed at: left attached to an Agent after its
-  // skill was removed, or named by a template. A skill written under it would be theirs too.
-  if (
-    created &&
-    (agentRepo.skillAttachedToOthers(db, name, author.id) || profileRepo.choosesSkill(db, name))
-  ) {
+  // Whoever else the name reaches would be told what this Agent writes. A name that is nobody's
+  // skill can be pointed at all the same: left attached to an Agent after its skill was
+  // removed, or named by a template. And a skill of its own that the owner gave to other
+  // Agents is the owner's to change from then on.
+  if (agentRepo.skillAttachedToOthers(db, name, author.id) || profileRepo.choosesSkill(db, name)) {
     throw new DomainError(
       400,
-      `The name "${name}" is in use: another Agent or a template has a skill of that name attached, though it is not in the library now. Choose another name.`,
+      created
+        ? `The name "${name}" is in use: another Agent or a template has a skill of that name attached, though it is not in the library now. Choose another name.`
+        : `Your skill "${name}" is attached to other Agents or named by a template now, so only the human changes it. Tell them what should change, or write your version under another name.`,
     )
   }
 
@@ -172,9 +201,9 @@ export function writeAgentSkill(
   // short at any point, there is never a skill in the library that nobody is known to have
   // written, which a template that takes all skills would hand to new Agents.
   mkdirSync(dir, { recursive: true })
-  let partial: string | null = null
+  const partial = partialFile(dir)
   try {
-    partial = writePartial(dir, raw)
+    writePartial(dir, raw)
     db.raw.transaction(() => {
       skillMetaRepo.recordWritten(db, { name, agentId: author.id, agentName: author.name })
       // A new skill is its author's from the next turn. One it rewrites stays as the owner left
@@ -193,7 +222,7 @@ export function writeAgentSkill(
       throw error
     }
   } catch (error) {
-    if (partial) rmSync(partial, { force: true })
+    rmSync(partial, { force: true })
     // A folder made for a skill that was not saved goes again; one that holds anything stays.
     if (created) {
       try {

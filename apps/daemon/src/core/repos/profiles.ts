@@ -85,12 +85,15 @@ export function getDefaultSkills(db: BazilionDb, profileId: string): string[] {
     .map((r) => r.skill_name)
 }
 
-/** Whether a template names this skill among the ones it attaches to the Agents it spawns. */
+/**
+ * Whether a template names this skill among the ones it attaches to the Agents it spawns; case
+ * is not told apart.
+ */
 export function choosesSkill(db: BazilionDb, skillName: string): boolean {
   return (
     db.raw
       .query<{ found: number }, [string]>(
-        'SELECT 1 AS found FROM profile_default_skills WHERE skill_name = ? LIMIT 1',
+        'SELECT 1 AS found FROM profile_default_skills WHERE skill_name = ? COLLATE NOCASE LIMIT 1',
       )
       .get(skillName) !== null
   )

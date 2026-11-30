@@ -8,7 +8,15 @@ import type {
 } from '@bazilion/api-types'
 import { defineCommand } from 'citty'
 import { createClient } from '../client.ts'
-import { apiPath, givenText, printRows, teamArg, textFlags } from '../command-helpers.ts'
+import {
+  apiPath,
+  givenText,
+  printRows,
+  printText,
+  rawFlag,
+  teamArg,
+  textFlags,
+} from '../command-helpers.ts'
 import { UsageError } from '../errors.ts'
 import { teamEnvironmentCommand } from './team-environment.ts'
 import { teamMessagesCommand } from './team-messages.ts'
@@ -89,11 +97,10 @@ const rmCmd = defineCommand({
 
 const userMdShowCmd = defineCommand({
   meta: { name: 'show', description: "Print the Team's own notes about you (its USER.md)" },
-  args: { id: teamArg },
+  args: { id: teamArg, raw: rawFlag },
   async run({ args }) {
     const team = await createClient().get<Team>(apiPath('teams', args.id))
-    process.stdout.write(team.userMd)
-    if (team.userMd && !team.userMd.endsWith('\n')) process.stdout.write('\n')
+    printText(team.userMd, args.raw)
   },
 })
 

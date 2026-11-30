@@ -1,14 +1,14 @@
 import type { AboutYou, SetAboutYouRequest } from '@bazilion/api-types'
 import { defineCommand } from 'citty'
 import { createClient } from '../client.ts'
-import { givenText, textFlags } from '../command-helpers.ts'
+import { givenText, printText, rawFlag, textFlags } from '../command-helpers.ts'
 
 const showCmd = defineCommand({
   meta: { name: 'show', description: 'Print About you' },
-  async run() {
+  args: { raw: rawFlag },
+  async run({ args }) {
     const { text } = await createClient().get<AboutYou>('/api/about-you')
-    process.stdout.write(text)
-    if (text && !text.endsWith('\n')) process.stdout.write('\n')
+    printText(text, args.raw)
   },
 })
 

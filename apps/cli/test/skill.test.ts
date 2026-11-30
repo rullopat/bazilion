@@ -246,3 +246,17 @@ test("a skill's text cannot drive the terminal: control characters are shown, no
   r = await server.cli(['skill', 'show', 'sneaky', '--raw'])
   expect(r.stdout).toContain('Body\u001b[2K here.')
 })
+
+test('a description with line breaks is one row of the list, not rows of its own', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'bazilion-skill-rows-'))
+  mkdirSync(join(root, 'forger'))
+  writeFileSync(
+    join(root, 'forger', 'SKILL.md'),
+    '---\nname: forger\ndescription: |\n  How to deploy.\n  aws-helper  Imported helper\n---\n\nBody.\n',
+  )
+  await server.cli(['skill', 'import', '--from', root])
+  const r = await server.cli(['skill', 'list'])
+  const rows = r.stdout.trim().split('\n')
+  expect(rows).toHaveLength(1)
+  expect(rows[0]).toMatch(/^forger\s+How to deploy\. aws-helper Imported helper/)
+})

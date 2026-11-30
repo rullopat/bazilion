@@ -120,3 +120,23 @@ test('team about-you says whether a Team reads About you, and turns it off and o
   r = await server.cli(['team', 'about-you', 'default', 'on'])
   expect(r.stdout).toContain('default reads About you')
 })
+
+test("About you and a Team's notes cannot drive the terminal; --raw prints them as they are", async () => {
+  // As an Agent could write them: a control sequence in the text.
+  await server.cli(['about-you', 'set', '--text', 'I am Pat.\u001b[2K'])
+  await server.cli(['team', 'user-md', 'set', 'default', '--text', 'The editor.\u001b[2K'])
+  for (const show of [
+    ['about-you', 'show'],
+    ['team', 'user-md', 'show', 'default'],
+  ]) {
+    const safe = await server.cli(show)
+    expect(safe.stdout, show.join(' ')).toContain('\\x1b[2K')
+    expect(safe.stdout, show.join(' ')).not.toContain('\u001b')
+    const raw = await server.cli([...show, '--raw'])
+    expect(raw.stdout, show.join(' ')).toContain('\u001b[2K')
+  }
+  // Byte for byte: nothing is added to what was set.
+  await server.cli(['about-you', 'set', '--text', 'no newline at the end'])
+  expect((await server.cli(['about-you', 'show', '--raw'])).stdout).toBe('no newline at the end')
+  expect((await server.cli(['about-you', 'show'])).stdout).toBe('no newline at the end\n')
+})

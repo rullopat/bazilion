@@ -22,10 +22,14 @@ this") or on its own. Nobody is asked first:
   conversation says **Wrote the skill** with its name.
 - It is its author's alone. A teammate gets it when you switch it on in that Agent's Skills
   sheet; templates that take all skills leave it out.
-- An Agent rewrites only skills it wrote, whole. It cannot take a name another skill has, nor
-  one that another Agent or a template still has attached after its skill was removed. A skill
-  you detached from its author stays detached when it rewrites it.
-- It holds one `SKILL.md` of plain text. Scripts the procedure needs stay in the Team's folder.
+- An Agent rewrites only skills it wrote, whole, and only while nobody else has them. A skill
+  you switched on for another Agent, or named in a template, is yours to change from then on:
+  its author is refused and told so, so that it never changes what another Agent is told.
+- It cannot take a name another skill has, nor one that another Agent or a template still has
+  attached after its skill was removed. Names that differ only by case are one name.
+- A skill you detached from its author stays detached when it rewrites it.
+- It holds one `SKILL.md` of plain text, its description on one line. Control characters and
+  characters nobody sees are refused. Scripts the procedure needs stay in the Team's folder.
 
 Under **Manage → Skills** each such skill says **Written by an Agent**, with the Agent, its Team
 and when. From there, or with the CLI:
@@ -47,7 +51,8 @@ prints the file byte for byte.
 
 Every skill is scanned when it is imported, written or edited, line by line, for mentions of
 keys and private files, for instructions to send secrets somewhere, for text that tells a model
-to drop its instructions, and for hidden characters. An import or an edit with findings needs
+to drop its instructions, and for characters a reader does not see (zero-width and bidi marks,
+tags, fillers). An import or an edit with findings needs
 your yes (`--force`). A skill an Agent writes with findings is not saved, and the Agent is told
 which lines; it can write it without them or tell you. The scan reads patterns: it is a
 tripwire, not a judgement of what a skill does ([security](security.md)).

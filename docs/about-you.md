@@ -18,8 +18,9 @@ you, from whichever Team the Agent is in, and reaches the others at their next t
 | A Team's notes | the Team tab, **About you in this Team** | `bazilion team user-md show\|set\|clear <team>` |
 | Whether a Team reads About you | the switch on that card | `bazilion team about-you <team> [on\|off]` |
 
-`set` takes `--text`, `--file` or `--from-stdin`. Setup → About you lists the Teams with which
-of them read it.
+`set` takes `--text`, `--file` or `--from-stdin`. `show` prints control characters escaped, so
+that a text an Agent wrote cannot drive your terminal; `show --raw` prints it byte for byte.
+Setup → About you lists the Teams with which of them read it.
 
 ## A Team that leaves About you out
 
@@ -30,8 +31,9 @@ again, they read it again.
 ## What Agents do
 
 Agents read and rewrite the texts with `user_md_get` and `user_md_write`, naming the `part`:
-`shared` (About you; USER.md to them) or `team`. A write must carry the etag of the text it
-started from, so two Agents never overwrite each other: the second is told to read again. The
+`shared` (About you; USER.md to them) or `team`. A call that names none means About you, or the
+Team's notes in a Team that leaves About you out, where one that names `shared` is refused. A
+write must carry the etag of the text it started from, so two Agents never overwrite each other: the second is told to read again. The
 web editor does the same against an Agent's write, and offers to load their version.
 
 ## Limits

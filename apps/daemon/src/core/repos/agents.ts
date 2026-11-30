@@ -352,13 +352,14 @@ export function detachSkill(db: BazilionDb, agentId: string, skillName: string):
 
 /**
  * Whether another Agent has a skill of this name attached, in the library or not: a name left
- * attached after its skill was removed, or attached before the skill exists.
+ * attached after its skill was removed, or attached before the skill exists. Case is not told
+ * apart, as on a disk that does not tell `Deploy` from `deploy`.
  */
 export function skillAttachedToOthers(db: BazilionDb, skillName: string, agentId: string): boolean {
   return (
     db.raw
       .query<{ found: number }, [string, string]>(
-        'SELECT 1 AS found FROM agent_skills WHERE skill_name = ? AND agent_id != ? LIMIT 1',
+        'SELECT 1 AS found FROM agent_skills WHERE skill_name = ? COLLATE NOCASE AND agent_id != ? LIMIT 1',
       )
       .get(skillName, agentId) !== null
   )

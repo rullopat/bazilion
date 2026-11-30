@@ -13,6 +13,27 @@ export function positional(description: string) {
 
 export const agentArg = positional('Agent id or prefix')
 export const teamArg = positional('Team slug')
+/**
+ * Print a text that Agents may have written (About you, a Team's notes, a skill): with its
+ * control characters shown, not sent, so that it cannot drive the terminal; or as it is, byte
+ * for byte, when asked for (`--raw`), to edit and set again.
+ */
+export function printText(text: string, raw: boolean | undefined): void {
+  if (raw) {
+    process.stdout.write(text)
+    return
+  }
+  const safe = terminalSafe(text, true)
+  process.stdout.write(safe)
+  if (safe && !safe.endsWith('\n')) process.stdout.write('\n')
+}
+
+export const rawFlag = {
+  type: 'boolean',
+  description:
+    'The text byte for byte, to edit and set again; without it, control characters are shown escaped',
+} as const
+
 /** The flags of a command that takes a text: from a file, from stdin, or given inline. */
 export const textFlags = {
   file: { type: 'string', description: 'Read content from a file path' },

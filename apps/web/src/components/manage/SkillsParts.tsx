@@ -305,12 +305,19 @@ export function SkillDialog({
   async function submit(event: React.FormEvent) {
     event.preventDefault()
     if (!dirty || busy) return
+    // The box says yes to the findings listed above it, and to nothing after them.
+    const despiteFindings = force && findings.length > 0
     setBusy(true)
     setError(null)
     setFindings([])
+    setForce(false)
     setChanged(null)
     try {
-      const body: SetSkillRequest = { content, force, expected: base ?? undefined }
+      const body: SetSkillRequest = {
+        content,
+        force: despiteFindings,
+        expected: base ?? undefined,
+      }
       await api(path, { method: 'PUT', body })
       await onSaved()
     } catch (cause) {

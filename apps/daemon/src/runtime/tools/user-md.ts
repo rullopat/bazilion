@@ -34,6 +34,20 @@ function partOf(value: unknown): UserMdPart | undefined {
   throw new Error('"part" must be "shared" or "team".')
 }
 
+/**
+ * The part of a call in a Team that leaves the shared USER.md out: its notes. A call that names
+ * the shared part all the same (the Team read it until a moment ago) is refused, so that what
+ * the conversation says was written is what was written.
+ */
+function notesOnly(value: unknown): UserMdPart {
+  if (partOf(value) === 'shared') {
+    throw new Error(
+      'This Team does not read the shared USER.md: what its Agents know about the human is in the Team\'s own notes. Call again without "part".',
+    )
+  }
+  return 'team'
+}
+
 /** `shared` says whether the Agent's Team reads the shared USER.md, and so has two parts. */
 export function userMdTools(
   host: UserMdHost,
@@ -54,7 +68,10 @@ export function userMdTools(
         },
       },
       async invoke(args) {
-        const { part, content, etag } = await host.get(teamId, shared ? partOf(args.part) : 'team')
+        const { part, content, etag } = await host.get(
+          teamId,
+          shared ? partOf(args.part) : notesOnly(args.part),
+        )
         const body = content.length > 0 ? content : `(${LABELS[part]} is empty)`
         return `${body}\n\n---\npart: ${part}\netag: ${etag}`
       },
@@ -97,7 +114,7 @@ export function userMdTools(
           teamId,
           content,
           ifMatch,
-          shared ? partOf(args.part) : 'team',
+          shared ? partOf(args.part) : notesOnly(args.part),
         )
         return `wrote ${LABELS[written.part]} (${written.totalBytes} bytes, new etag: ${written.etag})`
       },

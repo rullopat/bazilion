@@ -147,14 +147,25 @@ describe('user_md_get + user_md_write', () => {
       expect(JSON.stringify(handler.def)).not.toMatch(/shared|every Team/)
     }
     const tools = createToolRegistry(handlers)
-    // A `part` a model passes all the same does not reach the shared text.
-    const out = (await tools.invoke('user_md_get', JSON.stringify({ part: 'shared' }))) as string
+    const out = (await tools.invoke('user_md_get', '{}')) as string
     expect(out).toContain('Here')
     expect(out).not.toContain('Everywhere')
     await tools.invoke(
       'user_md_write',
-      JSON.stringify({ part: 'shared', content: 'Here too', if_match: etag('Here') }),
+      JSON.stringify({ content: 'Here too', if_match: etag('Here') }),
     )
+    expect(store).toEqual({ shared: 'Everywhere', team: 'Here too' })
+    // A call that names the shared part all the same (the Team read it a moment ago) is
+    // refused: it is neither answered from the notes nor written to them under that name.
+    await expect(tools.invoke('user_md_get', JSON.stringify({ part: 'shared' }))).rejects.toThrow(
+      /does not read the shared USER\.md/,
+    )
+    await expect(
+      tools.invoke(
+        'user_md_write',
+        JSON.stringify({ part: 'shared', content: 'x', if_match: etag('Here too') }),
+      ),
+    ).rejects.toThrow(/does not read the shared USER\.md/)
     expect(store).toEqual({ shared: 'Everywhere', team: 'Here too' })
   })
 })

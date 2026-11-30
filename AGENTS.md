@@ -101,13 +101,15 @@ Paths in this section are relative to `apps/daemon/`.
   `docs/about-you.md`): About you, one text for the home (`about_you`), and each Team's own
   notes (`teams.user_md`); a Team with `reads_about_you` off is told its notes alone.
   `user_md_get` and `user_md_write` take a `part`, and a call without one means the shared
-  part, because the files of Agents in existing homes name none.
+  part (the Team's notes where the shared one is left out), because the files of Agents in
+  existing homes name none. A turn's host answers for the Agent's own Team only.
 - An Agent writes skills for itself (`skill_write`, `src/core/skills/write.ts`,
   `docs/skills.md`): one `SKILL.md` in the library all Agents share, scanned, recorded in
   `skill_meta` as its author's and attached to it alone, with nobody asked first. Only its
-  author rewrites it, templates that take all skills leave it out, and it is never written
-  under a name another Agent or a template already points at: keep all three, they are what
-  stops one misled Agent from steering the others.
+  author rewrites it, and only while no other Agent or template has it; templates that take
+  all skills leave it out; it is never written under a name another Agent or a template
+  points at, compared without case: keep all of these, they are what stops one misled Agent
+  from steering the others.
 - Updating (`docs/upgrades.md`): the daemon knows which release is out and waits for running
   turns (`src/lib/update.ts`), then writes `update.json` in the home and exits with
   `UPDATE_EXIT_CODE`. The `bazilion dashboard` that started it has npm install the release

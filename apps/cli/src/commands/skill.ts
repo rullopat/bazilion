@@ -18,16 +18,21 @@ import {
   givenText,
   positional,
   printRows,
+  printText,
+  rawFlag,
   terminalSafe,
   textFlags,
 } from '../command-helpers.ts'
 import { explainScanBlock } from '../errors.ts'
 
+/** A cell of a list: one line, with nothing that drives the terminal or looks like another row. */
+const cell = (value: string) => terminalSafe(value).replace(/\s+/g, ' ').trim()
+
 /** "written by Rosa (Content)", for a skill an Agent wrote for itself. */
 function writtenBy(skill: SkillInfo): string | null {
   if (!skill.author) return null
   const { name, teamName } = skill.author
-  return `written by ${terminalSafe(name)} (${teamName === null ? 'an Agent that is gone' : terminalSafe(teamName)})`
+  return `written by ${cell(name)} (${teamName === null ? 'an Agent that is gone' : cell(teamName)})`
 }
 
 const day = (at: number) => new Date(at).toISOString().slice(0, 10)
@@ -62,11 +67,7 @@ const listCmd = defineCommand({
         return
       }
       for (const line of columnize(
-        set.resolved.map((s) => [
-          terminalSafe(s.name),
-          terminalSafe(s.description),
-          writtenBy(s) ?? '',
-        ]),
+        set.resolved.map((s) => [cell(s.name), cell(s.description), writtenBy(s) ?? '']),
       )) {
         console.log(line)
       }
@@ -77,8 +78,8 @@ const listCmd = defineCommand({
     const skills = await client.get<SkillInfo[]>('/api/skills')
     printRows(
       skills.map((s) => [
-        terminalSafe(s.name),
-        s.parseError ? `(parse error: ${s.parseError})` : terminalSafe(s.description),
+        cell(s.name),
+        s.parseError ? `(parse error: ${cell(s.parseError)})` : cell(s.description),
         writtenBy(s) ?? '',
       ]),
       '(no skills installed; use "bazilion skill import" to add some)',
@@ -149,11 +150,7 @@ const showCmd = defineCommand({
   },
   args: {
     name: positional('Skill name'),
-    raw: {
-      type: 'boolean',
-      description:
-        'Only the SKILL.md, byte for byte (to edit and set again); without it, control characters are shown escaped',
-    },
+    raw: rawFlag,
   },
   async run({ args }) {
     const skill = await createClient().get<SkillDetail>(apiPath('skills', args.name))
@@ -172,9 +169,7 @@ const showCmd = defineCommand({
       for (const line of findingLines(skill.scanFindings ?? [])) console.error(`# ${line}`)
     }
     // A skill's text may be an Agent's or a stranger's: nothing in it drives the terminal.
-    const content = args.raw ? skill.content : terminalSafe(skill.content, true)
-    process.stdout.write(content)
-    if (content && !content.endsWith('\n')) process.stdout.write('\n')
+    printText(skill.content, args.raw)
   },
 })
 

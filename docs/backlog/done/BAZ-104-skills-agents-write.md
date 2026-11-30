@@ -26,8 +26,9 @@ on or a proposal to wait for. From the 1.0 epic ([BAZ-112](../draft/BAZ-112-bazi
   getting something to work that will come back; not for facts, rules or one-off tasks.
 - **Whose:** its author's alone (decided 2026-11-30: "most of the times should be a skill for
   the agent that created it"). You attach it to another Agent as any skill; templates that take
-  all skills leave it out. An Agent changes only skills it wrote, and cannot take a name that a
-  skill has or that another Agent or a template still points at.
+  all skills leave it out. An Agent changes only skills it wrote, until you give one to another
+  Agent or a template: then it is yours to change. It cannot take a name that a skill has or
+  that another Agent or a template still points at.
 - **The scan** imported skills get: a skill with findings is not saved, and the Agent is told
   which lines.
 - **What you see:** **Wrote the skill** in the conversation; under Manage → Skills the chip

@@ -109,8 +109,9 @@ browser or an MCP tool.
   `SKILL.md` is scanned for suspicious text, and one in which something is found is refused
   until you force it; its scripts are not scanned. An Agent also writes skills for itself, with
   nobody asked first: what it read can so end in a skill that steers its later turns. Such a
-  skill passes the same scan, is its author's alone until you attach it elsewhere, and is listed
-  with who wrote it under **Manage → Skills** ([skills](skills.md)).
+  skill passes the same scan, is its author's alone until you attach it elsewhere (its author
+  can then no longer rewrite it), and is listed with who wrote it under **Manage → Skills**
+  ([skills](skills.md)).
 - **About you** is written by you and by the Agents of every Team that reads it, and is in the
   instructions of them all: what one Agent writes there, every other Agent is told
   ([About you](about-you.md)).
