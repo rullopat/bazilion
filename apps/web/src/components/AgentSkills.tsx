@@ -1,4 +1,5 @@
-// One Agent's skills: which installed skills it follows. A skill the scan found something in is
+// One Agent's skills: which skills of the library it follows, the ones it wrote for itself among
+// them. A skill the scan found something in is
 // switched on only after its findings were read.
 
 import type { SkillInfo } from '@bazilion/api-types'
@@ -94,7 +95,8 @@ export function AgentSkills({
       title="Skills"
       description={
         <>
-          Instructions {agentName} follows on every turn. Install and remove skills under{' '}
+          Instructions {agentName} follows on every turn: the skills you switch on here, and the
+          ones it writes for itself. Import, read and remove skills under{' '}
           <a href="/skills">Manage → Skills</a>.
         </>
       }
@@ -108,8 +110,9 @@ export function AgentSkills({
         </div>
       )}
       {all.length === 0 ? (
-        <CardEmpty icon={<Sparkles className="size-5" />} title="No skills are installed">
-          Import some under Manage → Skills, then switch them on here.
+        <CardEmpty icon={<Sparkles className="size-5" />} title="No skills yet">
+          Import some under Manage → Skills, then switch them on here. The ones {agentName} writes
+          for itself show here too.
         </CardEmpty>
       ) : (
         <CardList>
@@ -122,7 +125,20 @@ export function AgentSkills({
                 key={skill.name}
                 inline
                 title={<span className="font-mono text-[0.92em]">{skill.name}</span>}
-                chip={state && <Chip tone={state.tone}>{state.label}</Chip>}
+                chip={
+                  (state || skill.author) && (
+                    <>
+                      {skill.author && (
+                        <Chip tone="neutral">
+                          {skill.author.agentId === agentId
+                            ? 'Wrote it itself'
+                            : `Written by ${skill.author.name}`}
+                        </Chip>
+                      )}
+                      {state && <Chip tone={state.tone}>{state.label}</Chip>}
+                    </>
+                  )
+                }
                 meta={<span>{skill.description || 'No description.'}</span>}
                 actions={
                   <Switch

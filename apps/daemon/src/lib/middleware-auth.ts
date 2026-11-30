@@ -37,6 +37,8 @@ const SETUP_OPEN_PREFIXES = [
   '/api/notifications',
   '/api/backup',
   '/api/update',
+  // About you is a Setup page too: it can be written before the first Agent is made.
+  '/api/about-you',
   // A fresh installation must be able to prove provider connectivity before
   // the provider gate opens the rest of the product.
   '/api/providers/test',

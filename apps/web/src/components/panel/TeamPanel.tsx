@@ -26,13 +26,15 @@ const SMALL_ACTION =
 export function TeamPanel({ team }: { team: Team }) {
   const { agents, profiles, teams, teamTemplates, agent: open, to, search } = useWorkspace()
   const { turnsEnded } = useActivity()
-  // Agents write USER.md too: read it again after every turn and when a sheet closes.
+  // Agents write the Team's notes too: read them again after every turn and when a sheet closes.
   const fresh = useResource(
     (signal) => api<Team>(`/api/teams/${encodeURIComponent(team.id)}`, { signal }),
     [team.id, search.section],
     { refreshOn: turnsEnded },
   )
-  const userMd = fresh.data?.id === team.id ? fresh.data.userMd : team.userMd
+  const current = fresh.data?.id === team.id ? fresh.data : team
+  const userMd = current.userMd
+  const readsAboutYou = current.readsAboutYou
   const activity = useActivity()
   const router = useRouter()
   const [spawning, setSpawning] = useState(false)
@@ -162,7 +164,7 @@ export function TeamPanel({ team }: { team: Team }) {
       )}
 
       <div className="mt-5 flex items-center justify-between gap-2">
-        <PanelHeading>About you · USER.md</PanelHeading>
+        <PanelHeading>About you in this Team</PanelHeading>
         <Link to="/" search={to({ panel: 'team', section: 'user-md' })} className={SMALL_ACTION}>
           Edit
         </Link>
@@ -180,8 +182,9 @@ export function TeamPanel({ team }: { team: Team }) {
       ) : (
         <div className="rounded-2xl border border-dashed border-border bg-muted/40 px-3 py-3 text-sm text-muted-foreground">
           <p className="m-0">
-            Tell this Team’s Agents who you are and how you like to work. Every member reads it on
-            every turn, and fills it in as it learns about you.
+            {readsAboutYou
+              ? 'Its Agents are told About you, which every Team shares. Add what holds here only: your role in this Team and what it is for.'
+              : 'This Team leaves About you out: its Agents are told only what you write here.'}
           </p>
           <Link
             to="/"

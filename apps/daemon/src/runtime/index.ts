@@ -38,6 +38,7 @@ export type {
   MessagingHost,
   UserMdGetResult,
   UserMdHost,
+  UserMdPart,
   UserMdWriteResult,
 } from './worker/ipc-protocol.ts'
 export { spawnWorkerTurn } from './worker/spawn.ts'

@@ -248,8 +248,10 @@ describe('the browser guide comes with the browser tools', () => {
         userMd: '',
         telegramTopicNameFormat: null,
         policyMode: 'open',
+        readsAboutYou: false,
         createdAt: 0,
       },
+      aboutYou: null,
       skills: [],
       contextWindowSetting: null,
     }) as ResolvedAgent

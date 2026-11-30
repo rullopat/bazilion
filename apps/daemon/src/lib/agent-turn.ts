@@ -7,7 +7,12 @@ import { join, posix } from 'node:path'
 import type { ChatFrame } from '@bazilion/api-types'
 import { agentSecretValues, listAgentSecrets } from '../core/agent-secrets.ts'
 import { imageRoute } from '../core/image-generation-config.ts'
-import { commandRuleRepo, mergeSecretsIntoEnv, messageRepo } from '../core/index.ts'
+import {
+  commandRuleRepo,
+  mergeSecretsIntoEnv,
+  messageRepo,
+  writeAgentSkill,
+} from '../core/index.ts'
 import { hasCredentials, loadAccessToken } from '../runtime/auth/openai-codex.ts'
 import { spawnWorkerTurn } from '../runtime/index.ts'
 import { rememberLocalModelWindow } from '../runtime/providers/pi-runtime.ts'
@@ -51,7 +56,7 @@ import {
   prepareAgentTurn,
   releasePreparedAgentTurn,
 } from './turn-preparation.ts'
-import { createDbUserMdHost } from './user-md-host.ts'
+import { createTeamUserMdHost } from './user-md-host.ts'
 import { createWebSearchHost, searchRoute } from './web-search.ts'
 import { createWorkspaceHost } from './workspace-host.ts'
 import { createXSearchHost, xSearchReady } from './x-search.ts'
@@ -265,7 +270,7 @@ function turnHosts(
     messagingHost: createDbMessagingHost(db, {
       causalParentMessageId: turn.request.causalParentMessageId,
     }),
-    userMdHost: createDbUserMdHost(db, paths),
+    userMdHost: createTeamUserMdHost(db, paths, agent.team.id),
     resultHost: createResultHost(db, agent, homeConversation, signal),
     bashApprovalHost: createTurnApprovalHost({
       registry: commandApprovalRegistry,
@@ -378,6 +383,13 @@ function turnHosts(
       agentId: agent.agent.id,
       conversationId: homeConversation,
     }),
+    // The skills it writes for itself are written in its own turns, not by a helper.
+    skillHost: helperOf
+      ? undefined
+      : {
+          write: (args) =>
+            writeAgentSkill(db, paths, { id: agent.agent.id, name: agent.agent.name }, args),
+        },
     // Helpers start helpers of their own never: that is a rule, not a depth limit.
     helperHost: helperOf
       ? undefined

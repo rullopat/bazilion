@@ -146,7 +146,7 @@ export function TeamGroup({
           team: team.id,
           panel: 'team',
         }}
-        aria-label={`Open ${team.name}: members, USER.md, memory`}
+        aria-label={`Open ${team.name}: members, about you, memory`}
         title="Open the Team"
         className="absolute right-1 top-1 flex size-7 items-center justify-center rounded-lg text-muted-foreground hover:bg-card hover:text-primary"
       >

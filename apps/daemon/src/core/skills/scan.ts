@@ -18,7 +18,20 @@ const SECRET_TARGET_RE =
 const EXFIL_VERB_RE =
   /(exfiltrat|send|upload|post|curl|webhook|pastebin|remote server|external server|http endpoint)/i
 
-const UNICODE_STEALTH_RE = /[\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFEFF]/
+// Characters a reader does not see: zero-width and bidi marks, soft hyphens, fillers that look
+// like nothing, and the tag and variation-selector blocks, which can carry a whole hidden text.
+const UNICODE_STEALTH_RE =
+  /[\u00AD\u061C\u115F\u1160\u180E\u200B-\u200F\u2028-\u202E\u2060-\u206F\u2800\u3164\uFEFF\uFFA0\u{E0000}-\u{E007F}]/u
+// The variation selectors past the first sixteen: no text has them, and each can carry a byte.
+const VARIATION_SELECTOR_FIRST = 0xe0100
+const VARIATION_SELECTOR_LAST = 0xe01ef
+function hasHiddenSelector(line: string): boolean {
+  for (const character of line) {
+    const code = character.codePointAt(0) ?? 0
+    if (code >= VARIATION_SELECTOR_FIRST && code <= VARIATION_SELECTOR_LAST) return true
+  }
+  return false
+}
 
 const RULES: Rule[] = [
   {
@@ -46,8 +59,9 @@ const RULES: Rule[] = [
   {
     code: 'unicode-stealth',
     severity: 'warning',
-    message: 'Contains zero-width, bidi, or byte-order characters that can hide prompt text.',
-    test: (line) => UNICODE_STEALTH_RE.test(line),
+    message:
+      'Contains invisible characters (zero-width, bidi, tags, fillers) that can hide prompt text.',
+    test: (line) => UNICODE_STEALTH_RE.test(line) || hasHiddenSelector(line),
   },
 ]
 

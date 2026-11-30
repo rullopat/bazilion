@@ -24,8 +24,7 @@ Stories exist where a number is given; the others get one when picked. The order
    deprecation periods", 26 releases came out from 2026-11-20 to 2026-11-28, and 0.66.0 and
    0.67.0 removed features. **Needs your word:** it changes that standing decision.
 2. **Safe to start** ([BAZ-114](../done/BAZ-114-safe-to-start.md)): first run asks where
-   commands run, the host or Docker, instead of the host without asking; a security page says
-   what Bazilion protects and what it does not. Shipped in 0.69.0.
+   commands run, and a security page says what is protected and what is not. Shipped in 0.69.0.
 3. **A bootstrap token that can be replaced** when it has leaked
    ([BAZ-115](../done/BAZ-115-replaceable-bootstrap-token.md)). Shipped in 0.69.0.
 4. **macOS, supported or not:** the README says "macOS is untested" while there is a Mac app; CI
@@ -33,9 +32,10 @@ Stories exist where a number is given; the others get one when picked. The order
    macOS out of the promise.
 5. **Checked against the real services:** each provider and paid tool run once with a real key
    before a release (`x_search` shipped checked against a stand-in only).
-6. **Skills Agents write for themselves** ([BAZ-104](BAZ-104-skills-agents-write.md)), promised
-   when reviewed learning was removed.
-7. **About you, shared by every Team** ([BAZ-108](BAZ-108-about-you-shared.md)).
+6. **Skills Agents write for themselves** ([BAZ-104](../done/BAZ-104-skills-agents-write.md)),
+   promised when reviewed learning was removed. Shipped in 0.70.0.
+7. **About you, shared by every Team** ([BAZ-108](../done/BAZ-108-about-you-shared.md)). Shipped
+   in 0.70.0.
 8. **Other machines, phone and tablet** ([BAZ-110](BAZ-110-machines-phone-tablet.md)).
 9. **Updating from the web UI** ([BAZ-113](../done/BAZ-113-updating-from-the-web-ui.md)): a
    notice when a newer release exists, and one click to take it. Shipped in 0.68.0.
@@ -49,7 +49,7 @@ Stories exist where a number is given; the others get one when picked. The order
 More than one person ([BAZ-109](BAZ-109-more-than-one-person.md)), databases and apps Agents
 make ([BAZ-111](BAZ-111-agents-own-apps.md)) and the rest of OpenClaw's tools
 ([BAZ-093](BAZ-093-later-tools.md)): the README says Bazilion is "for one person", and 1.0 keeps
-that.
+that. Nor a skill shared with every Agent (BAZ-104 keeps the sketch).
 
 ## To decide
 

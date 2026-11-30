@@ -5,11 +5,12 @@ import type { ResolvedAgent } from '@bazilion/api-types'
 import type { Api, AssistantMessage, Model } from '@earendil-works/pi-ai'
 import { createAssistantMessageEventStream } from '@earendil-works/pi-ai'
 import { SessionManager } from '@earendil-works/pi-coding-agent'
-import { afterEach, describe, expect, test } from 'vitest'
+import { afterEach, beforeEach, describe, expect, test } from 'vitest'
 import { resolvePaths } from '../../src/core/paths.ts'
 import { loadRepositoryInstructions } from '../../src/lib/repository-instructions.ts'
 import type { MemoryBackend } from '../../src/runtime/memory/types.ts'
 import { createBazilionSession, describeTurn } from '../../src/runtime/pi/session.ts'
+import { buildSystemPromptSections } from '../../src/runtime/session/prompt.ts'
 import { seedConversationTarget } from '../fixtures/conversation.ts'
 
 const cleanup: string[] = []
@@ -257,8 +258,10 @@ function resolvedAgent(agentDir: string, teamDir: string): ResolvedAgent {
       userMd: '',
       telegramTopicNameFormat: null,
       policyMode: 'open',
+      readsAboutYou: false,
       createdAt: 0,
     },
+    aboutYou: null,
     skills: ['audit-skill'],
     contextWindowSetting: null,
   }
@@ -310,3 +313,91 @@ function assistantMessage(model: Model<Api>): AssistantMessage {
     timestamp: Date.now(),
   }
 }
+
+describe('About the User', () => {
+  let root: string
+  let agentDir: string
+  let teamDir: string
+  beforeEach(() => {
+    root = mkdtempSync(join(tmpdir(), 'bazilion-prompt-user-'))
+    agentDir = join(root, 'agents', 'agent-1')
+    teamDir = join(root, 'teams', 'team-1')
+    mkdirSync(agentDir, { recursive: true })
+    mkdirSync(teamDir, { recursive: true })
+  })
+  afterEach(() => rmSync(root, { recursive: true, force: true }))
+
+  function userSection(change: { aboutYou: string | null; notes: string }): string {
+    const base = resolvedAgent(agentDir, teamDir)
+    const sections = buildSystemPromptSections(
+      {
+        ...base,
+        skills: [],
+        aboutYou: change.aboutYou,
+        team: { ...base.team, userMd: change.notes, readsAboutYou: change.aboutYou !== null },
+      },
+      {},
+    )
+    return sections.find((section) => section.id === 'user')?.text ?? ''
+  }
+
+  test('a Team that reads About you is told both parts, each under its own heading', () => {
+    const text = userSection({ aboutYou: 'I am Pat.', notes: 'Here I am the editor.' })
+    expect(text).toContain('## USER.md (shared by every Team)\n\nI am Pat.')
+    expect(text).toContain("## This Team's notes\n\nHere I am the editor.")
+    expect(text).toContain('`part` ("shared" or "team"')
+  })
+
+  test('an empty part is said to be empty, not left out', () => {
+    const text = userSection({ aboutYou: '', notes: '' })
+    expect(text).toContain('## USER.md (shared by every Team)\n\n(empty')
+    expect(text).toContain("## This Team's notes\n\n(empty)")
+  })
+
+  test('a Team that does not read About you is told its notes only, and no part to name', () => {
+    const text = userSection({ aboutYou: null, notes: 'Here I am the editor.' })
+    expect(text).toContain('Here I am the editor.')
+    expect(text).not.toMatch(/shared|every Team|`part`/)
+    expect(userSection({ aboutYou: null, notes: '' })).toContain(
+      "This Team's notes about the human are empty",
+    )
+  })
+})
+
+describe('Skills an Agent writes', () => {
+  let root: string
+  beforeEach(() => {
+    root = mkdtempSync(join(tmpdir(), 'bazilion-prompt-skills-'))
+    mkdirSync(join(root, 'agent'), { recursive: true })
+    mkdirSync(join(root, 'team'), { recursive: true })
+  })
+  afterEach(() => rmSync(root, { recursive: true, force: true }))
+
+  const skills = (options: Parameters<typeof buildSystemPromptSections>[1], attached: string[]) =>
+    buildSystemPromptSections(
+      { ...resolvedAgent(join(root, 'agent'), join(root, 'team')), skills: attached },
+      options,
+    ).find((section) => section.id === 'skills')?.text
+
+  test('an Agent with no skill is told when to write one, where its turn can', () => {
+    expect(skills({ canWriteSkills: true }, [])).toMatch(/^# Skills\n\nYou have no skills yet\./)
+    expect(skills({ canWriteSkills: true }, [])).toContain('`skill_write`')
+    // A helper's turn has no skill_write, and is told nothing about it.
+    expect(skills({}, [])).toBeUndefined()
+  })
+
+  test('an Agent with skills is told so above them', () => {
+    const attached = {
+      name: 'deploy-the-site',
+      description: 'Deploys.',
+      body: 'Run `make publish`.',
+      hostDir: '/skills/deploy-the-site',
+      sandboxDir: '/skills/0-deploy-the-site',
+    }
+    const text = skills({ canWriteSkills: true, skills: [attached] }, ['deploy-the-site']) ?? ''
+    expect(text).toContain('# Available Skills')
+    expect(text.indexOf('`skill_write`')).toBeGreaterThan(0)
+    expect(text.indexOf('`skill_write`')).toBeLessThan(text.indexOf('## deploy-the-site'))
+    expect(skills({ skills: [attached] }, ['deploy-the-site'])).not.toContain('skill_write')
+  })
+})

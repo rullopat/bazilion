@@ -62,8 +62,10 @@ function agentIn(agentDir: string, teamDir: string): ResolvedAgent {
       userMd: '',
       telegramTopicNameFormat: null,
       policyMode: 'open',
+      readsAboutYou: false,
       createdAt: 0,
     },
+    aboutYou: null,
     skills: [],
     contextWindowSetting: null,
   } as unknown as ResolvedAgent

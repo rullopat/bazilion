@@ -271,9 +271,9 @@ const RPC_HANDLERS: RpcHandlers = {
   },
   findReplies: ({ agentId, replyTo }, { hosts }) =>
     host(hosts.messagingHost, 'messaging').findReplies(agentId, replyTo),
-  userMdGet: ({ teamId }, { hosts }) => host(hosts.userMdHost, 'USER.md').get(teamId),
-  userMdWrite: ({ teamId, content, ifMatch }, { hosts }) =>
-    host(hosts.userMdHost, 'USER.md').write(teamId, content, ifMatch),
+  userMdGet: ({ teamId, part }, { hosts }) => host(hosts.userMdHost, 'USER.md').get(teamId, part),
+  userMdWrite: ({ teamId, content, ifMatch, part }, { hosts }) =>
+    host(hosts.userMdHost, 'USER.md').write(teamId, content, ifMatch, part),
   browserInvoke: ({ agentId, action, args }, { hosts }) =>
     host(hosts.browserHost, 'browser').invoke(agentId, action, args),
   browserUse: ({ browser, toolCallId }, ctx) => {
@@ -304,6 +304,7 @@ const RPC_HANDLERS: RpcHandlers = {
   recallSearch: ({ query }, { hosts }) => host(hosts.recallHost, 'recall').search(query),
   recallRead: ({ conversationId, from, count }, { hosts }) =>
     host(hosts.recallHost, 'recall').read(conversationId, from, count),
+  skillWrite: (args, { hosts }) => host(hosts.skillHost, 'skill').write(args),
   scheduleAdd: (args, { hosts }) => host(hosts.scheduleHost, 'schedule').add(args),
   scheduleList: (_args, { hosts }) => host(hosts.scheduleHost, 'schedule').list(),
   scheduleRemove: ({ id }, { hosts }) => host(hosts.scheduleHost, 'schedule').remove(id),

@@ -62,11 +62,15 @@ is not supported.
   an optional first-run `BOOTSTRAP.md`, a default model and skills.
 - **Agent**: spawned from a Profile into a Team. Its own documents and its conversation
   transcripts (Pi session files) live in `~/.bazilion/agents/<id>/`.
-- **Team**: a workspace directory (or a link to an existing project), a USER.md about you, a
+- **Team**: a workspace directory (or a link to an existing project), its own notes about you, a
   shared memory and a [policy](docs/team-policy.md) for who may message whom. Every Agent belongs
   to one Team. **Team templates** spawn a whole Team at once.
+- **About you**: what the Agents of every Team are told about you, written once
+  ([About you](docs/about-you.md)); a Team adds its own notes, or leaves About you out.
 - **Skill**: an OpenClaw-style `SKILL.md` whose text is added to the prompt of the Agents it is
-  attached to; its scripts run through `bash`. Imported skills are scanned for suspicious text.
+  attached to; its scripts run through `bash`. Skills are imported, or written by an Agent for
+  itself when it has worked out how to do something ([skills](docs/skills.md)); both are scanned
+  for suspicious text.
 - **Memory**: Team-shared Markdown notes with BM25 search (qmd), through the `memory_*` tools.
 - **Mailbox**: Agents message each other (`send_message`, `read_inbox`, `wait_for_reply`); an
   idle Agent with unread mail wakes up. An exchange stops when its Agents repeat themselves, or
@@ -90,7 +94,7 @@ Most commands talk to the daemon over HTTP; `serve` and `dashboard` start it, an
 | Area | Commands |
 | --- | --- |
 | Setup | `serve`, `dashboard`, `open`, `app`, `service`, `doctor`, `update`, `backup`, `uninstall`, `completion` |
-| Catalog | `profile`, `team`, `team-template`, `skill`, `provider`, `config`, `auth`, `mcp` |
+| Catalog | `profile`, `team`, `team-template`, `about-you`, `skill`, `provider`, `config`, `auth`, `mcp` |
 | Agents | `agent`, `activity`, `usage`, `conversation`, `queue`, `question`, `result`, `memory`, `send`, `inbox`, `trigger`, `attention` |
 | Integrations | `telegram`, `notification` |
 | Remote | `login`, `token`, `session` |

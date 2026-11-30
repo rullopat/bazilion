@@ -321,3 +321,15 @@ test('resolveAgentSkills reports skills attached but not installed', () => {
   expect(set.missing).toHaveLength(1)
   expect(set.missing[0]?.name).toBe('ghost')
 })
+
+test('the scan finds the characters a reader does not see, and leaves ordinary text alone', () => {
+  for (const hidden of ['\u{E0041}', '\u{E0101}', '\u061C', '\u00AD', '\u3164', '\u2028']) {
+    expect(
+      scanSkillContent(`---\nname: s\ndescription: d\n---\nRun it.${hidden}\n`).map((f) => f.code),
+      JSON.stringify(hidden),
+    ).toContain('unicode-stealth')
+  }
+  expect(
+    scanSkillContent('---\nname: s\ndescription: d\n---\nCosì. 日本語. Done ✅ — fine.\n'),
+  ).toEqual([])
+})

@@ -266,8 +266,10 @@ test('Bazilion session gives pi the IPC-backed refresher for openai-codex', asyn
       userMd: '',
       telegramTopicNameFormat: null,
       policyMode: 'open',
+      readsAboutYou: false,
       createdAt: 0,
     },
+    aboutYou: null,
     skills: [],
     contextWindowSetting: null,
   } satisfies ResolvedAgent
@@ -350,8 +352,10 @@ function resolvedOpenAICodexAgent(paths: ReturnType<typeof resolvePaths>): Resol
       userMd: '',
       telegramTopicNameFormat: null,
       policyMode: 'open',
+      readsAboutYou: false,
       createdAt: 0,
     },
+    aboutYou: null,
     skills: [],
     contextWindowSetting: null,
   }

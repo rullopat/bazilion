@@ -84,7 +84,7 @@ function lastActivityAt(db: BazilionDb, paths: Paths, agentId: string): number |
 // Agent's Telegram topic, the USER.md Agents keep up to date, which the Team panel loads again
 // when a turn ends).
 const ROSTER_QUERIES = [
-  'SELECT id, name, policy_mode, telegram_icon_color, telegram_topic_name_format, position FROM teams ORDER BY id',
+  'SELECT id, name, policy_mode, telegram_icon_color, telegram_topic_name_format, position, reads_about_you FROM teams ORDER BY id',
   `SELECT id, profile_id, name, model_override, status, reasoning_level, team_id,
      telegram_icon_emoji, telegram_mirror_mode, position FROM agents ORDER BY id`,
   'SELECT id, name, updated_at FROM profiles ORDER BY id',

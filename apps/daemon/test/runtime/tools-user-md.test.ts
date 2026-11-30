@@ -4,6 +4,7 @@ import { userMdTools } from '../../src/runtime/tools/user-md.ts'
 import type {
   UserMdGetResult,
   UserMdHost,
+  UserMdPart,
   UserMdWriteResult,
 } from '../../src/runtime/worker/ipc-protocol.ts'
 import { createToolRegistry } from '../fixtures/tool-registry.ts'
@@ -12,62 +13,81 @@ function etag(content: string): string {
   return createHash('sha256').update(content, 'utf8').digest('hex').slice(0, 16)
 }
 
-interface InMemoryStore {
-  current: Record<string, string>
-}
+type Store = Record<UserMdPart, string>
 
-function makeInMemoryHost(initial: Record<string, string> = {}): {
-  host: UserMdHost
-  store: InMemoryStore
-} {
-  const store: InMemoryStore = { current: { ...initial } }
+/** A host that keeps the two parts in memory; a call without `part` means the shared one. */
+function makeInMemoryHost(initial: Partial<Store> = {}): { host: UserMdHost; store: Store } {
+  const store: Store = { shared: '', team: '', ...initial }
   const host: UserMdHost = {
-    get(teamId): UserMdGetResult {
-      const content = store.current[teamId] ?? ''
-      return { content, etag: etag(content) }
+    get(_teamId, part = 'shared'): UserMdGetResult {
+      return { part, content: store[part], etag: etag(store[part]) }
     },
-    write(teamId, content, ifMatch): UserMdWriteResult {
-      const prev = store.current[teamId] ?? ''
-      if (etag(prev) !== ifMatch) {
-        throw new Error(`etag mismatch — current is ${etag(prev)}, you passed ${ifMatch}`)
+    write(_teamId, content, ifMatch, part = 'shared'): UserMdWriteResult {
+      if (etag(store[part]) !== ifMatch) {
+        throw new Error(`etag mismatch — current is ${etag(store[part])}, you passed ${ifMatch}`)
       }
-      store.current[teamId] = content
-      return { etag: etag(content), totalBytes: Buffer.byteLength(content, 'utf8') }
+      store[part] = content
+      return { part, etag: etag(content), totalBytes: Buffer.byteLength(content, 'utf8') }
     },
   }
   return { host, store }
 }
 
 describe('user_md_get + user_md_write', () => {
-  test('get returns content + etag on a fresh team', async () => {
+  test('get returns the shared part, its name and an etag when nothing is written', async () => {
     const { host } = makeInMemoryHost()
     const tools = createToolRegistry(userMdTools(host, 'g1'))
     const out = await tools.invoke('user_md_get', '{}')
-    expect(out).toContain('(USER.md is empty)')
+    expect(out).toContain('(USER.md (shared by every Team) is empty)')
+    expect(out).toContain('part: shared')
     expect(out).toMatch(/etag: [a-f0-9]{16}/)
   })
 
   test('get returns existing content + matching etag', async () => {
-    const { host } = makeInMemoryHost({ g1: 'Patrizio prefers Italian.' })
+    const { host } = makeInMemoryHost({ shared: 'Patrizio prefers Italian.' })
     const tools = createToolRegistry(userMdTools(host, 'g1'))
     const out = await tools.invoke('user_md_get', '{}')
     expect(out).toContain('Patrizio prefers Italian.')
     expect(out).toContain(`etag: ${etag('Patrizio prefers Italian.')}`)
   })
 
+  test('each part is read and written on its own', async () => {
+    const { host, store } = makeInMemoryHost({ shared: 'Everywhere', team: 'Here' })
+    const tools = createToolRegistry(userMdTools(host, 'g1'))
+    const notes = (await tools.invoke('user_md_get', JSON.stringify({ part: 'team' }))) as string
+    expect(notes).toContain('Here')
+    expect(notes).toContain('part: team')
+    const result = await tools.invoke(
+      'user_md_write',
+      JSON.stringify({ part: 'team', content: 'Here, the editor', if_match: etag('Here') }),
+    )
+    expect(result).toContain("wrote this Team's notes")
+    expect(store).toEqual({ shared: 'Everywhere', team: 'Here, the editor' })
+    // The etag of one part does not open the other.
+    await expect(
+      tools.invoke(
+        'user_md_write',
+        JSON.stringify({ part: 'shared', content: 'x', if_match: etag('Here, the editor') }),
+      ),
+    ).rejects.toThrow(/etag mismatch/i)
+    await expect(tools.invoke('user_md_get', JSON.stringify({ part: 'everyone' }))).rejects.toThrow(
+      /"shared" or "team"/,
+    )
+  })
+
   test('write succeeds when if_match equals the current etag', async () => {
-    const { host, store } = makeInMemoryHost({ g1: 'old' })
+    const { host, store } = makeInMemoryHost({ shared: 'old' })
     const tools = createToolRegistry(userMdTools(host, 'g1'))
     const result = await tools.invoke(
       'user_md_write',
       JSON.stringify({ content: 'new content', if_match: etag('old') }),
     )
-    expect(result).toContain('wrote USER.md')
-    expect(store.current.g1).toBe('new content')
+    expect(result).toContain('wrote USER.md (shared by every Team)')
+    expect(store.shared).toBe('new content')
   })
 
   test('write fails with a conflict when if_match is stale', async () => {
-    const { host, store } = makeInMemoryHost({ g1: 'fresh' })
+    const { host, store } = makeInMemoryHost({ shared: 'fresh' })
     const tools = createToolRegistry(userMdTools(host, 'g1'))
     await expect(
       tools.invoke(
@@ -76,7 +96,7 @@ describe('user_md_get + user_md_write', () => {
       ),
     ).rejects.toThrow(/etag mismatch/i)
     // Prior content untouched.
-    expect(store.current.g1).toBe('fresh')
+    expect(store.shared).toBe('fresh')
   })
 
   test('write rejects when if_match is missing', async () => {
@@ -88,9 +108,9 @@ describe('user_md_get + user_md_write', () => {
   })
 
   test('two-agent read-modify-write: second agent must re-read after conflict', async () => {
-    const { host } = makeInMemoryHost({ g1: 'shared' })
+    const { host } = makeInMemoryHost({ shared: 'shared' })
     const toolsA = createToolRegistry(userMdTools(host, 'g1'))
-    const toolsB = createToolRegistry(userMdTools(host, 'g1'))
+    const toolsB = createToolRegistry(userMdTools(host, 'g2'))
 
     // Both read at the same etag.
     const etagShared = etag('shared')
@@ -101,7 +121,7 @@ describe('user_md_get + user_md_write', () => {
       JSON.stringify({ content: 'shared\nfrom A', if_match: etagShared }),
     )
 
-    // B writes with the now-stale etag — fails.
+    // B, in another Team, writes with the now-stale etag — fails.
     await expect(
       toolsB.invoke(
         'user_md_write',
@@ -118,5 +138,34 @@ describe('user_md_get + user_md_write', () => {
       'user_md_write',
       JSON.stringify({ content: 'shared\nfrom A and B', if_match: newEtag }),
     )
+  })
+
+  test('in a Team that does not read the shared part the tools know its notes only', async () => {
+    const { host, store } = makeInMemoryHost({ shared: 'Everywhere', team: 'Here' })
+    const handlers = userMdTools(host, 'g1', { shared: false })
+    for (const handler of handlers) {
+      expect(JSON.stringify(handler.def)).not.toMatch(/shared|every Team/)
+    }
+    const tools = createToolRegistry(handlers)
+    const out = (await tools.invoke('user_md_get', '{}')) as string
+    expect(out).toContain('Here')
+    expect(out).not.toContain('Everywhere')
+    await tools.invoke(
+      'user_md_write',
+      JSON.stringify({ content: 'Here too', if_match: etag('Here') }),
+    )
+    expect(store).toEqual({ shared: 'Everywhere', team: 'Here too' })
+    // A call that names the shared part all the same (the Team read it a moment ago) is
+    // refused: it is neither answered from the notes nor written to them under that name.
+    await expect(tools.invoke('user_md_get', JSON.stringify({ part: 'shared' }))).rejects.toThrow(
+      /does not read the shared USER\.md/,
+    )
+    await expect(
+      tools.invoke(
+        'user_md_write',
+        JSON.stringify({ part: 'shared', content: 'x', if_match: etag('Here too') }),
+      ),
+    ).rejects.toThrow(/does not read the shared USER\.md/)
+    expect(store).toEqual({ shared: 'Everywhere', team: 'Here too' })
   })
 })

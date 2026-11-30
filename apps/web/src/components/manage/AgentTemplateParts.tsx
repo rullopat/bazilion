@@ -54,7 +54,7 @@ const SKILL_MODES = [
   {
     value: 'all',
     label: 'All skills',
-    hint: 'Every installed skill, including ones imported later.',
+    hint: 'Every imported skill, including ones imported later. Not the ones Agents write for themselves.',
   },
   { value: 'selected', label: 'Chosen skills', hint: 'Only the ones ticked below.' },
 ] as const

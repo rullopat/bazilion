@@ -107,7 +107,7 @@ export function SpawnTeamModal({
                 htmlFor="spawn-team-user-md"
                 className="m-0 text-sm font-semibold text-foreground"
               >
-                USER.md
+                About you in this Team
               </label>
               <textarea
                 id="spawn-team-user-md"
@@ -118,7 +118,8 @@ export function SpawnTeamModal({
                 className="mt-1.5 font-mono text-sm leading-[1.55]"
               />
               <span className="mt-1 block text-xs text-muted-foreground">
-                What every Agent of the new Team knows about you. It starts from the template’s.
+                What holds in the new Team only: its Agents are told About you as well. It starts
+                from the template’s.
               </span>
             </div>
           </>

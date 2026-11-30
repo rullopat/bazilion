@@ -7,7 +7,7 @@ Telegram, Results, questions and notifications.
 ## Model
 
 - **Profiles** are reusable Agent templates.
-- **Teams** own a workspace, USER.md, shared memory, their members and their policy.
+- **Teams** own a workspace, their notes about you, shared memory, their members and their policy.
   Every Agent belongs to exactly one Team.
 - **Team templates** are reusable rosters: one slot (profile and Agent name) per Agent, plus allow
   edges between slots and a policy mode. Spawning a template creates the Agents and their edges.
@@ -90,5 +90,5 @@ and `/api/team-templates` (`GET`, `POST`, `PUT /:id`,
 `DELETE /:id`, `POST /:id/spawn`).
 
 In a template, edges name slots by position (`0` is the first slot) or `outside`. Spawning into a
-new Team copies the template's USER.md and mode; spawning into an existing Team adds the Agents and
+new Team copies the template's USER.md (as the Team's notes about you) and mode; spawning into an existing Team adds the Agents and
 their edges and keeps the Team's mode.

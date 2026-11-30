@@ -495,8 +495,10 @@ function resolvedAgent(agentDir: string, teamDir: string): ResolvedAgent {
       userMd: '',
       telegramTopicNameFormat: null,
       policyMode: 'open',
+      readsAboutYou: false,
       createdAt: 0,
     },
+    aboutYou: null,
     skills: [],
     contextWindowSetting: null,
   }
@@ -514,8 +516,8 @@ function scopedHosts(): {
       findReplies: () => [],
     },
     userMdHost: {
-      get: () => ({ content: '', etag: 'unused' }),
-      write: () => ({ etag: 'unused', totalBytes: 0 }),
+      get: () => ({ part: 'team', content: '', etag: 'unused' }),
+      write: () => ({ part: 'team', etag: 'unused', totalBytes: 0 }),
     },
   }
 }

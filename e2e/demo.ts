@@ -4,6 +4,7 @@
 // the stand-in model's script for each conversation. Every name, key and file is invented.
 
 import { execFileSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import {
   appendFileSync,
   mkdirSync,
@@ -32,6 +33,13 @@ function scratchDir(prefix: string): string {
 }
 
 export const DEMO_MODEL = 'paper-coder-32b'
+
+/** About you in the demo: what every Team's Agents are told about the owner. */
+export const DEMO_ABOUT_YOU =
+  '# About me\n\nI run Paperboat, a small note-taking app. I like short answers and plain language.\n'
+/** What an Agent adds to it when asked (the script below), and the skill one writes. */
+export const DEMO_ABOUT_YOU_LEARNED = `${DEMO_ABOUT_YOU}\nI read reports on my phone in the morning: keep them to one screen.\n`
+export const DEMO_WRITTEN_SKILL = 'publish-release-notes'
 
 export type DemoIds = Record<
   'mira' | 'dev' | 'pixel' | 'quill' | 'baziu' | 'scout' | 'sage',
@@ -135,6 +143,53 @@ Thank you for writing with us.
 /** The stand-in model's script for each conversation of the demo. */
 export function demoScripts(ids: () => Partial<DemoIds>): Script[] {
   return [
+    {
+      // BAZ-104: an Agent writes down how it does something, as a skill of its own.
+      match: /remember how to publish the release notes/i,
+      steps: () => [
+        {
+          text: 'Writing it down as a skill.',
+          tools: [
+            {
+              name: 'skill_write',
+              args: {
+                name: DEMO_WRITTEN_SKILL,
+                description:
+                  'How Paperboat release notes are published. Use it when a release is ready to announce.',
+                body: [
+                  '# Publish the release notes',
+                  '',
+                  '1. Write the notes in `notes/release.md`: what is new first, fixes after.',
+                  '2. Run `make notes` and open `dist/notes.html` to check the links.',
+                  '3. Ask Mira before anything goes to the mailing list.',
+                ].join('\n'),
+              },
+            },
+          ],
+        },
+        { text: 'Saved. From my next turn I have it as the skill publish-release-notes.' },
+      ],
+    },
+    {
+      // BAZ-108: what an Agent learns about the owner goes to About you, which every Team reads.
+      match: /i read reports on my phone/i,
+      steps: () => [
+        { tools: [{ name: 'user_md_get', args: { part: 'shared' } }] },
+        {
+          tools: [
+            {
+              name: 'user_md_write',
+              args: {
+                part: 'shared',
+                content: DEMO_ABOUT_YOU_LEARNED,
+                if_match: createHash('sha256').update(DEMO_ABOUT_YOU).digest('hex').slice(0, 16),
+              },
+            },
+          ],
+        },
+        { text: 'Noted for every Team: reports that fit one phone screen.' },
+      ],
+    },
     {
       // BAZ-100: an MCP connection's tools found when needed, then one script for several calls.
       match: /what changed in the last release/i,
@@ -568,11 +623,12 @@ export async function seedDemoBase(instance: Instance, launchSite: string): Prom
       ],
     },
   })
+  await instance.api('/api/about-you', { method: 'PUT', body: { text: DEMO_ABOUT_YOU } })
   await instance.api('/api/teams/launch/user-md', {
     method: 'PUT',
     body: {
       userMd:
-        '# About me\n\nI run Paperboat, a small note-taking app. I like short answers and plain language.\n\n# This Team\n\nWe are shipping Paperboat 2.0 on Friday. Mira coordinates; ask her before changing scope.\n',
+        '# This Team\n\nWe are shipping Paperboat 2.0 on Friday. Mira coordinates; ask her before changing scope.\n',
     },
   })
   return all

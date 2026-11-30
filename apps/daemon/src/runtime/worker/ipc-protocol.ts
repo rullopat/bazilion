@@ -36,9 +36,9 @@ export interface RpcMethods {
   listInbox: { args: { agentId: string; unreadOnly: boolean }; result: Message[] }
   markRead: { args: { messageId: string }; result: null }
   findReplies: { args: { agentId: string; replyTo: string }; result: Message[] }
-  userMdGet: { args: { teamId: string }; result: UserMdGetResult }
+  userMdGet: { args: { teamId: string; part?: UserMdPart }; result: UserMdGetResult }
   userMdWrite: {
-    args: { teamId: string; content: string; ifMatch: string }
+    args: { teamId: string; content: string; ifMatch: string; part?: UserMdPart }
     result: UserMdWriteResult
   }
   browserInvoke: {
@@ -70,6 +70,7 @@ export interface RpcMethods {
   jobStop: { args: { id: string }; result: Job }
   recallSearch: { args: { query: string }; result: string }
   recallRead: { args: { conversationId: string; from: number; count?: number }; result: string }
+  skillWrite: { args: SkillWriteArgs; result: SkillWriteResult }
   scheduleAdd: { args: ScheduleAddArgs; result: ScheduleEntry }
   scheduleList: { args: Record<string, never>; result: ScheduleEntry[] }
   scheduleRemove: { args: { id: string }; result: ScheduleEntry }
@@ -175,6 +176,26 @@ export type SecretRequestResult =
   | { kind: 'stored'; secret: AgentSecret }
 
 /** A schedule the Agent sets: the message and exactly one of the timings. */
+export interface SkillWriteArgs {
+  name: string
+  description: string
+  body: string
+}
+
+export interface SkillWriteResult {
+  name: string
+  /** False when the Agent rewrote a skill it had written before. */
+  created: boolean
+  /** Whether the Agent has it attached: one the owner detached stays detached. */
+  attached: boolean
+  bytes: number
+}
+
+/** The skills an Agent writes for itself (`skill_write`); the daemon knows which Agent asks. */
+export interface SkillHost {
+  write(args: SkillWriteArgs): SkillWriteResult | Promise<SkillWriteResult>
+}
+
 export interface ScheduleAddArgs {
   message: string
   /** Once, at a time on the daemon's clock ("2026-11-28 09:00") or with an offset. */
@@ -255,13 +276,22 @@ export interface SendMessageArgs {
   replyTo: string | null
 }
 
+/**
+ * What Agents are told about the human is in two parts: `shared`, About you, which the Agents of
+ * every Team read, and `team`, the Team's own notes.
+ */
+export type UserMdPart = 'shared' | 'team'
+
 export interface UserMdGetResult {
+  /** The part that was read: the one asked for, or the one a call without `part` means. */
+  part: UserMdPart
   content: string
   /** Short content-derived hash. Pass back in `ifMatch` on the next write. */
   etag: string
 }
 
 export interface UserMdWriteResult {
+  part: UserMdPart
   /** Etag of the newly-stored content — pass to the next write. */
   etag: string
   totalBytes: number
@@ -384,15 +414,18 @@ export interface MessagingHost {
 }
 
 /**
- * The team-shared USER.md, with optimistic concurrency: `get` returns a content hash, `write`
- * must echo it back and fails with a conflict the model handles by re-reading.
+ * What Agents are told about the human, with optimistic concurrency: `get` returns a content
+ * hash, `write` must echo it back and fails with a conflict the model handles by re-reading.
+ * Without `part` a call means the shared one, or the Team's notes in a Team that does not read
+ * the shared one.
  */
 export interface UserMdHost {
-  get(teamId: string): UserMdGetResult | Promise<UserMdGetResult>
+  get(teamId: string, part?: UserMdPart): UserMdGetResult | Promise<UserMdGetResult>
   write(
     teamId: string,
     content: string,
     ifMatch: string,
+    part?: UserMdPart,
   ): UserMdWriteResult | Promise<UserMdWriteResult>
 }
 
@@ -584,6 +617,8 @@ export interface WorkerHosts {
   jobHost?: JobHost
   recallHost?: RecallHost
   scheduleHost?: ScheduleHost
+  /** Not in a helper's turn: a skill is written in the Agent's own turns. */
+  skillHost?: SkillHost
   secretHost?: Pick<SecretHost, 'list'>
   helperHost?: HelperHost
   workspaceHost?: WorkspaceHost

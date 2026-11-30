@@ -324,7 +324,7 @@ function Inspector({
             htmlFor="team-template-user-md"
             className="m-0 text-sm font-semibold text-foreground"
           >
-            USER.md
+            About you in this Team
           </label>
           <textarea
             id="team-template-user-md"
@@ -337,7 +337,8 @@ function Inspector({
             className="mt-1.5 font-mono text-[0.85em]"
           />
           <span className="mt-1 block text-xs text-muted-foreground">
-            What every Agent of a Team spawned from it knows about you.
+            The notes about you a Team spawned from it starts with, beside About you, which every
+            Team shares.
           </span>
         </div>
         <div>

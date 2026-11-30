@@ -13,6 +13,7 @@ import { DomainError } from '../errors.ts'
 import type { Paths } from '../paths.ts'
 import { loadProfile } from '../profile/load.ts'
 import * as agentRepo from '../repos/agents.ts'
+import * as skillMetaRepo from '../repos/skillMeta.ts'
 import * as teamRepo from '../repos/teams.ts'
 import { discoverSkills } from '../skills/discover.ts'
 
@@ -110,11 +111,15 @@ export function spawnAgent(db: BazilionDb, paths: Paths, input: SpawnAgentInput)
       })
 
       // Skills come from the profile only — `skills_mode='all'` attaches every
-      // installed skill, `'selected'` attaches the profile's default list.
+      // imported skill, `'selected'` attaches the profile's default list.
       // Per-agent skill changes happen post-spawn via `agent skill add/rm`.
+      // A skill an Agent wrote for itself is its author's: "all" leaves those out (BAZ-104).
+      const written = skillMetaRepo.writtenNames(db)
       const skills =
         loaded.profile.skillsMode === 'all'
-          ? discoverSkills(paths).map((s) => s.name)
+          ? discoverSkills(paths)
+              .map((s) => s.name)
+              .filter((name) => !written.has(name))
           : loaded.defaultSkills
       for (const s of skills) agentRepo.attachSkill(db, id, s)
 

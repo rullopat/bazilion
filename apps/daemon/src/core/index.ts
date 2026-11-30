@@ -35,6 +35,7 @@ export {
   DEFAULT_SOUL,
 } from './profile/templates.ts'
 export { updateProfile } from './profile/update.ts'
+export * as aboutYouRepo from './repos/aboutYou.ts'
 export * as agentRepo from './repos/agents.ts'
 export * as commandRuleRepo from './repos/commandRules.ts'
 export { openConfig } from './repos/config.ts'
@@ -65,11 +66,17 @@ export {
   setupMissing,
   setupState,
 } from './setup.ts'
-export { discoverSkills } from './skills/discover.ts'
+export { type DiscoveredSkill, discoverSkills } from './skills/discover.ts'
 export { importSkills, SkillScanBlockedError } from './skills/import.ts'
-export { parseSkillFile } from './skills/parse.ts'
+export { parseSkillContent, parseSkillFile } from './skills/parse.ts'
 export { resolveAgentSkills } from './skills/resolve.ts'
 export { scanSkillContent } from './skills/scan.ts'
+export {
+  composeSkill,
+  SkillScanRefusedError,
+  writeAgentSkill,
+  writeSkillFile,
+} from './skills/write.ts'
 export { deleteTeam } from './team/delete.ts'
 export { registerTeam } from './team/register.ts'
 export { mayMessage } from './team-policy/authorization.ts'
