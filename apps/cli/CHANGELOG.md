@@ -1,5 +1,21 @@
 # bazilion
 
+## 0.71.0
+
+### Minor Changes
+
+- [#153](https://github.com/rullopat/bazilion/pull/153) [`539a0a8`](https://github.com/rullopat/bazilion/commit/539a0a84f92fded57a77661fcc8d2e2f02fb63be) Thanks [@rullopat](https://github.com/rullopat)! - **Bazilion on a phone or tablet: on the home screen, and notified while it is closed.** Opened through the private gateway, Bazilion is added to the home screen and runs in its own window. **Notify me on this device**, in the person menu, turns notifications on for that device: when an Agent starts waiting for you (a question, a command to approve), and when it ends a turn of a conversation with you, with the start of its reply: your own message, and what the Agent goes on with for it afterwards (a background job that ended, a teammate's reply). A schedule, a Telegram turn and a request from another Agent notify no device. They arrive also while Bazilion is closed, sent through the browser's push service, encrypted for that one browser; nothing is sent while a Bazilion page has the focus on any of your devices, and an Agent that still waits when you stop looking is announced then. **Setup → Access** lists the devices, with a test and a removal for each, as does `bazilion notification devices`, `test` and `remove-device`. A browser without a push service is notified by an open tab, as before. The database moves to schema 9.
+
+- [#153](https://github.com/rullopat/bazilion/pull/153) [`539a0a8`](https://github.com/rullopat/bazilion/commit/539a0a84f92fded57a77661fcc8d2e2f02fb63be) Thanks [@rullopat](https://github.com/rullopat)! - **Backups on a schedule.** Bazilion makes the archive of `bazilion backup create` by itself, every day or every week, into a folder you name: the **Backup** card under **Setup → System**, or `bazilion config set BACKUP_DIR <folder>` and `BACKUP_SCHEDULE daily`. It keeps the newest seven unless `BACKUP_KEEP` says otherwise, encrypts them when `BACKUP_RECIPIENT` names an age recipient, and says on the System page and in `bazilion backup status` and `bazilion doctor` when one failed. The folder must be outside the Bazilion home and outside every project a Team links to. Off until you switch it on.
+
+### Patch Changes
+
+- [#153](https://github.com/rullopat/bazilion/pull/153) [`539a0a8`](https://github.com/rullopat/bazilion/commit/539a0a84f92fded57a77661fcc8d2e2f02fb63be) Thanks [@rullopat](https://github.com/rullopat)! - **A backup that meets a file it cannot read no longer ends the daemon.** A file in a Team folder that its owner may not read, or a folder removed while the archive was being made, could end the daemon during **Download backup** or `bazilion backup create`. The backup now fails and says which file; an archive that leaves a file out is never handed over as whole.
+
+- [#153](https://github.com/rullopat/bazilion/pull/153) [`539a0a8`](https://github.com/rullopat/bazilion/commit/539a0a84f92fded57a77661fcc8d2e2f02fb63be) Thanks [@rullopat](https://github.com/rullopat)! - **An Agent's browser no longer opens a debugging port.** Before, each Agent's Chrome listened on a port of this computer that answered anyone: another user of the same computer could attach to it and use its pages and logins, and the Security guide advised switching the browser off on a shared computer. The daemon now drives the browser over a pipe, and the one address it opens for that answers only to a secret that never leaves its memory.
+
+- [#153](https://github.com/rullopat/bazilion/pull/153) [`539a0a8`](https://github.com/rullopat/bazilion/commit/539a0a84f92fded57a77661fcc8d2e2f02fb63be) Thanks [@rullopat](https://github.com/rullopat)! - **A private way to report a vulnerability.** `SECURITY.md` says how: the repository's **Security** tab, **Report a vulnerability**, which only the maintainers read.
+
 ## 0.70.1
 
 ### Patch Changes
