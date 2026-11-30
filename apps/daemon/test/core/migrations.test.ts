@@ -290,6 +290,34 @@ test('an upgrade keeps the imported skills as they were recorded, with no author
   }
 })
 
+test('the Team templates there are go on making Teams that read About you', () => {
+  const path = join(home, 'bazilion.db')
+  writeUnversionedHome(path)
+  const seed = openDb(path)
+  seed.raw.exec(`
+    INSERT INTO team_templates (id, name, user_md, policy_mode, created_at, updated_at)
+      VALUES ('review', 'Review', '# Review', 'restricted', 1, 2);
+  `)
+  seed.close()
+  const db = openDb(path)
+  try {
+    initSchema(db, { copyDir: join(home, 'upgrades') })
+    expect(db.raw.query('SELECT * FROM team_templates').all()).toEqual([
+      {
+        id: 'review',
+        name: 'Review',
+        user_md: '# Review',
+        policy_mode: 'restricted',
+        created_at: 1,
+        updated_at: 2,
+        reads_about_you: 1,
+      },
+    ])
+  } finally {
+    db.close()
+  }
+})
+
 test('a home without a Default Team, or with an empty one, starts with no About you', () => {
   for (const [name, defaultTeam] of [
     ['none', ''],
@@ -544,6 +572,9 @@ const SHIPPED_MIGRATIONS: Record<string, string> = {
   // 0.70.0: About you for every Team, and who wrote a skill.
   '006-about-you.sql': '180499d88e9b1c416383eb2cd7870e151c47650ec552afd5e070ef964e4e39b9',
   '007-skill-authors.sql': 'fdb8b125456f5ffe25c71640ec3248e5b0addf8d49879cc1546fa32af75b3dc5',
+  // 0.70.1: a Team template remembers whether its Teams read About you.
+  '008-team-template-about-you.sql':
+    'c00af212489efa16b7471f8545b1b067d069a5a03939596565c3edefb5ed3d40',
 }
 
 test('migrations that releases shipped are unchanged', () => {

@@ -8,6 +8,8 @@ export interface RegisterTeamRequest {
    * one, so agents work on an existing project tree.
    */
   link?: string
+  /** Whether its Agents are told About you. Default: yes. */
+  readsAboutYou?: boolean
 }
 
 /** Body for `PUT /api/teams/:id/user-md`. */

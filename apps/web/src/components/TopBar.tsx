@@ -50,7 +50,8 @@ const THEME_LABELS: Record<ThemeMode, { label: string; icon: typeof Sun }> = {
   dark: { label: 'Dark', icon: Moon },
 }
 
-export function TopBar() {
+/** `settled`: first run is over, so the daemon answers more than the Setup pages need. */
+export function TopBar({ settled }: { settled: boolean }) {
   const pathname = useRouterState({ select: (state) => state.location.pathname })
   const [paletteOpen, setPaletteOpen] = useState(false)
   const [shortcutsOpen, setShortcutsOpen] = useState(false)
@@ -175,6 +176,7 @@ export function TopBar() {
       </div>
 
       <JumpPalette
+        lists={settled}
         open={paletteOpen}
         onClose={() => setPaletteOpen(false)}
         onShowShortcuts={() => setShortcutsOpen(true)}

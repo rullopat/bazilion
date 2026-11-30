@@ -19,13 +19,13 @@ import { registerTeam } from '../team/register.ts'
 
 /**
  * Spawn one Agent per template slot into `teamId` and add the template's edges between
- * them. An unknown `teamId` becomes a new Team with the template's USER.md and mode; an
- * existing Team keeps its USER.md and mode.
+ * them. An unknown `teamId` becomes a new Team with the template's USER.md and mode, which
+ * reads About you or not as the template says; an existing Team keeps its own.
  */
 export function spawnTeamTemplate(
   db: BazilionDb,
   paths: Paths,
-  input: { templateId: string; teamId: string; userMd?: string },
+  input: { templateId: string; teamId: string; userMd?: string; readsAboutYou?: boolean },
 ): { agents: Agent[]; team: TeamPolicy } {
   const template = teamTemplateRepo.get(db, input.templateId)
   if (!template) throw new DomainError(404, `team template not found: ${input.templateId}`)
@@ -39,7 +39,12 @@ export function spawnTeamTemplate(
         const userMd = input.userMd ?? template.userMd ?? undefined
         registerTeam(
           db,
-          { id: input.teamId, ...(userMd ? { userMd } : {}), policyMode: template.policyMode },
+          {
+            id: input.teamId,
+            ...(userMd ? { userMd } : {}),
+            policyMode: template.policyMode,
+            readsAboutYou: input.readsAboutYou ?? template.readsAboutYou,
+          },
           paths,
         )
         teamCreated = true
@@ -108,6 +113,7 @@ export function saveTeamAsTemplate(
     name: input.name,
     userMd: team.userMd,
     policyMode: team.policyMode,
+    readsAboutYou: team.readsAboutYou,
     slots: policy.members.map((agent) => ({
       profileId: agent.profileId,
       agentName: agent.name,

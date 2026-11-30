@@ -32,20 +32,27 @@ function toTeam(r: RawTeam, paths: Paths): Team {
 
 export function insert(
   db: BazilionDb,
-  g: { id: string; name: string; userMd?: string; policyMode?: TeamPolicyMode },
+  g: {
+    id: string
+    name: string
+    userMd?: string
+    policyMode?: TeamPolicyMode
+    readsAboutYou?: boolean
+  },
   paths: Paths,
 ): Team {
   const now = Date.now()
   // A fresh Team's own notes are empty: the operator writes them, or its Agents do (the system
   // prompt tells them how). Callers that pass content, such as a Team template's spawn, keep it.
-  // It reads About you, as every Team does until the operator says otherwise.
+  // It reads About you unless the operator said otherwise when making it.
   const userMd = g.userMd ?? ''
   const policyMode = g.policyMode ?? 'open'
+  const readsAboutYou = g.readsAboutYou ?? true
   // A new Team goes at the end of the list.
   db.raw.run(
-    `INSERT INTO teams (id, name, user_md, policy_mode, created_at, position)
-     VALUES (?, ?, ?, ?, ?, (SELECT COALESCE(MAX(position) + 1, 0) FROM teams))`,
-    [g.id, g.name, userMd, policyMode, now],
+    `INSERT INTO teams (id, name, user_md, policy_mode, reads_about_you, created_at, position)
+     VALUES (?, ?, ?, ?, ?, ?, (SELECT COALESCE(MAX(position) + 1, 0) FROM teams))`,
+    [g.id, g.name, userMd, policyMode, readsAboutYou ? 1 : 0, now],
   )
   return {
     id: g.id,
@@ -54,7 +61,7 @@ export function insert(
     userMd,
     telegramTopicNameFormat: null,
     policyMode,
-    readsAboutYou: true,
+    readsAboutYou,
     createdAt: now,
   }
 }

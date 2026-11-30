@@ -40,12 +40,16 @@ teamTemplatesRouter.post('/:id/spawn', async (c) => {
   const body = await jsonBody<SpawnTeamTemplateRequest>(c)
   const teamId = typeof body?.teamId === 'string' ? body.teamId.trim() : ''
   if (!teamId) return c.json({ error: 'teamId is required' }, 400)
+  if (body?.readsAboutYou !== undefined && typeof body.readsAboutYou !== 'boolean') {
+    return c.json({ error: 'readsAboutYou must be true or false' }, 400)
+  }
   const { db, paths } = getCtx()
   return c.json(
     spawnTeamTemplate(db, paths, {
       templateId: c.req.param('id'),
       teamId,
       ...(typeof body?.userMd === 'string' ? { userMd: body.userMd } : {}),
+      ...(typeof body?.readsAboutYou === 'boolean' ? { readsAboutYou: body.readsAboutYou } : {}),
     }),
     201,
   )

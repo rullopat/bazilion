@@ -845,17 +845,33 @@ test('first run connects a model, asks where commands run, and only then makes t
     await session.go('/')
     await pw(page).toHaveURL(/\/welcome$/)
     // Setup stays open, About you included: it can be written before the first Agent is made.
-    // In a browser of its own: a Setup page's header asks for what is still closed (Attention,
-    // the live feed), and those refusals are not this page's.
+    // Its pages ask the daemon for nothing it refuses before first run is settled: not the
+    // Attention count, not the live feed.
     const setup = await signIn(browser, own)
     try {
+      for (const path of [
+        '/config',
+        '/config/tools',
+        '/config/mcp',
+        '/config/telegram',
+        '/config/access',
+        '/config/system',
+      ]) {
+        await setup.go(path)
+        // No card says it could not load what it shows.
+        await pw(setup.page.getByText('That did not work.')).toHaveCount(0)
+      }
+      // The header's Jump to opens on the pages there are, and asks for no list.
+      await setup.page.getByRole('button', { name: /Jump to or do anything/ }).click()
+      await pw(setup.page.getByRole('option', { name: /Setup/ }).first()).toBeVisible()
+      await setup.page.keyboard.press('Escape')
       await setup.go('/config/about-you')
       const about = setup.page.getByRole('region', { name: 'About you' })
       await about.getByLabel('About you').fill('I am Pat.')
       await about.getByRole('button', { name: 'Save' }).click()
       await pw(about).toContainText('Saved. Agents read it from their next turn.')
       await pw(setup.page.getByRole('region', { name: 'Teams' })).toHaveCount(0)
-      expect(setup.problems.filter((problem) => /about-you|page error/.test(problem))).toEqual([])
+      expect(setup.problems).toEqual([])
     } finally {
       await setup.close()
     }
@@ -1367,5 +1383,82 @@ test('About you is written once for every Team; a Team adds its notes, and can l
     await instance.api('/api/about-you', { method: 'PUT', body: { text: DEMO_ABOUT_YOU } })
     await instance.api('/api/teams/research/about-you', { method: 'PUT', body: { reads: true } })
     await instance.api('/api/teams/research/user-md', { method: 'PUT', body: { userMd: '' } })
+  }
+})
+
+test('making a Team asks whether it reads About you, and a template keeps the answer', async () => {
+  const reads = async (teamId: string) =>
+    (await instance.api<{ readsAboutYou: boolean }>(`/api/teams/${teamId}`)).readsAboutYou
+  try {
+    const session = await open()
+    const page = session.page
+
+    // Create a Team: the switch is there, on; off for a Team that works for someone else.
+    await session.go('/teams')
+    await page.getByRole('button', { name: 'Create a Team' }).first().click()
+    const create = page.getByRole('dialog', { name: 'Create a Team' })
+    await create.getByLabel('Name').fill('Client work')
+    const asked = create.getByRole('switch', { name: 'Read About you' })
+    await pw(asked).toBeChecked()
+    await asked.click()
+    await create.getByRole('button', { name: 'Create Team' }).click()
+    await pw(create).toHaveCount(0)
+    expect(await reads('client-work')).toBe(false)
+    // Its card says so.
+    await session.go('/?team=client-work&panel=team&section=user-md')
+    await pw(
+      page
+        .getByRole('region', { name: 'About you in this Team' })
+        .getByRole('switch', { name: 'Read About you' }),
+    ).not.toBeChecked()
+
+    // A template for such Teams: its page has the switch, off, and a Team made from it starts
+    // that way, unless the dialog says otherwise for that one Team.
+    await instance.api('/api/team-templates', {
+      body: {
+        id: 'for-clients',
+        name: 'For clients',
+        readsAboutYou: false,
+        slots: [{ profileId: 'default', agentName: 'Lead' }],
+      },
+    })
+    await session.go('/templates/teams/for-clients')
+    await pw(page.getByRole('switch', { name: 'Read About you' })).not.toBeChecked()
+    expect(await accessibilityProblems(page, 'a Team template with the About you switch')).toEqual(
+      [],
+    )
+    await page.getByRole('button', { name: 'Use this template' }).click()
+    const use = page.getByRole('dialog', { name: 'Use For clients' })
+    await use.getByLabel('ID of the new Team').fill('acme')
+    await pw(use.getByRole('switch', { name: 'Read About you' })).not.toBeChecked()
+    // Once the dialog has faded in: its colours are measured as they are shown.
+    await page.waitForTimeout(600)
+    expect(await accessibilityProblems(page, 'using a Team template')).toEqual([])
+    await use.getByRole('button', { name: 'Add 1 Agent' }).click()
+    await pw(use).toHaveCount(0)
+    expect(await reads('acme')).toBe(false)
+
+    await session.go('/templates/teams/for-clients')
+    await page.getByRole('button', { name: 'Use this template' }).click()
+    const again = page.getByRole('dialog', { name: 'Use For clients' })
+    await again.getByLabel('ID of the new Team').fill('friends')
+    await again.getByRole('switch', { name: 'Read About you' }).click()
+    await again.getByRole('button', { name: 'Add 1 Agent' }).click()
+    await pw(again).toHaveCount(0)
+    expect(await reads('friends')).toBe(true)
+    expect(session.problems).toEqual([])
+  } finally {
+    for (const team of ['acme', 'friends']) {
+      const agents = await instance
+        .api<{ id: string; teamId: string }[]>('/api/agents')
+        .catch(() => [])
+      for (const agent of agents.filter((entry) => entry.teamId === team)) {
+        await instance.api(`/api/agents/${agent.id}`, { method: 'DELETE' }).catch(() => {})
+      }
+    }
+    for (const team of ['client-work', 'acme', 'friends']) {
+      await instance.api(`/api/teams/${team}`, { method: 'DELETE' }).catch(() => {})
+    }
+    await instance.api('/api/team-templates/for-clients', { method: 'DELETE' }).catch(() => {})
   }
 })

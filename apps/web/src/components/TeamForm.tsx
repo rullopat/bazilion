@@ -4,18 +4,18 @@ import { api, errorMessage } from '../lib/api'
 import { slugify, slugProblem } from '../lib/manage'
 import { Button } from './Button'
 import { DialogActions } from './Dialog'
-import { ChoiceCards, TextField } from './ui/form'
+import { ChoiceCards, SwitchRow, TextField } from './ui/form'
 import { Notice } from './ui/parts'
 
 type Place = 'new' | 'link'
 
 /** What creating a Team sends, or what is still wrong with the form. */
 export function teamRequest(
-  draft: { name: string; id: string; place: Place; folder: string },
+  draft: { name: string; id: string; place: Place; folder: string; readsAboutYou?: boolean },
   /** The ids of the Teams there are: a new one cannot take one. */
   taken: readonly string[] = [],
 ): {
-  body: { id: string; name?: string; link?: string } | null
+  body: { id: string; name?: string; link?: string; readsAboutYou?: false } | null
   problems: { id?: string; folder?: string }
 } {
   const id = draft.id.trim()
@@ -37,14 +37,17 @@ export function teamRequest(
       id,
       ...(draft.name.trim() ? { name: draft.name.trim() } : {}),
       ...(draft.place === 'link' ? { link: folder } : {}),
+      // Said only when it is no: a Team reads About you unless it is made not to.
+      ...(draft.readsAboutYou === false ? { readsAboutYou: false as const } : {}),
     },
     problems,
   }
 }
 
 /**
- * Create a Team: its name, the id made from it, and where its files are: a new folder in the
- * Bazilion home, or an existing project folder it links to.
+ * Create a Team: its name, the id made from it, where its files are (a new folder in the
+ * Bazilion home, or an existing project folder it links to), and whether its Agents are told
+ * About you.
  */
 export function TeamForm({
   onCreated,
@@ -64,10 +67,11 @@ export function TeamForm({
   const [idTouched, setIdTouched] = useState(false)
   const [place, setPlace] = useState<Place>('new')
   const [folder, setFolder] = useState('')
+  const [readsAboutYou, setReadsAboutYou] = useState(true)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const shownId = idTouched ? id : slugify(name)
-  const request = teamRequest({ name, id: shownId, place, folder }, taken)
+  const request = teamRequest({ name, id: shownId, place, folder, readsAboutYou }, taken)
 
   function changeBusy(next: boolean) {
     setBusy(next)
@@ -151,6 +155,13 @@ export function TeamForm({
           onChange={setFolder}
         />
       )}
+      <SwitchRow
+        label="Read About you"
+        description="Its Agents are told About you, which every Team shares. Turn it off for a Team that works for someone else."
+        checked={readsAboutYou}
+        disabled={busy}
+        onChange={setReadsAboutYou}
+      />
       {error && (
         <Notice tone="warning" role="alert" title="The Team was not created.">
           {error}

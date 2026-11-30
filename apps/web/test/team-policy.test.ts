@@ -52,6 +52,16 @@ describe('team policy editor document', () => {
     expect(() => templateInput(templateDocument(template()), [])).toThrow(/Missing Agent template/)
   })
 
+  test('a template keeps whether its Teams read About you, and changing it is a change', () => {
+    const reads = templateDocument(template())
+    expect(reads.readsAboutYou).toBe(true)
+    expect(templateInput(reads, [profile]).readsAboutYou).toBe(true)
+    const not = templateDocument({ ...template(), readsAboutYou: false })
+    expect(templateInput(not, [profile]).readsAboutYou).toBe(false)
+    expect(sameDocument(reads, { ...reads, readsAboutYou: false })).toBe(false)
+    expect(sameDocument(reads, { ...reads })).toBe(true)
+  })
+
   test('a live Team keeps Agent ids as endpoints', () => {
     const document = liveDocument(livePolicy())
     expect(document.members.map((member) => member.key)).toEqual(['agent-a', 'agent-b'])
@@ -97,6 +107,7 @@ function template(): TeamTemplate {
     id: 'team',
     name: 'Team',
     userMd: null,
+    readsAboutYou: true,
     policyMode: 'restricted',
     slots: [slot('one'), slot('two')],
     edges: [

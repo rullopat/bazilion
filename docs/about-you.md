@@ -16,7 +16,7 @@ you, from whichever Team the Agent is in, and reaches the others at their next t
 | --- | --- | --- |
 | About you | **Setup → About you** | `bazilion about-you show\|set\|clear` |
 | A Team's notes | the Team tab, **About you in this Team** | `bazilion team user-md show\|set\|clear <team>` |
-| Whether a Team reads About you | the switch on that card | `bazilion team about-you <team> [on\|off]` |
+| Whether a Team reads About you | the switch when the Team is made, and on that card | `bazilion team add <team> --no-about-you`, `bazilion team about-you <team> [on\|off]` |
 
 `set` takes `--text`, `--file` or `--from-stdin`. `show` prints control characters escaped, so
 that a text an Agent wrote cannot drive your terminal; `show --raw` prints it byte for byte.
@@ -24,9 +24,15 @@ Setup → About you lists the Teams with which of them read it.
 
 ## A Team that leaves About you out
 
-Switch **Read About you** off for a Team that works for someone else. Its Agents are then told
-its own notes only, and can neither read nor change About you. Nothing is deleted: switched on
-again, they read it again.
+Switch **Read About you** off for a Team that works for someone else: when you make it
+(**Create a Team** asks, and so does the dialog that uses a Team template), or later on its
+card. Its Agents are then told its own notes only, and can neither read nor change About you.
+Nothing is deleted: switched on again, they read it again.
+
+A Team template keeps the switch: saved from a Team, it is as that Team is, and its page has it.
+A Team made from the template starts that way, unless you say otherwise for that one Team
+(`bazilion team-template spawn <template> <team> --about-you` or `--no-about-you`). A template
+replaced by a document that does not say (`team-template import`) keeps its switch.
 
 ## What Agents do
 
@@ -42,8 +48,8 @@ web editor does the same against an Agent's write, and offers to load their vers
 - Everyone who can write About you writes all of it: an Agent of any Team that reads it can
   change or remove what another wrote. There is no history; a [backup](backup.md) has the text
   of its day.
-- A Team template carries notes for the Team it makes, not About you, and not the switch: a
-  Team made from a template reads About you until you switch that off.
+- A Team template carries the notes and the switch for the Team it makes, not About you
+  itself. A Team that exists keeps its own switch when a template adds Agents to it.
 
 ## Upgrading from before 0.70.0
 

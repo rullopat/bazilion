@@ -139,3 +139,56 @@ test('an invalid template document is refused without creating anything', async 
   expect(result.stderr + result.stdout).toMatch(/profile not found: missing/)
   expect(JSON.parse(await ok(['team-template', 'list', '--json']))).toEqual([])
 })
+
+test('the About you switch is said when a Team or a template is made, and a template keeps it', async () => {
+  await ok(['profile', 'create', 'worker', '--model', 'lmstudio:test-model'])
+  const reads = async (team: string) => ok(['team', 'about-you', team])
+
+  // A Team reads About you unless it is made with --no-about-you.
+  await ok(['team', 'add', 'ours'])
+  expect(await reads('ours')).toContain('ours reads About you')
+  await ok(['team', 'add', 'client', '--no-about-you'])
+  expect(await reads('client')).toContain('client does not read About you')
+
+  // A template made with --no-about-you says so, exports it, and makes Teams that do not.
+  await ok(['team-template', 'create', 'for-clients', '--no-about-you'])
+  expect(await ok(['team-template', 'show', 'for-clients'])).toContain(
+    'a Team made from it does not read About you',
+  )
+  const exported = JSON.parse(await ok(['team-template', 'export', 'for-clients']))
+  expect(exported.readsAboutYou).toBe(false)
+  await ok([
+    'team-template',
+    'import',
+    file('for-clients.json', {
+      ...exported,
+      slots: [{ profileId: 'worker', agentName: 'Lead' }],
+    }),
+  ])
+  await ok(['team-template', 'spawn', 'for-clients', 'acme'])
+  expect(await reads('acme')).toContain('acme does not read About you')
+  // The spawn can say otherwise for that one Team.
+  await ok(['team-template', 'spawn', 'for-clients', 'friends', '--about-you'])
+  expect(await reads('friends')).toContain('friends reads About you')
+
+  // A plain template makes Teams that read it; --no-about-you makes this one not.
+  await ok(['team-template', 'create', 'plain'])
+  expect(await ok(['team-template', 'show', 'plain'])).not.toContain('does not read About you')
+  await ok([
+    'team-template',
+    'import',
+    file('plain.json', {
+      id: 'plain',
+      name: 'Plain',
+      slots: [{ profileId: 'worker', agentName: 'Lead' }],
+    }),
+  ])
+  await ok(['team-template', 'spawn', 'plain', 'quiet', '--no-about-you'])
+  expect(await reads('quiet')).toContain('quiet does not read About you')
+  await ok(['team-template', 'spawn', 'plain', 'open'])
+  expect(await reads('open')).toContain('open reads About you')
+
+  // Saved from a Team, the template is as that Team is.
+  await ok(['team-template', 'save', 'acme', 'acme-copy'])
+  expect(JSON.parse(await ok(['team-template', 'export', 'acme-copy'])).readsAboutYou).toBe(false)
+})

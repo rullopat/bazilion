@@ -10,10 +10,16 @@ import { CardEmpty, CardList, ListRow, Notice, RowMenu, SetupCard } from '../ui/
 
 export function CommandRulesCard() {
   const data = useResource(async (signal) => {
-    const [{ rules }, agents] = await Promise.all([
-      api<ListCommandRulesResponse>('/api/command-rules', { signal }),
-      api<Agent[]>('/api/agents?includeArchived=true', { signal }),
-    ])
+    const { rules } = await api<ListCommandRulesResponse>('/api/command-rules', { signal })
+    // The Agents are asked for only to name the rules' owners. With no rules there is nobody to
+    // name, and before first run is settled the daemon would refuse the question; refused with
+    // rules there (the home lost its only model), they are listed without the names.
+    const agents =
+      rules.length > 0
+        ? await api<Agent[]>('/api/agents?includeArchived=true', { signal }).catch(
+            (): Agent[] => [],
+          )
+        : []
     return { rules, names: new Map(agents.map((agent) => [agent.id, agent.name])) }
   }, [])
   const hydrated = useHydrated()

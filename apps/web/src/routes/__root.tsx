@@ -49,6 +49,9 @@ export const Route = createRootRoute({
     if (!isSetupOpen(path) && !auth.setupComplete) {
       throw redirect({ to: '/welcome' })
     }
+    // For the page's header: until first run is settled the daemon answers only what Setup
+    // needs, so the Attention count and the live feed are not asked for.
+    return { setupComplete: auth.setupComplete }
   },
   head: () => ({
     meta: [
@@ -83,6 +86,10 @@ function NotFound() {
 function RootComponent() {
   const pathname = useRouterState({ select: (s) => s.location.pathname })
   const isLogin = pathname === '/login'
+  // Signed in and past first run: only then does the page ask for the Attention count and the
+  // live feed, which the daemon refuses until a model works and it is said where commands run.
+  const setupComplete = Route.useRouteContext()?.setupComplete === true
+  const ready = !isLogin && pathname !== '/welcome' && setupComplete
   // Interactive workspaces fill the viewport and hide the footer.
   // Everything else gets the centered application shell and footer.
   const isHome = pathname === '/'
@@ -115,8 +122,8 @@ function RootComponent() {
             Skip to main content
           </a>
         )}
-        <LiveProvider enabled={!isLogin && pathname !== '/welcome'}>
-          <AttentionCountProvider enabled={!isLogin && pathname !== '/welcome'}>
+        <LiveProvider enabled={ready}>
+          <AttentionCountProvider enabled={ready}>
             <DesktopNotifier />
             <RosterWatcher />
             <StaleBuildReloader />
@@ -129,7 +136,7 @@ function RootComponent() {
               ) : isWorkspace ? (
                 <div className="flex h-dvh flex-col">
                   <div className="px-3 sm:px-5">
-                    <TopBar />
+                    <TopBar settled={setupComplete} />
                   </div>
                   <main
                     id="main-content"
@@ -142,7 +149,7 @@ function RootComponent() {
               ) : (
                 <div className="flex min-h-dvh flex-col">
                   <div className="px-3 sm:px-5">
-                    <TopBar />
+                    <TopBar settled={setupComplete} />
                   </div>
                   <main
                     id="main-content"
