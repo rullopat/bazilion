@@ -4,6 +4,7 @@
 
 import { isAbsolute } from 'node:path'
 import type { ServiceFieldState, SettingInput } from '@bazilion/api-types'
+import { Encrypter } from 'age-encryption'
 import { type BazilionDb, openConfig, openSecrets } from '../core/index.ts'
 import type { FieldInput, ServiceField } from '../core/services.ts'
 
@@ -39,6 +40,16 @@ const FALSEY = new Set(['false', '0', 'no', 'off'])
 const TRUTHY = new Set(['true', '1', 'yes', 'on'])
 // The same pattern the shell settings are read with (`runtime/shell/security.ts`).
 const DOCKER_IMAGE = /^[A-Za-z0-9][A-Za-z0-9._/:@-]*$/
+
+/** Whether age itself takes `value` as a recipient: what a backup is then encrypted to. */
+export function isAgeRecipient(value: string): boolean {
+  try {
+    new Encrypter().addRecipient(value)
+    return true
+  } catch {
+    return false
+  }
+}
 
 /** A setting that is yes or no under any of its spellings, whichever way round it is shown. */
 function isYesNo(values: readonly string[]): boolean {
@@ -110,6 +121,10 @@ export function normalizeSetting(
         }
       } else if (input.format === 'path' && !isAbsolute(value)) {
         return { error: `${name} must be a full path, such as /usr/bin/chromium` }
+      } else if (input.format === 'folder' && !isAbsolute(value)) {
+        return { error: `${name} must be the full path of a folder, such as /mnt/backups/bazilion` }
+      } else if (input.format === 'age-recipient' && !isAgeRecipient(value)) {
+        return { error: `${name} is not an age recipient (age1…)` }
       } else if (input.format === 'docker-image' && !DOCKER_IMAGE.test(value)) {
         return { error: `${name} is not a Docker image name, such as debian:bookworm-slim` }
       } else if (input.format === 'model' && !/^[a-z0-9-]+:\S+$/.test(value)) {

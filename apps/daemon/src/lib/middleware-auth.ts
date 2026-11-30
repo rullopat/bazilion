@@ -35,6 +35,8 @@ const SETUP_OPEN_PREFIXES = [
   // The rules listed on the Tools page: none yet, but the card is there during first run.
   '/api/command-rules',
   '/api/notifications',
+  // The session menu's notifications are in the header of every page, the Setup ones too.
+  '/api/push',
   '/api/backup',
   '/api/update',
   // About you is a Setup page too: it can be written before the first Agent is made.

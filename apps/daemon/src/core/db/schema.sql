@@ -95,6 +95,21 @@ CREATE TABLE web_sessions (
   last_seen_at INTEGER NOT NULL,
   expires_at INTEGER NOT NULL
 );
+-- The browsers that get notifications while Bazilion is closed (web push, BAZ-116). One belongs
+-- to the browser session that asked for it and goes with it: a browser that is logged out, or
+-- whose token is revoked, is sent nothing more.
+CREATE TABLE push_subscriptions (
+  id TEXT PRIMARY KEY,
+  endpoint TEXT NOT NULL UNIQUE,
+  p256dh TEXT NOT NULL,
+  auth TEXT NOT NULL,
+  session_id TEXT NOT NULL REFERENCES web_sessions(id) ON DELETE CASCADE,
+  label TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  last_sent_at INTEGER,
+  last_error TEXT
+);
+CREATE INDEX push_subscriptions_session ON push_subscriptions(session_id);
 
 -- Providers, encrypted secrets and plaintext configuration
 CREATE TABLE provider_models (

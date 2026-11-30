@@ -1,7 +1,14 @@
 // The cards of the System page: the release it runs and updating to a newer one, whether the
-// installation is in order, how Agents run commands, and a backup of everything.
+// installation is in order, how Agents run commands, and a backup of everything, by hand and on
+// a schedule.
 
-import type { HealthReport, ServiceState, UpdateStatus } from '@bazilion/api-types'
+import type {
+  BackupStatus,
+  HealthReport,
+  ServiceCard,
+  ServiceState,
+  UpdateStatus,
+} from '@bazilion/api-types'
 import {
   Archive,
   ArrowUpCircle,
@@ -13,6 +20,7 @@ import {
 } from 'lucide-react'
 import { useState } from 'react'
 import { errorMessage } from '../../lib/api'
+import { keptLabel, lastBackupLabel, nextBackupLabel, useBackupStatus } from '../../lib/backup'
 import { dayLabel, timeOfDay } from '../../lib/message-time'
 import type { Tone } from '../../lib/model-facts'
 import {
@@ -28,7 +36,8 @@ import { Button } from '../Button'
 import { ConfirmDialog } from '../ConfirmDialog'
 import { CopyButton } from '../CopyButton'
 import { Problem, SwitchRow } from '../ui/form'
-import { CardBody, CardRow, Chip, Fact, Facts, Notice, SetupCard } from '../ui/parts'
+import { CardBody, CardRow, Chip, Fact, Facts, GroupHeader, Notice, SetupCard } from '../ui/parts'
+import { SettingsForm } from './ToolCard'
 
 const TONE: Record<ServiceState['tone'], Tone> = {
   on: 'success',
@@ -397,8 +406,38 @@ export function RuntimeCard({
   )
 }
 
-/** The same archive as `bazilion backup create`, saved by the browser straight from the daemon. */
-export function BackupCard() {
+const SCHEDULE: Record<BackupStatus['schedule'], string> = {
+  off: 'Off',
+  daily: 'Every day',
+  weekly: 'Every week',
+}
+
+/**
+ * A backup of everything: the archive `bazilion backup create` writes, saved by the browser
+ * straight from the daemon, and the ones Bazilion makes by itself on a schedule (BAZ-117).
+ */
+export function BackupCard({
+  status: rendered,
+  settings,
+  justSaved,
+  onSaved,
+  onWritten,
+}: {
+  /** The schedule as the page was rendered with it; null when the daemon did not say. */
+  status: BackupStatus | null
+  /** The schedule's settings, as the daemon lists them with the tools; null as above. */
+  settings: ServiceCard | null
+  /** The schedule was saved a moment ago. */
+  justSaved: boolean
+  /** Called after a save; resolves once the page has the new state. */
+  onSaved: () => Promise<void>
+  /** A backup the card watched being written is there, or failed: the page says so elsewhere too. */
+  onWritten: () => void
+}) {
+  const status = useBackupStatus(rendered, onWritten)
+  const hydrated = useHydrated()
+  const [last] = status?.archives ?? []
+  const next = status && hydrated ? nextBackupLabel(status) : null
   return (
     <SetupCard
       labelledBy="system-backup"
@@ -422,6 +461,46 @@ export function BackupCard() {
           stopped.
         </p>
       </CardBody>
+      {status && settings && (
+        <>
+          <GroupHeader
+            title="On a schedule"
+            meta="Bazilion makes the same archive by itself, into a folder you name."
+            action={
+              status.failure ? (
+                <Chip tone="warning">Failed</Chip>
+              ) : (
+                <Chip tone={status.schedule === 'off' ? 'neutral' : 'success'}>
+                  {SCHEDULE[status.schedule]}
+                </Chip>
+              )
+            }
+          />
+          {(status.schedule !== 'off' || last) && (
+            <Facts>
+              <Fact label="Last backup">
+                {hydrated ? lastBackupLabel(last) : '…'}
+                {last && (
+                  <span className="mt-0.5 block text-xs font-normal">
+                    <code className="break-all">{last.file}</code>
+                  </span>
+                )}
+              </Fact>
+              {status.schedule !== 'off' && <Fact label="Next backup">{next ?? '…'}</Fact>}
+              {status.archives.length > 1 && <Fact label="In the folder">{keptLabel(status)}</Fact>}
+            </Facts>
+          )}
+          {status.failure && (
+            <CardBody>
+              <Notice tone="warning" role="alert" title="The last scheduled backup failed.">
+                <span className="break-words">{status.failure.message}</span>
+                <p className="m-0 mt-1.5">Bazilion tries again by itself.</p>
+              </Notice>
+            </CardBody>
+          )}
+          <SettingsForm card={settings} justSaved={justSaved} onSaved={onSaved} />
+        </>
+      )}
     </SetupCard>
   )
 }

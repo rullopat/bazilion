@@ -1,3 +1,5 @@
+import type { BackupSchedule } from './backup.ts'
+
 /** `GET /api/health`: unauthenticated liveness. */
 export interface PublicHealthResponse {
   ok: true
@@ -41,6 +43,11 @@ export interface HealthReport {
   triggers: { active: number; disabled: number }
   tokens: { active: number }
   scheduler: { enabled: boolean; tickMs: number }
+  /**
+   * The backups Bazilion makes by itself: the schedule in effect, and why the last run failed
+   * (null when it worked, or when none has run). A daemon before 0.71.0 says nothing of it.
+   */
+  backup: { schedule: BackupSchedule; failure: string | null }
   /**
    * What first run settles before the first Agent: a model, and where commands run. Until it is
    * said where they run, `shellSecurity` shows the setting's default, which no turn has used.

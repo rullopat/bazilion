@@ -19,8 +19,8 @@ on other servers, and, if needed, two Bazilions work together.
 - A phone or tablet opens the web UI through Tailscale Serve (`BAZILION_PUBLIC_ORIGIN`) with a
   device token each, as does a remote CLI; Funnel and public proxies are not supported. On a
   narrow screen the list, the conversation and the panel take turns.
-- Notifications: a desktop notification while a Bazilion tab is open, and Attention items in the
-  Telegram service topic. Nothing installable, nothing once the tab is closed.
+- **Part 1 shipped in 0.71.0** as [BAZ-116](../done/BAZ-116-phone-and-tablet.md): Bazilion goes
+  on the home screen, and a device is notified while it is closed.
 - Agents run commands only on the daemon's machine (host or Docker). Two Bazilions know nothing
   of each other.
 
@@ -42,7 +42,7 @@ None keeps two installs in sync: each has one hub that holds everything.
 
 1. **Phone and tablet:** the web UI installable on the home screen, with notifications for
    questions, approvals and finished work while it is closed (web push needs HTTPS, which
-   Tailscale Serve gives). Before any native app.
+   Tailscale Serve gives). Before any native app. Done: BAZ-116.
 2. **Other servers:** `bazilion node` on a server joins your Bazilion over Tailscale; Agents run
    commands and jobs there, and everything is still kept in one Bazilion.
 3. **Installs talking:** Agents on one Bazilion send tasks to Agents on another; only if BAZ-109

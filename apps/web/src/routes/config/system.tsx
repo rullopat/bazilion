@@ -1,6 +1,7 @@
-import type { HealthReport, ToolsResponse, UpdateStatus } from '@bazilion/api-types'
-import { createFileRoute } from '@tanstack/react-router'
+import type { BackupStatus, HealthReport, ToolsResponse, UpdateStatus } from '@bazilion/api-types'
+import { createFileRoute, useRouter } from '@tanstack/react-router'
 import { createServerFn } from '@tanstack/react-start'
+import { useState } from 'react'
 import { ConfigPage } from '../../components/ConfigPage'
 import {
   BackupCard,
@@ -12,11 +13,13 @@ import { daemonClient } from '../../lib/daemon-client'
 
 const fetchSystem = createServerFn({ method: 'GET' }).handler(async () => {
   const daemon = daemonClient()
-  const [health, { tools }, update] = await Promise.all([
+  const [health, { tools, system }, update, backup] = await Promise.all([
     daemon.get<HealthReport>('/api/health/details'),
     daemon.get<ToolsResponse>('/api/config/tools'),
     // The card says what it can without it.
     daemon.get<UpdateStatus>('/api/update').catch(() => null),
+    // Without it the card still has its download.
+    daemon.get<BackupStatus>('/api/backup/status').catch(() => null),
   ])
   return {
     version: health.version,
@@ -26,6 +29,9 @@ const fetchSystem = createServerFn({ method: 'GET' }).handler(async () => {
     runtime: health.shellSecurity,
     // The same words as on the Commands card, where these are set.
     commands: tools.find((tool) => tool.id === 'commands')?.state ?? null,
+    backup,
+    // The schedule's settings, with the other settings of the installation itself.
+    backupSettings: system.find((card) => card.id === 'backup') ?? null,
   }
 })
 
@@ -35,7 +41,11 @@ export const Route = createFileRoute('/config/system')({
 })
 
 function SystemPage() {
-  const { version, update, ok, problems, runtime, commands } = Route.useLoaderData()
+  const { version, update, ok, problems, runtime, commands, backup, backupSettings } =
+    Route.useLoaderData()
+  const router = useRouter()
+  // A saved schedule starts again from what is stored now.
+  const [saves, setSaves] = useState(0)
   return (
     <ConfigPage
       title="System"
@@ -44,7 +54,18 @@ function SystemPage() {
       <VersionCard version={version} update={update} />
       <HealthCard ok={ok} problems={problems} />
       <RuntimeCard shell={runtime} state={commands} />
-      <BackupCard />
+      <BackupCard
+        key={saves}
+        status={backup}
+        settings={backupSettings}
+        justSaved={saves > 0}
+        onSaved={async () => {
+          await router.invalidate({ sync: true })
+          setSaves((count) => count + 1)
+        }}
+        // The Health card says when a scheduled backup failed, and no longer when one worked.
+        onWritten={() => void router.invalidate()}
+      />
     </ConfigPage>
   )
 }

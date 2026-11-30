@@ -20,9 +20,10 @@ import { UpdatedNotice } from '../components/UpdatedNotice'
 import { UpdateNotices } from '../components/UpdateNotices'
 import { AttentionCountProvider } from '../lib/attention-count'
 import { fetchAuthState, isSetupOpen, PUBLIC_PATHS } from '../lib/auth'
-import { DesktopNotifier } from '../lib/desktop-notifications'
+import { DeviceNotifier } from '../lib/device-notifications'
 import { LiveProvider } from '../lib/live'
 import { PageTitleProvider } from '../lib/page-title'
+import { PresenceReporter } from '../lib/presence'
 import { RosterWatcher } from '../lib/roster'
 import { StaleBuildReloader } from '../lib/stale-build'
 import { UpdateWatcher } from '../lib/update'
@@ -58,9 +59,18 @@ export const Route = createRootRoute({
       { charSet: 'utf-8' },
       { name: 'viewport', content: 'width=device-width, initial-scale=1' },
       { title: 'bazilion' },
+      // On a phone's or tablet's home screen (BAZ-116): its own window, named Bazilion, with the
+      // system's bars in the page's colour.
+      { name: 'application-name', content: 'Bazilion' },
+      { name: 'apple-mobile-web-app-title', content: 'Bazilion' },
+      { name: 'mobile-web-app-capable', content: 'yes' },
+      { name: 'theme-color', content: '#f4f1eb', media: '(prefers-color-scheme: light)' },
+      { name: 'theme-color', content: '#1a140f', media: '(prefers-color-scheme: dark)' },
     ],
     links: [
       { rel: 'icon', type: 'image/svg+xml', href: '/baziu.svg' },
+      { rel: 'manifest', href: '/manifest.webmanifest' },
+      { rel: 'apple-touch-icon', href: '/apple-touch-icon.png' },
       { rel: 'stylesheet', href: appCss },
     ],
   }),
@@ -88,7 +98,10 @@ function RootComponent() {
   const isLogin = pathname === '/login'
   // Signed in and past first run: only then does the page ask for the Attention count and the
   // live feed, which the daemon refuses until a model works and it is said where commands run.
-  const setupComplete = Route.useRouteContext()?.setupComplete === true
+  const context = Route.useRouteContext()
+  const setupComplete = context?.setupComplete === true
+  // Signed in, first run settled or not: a browser that has notifications on keeps them.
+  const signedIn = !isLogin && context?.setupComplete !== undefined
   const ready = !isLogin && pathname !== '/welcome' && setupComplete
   // Interactive workspaces fill the viewport and hide the footer.
   // Everything else gets the centered application shell and footer.
@@ -124,7 +137,8 @@ function RootComponent() {
         )}
         <LiveProvider enabled={ready}>
           <AttentionCountProvider enabled={ready}>
-            <DesktopNotifier />
+            <DeviceNotifier enabled={signedIn} />
+            <PresenceReporter enabled={ready} />
             <RosterWatcher />
             <StaleBuildReloader />
             {!isLogin && <UpdatedNotice />}

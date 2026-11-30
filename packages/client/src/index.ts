@@ -10,6 +10,8 @@ import type {
   EnqueueUserInput,
   NotificationSettings,
   NotificationSettingsResponse,
+  PushState,
+  PushTestResponse,
   ReviewFeedbackRequest,
   ReviewFeedbackResponse,
   TeamCodingEnvironment,
@@ -148,6 +150,14 @@ export function createClient(cfg: ClientConfig) {
       settings: () => request<NotificationSettingsResponse>('GET', '/api/notifications'),
       configure: (input: NotificationSettings) =>
         request<NotificationSettingsResponse>('PUT', '/api/notifications', input),
+    },
+    /** The devices notified while Bazilion is closed; each subscribes from its own browser. */
+    push: {
+      state: () => request<PushState>('GET', '/api/push'),
+      removeDevice: (id: string) =>
+        request<{ removed: boolean }>('DELETE', `/api/push/devices/${encodeURIComponent(id)}`),
+      test: (id?: string) =>
+        request<PushTestResponse>('POST', '/api/push/test', id === undefined ? {} : { id }),
     },
     questions: (agentId: string) => {
       const base = `/api/agents/${encodeURIComponent(agentId)}/questions`

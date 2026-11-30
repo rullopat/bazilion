@@ -44,6 +44,7 @@ import { createJobHost } from './jobs.ts'
 import { resolveMcpForTurn } from './mcp/resolve.ts'
 import { mediaHosts } from './media-host.ts'
 import { createDbMessagingHost } from './messaging-host.ts'
+import { lastReplyFailed, notifyTurnEnd, turnReply } from './push/notifier.ts'
 import { questionRegistry } from './questions.ts'
 import { createRecallHost } from './recall-host.ts'
 import { createResultHost } from './result-host.ts'
@@ -51,6 +52,7 @@ import { createScheduleHost } from './schedule-host.ts'
 import { agentContacts, createDbTeamHost } from './team-host.ts'
 import { telegramLive } from './telegram/live.ts'
 import { mirrorAgentTurnFrame, mirrorTypingStart, mirrorTypingStop } from './telegram/mirror.ts'
+import { turnFailureReason, turnFrameFailure } from './turn-outcome.ts'
 import {
   type PreparedAgentTurn,
   prepareAgentTurn,
@@ -69,6 +71,10 @@ export async function* runAgentTurn(turn: PreparedAgentTurn): AsyncGenerator<Cha
   // on Telegram, and its own frames go to the helper's record (lib/helpers.ts).
   const helper = turn.request.origin === 'helper'
   if (!helper) turnOpened(turn.request.attemptId)
+  // How the turn ends, for the owner's devices (lib/push/notifier.ts).
+  let failure: string | null = null
+  let reply = ''
+  let ended = false
   try {
     const { db, paths, authToken } = getCtx()
     // The worker, and so every shell command of the turn, never sees Bazilion's own credentials.
@@ -172,16 +178,31 @@ export async function* runAgentTurn(turn: PreparedAgentTurn): AsyncGenerator<Cha
         const window = frame.context?.window
         if (typeof window === 'number' && window > 0)
           rememberLocalModelWindow(turn.agent.model, window)
+        reply = turnReply(frame.messages)
+        // The turn ended with a reply that did not fail: what went wrong on the way (a request
+        // the provider refused and Pi made again) is not how it ended.
+        if (lastReplyFailed(frame.messages) === false) failure = null
       }
+      // The last thing that went wrong is why a turn stopped, not the first.
+      const frameFailure = turnFrameFailure(frame)
+      if (frameFailure) failure = turnFailureReason(frameFailure)
       if (!helper) noteTurnFrame(agentId, frame)
       yield frame
     }
+    ended = true
+  } catch (error) {
+    failure ??= turnFailureReason(error)
+    ended = true
+    throw error
   } finally {
     if (!helper) {
       noteTurnEnd(agentId)
       mirrorTypingStop(agentId)
       turnClosed(turn.request.attemptId)
     }
+    // A turn of a conversation with the owner that ran to its end, not one they stopped.
+    if (ended && tellsTheOwner(turn) && !turn.controller.signal.aborted)
+      notifyTurnEnd({ agentId, agentName: turn.agent.agent.name, failure, reply })
     // A killed worker cannot remove the container its last command was running in.
     if (turn.docker) await removeDockerContainers(turn.docker.containerPrefix)
     releasePreparedAgentTurn(turn)
@@ -210,6 +231,30 @@ function reviewer(turn: PreparedAgentTurn, env: NodeJS.ProcessEnv) {
     )
 }
 
+/**
+ * The turn's end is news for the owner's devices: a web or terminal chat or a follow-up queued
+ * from one, and what the Agent goes on with by itself afterwards when that work was started in
+ * such a turn: a wake (a job, a helper, a picture that ended) and a teammate's reply to what it
+ * asked. A Telegram turn is answered in Telegram; a schedule, a request from another Agent and a
+ * helper are not the owner's conversation, and neither is what they start in the background.
+ */
+function tellsTheOwner(turn: PreparedAgentTurn): boolean {
+  if (turn.request.origin === 'wake' || turn.request.origin === 'inbox')
+    return turn.request.forOwner === true
+  return turn.request.origin === 'http'
+}
+
+/**
+ * Whether what this turn starts in the background (a job, a helper, a picture, a video) is the
+ * owner's work, so that the turn its end wakes tells their devices. A helper's is its
+ * starter's.
+ */
+function worksForTheOwner(turn: PreparedAgentTurn): boolean {
+  return turn.request.origin === 'helper'
+    ? turn.request.helper.forOwner === true
+    : tellsTheOwner(turn)
+}
+
 /** The operator started the turn: a web or terminal chat, a follow-up queued from one, Telegram. */
 function withOperator(turn: PreparedAgentTurn): boolean {
   return turn.request.origin === 'http' || turn.request.origin === 'telegram'
@@ -228,6 +273,7 @@ function turnHosts(
   // What a helper delivers or schedules belongs to the conversation it was started from.
   const helperOf = turn.request.origin === 'helper' ? turn.request.helper : undefined
   const homeConversation = helperOf?.parentConversationId ?? conversation.id
+  const forOwner = worksForTheOwner(turn)
   const secretsEnv = () => mergeSecretsIntoEnv(db, authToken)
   // The container the turn's commands run in, built from what the daemon knows of the turn.
   const sandbox = () => {
@@ -269,6 +315,7 @@ function turnHosts(
   return {
     messagingHost: createDbMessagingHost(db, {
       causalParentMessageId: turn.request.causalParentMessageId,
+      forOwner,
     }),
     userMdHost: createTeamUserMdHost(db, paths, agent.team.id),
     resultHost: createResultHost(db, agent, homeConversation, signal),
@@ -302,6 +349,7 @@ function turnHosts(
           agentId: agent.agent.id,
           teamId: agent.team.id,
           conversationId: homeConversation,
+          forOwner,
           signal,
           env: secretsEnv,
           readReference: readAgentFile,
@@ -373,6 +421,7 @@ function turnHosts(
       agentId: agent.agent.id,
       teamId: agent.team.id,
       conversationId: homeConversation,
+      forOwner,
       signal,
       env: secretsEnv,
       readFile: readAgentFile,
@@ -398,6 +447,7 @@ function turnHosts(
           paths,
           agentId: agent.agent.id,
           conversationId: conversation.id,
+          forOwner,
           turnId: turn.request.attemptId,
           signal,
         }),
@@ -406,6 +456,7 @@ function turnHosts(
       paths,
       agentId: agent.agent.id,
       conversationId: homeConversation,
+      forOwner,
       // What the turn takes out of a command's output: Bazilion's credentials, the Agent's secrets.
       redact: [
         ...new Set([

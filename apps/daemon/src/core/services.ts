@@ -27,7 +27,10 @@ export interface FieldOption {
  */
 export type FieldInput =
   /** Free text; `format` is checked when it is saved. */
-  | { type: 'text'; format?: 'url' | 'path' | 'docker-image' | 'model' }
+  | {
+      type: 'text'
+      format?: 'url' | 'path' | 'folder' | 'docker-image' | 'model' | 'age-recipient'
+    }
   | { type: 'choice'; options: readonly FieldOption[]; default: string }
   /** Stored as `on` or `off`; `default` is the position when nothing is stored. */
   | { type: 'switch'; on: string; off: string; default: boolean }
@@ -81,6 +84,7 @@ const yesNo = (fallback: boolean): FieldInput => ({
 })
 
 const BROWSER_ON = { envVar: 'BROWSER_ENABLED', is: ['true'] } as const
+const BACKUP_ON = { envVar: 'BACKUP_SCHEDULE', is: ['daily', 'weekly'] } as const
 
 /** Order here is the display order on the Tools page and in `bazilion config list`. */
 export const SERVICES: ServiceDef[] = [
@@ -565,6 +569,58 @@ export const SERVICES: ServiceDef[] = [
         description:
           'When it starts and once a day, Bazilion asks the npm registry for the latest release and says when there is one. It installs nothing by itself.',
         input: yesNo(true),
+      },
+    ],
+  },
+  // The schedule is on the Backup card of the System page (lib/scheduled-backup.ts makes them).
+  // What these refuse together is in lib/backup-settings.ts.
+  {
+    id: 'backup',
+    displayName: 'Scheduled backup',
+    category: 'system',
+    hint: 'A backup of the home that Bazilion makes by itself, into a folder you name.',
+    fields: [
+      {
+        envVar: 'BACKUP_SCHEDULE',
+        kind: 'config',
+        label: 'Back up by itself',
+        input: {
+          type: 'choice',
+          default: 'off',
+          options: [
+            { value: 'off', label: 'Off', hint: 'Only the backups you make yourself.' },
+            { value: 'daily', label: 'Every day', hint: 'A day after the last one.' },
+            { value: 'weekly', label: 'Every week', hint: 'A week after the last one.' },
+          ],
+        },
+      },
+      {
+        envVar: 'BACKUP_DIR',
+        kind: 'config',
+        label: 'Folder',
+        placeholder: '/mnt/backups/bazilion',
+        description:
+          'Where the archives go: outside the Bazilion home, best on another disk. Bazilion makes the folder when it is not there.',
+        input: { type: 'text', format: 'folder' },
+        when: [BACKUP_ON],
+      },
+      {
+        envVar: 'BACKUP_KEEP',
+        kind: 'config',
+        label: 'Keep',
+        description: 'Older scheduled archives are removed after a new one is written.',
+        input: { type: 'number', default: 7, min: 1, max: 1000, unit: 'archives' },
+        when: [BACKUP_ON],
+      },
+      {
+        envVar: 'BACKUP_RECIPIENT',
+        kind: 'config',
+        label: 'Encrypt to',
+        placeholder: 'age1…',
+        description:
+          'An age recipient. Left empty, the archives are not encrypted and each holds every stored credential.',
+        input: { type: 'text', format: 'age-recipient' },
+        when: [BACKUP_ON],
       },
     ],
   },

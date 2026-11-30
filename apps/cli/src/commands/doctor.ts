@@ -1,6 +1,7 @@
 import type { HealthReport } from '@bazilion/api-types'
 import { defineCommand } from 'citty'
 import { createClient } from '../client.ts'
+import { terminalSafe } from '../command-helpers.ts'
 
 export const doctorCommand = defineCommand({
   meta: { name: 'doctor', description: 'Diagnose your bazilion install' },
@@ -100,6 +101,7 @@ export const doctorCommand = defineCommand({
         r.scheduler.enabled ? ` (tick ${r.scheduler.tickMs}ms)` : ' (BAZILION_SCHEDULER=off)'
       }`,
     )
+    for (const line of backupDoctorLines(r)) console.log(line)
 
     console.log()
     for (const line of runtimeDoctorLines(r)) console.log(line)
@@ -142,6 +144,19 @@ export const doctorCommand = defineCommand({
     }
   },
 })
+
+/** The backups Bazilion makes by itself; a daemon from before 0.71.0 says nothing of them. */
+export function backupDoctorLines(report: Partial<Pick<HealthReport, 'backup'>>): string[] {
+  const backup = report.backup
+  if (!backup) return []
+  if (backup.failure !== null) {
+    // The reason may name a file of a Team, which an Agent named: shown, not sent.
+    return [checkLine(`scheduled backup (${backup.schedule})`, false, terminalSafe(backup.failure))]
+  }
+  return backup.schedule === 'off'
+    ? ['  - scheduled backup (BACKUP_SCHEDULE=off): bazilion backup status']
+    : [checkLine(`scheduled backup (${backup.schedule})`, true)]
+}
 
 /** Sandbox and approval apply the same way to every turn: chat, Telegram, schedules and inbox. */
 export function runtimeDoctorLines(

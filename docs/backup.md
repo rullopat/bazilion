@@ -22,6 +22,45 @@ Without `--recipient` the archive is plaintext and holds every stored credential
 the `auth.json` that decrypts them. The CLI refuses to overwrite a file or to write inside the
 home.
 
+## On a schedule
+
+Bazilion can make the same archive by itself, every day or every week, into a folder you name.
+It is off until you switch it on: on the **Backup** card under **Setup → System**, or from a
+terminal:
+
+```sh
+bazilion config set BACKUP_DIR /mnt/backups/bazilion   # a folder outside the Bazilion home
+bazilion config set BACKUP_SCHEDULE daily               # or weekly; off stops it
+bazilion config set BACKUP_KEEP 14                      # how many are kept (7 unless you say)
+bazilion config set BACKUP_RECIPIENT age1…              # encrypt them (plain unless you say)
+bazilion backup status                                  # the schedule, the last archive, the next
+```
+
+- **Where.** The folder must be outside the home, where a backup would be lost with what it
+  backs up; another disk is best. It must also be outside every project a Team links to: that
+  is the Team's workspace, and its Agents would read the archives. Bazilion makes the folder
+  when it is not there. The schedule cannot be on without one. Give each Bazilion home a folder
+  of its own: two homes that share one remove each other's archives.
+- **When.** A backup is due when the folder holds no scheduled archive, or its newest one is a
+  day (a week) old. So the first one is made the moment the schedule is on, which also shows that
+  the folder works, and a computer that was asleep catches up when it wakes. The daemon looks
+  every ten minutes, and at once when one of these settings is saved.
+- **The files** are called `bazilion-scheduled-<UTC time>.tar.gz`, plus `.age` when encrypted,
+  and only you can read them. After a new one is written, the oldest beyond `BACKUP_KEEP` are
+  removed. Nothing else in the folder is touched, the archives you made by hand included.
+- **Restoring** one is the same `bazilion backup restore <file>`, with `--identity` for an
+  encrypted one.
+- **Without `BACKUP_RECIPIENT` the archives are not encrypted:** each holds every stored
+  credential, with the `auth.json` that decrypts them.
+- **Size.** Each archive holds the Team folders too (not a project a Team links to), so it can
+  be large, and the folder holds `BACKUP_KEEP` of them.
+- **When a backup fails** (the folder is gone, the disk is full), the Backup card and the Health
+  card of **Setup → System** say why, as do `bazilion backup status` and `bazilion doctor`.
+  Bazilion tries again at its next look. A run that fails removes no older archive.
+- **One file that cannot be read fails the run:** an archive that leaves a file out is not kept
+  as a backup. A file in a Team folder that its owner may not read, or a folder removed while
+  it is being archived, does that; the failure names the file. The same holds for a download.
+
 ## Restore
 
 ```sh

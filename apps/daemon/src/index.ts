@@ -24,7 +24,9 @@ import { claimDaemonPidFile } from './lib/daemon-liveness.ts'
 import { stopAllHelpers } from './lib/helpers.ts'
 import { recoverJobs, stopAllJobs } from './lib/jobs.ts'
 import { startNotifications } from './lib/notifications.ts'
+import { startPushNotifier } from './lib/push/notifier.ts'
 import { shutdownResources } from './lib/resources.ts'
+import { startScheduledBackups } from './lib/scheduled-backup.ts'
 import { startScheduler, stopScheduler } from './lib/scheduler.ts'
 import { isTelegramBotRunning, maybeStartTelegramBot, stopTelegramBot } from './lib/telegram/bot.ts'
 import { startUpdates, stopUpdates } from './lib/update.ts'
@@ -87,6 +89,8 @@ const app = createApp()
 let shuttingDown = false
 let queuePump: ReturnType<typeof startUserQueuePump> | undefined
 let notificationPump: ReturnType<typeof startNotifications> | undefined
+let pushNotifier: ReturnType<typeof startPushNotifier> | undefined
+let backupPump: ReturnType<typeof startScheduledBackups> | undefined
 
 const server = serve({ fetch: app.fetch, hostname: host, port }, (info) => {
   console.log(`bazilion daemon listening at http://${info.address}:${info.port}`)
@@ -103,6 +107,10 @@ const server = serve({ fetch: app.fetch, hostname: host, port }, (info) => {
   if (process.env.BAZILION_SCHEDULER !== 'off') startScheduler()
   queuePump = startUserQueuePump()
   notificationPump = startNotifications(db)
+  // The owner's devices hear of Agents that start waiting, while Bazilion is closed.
+  pushNotifier = startPushNotifier(db)
+  // The backups Bazilion makes by itself: one now when one is due, then whenever one is.
+  backupPump = startScheduledBackups()
   maybeStartTelegramBot(db, authToken).catch((err) => {
     console.error('telegram: background start failed:', err instanceof Error ? err.message : err)
   })
@@ -120,6 +128,7 @@ const shutdown = (reason: NodeJS.Signals | 'update'): void => {
   shuttingDown = true
   stopUpdates()
   notificationPump?.stop()
+  pushNotifier?.stop()
   const schedulerStop = stopScheduler()
   const turnsStop = stopAgentTurns()
   // Background jobs stop with the daemon; the next start tells their Agents.
@@ -131,6 +140,9 @@ const shutdown = (reason: NodeJS.Signals | 'update'): void => {
     console.error('jobs: stop on shutdown failed:', e instanceof Error ? e.message : e),
   )
   const queueStop = queuePump?.stop() ?? Promise.resolve()
+  // A scheduled backup being written ends here, with no unfinished file left; the next start
+  // makes it.
+  const backupStop = backupPump?.stop() ?? Promise.resolve()
   console.log(
     reason === 'update'
       ? '\nbazilion daemon is stopping for the update…'
@@ -147,7 +159,14 @@ const shutdown = (reason: NodeJS.Signals | 'update'): void => {
     : Promise.resolve()
   // Settle the scheduler, the follow-up queue and registered workers while IPC hosts and the DB
   // remain available.
-  const resourcesStop = Promise.all([schedulerStop, turnsStop, queueStop, jobsStop, helpersStop])
+  const resourcesStop = Promise.all([
+    schedulerStop,
+    turnsStop,
+    queueStop,
+    jobsStop,
+    helpersStop,
+    backupStop,
+  ])
     .then(() => shutdownResources())
     .catch((e) => console.error('resources: shutdown failed:', e instanceof Error ? e.message : e))
   Promise.race([

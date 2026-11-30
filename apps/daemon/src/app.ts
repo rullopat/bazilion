@@ -27,6 +27,7 @@ import {
 import { miscRouter } from './routes/misc.ts'
 import { notificationsRouter } from './routes/notifications.ts'
 import { profilesRouter } from './routes/profiles.ts'
+import { presenceRouter, pushRouter } from './routes/push.ts'
 import { questionsRouter } from './routes/questions.ts'
 import { resultsRouter } from './routes/results.ts'
 import { shellApprovalsRouter } from './routes/shell-approvals.ts'
@@ -88,6 +89,8 @@ export function createApp(): Hono {
   app.route('/api/conversations', conversationSearchRouter)
   app.route('/api/events', eventsRouter)
   app.route('/api/notifications', notificationsRouter)
+  app.route('/api/push', pushRouter)
+  app.route('/api/presence', presenceRouter)
   app.route('/api/shell-approvals', shellApprovalsRouter)
   app.route('/api/command-rules', commandRulesRouter)
   app.route('/api/profiles', profilesRouter)

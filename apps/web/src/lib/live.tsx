@@ -43,6 +43,8 @@ interface LiveValue {
   isLeader(): boolean
   /** Some Bazilion tab of this browser has the focus. */
   anyTabFocused(): boolean
+  /** Hear when that may have changed, or when this tab starts holding the stream. */
+  onFocusChange(listener: () => void): () => void
 }
 
 const LiveContext = createContext<LiveValue>({
@@ -50,6 +52,7 @@ const LiveContext = createContext<LiveValue>({
   subscribe: () => () => {},
   isLeader: () => false,
   anyTabFocused: () => true,
+  onFocusChange: () => () => {},
 })
 
 export function useLive(): LiveValue {
@@ -72,6 +75,10 @@ export function LiveProvider({ enabled, children }: { enabled: boolean; children
   const latest = useRef(new Map<LiveEvent['type'], LiveEvent>())
   const leading = useRef(false)
   const focusedTabs = useRef(new Set<string>())
+  const focusListeners = useRef(new Set<() => void>())
+  const focusChanged = useCallback(() => {
+    for (const listener of focusListeners.current) listener()
+  }, [])
 
   const deliver = useCallback((event: LiveEvent) => {
     // An Agent's `screen` or `theme` happens once: a reader that comes later must not replay it.
@@ -141,6 +148,7 @@ export function LiveProvider({ enabled, children }: { enabled: boolean; children
     const lead = () => {
       leading.current = true
       open()
+      focusChanged()
     }
 
     const reportFocus = () => {
@@ -148,6 +156,7 @@ export function LiveProvider({ enabled, children }: { enabled: boolean; children
       if (focused) focusedTabs.current.add(tab)
       else focusedTabs.current.delete(tab)
       post({ kind: 'focus', tab, focused })
+      focusChanged()
     }
 
     if (channel) {
@@ -159,6 +168,7 @@ export function LiveProvider({ enabled, children }: { enabled: boolean; children
         } else if (data.kind === 'focus') {
           if (data.focused) focusedTabs.current.add(data.tab)
           else focusedTabs.current.delete(data.tab)
+          focusChanged()
         } else if (data.kind === 'hello') {
           // A tab opened: the stream holder tells it the latest state, and every tab its focus.
           if (leading.current) {
@@ -223,7 +233,14 @@ export function LiveProvider({ enabled, children }: { enabled: boolean; children
       channel?.close()
       setConnected(false)
     }
-  }, [enabled, deliver])
+  }, [enabled, deliver, focusChanged])
+
+  const onFocusChange = useCallback((listener: () => void) => {
+    focusListeners.current.add(listener)
+    return () => {
+      focusListeners.current.delete(listener)
+    }
+  }, [])
 
   const subscribe = useCallback(
     <T extends LiveEvent['type']>(type: T, handler: (event: LiveOf<T>) => void) => {
@@ -243,14 +260,14 @@ export function LiveProvider({ enabled, children }: { enabled: boolean; children
     [],
   )
 
+  // The same functions for the provider's whole life: a reader that depends on them (the
+  // presence reporter, the notifier) must not start over each time the stream connects.
+  const isLeader = useCallback(() => leading.current, [])
+  const anyTabFocused = useCallback(() => focusedTabs.current.size > 0, [])
+
   const value = useMemo<LiveValue>(
-    () => ({
-      connected,
-      subscribe,
-      isLeader: () => leading.current,
-      anyTabFocused: () => focusedTabs.current.size > 0,
-    }),
-    [connected, subscribe],
+    () => ({ connected, subscribe, isLeader, anyTabFocused, onFocusChange }),
+    [connected, subscribe, isLeader, anyTabFocused, onFocusChange],
   )
   return <LiveContext.Provider value={value}>{children}</LiveContext.Provider>
 }

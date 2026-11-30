@@ -137,7 +137,7 @@ async function takeSnapshot(db: BazilionDb, holder?: string): Promise<BackupSnap
 export function createBackupArchive(paths: Paths, snapshot: BackupSnapshot) {
   const snapshotPath = resolve(snapshot.database)
   const authPath = snapshot.authFile === null ? null : resolve(snapshot.authFile)
-  return create(
+  const archive = create(
     {
       cwd: paths.home,
       gzip: true,
@@ -174,4 +174,24 @@ export function createBackupArchive(paths: Paths, snapshot: BackupSnapshot) {
     },
     ['.', snapshotPath, ...(authPath === null ? [] : [authPath])],
   )
+  // tar raises an error for each file it cannot read (one that went away, one its owner may not
+  // read), whenever it meets it: also while nobody is reading the archive, and after its reader
+  // has given up. An `error` event that nobody hears ends the daemon, so one listener stays for
+  // the archive's whole life and keeps what went wrong.
+  archive.on('error', (error: unknown) => {
+    if (!archiveFailures.has(archive))
+      archiveFailures.set(archive, error instanceof Error ? error : new Error(String(error)))
+  })
+  return archive
+}
+
+const archiveFailures = new WeakMap<object, Error>()
+
+/**
+ * What went wrong while `archive` was made, if anything did. Whoever reads an archive to its
+ * end asks this before keeping it: tar may go on after a file it could not read, and such an
+ * archive is not whole.
+ */
+export function backupArchiveFailure(archive: object): Error | undefined {
+  return archiveFailures.get(archive)
 }

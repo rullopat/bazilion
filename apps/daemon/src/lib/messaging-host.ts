@@ -14,6 +14,7 @@ import { chosenName } from '@bazilion/api-types'
 import { agentRepo, type BazilionDb, loadIdentityFromFile, messageRepo } from '../core/index.ts'
 import type { MessagingHost } from '../runtime/index.ts'
 import { sendAgentMessage } from './communication.ts'
+import { noteAskedForOwner } from './owner-work.ts'
 
 /**
  * The Agent `ref` names for a message from `from`: an id, else a name of the sender's Team (any
@@ -54,7 +55,11 @@ export function recipientOf(db: BazilionDb, from: string, ref: string): string {
 
 export function createDbMessagingHost(
   db: BazilionDb,
-  opts: { causalParentMessageId?: string | null } = {},
+  opts: {
+    causalParentMessageId?: string | null
+    /** The turn works for the owner: a reply to what it sends is news for them (owner-work.ts). */
+    forOwner?: boolean
+  } = {},
 ): MessagingHost {
   return {
     sendMessage(input) {
@@ -65,6 +70,7 @@ export function createDbMessagingHost(
         causalParentMessageId: opts.causalParentMessageId,
         origin: 'agent_tool',
       })
+      if (opts.forOwner) noteAskedForOwner(m.id)
       return { messageId: m.id }
     },
     listInbox(agentId, opts) {

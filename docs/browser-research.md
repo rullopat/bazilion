@@ -52,7 +52,8 @@ names them, and `npx playwright install-deps chromium` installs them.
 ## How it works
 
 - The browser starts at the Agent's first browser action. The daemon starts the installed binary
-  itself on the Agent's profile and connects to it over the DevTools protocol.
+  itself on the Agent's profile and drives it with the DevTools protocol over a pipe, so the
+  browser opens no debugging port ([security](security.md#who-can-reach-bazilion)).
 - `browser_snapshot` returns the page's accessibility tree. Elements carry refs such as `[ref=e5]`
   that the other tools act on, and every action answers with a fresh snapshot. A long snapshot comes
   in pages of about 24,000 characters; `browser_snapshot {"page": 2}` reads the next one.

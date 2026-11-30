@@ -32,7 +32,18 @@ const app = new Hono()
 // TanStack Start emits browser assets under dist/client. Serve those directly,
 // then hand every app/API route to the bundled Start fetch handler.
 app.use('/assets/*', serveStatic({ root: clientDir }))
-app.use('/baziu.svg', serveStatic({ root: clientDir }))
+// The files of apps/web/public, each by name: the logo, and what puts Bazilion on a home screen
+// and notifies there (the manifest, its icons, the service worker).
+for (const file of [
+  '/baziu.svg',
+  '/manifest.webmanifest',
+  '/sw.js',
+  '/icon-192.png',
+  '/icon-512.png',
+  '/icon-maskable-512.png',
+  '/apple-touch-icon.png',
+])
+  app.use(file, serveStatic({ root: clientDir }))
 app.all('*', (c) => serverModule.default.fetch(c.req.raw))
 
 const server = serve({ fetch: app.fetch, hostname: host, port }, (info) => {

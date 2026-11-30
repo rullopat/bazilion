@@ -1,6 +1,6 @@
 import type { AttentionItem } from '@bazilion/api-types'
 import { expect, test } from 'vitest'
-import { newlyWaiting } from '../src/lib/desktop-notifications'
+import { newlyWaiting } from '../src/lib/device-notifications'
 import { parseLiveEvent } from '../src/lib/live'
 
 const item = (key: string, occurredAt: number): AttentionItem => ({

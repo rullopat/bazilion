@@ -320,9 +320,58 @@ test('a picture made in the background answers at once and wakes the Agent when 
   // The turn ends; the picture is still made.
   turn.abort()
   release()
-  await vi.waitFor(() => expect(takeWakes(agentId).length).toBe(1), { timeout: 2_000 })
+  let taken: ReturnType<typeof takeWakes> = []
+  await vi.waitFor(
+    () => {
+      taken = takeWakes(agentId)
+      expect(taken.length).toBe(1)
+    },
+    { timeout: 2_000 },
+  )
+  // Nobody said the turn that asked for it was the owner's: its end tells no device.
+  expect(taken[0]?.forOwner).toBe(false)
   const saved = results.list(env.db, { teamId: env.teamId }).results
   expect(saved.map((result) => result.name)).toEqual(['generated-image.png'])
+})
+
+test('a picture asked for in a turn of a conversation with the owner says so when it is there, or failed', async () => {
+  const { _resetWakesForTest, takeWakes } = await import('../../src/lib/wakes.ts')
+  _resetWakesForTest()
+  const theirs = () =>
+    createImageGenerationHost({
+      db: env.db,
+      agentId,
+      teamId: env.teamId,
+      conversationId,
+      forOwner: true,
+      signal: turn.signal,
+      env: () => config,
+      codex: { connected: () => true, accessToken: async () => 'codex-token' },
+      fetch: fetcher,
+    })
+  const woken = async () => {
+    let taken: ReturnType<typeof takeWakes> = []
+    await vi.waitFor(
+      () => {
+        taken = takeWakes(agentId)
+        expect(taken.length).toBe(1)
+      },
+      { timeout: 2_000 },
+    )
+    return taken[0]
+  }
+  fetcher.mockResolvedValueOnce(Response.json({ data: [{ b64_json: b64 }] }))
+  await theirs().generate({ toolCallId: 'made', prompt: 'A boat', background: true })
+  expect(await woken()).toMatchObject({
+    summary: 'A picture you asked for is ready',
+    forOwner: true,
+  })
+  fetcher.mockResolvedValueOnce(new Response('no', { status: 500 }))
+  await theirs().generate({ toolCallId: 'failed', prompt: 'A boat', background: true })
+  expect(await woken()).toMatchObject({
+    summary: 'A picture you asked for could not be made',
+    forOwner: true,
+  })
 })
 
 test('deliver_file shows a saved result again, only the Agent’s own', async () => {

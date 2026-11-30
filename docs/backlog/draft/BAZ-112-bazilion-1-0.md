@@ -17,44 +17,44 @@ says it runs, and updating takes one click.
 
 ## What 1.0 takes
 
-Stories exist where a number is given; the others get one when picked. The order is a suggestion.
+Stories exist where a number is given; the others get one when picked.
 
 1. **A compatibility promise:** what does not break without a 2.0 (the home, CLI commands,
-   setting names, the HTTP API) and how a removal is announced. Today `AGENTS.md` says "no
-   deprecation periods", 26 releases came out from 2026-11-20 to 2026-11-28, and 0.66.0 and
-   0.67.0 removed features. **Needs your word:** it changes that standing decision.
+   setting names, the HTTP API) and how a removal is announced. `AGENTS.md` says "no
+   deprecation periods". **Needs your word:** it changes that standing decision.
 2. **Safe to start** ([BAZ-114](../done/BAZ-114-safe-to-start.md)): first run asks where
    commands run, and a security page says what is protected and what is not. Shipped in 0.69.0.
 3. **A bootstrap token that can be replaced** when it has leaked
    ([BAZ-115](../done/BAZ-115-replaceable-bootstrap-token.md)). Shipped in 0.69.0.
-4. **macOS, supported or not:** the README says "macOS is untested" while there is a Mac app; CI
-   runs the tests on Linux only. Run the whole suite on macOS in CI and say supported, or leave
-   macOS out of the promise.
+4. **macOS, supported or not:** the README says "macOS is untested" while there is a Mac app.
+   Run the whole suite on macOS in CI and say supported, or leave it out of the promise.
 5. **Checked against the real services:** each provider and paid tool run once with a real key
    before a release (`x_search` shipped checked against a stand-in only).
-6. **Skills Agents write for themselves** ([BAZ-104](../done/BAZ-104-skills-agents-write.md)),
-   promised when reviewed learning was removed. Shipped in 0.70.0.
-7. **About you, shared by every Team** ([BAZ-108](../done/BAZ-108-about-you-shared.md)). Shipped
-   in 0.70.0.
-8. **Other machines, phone and tablet** ([BAZ-110](BAZ-110-machines-phone-tablet.md)).
+6. **Skills Agents write for themselves** ([BAZ-104](../done/BAZ-104-skills-agents-write.md)).
+   Shipped in 0.70.0.
+7. **About you for every Team** ([BAZ-108](../done/BAZ-108-about-you-shared.md)). In 0.70.0.
+8. **Other machines, phone and tablet** ([BAZ-110](BAZ-110-machines-phone-tablet.md)). The
+   phone part shipped in 0.71.0 ([BAZ-116](../done/BAZ-116-phone-and-tablet.md)); other servers
+   and installs talking are open.
 9. **Updating from the web UI** ([BAZ-113](../done/BAZ-113-updating-from-the-web-ui.md)): a
    notice when a newer release exists, and one click to take it. Shipped in 0.68.0.
-10. **Housekeeping:** npm publishing without a token that expires every 90 days; backups on a
-    schedule (today they are made by hand).
-11. **A release candidate:** features frozen, then the owner's own home (on 0.65.x on
-    2026-11-29) runs it on real work with no bug that touches data, then 1.0.
+10. **Housekeeping:** npm publishing without a token that expires every 90 days (open);
+    backups on a schedule ([BAZ-117](../done/BAZ-117-scheduled-backups.md), shipped in 0.71.0).
+11. **Closed to the other users of the computer:** an Agent's browser without an open debugging
+    port ([BAZ-118](../done/BAZ-118-browser-without-open-port.md)) and a private way to report
+    a vulnerability (`SECURITY.md`). Shipped in 0.71.0.
+12. **A release candidate:** features frozen, the owner's home runs it on real work, then 1.0.
 
 ## Not in 1.0
 
 More than one person ([BAZ-109](BAZ-109-more-than-one-person.md)), databases and apps Agents
 make ([BAZ-111](BAZ-111-agents-own-apps.md)) and the rest of OpenClaw's tools
-([BAZ-093](BAZ-093-later-tools.md)): the README says Bazilion is "for one person", and 1.0 keeps
-that. Nor a skill shared with every Agent (BAZ-104 keeps the sketch).
+([BAZ-093](BAZ-093-later-tools.md)): Bazilion is "for one person", and 1.0 keeps that. Nor a
+skill shared with every Agent (BAZ-104 keeps the sketch).
 
 ## To decide
 
-- All of BAZ-110 before 1.0, or its phone part only, with nodes and installs talking after.
+- The rest of BAZ-110 (nodes, installs talking) before 1.0 or after.
 - What the promise covers (the HTTP API too?) and how long ahead a removal is announced.
 - macOS in or out of the promise.
 - How long the release candidate runs, and what counts as passing.
-- Which 0.x release takes which item.

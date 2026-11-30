@@ -19,8 +19,8 @@ Questions and commands live in the daemon's memory while their turn waits, so a 
 ends them; they are never acknowledged and never sent as Attention notifications. They reach you
 in other ways: every question is posted in the Agent's Telegram topic, a command still waiting
 after half a minute too (see [questions](questions.md) and
-[coding environments](coding-environments.md)), and the web UI can show a desktop notification
-when Bazilion is in the background ([the workspace](workspace.md#live)).
+[coding environments](coding-environments.md)), and your devices are notified while no Bazilion
+page has the focus, also while it is closed ([phone and tablet](phone.md#notifications)).
 
 ## Failed background turns
 

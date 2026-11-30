@@ -12,8 +12,9 @@ import type {
   SetProviderEnabledResponse,
   SetProviderModelsRequest,
 } from '@bazilion/api-types'
-import { type BazilionDb, findFieldByEnvVar } from '../core/index.ts'
+import { type BazilionDb, findFieldByEnvVar, openConfig, teamRepo } from '../core/index.ts'
 import type { ServiceField } from '../core/services.ts'
+import { BACKUP_SETTINGS, backupSettingProblems } from '../lib/backup-settings.ts'
 import { getCtx } from '../lib/ctx.ts'
 import {
   connectProvider,
@@ -29,6 +30,7 @@ import {
   setProviderModels,
   testProvider,
 } from '../lib/provider-setup.ts'
+import { backupSettingsChanged } from '../lib/scheduled-backup.ts'
 import {
   cannotBeCleared,
   fieldStates,
@@ -136,6 +138,25 @@ function fieldState(db: BazilionDb, authToken: string, field: ServiceField): Ser
   return state as ServiceFieldState
 }
 
+/**
+ * What settings refuse together, as they would be once `changes` were stored (an empty value
+ * removes one), by the setting to correct: the folder of scheduled backups (BAZ-117).
+ */
+function refusedTogether(changes: Record<string, string>): Record<string, string> {
+  const { db, paths } = getCtx()
+  const config = openConfig(db)
+  return backupSettingProblems(changes, {
+    home: paths.home,
+    stored: (name) => config.get(name) ?? '',
+    teams: () => teamRepo.list(db, paths),
+  })
+}
+
+/** After a write: what follows a setting without waiting for its next look. */
+function settingsStored(envVars: readonly string[]): void {
+  if (envVars.some((envVar) => BACKUP_SETTINGS.includes(envVar))) backupSettingsChanged()
+}
+
 // Several settings saved together, as one card of the Tools page does: every value is checked
 // first, and nothing is stored unless all of them pass. An empty value clears a setting.
 configRouter.put('/fields', async (c) => {
@@ -156,6 +177,14 @@ configRouter.put('/fields', async (c) => {
       else accepted.push({ field, value: checked.value })
     }
   }
+  if (Object.keys(errors).length === 0) {
+    Object.assign(
+      errors,
+      refusedTogether(
+        Object.fromEntries(accepted.map(({ field, value }) => [field.envVar, value])),
+      ),
+    )
+  }
   const [firstError] = Object.values(errors)
   if (firstError) return c.json({ error: firstError, errors }, 400)
 
@@ -172,6 +201,7 @@ configRouter.put('/fields', async (c) => {
       forgetChecksFor(db, field.envVar)
     }
   })()
+  settingsStored(accepted.map(({ field }) => field.envVar))
   return c.json({
     fields: fieldStates(
       accepted.map(({ field }) => field),
@@ -192,10 +222,13 @@ configRouter.put('/fields/:envVar', async (c) => {
   }
   const checked = normalizeSetting(field, body.value)
   if ('error' in checked) return c.json({ error: checked.error }, 400)
+  const [together] = Object.values(refusedTogether({ [envVar]: checked.value }))
+  if (together) return c.json({ error: together }, 400)
 
   const { db, authToken } = getCtx()
   writeSetting(db, authToken, field, checked.value)
   forgetChecksFor(db, envVar)
+  settingsStored([envVar])
   return c.json(fieldState(db, authToken, field))
 })
 
@@ -205,8 +238,11 @@ configRouter.delete('/fields/:envVar', (c) => {
   if (!field) return c.json({ error: `unknown envVar: ${envVar}` }, 404)
 
   if (field.asked) return c.json({ error: cannotBeCleared(field) }, 400)
+  const [together] = Object.values(refusedTogether({ [envVar]: '' }))
+  if (together) return c.json({ error: together }, 400)
   const { db, authToken } = getCtx()
   writeSetting(db, authToken, field, '')
   forgetChecksFor(db, envVar)
+  settingsStored([envVar])
   return c.body(null, 204)
 })

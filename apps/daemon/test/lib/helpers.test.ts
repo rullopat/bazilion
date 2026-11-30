@@ -72,7 +72,7 @@ afterEach(() => {
   vi.resetModules()
 })
 
-function start(parent: AbortController, turnId = 'turn-1') {
+function start(parent: AbortController, turnId = 'turn-1', forOwner?: boolean) {
   const selected = seedRegisteredConversation(env.db, env.paths, 'a1').id
   return helpers
     .startHelper({
@@ -83,6 +83,7 @@ function start(parent: AbortController, turnId = 'turn-1') {
       parentTurnId: turnId,
       parentSignal: parent.signal,
       task: 'Read the second source',
+      ...(forOwner === undefined ? {} : { forOwner }),
     })
     .then((helper) => ({ helper, selected }))
 }
@@ -121,6 +122,8 @@ test('an answer after the turn ended wakes the Agent; stopping the turn stops it
     id: `helper:${first.helper.id}`,
     conversationId: first.selected,
     summary: 'Your helper finished: Read the second source',
+    // Nobody said the turn that started it was the owner's.
+    forOwner: false,
   })
   expect(wake?.text).toContain('Found it.')
 
@@ -176,4 +179,16 @@ test('an answer after the turn ended wakes the Agent; stopping the turn stops it
       task: '  ',
     }),
   ).rejects.toThrow(/what the helper is to do/)
+})
+
+test('a helper started in a turn of a conversation with the owner says so, in its own turn and when it ends', async () => {
+  helpers.turnOpened('turn-1')
+  const { helper } = await start(new AbortController(), 'turn-1', true)
+  // What the helper itself starts in the background is its starter's work.
+  expect(prepared.at(-1)?.request).toMatchObject({ origin: 'helper', helper: { forOwner: true } })
+  helpers.turnClosed('turn-1')
+  answer.get(helper.conversationId)?.('Found it.')
+  await settle()
+  await settle()
+  expect(wakes.takeWakes('a1')[0]).toMatchObject({ id: `helper:${helper.id}`, forOwner: true })
 })

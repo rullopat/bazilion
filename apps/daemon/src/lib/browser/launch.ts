@@ -1,19 +1,25 @@
 // Start an agent's browser the OpenClaw way: spawn the installed binary on the
 // agent's persistent profile and attach Playwright over CDP, so the browser runs
-// without Playwright's automation launch flags.
+// without Playwright's automation launch flags. The browser is driven over a pipe
+// and listens on no port; Playwright reaches the pipe through a bridge that only
+// this process can use (cdp-bridge.ts).
 
 import { execFileSync, spawn } from 'node:child_process'
 import { mkdirSync, readFileSync, readlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import type { Readable, Writable } from 'node:stream'
 import type { Browser, BrowserContext, CDPSession, Page } from 'playwright'
+import { type CdpBridge, startCdpBridge } from './cdp-bridge.ts'
 
 // A first start reads a few hundred megabytes of browser files. From a cold disk that takes a
 // few seconds on most machines and has taken over 15 s on a small, busy one, where a second
 // start then needs a quarter of a second. A start that works returns as soon as the browser
-// prints its endpoint, so a generous limit only delays the report of one that hangs.
+// answers over its pipe, so a generous limit only delays the report of one that hangs.
 const STARTUP_MS = 60_000
-/** Attaching to a browser that is already listening. */
+/** Attaching to a browser that has answered. */
 const CONNECT_MS = 15_000
+/** A browser that exits closes its pipe first: how long its exit may take to be reported. */
+const EXIT_AFTER_PIPE_MS = 1_000
 
 export interface LaunchOptions {
   executablePath: string
@@ -49,8 +55,9 @@ const NO_WEBRTC_SCRIPT = `for (const name of ['RTCPeerConnection', 'webkitRTCPee
 function launchArgs(opts: LaunchOptions): string[] {
   const wayland = !opts.headless && !process.env.DISPLAY && !!process.env.WAYLAND_DISPLAY
   return [
-    // Chromium picks the port and prints the endpoint on stderr.
-    '--remote-debugging-port=0',
+    // The DevTools protocol on file descriptors 3 and 4, and on no port: a port would answer
+    // every user of this computer.
+    '--remote-debugging-pipe',
     `--user-data-dir=${join(opts.dir, 'user-data')}`,
     '--no-first-run',
     '--no-default-browser-check',
@@ -188,13 +195,31 @@ export async function launchBrowser(opts: LaunchOptions): Promise<AgentBrowser> 
   await killOrphanBrowser(opts.dir)
   skipSessionRestore(userDataDir)
 
-  // Detached: the browser leads its own process group, helpers included.
+  // Detached: the browser leads its own process group, helpers included. Besides stderr it gets
+  // the debugging pipe: it reads commands on descriptor 3 and answers on 4.
   const child = spawn(opts.executablePath, launchArgs(opts), {
     env: browserEnv(opts),
     detached: true,
-    stdio: ['ignore', 'ignore', 'pipe'],
+    stdio: ['ignore', 'ignore', 'pipe', 'pipe', 'pipe'],
   })
   child.on('error', () => {})
+  let stderr = ''
+  child.stderr?.on('data', (chunk: Buffer) => {
+    stderr = (stderr + chunk.toString('utf8')).slice(-2_000)
+  })
+  const withStderr = (message: string) =>
+    new Error(stderr.trim() ? `${message}:\n${stderr.trim()}` : message)
+  // Listened for from the moment the process exists, so that an exit while the bridge is being
+  // set up is not missed. After a start that worked nobody waits on it any more.
+  const failedToStart = new Promise<never>((_resolve, reject) => {
+    child.once('error', (error) =>
+      reject(withStderr(`could not run ${opts.executablePath} (${error.message})`)),
+    )
+    child.once('exit', (code, signal) =>
+      reject(withStderr(`the browser exited during startup (${signal ?? `exit code ${code}`})`)),
+    )
+  })
+  failedToStart.catch(() => {})
   const pid = child.pid
   if (pid) {
     trackGroup(pid)
@@ -210,6 +235,7 @@ export async function launchBrowser(opts: LaunchOptions): Promise<AgentBrowser> 
   const waitForExit = (ms: number) => Promise.race([exited, sleep(ms).then(() => false)])
   const running = () => child.exitCode === null && child.signalCode === null
 
+  let bridge: CdpBridge | undefined
   let browser: Browser | undefined
   let cdp: CDPSession | undefined
   let closing: Promise<void> | undefined
@@ -228,45 +254,50 @@ export async function launchBrowser(opts: LaunchOptions): Promise<AgentBrowser> 
         }
       }
       if (browser) await Promise.race([browser.close().catch(() => {}), sleep(1_000)])
+      // Nothing of the bridge outlives the browser: no listening socket, no pipe.
+      await bridge?.close()
     })())
 
-  let stderr = ''
   try {
-    const endpoint = await new Promise<string>((resolve, reject) => {
-      const fail = (message: string) => {
-        clearTimeout(timer)
-        reject(new Error(stderr.trim() ? `${message}:\n${stderr.trim()}` : message))
+    // The bridge's first message is its own: a browser that answers it is up.
+    const up = (async () => {
+      const toBrowser = child.stdio[3] as Writable | null | undefined
+      const fromBrowser = child.stdio[4] as Readable | null | undefined
+      // A process that could not be run has no pipe: the error it raises says why.
+      if (!toBrowser || !fromBrowser) return await failedToStart
+      const started = await startCdpBridge(toBrowser, fromBrowser)
+      bridge = started
+      try {
+        await started.ready
+      } catch {
+        if (await waitForExit(EXIT_AFTER_PIPE_MS)) await failedToStart
+        throw withStderr('the browser closed its debugging pipe during startup')
       }
-      const timer = setTimeout(
-        () => fail(`the browser did not start within ${STARTUP_MS / 1000}s`),
+      // Without its bridge the browser cannot be driven: one that does not quit by itself when
+      // its pipe ends (it hangs) is closed like any other.
+      void started.closed.then(() => close())
+      return started
+    })()
+    up.catch(() => {})
+    let timer: NodeJS.Timeout | undefined
+    const tooLong = new Promise<never>((_resolve, reject) => {
+      timer = setTimeout(
+        () => reject(withStderr(`the browser did not start within ${STARTUP_MS / 1000}s`)),
         STARTUP_MS,
       )
-      child.once('error', (error) =>
-        fail(`could not run ${opts.executablePath} (${error.message})`),
-      )
-      child.once('exit', (code, signal) =>
-        fail(`the browser exited during startup (${signal ?? `exit code ${code}`})`),
-      )
-      let pending = ''
-      child.stderr?.on('data', (chunk: Buffer) => {
-        const text = chunk.toString('utf8')
-        stderr = (stderr + text).slice(-2_000)
-        const lines = (pending + text).slice(-16_384).split('\n')
-        pending = lines.pop() ?? ''
-        for (const line of lines) {
-          const match =
-            /^DevTools listening on (ws:\/\/127\.0\.0\.1:\d+\/devtools\/browser\/[\w-]+)$/.exec(
-              line.trim(),
-            )
-          if (match?.[1]) {
-            clearTimeout(timer)
-            resolve(match[1])
-          }
-        }
-      })
     })
+    const { endpoint } = await Promise.race([up, failedToStart, tooLong]).finally(() =>
+      clearTimeout(timer),
+    )
     const { chromium } = await import('playwright')
-    browser = await chromium.connectOverCDP(endpoint, { timeout: CONNECT_MS, isLocal: true })
+    try {
+      browser = await chromium.connectOverCDP(endpoint, { timeout: CONNECT_MS, isLocal: true })
+    } catch (error) {
+      // Playwright names the address it could not reach, and the address is the secret.
+      throw new Error(
+        (error instanceof Error ? error.message : String(error)).replaceAll(endpoint, 'its pipe'),
+      )
+    }
     cdp = await browser.newBrowserCDPSession()
     // Downloads arrive as Playwright download events, which the pool saves with the Agent's
     // uploads (pool.ts); their traffic goes through the proxy like any other.

@@ -28,8 +28,9 @@ import {
   type NotificationsState,
   turnNotificationsOff,
   turnNotificationsOn,
+  useNotificationsReach,
   useNotificationsState,
-} from '../lib/desktop-notifications'
+} from '../lib/device-notifications'
 import { isTyping } from '../lib/shortcuts'
 import { setThemeMode, THEME_MODES, type ThemeMode, useThemeMode } from '../lib/theme'
 import { useUpdateStatus } from '../lib/update'
@@ -298,30 +299,40 @@ function SessionMenu() {
 }
 
 /**
- * Desktop notifications for this browser. Turning them on asks the browser's permission; a browser
- * that blocks them, or an address where it offers none, is said so instead.
+ * Notifications on this device. Turning them on asks the browser's permission; a browser that
+ * blocks them, or an address where it offers none, is said so instead. Setup → Access has the rest:
+ * which devices are notified, and a test.
  */
 function NotificationsItem({ state }: { state: NotificationsState }) {
+  const reach = useNotificationsReach()
   const itemClass =
     'flex cursor-pointer items-start gap-2.5 rounded-lg px-2.5 py-2 text-sm outline-none focus:bg-accent focus:text-accent-foreground data-[disabled]:cursor-default data-[disabled]:opacity-70'
   const Icon = state === 'on' ? BellOff : Bell
   const label =
     state === 'on'
-      ? 'Turn off desktop notifications'
+      ? 'Turn off notifications'
       : state === 'off'
-        ? 'Notify me on this computer'
-        : 'Desktop notifications unavailable'
+        ? 'Notify me on this device'
+        : 'Notifications unavailable'
   const detail =
-    state === 'on' || state === 'off'
-      ? 'When an Agent waits for you and Bazilion is in the background.'
-      : state === 'blocked'
-        ? 'This browser blocks them for this site; allow them in its site settings.'
-        : 'Browsers offer them on https:// addresses and on this computer only.'
+    state === 'on'
+      ? reach === 'closed'
+        ? 'When an Agent waits for you or has finished, also while Bazilion is closed.'
+        : reach === 'asking'
+          ? 'On. Asking this browser’s push service, so that they arrive while Bazilion is closed too…'
+          : 'When an Agent waits for you and Bazilion is in the background.'
+      : state === 'off'
+        ? 'When an Agent waits for you or has finished, also while Bazilion is closed: through this browser’s push service, encrypted.'
+        : state === 'blocked'
+          ? 'This browser blocks them for this site; allow them in its site settings.'
+          : state === 'install'
+            ? 'Add Bazilion to the Home Screen first: an iPhone or iPad notifies for the installed app only.'
+            : 'Browsers offer them on https:// addresses and on this computer only.'
   return (
     <DropdownMenuPrimitive.Item
-      disabled={state === 'unsupported' || state === 'blocked'}
+      disabled={state === 'unsupported' || state === 'blocked' || state === 'install'}
       onSelect={(event) => {
-        if (state === 'on') turnNotificationsOff()
+        if (state === 'on') void turnNotificationsOff()
         else {
           // The menu stays open while the browser asks, so the answer shows here.
           event.preventDefault()

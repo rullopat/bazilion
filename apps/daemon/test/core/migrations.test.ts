@@ -575,6 +575,8 @@ const SHIPPED_MIGRATIONS: Record<string, string> = {
   // 0.70.1: a Team template remembers whether its Teams read About you.
   '008-team-template-about-you.sql':
     'c00af212489efa16b7471f8545b1b067d069a5a03939596565c3edefb5ed3d40',
+  // 0.71.0: the browsers that are notified while Bazilion is closed.
+  '009-push-subscriptions.sql': '4aa341742f5cc031f78f8e2fbb9e477824f9dab9ea4972a2e4163c8dfce2cbb2',
 }
 
 test('migrations that releases shipped are unchanged', () => {

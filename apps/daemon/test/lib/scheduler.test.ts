@@ -26,6 +26,7 @@ interface PreparedTurnInput {
   message: string
   conversationId: string
   claim?: { controller: AbortController }
+  forOwner?: boolean
 }
 
 describe('scheduler', () => {
@@ -34,6 +35,8 @@ describe('scheduler', () => {
   let targets: string[]
   let turnPlans: TurnPlan[]
   let turnCalls: Array<{ agentId: string; message: string }>
+  /** For each turn started: whether its end is news for the owner's devices. */
+  let ownerTurns: Array<boolean | undefined>
   let prepareError: Error | null
   let oldTickMs: string | undefined
 
@@ -62,6 +65,7 @@ describe('scheduler', () => {
     targets = []
     turnPlans = []
     turnCalls = []
+    ownerTurns = []
     prepareError = null
     vi.resetModules()
     vi.doMock('../../src/lib/ctx.ts', () => ({
@@ -76,6 +80,7 @@ describe('scheduler', () => {
         }
         targets.push(turn.conversationId)
         turnCalls.push({ agentId: turn.agentId, message: turn.message })
+        ownerTurns.push(turn.forOwner)
         return turn
       },
       runAgentTurn: (turn: PreparedTurnInput) => {
@@ -173,6 +178,56 @@ describe('scheduler', () => {
     await scheduler._tickOnce()
     expect(targets).toEqual([selected])
     expect(messageRepo.get(env.db, message.id)?.readAt).not.toBeNull()
+  })
+
+  test('a reply to what the Agent asked while working for the owner starts a turn that is theirs', async () => {
+    const { noteAskedForOwner, _resetOwnerWorkForTest } = await import(
+      '../../src/lib/owner-work.ts'
+    )
+    _resetOwnerWorkForTest()
+    agentRepo.insert(env.db, {
+      id: 'a2',
+      profileId: 'p',
+      name: 'Producer',
+      modelOverride: null,
+      reasoningLevel: 'medium',
+      status: 'idle',
+      teamId: env.teamId,
+    })
+    const reply = (to: string) =>
+      messageRepo.send(env.db, {
+        from: 'a2',
+        to: 'a1',
+        replyTo: to,
+        payload: JSON.stringify({ text: 'Done.' }),
+      })
+    const ask = () => {
+      const asked = messageRepo.send(env.db, {
+        from: 'a1',
+        to: 'a2',
+        payload: JSON.stringify({ text: 'Review the cuts.' }),
+      })
+      messageRepo.markRead(env.db, asked.id)
+      return asked.id
+    }
+    try {
+      // Asked in a turn a schedule or another Agent started: the reply tells no device.
+      reply(ask())
+      await scheduler._tickOnce()
+      expect(ownerTurns).toEqual([false])
+      // Asked while working for the owner.
+      const forOwner = ask()
+      noteAskedForOwner(forOwner)
+      reply(forOwner)
+      await scheduler._tickOnce()
+      expect(ownerTurns).toEqual([false, true])
+      // A message that answers nothing is a request, not news for the owner.
+      messageRepo.send(env.db, { from: 'a2', to: 'a1', payload: JSON.stringify({ text: 'Hi.' }) })
+      await scheduler._tickOnce()
+      expect(ownerTurns).toEqual([false, true, false])
+    } finally {
+      _resetOwnerWorkForTest()
+    }
   })
 
   test('a reply is told to the user with the files it names, and is not answered back', async () => {
@@ -771,6 +826,30 @@ describe('scheduler', () => {
       expect(fired).toHaveBeenCalledTimes(1)
       await scheduler._tickOnce()
       expect(turnCalls).toHaveLength(1)
+    })
+
+    test("a wake turn is the owner's when any of the work it reports was", async () => {
+      const { queueWake } = await wakes()
+      const conversation = seedRegisteredConversation(env.db, env.paths, 'a1').id
+      const queue = (id: string, forOwner?: boolean) =>
+        queueWake({
+          id,
+          agentId: 'a1',
+          conversationId: conversation,
+          summary: `update ${id}`,
+          text: `text ${id}`,
+          at: Date.now(),
+          ...(forOwner === undefined ? {} : { forOwner }),
+        })
+      // What a schedule started: no device hears of its end.
+      queue('job:night')
+      await scheduler._tickOnce()
+      expect(ownerTurns).toEqual([false])
+      // Two updates in one turn, one of them the owner's work.
+      queue('job:theirs', true)
+      queue('job:other', false)
+      await scheduler._tickOnce()
+      expect(ownerTurns).toEqual([false, true])
     })
 
     test('wakes of one conversation share a turn; one no longer wanted is dropped', async () => {

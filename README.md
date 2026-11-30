@@ -120,9 +120,11 @@ command to approve first. **Manage** holds the housekeeping pages, under one tab
 think with, the image model they draw with, and the providers behind them, each with whether it
 answers ([models and providers](docs/models-and-providers.md)). **Tools** holds web search, the
 browser and how commands run, one card each ([tools](docs/tools.md)); the other tabs are MCP,
-Telegram, Access (tokens and sessions) and System (the version it runs, health and backup).
+Telegram, Access (tokens, sessions and the devices that are notified) and System (the version it
+runs, health and backups).
 **Attention** lists what needs you.
-The web UI and the CLI offer the same management features.
+The web UI and the CLI offer the same management features. On a phone or tablet Bazilion goes on
+the home screen and notifies you while it is closed ([phone and tablet](docs/phone.md)).
 
 ## Configuration
 
@@ -139,6 +141,7 @@ are most likely to change:
 | `BAZILION_IMAGE_MODEL` | `off` | the image model and account ([image generation](docs/image-generation.md)) |
 | `BROWSER_ENABLED` | `true` | the managed browser ([browser](docs/browser-research.md)) |
 | `BAZILION_UPDATE_CHECK` | `true` | looks for a newer release when it starts and once a day ([upgrades](docs/upgrades.md)) |
+| `BACKUP_SCHEDULE` | `off` | `daily` or `weekly`: Bazilion backs itself up into `BACKUP_DIR` ([backup](docs/backup.md#on-a-schedule)) |
 
 Read only from the process environment: `BAZILION_HOME` (the home directory), `HOST` and `PORT`
 (the daemon, `127.0.0.1:4321`), `BAZILION_PUBLIC_ORIGIN` (the [private gateway](docs/private-gateway.md)),

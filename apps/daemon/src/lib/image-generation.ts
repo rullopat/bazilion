@@ -55,6 +55,8 @@ export interface ImageHostOptions {
   teamId: string
   /** The turn's conversation; saved images are delivered in it. */
   conversationId: string
+  /** The turn is one of a conversation with the owner (`Wake.forOwner`). */
+  forOwner?: boolean
   signal: AbortSignal
   env: () => NodeJS.ProcessEnv
   codex: { connected: () => boolean; accessToken: () => Promise<string> }
@@ -230,6 +232,7 @@ export function createImageGenerationHost(opts: ImageHostOptions): ImageGenerati
             id: `image:${input.toolCallId}`,
             agentId: opts.agentId,
             conversationId: opts.conversationId,
+            forOwner: opts.forOwner === true,
             summary: 'A picture you asked for is ready',
             text: [
               `The picture is saved: ${output.files.map((file) => `"${file.name}" as result ${file.result.resultId}`).join(', ')}.`,
@@ -242,6 +245,7 @@ export function createImageGenerationHost(opts: ImageHostOptions): ImageGenerati
             id: `image:${input.toolCallId}`,
             agentId: opts.agentId,
             conversationId: opts.conversationId,
+            forOwner: opts.forOwner === true,
             summary: 'A picture you asked for could not be made',
             text: `${route.model} failed: ${error instanceof Error ? error.message : String(error)}. Tell the user, and try again only if it is worth it.`,
             at: Date.now(),

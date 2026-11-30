@@ -10,7 +10,7 @@ Teams have no pages of their own: what used to be the Agent and Team pages is he
   **Attention** with the number of open items ([attention](attention-notifications.md)),
   **Manage** for Agents, Teams, templates and skills ([manage](manage.md)), and **Setup** for
   models, tools and connections. The person icon at the end holds the theme (light, dark or the
-  same as the computer), desktop notifications (see below) and **Log out**.
+  same as the computer), notifications on this device (see below) and **Log out**.
 - **The overview** fills the middle while nothing is open: who is waiting for you, who is
   working, every Team with its members, the latest files from every Team, and the Agents that were
   active last. A Team opened on its own shows its members with what each is doing, its views,
@@ -101,12 +101,16 @@ The stream also carries a digest of the Teams, Agents and templates. When it cha
 Team or an Agent was added, renamed, moved or archived from the CLI, by an Agent or in another
 tab, the page loads its lists again: nothing needs a reload.
 
-**Notify me on this computer**, in the person menu, turns on desktop notifications for this
-browser, after the browser asks you. When an Agent starts waiting for you and no Bazilion tab has
-the focus, a notification names the Agent and the question or command; clicking it opens the
-conversation. Browsers offer notifications on `https://` addresses and on this computer
-(`127.0.0.1`, `localhost`) only, and a browser that blocks them for the site is said so in the
-menu. They come with the live updates: while the stream is down, none are shown.
+**Notify me on this device**, in the person menu, turns on notifications for this browser, after
+the browser asks you. When an Agent starts waiting for you, or ends a turn of a conversation with
+you, and no Bazilion page has the focus on any device, a notification names the Agent and the
+question, the command or the start of its reply; clicking it opens the conversation. They arrive
+also while Bazilion is closed, sent through the browser's push service
+([phone and tablet](phone.md#notifications) says what that means, and lists the devices).
+Browsers offer notifications on `https://` addresses and on this computer (`127.0.0.1`,
+`localhost`) only, and a browser that blocks them for the site is said so in the menu. A browser
+without a push service is notified by an open tab instead, for what waits for you: these come
+with the live updates, so none are shown while the stream is down.
 
 Where the browser has no Web Locks (an `http://` address other than this computer), each tab has
 its own stream while it is visible and lets go of it when hidden, so hidden tabs do not take up

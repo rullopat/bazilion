@@ -19,6 +19,7 @@ import { dirname, isAbsolute, join, parse, posix, relative, resolve, sep } from 
 import { DatabaseSync } from 'node:sqlite'
 import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
+import type { BackupStatus } from '@bazilion/api-types'
 import { Decrypter, Encrypter } from 'age-encryption'
 import { defineCommand } from 'citty'
 import { extract, list } from 'tar'
@@ -30,7 +31,8 @@ import {
 } from '../../../daemon/src/core/db/schema.ts'
 import { assertDaemonStopped } from '../../../daemon/src/lib/daemon-liveness.ts'
 import { readAuthFile } from '../auth-file.ts'
-import { loadClientConfig } from '../client.ts'
+import { ApiClientError, createClient, loadClientConfig } from '../client.ts'
+import { jsonFlag, printJson, terminalSafe } from '../command-helpers.ts'
 import { canonicalPath, resolveCliPaths } from '../paths.ts'
 
 const createCmd = defineCommand({
@@ -281,7 +283,92 @@ const restoreCmd = defineCommand({
   },
 })
 
+function size(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 ** 2) return `${(bytes / 1024).toFixed(1)} KiB`
+  if (bytes < 1024 ** 3) return `${(bytes / 1024 ** 2).toFixed(1)} MiB`
+  return `${(bytes / 1024 ** 3).toFixed(2)} GiB`
+}
+
+/** A time as the archives are named: UTC, to the minute. */
+function utc(at: number): string {
+  return `${new Date(at).toISOString().slice(0, 16).replace('T', ' ')} UTC`
+}
+
+const EVERY: Record<BackupStatus['schedule'], string> = {
+  off: 'off',
+  daily: 'every day',
+  weekly: 'every week',
+}
+
+/** What `bazilion backup status` prints: the schedule, its folder and what is in it. */
+export function backupStatusLines(status: BackupStatus, now: number = Date.now()): string[] {
+  const on = status.schedule !== 'off'
+  const [last] = status.archives
+  const lines = [
+    `schedule:   ${EVERY[status.schedule]}`,
+    `folder:     ${status.dir ?? 'none named (BACKUP_DIR)'}`,
+  ]
+  if (on || status.dir !== null) {
+    lines.push(
+      `keeps:      the ${status.keep} newest`,
+      `encrypted:  ${
+        status.encrypted
+          ? 'yes, to the age recipient in BACKUP_RECIPIENT'
+          : 'no: each archive holds every stored credential'
+      }`,
+      `last:       ${last ? `${last.file}  ${size(last.bytes)}  ${utc(last.at)}` : 'none yet'}`,
+    )
+  }
+  if (status.running) lines.push('next:       being written now')
+  else if (status.nextAt !== null)
+    lines.push(`next:       ${status.nextAt <= now ? 'due now' : utc(status.nextAt)}`)
+  if (status.archives.length > 1) {
+    const total = status.archives.reduce((sum, archive) => sum + archive.bytes, 0)
+    lines.push(`archives:   ${status.archives.length} (${size(total)})`)
+  }
+  if (status.failure) {
+    lines.push(
+      // The reason names the file tar failed on, and an Agent names the files of its Team:
+      // what would drive the terminal is shown, not sent.
+      `failed:     ${utc(status.failure.at)}: ${terminalSafe(status.failure.message)}`,
+      '            It is tried again by itself.',
+    )
+  }
+  if (!on) {
+    lines.push(
+      '',
+      'Bazilion makes no backup by itself. To have one made every day:',
+      '  bazilion config set BACKUP_DIR <a folder outside the Bazilion home>',
+      '  bazilion config set BACKUP_SCHEDULE daily',
+    )
+  }
+  return lines
+}
+
+const statusCmd = defineCommand({
+  meta: {
+    name: 'status',
+    description: 'The backups Bazilion makes by itself: the schedule, the folder, the last one',
+  },
+  args: { json: jsonFlag },
+  async run({ args }) {
+    const status = await createClient()
+      .get<BackupStatus>('/api/backup/status')
+      .catch((error) => {
+        // A daemon from before 0.71.0 has the download only.
+        if (error instanceof ApiClientError && error.status === 404)
+          throw new Error(
+            'this Bazilion makes no backups by itself: its daemon is older than 0.71.0',
+          )
+        throw error
+      })
+    if (args.json) printJson(status)
+    else for (const line of backupStatusLines(status)) console.log(line)
+  },
+})
+
 export const backupCommand = defineCommand({
   meta: { name: 'backup', description: 'Back up and restore the Bazilion home' },
-  subCommands: { create: createCmd, restore: restoreCmd },
+  subCommands: { create: createCmd, restore: restoreCmd, status: statusCmd },
 })

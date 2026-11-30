@@ -53,7 +53,7 @@ export interface Paths {
 }
 
 export function resolvePaths(home?: string): Paths {
-  const root = canonicalHome(
+  const root = canonicalPath(
     resolve(home ?? process.env.BAZILION_HOME ?? join(homedir(), '.bazilion')),
   )
   return {
@@ -85,8 +85,8 @@ export function resolvePaths(home?: string): Paths {
 }
 
 /**
- * Resolve the home root to its canonical realpath (following symlinks in every
- * existing segment; a not-yet-existing tail is kept). The daemon and the CLI
+ * Resolve a path, the home root first of all, to its canonical realpath (following symlinks in
+ * every existing segment; a not-yet-existing tail is kept). The daemon and the CLI
  * validate each other's absolute paths against their canonical form —
  * `realpathSync(dir) === dir` guards against symlink escapes — so a home
  * reached through a symlinked segment (macOS ships /tmp and /var as symlinks
@@ -94,7 +94,7 @@ export function resolvePaths(home?: string): Paths {
  * on every worker spawn and session read. Resolving once, here,
  * makes every derived path canonical for the process lifetime.
  */
-function canonicalHome(root: string): string {
+export function canonicalPath(root: string): string {
   let resolved = root
   const unresolvedTail: string[] = []
   while (true) {

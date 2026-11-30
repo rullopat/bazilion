@@ -48,6 +48,7 @@ import { matchesCron, type ParsedCron, parseCron } from './cron.ts'
 import { getCtx } from './ctx.ts'
 import { endExchangeTurn, exchangeSoFar, noteExchangeTurn } from './exchanges.ts'
 import { signalLiveChange } from './live-signal.ts'
+import { repliesToOwnerWork } from './owner-work.ts'
 import { floorToMinute } from './trigger-timing.ts'
 import { turnFailureReason, turnFrameFailure } from './turn-outcome.ts'
 import { agentsWithWakes, returnWakes, takeWakes, wakeMessage } from './wakes.ts'
@@ -357,6 +358,8 @@ async function fireInboxWake(agentId: string): Promise<void> {
         attachments: [],
         causalParentMessageId,
         claim: { controller },
+        // A reply to what the Agent asked while working for the owner: its end is told to them.
+        forOwner: repliesToOwnerWork(msgs),
       })
     } catch (error) {
       // No turn started (e.g. an invalid shell configuration): unread again,
@@ -464,6 +467,8 @@ async function fireWake(agentId: string): Promise<void> {
       message: wakeMessage(wakes),
       attachments: [],
       claim: { controller },
+      // The turn's end is told to the owner's devices when any of this work was theirs.
+      forOwner: wakes.some((wake) => wake.forOwner === true),
     })
     turnStarted = true
     s.wakeBackoff.delete(agentId)

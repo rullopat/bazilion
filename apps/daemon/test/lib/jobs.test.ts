@@ -27,11 +27,17 @@ afterEach(async () => {
   env.cleanup()
 })
 
-function host(agentId = 'a1', redact: string[] = [], extraEnv: Record<string, string> = {}) {
+function host(
+  agentId = 'a1',
+  redact: string[] = [],
+  extraEnv: Record<string, string> = {},
+  forOwner?: boolean,
+) {
   return createJobHost({
     paths: env.paths,
     agentId,
     conversationId: 'conversation-1',
+    ...(forOwner === undefined ? {} : { forOwner }),
     redact,
     host: { cwd: workspace, env: { PATH: process.env.PATH ?? '/usr/bin:/bin', ...extraEnv } },
   })
@@ -102,6 +108,21 @@ test('a job that ends unseen wakes its Agent in its conversation, with the end o
   expect(wake?.summary).toBe(`Background job ${job.id} ended with exit code 3`)
   expect(wake?.text).toContain('built')
   expect(wake?.text).toContain('`echo built; exit 3`')
+  // Nobody said the turn that started it was the owner's: its end tells no device.
+  expect(wake?.forOwner).toBe(false)
+})
+
+test('a job started in a turn of a conversation with the owner says so when it ends, also after a restart', async () => {
+  const jobs = host('a1', [], {}, true)
+  const { job } = await jobs.start({ command: 'echo built' })
+  await waitFor(() => listJobs(env.paths, 'a1')[0]?.status === 'exited')
+  expect(takeWakes('a1')[0]).toMatchObject({ id: `job:${job.id}`, forOwner: true })
+  // It is kept with the job, not with the daemon that started it.
+  const file = join(env.paths.agentDir('a1'), 'jobs', job.id, 'job.json')
+  expect(JSON.parse(readFileSync(file, 'utf8'))).toMatchObject({ forOwner: true })
+  _resetWakesForTest()
+  recoverJobs(env.paths)
+  expect(takeWakes('a1')[0]).toMatchObject({ id: `job:${job.id}`, forOwner: true })
 })
 
 test('interrupt stops a job as Ctrl-C would; job_stop stops one without waking anyone', async () => {

@@ -23,14 +23,15 @@ and the choices still open: more than one person (BAZ-109), other machines, phon
 2026-11-29) lists what 1.0 takes: BAZ-110, updating from the web UI (BAZ-113, shipped in 0.68.0),
 a safe start and a replaceable bootstrap token (BAZ-114 and BAZ-115, shipped in 0.69.0), skills
 Agents write for themselves, which replace reviewed learning, and About you shared by every Team
-(BAZ-104 and BAZ-108, asked for on 2026-11-30 and shipped in 0.70.0), and items that get a
-story when picked.
+(BAZ-104 and BAZ-108, asked for on 2026-11-30 and shipped in 0.70.0), the phone part of BAZ-110,
+backups on a schedule and an Agent's browser without an open debugging port (BAZ-116 to BAZ-118,
+asked for on 2026-11-30 and shipped in 0.71.0), and items that get a story when picked.
 
 | ID | Story | Release |
 | --- | --- | --- |
 | [BAZ-112](draft/BAZ-112-bazilion-1-0.md) | Bazilion 1.0 (epic) | 1.0 |
 | [BAZ-109](draft/BAZ-109-more-than-one-person.md) | More than one person | later |
-| [BAZ-110](draft/BAZ-110-machines-phone-tablet.md) | Other machines, phone and tablet | 1.0 |
+| [BAZ-110](draft/BAZ-110-machines-phone-tablet.md) | Other machines; its phone and tablet part is BAZ-116 | 1.0 |
 | [BAZ-111](draft/BAZ-111-agents-own-apps.md) | Databases and apps Agents make | later |
 | [BAZ-093](draft/BAZ-093-later-tools.md) | The rest of OpenClaw's tool list | later |
 
@@ -108,3 +109,6 @@ story when picked.
 | [BAZ-115](done/BAZ-115-replaceable-bootstrap-token.md) | A bootstrap token that can be replaced | 0.69.0 | [security](../security.md#when-something-leaked), [private gateway](../private-gateway.md#lost-device) |
 | [BAZ-104](done/BAZ-104-skills-agents-write.md) | Skills Agents write for themselves | 0.70.0 | [skills](../skills.md) |
 | [BAZ-108](done/BAZ-108-about-you-shared.md) | About you, shared by every Team | 0.70.0 | [About you](../about-you.md) |
+| [BAZ-116](done/BAZ-116-phone-and-tablet.md) | Phone and tablet: on the home screen, notified while closed | 0.71.0 | [phone and tablet](../phone.md) |
+| [BAZ-117](done/BAZ-117-scheduled-backups.md) | Backups on a schedule | 0.71.0 | [backup](../backup.md#on-a-schedule) |
+| [BAZ-118](done/BAZ-118-browser-without-open-port.md) | An Agent's browser without an open debugging port | 0.71.0 | [security](../security.md#who-can-reach-bazilion) |

@@ -32,6 +32,8 @@ export interface MediaHostOptions {
   teamId: string
   /** The turn's conversation; what is saved is delivered in it. */
   conversationId: string
+  /** The turn is one of a conversation with the owner (`Wake.forOwner`). */
+  forOwner?: boolean
   signal: AbortSignal
   env: () => NodeJS.ProcessEnv
   /**
@@ -95,6 +97,7 @@ function wakeWith(
       id,
       agentId: opts.agentId,
       conversationId: opts.conversationId,
+      forOwner: opts.forOwner === true,
       summary: `The ${what} you asked for is ready`,
       text: [
         `The ${what} is saved: ${outcome.files.map((file) => `"${file.name}" as result ${file.result.resultId}`).join(', ')}.`,
@@ -109,6 +112,7 @@ function wakeWith(
     id,
     agentId: opts.agentId,
     conversationId: opts.conversationId,
+    forOwner: opts.forOwner === true,
     summary: `The ${what} you asked for could not be made`,
     text: `${outcome.model} failed: ${reason}. Tell the user, and try again only if it is worth it.`,
     at: Date.now(),
