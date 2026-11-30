@@ -861,6 +861,10 @@ test('first run connects a model, asks where commands run, and only then makes t
         // No card says it could not load what it shows.
         await pw(setup.page.getByText('That did not work.')).toHaveCount(0)
       }
+      // The header's Jump to opens on the pages there are, and asks for no list.
+      await setup.page.getByRole('button', { name: /Jump to or do anything/ }).click()
+      await pw(setup.page.getByRole('option', { name: /Setup/ }).first()).toBeVisible()
+      await setup.page.keyboard.press('Escape')
       await setup.go('/config/about-you')
       const about = setup.page.getByRole('region', { name: 'About you' })
       await about.getByLabel('About you').fill('I am Pat.')

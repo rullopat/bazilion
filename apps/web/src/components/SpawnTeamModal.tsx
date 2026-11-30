@@ -54,9 +54,8 @@ export function SpawnTeamModal({
         body: {
           teamId,
           ...(target === 'new' && userMd !== (template.userMd ?? '') ? { userMd } : {}),
-          ...(target === 'new' && readsAboutYou !== template.readsAboutYou
-            ? { readsAboutYou }
-            : {}),
+          // Always said for a new Team: what the dialog shows, not what the template says now.
+          ...(target === 'new' ? { readsAboutYou } : {}),
         },
       })
       onSpawned(teamId)

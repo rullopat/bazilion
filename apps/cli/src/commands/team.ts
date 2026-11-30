@@ -18,6 +18,7 @@ import {
   textFlags,
 } from '../command-helpers.ts'
 import { UsageError } from '../errors.ts'
+import { leaveAboutYouOut } from '../team-about-you.ts'
 import { teamEnvironmentCommand } from './team-environment.ts'
 import { teamMessagesCommand } from './team-messages.ts'
 import { teamPolicyCommand } from './team-policy.ts'
@@ -52,6 +53,7 @@ const addCmd = defineCommand({
       ...(args.link ? { link: args.link } : {}),
     }
     const team = await createClient().post<Team>('/api/teams', body)
+    if (args['about-you'] === false) await leaveAboutYouOut(team)
     console.log(`registered team ${team.id} at ${team.path}`)
   },
 })

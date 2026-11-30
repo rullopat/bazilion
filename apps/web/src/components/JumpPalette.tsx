@@ -131,10 +131,13 @@ interface Recent {
 }
 
 export function JumpPalette({
+  lists,
   open,
   onClose,
   onShowShortcuts,
 }: {
+  /** Off during first run: the daemon would refuse the lists, and the pages need none. */
+  lists: boolean
   open: boolean
   onClose: () => void
   onShowShortcuts: () => void
@@ -206,6 +209,11 @@ export function JumpPalette({
   const listsWanted = open || spawning
   useEffect(() => {
     if (!listsWanted) return
+    if (!lists) {
+      // The pages and actions are all there is to jump to before the first Agent.
+      setLoaded(true)
+      return
+    }
     const controller = new AbortController()
     const signal = controller.signal
     Promise.all([
@@ -254,7 +262,7 @@ export function JumpPalette({
         if (!signal.aborted) setLoaded(true)
       })
     return () => controller.abort()
-  }, [listsWanted])
+  }, [listsWanted, lists])
 
   const destinations = useMemo<Destination[]>(() => {
     const teamName = new Map(teams.map((team) => [team.id, team.name]))

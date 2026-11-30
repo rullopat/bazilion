@@ -3,6 +3,7 @@ import type {
   SaveTeamAsTemplateRequest,
   SpawnTeamTemplateRequest,
   SpawnTeamTemplateResponse,
+  Team,
   TeamTemplate,
   TeamTemplateEndpoint,
   TeamTemplateInput,
@@ -11,6 +12,7 @@ import { defineCommand } from 'citty'
 import { ApiClientError, createClient } from '../client.ts'
 import { columnize } from '../columnize.ts'
 import { apiPath, jsonFlag, positional, printJson, teamArg } from '../command-helpers.ts'
+import { leaveAboutYouOut } from '../team-about-you.ts'
 
 const templateArg = positional('Template id')
 
@@ -111,6 +113,12 @@ const create = defineCommand({
       ...(args['about-you'] === false ? { readsAboutYou: false } : {}),
     }
     const created = await createClient().post<TeamTemplate>('/api/team-templates', body)
+    // A daemon from before 0.70.1 makes the template without the switch.
+    if (args['about-you'] === false && created.readsAboutYou !== false) {
+      throw new Error(
+        `Team template ${created.id} was created, but this server runs a release before 0.70.1: its templates cannot say that their Teams leave About you out. Update Bazilion.`,
+      )
+    }
     console.log(`created Team template ${created.id}`)
   },
 })
@@ -183,10 +191,25 @@ const spawn = defineCommand({
       ...(args['user-md-file'] ? { userMd: readFileSync(args['user-md-file'], 'utf8') } : {}),
       ...(typeof args['about-you'] === 'boolean' ? { readsAboutYou: args['about-you'] } : {}),
     }
-    const result = await createClient().post<SpawnTeamTemplateResponse>(
+    const client = createClient()
+    // Only a Team that this makes takes the switch: whether it is there already is asked first,
+    // for a daemon from before 0.70.1, which makes the Team without hearing the switch.
+    const makesTheTeam =
+      args['about-you'] === false &&
+      (await client.get<Team>(apiPath('teams', args.team)).then(
+        () => false,
+        (error: unknown) => {
+          if (error instanceof ApiClientError && error.status === 404) return true
+          throw error
+        },
+      ))
+    const result = await client.post<SpawnTeamTemplateResponse>(
       apiPath('team-templates', args.id, 'spawn'),
       body,
     )
+    if (makesTheTeam) {
+      await leaveAboutYouOut(await client.get<Team>(apiPath('teams', result.team.teamId)))
+    }
     console.log(
       `spawned ${result.agents.length} agent(s) into Team ${result.team.teamId}: ${result.agents.map((agent) => agent.name).join(', ')}`,
     )

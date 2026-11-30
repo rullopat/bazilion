@@ -131,4 +131,11 @@ test('About you can be read and written before first run is settled; Teams canno
   )
   // Without a token it is as closed as everything else.
   expect((await app.request('/api/about-you')).status).toBe(401)
+  // The voices of a speech model chosen on Setup → Models are asked for there: the answer is
+  // about speech (none is chosen here), not about first run.
+  const voices = await app.request('/api/speech/voices', { headers })
+  expect(((await voices.json()) as { error: string }).error).not.toContain('setup incomplete')
+  // What speaks stays closed.
+  const speak = await app.request('/api/speech', { method: 'POST', headers, body: '{}' })
+  expect(((await speak.json()) as { error: string }).error).toContain('setup incomplete')
 })

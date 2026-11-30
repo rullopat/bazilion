@@ -31,7 +31,8 @@ Nothing is deleted: switched on again, they read it again.
 
 A Team template keeps the switch: saved from a Team, it is as that Team is, and its page has it.
 A Team made from the template starts that way, unless you say otherwise for that one Team
-(`bazilion team-template spawn <template> <team> --about-you` or `--no-about-you`).
+(`bazilion team-template spawn <template> <team> --about-you` or `--no-about-you`). A template
+replaced by a document that does not say (`team-template import`) keeps its switch.
 
 ## What Agents do
 

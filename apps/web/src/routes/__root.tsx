@@ -136,7 +136,7 @@ function RootComponent() {
               ) : isWorkspace ? (
                 <div className="flex h-dvh flex-col">
                   <div className="px-3 sm:px-5">
-                    <TopBar />
+                    <TopBar settled={setupComplete} />
                   </div>
                   <main
                     id="main-content"
@@ -149,7 +149,7 @@ function RootComponent() {
               ) : (
                 <div className="flex min-h-dvh flex-col">
                   <div className="px-3 sm:px-5">
-                    <TopBar />
+                    <TopBar settled={setupComplete} />
                   </div>
                   <main
                     id="main-content"

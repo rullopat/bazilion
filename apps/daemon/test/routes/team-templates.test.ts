@@ -401,6 +401,15 @@ test('the About you switch is part of making a Team, and a template remembers it
     body: { teamId: 'quiet', readsAboutYou: false },
   })
   expect((await team('quiet')).readsAboutYou).toBe(false)
+  // What is not yes or no is refused, and makes nothing.
+  for (const readsAboutYou of ['false', 0, null]) {
+    const refused = await call('/api/team-templates/for-clients/spawn', {
+      method: 'POST',
+      body: { teamId: 'unsure', readsAboutYou },
+    })
+    expect(refused.status, JSON.stringify(readsAboutYou)).toBe(400)
+  }
+  expect((await call('/api/teams/unsure')).status).toBe(404)
   // A Team that exists keeps its own, whatever the template or the spawn says.
   await call('/api/team-templates/for-clients/spawn', {
     method: 'POST',
