@@ -29,9 +29,11 @@ export interface RegisterTeamInput {
    * path instead of as a real directory. Target must exist and be a dir.
    */
   link?: string
-  /** Starter USER.md; defaults to the built-in one. */
+  /** The notes about the human the Team starts with; none by default. */
   userMd?: string
   policyMode?: TeamPolicyMode
+  /** Whether its Agents are told About you; they are unless this says no. */
+  readsAboutYou?: boolean
 }
 
 export function registerTeam(db: BazilionDb, input: RegisterTeamInput, paths: Paths): Team {
@@ -77,6 +79,7 @@ export function registerTeam(db: BazilionDb, input: RegisterTeamInput, paths: Pa
           name: input.name ?? input.id,
           ...(input.userMd ? { userMd: input.userMd } : {}),
           ...(input.policyMode ? { policyMode: input.policyMode } : {}),
+          ...(input.readsAboutYou === false ? { readsAboutYou: false } : {}),
         },
         paths,
       )

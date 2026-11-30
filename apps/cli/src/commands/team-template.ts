@@ -21,6 +21,10 @@ function endpointLabel(template: TeamTemplate, end: TeamTemplateEndpoint): strin
 function printTemplate(template: TeamTemplate): void {
   console.log(`# ${template.id} — ${template.name}`)
   console.log(`mode:  ${template.policyMode}`)
+  // A server from before 0.70.1 does not say.
+  if (template.readsAboutYou === false) {
+    console.log('about you: a Team made from it does not read About you')
+  }
   if (template.slots.length) {
     console.log('')
     for (const line of columnize([
@@ -55,6 +59,9 @@ function document(template: TeamTemplate): TeamTemplateInput {
     name: template.name,
     userMd: template.userMd,
     policyMode: template.policyMode,
+    ...(typeof template.readsAboutYou === 'boolean'
+      ? { readsAboutYou: template.readsAboutYou }
+      : {}),
     slots: template.slots,
     edges: template.edges,
   }
@@ -90,9 +97,19 @@ const create = defineCommand({
   args: {
     id: positional('Template slug'),
     name: { type: 'string', description: 'Display name (defaults to the slug)' },
+    'about-you': {
+      type: 'boolean',
+      default: true,
+      description:
+        'A Team made from it reads About you (default true); --no-about-you for Teams that work for someone else',
+    },
   },
   async run({ args }) {
-    const body: TeamTemplateInput = { id: args.id, name: args.name ?? args.id }
+    const body: TeamTemplateInput = {
+      id: args.id,
+      name: args.name ?? args.id,
+      ...(args['about-you'] === false ? { readsAboutYou: false } : {}),
+    }
     const created = await createClient().post<TeamTemplate>('/api/team-templates', body)
     console.log(`created Team template ${created.id}`)
   },
@@ -150,12 +167,21 @@ const spawn = defineCommand({
   args: {
     id: templateArg,
     team: positional('Target Team slug'),
-    'user-md-file': { type: 'string', description: 'USER.md for a newly created Team' },
+    'user-md-file': {
+      type: 'string',
+      description: 'Notes about you (its USER.md) for a newly created Team',
+    },
+    'about-you': {
+      type: 'boolean',
+      description:
+        'Whether a newly created Team reads About you: --about-you or --no-about-you; as the template says when neither is given',
+    },
   },
   async run({ args }) {
     const body: SpawnTeamTemplateRequest = {
       teamId: args.team,
       ...(args['user-md-file'] ? { userMd: readFileSync(args['user-md-file'], 'utf8') } : {}),
+      ...(typeof args['about-you'] === 'boolean' ? { readsAboutYou: args['about-you'] } : {}),
     }
     const result = await createClient().post<SpawnTeamTemplateResponse>(
       apiPath('team-templates', args.id, 'spawn'),
@@ -170,7 +196,8 @@ const spawn = defineCommand({
 const save = defineCommand({
   meta: {
     name: 'save',
-    description: "Save a live Team's members, edges, mode and USER.md as a new template",
+    description:
+      "Save a live Team's members, edges, mode, notes about you and whether it reads About you as a new template",
   },
   args: {
     team: teamArg,

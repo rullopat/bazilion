@@ -350,3 +350,83 @@ test('spawn, move and delete need no revision; moved Agents leave their edges be
   expect(core.teamPolicyRepo.get(ctx.db, 'destination')).toBeNull()
   expect((await call('/api/teams/source', { method: 'DELETE' })).status).toBe(400)
 })
+
+test('the About you switch is part of making a Team, and a template remembers it', async () => {
+  const { call } = await setup()
+  const team = async (id: string) =>
+    (await (await call(`/api/teams/${id}`)).json()) as { readsAboutYou: boolean; userMd: string }
+  const template = async (id: string) =>
+    (await (await call(`/api/team-templates/${id}`)).json()) as TeamTemplate
+
+  // A Team reads About you unless it is made not to.
+  expect((await call('/api/teams', { method: 'POST', body: { id: 'ours' } })).status).toBe(201)
+  expect((await team('ours')).readsAboutYou).toBe(true)
+  const client = await call('/api/teams', {
+    method: 'POST',
+    body: { id: 'client', readsAboutYou: false },
+  })
+  expect(((await client.json()) as { readsAboutYou: boolean }).readsAboutYou).toBe(false)
+  expect(
+    (await call('/api/teams', { method: 'POST', body: { id: 'x', readsAboutYou: 'no' } })).status,
+  ).toBe(400)
+  expect((await call('/api/teams/x')).status).toBe(404)
+
+  // A template says so too; one that says nothing makes Teams that read it.
+  await call('/api/team-templates', { method: 'POST', body: { id: 'review', ...roster } })
+  expect((await template('review')).readsAboutYou).toBe(true)
+  await call('/api/team-templates', {
+    method: 'POST',
+    body: { id: 'for-clients', ...roster, readsAboutYou: false },
+  })
+  expect((await template('for-clients')).readsAboutYou).toBe(false)
+  expect(
+    (
+      await call('/api/team-templates', {
+        method: 'POST',
+        body: { id: 'bad', ...roster, readsAboutYou: 'no' },
+      })
+    ).status,
+  ).toBe(400)
+
+  // A new Team is as its template says, unless the spawn says otherwise.
+  await call('/api/team-templates/for-clients/spawn', { method: 'POST', body: { teamId: 'acme' } })
+  expect((await team('acme')).readsAboutYou).toBe(false)
+  await call('/api/team-templates/for-clients/spawn', {
+    method: 'POST',
+    body: { teamId: 'friends', readsAboutYou: true },
+  })
+  expect((await team('friends')).readsAboutYou).toBe(true)
+  await call('/api/team-templates/review/spawn', {
+    method: 'POST',
+    body: { teamId: 'quiet', readsAboutYou: false },
+  })
+  expect((await team('quiet')).readsAboutYou).toBe(false)
+  // A Team that exists keeps its own, whatever the template or the spawn says.
+  await call('/api/team-templates/for-clients/spawn', {
+    method: 'POST',
+    body: { teamId: 'ours', readsAboutYou: false },
+  })
+  expect((await team('ours')).readsAboutYou).toBe(true)
+
+  // Saved from a Team, a template is as that Team is.
+  await call('/api/teams/acme/policy/save-as-template', {
+    method: 'POST',
+    body: { id: 'acme-copy', name: 'Acme copy' },
+  })
+  expect((await template('acme-copy')).readsAboutYou).toBe(false)
+  await call('/api/teams/ours/policy/save-as-template', {
+    method: 'POST',
+    body: { id: 'ours-copy', name: 'Ours copy' },
+  })
+  expect((await template('ours-copy')).readsAboutYou).toBe(true)
+
+  // A replacement that does not say (an older CLI) leaves the switch as it is; one that does,
+  // changes it.
+  await call('/api/team-templates/for-clients', { method: 'PUT', body: { ...roster, name: 'New' } })
+  expect(await template('for-clients')).toMatchObject({ name: 'New', readsAboutYou: false })
+  await call('/api/team-templates/for-clients', {
+    method: 'PUT',
+    body: { ...roster, readsAboutYou: true },
+  })
+  expect((await template('for-clients')).readsAboutYou).toBe(true)
+})

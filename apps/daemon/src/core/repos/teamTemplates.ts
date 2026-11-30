@@ -26,6 +26,7 @@ interface RawTemplate {
   policy_mode: TeamPolicyMode
   created_at: number
   updated_at: number
+  reads_about_you: number
 }
 
 interface RawSlot {
@@ -37,7 +38,10 @@ interface RawSlot {
   layout_y: number | null
 }
 
-type TemplateBody = Pick<TeamTemplate, 'name' | 'userMd' | 'policyMode' | 'slots' | 'edges'>
+type TemplateBody = Pick<
+  TeamTemplate,
+  'name' | 'userMd' | 'policyMode' | 'readsAboutYou' | 'slots' | 'edges'
+>
 
 function endpoint(value: string): TeamTemplateEndpoint {
   return value === OUTSIDE_TEAM ? OUTSIDE_TEAM : Number(value)
@@ -72,6 +76,7 @@ function toTemplate(db: BazilionDb, row: RawTemplate): TeamTemplate {
     name: row.name,
     userMd: row.user_md,
     policyMode: row.policy_mode,
+    readsAboutYou: row.reads_about_you === 1,
     slots,
     edges,
     createdAt: row.created_at,
@@ -100,9 +105,10 @@ export function create(db: BazilionDb, id: string, raw: unknown): TeamTemplate {
     const body = parseBody(db, raw)
     const now = Date.now()
     db.raw.run(
-      `INSERT INTO team_templates (id, name, user_md, policy_mode, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?)`,
-      [id, body.name, body.userMd, body.policyMode, now, now],
+      `INSERT INTO team_templates
+         (id, name, user_md, policy_mode, reads_about_you, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      [id, body.name, body.userMd, body.policyMode, body.readsAboutYou ? 1 : 0, now, now],
     )
     writeRoster(db, id, body)
     return requireTemplate(db, id)
@@ -112,11 +118,15 @@ export function create(db: BazilionDb, id: string, raw: unknown): TeamTemplate {
 /** Replace a template's whole definition from an untrusted request body. Last write wins. */
 export function replace(db: BazilionDb, id: string, raw: unknown): TeamTemplate {
   return db.raw.transaction(() => {
-    if (!get(db, id)) throw new DomainError(404, `team template not found: ${id}`)
-    const body = parseBody(db, raw)
+    const existing = get(db, id)
+    if (!existing) throw new DomainError(404, `team template not found: ${id}`)
+    // A body from a client that does not know the switch (an older CLI) leaves it as it is.
+    const body = parseBody(db, raw, existing.readsAboutYou)
     db.raw.run(
-      'UPDATE team_templates SET name = ?, user_md = ?, policy_mode = ?, updated_at = ? WHERE id = ?',
-      [body.name, body.userMd, body.policyMode, Date.now(), id],
+      `UPDATE team_templates
+       SET name = ?, user_md = ?, policy_mode = ?, reads_about_you = ?, updated_at = ?
+       WHERE id = ?`,
+      [body.name, body.userMd, body.policyMode, body.readsAboutYou ? 1 : 0, Date.now(), id],
     )
     writeRoster(db, id, body)
     return requireTemplate(db, id)
@@ -175,7 +185,8 @@ function writeRoster(db: BazilionDb, id: string, body: TemplateBody): void {
   }
 }
 
-function parseBody(db: BazilionDb, raw: unknown): TemplateBody {
+/** `keepsAboutYou`: what a body that does not say whether the Team reads About you means. */
+function parseBody(db: BazilionDb, raw: unknown, keepsAboutYou = true): TemplateBody {
   if (!isRecord(raw)) throw new InvalidTeamTemplateError('template body must be an object')
   const name = typeof raw.name === 'string' ? raw.name.trim() : ''
   if (!name) throw new InvalidTeamTemplateError('name is required')
@@ -185,6 +196,11 @@ function parseBody(db: BazilionDb, raw: unknown): TemplateBody {
   const policyMode = raw.policyMode ?? 'open'
   if (policyMode !== 'open' && policyMode !== 'restricted') {
     throw new InvalidTeamTemplateError('policyMode must be open or restricted')
+  }
+  // A Team made from the template reads About you unless the template says otherwise.
+  const readsAboutYou = raw.readsAboutYou ?? keepsAboutYou
+  if (typeof readsAboutYou !== 'boolean') {
+    throw new InvalidTeamTemplateError('readsAboutYou must be true or false')
   }
   const slots = arrayField(raw.slots, 'slots').map((value, index) => parseSlot(db, value, index))
   const edges = arrayField(raw.edges, 'edges').map((value, index) => {
@@ -203,7 +219,7 @@ function parseBody(db: BazilionDb, raw: unknown): TemplateBody {
     }
     return edge as TeamTemplateEdge
   })
-  return { name, userMd: raw.userMd ?? null, policyMode, slots, edges }
+  return { name, userMd: raw.userMd ?? null, policyMode, readsAboutYou, slots, edges }
 }
 
 function parseSlot(db: BazilionDb, value: unknown, index: number): TeamTemplateSlot {

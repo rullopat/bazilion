@@ -53,6 +53,8 @@ export interface PolicyDocument {
   kind: 'live' | 'template'
   name: string
   userMd: string | null
+  /** A template's: whether a Team made from it reads About you. A live Team's is on its card. */
+  readsAboutYou: boolean
   mode: TeamPolicyMode
   members: PolicyMember[]
   edges: PolicyEdge[]
@@ -123,6 +125,7 @@ export function liveDocument(policy: TeamPolicy): PolicyDocument {
     kind: 'live',
     name: policy.teamId,
     userMd: null,
+    readsAboutYou: true,
     mode: policy.mode,
     members: policy.members.map((agent, index) => ({
       key: agent.id,
@@ -145,6 +148,7 @@ export function templateDocument(template: TeamTemplate): PolicyDocument {
     kind: 'template',
     name: template.name,
     userMd: template.userMd,
+    readsAboutYou: template.readsAboutYou,
     mode: template.policyMode,
     members: template.slots.map((slot, index) => ({
       key: `slot:${index}`,
@@ -171,6 +175,7 @@ export function templateInput(document: PolicyDocument, profiles: Profile[]): Te
   return {
     name: document.name,
     userMd: document.userMd,
+    readsAboutYou: document.readsAboutYou,
     policyMode: document.mode,
     slots: document.members.map((member) => {
       if (!profileIds.has(member.profileId)) {
@@ -200,6 +205,7 @@ export function sameDocument(left: PolicyDocument, right: PolicyDocument): boole
   return (
     left.name === right.name &&
     left.userMd === right.userMd &&
+    left.readsAboutYou === right.readsAboutYou &&
     JSON.stringify(left.members) === JSON.stringify(right.members)
   )
 }

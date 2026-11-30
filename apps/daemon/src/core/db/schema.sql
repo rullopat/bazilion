@@ -246,7 +246,9 @@ CREATE TABLE team_templates (
   user_md TEXT,
   policy_mode TEXT NOT NULL DEFAULT 'open' CHECK (policy_mode IN ('open', 'restricted')),
   created_at INTEGER NOT NULL,
-  updated_at INTEGER NOT NULL
+  updated_at INTEGER NOT NULL,
+  -- Whether a Team made from it reads About you; saved from a Team, it is that Team's.
+  reads_about_you INTEGER NOT NULL DEFAULT 1 CHECK (reads_about_you IN (0, 1))
 );
 CREATE TABLE team_template_slots (
   template_id TEXT NOT NULL REFERENCES team_templates(id) ON DELETE CASCADE,

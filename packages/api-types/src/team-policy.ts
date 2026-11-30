@@ -13,6 +13,8 @@ export interface TeamTemplateInput {
   name: string
   userMd?: string | null
   policyMode?: TeamPolicyMode
+  /** Whether a Team made from it reads About you. Default: yes; unchanged on an update. */
+  readsAboutYou?: boolean
   slots?: Array<
     Pick<TeamTemplateSlot, 'profileId' | 'agentName'> &
       Partial<Omit<TeamTemplateSlot, 'profileId' | 'agentName'>>
@@ -25,6 +27,8 @@ export interface SpawnTeamTemplateRequest {
   teamId: string
   /** USER.md for a newly created Team; defaults to the template's. */
   userMd?: string
+  /** Whether a newly created Team reads About you; defaults to what the template says. */
+  readsAboutYou?: boolean
 }
 
 export interface SpawnTeamTemplateResponse {

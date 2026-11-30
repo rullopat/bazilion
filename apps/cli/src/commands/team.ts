@@ -37,11 +37,18 @@ const addCmd = defineCommand({
       type: 'string',
       description: 'Absolute path of an existing directory; the team slot becomes a symlink to it',
     },
+    'about-you': {
+      type: 'boolean',
+      default: true,
+      description:
+        'Its Agents are told About you (default true); --no-about-you for a Team that works for someone else',
+    },
   },
   async run({ args }) {
     const body: RegisterTeamRequest = {
       id: args.id,
       ...(args.name ? { name: args.name } : {}),
+      ...(args['about-you'] === false ? { readsAboutYou: false } : {}),
       ...(args.link ? { link: args.link } : {}),
     }
     const team = await createClient().post<Team>('/api/teams', body)

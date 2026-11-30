@@ -337,10 +337,15 @@ function Inspector({
             className="mt-1.5 font-mono text-[0.85em]"
           />
           <span className="mt-1 block text-xs text-muted-foreground">
-            The notes about you a Team spawned from it starts with, beside About you, which every
-            Team shares.
+            The notes about you a Team spawned from it starts with.
           </span>
         </div>
+        <SwitchRow
+          label="Read About you"
+          description="The Agents of a Team spawned from it are told About you, which every Team shares. Turn it off in a template for Teams that work for someone else."
+          checked={document.readsAboutYou}
+          onChange={(readsAboutYou) => onDraft((current) => ({ ...current, readsAboutYou }))}
+        />
         <div>
           <Button
             variant="ghost"

@@ -46,6 +46,7 @@ teamTemplatesRouter.post('/:id/spawn', async (c) => {
       templateId: c.req.param('id'),
       teamId,
       ...(typeof body?.userMd === 'string' ? { userMd: body.userMd } : {}),
+      ...(typeof body?.readsAboutYou === 'boolean' ? { readsAboutYou: body.readsAboutYou } : {}),
     }),
     201,
   )

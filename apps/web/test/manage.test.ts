@@ -80,6 +80,7 @@ const roster = (id: string, name: string, profiles: string[], edges = 0): TeamTe
   id,
   name,
   userMd: null,
+  readsAboutYou: true,
   policyMode: 'open',
   slots: profiles.map((profileId, index) => ({
     profileId,
@@ -386,4 +387,11 @@ test('creating a Team sends its id, its name and, for a project folder, the fold
     'A Team already has this ID: choose another.',
   )
   expect(teamRequest({ ...base, name: '!!!', id: '' }).problems.id).toMatch(/type one/)
+  // Whether it reads About you is said only when it does not: a Team reads it unless made not to.
+  expect(teamRequest({ ...base, readsAboutYou: true }).body).not.toHaveProperty('readsAboutYou')
+  expect(teamRequest({ ...base, readsAboutYou: false }).body).toEqual({
+    id: 'design-studio',
+    name: 'Design studio',
+    readsAboutYou: false,
+  })
 })

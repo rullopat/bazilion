@@ -49,7 +49,8 @@ The draft's open choices, taken as it recommended or as follows:
 ## Limits
 
 - Every Agent that reads About you can rewrite all of it; there is no history of it.
-- A Team template carries a Team's notes, not the switch: a Team made from one reads About you.
+- Until 0.70.1 the switch could be set only after a Team was made. Since then **Create a
+  Team**, `team add --no-about-you` and Team templates carry it (asked for on 2026-11-30).
 
 ## Not done
 

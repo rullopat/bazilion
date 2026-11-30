@@ -5,7 +5,7 @@ import { count, slugify, slugProblem } from '../lib/manage'
 import { MODE_SENTENCE } from '../lib/team-policy'
 import { Button } from './Button'
 import { Dialog, DialogActions } from './Dialog'
-import { ChoiceCards, SelectField, TextField } from './ui/form'
+import { ChoiceCards, SelectField, SwitchRow, TextField } from './ui/form'
 import { Notice } from './ui/parts'
 
 type Target = 'new' | 'existing'
@@ -30,6 +30,7 @@ export function SpawnTeamModal({
   const [existing, setExisting] = useState(known ? initialTeamId : (teams[0]?.id ?? ''))
   const [newId, setNewId] = useState(known ? '' : initialTeamId || slugify(template.name))
   const [userMd, setUserMd] = useState(template.userMd ?? '')
+  const [readsAboutYou, setReadsAboutYou] = useState(template.readsAboutYou)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const teamId = target === 'existing' ? existing : newId.trim()
@@ -53,6 +54,9 @@ export function SpawnTeamModal({
         body: {
           teamId,
           ...(target === 'new' && userMd !== (template.userMd ?? '') ? { userMd } : {}),
+          ...(target === 'new' && readsAboutYou !== template.readsAboutYou
+            ? { readsAboutYou }
+            : {}),
         },
       })
       onSpawned(teamId)
@@ -118,10 +122,16 @@ export function SpawnTeamModal({
                 className="mt-1.5 font-mono text-sm leading-[1.55]"
               />
               <span className="mt-1 block text-xs text-muted-foreground">
-                What holds in the new Team only: its Agents are told About you as well. It starts
-                from the template’s.
+                What holds in the new Team only. It starts from the template’s.
               </span>
             </div>
+            <SwitchRow
+              label="Read About you"
+              description="Its Agents are told About you, which every Team shares. It starts as the template says."
+              checked={readsAboutYou}
+              disabled={busy}
+              onChange={setReadsAboutYou}
+            />
           </>
         ) : (
           <SelectField

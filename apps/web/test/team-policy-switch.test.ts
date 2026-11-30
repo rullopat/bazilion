@@ -10,6 +10,7 @@ const open: PolicyDocument = {
   kind: 'live',
   name: 'sales',
   userMd: null,
+  readsAboutYou: true,
   mode: 'open',
   members: [],
   edges: [],

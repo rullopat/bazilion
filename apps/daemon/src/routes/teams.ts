@@ -26,8 +26,15 @@ teamsRouter.get('/', (c) => {
 teamsRouter.post('/', async (c) => {
   const body = await jsonBody<RegisterTeamRequest>(c)
   if (typeof body?.id !== 'string') return c.json({ error: 'id is required' }, 400)
+  if (body.readsAboutYou !== undefined && typeof body.readsAboutYou !== 'boolean') {
+    return c.json({ error: 'readsAboutYou must be true or false' }, 400)
+  }
   const { db, paths } = getCtx()
-  const team = registerTeam(db, { id: body.id, name: body.name, link: body.link }, paths)
+  const team = registerTeam(
+    db,
+    { id: body.id, name: body.name, link: body.link, readsAboutYou: body.readsAboutYou },
+    paths,
+  )
   return c.json(team, 201)
 })
 

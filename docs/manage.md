@@ -39,8 +39,9 @@ takes its template's, numbered when taken: `Writer 2`).
 
 ## Teams
 
-**Create a Team** asks for a name (the ID is made from it) and where the files are: **A new
-folder** in the Bazilion home, or **A project folder** that exists, which the Team links to.
+**Create a Team** asks for a name (the ID is made from it), where the files are (**A new
+folder** in the Bazilion home, or **A project folder** that exists, which the Team links to),
+and whether its Agents are told [About you](about-you.md).
 Removing a Team removes only the link to a project folder, never the folder. A Team can be
 removed once it has no Agents. Its members, its notes about you, memory and connections are in the
 workspace's **Team** tab.

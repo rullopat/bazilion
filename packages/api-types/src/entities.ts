@@ -113,8 +113,11 @@ export interface TeamTemplateEdge {
 export interface TeamTemplate {
   id: string
   name: string
+  /** The notes about the human a Team made from it starts with. */
   userMd: string | null
   policyMode: TeamPolicyMode
+  /** Whether a Team made from it reads About you. */
+  readsAboutYou: boolean
   slots: TeamTemplateSlot[]
   edges: TeamTemplateEdge[]
   createdAt: Timestamp
