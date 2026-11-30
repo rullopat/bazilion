@@ -1,5 +1,17 @@
 # bazilion
 
+## 0.69.0
+
+### Minor Changes
+
+- [#146](https://github.com/rullopat/bazilion/pull/146) [`ae7ece9`](https://github.com/rullopat/bazilion/commit/ae7ece902400ab50a5bf9001c79eaaab7da7c765) Thanks [@rullopat](https://github.com/rullopat)! - **First run asks where commands run.** A new installation used to run its Agents' commands on your computer without having said so. After the provider is connected, the first-run page now asks: **On this computer** (as you, with nothing isolated) or **In a Docker container** (a fresh container without network for every command), with what Docker would meet on this computer. Nothing is chosen for you, and until it is said no Agent can be made: the API answers only the Setup routes, as before a provider works. From a terminal, `bazilion provider connect` says what is left and `bazilion config set BAZILION_BASH_SANDBOX docker` (or `off`) answers it. A home that already has Agents is not asked: what it lived with (this computer) is stored when 0.69.0 first starts on it. Once said, the setting can be changed but not removed, and a place named only in the daemon's environment is stored too, so that a later start without it does not fall back to your computer. A new **Security** guide, linked from the question, says what Bazilion protects and what it does not.
+
+- [#146](https://github.com/rullopat/bazilion/pull/146) [`ae7ece9`](https://github.com/rullopat/bazilion/commit/ae7ece902400ab50a5bf9001c79eaaab7da7c765) Thanks [@rullopat](https://github.com/rullopat)! - **The bootstrap token can be replaced.** The token in `auth.json` could not be revoked, and the saved keys are encrypted with it, so one that leaked had no fix. **Replace** on its row under **Setup → Access**, or `bazilion token replace`, writes a new one to `auth.json`: the old one stops signing in at once, the browsers signed in with it are signed out (other than the one that asked), and every saved secret is encrypted again with the new one. The file and the database change together or not at all, also across a power cut, and a backup always holds the `auth.json` its database goes with. The `auth.json` from before is kept in `upgrades/`, for the database copies made until then.
+
+### Patch Changes
+
+- [#146](https://github.com/rullopat/bazilion/pull/146) [`ae7ece9`](https://github.com/rullopat/bazilion/commit/ae7ece902400ab50a5bf9001c79eaaab7da7c765) Thanks [@rullopat](https://github.com/rullopat)! - **The Bazilion home is closed to the other users of the computer.** It was meant to be yours alone (mode 700), but a new home got the mode of any new folder, so other users of the same computer could list it and read what is not closed file by file: Agent documents, Team workspaces, skills. `auth.json`, the database and the conversations were closed already. A new home is now made closed, and an existing one is closed once, the first time 0.69.0 starts on it, with a line in the log; a home you open again afterwards on purpose is left as you made it.
+
 ## 0.68.0
 
 ### Minor Changes
