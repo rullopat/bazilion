@@ -1,0 +1,5 @@
+---
+"bazilion": minor
+---
+
+**Bazilion on a phone or tablet: on the home screen, and notified while it is closed.** Opened through the private gateway, Bazilion is added to the home screen and runs in its own window. **Notify me on this device**, in the person menu, turns notifications on for that device: when an Agent starts waiting for you (a question, a command to approve), and when it ends a turn of a conversation with you, with the start of its reply: your own message, and what the Agent goes on with for it afterwards (a background job that ended, a teammate's reply). A schedule, a Telegram turn and a request from another Agent notify no device. They arrive also while Bazilion is closed, sent through the browser's push service, encrypted for that one browser; nothing is sent while a Bazilion page has the focus on any of your devices, and an Agent that still waits when you stop looking is announced then. **Setup → Access** lists the devices, with a test and a removal for each, as does `bazilion notification devices`, `test` and `remove-device`. A browser without a push service is notified by an open tab, as before. The database moves to schema 9.

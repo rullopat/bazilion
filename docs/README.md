@@ -16,6 +16,7 @@ Start with the [README](../README.md): install, first run and the CLI.
   saved whole
 - [Security](security.md): what Bazilion protects, what it does not, and what to do after a leak
 - [Private gateway](private-gateway.md): reach the web UI from other devices over Tailscale
+- [Phone and tablet](phone.md): Bazilion on a home screen, and notifications while it is closed
 - [Backup, restore and reset](backup.md)
 - [Installing](install.md) and [upgrades](upgrades.md)
 - [What grows in a home](growth-and-retention.md)

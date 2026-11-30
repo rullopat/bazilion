@@ -46,7 +46,7 @@ test('the child gets the profile, the proxy and a scrubbed environment', async (
   const args = readFileSync(`${out}.args`, 'utf8').trim().split('\n')
   expect(args).toEqual(
     expect.arrayContaining([
-      '--remote-debugging-port=0',
+      '--remote-debugging-pipe',
       `--user-data-dir=${join(dir, 'user-data')}`,
       '--headless=new',
       '--proxy-server=http://127.0.0.1:9',
@@ -55,10 +55,77 @@ test('the child gets the profile, the proxy and a scrubbed environment', async (
       'about:blank',
     ]),
   )
+  // It is driven over a pipe: a debugging port would answer every user of this computer.
+  expect(args.filter((arg) => arg.startsWith('--remote-debugging'))).toEqual([
+    '--remote-debugging-pipe',
+  ])
   const env = readFileSync(`${out}.env`, 'utf8')
   expect(env).toContain(`HOME=${join(dir, 'home')}`)
   expect(env).not.toContain('must-not-leak')
   expect(env).not.toMatch(/^DISPLAY=/m)
+  // The address of the bridge to that pipe, and the secret in it, stay in the daemon.
+  for (const given of [args.join('\n'), env]) {
+    expect(given).not.toMatch(/wss?:\/\//)
+    expect(given).not.toMatch(/[0-9a-f]{64}/)
+  }
+})
+
+test('an executable that cannot be run says so', async () => {
+  await expect(
+    launchBrowser({
+      executablePath: join(root, 'no-such-browser'),
+      dir: join(root, 'agent-missing'),
+      headless: true,
+    }),
+  ).rejects.toThrow(/could not run .*no-such-browser \(.*ENOENT/)
+})
+
+test('a browser that closes its pipe and stays is reported, and does not stay', async () => {
+  const out = join(root, 'pipe-closed-pid')
+  const executablePath = fakeBrowser(
+    'no-pipe.sh',
+    `echo $$ > ${out}; echo "no pipe for you" >&2; exec 3<&- 4>&-; sleep 60`,
+  )
+  await expect(
+    launchBrowser({ executablePath, dir: join(root, 'agent-no-pipe'), headless: true }),
+  ).rejects.toThrow(/closed its debugging pipe during startup:\nno pipe for you/)
+  const pid = Number(readFileSync(out, 'utf8'))
+  await vi.waitFor(() => expect(() => process.kill(pid, 0)).toThrow())
+})
+
+test('a browser that answers and then goes: the failure does not name the address of the bridge', async () => {
+  // It answers the first message, as a browser that is up does, and exits at the second one,
+  // which is Playwright's: the error Playwright raises names the address it was attached to.
+  const script = join(root, 'answers-once.cjs')
+  writeFileSync(
+    script,
+    `const fs = require('node:fs')
+let data = ''
+let seen = 0
+fs.createReadStream(null, { fd: 3 }).on('data', (chunk) => {
+  data += chunk
+  for (let end = data.indexOf('\\0'); end !== -1; end = data.indexOf('\\0')) {
+    const message = JSON.parse(data.slice(0, end))
+    data = data.slice(end + 1)
+    if (++seen > 1) process.exit(5)
+    fs.writeSync(4, JSON.stringify({ id: message.id, result: {} }) + '\\0')
+  }
+})
+`,
+  )
+  const executablePath = fakeBrowser('answers-once.sh', `exec "${process.execPath}" "${script}"`)
+  const failure = await launchBrowser({
+    executablePath,
+    dir: join(root, 'agent-answers-once'),
+    headless: true,
+  }).then(
+    () => null,
+    (error: Error) => error,
+  )
+  expect(failure).toBeInstanceOf(Error)
+  expect(failure?.message).not.toMatch(/[0-9a-f]{64}/)
+  expect(failure?.message).not.toMatch(/wss?:\/\/127\.0\.0\.1/)
+  expect(failure?.stack ?? '').not.toMatch(/[0-9a-f]{64}/)
 })
 
 /** True once `pid` is gone (or a zombie waiting to be reaped). */

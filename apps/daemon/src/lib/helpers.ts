@@ -30,6 +30,8 @@ interface Running {
   reported: boolean
   /** A helper_wait returned its answer. */
   takenByWait: boolean
+  /** The turn that started it was one of a conversation with the owner (`Wake.forOwner`). */
+  forOwner: boolean
   ended: Promise<void>
 }
 
@@ -80,6 +82,7 @@ function wakeFor(entry: Running): void {
     id: `helper:${helper.id}`,
     agentId: helper.agentId,
     conversationId: helper.parentConversationId,
+    forOwner: entry.forOwner,
     summary:
       helper.status === 'done'
         ? `Your helper finished: ${firstLine}`
@@ -154,6 +157,7 @@ export async function startHelper(input: {
   parentSignal: AbortSignal
   task: string
   model?: string
+  forOwner?: boolean
 }): Promise<Helper> {
   const task = input.task.trim()
   if (!task) throw new DomainError(400, 'say what the helper is to do (task)')
@@ -177,6 +181,7 @@ export async function startHelper(input: {
       controller,
       parentConversationId: input.parentConversationId,
       ...(model ? { model } : {}),
+      forOwner: input.forOwner === true,
     },
   })
   const entry: Running = {
@@ -197,6 +202,7 @@ export async function startHelper(input: {
     },
     controller,
     parentTurnId: openTurns.has(input.parentTurnId) ? input.parentTurnId : null,
+    forOwner: input.forOwner === true,
     reported: false,
     takenByWait: false,
     ended: Promise.resolve(),
@@ -324,6 +330,8 @@ export function createHelperHost(input: {
   paths: Paths
   agentId: string
   conversationId: string
+  /** The turn is one of a conversation with the owner (`Wake.forOwner`). */
+  forOwner?: boolean
   turnId: string
   signal: AbortSignal
 }): HelperHost {
@@ -338,6 +346,7 @@ export function createHelperHost(input: {
         parentSignal: input.signal,
         task: typeof task === 'string' ? task : '',
         ...(typeof model === 'string' ? { model } : {}),
+        forOwner: input.forOwner === true,
       }),
     wait: ({ ids, waitMs }, signal) => waitForHelpers(input.agentId, ids, waitMs, signal),
     stop: ({ id }) => stopHelper(input.agentId, id, 'agent'),

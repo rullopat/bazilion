@@ -183,6 +183,8 @@ function actionWake(
     id: `action:${question.id}`,
     agentId: question.agentId,
     conversationId: question.conversationId,
+    // Their own answer starts this turn: its end is news for them.
+    forOwner: true,
     summary: done
       ? `The user did it: ${action.reason}`
       : `The user could not do it: ${action.reason}`,
@@ -217,6 +219,7 @@ function secretWake(
     id: `secret:${question.id}`,
     agentId: question.agentId,
     conversationId: question.conversationId,
+    forOwner: true,
     summary: stored ? `The user stored ${name}` : `The user declined to give ${name}`,
     text: stored
       ? [

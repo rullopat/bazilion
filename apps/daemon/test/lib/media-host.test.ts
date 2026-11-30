@@ -76,7 +76,8 @@ test('a video answers at once, is saved and wakes the Agent', async () => {
       Response.json({ status: 'done', video: { url: 'https://vidgen.x.ai/a' } }),
     )
     .mockResolvedValueOnce(new Response(new Uint8Array(big)))
-  const output = await createVideoHost(options()).generate({
+  // Asked for in a turn of a conversation with the owner.
+  const output = await createVideoHost({ ...options(), forOwner: true }).generate({
     toolCallId: 'call_video',
     prompt: 'Waves at dawn',
     seconds: 8,
@@ -93,6 +94,8 @@ test('a video answers at once, is saved and wakes the Agent', async () => {
     { timeout: 2_000 },
   )
   expect(woke[0]?.text).toMatch(/^The video is saved: "dawn.mp4" as result /)
+  // Its end is then news for the owner's devices.
+  expect(woke[0]?.forOwner).toBe(true)
   const [saved] = results.list(env.db, { teamId: env.teamId }).results
   expect(saved).toMatchObject({
     name: 'dawn.mp4',

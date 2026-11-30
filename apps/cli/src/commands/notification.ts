@@ -1,7 +1,11 @@
-import type { AttentionRecordedKind, NotificationSettingsResponse } from '@bazilion/api-types'
+import type {
+  AttentionRecordedKind,
+  NotificationSettingsResponse,
+  PushDevice,
+} from '@bazilion/api-types'
 import { defineCommand } from 'citty'
 import { createClient } from '../client.ts'
-import { jsonFlag, printJson } from '../command-helpers.ts'
+import { jsonFlag, positional, printJson, printRows, terminalSafe } from '../command-helpers.ts'
 
 function print(settings: NotificationSettingsResponse, json: boolean | undefined): void {
   if (json) {
@@ -65,10 +69,75 @@ const configure = defineCommand({
   },
 })
 
+const time = (at: number | null) =>
+  at === null ? 'never' : new Date(at).toISOString().slice(0, 16).replace('T', ' ')
+
+/** A device as its browser named it: a text from outside, shown without what drives a terminal. */
+const named = (device: PushDevice) => terminalSafe(device.label)
+
+const devices = defineCommand({
+  meta: {
+    name: 'devices',
+    description: 'List the devices notified while Bazilion is closed',
+  },
+  args: { json: jsonFlag },
+  async run({ args }) {
+    const state = await createClient().push.state()
+    if (args.json) {
+      printJson(state.devices)
+      return
+    }
+    printRows(
+      state.devices.map((device) => [
+        device.id,
+        named(device),
+        `since ${time(device.createdAt)}`,
+        `last notified ${time(device.lastSentAt)}`,
+        device.lastError ? `not reached: ${terminalSafe(device.lastError)}` : '',
+      ]),
+      'no device is notified while Bazilion is closed: turn notifications on from the menu of Bazilion on that device',
+    )
+  },
+})
+
+const removeDevice = defineCommand({
+  meta: {
+    name: 'remove-device',
+    description:
+      'Stop notifying a device; it asks again the next time Bazilion is opened on it with notifications on',
+  },
+  args: { id: positional('Device id, from `notification devices`') },
+  async run({ args }) {
+    await createClient().push.removeDevice(args.id)
+    console.log(`device ${args.id} is no longer notified`)
+  },
+})
+
+const test = defineCommand({
+  meta: { name: 'test', description: 'Send a test notification to every device, or to one' },
+  args: {
+    device: { type: 'string', description: 'Device id, from `notification devices`' },
+    json: jsonFlag,
+  },
+  async run({ args }) {
+    const outcome = await createClient().push.test(args.device)
+    if (args.json) printJson(outcome)
+    else {
+      console.log(`sent to ${outcome.sent} ${outcome.sent === 1 ? 'device' : 'devices'}`)
+      for (const failure of outcome.failed)
+        console.log(
+          `not reached: ${terminalSafe(failure.label)} (${failure.id}): ${terminalSafe(failure.error)}`,
+        )
+    }
+    if (outcome.failed.length > 0 || outcome.sent === 0) process.exitCode = 1
+  },
+})
+
 export const notificationCommand = defineCommand({
   meta: {
     name: 'notification',
-    description: 'Send new Attention items to the Telegram service topic',
+    description:
+      'Telegram notices for new Attention items, and the devices notified while Bazilion is closed',
   },
-  subCommands: { settings, configure },
+  subCommands: { settings, configure, devices, 'remove-device': removeDevice, test },
 })

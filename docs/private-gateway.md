@@ -29,6 +29,9 @@ Open the HTTPS origin on a tailnet device and log in with a token: the bootstrap
 (`bazilion token show-local` on the server) or a device token. The daemon turns it into a session
 cookie; the browser does not keep the token. A session ends after 30 days without use.
 
+A phone or tablet can keep Bazilion on its home screen and be notified while it is closed
+([phone and tablet](phone.md)).
+
 Give each browser, phone or remote CLI its own device token, on **Setup → Access**
 (`/config/access`) or with the CLI. The plaintext is shown once; every token has full access
 (with `BAZILION_BASH_SANDBOX=off` that includes running host commands through an Agent) and

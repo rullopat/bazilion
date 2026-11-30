@@ -110,6 +110,31 @@ Paths in this section are relative to `apps/daemon/`.
   all skills leave it out; it is never written under a name another Agent or a template
   points at, compared without case: keep all of these, they are what stops one misled Agent
   from steering the others.
+- The owner's devices are notified while Bazilion is closed (`src/lib/push/`, `docs/phone.md`):
+  a browser subscribes with this home's key (kept with the secrets, never in a tool
+  environment) under its session (`push_subscriptions`, gone with the session), and the daemon
+  encrypts each notification for it (`encrypt.ts`, checked against RFC 8291's own example) and
+  hands it to the browser's push service through the fetch guard. `notifier.ts` decides when:
+  an Agent that starts waiting, and the end of a turn of a conversation with the owner
+  (`tellsTheOwner` in `src/lib/agent-turn.ts`); never while a page has the focus on any device
+  (`src/lib/presence.ts`, which pages feed over `POST /api/presence`): what is held back then
+  is sent once nobody looks. Whose work a turn is travels with what it starts: `forOwner` on a
+  job, a helper, a picture, a `Wake`, and the ids of the messages it sent
+  (`src/lib/owner-work.ts`), so that the turn their end starts tells the owner too, and one a
+  schedule started does not. Whatever queues a wake says whose work it is. The service worker
+  (`apps/web/public/sw.js`) shows every push it gets and does nothing else: no cache, no
+  fetch handler. The packaged web server serves the files of `apps/web/public` by name
+  (`apps/cli/src/web-server.ts`): add a new one there.
+- Scheduled backups (`src/lib/scheduled-backup.ts`, `docs/backup.md`): the daemon writes the
+  archive of `GET /api/backup` into `BACKUP_DIR` when `BACKUP_SCHEDULE` says so. The folder is
+  the record: a backup is due when it holds no `bazilion-scheduled-<UTC time>.tar.gz[.age]` or
+  its newest is a period old, so there is no table and no stored last run, and pruning touches
+  that name pattern only. What the settings refuse together (a folder in the home or in a
+  project a Team links to, a schedule without a folder) is checked on the settings as they
+  would be after the write (`src/lib/backup-settings.ts`), by all three field routes.
+  `createBackupArchive` keeps an `error` listener for the archive's whole life: tar raises one
+  for every file it cannot read, also when nobody reads the archive, and an unheard one ends the
+  daemon. Whoever reads an archive to its end asks `backupArchiveFailure` before keeping it.
 - Updating (`docs/upgrades.md`): the daemon knows which release is out and waits for running
   turns (`src/lib/update.ts`), then writes `update.json` in the home and exits with
   `UPDATE_EXIT_CODE`. The `bazilion dashboard` that started it has npm install the release
@@ -126,6 +151,11 @@ Paths in this section are relative to `apps/daemon/`.
 - Agent fetches go through `src/runtime/tools/web-ssrf.ts`, browser traffic through
   `src/lib/browser/proxy.ts`. Bazilion's own credentials are removed from worker, shell and MCP
   environments (`toolEnvironment` in `src/runtime/shell/security.ts`).
+- An Agent's own browser is driven over a pipe (`--remote-debugging-pipe`) and opens no
+  debugging port. Playwright reaches the pipe through `src/lib/browser/cdp-bridge.ts`: a
+  WebSocket server on loopback, one per browser, that lets in one client on a secret path. The
+  address holds the secret: keep it out of arguments, environment variables, files, logs and
+  error messages.
 - In a source checkout the worker runs under Node's type stripping, so code it reaches must be
   erasable TypeScript: no enums, no parameter properties.
 

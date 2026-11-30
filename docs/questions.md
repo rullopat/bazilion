@@ -30,8 +30,8 @@ secrets' names, is in every turn.
 
 - **Web:** the card appears under the chat the moment it is asked, the Agent's line in the list
   says `Waiting for you: a question` (or `needs you to do something`), and it is the first item of
-  **Attention**, with the time a question stops waiting. With desktop notifications on, the
-  browser shows one when no Bazilion tab has the focus ([the workspace](workspace.md#live)). A
+  **Attention**, with the time a question stops waiting. With notifications on, your
+  devices show one when no Bazilion page has the focus ([phone and tablet](phone.md#notifications)). A
   card of one question answers with one click on a choice; in a card of several you pick for
   each, then **Send answers**, or **Skip all**. Your own words go in each question's field. An
   action has **Done** and **Can't** and a field for a note.

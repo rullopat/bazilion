@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { BrowserContext, Page } from 'playwright'
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
+import { type ClientOptions, WebSocket } from 'ws'
 import { resolvePaths } from '../../src/core/paths.ts'
 import type { BrowserConfig } from '../../src/lib/browser/config.ts'
 import { findBrowserExecutable } from '../../src/lib/browser/executable.ts'
@@ -23,9 +24,11 @@ import { closeSsrfProxy, getSsrfProxy } from '../../src/lib/browser/proxy.ts'
 import { resources, shutdownResources } from '../../src/lib/resources.ts'
 import type { ToolResultPart } from '../../src/runtime/tools/types.ts'
 import {
+  browserCommands,
   browserProcesses,
   createInstrumentedOrigin,
   type InstrumentedOrigin,
+  listeningPorts,
 } from '../fixtures/browser-managed.ts'
 
 const available = (() => {
@@ -468,5 +471,83 @@ describe.skipIf(!available)('launch controls', () => {
     expect(text).toMatch(/network-(blocked|status:403)/)
     expect(origin.hits).toEqual([])
     await closed(second, 'persistent')
+  })
+
+  /** Whether a WebSocket is let in at the address. */
+  const upgrades = (url: string, options: ClientOptions = {}): Promise<boolean> =>
+    new Promise((resolve) => {
+      const socket = new WebSocket(url, options)
+      socket.once('open', () => {
+        socket.terminate()
+        resolve(true)
+      })
+      socket.once('unexpected-response', (req) => {
+        req.destroy()
+        resolve(false)
+      })
+      socket.once('error', () => resolve(false))
+    })
+
+  test('the browser listens on no port, and no port of the daemon says where it is', {
+    timeout: 60_000,
+  }, async () => {
+    const before = listeningPorts(process.pid)
+    const browser = await launch('no-port', false)
+    const userDataDir = join(scratch, 'no-port', 'user-data')
+    const page = await pageOf(browser.context)
+    await page.goto(`${origin.origin}/download-page`)
+    expect(await page.title()).toBe('download-probe')
+
+    const commands = browserCommands(userDataDir)
+    const main = commands.filter((entry) => !entry.command.includes('--type='))
+    expect(main).toHaveLength(1)
+    expect(main[0]?.command).toContain('--remote-debugging-pipe')
+    expect(commands.filter((entry) => entry.command.includes('--remote-debugging-port'))).toEqual(
+      [],
+    )
+    // A browser with a debugging port writes it into its profile.
+    expect(existsSync(join(userDataDir, 'DevToolsActivePort'))).toBe(false)
+    expect(listeningPorts(main[0]?.pid ?? 0)).toEqual([])
+
+    // The daemon (this process) has one port more: the bridge to the browser's pipe.
+    const ports = listeningPorts(process.pid)
+    const bridge = ports.filter((port) => !before.includes(port))
+    expect(bridge).toHaveLength(1)
+    // What another user of this computer can try, on every port there is: ask the way a
+    // debugging port is asked, and attach the way one is attached to.
+    for (const port of ports) {
+      for (const path of ['/json/version', '/json/list', '/json']) {
+        const answer = await fetch(`http://127.0.0.1:${port}${path}`).then(
+          (res) => res.text(),
+          () => '',
+        )
+        expect(answer).not.toMatch(/webSocketDebuggerUrl|devtools/i)
+      }
+      for (const path of ['/', '/devtools/browser', '/devtools/page/1']) {
+        expect(await upgrades(`ws://127.0.0.1:${port}${path}`)).toBe(false)
+      }
+    }
+    const refused = await fetch(`http://127.0.0.1:${bridge[0]}/json/version`)
+    expect([refused.status, await refused.text()]).toEqual([404, ''])
+    // The browser is still the daemon's to drive.
+    expect(await page.evaluate('1 + 1')).toBe(2)
+
+    await closed(browser, 'no-port')
+    expect(listeningPorts(process.pid)).not.toContain(bridge[0])
+  })
+
+  test('a browser that hangs once nothing can drive it is closed all the same', {
+    timeout: 60_000,
+  }, async () => {
+    const browser = await launch('hung', false)
+    const userDataDir = join(scratch, 'hung', 'user-data')
+    const main = browserCommands(userDataDir).find((entry) => !entry.command.includes('--type='))
+    if (!main) throw new Error('the browser process was not found')
+    // Stopped, it cannot quit by itself when its pipe ends.
+    process.kill(main.pid, 'SIGSTOP')
+    // Playwright lets go of the bridge, as it does when the connection is lost.
+    void browser.context.browser()?.close()
+    await vi.waitFor(() => expect(browser.running).toBe(false), { timeout: 20_000, interval: 200 })
+    await vi.waitFor(() => expect(browserProcesses(userDataDir)).toEqual([]), { timeout: 8_000 })
   })
 })

@@ -58,6 +58,12 @@ interface JobRecord extends Job {
   readOffset: number
   /** The Agent saw that it ended, in a turn or because its end woke it. */
   endSeen: boolean
+  /**
+   * The turn that started it was one of a conversation with the owner (`Wake.forOwner`). Kept
+   * with the job, which outlives the turn and, as a record, the daemon; absent in records from
+   * before 0.71.0, whose end tells no device.
+   */
+  forOwner?: boolean
 }
 
 interface Live {
@@ -210,6 +216,7 @@ function queueEndWake(paths: Paths, record: JobRecord): void {
     id: `job:${record.id}`,
     agentId: record.agentId,
     conversationId: record.conversationId,
+    forOwner: record.forOwner === true,
     summary: `Background job ${record.id} ${ended(record)}`,
     text: [
       `Background job ${record.id} (\`${record.command}\`, in ${record.cwd}) ${ended(record)}.`,
@@ -255,6 +262,8 @@ export interface JobTurn {
   paths: Paths
   agentId: string
   conversationId: string
+  /** The turn is one of a conversation with the owner (`Wake.forOwner`). */
+  forOwner?: boolean
   /** The values taken out of the job's output before it is written: the turn's secrets. */
   redact: readonly string[]
   /** Host mode: the Team workspace and the turn's tool environment. */
@@ -331,6 +340,7 @@ export function startJob(turn: JobTurn, command: string): JobRecord {
     endedAt: null,
     readOffset: 0,
     endSeen: false,
+    forOwner: turn.forOwner === true,
   }
   try {
     if (turn.docker) {

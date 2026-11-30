@@ -1,9 +1,10 @@
-// Single-route resources: /api/health, /api/backup, /api/tokens.
+// Single-route resources: /api/health, /api/backup (and its schedule's status), /api/tokens.
 
 import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import type {
+  BackupStatus,
   CreateTokenRequest,
   CreateTokenResponse,
   HealthReport,
@@ -23,9 +24,11 @@ import {
 } from '../core/index.ts'
 import { isProviderConfigured, PROVIDERS } from '../core/providers.ts'
 import type { AuthVariables } from '../lib/auth.ts'
-import { createBackupArchive, createBackupSnapshot } from '../lib/backup.ts'
+import { backupArchiveFailure, createBackupArchive, createBackupSnapshot } from '../lib/backup.ts'
+import { readBackupSettings } from '../lib/backup-settings.ts'
 import { replaceBootstrapToken, replacementRefusal } from '../lib/bootstrap-token.ts'
 import { getCtx } from '../lib/ctx.ts'
+import { scheduledBackupFailure, scheduledBackupStatus } from '../lib/scheduled-backup.ts'
 import { BAZILION_VERSION } from '../lib/version.ts'
 import { hasOpenAICodexCredentials } from '../runtime/index.ts'
 import { checkDockerImage } from '../runtime/shell/docker.ts'
@@ -148,10 +151,20 @@ miscRouter.get('/health/details', async (c) => {
     }
   }
 
+  // The backups Bazilion makes by itself (BAZ-117): a run that failed is something to see to.
+  const backupFailure = scheduledBackupFailure()?.message ?? null
+  let backupSchedule: HealthReport['backup']['schedule'] = 'off'
+  try {
+    backupSchedule = readBackupSettings(getCtx().db).schedule
+  } catch {
+    // No database to ask: the report already says so.
+  }
+
   const report: HealthReport = {
     version: BAZILION_VERSION,
     // Structural install health; Docker readiness is reported separately under shellSecurity.
     ok:
+      backupFailure === null &&
       pathChecks.home &&
       pathChecks.db &&
       pathChecks.auth &&
@@ -174,6 +187,7 @@ miscRouter.get('/health/details', async (c) => {
       ...(shellSecurity.ok
         ? []
         : [`How Agents run commands is not set right: ${shellSecurity.error}`]),
+      ...(backupFailure === null ? [] : [`The scheduled backup failed: ${backupFailure}`]),
     ],
     providers: providerSection,
     webSearch: {
@@ -190,6 +204,7 @@ miscRouter.get('/health/details', async (c) => {
       enabled: process.env.BAZILION_SCHEDULER !== 'off',
       tickMs: Number(process.env.BAZILION_SCHEDULER_TICK_MS ?? 5_000),
     },
+    backup: { schedule: backupSchedule, failure: backupFailure },
     setup: (() => {
       try {
         return setupState(getCtx().db)
@@ -251,6 +266,9 @@ miscRouter.get('/backup', async (c) => {
           controller.enqueue(Buffer.isBuffer(next.value) ? next.value : Buffer.from(next.value))
           return
         }
+        // An archive tar could not put a file into is not a backup: the download breaks off.
+        const failure = backupArchiveFailure(archive)
+        if (failure) throw failure
         snapshot.cleanup()
         controller.close()
       } catch (error) {
@@ -276,6 +294,10 @@ miscRouter.get('/backup', async (c) => {
     },
   })
 })
+
+// /api/backup/status — the backups Bazilion makes by itself: the schedule, the archives in the
+// folder, when the next one is due and why the last run failed.
+miscRouter.get('/backup/status', (c) => c.json(scheduledBackupStatus() satisfies BackupStatus))
 
 // /api/tokens
 miscRouter.get('/tokens', (c) => {

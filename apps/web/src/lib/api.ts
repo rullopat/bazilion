@@ -25,6 +25,8 @@ export interface ApiInit {
   /** Sent as JSON, except FormData which is sent as is. */
   body?: unknown
   signal?: AbortSignal
+  /** The request outlives the page that sends it (a last word as the page goes away). */
+  keepalive?: boolean
 }
 
 function csrfHeader(): Record<string, string> {
@@ -60,7 +62,13 @@ export async function apiFetch(path: string, init: ApiInit = {}): Promise<Respon
     headers['content-type'] = 'application/json'
     body = JSON.stringify(init.body)
   }
-  const response = await fetch(path, { method, headers, body, signal: init.signal })
+  const response = await fetch(path, {
+    method,
+    headers,
+    body,
+    signal: init.signal,
+    ...(init.keepalive ? { keepalive: true } : {}),
+  })
   noteServerBuild(response.headers.get(BUILD_HEADER))
   if (!response.ok) throw await failure(response)
   return response

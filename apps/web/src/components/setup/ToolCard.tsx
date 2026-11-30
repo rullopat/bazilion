@@ -62,14 +62,50 @@ export function ToolCard({
   /** Called after a save; resolves once the page has the new state. */
   onSaved: () => Promise<void>
 }) {
+  const Icon = ICONS[card.id] ?? Wrench
+  return (
+    <SetupCard
+      icon={<Icon className="size-5" />}
+      title={card.displayName}
+      description={card.hint ?? ''}
+      labelledBy={`tool-${card.id}`}
+      action={card.state && <Chip tone={TONE[card.state.tone]}>{card.state.label}</Chip>}
+    >
+      <SettingsForm
+        card={card}
+        justSaved={justSaved}
+        savedText="Saved. It applies from the next turn."
+        onSaved={onSaved}
+      />
+    </SetupCard>
+  )
+}
+
+/**
+ * The settings of one card and their one Save: each setting as the thing it is, those that do
+ * not matter with the choices made left out, and what the daemon refuses said under the setting
+ * it refuses. The Tools cards are this form; the Backup card of the System page ends with it.
+ */
+export function SettingsForm({
+  card,
+  justSaved,
+  savedText,
+  onSaved,
+}: {
+  card: ServiceCard
+  /** This form was saved a moment ago. */
+  justSaved: boolean
+  /** What the form says once saved; "Saved." when left out. */
+  savedText?: string
+  /** Called after a save; resolves once the page has the new state. */
+  onSaved: () => Promise<void>
+}) {
   const [draft, setDraft] = useState<Draft>(() => initialDraft(card))
   const [more, setMore] = useState(false)
   const [busy, setBusy] = useState(false)
   const [refused, setRefused] = useState<Record<string, string>>({})
   const [error, setError] = useState<string | null>(null)
   const [touched, setTouched] = useState(false)
-  const Icon = ICONS[card.id] ?? Wrench
-  const titleId = `tool-${card.id}`
 
   const problems = numberProblems(card, draft)
   const changes = changedValues(card, draft)
@@ -149,55 +185,43 @@ export function ToolCard({
     error,
     dirty,
     saved: justSaved && !touched,
-    savedText: 'Saved. It applies from the next turn.',
+    ...(savedText ? { savedText } : {}),
     footnote: card.footnote,
   })
 
   return (
-    <SetupCard
-      icon={<Icon className="size-5" />}
-      title={card.displayName}
-      description={card.hint ?? ''}
-      labelledBy={titleId}
-      action={card.state && <Chip tone={TONE[card.state.tone]}>{card.state.label}</Chip>}
-    >
-      <CardForm onSubmit={save}>
-        {card.note && <Notice tone="warning">{card.note}</Notice>}
+    <CardForm onSubmit={save}>
+      {card.note && <Notice tone="warning">{card.note}</Notice>}
 
-        {main.map(field)}
+      {main.map(field)}
 
-        {advanced.length > 0 && (
-          <div>
-            <button
-              type="button"
-              aria-expanded={more || advancedNeedsYou}
-              onClick={() => setMore((open) => !open)}
-              className="flex min-h-9 items-center gap-1.5 text-sm font-semibold text-foreground"
-            >
-              <ChevronRight
-                className={cn(
-                  'size-4 text-muted-foreground transition-transform',
-                  (more || advancedNeedsYou) && 'rotate-90',
-                )}
-                aria-hidden="true"
-              />
-              More settings
-            </button>
-            {(more || advancedNeedsYou) && (
-              <div className="mt-2 grid gap-4 rounded-xl border border-border bg-muted/40 p-3.5">
-                {advanced.map(field)}
-              </div>
-            )}
-          </div>
-        )}
+      {advanced.length > 0 && (
+        <div>
+          <button
+            type="button"
+            aria-expanded={more || advancedNeedsYou}
+            onClick={() => setMore((open) => !open)}
+            className="flex min-h-9 items-center gap-1.5 text-sm font-semibold text-foreground"
+          >
+            <ChevronRight
+              className={cn(
+                'size-4 text-muted-foreground transition-transform',
+                (more || advancedNeedsYou) && 'rotate-90',
+              )}
+              aria-hidden="true"
+            />
+            More settings
+          </button>
+          {(more || advancedNeedsYou) && (
+            <div className="mt-2 grid gap-4 rounded-xl border border-border bg-muted/40 p-3.5">
+              {advanced.map(field)}
+            </div>
+          )}
+        </div>
+      )}
 
-        <SaveBar
-          busy={busy}
-          disabled={!dirty || Object.keys(problems).length > 0}
-          status={status}
-        />
-      </CardForm>
-    </SetupCard>
+      <SaveBar busy={busy} disabled={!dirty || Object.keys(problems).length > 0} status={status} />
+    </CardForm>
   )
 }
 

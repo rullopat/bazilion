@@ -191,6 +191,8 @@ test('an action does not hold the turn, waits until answered, and the answer wak
   expect(wake).toMatchObject({
     conversationId: where.conversationId,
     summary: 'The user did it: Sign in to the shop',
+    // The owner's own answer starts this turn: its end is news for their devices.
+    forOwner: true,
   })
   expect(wake?.text).toContain('Their note: All set')
   expect(() =>
@@ -235,6 +237,7 @@ test('a secret request outlives the turn; the value is stored, and the Agent hea
   expect(wake).toMatchObject({
     conversationId: where.conversationId,
     summary: 'The user stored GITHUB_TOKEN',
+    forOwner: true,
   })
   expect(wake?.text).toContain('{{secret:GITHUB_TOKEN}}')
   expect(wake?.text).not.toContain('ghp_real')

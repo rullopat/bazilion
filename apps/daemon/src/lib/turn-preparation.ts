@@ -62,7 +62,15 @@ export type TurnRequest = {
    * A scheduled trigger, an inbox wake or a wake (something the Agent started has an update),
    * already registered by the scheduler.
    */
-  | { origin: 'trigger' | 'inbox' | 'wake'; claim: TurnClaim }
+  | {
+      origin: 'trigger' | 'inbox' | 'wake'
+      claim: TurnClaim
+      /**
+       * The work a wake reports, or the request a teammate's message answers, was started in a
+       * turn of a conversation with the owner (`Wake.forOwner`, lib/owner-work.ts).
+       */
+      forOwner?: boolean
+    }
   /**
    * A helper (`helper_start`): a run of the same Agent beside its own turn, in a conversation of
    * its own, which ends with its task. It is not registered as the Agent's turn.
@@ -78,6 +86,8 @@ export interface HelperTurn {
   parentConversationId: string
   /** `provider:model` instead of the Agent's own. */
   model?: string
+  /** The turn that started it was one of a conversation with the owner (`Wake.forOwner`). */
+  forOwner?: boolean
 }
 
 /** An admitted, registered turn, ready for `runAgentTurn`. */

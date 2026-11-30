@@ -20,10 +20,15 @@ where commands run, which a new installation is asked on its first-run page.
   can, running commands through an Agent included. Give each other device a token of its own, so
   that it can be revoked alone.
 - **Other users of this computer** can connect to those ports but need a token, and cannot read
-  the home. They can reach, without a token, what an Agent's browser opens on this computer for
-  Bazilion to drive it (a debugging port, and its proxy), and so the pages and logins of that
-  browser. On a computer you share with people you do not trust, switch the browser off
-  (`BROWSER_ENABLED=false`).
+  the home. Nor can they drive an Agent's own browser: it opens no debugging port, the daemon
+  drives it over a pipe, and the one address the daemon opens on this computer for that answers
+  only to a secret that never leaves the daemon's memory. That browser's proxy does listen
+  here without a credential: it fetches public addresses for whoever asks, as they could
+  themselves, and holds nothing of the browser. Your own running browser is yours to guard
+  ([browser](browser-research.md#your-running-browser)): Chrome asks you before anything
+  attaches to it, but a browser you started with `--remote-debugging-port` answers every user
+  of the computer, with your logins. Do not start one that way on a computer you share with
+  people you do not trust.
 
 Not there: a limit on sign-in attempts (the tokens are too long to guess), rights per token, more
 than one person.
@@ -46,7 +51,9 @@ file as well; the other files rely on the home being closed.
   the database are plain files. Use the disk encryption of your system.
 - **A backup holds every saved credential**, with the `auth.json` that opens them, and is plain
   unless made with `--recipient` ([backup](backup.md)). Browser profiles, which hold site
-  logins, are left out.
+  logins, are left out. A scheduled backup is a file only you can read, in the folder you name,
+  and plain unless `BACKUP_RECIPIENT` names an age recipient. A folder Bazilion makes is closed
+  to other users; one that was already there keeps its own rights.
 
 ## What an Agent can reach
 
@@ -60,7 +67,8 @@ A command runs as you, with nothing in between.
 - It can use the network, and install and start programs.
 - Its environment holds the provider keys and the other secrets saved under Setup, and whatever
   the daemon was started with. Bazilion's own credentials are taken out: the bootstrap token,
-  the ChatGPT sign-in, the Telegram bot token, MCP tokens and variables.
+  the ChatGPT sign-in, the Telegram bot token, the key that signs notifications to your devices,
+  MCP tokens and variables.
 
 ### Commands in Docker (`BAZILION_BASH_SANDBOX=docker`)
 
@@ -94,6 +102,21 @@ Docker mode confines commands and files, not the other tools:
 
 So an Agent in Docker mode can still send what it has read to the internet, through a fetch, the
 browser or an MCP tool.
+
+## Notifications to your devices
+
+Off until you turn them on, device by device ([phone and tablet](phone.md#notifications)).
+
+- **They travel through the push service of the device's browser** (Google, Apple or Mozilla),
+  encrypted for that one browser: the service sees that a message goes to it, when and how
+  large, and none of what it says. The daemon sends to the address the browser gave, over HTTPS
+  only, and never to a private or loopback address.
+- **The sender is a key made for this home**, kept encrypted with the saved secrets and out of
+  what Agent tools run with. Without it nobody can send to your devices; a database that
+  travels alone does not hold it readable.
+- **A device is a browser session.** Logging out, revoking the session or its token, or 30 days
+  without use ends its notifications. Whoever holds an unlocked device reads what its
+  notifications show: the Agent's name and the start of a question or a reply.
 
 ## What steers an Agent
 
@@ -155,3 +178,7 @@ set with `npm_config_registry` is trusted the same way.
 Restoring a backup brings back the tokens of its time, the bootstrap token included: revoke and
 replace again afterwards. A lost `auth.json` cannot be made again: Bazilion does not start on
 that home, and the saved secrets cannot be read without it. Keep a backup.
+
+## Reporting a vulnerability
+
+Privately, not in a public issue: [SECURITY.md](../SECURITY.md) says how.
