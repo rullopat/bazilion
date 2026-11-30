@@ -63,6 +63,7 @@ export const MANAGE_TABS = [
 
 export const CONFIG_TABS = [
   ['', 'Models'],
+  ['/about-you', 'About you'],
   ['/tools', 'Tools'],
   ['/mcp', 'MCP'],
   ['/telegram', 'Telegram'],

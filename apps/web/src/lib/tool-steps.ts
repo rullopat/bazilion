@@ -65,6 +65,13 @@ export function parseArgs(raw: string): Record<string, unknown> | null {
 const str = (value: unknown): string | null =>
   typeof value === 'string' && value.trim() ? value : null
 
+/** What a `user_md_*` call read or wrote, by the part it names. */
+function aboutPart(part: unknown): string {
+  if (part === 'shared') return 'About you'
+  if (part === 'team') return 'its notes about you in this Team'
+  return 'what is written about you'
+}
+
 /** Describe one tool call. `args` may be partial: a running turn only reports its main target. */
 export function describeStep(tool: string, args: Record<string, unknown> | null): StepDescription {
   const path = str(args?.path)
@@ -232,19 +239,33 @@ export function describeStep(tool: string, args: Record<string, unknown> | null)
             icon: 'read',
             kind: 'read',
           }
-    case 'user_md_get':
+    // The part the call names. One that names none wrote About you, or the Team's notes in a
+    // Team that leaves About you out, as every call did before 0.70.0: the step does not guess.
+    case 'user_md_get': {
+      const what = aboutPart(args?.part)
       return {
-        doing: 'reading USER.md',
-        verb: 'Read USER.md',
+        doing: `reading ${what}`,
+        verb: `Read ${what}`,
         target: null,
         icon: 'read',
         kind: 'other',
       }
-    case 'user_md_write':
+    }
+    case 'user_md_write': {
+      const what = aboutPart(args?.part)
       return {
-        doing: 'updating USER.md',
-        verb: 'Updated USER.md',
+        doing: `updating ${what}`,
+        verb: `Updated ${what}`,
         target: null,
+        icon: 'write',
+        kind: 'other',
+      }
+    }
+    case 'skill_write':
+      return {
+        doing: 'writing a skill',
+        verb: 'Wrote the skill',
+        target: str(args?.name),
         icon: 'write',
         kind: 'other',
       }

@@ -61,7 +61,8 @@ Teams have no pages of their own: what used to be the Agent and Team pages is he
 - **The side panel** has five tabs. **Agent**: model and reasoning, saved as soon as you pick
   them with an **Undo**; the Team it belongs to; the ways into its schedules, mailbox,
   background jobs, helpers, skills, secrets, Telegram topic and browser. **Team**: members (left out beside a Team's own overview),
-  About you (USER.md), shared memory, settings, and the Team folder behind **Show the folder**.
+  About you in this Team (its own notes; [About you](about-you.md)), shared memory, settings,
+  and the Team folder behind **Show the folder**.
   **Connections**: who may message whom and what they said lately. **Changes**: what the Team's
   workspace changed since a commit, shown only when the Team folder is a Git repository. **Files**:
   what its Agents delivered, by kind and by whom, with the same filters as the gallery. The panel
@@ -70,8 +71,8 @@ Teams have no pages of their own: what used to be the Agent and Team pages is he
   the Connections map ([Team Policy](team-policy.md)), Changes ([change review](change-review.md))
   and the Files gallery ([results](results.md)).
 - **Sheets** open over the workspace for the deeper pages: an Agent's schedules, mailbox,
-  jobs, helpers, skills, secrets, Telegram topic and browser; a Team's About you
-  (USER.md), memory and settings.
+  jobs, helpers, skills, secrets, Telegram topic and browser; a Team's notes about you,
+  memory and settings.
   They are built from the same cards and fields as Setup and Manage.
 
 On a narrow screen the list, the conversation and the panel take turns: pick an Agent to see its

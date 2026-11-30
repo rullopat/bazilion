@@ -24,6 +24,7 @@ import { messagingTools } from '../tools/messaging.ts'
 import { type RecallSource, recallTool } from '../tools/recall.ts'
 import { scheduleTools } from '../tools/schedule.ts'
 import { secretTools } from '../tools/secrets.ts'
+import { skillTools } from '../tools/skills.ts'
 import { agentCreateTool } from '../tools/team.ts'
 import type { ToolHandler, ToolResultPart } from '../tools/types.ts'
 import { userMdTools } from '../tools/user-md.ts'
@@ -42,6 +43,7 @@ import type {
   ResultContent,
   ScheduleHost,
   SecretHost,
+  SkillHost,
   SpeechHost,
   TeamHost,
   TranscriptionHost,
@@ -123,6 +125,8 @@ export interface BazilionCustomToolsOpts {
   jobHost?: JobHost
   /** The schedule_* tools. */
   scheduleHost?: ScheduleHost
+  /** skill_write. */
+  skillHost?: SkillHost
   /** secret_list, and secret_request when it can ask. */
   secretHost?: SecretHost
   /** The Agent's secrets with their values, for web_fetch headers. */
@@ -171,7 +175,9 @@ export function createBazilionCustomTools(opts: BazilionCustomToolsOpts): ToolDe
     handlers.push(...messagingTools(opts.messagingHost, opts.agent.agent.id))
   }
   if (opts.userMdHost) {
-    handlers.push(...userMdTools(opts.userMdHost, opts.agent.team.id))
+    handlers.push(
+      ...userMdTools(opts.userMdHost, opts.agent.team.id, { shared: opts.agent.aboutYou !== null }),
+    )
   }
   if (opts.browserHost) {
     handlers.push(...browserTools(opts.browserHost, opts.agent.agent.id))
@@ -186,6 +192,7 @@ export function createBazilionCustomTools(opts: BazilionCustomToolsOpts): ToolDe
   if (opts.teamHost) handlers.push(agentCreateTool(opts.teamHost))
   if (opts.jobHost) handlers.push(...jobTools(opts.jobHost))
   if (opts.scheduleHost) handlers.push(...scheduleTools(opts.scheduleHost))
+  if (opts.skillHost) handlers.push(...skillTools(opts.skillHost))
   if (opts.secretHost) handlers.push(...secretTools(opts.secretHost))
   if (opts.helperHost) handlers.push(...helperTools(opts.helperHost))
   handlers.push(

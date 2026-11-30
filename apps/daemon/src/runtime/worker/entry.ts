@@ -101,8 +101,9 @@ async function openAgentTurn(
       : undefined,
     userMdHost: served.has('userMdHost')
       ? {
-          get: (teamId) => call('userMdGet', { teamId }),
-          write: (teamId, content, ifMatch) => call('userMdWrite', { teamId, content, ifMatch }),
+          get: (teamId, part) => call('userMdGet', { teamId, ...(part ? { part } : {}) }),
+          write: (teamId, content, ifMatch, part) =>
+            call('userMdWrite', { teamId, content, ifMatch, ...(part ? { part } : {}) }),
         }
       : undefined,
     browserHost: served.has('browserHost')
@@ -206,6 +207,7 @@ async function openAgentTurn(
     transcriptionHost: served.has('transcriptionHost')
       ? { transcribe: (args) => call('transcribeFile', args) }
       : undefined,
+    skillHost: served.has('skillHost') ? { write: (args) => call('skillWrite', args) } : undefined,
     scheduleHost: served.has('scheduleHost')
       ? {
           add: (args) => call('scheduleAdd', args),

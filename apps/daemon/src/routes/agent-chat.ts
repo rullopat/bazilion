@@ -326,6 +326,7 @@ agentChatRouter.get('/:id/chat/context', (c) =>
       memory: qmdBackend(join(resolved.team.path, 'memory')),
       messagingHost: createDbMessagingHost(db),
       userMdHost: createDbUserMdHost(db, paths),
+      skillHost: { write: reportOnly },
       // As in a chat turn: the operator is there, and its replies go to the topic if it has one.
       teamHost: { createAgent: reportOnly },
       telegram: resolved.agent.telegramTopicId !== null && telegramLive() !== null,

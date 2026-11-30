@@ -3,6 +3,7 @@ import { basename, extname } from 'node:path'
 import { createInterface } from 'node:readline'
 import type { Attachment, SkillScanFinding } from '@bazilion/api-types'
 import { columnize } from './columnize.ts'
+import { UsageError } from './errors.ts'
 import { collectFlagValues } from './repeatable-args.ts'
 
 /** A required positional argument. */
@@ -12,6 +13,52 @@ export function positional(description: string) {
 
 export const agentArg = positional('Agent id or prefix')
 export const teamArg = positional('Team slug')
+/**
+ * Print a text that Agents may have written (About you, a Team's notes, a skill): with its
+ * control characters shown, not sent, so that it cannot drive the terminal; or as it is, byte
+ * for byte, when asked for (`--raw`), to edit and set again.
+ */
+export function printText(text: string, raw: boolean | undefined): void {
+  if (raw) {
+    process.stdout.write(text)
+    return
+  }
+  const safe = terminalSafe(text, true)
+  process.stdout.write(safe)
+  if (safe && !safe.endsWith('\n')) process.stdout.write('\n')
+}
+
+export const rawFlag = {
+  type: 'boolean',
+  description:
+    'The text byte for byte, to edit and set again; without it, control characters are shown escaped',
+} as const
+
+/** The flags of a command that takes a text: from a file, from stdin, or given inline. */
+export const textFlags = {
+  file: { type: 'string', description: 'Read content from a file path' },
+  'from-stdin': { type: 'boolean', description: 'Read content from stdin' },
+  text: { type: 'string', description: 'Inline content' },
+} as const
+
+async function readStdin(): Promise<string> {
+  const chunks: Buffer[] = []
+  for await (const chunk of process.stdin) chunks.push(chunk as Buffer)
+  return Buffer.concat(chunks).toString('utf8')
+}
+
+/** The text a command was given through `textFlags`. */
+export async function givenText(args: {
+  file?: string
+  'from-stdin'?: boolean
+  text?: string
+}): Promise<string> {
+  if (args['from-stdin']) return readStdin()
+  if (args.file) return readFileSync(args.file, 'utf8')
+  if (args.text !== undefined) return args.text
+  throw new UsageError('provide --file, --from-stdin, or --text')
+}
+
 export const jsonFlag = { type: 'boolean', description: 'Emit JSON' } as const
 
 /** A daemon API path from its segments, each URL-encoded: `apiPath('agents', id, 'skills')`. */

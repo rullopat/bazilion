@@ -5,6 +5,7 @@ import { DomainError } from '../errors.ts'
 import { modelWindowSetting } from '../model-windows.ts'
 import type { Paths } from '../paths.ts'
 import { loadIdentityFromFile } from '../profile/identity.ts'
+import * as aboutYouRepo from '../repos/aboutYou.ts'
 import * as agentRepo from '../repos/agents.ts'
 import * as profileRepo from '../repos/profiles.ts'
 import * as teamRepo from '../repos/teams.ts'
@@ -36,6 +37,7 @@ export function resolveAgent(db: BazilionDb, paths: Paths, agentId: string): Res
     model,
     reasoningLevel: agent.reasoningLevel,
     team,
+    aboutYou: team.readsAboutYou ? aboutYouRepo.get(db).text : null,
     skills: agentRepo.listAttachedSkills(db, agent.id),
     contextWindowSetting: modelWindowSetting(db, model),
   }

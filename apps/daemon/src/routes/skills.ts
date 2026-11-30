@@ -1,7 +1,8 @@
-// /api/skills: installed skills (list, remove, import from a path or a zip upload), and
-// /api/agents/:id/skills: the skills attached to an agent.
+// /api/skills: the skill library (list, read and edit one, remove, import from a path or a zip
+// upload), with who wrote each skill an Agent wrote for itself, and /api/agents/:id/skills: the
+// skills attached to an agent.
 
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type {
@@ -9,18 +10,26 @@ import type {
   ImportSkillsRequest,
   ImportSkillsResponse,
   ResolvedSkillsResponse,
+  SetSkillRequest,
+  SkillAuthor,
+  SkillDetail,
   SkillInfo,
+  SkillMeta,
   SkillScanFinding,
 } from '@bazilion/api-types'
 import {
   agentRepo,
+  type BazilionDb,
+  type DiscoveredSkill,
   discoverSkills,
   importSkills,
+  parseSkillContent,
   parseSkillFile,
   resolveAgentSkills,
   SkillScanBlockedError,
   scanSkillContent,
   skillMetaRepo,
+  writeSkillFile,
 } from '../core/index.ts'
 import { getCtx } from '../lib/ctx.ts'
 import { jsonBody, newRouter, routeAgent } from './http.ts'
@@ -31,38 +40,119 @@ const MAX_ZIP_BYTES = 50 * 1024 * 1024
 
 export const skillsRouter = newRouter()
 
+/** Who wrote the skill, as the Agent is now; null for an imported skill. */
+function skillAuthor(db: BazilionDb, meta: SkillMeta | null): SkillAuthor | null {
+  if (!meta?.writtenBy || meta.writtenAt === null) return null
+  const now = db.raw
+    .query<{ name: string; team: string }, [string]>(
+      `SELECT agents.name AS name, teams.name AS team FROM agents
+       JOIN teams ON teams.id = agents.team_id WHERE agents.id = ?`,
+    )
+    .get(meta.writtenBy)
+  return {
+    agentId: meta.writtenBy,
+    name: now?.name ?? meta.writtenByName ?? meta.writtenBy,
+    teamName: now?.team ?? null,
+    writtenAt: meta.writtenAt,
+  }
+}
+
+/** What the library says about a skill, besides its text. */
+function skillFacts(
+  db: BazilionDb,
+  name: string,
+): Pick<SkillInfo, 'source' | 'importedAt' | 'author' | 'changedAt'> {
+  const meta = skillMetaRepo.get(db, name)
+  return {
+    source: meta?.source ?? null,
+    importedAt: meta?.importedAt ?? null,
+    author: skillAuthor(db, meta),
+    changedAt: meta?.changedAt ?? null,
+  }
+}
+
+function skillInfo(db: BazilionDb, skill: DiscoveredSkill): SkillInfo {
+  const entry: SkillInfo = { name: skill.name, description: '', ...skillFacts(db, skill.name) }
+  try {
+    const parsed = parseSkillFile(skill.skillFile)
+    entry.description = parsed.frontmatter.description
+    entry.scanFindings = scanSkillContent(parsed.raw)
+  } catch (err) {
+    entry.parseError = (err as Error).message
+  }
+  return entry
+}
+
+/**
+ * The skill a route names. The name comes from the URL (decoded, so it can hold "../"): it is
+ * looked up among the library's folders, never put into a path.
+ */
+function namedSkill(name: string): DiscoveredSkill | null {
+  return discoverSkills(getCtx().paths).find((skill) => skill.name === name) ?? null
+}
+
 skillsRouter.get('/', (c) => {
   const { db, paths } = getCtx()
-  const out: SkillInfo[] = []
-  for (const s of discoverSkills(paths)) {
-    const meta = skillMetaRepo.get(db, s.name)
-    const entry: SkillInfo = {
-      name: s.name,
-      description: '',
-      source: meta?.source ?? null,
-      importedAt: meta?.importedAt ?? null,
-    }
-    try {
-      const parsed = parseSkillFile(s.skillFile)
-      entry.description = parsed.frontmatter.description
-      entry.scanFindings = scanSkillContent(parsed.raw)
-    } catch (err) {
-      entry.parseError = (err as Error).message
-    }
-    out.push(entry)
+  return c.json(discoverSkills(paths).map((skill) => skillInfo(db, skill)))
+})
+
+skillsRouter.get('/:name', (c) => {
+  const skill = namedSkill(c.req.param('name'))
+  if (!skill) return c.json({ error: `skill not found: ${c.req.param('name')}` }, 404)
+  const detail: SkillDetail = {
+    ...skillInfo(getCtx().db, skill),
+    content: readFileSync(skill.skillFile, 'utf8'),
   }
-  return c.json(out)
+  return c.json(detail)
+})
+
+// The owner's edit of a skill's SKILL.md: one an Agent wrote, or an imported one.
+skillsRouter.put('/:name', async (c) => {
+  const body = await jsonBody<SetSkillRequest>(c)
+  if (typeof body?.content !== 'string') {
+    return c.json({ error: 'content (the whole SKILL.md) is required' }, 400)
+  }
+  const skill = namedSkill(c.req.param('name'))
+  if (!skill) return c.json({ error: `skill not found: ${c.req.param('name')}` }, 404)
+  try {
+    parseSkillContent(body.content)
+  } catch (err) {
+    return c.json({ error: (err as Error).message }, 400)
+  }
+  const findings = scanSkillContent(body.content)
+  if (findings.length > 0 && !body.force) {
+    return c.json(
+      {
+        error: `skill scan blocked the save: ${skill.name} has findings`,
+        code: 'skill_scan_blocked',
+        findings,
+      },
+      400,
+    )
+  }
+  // The web editor says what it started from, so its author's rewrite meanwhile is not lost.
+  if (
+    typeof body.expected === 'string' &&
+    readFileSync(skill.skillFile, 'utf8') !== body.expected
+  ) {
+    return c.json({ error: 'The skill changed since you opened it', code: 'skill_changed' }, 409)
+  }
+  const { db } = getCtx()
+  writeSkillFile(skill.dir, body.content)
+  skillMetaRepo.recordChanged(db, skill.name)
+  return c.json(skillInfo(db, skill))
 })
 
 skillsRouter.delete('/:name', (c) => {
-  const { db, paths } = getCtx()
+  const { db } = getCtx()
   const name = c.req.param('name')
-  // Only an installed skill directory may be removed: the name comes from the URL
-  // (decoded, so it can hold "../"), never straight into a filesystem path.
-  const skill = discoverSkills(paths).find((s) => s.name === name)
+  const skill = namedSkill(name)
   if (!skill) return c.json({ error: `skill not found: ${name}` }, 404)
   rmSync(skill.dir, { recursive: true, force: true })
   skillMetaRepo.remove(db, name)
+  // No Agent keeps a skill that is gone: its instructions would name it as unavailable from
+  // then on, and an Agent that wrote it could not write one of that name afresh.
+  agentRepo.detachSkillEverywhere(db, name)
   return c.body(null, 204)
 })
 
@@ -79,7 +169,13 @@ skillsRouter.post('/import', async (c) => {
     // A path or archive the operator named: its problems are bad input.
     const result = importSkills(paths, { source: input.source, force: input.force })
     const now = Date.now()
-    for (const name of result.imported) {
+    // Where names differ only by case and the disk does not tell them apart (macOS), an import
+    // replaced the folder that was there: it is recorded under the name that folder has.
+    const folders = discoverSkills(paths).map((skill) => skill.name)
+    for (const imported of result.imported) {
+      const name = folders.includes(imported)
+        ? imported
+        : (folders.find((folder) => folder.toLowerCase() === imported.toLowerCase()) ?? imported)
       skillMetaRepo.upsert(db, { name, source: input.sourceLabel, importedAt: now })
     }
     const res: ImportSkillsResponse = {
@@ -169,16 +265,12 @@ agentSkillsRouter.get('/:id/skills', (c) => {
   const { db, paths } = getCtx()
   const set = resolveAgentSkills(db, paths, routeAgent(c).id)
   return c.json({
-    resolved: set.resolved.map((s) => {
-      const meta = skillMetaRepo.get(db, s.name)
-      return {
-        name: s.name,
-        description: s.parsed.frontmatter.description,
-        source: meta?.source ?? null,
-        importedAt: meta?.importedAt ?? null,
-        scanFindings: scanSkillContent(s.parsed.raw),
-      }
-    }),
+    resolved: set.resolved.map((s) => ({
+      name: s.name,
+      description: s.parsed.frontmatter.description,
+      ...skillFacts(db, s.name),
+      scanFindings: scanSkillContent(s.parsed.raw),
+    })),
     missing: set.missing,
   } satisfies ResolvedSkillsResponse)
 })

@@ -14,6 +14,7 @@ interface RawTeam {
   telegram_topic_name_format: string | null
   policy_mode: TeamPolicyMode
   created_at: number
+  reads_about_you: number
 }
 
 function toTeam(r: RawTeam, paths: Paths): Team {
@@ -24,6 +25,7 @@ function toTeam(r: RawTeam, paths: Paths): Team {
     userMd: r.user_md,
     telegramTopicNameFormat: r.telegram_topic_name_format ?? null,
     policyMode: r.policy_mode,
+    readsAboutYou: r.reads_about_you === 1,
     createdAt: r.created_at,
   }
 }
@@ -34,9 +36,9 @@ export function insert(
   paths: Paths,
 ): Team {
   const now = Date.now()
-  // A fresh team's USER.md is empty: the operator writes it, or its Agents fill it in as they
-  // learn about the operator (the system prompt tells them how when it is empty). Callers that
-  // pass content, such as a Team template's spawn, keep it.
+  // A fresh Team's own notes are empty: the operator writes them, or its Agents do (the system
+  // prompt tells them how). Callers that pass content, such as a Team template's spawn, keep it.
+  // It reads About you, as every Team does until the operator says otherwise.
   const userMd = g.userMd ?? ''
   const policyMode = g.policyMode ?? 'open'
   // A new Team goes at the end of the list.
@@ -52,6 +54,7 @@ export function insert(
     userMd,
     telegramTopicNameFormat: null,
     policyMode,
+    readsAboutYou: true,
     createdAt: now,
   }
 }
@@ -97,6 +100,11 @@ export function orderedIds(current: readonly string[], named: readonly string[])
 
 export function setUserMd(db: BazilionDb, id: string, userMd: string): void {
   db.raw.run('UPDATE teams SET user_md = ? WHERE id = ?', [userMd, id])
+}
+
+/** Whether the Team's Agents are told About you, beside the Team's own notes. */
+export function setReadsAboutYou(db: BazilionDb, id: string, reads: boolean): void {
+  db.raw.run('UPDATE teams SET reads_about_you = ? WHERE id = ?', [reads ? 1 : 0, id])
 }
 
 /**

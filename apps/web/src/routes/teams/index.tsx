@@ -40,7 +40,7 @@ function TeamsPage() {
   return (
     <ManagePage
       title="Teams"
-      description="Each Team is one workspace: a folder its Agents work in, its USER.md and shared memory, and who may message whom. Every Agent belongs to exactly one Team."
+      description="Each Team is one workspace: a folder its Agents work in, its notes about you and shared memory, and who may message whom. Every Agent belongs to exactly one Team."
       actions={
         <Button variant="primary" onClick={() => setCreating(true)}>
           Create a Team
@@ -51,7 +51,7 @@ function TeamsPage() {
         labelledBy="manage-teams"
         icon={<UsersRound className="size-5" />}
         title="Teams"
-        description="Open one for its members, USER.md, memory and connections."
+        description="Open one for its members, its notes about you, memory and connections."
         action={<Chip tone="neutral">{count(teams.length, 'Team')}</Chip>}
       >
         {teams.length === 0 ? (
@@ -154,7 +154,7 @@ function TeamsPage() {
       {creating && (
         <Dialog
           title="Create a Team"
-          description="A Team is one workspace: its folder, its Agents, its USER.md and shared memory, and who may message whom."
+          description="A Team is one workspace: its folder, its Agents, its notes about you and shared memory, and who may message whom."
           busy={creatingBusy}
           onClose={() => setCreating(false)}
         >
@@ -181,9 +181,9 @@ function TeamsPage() {
         title={`Remove ${removing?.name ?? 'the Team'}?`}
         description={
           <p className="m-0">
-            This removes the empty Team, its USER.md and shared memory, and its folder in the
-            Bazilion home. When the Team links to a project folder, only the link is removed, never
-            the folder.
+            This removes the empty Team, its notes about you and shared memory, and its folder in
+            the Bazilion home. When the Team links to a project folder, only the link is removed,
+            never the folder.
           </p>
         }
         confirmLabel="Remove Team"

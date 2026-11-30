@@ -1,10 +1,12 @@
-// /api/teams: the Team registry and each Team's USER.md. Every other /api/teams/:id/* feature has
+// /api/teams: the Team registry, each Team's own notes about the human (its USER.md) and
+// whether it reads About you. Every other /api/teams/:id/* feature has
 // its own router (team-memory, team-policy, team-review, team-coding-environment, telegram).
 
 import type {
   Agent,
   RegisterTeamRequest,
   SetOrderRequest,
+  SetTeamReadsAboutYouRequest,
   SetTeamUserMdRequest,
   TeamDayResponse,
 } from '@bazilion/api-types'
@@ -89,7 +91,7 @@ teamsRouter.delete('/:id', (c) => {
 teamsRouter.put('/:id/user-md', async (c) => {
   const body = await jsonBody<SetTeamUserMdRequest>(c)
   if (typeof body?.userMd !== 'string') return c.json({ error: 'userMd (string) is required' }, 400)
-  // USER.md is inlined into every member's system prompt.
+  // The notes are inlined into every member's system prompt.
   if (Buffer.byteLength(body.userMd, 'utf8') > USER_MD_MAX_BYTES) {
     return c.json({ error: `userMd exceeds ${USER_MD_MAX_BYTES}-byte cap` }, 413)
   }
@@ -100,5 +102,15 @@ teamsRouter.put('/:id/user-md', async (c) => {
     return c.json({ error: 'USER.md changed since you opened it', code: 'user_md_changed' }, 409)
   }
   teamRepo.setUserMd(db, team.id, body.userMd)
+  return c.json(teamRepo.get(db, team.id, paths))
+})
+
+// Whether the Team's Agents are told About you beside the Team's own notes.
+teamsRouter.put('/:id/about-you', async (c) => {
+  const body = await jsonBody<SetTeamReadsAboutYouRequest>(c)
+  if (typeof body?.reads !== 'boolean') return c.json({ error: 'reads (boolean) is required' }, 400)
+  const { db, paths } = getCtx()
+  const team = routeTeam(c)
+  teamRepo.setReadsAboutYou(db, team.id, body.reads)
   return c.json(teamRepo.get(db, team.id, paths))
 })

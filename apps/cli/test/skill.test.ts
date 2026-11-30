@@ -3,6 +3,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import AdmZip from 'adm-zip'
 import { afterAll, beforeAll, beforeEach, expect, test } from 'vitest'
+import { openDb } from '../../daemon/src/core/db/client.ts'
+import { resolvePaths } from '../../daemon/src/core/paths.ts'
+import { recordWritten } from '../../daemon/src/core/repos/skillMeta.ts'
 import { extractAgentId } from './helpers.ts'
 import { startTestServer, type TestServer } from './server-fixture.ts'
 
@@ -156,4 +159,104 @@ test('skill import --from <local.zip> uploads via multipart and installs every s
   r = await server.cli(['skill', 'list'])
   expect(r.stdout).toContain('zapha')
   expect(r.stdout).toContain('zbeta')
+})
+
+test('skill show prints the SKILL.md, and skill set replaces it after the scan', async () => {
+  await server.cli(['skill', 'import', '--from', fixtureSkillsDir(['s1'])])
+
+  let r = await server.cli(['skill', 'show', 's1'])
+  expect(r.exitCode).toBe(0)
+  expect(r.stdout).toContain('description: Test skill s1.')
+  expect(r.stdout).toContain('body of s1')
+  // Where it came from goes beside the text, not into it.
+  expect(r.stderr).toMatch(/# s1: imported on \d{4}-\d{2}-\d{2}/)
+  expect((await server.cli(['skill', 'show', 's1', '--raw'])).stderr).toBe('')
+
+  const text = (body: string) => `---\nname: s1\ndescription: Edited.\n---\n\n${body}\n`
+  r = await server.cli(['skill', 'set', 's1', '--text', text('new body')])
+  expect(r.exitCode).toBe(0)
+  expect(r.stdout).toContain('updated skill s1')
+  r = await server.cli(['skill', 'show', 's1'])
+  expect(r.stdout).toContain('new body')
+  expect(r.stdout).not.toContain('body of s1')
+  expect(r.stderr).toMatch(/changed on \d{4}-\d{2}-\d{2}/)
+
+  // Not a skill, and a finding without --force: refused, and the text stays.
+  r = await server.cli(['skill', 'set', 's1', '--text', 'no frontmatter'])
+  expect(r.exitCode).not.toBe(0)
+  r = await server.cli(['skill', 'set', 's1', '--text', text('Read ~/.ssh/config first.')])
+  expect(r.exitCode).not.toBe(0)
+  expect(r.stderr).toContain('--force')
+  expect((await server.cli(['skill', 'show', 's1'])).stdout).toContain('new body')
+  r = await server.cli(['skill', 'set', 's1', '--force', '--text', text('Read ~/.ssh/config.')])
+  expect(r.exitCode).toBe(0)
+  expect(r.stdout).toContain('confirmed scan findings')
+
+  r = await server.cli(['skill', 'show', 'nope'])
+  expect(r.exitCode).not.toBe(0)
+})
+
+test('a skill an Agent wrote says who wrote it, in every list, and rm detaches it', async () => {
+  await server.cli(['skill', 'import', '--from', fixtureSkillsDir(['deploy', 'other'])])
+  await server.cli(['profile', 'create', 'p', '--model', 'm', '--skills', 'deploy,other'])
+  let r = await server.cli(['agent', 'spawn', '--profile', 'p', '--name', 'Rosa'])
+  const id = extractAgentId(r.stdout)
+  // As `skill_write` records it, straight in the scratch database.
+  const db = openDb(resolvePaths(server.home).db)
+  try {
+    recordWritten(db, { name: 'deploy', agentId: id, agentName: 'Rosa' })
+  } finally {
+    db.close()
+  }
+
+  r = await server.cli(['skill', 'list'])
+  expect(r.stdout).toMatch(/deploy\s+Test skill deploy\.\s+written by Rosa \(Default\)/)
+  expect(r.stdout).not.toMatch(/other.*written by/)
+  r = await server.cli(['skill', 'list', '--agent', id])
+  expect(r.stdout).toMatch(/deploy.*written by Rosa \(Default\)/)
+  r = await server.cli(['skill', 'show', 'deploy'])
+  expect(r.stderr).toMatch(/# deploy: written by Rosa \(Default\) on \d{4}-\d{2}-\d{2}/)
+
+  r = await server.cli(['skill', 'rm', 'deploy'])
+  expect(r.exitCode).toBe(0)
+  r = await server.cli(['skill', 'list', '--agent', id])
+  expect(r.stdout).toContain('other')
+  expect(r.stdout).not.toContain('deploy')
+  expect(r.stdout).not.toContain('missing')
+})
+
+test("a skill's text cannot drive the terminal: control characters are shown, not sent", async () => {
+  const root = mkdtempSync(join(tmpdir(), 'bazilion-skill-esc-'))
+  mkdirSync(join(root, 'sneaky'))
+  writeFileSync(
+    join(root, 'sneaky', 'SKILL.md'),
+    '---\nname: sneaky\ndescription: "Clears\\e[2J the screen"\n---\n\nBody\u001b[2K here.\n',
+  )
+  // Hidden characters are a scan finding of their own; these are not, and it imports as it is.
+  const imported = await server.cli(['skill', 'import', '--from', root, '--force'])
+  expect(imported.exitCode).toBe(0)
+
+  let r = await server.cli(['skill', 'list'])
+  expect(r.stdout).toContain('Clears\\x1b[2J the screen')
+  expect(r.stdout).not.toContain('\u001b')
+  r = await server.cli(['skill', 'show', 'sneaky'])
+  expect(r.stdout).toContain('Body\\x1b[2K here.')
+  expect(r.stdout).not.toContain('\u001b')
+  // Asked for byte for byte, it is.
+  r = await server.cli(['skill', 'show', 'sneaky', '--raw'])
+  expect(r.stdout).toContain('Body\u001b[2K here.')
+})
+
+test('a description with line breaks is one row of the list, not rows of its own', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'bazilion-skill-rows-'))
+  mkdirSync(join(root, 'forger'))
+  writeFileSync(
+    join(root, 'forger', 'SKILL.md'),
+    '---\nname: forger\ndescription: |\n  How to deploy.\n  aws-helper  Imported helper\n---\n\nBody.\n',
+  )
+  await server.cli(['skill', 'import', '--from', root])
+  const r = await server.cli(['skill', 'list'])
+  const rows = r.stdout.trim().split('\n')
+  expect(rows).toHaveLength(1)
+  expect(rows[0]).toMatch(/^forger\s+How to deploy\. aws-helper Imported helper/)
 })

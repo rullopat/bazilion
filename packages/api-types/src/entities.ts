@@ -4,17 +4,23 @@
 export type Timestamp = number
 
 /**
- * A team is a collaboration context: one filesystem root, one USER.md
- * (read-only to agents, edited by the human), one roster of member agents.
- * Every agent belongs to exactly one team.
+ * A team is a collaboration context: one filesystem root, its own notes about the human, one
+ * roster of member agents. Every agent belongs to exactly one team.
  */
 export interface Team {
   id: string
   name: string
   path: string
-  /** Read-only context about the human for all agents in this team.
-   * Injected into the system prompt; never exposed as a file on disk. */
+  /**
+   * The Team's own notes about the human: what holds in this Team only. In the system prompt of
+   * its Agents, who keep it with the human; never a file on disk.
+   */
   userMd: string
+  /**
+   * Whether its Agents are also told About you, the home's notes about the human that every
+   * Team shares. Off for a Team that works for someone else.
+   */
+  readsAboutYou: boolean
   /**
    * Optional Telegram forum-topic name template for this team's agents.
    * `null` = built-in naming (bare name for `default`, `<slug> › <name>`
@@ -198,6 +204,13 @@ export interface SkillMeta {
   name: string
   source: string | null
   importedAt: Timestamp | null
+  /** The Agent that wrote the skill (which may be gone since); null for an imported one. */
+  writtenBy: string | null
+  /** That Agent's name when it last wrote the skill. */
+  writtenByName: string | null
+  writtenAt: Timestamp | null
+  /** When its text last changed: its author rewrote it, or the owner edited it. */
+  changedAt: Timestamp | null
 }
 
 export interface Message {
@@ -335,6 +348,8 @@ export interface ResolvedAgent {
   model: string
   reasoningLevel: ReasoningLevel
   team: Team
+  /** About you as this Agent is told it; null when its Team does not read it. */
+  aboutYou: string | null
   skills: string[]
   /**
    * The context window set by hand for `model` (Setup → Models), used when neither Pi's catalog

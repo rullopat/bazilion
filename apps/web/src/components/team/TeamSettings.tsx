@@ -162,7 +162,7 @@ function SaveAsTemplate({ team }: { team: Team }) {
       labelledBy="team-save-template"
       icon={<LayoutTemplate className="size-5" />}
       title="Save as a Team template"
-      description="Its members, who may message whom, and USER.md, ready to start another Team."
+      description="Its members, who may message whom, and its notes about you, ready to start another Team."
     >
       <CardForm onSubmit={(event) => void save(event)}>
         <div className="grid items-start gap-x-3 gap-y-4 sm:grid-cols-2">

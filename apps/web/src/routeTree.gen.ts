@@ -24,6 +24,7 @@ import { Route as ConfigTelegramRouteImport } from './routes/config/telegram'
 import { Route as ConfigSystemRouteImport } from './routes/config/system'
 import { Route as ConfigMcpRouteImport } from './routes/config/mcp'
 import { Route as ConfigAccessRouteImport } from './routes/config/access'
+import { Route as ConfigAboutYouRouteImport } from './routes/config/about-you'
 import { Route as ApiSplatRouteImport } from './routes/api/$'
 import { Route as TemplatesTeamsIndexRouteImport } from './routes/templates/teams/index'
 import { Route as TemplatesAgentsIndexRouteImport } from './routes/templates/agents/index'
@@ -105,6 +106,11 @@ const ConfigAccessRoute = ConfigAccessRouteImport.update({
   path: '/config/access',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ConfigAboutYouRoute = ConfigAboutYouRouteImport.update({
+  id: '/config/about-you',
+  path: '/config/about-you',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiSplatRoute = ApiSplatRouteImport.update({
   id: '/api/$',
   path: '/api/$',
@@ -136,6 +142,7 @@ export interface FileRoutesByFullPath {
   '/login': typeof LoginRoute
   '/welcome': typeof WelcomeRoute
   '/api/$': typeof ApiSplatRoute
+  '/config/about-you': typeof ConfigAboutYouRoute
   '/config/access': typeof ConfigAccessRoute
   '/config/mcp': typeof ConfigMcpRoute
   '/config/system': typeof ConfigSystemRoute
@@ -158,6 +165,7 @@ export interface FileRoutesByTo {
   '/login': typeof LoginRoute
   '/welcome': typeof WelcomeRoute
   '/api/$': typeof ApiSplatRoute
+  '/config/about-you': typeof ConfigAboutYouRoute
   '/config/access': typeof ConfigAccessRoute
   '/config/mcp': typeof ConfigMcpRoute
   '/config/system': typeof ConfigSystemRoute
@@ -181,6 +189,7 @@ export interface FileRoutesById {
   '/login': typeof LoginRoute
   '/welcome': typeof WelcomeRoute
   '/api/$': typeof ApiSplatRoute
+  '/config/about-you': typeof ConfigAboutYouRoute
   '/config/access': typeof ConfigAccessRoute
   '/config/mcp': typeof ConfigMcpRoute
   '/config/system': typeof ConfigSystemRoute
@@ -205,6 +214,7 @@ export interface FileRouteTypes {
     | '/login'
     | '/welcome'
     | '/api/$'
+    | '/config/about-you'
     | '/config/access'
     | '/config/mcp'
     | '/config/system'
@@ -227,6 +237,7 @@ export interface FileRouteTypes {
     | '/login'
     | '/welcome'
     | '/api/$'
+    | '/config/about-you'
     | '/config/access'
     | '/config/mcp'
     | '/config/system'
@@ -249,6 +260,7 @@ export interface FileRouteTypes {
     | '/login'
     | '/welcome'
     | '/api/$'
+    | '/config/about-you'
     | '/config/access'
     | '/config/mcp'
     | '/config/system'
@@ -272,6 +284,7 @@ export interface RootRouteChildren {
   LoginRoute: typeof LoginRoute
   WelcomeRoute: typeof WelcomeRoute
   ApiSplatRoute: typeof ApiSplatRoute
+  ConfigAboutYouRoute: typeof ConfigAboutYouRoute
   ConfigAccessRoute: typeof ConfigAccessRoute
   ConfigMcpRoute: typeof ConfigMcpRoute
   ConfigSystemRoute: typeof ConfigSystemRoute
@@ -397,6 +410,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ConfigAccessRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/config/about-you': {
+      id: '/config/about-you'
+      path: '/config/about-you'
+      fullPath: '/config/about-you'
+      preLoaderRoute: typeof ConfigAboutYouRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/$': {
       id: '/api/$'
       path: '/api/$'
@@ -440,6 +460,7 @@ const rootRouteChildren: RootRouteChildren = {
   LoginRoute: LoginRoute,
   WelcomeRoute: WelcomeRoute,
   ApiSplatRoute: ApiSplatRoute,
+  ConfigAboutYouRoute: ConfigAboutYouRoute,
   ConfigAccessRoute: ConfigAccessRoute,
   ConfigMcpRoute: ConfigMcpRoute,
   ConfigSystemRoute: ConfigSystemRoute,

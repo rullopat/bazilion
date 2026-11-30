@@ -14,7 +14,7 @@ with the reason.
 | Teams | `/teams` | Create a Team in a new folder or on a project folder; remove an empty one | `bazilion team add\|list\|rm` |
 | Agent templates | `/templates/agents` | Create a template; edit its settings and files; add an Agent from it; delete an unused one | `bazilion profile create\|list\|show\|edit\|update\|delete` |
 | Team templates | `/templates/teams` | Create a roster; arrange its Agents and connections; use it for a Team | `bazilion team-template list\|create\|show\|spawn\|rm` |
-| Skills | `/skills` | Import from OpenClaw, a folder or a ZIP file; read the scan's findings; remove | `bazilion skill list\|import\|rm` |
+| Skills | `/skills` | Import from OpenClaw, a folder or a ZIP file; see what Agents wrote for themselves; read and edit a skill; read the scan's findings; remove ([skills](skills.md)) | `bazilion skill list\|show\|set\|import\|rm` |
 | Usage | `/usage` | Tokens and money per day, Team, Agent and model ([usage](usage.md)) | `bazilion usage` |
 
 ## Agents
@@ -42,7 +42,7 @@ takes its template's, numbered when taken: `Writer 2`).
 **Create a Team** asks for a name (the ID is made from it) and where the files are: **A new
 folder** in the Bazilion home, or **A project folder** that exists, which the Team links to.
 Removing a Team removes only the link to a project folder, never the folder. A Team can be
-removed once it has no Agents. Its members, USER.md, memory and connections are in the
+removed once it has no Agents. Its members, its notes about you, memory and connections are in the
 workspace's **Team** tab.
 
 ## Agent templates
@@ -69,8 +69,12 @@ connections to a new Team or to one that exists ([team policy](team-policy.md)).
 
 ## Skills
 
-Every skill is scanned when it is imported. A risky finding, or a SKILL.md that cannot be read,
-is shown under the skill and in a banner at the top. Each row says which templates chose the
-skill by name; templates that take all skills attach every one. **Import skills** takes skills
-from OpenClaw, a folder on the computer Bazilion runs on, or a ZIP file uploaded from the
-browser; to replace installed skills or import despite findings, tick the box in the dialog.
+The library holds the skills you imported and the ones Agents wrote for themselves; each row
+says which, with the Agent and when ([skills](skills.md)). Every skill is scanned when it is
+imported or written. A risky finding, or a SKILL.md that cannot be read, is shown under the
+skill and in a banner at the top. Each row says which templates chose the skill by name;
+templates that take all skills attach every imported one. **Import skills** takes skills from
+OpenClaw, a folder on the computer Bazilion runs on, or a ZIP file uploaded from the browser; to
+replace installed skills or import despite findings, tick the box in the dialog. **Read and
+edit…** in a row's menu opens its SKILL.md; **Remove…** deletes it and detaches it from every
+Agent.

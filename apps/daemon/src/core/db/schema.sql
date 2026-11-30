@@ -13,7 +13,16 @@ CREATE TABLE teams (
   telegram_icon_color INTEGER,
   telegram_topic_name_format TEXT,
   -- Where the Team stands in the workspace's list (0 first); set by the owner since 0.65.0.
-  position INTEGER NOT NULL DEFAULT 0
+  position INTEGER NOT NULL DEFAULT 0,
+  -- Off for a Team that works for someone else: its Agents are told its own notes only.
+  reads_about_you INTEGER NOT NULL DEFAULT 1 CHECK (reads_about_you IN (0, 1))
+);
+-- About you: what every Team's Agents are told about the owner, beside the Team's own user_md.
+-- One row at most; none until something is written.
+CREATE TABLE about_you (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  text TEXT NOT NULL,
+  updated_at INTEGER NOT NULL
 );
 CREATE TABLE profiles (
   id TEXT PRIMARY KEY,
@@ -56,7 +65,13 @@ CREATE TABLE agent_skills (
 CREATE TABLE skill_meta (
   name TEXT PRIMARY KEY,
   source TEXT,
-  imported_at INTEGER
+  imported_at INTEGER,
+  -- A skill an Agent wrote for itself: the Agent (its name kept for when it is gone), when it
+  -- first wrote the skill and when the skill last changed. Null for an imported skill.
+  written_by TEXT,
+  written_by_name TEXT,
+  written_at INTEGER,
+  changed_at INTEGER
 );
 
 -- Bootstrap and device credentials (full access, optional expiry) and browser sessions

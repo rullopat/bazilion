@@ -1,5 +1,6 @@
 import { defineCommand, runCommand, showUsage } from 'citty'
 import pkg from '../package.json' with { type: 'json' }
+import { aboutYouCommand } from './commands/about-you.ts'
 import { activityCommand } from './commands/activity.ts'
 import { agentCommand } from './commands/agent.ts'
 import { appCommand } from './commands/app.ts'
@@ -52,6 +53,7 @@ const main = defineCommand({
     login: loginCommand,
     profile: profileCommand,
     team: teamCommand,
+    'about-you': aboutYouCommand,
     'team-template': teamTemplateCommand,
     agent: agentCommand,
     activity: activityCommand,
@@ -133,6 +135,7 @@ const HELP_GROUPS: Record<string, string[]> = {
     'profile',
     'team-template',
     'team',
+    'about-you',
     'skill',
     'provider',
     'config',

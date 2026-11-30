@@ -92,7 +92,7 @@ and refreshes from the secrets table; only the access token comes back.
    was given one, its personality, boundaries and rules) and `IDENTITY.md` (its name and look),
    copied from its Profile at spawn.
 2. **First-Run Ritual**: while `BOOTSTRAP.md` exists, with the rule to call `bootstrap_done` when
-   onboarding is complete, and not to ask what the Team's USER.md already says. Only in a turn you
+   onboarding is complete, and not to ask what About the User already says. Only in a turn you
    started (a chat, a follow-up, Telegram): a schedule or a teammate's message gets a note to do the
    work instead, since nobody is there to answer.
 3. **Agent Home**: what the private home is for, `home_*` versus `memory_write`, and that a rule
@@ -100,7 +100,8 @@ and refreshes from the secrets table; only the access token comes back.
    **Telegram**, for an Agent with a topic: its replies are read there too, so keep them short and
    in one message.
 4. **Available Skills**: each attached skill's `SKILL.md` body and its runtime directory (the host
-   directory, or its read-only `/skills/...` mount in Docker mode).
+   directory, or its read-only `/skills/...` mount in Docker mode), and when to write a skill of
+   its own with `skill_write` ([skills](skills.md)); an Agent without skills is told that alone.
 5. **Web research**, **Connections** (the MCP connections whose tools wait to be found, with
    their tool counts) and the **browser guide** (the browser this conversation uses, and when to
    switch), when those tools are present.
@@ -110,8 +111,10 @@ and refreshes from the secrets table; only the access token comes back.
    other Teams it may reach (`lib/team-host.ts:agentContacts`, read when the turn starts). A
    teammate that calls itself something else in its IDENTITY.md is listed with that name too, and
    `send_message` takes either name.
-7. **About the User**: the Team's USER.md, and how to update it with `user_md_get` /
-   `user_md_write`.
+7. **About the User**: About you (USER.md to the Agent, shared by every Team) and the Team's own
+   notes, each under its heading, and how to update either with `user_md_get` / `user_md_write`
+   and a `part` ([About you](about-you.md)). A Team that does not read About you gets its notes
+   alone.
 8. **Memory**: the Team-shared memory and when to use it, and `recall` for a detail a summary of
    the conversation left out.
 
@@ -291,7 +294,7 @@ These run in the daemon, not in a worker.
   the window). The model's own view is only the latest summary and what follows it
   (`runtime/pi/history.ts`).
 - **Context** (`GET /api/agents/:id/chat/context[?detail=1]`, `bazilion agent chat-context <id>`,
-  `/context`): the prompt sections, tool schemas, skills, USER.md and history size the next turn
+  `/context`): the prompt sections, tool schemas, skills, About the User and history size the next turn
   would carry, computed by `describeTurn` without starting a model, and how full the window is.
 - **Truncate** (`POST /api/agents/:id/chat/truncate`, `bazilion agent chat-trim <id> --keep N`, the
   web chat's edit of the last message) keeps the first N messages, counted as the history above

@@ -1,13 +1,22 @@
-// The Skills page's import dialog and what it says about a skill's scan.
+// The Skills page's dialogs (import skills; read and edit one) and what it says about a skill's
+// scan.
 
-import type { ImportSkillsResponse, SkillScanFinding } from '@bazilion/api-types'
-import { useState } from 'react'
+import type {
+  ImportSkillsResponse,
+  SetSkillRequest,
+  SkillDetail,
+  SkillInfo,
+  SkillScanFinding,
+} from '@bazilion/api-types'
+import { useEffect, useState } from 'react'
 import { ApiError, api, errorMessage } from '../../lib/api'
 import { count } from '../../lib/manage'
 import { cn } from '../../lib/utils'
 import { Button } from '../Button'
+import { ConfirmDialog } from '../ConfirmDialog'
 import { Dialog, DialogActions } from '../Dialog'
-import { CheckboxRow, ChoiceCards, TextField } from '../ui/form'
+import { UnsavedChangesGuard } from '../UnsavedChangesGuard'
+import { CheckboxRow, ChoiceCards, TextAreaField, TextField } from '../ui/form'
 import { Notice } from '../ui/parts'
 
 /** A scan's findings, one to a line: what it found, and where. */
@@ -239,6 +248,190 @@ export function ImportSkillsDialog({
                 : source === 'zip'
                   ? 'Upload and import'
                   : 'Import'}
+          </Button>
+        </DialogActions>
+      </form>
+    </Dialog>
+  )
+}
+
+/**
+ * A skill's SKILL.md, to read and to edit: what an Agent wrote for itself, or what was imported.
+ * A save is scanned as an import is, and one with findings needs the box ticked.
+ */
+export function SkillDialog({
+  skill,
+  onClose,
+  onSaved,
+}: {
+  skill: SkillInfo
+  onClose: () => void
+  /** Called after a save; resolves once the page has the new list. */
+  onSaved: () => Promise<void>
+}) {
+  const path = `/api/skills/${encodeURIComponent(skill.name)}`
+  const [base, setBase] = useState<string | null>(null)
+  const [content, setContent] = useState('')
+  const [force, setForce] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [findings, setFindings] = useState<SkillScanFinding[]>([])
+  // What the skill reads now, when it changed under the editor: its author rewrote it.
+  const [changed, setChanged] = useState<string | null>(null)
+  const [discarding, setDiscarding] = useState(false)
+  const dirty = base !== null && content !== base
+
+  useEffect(() => {
+    let live = true
+    api<SkillDetail>(path)
+      .then((detail) => {
+        if (!live) return
+        setBase(detail.content)
+        setContent(detail.content)
+      })
+      .catch((cause) => live && setError(errorMessage(cause)))
+    return () => {
+      live = false
+    }
+  }, [path])
+
+  // Escape, a click beside the dialog and its buttons all end here: an edit is not dropped
+  // without a word.
+  function close() {
+    if (dirty) setDiscarding(true)
+    else onClose()
+  }
+
+  async function submit(event: React.FormEvent) {
+    event.preventDefault()
+    if (!dirty || busy) return
+    // The box says yes to the findings listed above it, and to nothing after them.
+    const despiteFindings = force && findings.length > 0
+    setBusy(true)
+    setError(null)
+    setFindings([])
+    setForce(false)
+    setChanged(null)
+    try {
+      const body: SetSkillRequest = {
+        content,
+        force: despiteFindings,
+        expected: base ?? undefined,
+      }
+      await api(path, { method: 'PUT', body })
+      await onSaved()
+    } catch (cause) {
+      if (cause instanceof ApiError && cause.code === 'skill_changed') {
+        setChanged(
+          await api<SkillDetail>(path).then(
+            (detail) => detail.content,
+            () => null,
+          ),
+        )
+      } else {
+        if (cause instanceof ApiError && cause.code === 'skill_scan_blocked') {
+          setFindings((cause.body as { findings?: SkillScanFinding[] }).findings ?? [])
+        }
+        setError(errorMessage(cause))
+      }
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Dialog
+      onClose={close}
+      busy={busy}
+      title={<span className="font-mono">{skill.name}</span>}
+      description={
+        skill.author
+          ? `${skill.author.name} wrote this skill for itself. Agents that have it attached read it on every turn.`
+          : 'Agents that have this skill attached read it on every turn.'
+      }
+      className="max-w-3xl"
+    >
+      <UnsavedChangesGuard when={dirty} subject="changes to this skill" />
+      <ConfirmDialog
+        open={discarding}
+        onOpenChange={setDiscarding}
+        title="Discard your changes to this skill?"
+        description={<p className="m-0">What you changed in its SKILL.md is not saved.</p>}
+        confirmLabel="Discard"
+        onConfirm={async () => onClose()}
+      />
+      <form className="grid gap-4" onSubmit={(event) => void submit(event)}>
+        {base === null ? (
+          error ? (
+            <Notice role="alert" title="The skill could not be loaded.">
+              {error}
+            </Notice>
+          ) : (
+            <p role="status" className="m-0 text-sm text-muted-foreground">
+              Loading…
+            </p>
+          )
+        ) : (
+          <>
+            {changed !== null && (
+              <Notice
+                role="alert"
+                title="The skill changed since you opened it."
+                actions={
+                  <Button
+                    variant="ghost"
+                    onClick={() => {
+                      setBase(changed)
+                      setContent(changed)
+                      setChanged(null)
+                    }}
+                  >
+                    Load the new version (drops your edit)
+                  </Button>
+                }
+              >
+                Nothing was saved:{' '}
+                {skill.author ? `${skill.author.name} rewrote it` : 'it was changed'} meanwhile.
+                Copy what you wrote if you want to keep it, then load the new version and add it
+                back.
+              </Notice>
+            )}
+            <TextAreaField
+              label="SKILL.md"
+              value={content}
+              rows={18}
+              mono
+              disabled={busy}
+              hint="Its name and description between the --- lines, then the instructions. Markdown."
+              onChange={setContent}
+            />
+            {findings.length > 0 && (
+              <>
+                <FindingsNotice
+                  findings={findings}
+                  title={`The scan found ${count(findings.length, 'thing')} to check. Read them; to save anyway, tick the box below.`}
+                />
+                <CheckboxRow
+                  checked={force}
+                  disabled={busy}
+                  label="Save despite the scan findings"
+                  onChange={setForce}
+                />
+              </>
+            )}
+            {error && findings.length === 0 && (
+              <Notice tone="warning" role="alert" title="The skill was not saved.">
+                {error}
+              </Notice>
+            )}
+          </>
+        )}
+        <DialogActions>
+          <Button variant="ghost" disabled={busy} onClick={close}>
+            {dirty ? 'Cancel' : 'Close'}
+          </Button>
+          <Button variant="primary" type="submit" disabled={busy || !dirty}>
+            {busy ? 'Saving…' : 'Save'}
           </Button>
         </DialogActions>
       </form>

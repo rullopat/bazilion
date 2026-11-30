@@ -24,6 +24,8 @@ export interface PromptSkill {
 
 export interface BuildSystemPromptOptions {
   skills?: readonly PromptSkill[]
+  /** The turn has `skill_write`: the Agent is told when to write a skill of its own. */
+  canWriteSkills?: boolean
   sandboxMode?: BashSandboxMode
   /**
    * Include the bundled browser operating guide. Supplied only
@@ -85,6 +87,47 @@ interface HomeDocuments {
   'SOUL.md': string | null
   'IDENTITY.md': string | null
   'BOOTSTRAP.md': string | null
+}
+
+/** When an Agent writes a skill of its own (BAZ-104). */
+const WRITING_SKILLS =
+  'A skill is a procedure you keep: with `skill_write` you write down how to do something, and from your next turn its text is here. Write one when the human asks you to remember how to do something, or when you got something to work after trying more than one way and expect to need it again (a deploy, a report, the quirks of an API). Rewrite yours when you find a step wrong or missing. Not for a task you will not repeat, not for facts (`memory_write`) and not for rules about how you work (SOUL.md). The human sees the skills you write.'
+
+const USER_MD_RULES =
+  'Record STABLE facts (preferences, role, working hours, how they like to be addressed), and CORRECT stale ones when the human tells you something different from what is recorded. For project knowledge use `memory_write` instead; for personal notes about yourself use `home_write` on IDENTITY.md. **Do NOT send peer messages announcing these changes — every Agent sees the new text in its system prompt on its next turn automatically.**'
+
+/**
+ * What the Agent is told about the human: About you, which every Team reads (USER.md to the
+ * Agent), and its Team's own notes; the notes alone in a Team that does not read About you.
+ */
+function aboutTheUser(agent: ResolvedAgent): string {
+  const notes = agent.team.userMd.trim()
+  if (agent.aboutYou === null) {
+    const how =
+      'call `user_md_get` (returns the text and an etag), merge your change into the full text, then call `user_md_write` with the merged text and the etag'
+    return notes
+      ? `# About the User\n\nThis Team's notes about the human you're working with. Both you and the human curate them. To update: ${how}. ${USER_MD_RULES}\n\n${notes}`
+      : `# About the User\n\nThis Team's notes about the human are empty. As you learn about them, fill the notes in: ${how} (always get first — you need the etag). ${USER_MD_RULES}`
+  }
+  const shared = agent.aboutYou.trim()
+  return [
+    '# About the User',
+    '',
+    'What is written down about the human you work with is in two parts, both below. You and the human both curate them.',
+    '',
+    '- **USER.md** is shared: the Agents of every Team read it. It holds what is true of the human everywhere: who they are, how they like to be addressed, their time zone and working hours, preferences that hold in all their work.',
+    "- **This Team's notes** hold what is true here only: their role in this Team, what the Team is for, preferences that apply to this work. Do not repeat there what USER.md already says.",
+    '',
+    `To update a part: call \`user_md_get\` with its \`part\` ("shared" or "team"; it returns the text and an etag), merge your change into the full text, then call \`user_md_write\` with the same \`part\`, the merged text and the etag. ${USER_MD_RULES}`,
+    '',
+    '## USER.md (shared by every Team)',
+    '',
+    shared || '(empty: fill it in as you learn about the human)',
+    '',
+    "## This Team's notes",
+    '',
+    notes || '(empty)',
+  ].join('\n')
 }
 
 /** Load only direct, installed skill directories attached to this agent. */
@@ -203,9 +246,9 @@ export function buildSystemPromptSections(
         '- Your first reply is ONLY a greeting + ONE question. No tool calls. Wait for the human to answer.',
         '- Each subsequent turn: at most one new question. Wait between turns.',
         '- Only after the ritual is complete (you have enough to write IDENTITY.md): call `home_write` once, then `bootstrap_done`.',
-        ...(agent.team.userMd.trim()
+        ...(agent.team.userMd.trim() || agent.aboutYou?.trim()
           ? [
-              "- The Team's USER.md (under About the User) already says some things about the human: do not ask what it answers.",
+              '- What is written under About the User already says some things about the human: do not ask what it answers.',
             ]
           : []),
         '',
@@ -224,7 +267,7 @@ export function buildSystemPromptSections(
       'Your private home holds who you are: SOUL.md (your role, personality, boundaries and the rules you keep about how you work) and IDENTITY.md (your name and look), plus BOOTSTRAP.md when you are still in your first-run ritual. It is not shared with other agents and cannot be overwritten by them.',
       '',
       '- To change who you are (name, vibe, personality, how you behave): use `home_write`.',
-      '- When the human gives you a rule about how you work that should hold from now on ("always…", "never…", "from now on…"), add it to SOUL.md under `## How you work` with `home_edit` (start that section if it is missing). Change or remove it when they take it back. A preference every Agent in the Team should follow belongs in USER.md instead.',
+      '- When the human gives you a rule about how you work that should hold from now on ("always…", "never…", "from now on…"), add it to SOUL.md under `## How you work` with `home_edit` (start that section if it is missing). Change or remove it when they take it back. A preference every Agent should follow belongs under About the User instead (`user_md_write`).',
       '- To inspect exact wording of your own files: use `home_read` or `home_list`.',
       '- To remember facts the user told you or things you learned: use `memory_write` — NOT `home_write`.',
       '- To produce work output (code, docs, artefacts): use the workspace tools currently exposed to you — those operate on your team workspace, not your private home.',
@@ -271,11 +314,14 @@ export function buildSystemPromptSections(
         '# Available Skills',
         '',
         'Use these attached skill instructions when they are relevant to the task.',
+        ...(options.canWriteSkills ? ['', WRITING_SKILLS] : []),
         '',
         ...skillBlocks,
         ...(unavailableNote ? ['', unavailableNote] : []),
       ].join('\n'),
     })
+  } else if (options.canWriteSkills) {
+    parts.push({ id: 'skills', text: `# Skills\n\nYou have no skills yet. ${WRITING_SKILLS}` })
   }
 
   if (options.searchGuide) {
@@ -312,17 +358,7 @@ export function buildSystemPromptSections(
   teamLines.push('', ...teammateLines(agent, options))
   parts.push({ id: 'team', text: teamLines.join('\n') })
 
-  if (agent.team.userMd.trim()) {
-    parts.push({
-      id: 'user',
-      text: `# About the User\n\nShared context about the human you're working with in this team. Both you and the human curate it. To update: call \`user_md_get\` (returns current content + an etag), merge your change into the full text, then call \`user_md_write\` with the merged content and the etag. Use this for STABLE user-specific facts (preferences, role, working hours, how they like to be addressed) — and to CORRECT stale entries when the human tells you something different from what's recorded. For project knowledge use \`memory_write\` instead; for personal notes about yourself use \`home_write\` on IDENTITY.md. **Do NOT send peer messages announcing USER.md changes — every agent in the team sees the new content in their system prompt on their next turn automatically.**\n\n${agent.team.userMd.trim()}`,
-    })
-  } else {
-    parts.push({
-      id: 'user',
-      text: `# About the User\n\nThis team's USER.md is empty. As you learn STABLE facts about the human (preferences, role, working hours, how they like to be addressed), populate it via \`user_md_get\` then \`user_md_write\` (always get first — you need the etag). Reserve this for things you're confident are durable — project knowledge belongs in \`memory_write\`, personal notes about yourself in \`home_write\` on IDENTITY.md. **Do NOT send peer messages announcing USER.md changes — every agent in the team sees the new content in their system prompt on their next turn automatically.**`,
-    })
-  }
+  parts.push({ id: 'user', text: aboutTheUser(agent) })
 
   const secrets = options.secrets ?? []
   if (secrets.length > 0) {

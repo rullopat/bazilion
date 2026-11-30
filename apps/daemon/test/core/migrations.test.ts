@@ -234,6 +234,97 @@ test("the shipped migrations keep the list's order: the Default Team first, then
   }
 })
 
+test("About you starts from the Default Team's USER.md, and every Team keeps its text", () => {
+  const path = join(home, 'bazilion.db')
+  writeUnversionedHome(path)
+  const seed = openDb(path)
+  seed.raw.exec(`
+    INSERT INTO teams (id, name, user_md, created_at) VALUES ('default', 'Default', 'I am Pat.', 5);
+    UPDATE teams SET user_md = 'Here I am the editor.' WHERE id = 'team';
+  `)
+  seed.close()
+  const db = openDb(path)
+  try {
+    initSchema(db, { copyDir: join(home, 'upgrades') })
+    expect(db.raw.query<{ text: string }, []>('SELECT text FROM about_you').all()).toEqual([
+      { text: 'I am Pat.' },
+    ])
+    expect(
+      db.raw
+        .query<{ id: string; user_md: string; reads_about_you: number }, []>(
+          'SELECT id, user_md, reads_about_you FROM teams ORDER BY id',
+        )
+        .all(),
+    ).toEqual([
+      // Its Agents read the same text as before, now as About you.
+      { id: 'default', user_md: '', reads_about_you: 1 },
+      { id: 'team', user_md: 'Here I am the editor.', reads_about_you: 1 },
+    ])
+  } finally {
+    db.close()
+  }
+})
+
+test('an upgrade keeps the imported skills as they were recorded, with no author', () => {
+  const path = join(home, 'bazilion.db')
+  writeUnversionedHome(path)
+  const seed = openDb(path)
+  seed.raw.exec("INSERT INTO skill_meta (name, source, imported_at) VALUES ('notes', 'folder', 7)")
+  seed.close()
+  const db = openDb(path)
+  try {
+    initSchema(db, { copyDir: join(home, 'upgrades') })
+    expect(db.raw.query('SELECT * FROM skill_meta').all()).toEqual([
+      {
+        name: 'notes',
+        source: 'folder',
+        imported_at: 7,
+        written_by: null,
+        written_by_name: null,
+        written_at: null,
+        changed_at: null,
+      },
+    ])
+  } finally {
+    db.close()
+  }
+})
+
+test('a home without a Default Team, or with an empty one, starts with no About you', () => {
+  for (const [name, defaultTeam] of [
+    ['none', ''],
+    [
+      'blank',
+      "INSERT INTO teams (id, name, user_md, created_at) VALUES ('default', 'D', '  ', 5);",
+    ],
+  ] as const) {
+    const path = join(home, `${name}.db`)
+    writeUnversionedHome(path)
+    const seed = openDb(path)
+    seed.raw.exec(`${defaultTeam} UPDATE teams SET user_md = 'Kept' WHERE id = 'team';`)
+    seed.close()
+    const db = openDb(path)
+    try {
+      initSchema(db, { copyDir: join(home, `upgrades-${name}`) })
+      expect(db.raw.query('SELECT text FROM about_you').all(), name).toEqual([])
+      expect(
+        db.raw.query<{ user_md: string }, []>("SELECT user_md FROM teams WHERE id = 'team'").get(),
+        name,
+      ).toEqual({ user_md: 'Kept' })
+      if (defaultTeam) {
+        // Blank text is not moved, and not tidied away either.
+        expect(
+          db.raw
+            .query<{ user_md: string }, []>("SELECT user_md FROM teams WHERE id = 'default'")
+            .get(),
+        ).toEqual({ user_md: '  ' })
+      }
+    } finally {
+      db.close()
+    }
+  }
+})
+
 test('an upgrade keeps every row, copies the database first and stamps the new version', () => {
   const path = join(home, 'bazilion.db')
   writeUnversionedHome(path)
@@ -450,6 +541,9 @@ const SHIPPED_MIGRATIONS: Record<string, string> = {
   // 0.66.0: reviewed learning removed.
   '005-no-reviewed-learning.sql':
     '18f3bc326f9e345d5deac2801a1f567129f930259229aa307c8c304bb22b215c',
+  // 0.70.0: About you for every Team, and who wrote a skill.
+  '006-about-you.sql': '180499d88e9b1c416383eb2cd7870e151c47650ec552afd5e070ef964e4e39b9',
+  '007-skill-authors.sql': 'fdb8b125456f5ffe25c71640ec3248e5b0addf8d49879cc1546fa32af75b3dc5',
 }
 
 test('migrations that releases shipped are unchanged', () => {
