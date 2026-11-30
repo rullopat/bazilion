@@ -26,8 +26,10 @@ and opens your browser. On first start the daemon creates `~/.bazilion` (or `$BA
 and a bootstrap token in `~/.bazilion/auth.json`; the CLI uses it automatically, and you paste it
 into the web login (`bazilion token show-local` prints it).
 
-Until one provider is enabled with a saved model, the web UI shows the setup page. Then a
-`default` Profile and a `default` Team are created for you. The same from a terminal:
+Until one provider is enabled with a saved model, the web UI shows the first-run page. Then a
+`default` Profile and a `default` Team are created for you, and the page asks where your Agents
+run commands: on this computer, as you, or in a Docker container. Nothing is chosen for you, and
+no Agent can be made before you answer. The same from a terminal:
 
 ```sh
 bazilion auth openai login                         # use your ChatGPT account, or store a key
@@ -35,6 +37,7 @@ bazilion config set ANTHROPIC_API_KEY sk-ant-…     # (encrypted; /config keeps
 
 bazilion provider enable anthropic
 bazilion provider models-set anthropic claude-opus-5
+bazilion config set BAZILION_BASH_SANDBOX docker    # or off: commands on this computer, as you
 
 bazilion agent spawn --profile default --name first
 bazilion agent chat <agent-id> --message "say hi"   # one turn; the web UI is the chat client

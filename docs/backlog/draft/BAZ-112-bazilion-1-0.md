@@ -26,9 +26,8 @@ Stories exist where a number is given; the others get one when picked. The order
 2. **Safe to start** ([BAZ-114](../done/BAZ-114-safe-to-start.md)): first run asks where
    commands run, the host or Docker, instead of the host without asking; a security page says
    what Bazilion protects and what it does not. Shipped in 0.69.0.
-3. **A bootstrap token that can be replaced**
-   ([BAZ-115](../done/BAZ-115-replaceable-bootstrap-token.md)), for one that leaked: it could
-   not be revoked, and the saved secrets are encrypted with it. Shipped in 0.69.0.
+3. **A bootstrap token that can be replaced** when it has leaked
+   ([BAZ-115](../done/BAZ-115-replaceable-bootstrap-token.md)). Shipped in 0.69.0.
 4. **macOS, supported or not:** the README says "macOS is untested" while there is a Mac app; CI
    runs the tests on Linux only. Run the whole suite on macOS in CI and say supported, or leave
    macOS out of the promise.
