@@ -163,14 +163,24 @@ function resetHome(home: string): void {
   providerModelRepo.replace(db, 'ollama', ['test-model'])
   openConfig(db).set(COMMANDS_SETTING, 'off')
   // Wipe + re-create the teams directory so the auto-seeded slot is fresh.
-  rmSync(paths.teamsDir, { recursive: true, force: true })
+  removeUnderTheDaemon(paths.teamsDir)
   mkdirSync(paths.teamsDir, { recursive: true })
   registerTeam(db, { id: 'default', name: 'Default' }, paths)
   db.close()
   for (const dir of [paths.profilesDir, paths.agentsDir, paths.skillsDir]) {
-    rmSync(dir, { recursive: true, force: true })
+    removeUnderTheDaemon(dir)
     mkdirSync(dir, { recursive: true })
   }
+}
+
+/**
+ * Remove a folder of the home while its daemon runs. A turn the test before started (an
+ * interval trigger fires until its row is wiped) may still be writing its transcript there:
+ * a file that appears while the folder is being emptied makes the removal fail with ENOTEMPTY,
+ * which is tried again until the turn has ended.
+ */
+function removeUnderTheDaemon(dir: string): void {
+  rmSync(dir, { recursive: true, force: true, maxRetries: 50, retryDelay: 100 })
 }
 
 /**
