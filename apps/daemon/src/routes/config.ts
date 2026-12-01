@@ -11,6 +11,7 @@ import type {
   SetModelWindowRequest,
   SetProviderEnabledResponse,
   SetProviderModelsRequest,
+  SystemSettingsResponse,
 } from '@bazilion/api-types'
 import { type BazilionDb, findFieldByEnvVar, openConfig, teamRepo } from '../core/index.ts'
 import type { ServiceField } from '../core/services.ts'
@@ -30,6 +31,7 @@ import {
   setProviderModels,
   testProvider,
 } from '../lib/provider-setup.ts'
+import { PUBLIC_ORIGIN_SETTING, publicOriginRefusal } from '../lib/public-origin.ts'
 import { backupSettingsChanged } from '../lib/scheduled-backup.ts'
 import {
   cannotBeCleared,
@@ -38,7 +40,7 @@ import {
   readStoredSettings,
   writeSetting,
 } from '../lib/setting-fields.ts'
-import { toolsOverview } from '../lib/tools-overview.ts'
+import { systemSettings, toolsOverview } from '../lib/tools-overview.ts'
 import { jsonBody, newRouter } from './http.ts'
 
 export const configRouter = newRouter()
@@ -131,6 +133,12 @@ configRouter.put('/models/window', async (c) => {
 // functions chosen on the Models page.
 configRouter.get('/tools', async (c) => c.json(await toolsOverview(getCtx())))
 
+// The settings of the installation itself, without a look at any tool: what the Access page
+// shows of them (the address for other devices) is there at once.
+configRouter.get('/system', (c) =>
+  c.json({ system: systemSettings(getCtx()) } satisfies SystemSettingsResponse),
+)
+
 // ─── Fields ──────────────────────────────────────────────────────────────
 
 function fieldState(db: BazilionDb, authToken: string, field: ServiceField): ServiceFieldState {
@@ -145,11 +153,15 @@ function fieldState(db: BazilionDb, authToken: string, field: ServiceField): Ser
 function refusedTogether(changes: Record<string, string>): Record<string, string> {
   const { db, paths } = getCtx()
   const config = openConfig(db)
-  return backupSettingProblems(changes, {
+  const problems = backupSettingProblems(changes, {
     home: paths.home,
     stored: (name) => config.get(name) ?? '',
     teams: () => teamRepo.list(db, paths),
   })
+  // An address for other devices, on a daemon that listens beyond this computer.
+  const refusal = changes[PUBLIC_ORIGIN_SETTING] ? publicOriginRefusal() : null
+  if (refusal) problems[PUBLIC_ORIGIN_SETTING] = refusal
+  return problems
 }
 
 /** After a write: what follows a setting without waiting for its next look. */

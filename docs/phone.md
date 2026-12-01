@@ -6,7 +6,9 @@ that arrive also while it is closed. There is no native app.
 ## On the home screen
 
 1. Reach Bazilion from the device over the [private gateway](private-gateway.md) (Tailscale
-   Serve): the device needs the `https://` address. Sign in with a device token of its own.
+   Serve): the device needs the `https://` address, which Bazilion is given once on its own
+   computer, under **Setup → Access**, **From other devices**. Sign in with a device token of
+   its own.
 2. Add it to the home screen:
    - **iPhone and iPad:** in Safari, **Share**, then **Add to Home Screen**.
    - **Android:** in Chrome, the menu, then **Install app** (or **Add to Home screen**).

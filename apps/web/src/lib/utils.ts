@@ -17,3 +17,17 @@ export function revealInStrip(strip: HTMLElement | null, selector: string): void
   if (tab.left < box.left) strip.scrollLeft -= box.left - tab.left + 8
   else if (tab.right > box.right) strip.scrollLeft += tab.right - box.right + 8
 }
+
+/**
+ * `work`, one run after another: a run asked for while another is on its way starts when that
+ * one has ended, and ends with what it then finds. For a look at something that changes while
+ * it is looked at (a list read from the daemon): the look that follows the change is never
+ * answered by one from before it. A run that fails does not stop the ones after it.
+ */
+export function oneAfterAnother(work: () => Promise<void>): () => Promise<void> {
+  let last: Promise<void> = Promise.resolve()
+  return () => {
+    last = last.catch(() => {}).then(work)
+    return last
+  }
+}

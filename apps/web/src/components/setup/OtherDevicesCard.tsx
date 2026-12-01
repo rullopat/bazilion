@@ -1,0 +1,76 @@
+// "From other devices" on Setup → Access: the address a private gateway (Tailscale Serve) gives
+// this Bazilion, which a phone, a tablet or another computer then opens (docs/private-gateway.md).
+// It is a stored setting, so the Bazilion app and the services have it too, and it holds from the
+// moment it is saved: the web server asks the daemon about it (lib/address.ts).
+
+import type { ServiceCard } from '@bazilion/api-types'
+import { Globe } from 'lucide-react'
+import { CardBody, Chip, Notice, SetupCard } from '../ui/parts'
+import { SettingsForm } from './ToolCard'
+
+const ADDRESS = 'BAZILION_PUBLIC_ORIGIN'
+
+export function OtherDevicesCard({
+  settings,
+  inUse,
+  localAddress,
+  justSaved,
+  onSaved,
+}: {
+  /** The address's setting, as the daemon lists it with the settings of the installation. */
+  settings: ServiceCard
+  /**
+   * Bazilion answers at the address. False with one saved when the daemon or the web server
+   * listens beyond this computer: what a gateway serves must be reachable through it alone.
+   */
+  inUse: boolean
+  /** Where the web UI listens on this computer: what the gateway is put in front of. */
+  localAddress: string
+  /** The address was saved a moment ago. */
+  justSaved: boolean
+  /** Called after a save; resolves once the page has the new state. */
+  onSaved: () => Promise<void>
+}) {
+  const address = settings.fields.find((field) => field.envVar === ADDRESS)?.effective ?? ''
+  const leftAside = address !== '' && !inUse
+  return (
+    <SetupCard
+      labelledBy="access-other-devices"
+      icon={<Globe className="size-5" />}
+      title="From other devices"
+      description="Bazilion on your phone, your tablet or another computer, over your own private network."
+      action={
+        leftAside ? (
+          <Chip tone="warning">Not in use</Chip>
+        ) : (
+          <Chip tone={address ? 'success' : 'neutral'}>
+            {address ? 'On' : 'This computer only'}
+          </Chip>
+        )
+      }
+    >
+      <CardBody>
+        {leftAside && (
+          <Notice tone="warning" title="The address is saved, and Bazilion does not answer at it.">
+            Bazilion is set to listen beyond this computer (<code>HOST</code> or{' '}
+            <code>WEB_HOST</code>), where a device could reach it without the gateway. Have it
+            listen on <code>127.0.0.1</code> again.
+          </Notice>
+        )}
+        <p className="m-0 text-sm text-muted-foreground">
+          {address && !leftAside
+            ? 'Your other devices open Bazilion at the address below, which Tailscale Serve gives it:'
+            : 'Bazilion answers this computer only. To open it elsewhere, put Tailscale Serve in front of it, then give Bazilion the address Serve prints:'}
+        </p>
+        <pre className="m-0 overflow-x-auto rounded-lg border border-border bg-muted px-3 py-2 text-xs">
+          tailscale serve --bg --https=443 {localAddress}
+        </pre>
+        <p className="m-0 text-sm text-muted-foreground">
+          Only the devices of your tailnet reach that address, and each signs in with a token of its
+          own. This computer keeps <code>{localAddress}</code>.
+        </p>
+      </CardBody>
+      <SettingsForm card={settings} justSaved={justSaved} onSaved={onSaved} />
+    </SetupCard>
+  )
+}

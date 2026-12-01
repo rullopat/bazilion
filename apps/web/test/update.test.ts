@@ -190,7 +190,9 @@ test('when the release it installed answers, a page of the release before loads 
   const reload = vi.fn()
   vi.stubGlobal('window', { location: { reload } })
   // The server has answered from another build than this page's.
-  noteServerBuild('the build of 0.69.0')
+  noteServerBuild(
+    new Headers({ 'cache-control': 'no-store', 'x-bazilion-build': 'the build of 0.69.0' }),
+  )
   noteUpdateStatus({ ...newer, phase: 'restarting', target: '0.69.0' })
   // Still being looked at by whoever started it.
   noteUpdateStatus({

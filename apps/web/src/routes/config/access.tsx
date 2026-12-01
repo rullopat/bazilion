@@ -1,22 +1,46 @@
-import type { ListSessionsResponse, ListTokensResponse, PushState } from '@bazilion/api-types'
+import type {
+  AuthenticatedOwnerResponse,
+  ListSessionsResponse,
+  ListTokensResponse,
+  PushState,
+  SystemSettingsResponse,
+} from '@bazilion/api-types'
+import { isLoopbackHost } from '@bazilion/api-types'
 import { createFileRoute, useRouter } from '@tanstack/react-router'
 import { createServerFn } from '@tanstack/react-start'
+import { useState } from 'react'
 import { ConfigPage } from '../../components/ConfigPage'
 import { MintTokenCard, SessionsCard, TokensCard } from '../../components/setup/AccessCards'
 import { DeviceNotificationsCard } from '../../components/setup/DeviceNotificationsCard'
+import { OtherDevicesCard } from '../../components/setup/OtherDevicesCard'
 import { daemonClient } from '../../lib/daemon-client'
 
 const fetchTokens = createServerFn({ method: 'GET' })
   .validator((data: { all: boolean }) => data)
   .handler(async ({ data }) => {
     const client = daemonClient()
-    const [tokens, sessions, push] = await Promise.all([
+    const [tokens, sessions, push, { system }, owner] = await Promise.all([
       client.get<ListTokensResponse>(`/api/tokens${data.all ? '?includeRevoked=1' : ''}`),
       client.get<ListSessionsResponse>('/api/sessions'),
       client.get<PushState>('/api/push'),
+      client.get<SystemSettingsResponse>('/api/config/system'),
+      client.get<AuthenticatedOwnerResponse>('/api/auth/whoami'),
     ])
-    // Whether a token has expired is counted from one clock, on the server and in the browser.
-    return { ...tokens, ...sessions, devices: push.devices, now: Date.now() }
+    return {
+      ...tokens,
+      ...sessions,
+      devices: push.devices,
+      // The address for other devices, with the other settings of the installation itself.
+      otherDevices: system.find((card) => card.id === 'gateway') ?? null,
+      // Whether Bazilion answers at it: the daemon says which address it honours, and this web
+      // server honours one only while it listens on this computer alone (lib/address.ts).
+      otherDevicesInUse:
+        owner.publicOrigin !== null && isLoopbackHost(process.env.WEB_HOST ?? '127.0.0.1'),
+      // Where this web server listens: what a gateway is put in front of.
+      localAddress: `http://127.0.0.1:${process.env.WEB_PORT ?? '4322'}`,
+      // Whether a token has expired is counted from one clock, on the server and in the browser.
+      now: Date.now(),
+    }
   })
 
 export const Route = createFileRoute('/config/access')({
@@ -30,9 +54,12 @@ export const Route = createFileRoute('/config/access')({
 })
 
 function AccessPage() {
-  const { tokens, sessions, devices, now } = Route.useLoaderData()
+  const { tokens, sessions, devices, otherDevices, otherDevicesInUse, localAddress, now } =
+    Route.useLoaderData()
   const includeRevoked = Route.useSearch().all === 1
   const router = useRouter()
+  // A saved address starts the card again from what is stored now.
+  const [saves, setSaves] = useState(0)
 
   /** Revoking the session this browser uses signs it out. */
   async function afterRevoke(signedOut: boolean) {
@@ -61,6 +88,19 @@ function AccessPage() {
         onRevoked={afterRevoke}
       />
       <SessionsCard sessions={sessions} onRevoked={afterRevoke} />
+      {otherDevices && (
+        <OtherDevicesCard
+          key={saves}
+          settings={otherDevices}
+          inUse={otherDevicesInUse}
+          localAddress={localAddress}
+          justSaved={saves > 0}
+          onSaved={async () => {
+            await router.invalidate({ sync: true })
+            setSaves((count) => count + 1)
+          }}
+        />
+      )}
       <DeviceNotificationsCard
         devices={devices}
         onChanged={() => router.invalidate({ sync: true })}

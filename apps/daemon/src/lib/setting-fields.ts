@@ -7,6 +7,7 @@ import type { ServiceFieldState, SettingInput } from '@bazilion/api-types'
 import { Encrypter } from 'age-encryption'
 import { type BazilionDb, openConfig, openSecrets } from '../core/index.ts'
 import type { FieldInput, ServiceField } from '../core/services.ts'
+import { checkPublicOrigin } from './public-origin.ts'
 
 export interface StoredSettings {
   config: Record<string, string>
@@ -123,6 +124,10 @@ export function normalizeSetting(
         return { error: `${name} must be a full path, such as /usr/bin/chromium` }
       } else if (input.format === 'folder' && !isAbsolute(value)) {
         return { error: `${name} must be the full path of a folder, such as /mnt/backups/bazilion` }
+      } else if (input.format === 'https-origin') {
+        // Stored as the browser writes an origin: a trailing slash is not part of it.
+        const checked = checkPublicOrigin(value)
+        return 'error' in checked ? checked : { value: checked.origin }
       } else if (input.format === 'age-recipient' && !isAgeRecipient(value)) {
         return { error: `${name} is not an age recipient (age1…)` }
       } else if (input.format === 'docker-image' && !DOCKER_IMAGE.test(value)) {

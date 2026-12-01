@@ -4,6 +4,7 @@
 
 import { type Browser, type BrowserContext, chromium, type Page } from 'playwright'
 import { findBrowserExecutable } from '../apps/daemon/src/lib/browser/executable.ts'
+import { GATEWAY_HOST } from './gateway.ts'
 import type { Instance } from './instance.ts'
 
 /** The shortcut hints read "Ctrl K" in the pictures, whatever computer takes them. */
@@ -19,6 +20,11 @@ export interface SessionOptions {
   timezoneId?: string
   /** Cookies to set before signing in, such as which Teams the list shows unfolded. */
   cookies?: { name: string; value: string }[]
+  /**
+   * The address to open instead of the instance's own on this computer: the one a gateway serves
+   * (gateway.ts), as another device would. Its certificate is taken as it is.
+   */
+  at?: string
 }
 
 export interface Session {
@@ -46,6 +52,8 @@ export async function closeBrowser(browser: Browser | undefined): Promise<void> 
 export async function launchBrowser(): Promise<Browser> {
   return chromium.launch({
     executablePath: process.env.BAZILION_E2E_BROWSER ?? findBrowserExecutable().path,
+    // The name of the stand-in gateway is this computer (gateway.ts).
+    args: [`--host-resolver-rules=MAP ${GATEWAY_HOST} 127.0.0.1`],
   })
 }
 
@@ -61,7 +69,9 @@ export async function signIn(
     userAgent: LINUX_CHROME,
     ...(options.locale ? { locale: options.locale } : {}),
     ...(options.timezoneId ? { timezoneId: options.timezoneId } : {}),
+    ...(options.at ? { ignoreHTTPSErrors: true } : {}),
   })
+  const web = options.at ?? instance.web
   if (options.cookies?.length) {
     await context.addCookies(
       options.cookies.map((cookie) => ({ ...cookie, domain: '127.0.0.1', path: '/' })),
@@ -76,16 +86,16 @@ export async function signIn(
   page.on('response', (response) => {
     if (response.status() >= 400)
       problems.push(
-        `HTTP ${response.status()} ${response.request().method()} ${response.url().replace(instance.web, '')}`,
+        `HTTP ${response.status()} ${response.request().method()} ${response.url().replace(web, '')}`,
       )
   })
   page.on('requestfailed', (request) => {
     const failure = request.failure()?.errorText ?? ''
     // A navigation cancels what the page was still loading, the live stream included.
     if (!failure.includes('ERR_ABORTED'))
-      problems.push(`failed: ${request.url().replace(instance.web, '')} ${failure}`)
+      problems.push(`failed: ${request.url().replace(web, '')} ${failure}`)
   })
-  await page.goto(`${instance.web}/login`)
+  await page.goto(`${web}/login`)
   await page.fill('#token', instance.token)
   await Promise.all([
     page.waitForURL((url) => !url.pathname.startsWith('/login')),
@@ -99,7 +109,7 @@ export async function signIn(
     async go(path, settleMs = 800) {
       await page.mouse.move(2, 2)
       // The live stream stays open, so the network never goes idle: wait for the page instead.
-      await page.goto(`${instance.web}${path}`, { waitUntil: 'load' })
+      await page.goto(`${web}${path}`, { waitUntil: 'load' })
       await page.waitForTimeout(settleMs)
     },
     close: () => context.close(),

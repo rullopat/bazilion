@@ -32,13 +32,17 @@ async function waitFor(check: () => Promise<boolean>, timeoutMs = 20_000): Promi
   throw new Error('timed out waiting for the production web gateway')
 }
 
+/**
+ * `origin: null` names no public address in the web server's environment; `host` is where it
+ * listens (this computer only, unless said).
+ */
 async function startWeb(
   daemonUrl: string,
-  options: { port?: number; origin?: string } = {},
+  options: { port?: number; origin?: string | null; host?: string } = {},
 ): Promise<RunningWeb> {
   const port = options.port ?? (await findFreePort())
   const url = `http://127.0.0.1:${port}`
-  const origin = options.origin ?? `https://127.0.0.1:${port}`
+  const origin = options.origin === null ? url : (options.origin ?? `https://127.0.0.1:${port}`)
   let diagnostics = ''
   const process = spawn(
     'node',
@@ -47,9 +51,9 @@ async function startWeb(
       env: {
         ...globalThis.process.env,
         BAZILION_DAEMON: daemonUrl,
-        BAZILION_PUBLIC_ORIGIN: origin,
+        ...(options.origin === null ? {} : { BAZILION_PUBLIC_ORIGIN: origin }),
         BAZILION_WEB_DIST: webDist,
-        WEB_HOST: '127.0.0.1',
+        WEB_HOST: options.host ?? '127.0.0.1',
         WEB_PORT: String(port),
       },
       stdio: ['ignore', 'pipe', 'pipe'],
@@ -231,8 +235,9 @@ test('production gateway rejects hostile authority before side effects and enfor
       },
     ),
   ]
+  // A host that is neither of Bazilion's addresses is told so, and how to make it one.
   expect((await Promise.all(hostile)).map((response) => response.status)).toEqual([
-    404, 403, 403, 400, 400, 400,
+    403, 403, 403, 400, 400, 400,
   ])
   const noSessions = await fetch(`${daemon.url}/api/sessions`, {
     headers: { authorization: `Bearer ${daemon.token}` },
@@ -779,3 +784,307 @@ test('fresh install exchanges the bootstrap credential for a session without a C
     await freshDaemon.stop()
   }
 }, 60_000)
+
+// ─── The two addresses ───────────────────────────────────────────────────
+
+const PUBLIC_HOST = 'bazilion.example.ts.net'
+const PUBLIC_ORIGIN = `https://${PUBLIC_HOST}`
+
+/**
+ * What Tailscale Serve adds to a request it passes on (ipn/ipnlocal/serve.go): the host the
+ * device named, that it came over TLS, and the device's address.
+ */
+function throughTheGateway(host: string): Record<string, string> {
+  return {
+    host,
+    'x-forwarded-host': host,
+    'x-forwarded-proto': 'https',
+    'x-forwarded-for': '100.64.0.7',
+  }
+}
+
+function localHost(target: RunningWeb): string {
+  return new URL(target.url).host
+}
+
+/** Sign in with a token, as the login page's script does, and return the cookies. */
+async function signInAt(
+  target: RunningWeb,
+  token: string,
+  headers: Record<string, string>,
+  origin: string,
+): Promise<{ status: number; cookies: string[] }> {
+  const response = await rawRequest(target, '/api/login', {
+    method: 'POST',
+    headers: { ...headers, origin, 'content-type': 'application/json' },
+    body: JSON.stringify({ token }),
+  })
+  return { status: response.status, cookies: response.headers.getSetCookie() }
+}
+
+function sent(cookies: string[]): string {
+  return cookies.map((cookie) => cookie.split(';')[0]).join('; ')
+}
+
+test.each([
+  ['saved as a setting', false],
+  ['named in the environment', true],
+])('with the address for other devices %s, that address and this computer both answer, each with its own session', async (_how, named) => {
+  const env = named ? { BAZILION_PUBLIC_ORIGIN: PUBLIC_ORIGIN } : {}
+  const own = await startTestServer(env)
+  const site = await startWeb(own.url, { origin: named ? PUBLIC_ORIGIN : null })
+  const local = { host: localHost(site) }
+  const remote = throughTheGateway(PUBLIC_HOST)
+  const page = (headers: Record<string, string>) =>
+    rawRequest(site, '/login', { method: 'GET', headers })
+  try {
+    if (!named) {
+      // A new home answers this computer only. The device is told why, in words.
+      expect((await page(local)).status).toBe(200)
+      const refused = await page(remote)
+      expect(refused.status).toBe(403)
+      expect(await refused.text()).toContain('not set to answer at this address')
+      const saved = await own.cli(['config', 'set', 'BAZILION_PUBLIC_ORIGIN', `${PUBLIC_ORIGIN}/`])
+      expect(saved.exitCode, saved.stderr).toBe(0)
+    }
+
+    // Both addresses answer, from the next request on. Only the public one is said to be HTTPS
+    // for good.
+    const there = await page(remote)
+    expect(there.status).toBe(200)
+    expect(there.headers.get('strict-transport-security')).toContain('max-age=')
+    const here = await page(local)
+    expect(here.status).toBe(200)
+    expect(here.headers.get('strict-transport-security')).toBeNull()
+
+    // A device signs in at the public address: `__Host-` cookies, over TLS only.
+    const device = await signInAt(site, own.token, remote, PUBLIC_ORIGIN)
+    expect(device.status).toBe(200)
+    expect(device.cookies.join('\n')).toMatch(/__Host-bz_session=[^;]+;.*Secure/i)
+    expect(device.cookies.join('\n')).not.toContain('bz_session_dev')
+    // The computer itself signs in at its own, over plain HTTP.
+    const computer = await signInAt(site, own.token, local, site.url)
+    expect(computer.status).toBe(200)
+    expect(computer.cookies.join('\n')).toContain('bz_session_dev=')
+    expect(computer.cookies.join('\n')).not.toContain('__Host-')
+    expect(computer.cookies.join('\n')).not.toMatch(/Secure/i)
+
+    const whoami = (headers: Record<string, string>, cookies: string[]) =>
+      rawRequest(site, '/api/auth/whoami', {
+        method: 'GET',
+        headers: { ...headers, cookie: sent(cookies) },
+      })
+    const owner = await whoami(remote, device.cookies)
+    expect(owner.status).toBe(200)
+    expect(((await owner.json()) as { publicOrigin: string }).publicOrigin).toBe(PUBLIC_ORIGIN)
+    expect((await whoami(local, computer.cookies)).status).toBe(200)
+    // A page rendered on the server reads the session of the address it was asked at.
+    const rendered = (headers: Record<string, string>, cookies: string[]) =>
+      rawRequest(site, '/config/access', {
+        method: 'GET',
+        headers: { ...headers, cookie: sent(cookies) },
+      })
+    const onDevice = await rendered(remote, device.cookies)
+    expect(onDevice.status).toBe(200)
+    expect(await onDevice.text()).toContain('From other devices')
+    expect((await rendered(local, computer.cookies)).status).toBe(200)
+    expect((await rendered(remote, computer.cookies)).status).not.toBe(200)
+    expect((await rendered(local, device.cookies)).status).not.toBe(200)
+    // A session of one address is not read at the other.
+    expect((await whoami(local, device.cookies)).status).toBe(401)
+    expect((await whoami(remote, computer.cookies)).status).toBe(401)
+
+    // A device of the tailnet that names this computer through the gateway is not this
+    // computer: what the gateway passes on always says it was passed on.
+    const posing = throughTheGateway(local.host)
+    expect((await page(posing)).status).toBe(403)
+    expect((await whoami(posing, computer.cookies)).status).toBe(403)
+    for (const header of ['x-forwarded-for', 'x-forwarded-host', 'x-forwarded-proto', 'forwarded'])
+      expect((await page({ ...local, [header]: 'x' })).status, header).toBe(403)
+    // Nor does a client say for itself which address it came by.
+    const claiming = await signInAt(
+      site,
+      own.token,
+      { ...local, 'x-bazilion-address': 'public' },
+      site.url,
+    )
+    expect(claiming.cookies.join('\n')).toContain('bz_session_dev=')
+    expect(claiming.cookies.join('\n')).not.toContain('__Host-')
+
+    // What came in through Tailscale Funnel, from the whole internet, is answered at no
+    // address, with or without a session: Serve marks it, and takes that mark off whatever a
+    // device sent.
+    const funnelled = { 'tailscale-funnel-request': '?1' }
+    const fromTheInternet = await page({ ...remote, ...funnelled })
+    expect(fromTheInternet.status).toBe(403)
+    expect(await fromTheInternet.text()).toContain('does not answer over Tailscale Funnel')
+    expect((await whoami({ ...remote, ...funnelled }, device.cookies)).status).toBe(403)
+    expect((await page({ ...local, ...funnelled })).status).toBe(403)
+    const signedIn = await signInAt(site, own.token, { ...remote, ...funnelled }, PUBLIC_ORIGIN)
+    expect(signedIn.status).toBe(403)
+    expect(signedIn.cookies).toEqual([])
+
+    // Any other name is neither address.
+    expect((await page(throughTheGateway('other.example.ts.net'))).status).toBe(403)
+    expect((await page(throughTheGateway(`${PUBLIC_HOST}:8443`))).status).toBe(403)
+    expect((await page({ host: 'attacker.invalid' })).status).toBe(403)
+    // A page elsewhere cannot write through a session of this computer, even with that
+    // session's CSRF token: where the request comes from is what refuses it.
+    const write = (origin: string) =>
+      rawRequest(site, '/api/logout', {
+        method: 'POST',
+        headers: {
+          ...local,
+          origin,
+          cookie: sent(computer.cookies),
+          'x-bazilion-csrf': cookieValue(computer.cookies, 'bz_csrf_dev'),
+        },
+      })
+    for (const elsewhere of [PUBLIC_ORIGIN, 'https://attacker.invalid', 'null']) {
+      const crossSite = await write(elsewhere)
+      expect(crossSite.status, elsewhere).toBe(403)
+      expect(await crossSite.text(), elsewhere).toBe('origin validation failed')
+    }
+    // Nor at the public address from this computer's own, or over plain HTTP.
+    for (const elsewhere of [site.url, `http://${PUBLIC_HOST}`]) {
+      const crossSite = await rawRequest(site, '/api/logout', {
+        method: 'POST',
+        headers: {
+          ...remote,
+          origin: elsewhere,
+          cookie: sent(device.cookies),
+          'x-bazilion-csrf': cookieValue(device.cookies, '__Host-bz_csrf'),
+        },
+      })
+      expect(crossSite.status, elsewhere).toBe(403)
+      expect(await crossSite.text(), elsewhere).toBe('origin validation failed')
+    }
+
+    if (!named) {
+      // Taken away again: this computer only, from the next request on.
+      const cleared = await own.cli(['config', 'rm', 'BAZILION_PUBLIC_ORIGIN'])
+      expect(cleared.exitCode, cleared.stderr).toBe(0)
+      expect((await page(remote)).status).toBe(403)
+      expect((await whoami(remote, device.cookies)).status).toBe(403)
+      expect((await page(local)).status).toBe(200)
+      expect((await whoami(local, computer.cookies)).status).toBe(200)
+    }
+  } finally {
+    await site.stop()
+    await own.stop()
+  }
+})
+
+test('while the daemon is away, the address it last confirmed goes on being let in', async () => {
+  const own = await startTestServer()
+  const site = await startWeb(own.url, { origin: null })
+  const health = (host: string) =>
+    rawRequest(site, '/api/health', { method: 'GET', headers: throughTheGateway(host) })
+  try {
+    const saved = await own.cli(['config', 'set', 'BAZILION_PUBLIC_ORIGIN', PUBLIC_ORIGIN])
+    expect(saved.exitCode, saved.stderr).toBe(0)
+    expect((await health(PUBLIC_HOST)).status).toBe(200)
+    // As during an update: the daemon is gone for a while.
+    await own.stop({ keepHome: true })
+    // The page of a device gets the forwarder's failure, not a refusal of its address.
+    const away = await health(PUBLIC_HOST)
+    expect([403, 503]).not.toContain(away.status)
+    // A name the daemon never said yes to stays out, and is not told that the address is not
+    // set: nobody can say that now.
+    const unknown = await health('other.example.ts.net')
+    expect(unknown.status).toBe(503)
+    expect(await unknown.text()).toContain('Try again in a moment')
+    // This computer is let in as ever, to the same failure.
+    const here = await rawRequest(site, '/api/health', {
+      method: 'GET',
+      headers: { host: localHost(site) },
+    })
+    expect([403, 503]).not.toContain(here.status)
+  } finally {
+    await site.stop()
+    await own.stop().catch(() => {})
+  }
+})
+
+test('an address that was taken away is not let in again while the daemon is away', async () => {
+  const own = await startTestServer()
+  const site = await startWeb(own.url, { origin: null })
+  const health = (host: string) =>
+    rawRequest(site, '/api/health', { method: 'GET', headers: throughTheGateway(host) })
+  try {
+    expect(
+      (await own.cli(['config', 'set', 'BAZILION_PUBLIC_ORIGIN', PUBLIC_ORIGIN])).exitCode,
+    ).toBe(0)
+    expect((await health(PUBLIC_HOST)).status).toBe(200)
+    expect((await own.cli(['config', 'rm', 'BAZILION_PUBLIC_ORIGIN'])).exitCode).toBe(0)
+    // The web server hears that it is gone the next time that host is named.
+    expect((await health(PUBLIC_HOST)).status).toBe(403)
+    await own.stop({ keepHome: true })
+    // Not let in, and not told a thing about the address either.
+    const after = await health(PUBLIC_HOST)
+    expect(after.status).toBe(503)
+    expect(await after.text()).toContain('Try again in a moment')
+  } finally {
+    await site.stop()
+    await own.stop().catch(() => {})
+  }
+})
+
+test('a web server that listens beyond this computer leaves a saved address aside', async () => {
+  const own = await startTestServer()
+  // Reachable from the network, so what names the public host need not have come through the
+  // gateway: only this computer's own name is answered.
+  const site = await startWeb(own.url, { origin: null, host: '0.0.0.0' })
+  try {
+    const saved = await own.cli(['config', 'set', 'BAZILION_PUBLIC_ORIGIN', PUBLIC_ORIGIN])
+    expect(saved.exitCode, saved.stderr).toBe(0)
+    const page = (headers: Record<string, string>) =>
+      rawRequest(site, '/login', { method: 'GET', headers })
+    expect((await page(throughTheGateway(PUBLIC_HOST))).status).toBe(403)
+    expect((await page({ host: PUBLIC_HOST })).status).toBe(403)
+    expect((await page({ host: localHost(site) })).status).toBe(200)
+  } finally {
+    await site.stop()
+    await own.stop()
+  }
+})
+
+test('a web server started while the daemon is away says so, and lets the address in once the daemon answers', async () => {
+  const own = await startTestServer()
+  const saved = await own.cli(['config', 'set', 'BAZILION_PUBLIC_ORIGIN', PUBLIC_ORIGIN])
+  expect(saved.exitCode, saved.stderr).toBe(0)
+  const daemonUrl = own.url
+  await own.stop({ keepHome: true })
+  // The web server alone: its start does not wait for the daemon.
+  const port = await findFreePort()
+  const alone = spawn(
+    'node',
+    ['--import', 'tsx/esm', join(root, 'apps', 'cli', 'src', 'web-server.ts')],
+    {
+      env: {
+        ...process.env,
+        BAZILION_DAEMON: daemonUrl,
+        BAZILION_WEB_DIST: webDist,
+        WEB_HOST: '127.0.0.1',
+        WEB_PORT: String(port),
+      },
+      stdio: 'ignore',
+    },
+  )
+  const site = { url: `http://127.0.0.1:${port}` } as RunningWeb
+  try {
+    let answer: Response | undefined
+    await waitFor(async () => {
+      answer = await rawRequest(site, '/login', {
+        method: 'GET',
+        headers: throughTheGateway(PUBLIC_HOST),
+      })
+      return true
+    })
+    // Not "Bazilion is not set to answer at this address": it is, and nobody can say so yet.
+    expect(answer?.status).toBe(503)
+    expect(await answer?.text()).toContain('its daemon does not answer')
+  } finally {
+    alone.kill('SIGKILL')
+  }
+})

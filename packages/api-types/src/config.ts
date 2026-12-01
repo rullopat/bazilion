@@ -93,6 +93,11 @@ export interface ToolsResponse {
   system: ServiceCard[]
 }
 
+/** `GET /api/config/system`: the same `system` cards, read from the stores alone. */
+export interface SystemSettingsResponse {
+  system: ServiceCard[]
+}
+
 export interface SetFieldRequest {
   value: string
 }

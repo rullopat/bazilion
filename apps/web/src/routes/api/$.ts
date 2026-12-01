@@ -2,8 +2,9 @@
 // (chat NDJSON included). The middleware in src/start.ts has already checked the authority,
 // Origin and CSRF; the daemon authenticates the request.
 
-import { publicOriginConfig } from '@bazilion/api-types'
+import { ADDRESS_HEADER, ADDRESS_PUBLIC } from '@bazilion/api-types'
 import { createFileRoute } from '@tanstack/react-router'
+import { admittedAddress } from '../../lib/address'
 import { readCookie } from '../../lib/cookies'
 import { DAEMON_BASE_URL } from '../../lib/daemon-client'
 
@@ -17,7 +18,8 @@ const HOP_BY_HOP = [
   'transfer-encoding',
   'upgrade',
 ]
-// The client's forwarding identity never reaches the daemon; cookies are rebuilt below.
+// The client's forwarding identity never reaches the daemon; cookies are rebuilt below, and which
+// address the request came by is this server's to say.
 const STRIP_REQUEST = new Set([
   ...HOP_BY_HOP,
   'host',
@@ -28,6 +30,7 @@ const STRIP_REQUEST = new Set([
   'x-forwarded-host',
   'x-forwarded-proto',
   'x-real-ip',
+  ADDRESS_HEADER,
 ])
 const STRIP_RESPONSE = new Set([...HOP_BY_HOP, 'set-cookie'])
 
@@ -68,7 +71,10 @@ async function forward(request: Request): Promise<Response> {
   for (const [name, value] of request.headers) {
     if (!STRIP_REQUEST.has(name)) headers.set(name, value)
   }
-  const origin = publicOriginConfig(process.env.BAZILION_PUBLIC_ORIGIN)
+  // The cookies of the address the request came by, and no others: a `__Host-` one is the only
+  // kind the public address takes.
+  const origin = admittedAddress(request.headers.get('host'))
+  if (origin.production) headers.set(ADDRESS_HEADER, ADDRESS_PUBLIC)
   const cookies = request.headers.get('cookie')
   const session = readCookie(cookies, origin.sessionCookie)
   const forwarded = [origin.sessionCookie, origin.csrfCookie]

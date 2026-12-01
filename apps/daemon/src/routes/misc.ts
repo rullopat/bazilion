@@ -9,6 +9,7 @@ import type {
   CreateTokenResponse,
   HealthReport,
   ListTokensResponse,
+  PublicAddressResponse,
   PublicHealthResponse,
 } from '@bazilion/api-types'
 import {
@@ -28,6 +29,7 @@ import { backupArchiveFailure, createBackupArchive, createBackupSnapshot } from 
 import { readBackupSettings } from '../lib/backup-settings.ts'
 import { replaceBootstrapToken, replacementRefusal } from '../lib/bootstrap-token.ts'
 import { getCtx } from '../lib/ctx.ts'
+import { isPublicHost } from '../lib/public-origin.ts'
 import { scheduledBackupFailure, scheduledBackupStatus } from '../lib/scheduled-backup.ts'
 import { BAZILION_VERSION } from '../lib/version.ts'
 import { hasOpenAICodexCredentials } from '../runtime/index.ts'
@@ -40,6 +42,15 @@ export const miscRouter = newRouter<{ Variables: AuthVariables }>()
 // Minimal unauthenticated liveness; all operator diagnostics are protected.
 miscRouter.get('/health', (c) => {
   return c.json({ ok: true } satisfies PublicHealthResponse)
+})
+
+// Whether a host a browser named is the public address's (lib/public-origin.ts). The web server
+// asks before it answers that browser at all, so nobody is signed in yet: the answer tells
+// nothing to who does not already know the name.
+miscRouter.get('/gateway/address', (c) => {
+  return c.json({
+    public: isPublicHost(c.req.query('host') ?? ''),
+  } satisfies PublicAddressResponse)
 })
 
 miscRouter.get('/health/details', async (c) => {

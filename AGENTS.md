@@ -48,6 +48,9 @@ There is no build step for development: `tsx` runs the TypeScript directly.
 - `apps/web`: TanStack Start and React. `src/start.ts` checks Host/Origin and CSRF for every
   request; `src/routes/api/$.ts` forwards `/api/*` to the daemon and caps request bodies (64 KiB
   without a credential, 64 MiB with one); `src/lib/daemon-client.ts` is server-only.
+  Every response says which build of the web UI answered, and an open page of another build
+  offers a reload (`src/lib/build.ts`); it believes only an answer the browser may not keep
+  (`no-store`), since a kept one names the build that answered when it was kept.
   `src/routes/index.tsx` is the workspace (list, conversation, side panel, full-width views);
   what it shows is its query string (`src/lib/workspace.ts`). Agents and Teams have no pages of
   their own: their parts are panel tabs (`src/components/panel/`) and sheets
@@ -125,6 +128,19 @@ Paths in this section are relative to `apps/daemon/`.
   (`apps/web/public/sw.js`) shows every push it gets and does nothing else: no cache, no
   fetch handler. The packaged web server serves the files of `apps/web/public` by name
   (`apps/cli/src/web-server.ts`): add a new one there.
+- Bazilion has two addresses (`packages/api-types/src/public-origin.ts`,
+  `docs/private-gateway.md`): the computer's own on loopback, and one HTTPS origin for other
+  devices, which a private gateway (Tailscale Serve) serves. That one is `BAZILION_PUBLIC_ORIGIN`
+  in the daemon's environment, else the stored setting of that name, so that the Bazilion app and
+  the services have it (`src/lib/public-origin.ts`). The web server decides for each request
+  which address it came by (`apps/web/src/lib/address.ts`): the public one when the request
+  names its host, which it asks the daemon each time (`GET /api/gateway/address`, open to all:
+  it answers yes or no), and the computer's own for a loopback host that carries no header of a
+  proxy. What a gateway forwards always carries one, whatever host the device named: that rule
+  is what stops another device from passing as this computer, so keep it. What came in through
+  Tailscale Funnel (Serve marks it) is let in at neither. The web server tells
+  the daemon which address it was (`ADDRESS_HEADER`, removed from what a client sends), and the
+  daemon names the cookies by it: `__Host-` ones for the public address, which takes no others.
 - Scheduled backups (`src/lib/scheduled-backup.ts`, `docs/backup.md`): the daemon writes the
   archive of `GET /api/backup` into `BACKUP_DIR` when `BACKUP_SCHEDULE` says so. The folder is
   the record: a backup is due when it holds no `bazilion-scheduled-<UTC time>.tar.gz[.age]` or

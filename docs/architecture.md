@@ -20,8 +20,10 @@ Browser ── session + CSRF cookies ── web UI ──────── dae
 
 Both listeners bind loopback unless `HOST` or `WEB_HOST` says otherwise, which the daemon warns
 about. Remote access goes through the web UI behind Tailscale Serve
-([private gateway](private-gateway.md)), where the daemon refuses any other address. The web server
-forwards the browser's session cookie to the daemon and never turns it into a bearer token.
+([private gateway](private-gateway.md)), at one HTTPS address that Bazilion is given. The web server
+decides for each request whether it came by that address or by this computer's own, tells the
+daemon, forwards the browser's session cookie of that address and never turns it into a bearer
+token.
 
 | Location | Holds |
 | --- | --- |

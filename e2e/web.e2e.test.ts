@@ -25,7 +25,14 @@ import {
   seedDemoBase,
   seedDemoHistory,
 } from './demo.ts'
-import { BUILT_VERSION, connectStandIn, type Instance, startInstance } from './instance.ts'
+import { startGateway } from './gateway.ts'
+import {
+  anotherWebBuild,
+  BUILT_VERSION,
+  connectStandIn,
+  type Instance,
+  startInstance,
+} from './instance.ts'
 import { type ModelServer, startModelServer } from './model-server.ts'
 
 let model: ModelServer
@@ -758,6 +765,120 @@ test('a tab open across an upgrade says so, and its reload keeps what was typed'
   await session.page.getByRole('textbox', { name: 'Message Sage' }).fill('')
   // Requests failed while the daemon was down, as they should; the page itself did not.
   expect(session.problems.filter((problem) => problem.startsWith('page error'))).toEqual([])
+})
+
+test('a page loaded after an upgrade is not told to reload by a file preview the browser kept', async () => {
+  // The start of a saved text file is kept by the browser for an hour, with the build of the web
+  // server that sent it. After an upgrade the page of the new build reads it again.
+  const preview = (page: Session['page']) =>
+    page.evaluate(() =>
+      performance
+        .getEntriesByType('resource')
+        .filter((entry) => /\/api\/results\/[^/]+\/preview/.test(entry.name))
+        .map((entry) => (entry as PerformanceResourceTiming).transferSize),
+    )
+  const session = await open()
+  const page = session.page
+  await session.go(`/?agent=${ids.quill}&view=files`)
+  const tile = page.locator('figure pre').first()
+  await pw(tile).toContainText('# Paperboat 2.0 is here')
+  const notice = page.getByRole('status').filter({ hasText: 'Bazilion was updated' })
+  await pw(notice).toHaveCount(0)
+
+  const newer = anotherWebBuild()
+  try {
+    // The upgrade: Bazilion starts again, and its web server is another build.
+    await instance.restart({ webDist: newer })
+    await pw(notice).toBeVisible({ timeout: 30_000 })
+    await Promise.all([
+      page.waitForEvent('framenavigated'),
+      notice.getByRole('button', { name: 'Reload' }).click(),
+    ])
+    await page.waitForLoadState('load')
+    // The page of the new build shows the same file: its preview is the one the browser kept,
+    // which names the build before. That is no news of another upgrade.
+    await pw(tile).toContainText('# Paperboat 2.0 is here')
+    expect(await preview(page)).toContain(0)
+    await page.waitForTimeout(1_000)
+    await pw(notice).toHaveCount(0)
+    expect(session.problems.filter((problem) => problem.startsWith('page error'))).toEqual([])
+  } finally {
+    await instance.restart()
+    rmSync(newer, { recursive: true, force: true })
+  }
+})
+
+test('Bazilion is opened from another device at the address saved on Setup → Access, and this computer keeps its own', async () => {
+  const gateway = await startGateway(instance.web)
+  const device = await browser.newContext({ ignoreHTTPSErrors: true })
+  const before = (await instance.api<{ text: string }>('/api/about-you')).text
+  try {
+    // Before Bazilion knows the address, the device is told why it gets nothing.
+    const lost = await device.newPage()
+    const refused = await lost.goto(`${gateway.origin}/`)
+    expect(refused?.status()).toBe(403)
+    await pw(lost.locator('body')).toContainText('not set to answer at this address')
+    await pw(lost.locator('body')).toContainText('Setup → Access')
+
+    // On the computer: the card says what to run and takes the address.
+    const session = await open()
+    const page = session.page
+    await session.go('/config/access')
+    const card = page.getByRole('region', { name: 'From other devices' })
+    await pw(card).toContainText('This computer only')
+    await pw(card).toContainText(`tailscale serve --bg --https=443 ${instance.web}`)
+    const field = card.getByLabel('Address for other devices')
+    // What is not an address of that kind is refused in words, under the field.
+    await field.fill(instance.web)
+    await card.getByRole('button', { name: 'Save' }).click()
+    await pw(card.getByRole('alert')).toContainText('exact HTTPS address')
+    await field.fill(`${gateway.origin}/`)
+    await card.getByRole('button', { name: 'Save' }).click()
+    await pw(card.getByText('On', { exact: true })).toBeVisible()
+    await pw(card.getByLabel('Address for other devices')).toHaveValue(gateway.origin)
+    // The refusal was an answer of the daemon (400), and the browser's own word about it.
+    expect(session.problems.filter((problem) => !/\b400\b/.test(problem))).toEqual([])
+
+    // The device opens it at once, with nothing restarted, and signs in with a token.
+    const phone = await signIn(browser, instance, { at: gateway.origin, width: 390, height: 800 })
+    sessions.push(phone)
+    expect(new URL(phone.page.url()).origin).toBe(gateway.origin)
+    const cookies = await phone.context.cookies()
+    expect(cookies.map((cookie) => cookie.name).sort()).toEqual([
+      '__Host-bz_csrf',
+      '__Host-bz_session',
+    ])
+    for (const cookie of cookies) expect(cookie.secure, cookie.name).toBe(true)
+    // It works there: a page that reads, and a change that is written (a request that carries
+    // the session and its CSRF token, from that origin).
+    await phone.go('/config/access')
+    const there = phone.page.getByRole('region', { name: 'From other devices' })
+    await pw(there.getByText('On', { exact: true })).toBeVisible()
+    await phone.go('/config/about-you')
+    const about = phone.page.getByRole('region', { name: 'About you' })
+    await about.getByLabel('About you').fill('Written from the phone.')
+    await about.getByRole('button', { name: 'Save' }).click()
+    await pw(about).toContainText('Saved.')
+    expect((await instance.api<{ text: string }>('/api/about-you')).text.trim()).toBe(
+      'Written from the phone.',
+    )
+    expect(phone.problems).toEqual([])
+
+    // This computer goes on at its own address, in its own session.
+    await session.go(`/?agent=${ids.sage}`)
+    await pw(page.getByRole('textbox', { name: 'Message Sage' })).toBeVisible()
+    expect((await session.context.cookies()).map((cookie) => cookie.name)).toContain(
+      'bz_session_dev',
+    )
+  } finally {
+    await instance.api('/api/config/fields/BAZILION_PUBLIC_ORIGIN', {
+      method: 'PUT',
+      body: { value: '' },
+    })
+    await instance.api('/api/about-you', { method: 'PUT', body: { text: before } })
+    await device.close()
+    await gateway.close()
+  }
 })
 
 test('an Agent dragged with the mouse moves in its Team', async () => {

@@ -16,6 +16,7 @@ import {
 } from '../../lib/device-notifications'
 import type { Tone } from '../../lib/model-facts'
 import { when } from '../../lib/token-form'
+import { oneAfterAnother } from '../../lib/utils'
 import { Button } from '../Button'
 import { CardList, CardRow, Chip, ListRow, Notice, SetupCard } from '../ui/parts'
 
@@ -57,12 +58,18 @@ export function DeviceNotificationsCard({
 }) {
   const state = useNotificationsState()
   const reach = useNotificationsReach()
+  // One look at the list after another. A look asked for while another is on its way would be
+  // answered by that one, with what it read before the change: a device saved in between (its
+  // push service answers when it likes) would stay off the list.
+  const latest = useRef(onChanged)
+  latest.current = onChanged
+  const [refresh] = useState(() => oneAfterAnother(() => latest.current()))
   // The list has this device from the moment its push service has answered.
   const reached = useRef(reach)
   useEffect(() => {
-    if (reach === 'closed' && reached.current !== 'closed') void onChanged()
+    if (reach === 'closed' && reached.current !== 'closed') void refresh()
     reached.current = reach
-  }, [reach, onChanged])
+  }, [reach, refresh])
   const [busy, setBusy] = useState(false)
   const [outcome, setOutcome] = useState<{ tone: 'success' | 'warning'; text: string } | null>(null)
 
@@ -72,7 +79,7 @@ export function DeviceNotificationsCard({
     setOutcome(null)
     try {
       setOutcome(await work())
-      await onChanged()
+      await refresh()
     } catch (cause) {
       setOutcome({ tone: 'warning', text: errorMessage(cause) })
     } finally {

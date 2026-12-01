@@ -35,8 +35,9 @@ import { homeContainerPrefix, removeDockerContainers } from './runtime/shell/doc
 
 const host = process.env.HOST ?? '127.0.0.1'
 const port = Number.parseInt(process.env.PORT ?? '4321', 10)
-const publicOrigin = publicOriginConfig(process.env.BAZILION_PUBLIC_ORIGIN)
-if (publicOrigin.production && !isLoopbackHost(host)) {
+// A public address named in the environment, before the home is opened. One that is stored is
+// left aside by a daemon that listens beyond this computer (lib/public-origin.ts).
+if (publicOriginConfig(process.env.BAZILION_PUBLIC_ORIGIN).production && !isLoopbackHost(host)) {
   console.error('BAZILION_PUBLIC_ORIGIN requires the daemon to bind loopback only')
   process.exit(1)
 }

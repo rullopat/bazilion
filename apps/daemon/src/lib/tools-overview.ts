@@ -22,7 +22,7 @@ import { hasCredentials as codexSignedIn } from '../runtime/auth/openai-codex.ts
 import { checkDockerImage } from '../runtime/shell/docker.ts'
 import { resolveShellSecurityConfig } from '../runtime/shell/security.ts'
 import { isBrowserEnabled, resolveBrowserConfig } from './browser/config.ts'
-import { fieldStates, readStoredSettings } from './setting-fields.ts'
+import { fieldStates, readStoredSettings, type StoredSettings } from './setting-fields.ts'
 
 /** Docker is asked on every load of the page: it gets a moment, not the page. */
 const DOCKER_WAIT_MS = 3_000
@@ -240,6 +240,27 @@ function withNotes(
   })
 }
 
+/** A service's card as its settings alone make it: no look at what the tool is doing. */
+function settingsCard(def: ServiceDef, stored: StoredSettings): ServiceCard {
+  return {
+    id: def.id,
+    displayName: def.displayName,
+    ...(def.hint ? { hint: def.hint } : {}),
+    ...(def.footnote ? { footnote: def.footnote } : {}),
+    fields: fieldStates(def.fields, stored),
+  }
+}
+
+/**
+ * The settings of the installation itself (updates, the scheduled backup, the address for other
+ * devices). Read from the stores alone: a page that shows one of them does not wait for every
+ * tool to say how it is.
+ */
+export function systemSettings(ctx: { db: BazilionDb; authToken: string }): ServiceCard[] {
+  const stored = readStoredSettings(ctx.db, ctx.authToken)
+  return servicesByCategory('system').map((def) => settingsCard(def, stored))
+}
+
 /** Every tool with its settings and state, and the model functions `config list` also prints. */
 export async function toolsOverview(ctx: {
   db: BazilionDb
@@ -249,13 +270,7 @@ export async function toolsOverview(ctx: {
   const stored = readStoredSettings(db, authToken)
   // What turns run with: the stores under the daemon's own environment.
   const env = mergeSecretsIntoEnv(db, authToken)
-  const base = (def: ServiceDef): ServiceCard => ({
-    id: def.id,
-    displayName: def.displayName,
-    ...(def.hint ? { hint: def.hint } : {}),
-    ...(def.footnote ? { footnote: def.footnote } : {}),
-    fields: fieldStates(def.fields, stored),
-  })
+  const base = (def: ServiceDef): ServiceCard => settingsCard(def, stored)
   const tools = await Promise.all(
     servicesByCategory('tool').map(async (def): Promise<ServiceCard> => {
       const card = base(def)

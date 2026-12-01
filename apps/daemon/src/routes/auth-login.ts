@@ -3,13 +3,12 @@
 // /api/login — token exchange for browser session cookies.
 // /api/auth/sign-in-link, /api/login/link — a one-time link that signs a browser in.
 
-import {
-  type AuthenticatedOwnerResponse,
-  type ListSessionsResponse,
-  type ProviderTestRequest,
-  type ProviderTestResponse,
-  publicOriginConfig,
-  type SignInLinkResponse,
+import type {
+  AuthenticatedOwnerResponse,
+  ListSessionsResponse,
+  ProviderTestRequest,
+  ProviderTestResponse,
+  SignInLinkResponse,
 } from '@bazilion/api-types'
 import type { Context } from 'hono'
 import { deleteCookie, setCookie } from 'hono/cookie'
@@ -33,6 +32,7 @@ import {
   webOpenAILoginError,
 } from '../lib/openai-oauth-prompt.ts'
 import { recordProviderTest } from '../lib/provider-setup.ts'
+import { publicOrigin, requestAddress } from '../lib/public-origin.ts'
 import { consumeSignInCode, createSignInCode } from '../lib/sign-in-links.ts'
 import {
   clearOpenAICodexCredentials,
@@ -61,7 +61,7 @@ authRouter.get('/auth/whoami', (c) => {
     authenticated: true,
     setupComplete: setup.model && setup.commands,
     setup,
-    publicOrigin: publicOriginConfig(process.env.BAZILION_PUBLIC_ORIGIN).origin,
+    publicOrigin: publicOrigin(),
     principal,
   } satisfies AuthenticatedOwnerResponse)
 })
@@ -224,10 +224,13 @@ authRouter.post('/login', async (c) => {
   return c.redirect(firstPage(), 302)
 })
 
-/** A browser session for this token: the session cookie and its CSRF cookie. */
+/**
+ * A browser session for this token: the session cookie and its CSRF cookie, under the names of
+ * the address the browser came by.
+ */
 function startSession(c: Context, tokenId: string): void {
   const created = webSessionRepo.create(getCtx().db, tokenId)
-  const origin = publicOriginConfig(process.env.BAZILION_PUBLIC_ORIGIN)
+  const origin = requestAddress(c)
   const cookie = {
     path: '/',
     secure: origin.production,
@@ -285,7 +288,7 @@ authRouter.post('/logout', (c) => {
     return c.json({ error: 'browser session required' }, 400)
   }
   webSessionRepo.revoke(getCtx().db, principal.sessionId)
-  const origin = publicOriginConfig(process.env.BAZILION_PUBLIC_ORIGIN)
+  const origin = requestAddress(c)
   deleteCookie(c, origin.sessionCookie, { path: '/', secure: origin.production })
   deleteCookie(c, origin.csrfCookie, { path: '/', secure: origin.production })
   return c.json({ ok: true })
