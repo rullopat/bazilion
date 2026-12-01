@@ -107,7 +107,7 @@ Chromium you have open, signed in wherever you are.
    `bazilion config set BROWSER_ATTACH true`; or ask an Agent in a conversation to use your
    Chrome.
 3. At an Agent's first browser action, Chrome asks whether to allow the connection. Allow it within
-   a minute.
+   a minute. Chrome asks again only once it or Bazilion has restarted.
 
 Bazilion finds the browser through the `DevToolsActivePort` file in the default profile directory of
 Chrome (stable, beta, canary or dev) or Chromium. For any other Chromium-family browser, or a profile
@@ -123,10 +123,11 @@ What changes in this mode:
 - On every site you are signed in to, the Agent acts as you. It is told to post, send, buy, delete
   or change settings only when you asked for exactly that. Use this mode with Agents and tasks you
   trust.
-- All Agents share one connection. Chrome shows its "controlled by automated test software" banner
-  while it is open. When the last Agent's session ends (idle timeout, **Stop it**, daemon
-  stop), its tabs close, the connection is dropped and your browser keeps running. The next browser
-  action asks Chrome again.
+- All Agents share one connection. Chrome asks you to allow every new connection and keeps no
+  answer, so Bazilion holds the one you allowed until Chrome quits, Bazilion stops (an update
+  restarts it) or `BROWSER_ATTACH_URL` names another browser. Chrome shows its "controlled by
+  automated test software" banner while it is open. When an Agent's session ends (idle timeout,
+  **Stop it**), its tabs close and your browser keeps running.
 - There is no proxy between your browser and the network. Bazilion checks each request of an
   Agent's tab against the same rules and refuses loopback and private addresses, but a service
   worker's requests, the first request of a tab that a page opened, and a host name whose address

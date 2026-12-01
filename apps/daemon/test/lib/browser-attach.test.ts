@@ -13,12 +13,13 @@ import {
   rmSync,
   writeFileSync,
 } from 'node:fs'
-import { createServer } from 'node:net'
+import { connect, createServer, type Socket } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
 import { resolvePaths } from '../../src/core/paths.ts'
 import {
+  disconnectRunningBrowsers,
   findRunningBrowser,
   parseDevToolsActivePort,
   runningBrowserDirs,
@@ -258,11 +259,78 @@ describe.skipIf(!available)('agents in a running browser', () => {
     expect(left).not.toContain(`${origin.origin}/agent-a`)
     expect(chrome.exitCode).toBeNull()
 
-    // The last session to close drops the connection; the next call attaches again.
+    // The last session to close leaves the browser as it was before.
     await closeBrowserSession('attach-b')
     expect(chrome.exitCode).toBeNull()
     expect(textOf(await run('attach-a', 'tabs', { op: 'list' }))).toBe('No tabs are open.')
     expect(allTabs('attach-a')).toEqual([`${origin.origin}/operator-tab`])
+  })
+
+  test('Chrome is asked once: the connection it allowed outlives the sessions on it', {
+    timeout: 60_000,
+  }, async () => {
+    // Chrome asks the operator to allow each new connection: count them on their way to it.
+    const chromeAt = new URL(config.attachUrl ?? '')
+    const open = new Set<Socket>()
+    let made = 0
+    const counter = createServer((socket) => {
+      made++
+      open.add(socket)
+      const upstream = connect({ host: '127.0.0.1', port: Number(chromeAt.port) })
+      socket.pipe(upstream).pipe(socket)
+      const end = () => {
+        open.delete(socket)
+        socket.destroy()
+        upstream.destroy()
+      }
+      socket.on('close', end).on('error', end)
+      upstream.on('close', end).on('error', end)
+    })
+    await new Promise<void>((resolve) => counter.listen(0, '127.0.0.1', resolve))
+    const through = {
+      attachUrl: `ws://127.0.0.1:${(counter.address() as { port: number }).port}${chromeAt.pathname}`,
+    }
+    try {
+      await run('attach-held-a', 'navigate', { url: `${origin.origin}/agent-a` }, through)
+      await run('attach-held-b', 'navigate', { url: `${origin.origin}/agent-b` }, through)
+      expect(made).toBe(1)
+      // Nobody works in the browser any more (the idle reaper closes sessions the same way).
+      await closeBrowserSession('attach-held-a')
+      await closeBrowserSession('attach-held-b')
+      expect(open.size).toBe(1)
+      await run('attach-held-a', 'tabs', { op: 'list' }, through)
+      expect(made).toBe(1)
+
+      // A browser that quit is reached again at the next call.
+      for (const socket of open) socket.destroy()
+      await vi.waitFor(() =>
+        expect(resources().browsers.get('attach-held-a')?.browser.running).toBe(false),
+      )
+      expect(textOf(await run('attach-held-a', 'tabs', { op: 'list' }, through))).toBe(
+        'No tabs are open.',
+      )
+      expect(made).toBe(2)
+
+      // Another browser used: the one nobody works in any more is let go.
+      await closeBrowserSession('attach-held-a')
+      await run('attach-held-b', 'tabs', { op: 'list' })
+      await vi.waitFor(() => expect(open.size).toBe(0))
+      await closeBrowserSession('attach-held-b')
+
+      // And Bazilion lets go of the browser it is connected to when it stops.
+      await run('attach-held-a', 'tabs', { op: 'list' }, through)
+      await closeBrowserSession('attach-held-a')
+      expect(open.size).toBe(1)
+      await shutdownResources()
+      await vi.waitFor(() => expect(open.size).toBe(0))
+      expect(chrome.exitCode).toBeNull()
+    } finally {
+      await closeBrowserSession('attach-held-a')
+      await closeBrowserSession('attach-held-b')
+      await disconnectRunningBrowsers()
+      for (const socket of open) socket.destroy()
+      await new Promise((resolve) => counter.close(resolve))
+    }
   })
 
   test("private addresses and downloads are refused in the agent's tabs", {
