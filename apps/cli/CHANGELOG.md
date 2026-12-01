@@ -1,5 +1,11 @@
 # bazilion
 
+## 0.71.2
+
+### Patch Changes
+
+- [#157](https://github.com/rullopat/bazilion/pull/157) [`e4e3bcd`](https://github.com/rullopat/bazilion/commit/e4e3bcd712d0c10eac65399c6af22d1cb761aa82) Thanks [@rullopat](https://github.com/rullopat)! - **Your running Chrome asks you to allow Bazilion once.** Chrome asks for every new connection and keeps no answer, and Bazilion let go of its connection whenever no Agent had used the browser for a while (15 minutes by default), so Chrome asked again each time an Agent started browsing after a pause. Bazilion now keeps the connection you allowed until Chrome quits, Bazilion stops (an update restarts it) or another browser is set. Chrome's "controlled by automated test software" banner stays while the connection is open.
+
 ## 0.71.1
 
 ### Patch Changes
