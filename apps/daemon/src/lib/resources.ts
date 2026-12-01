@@ -12,6 +12,7 @@
 // started lazily the first time a resource is created (no timer when nothing
 // is open) and runs until shutdown, which closes everything.
 
+import { disconnectRunningBrowsers } from './browser/attach.ts'
 import type { BrowserSession } from './browser/pool.ts'
 import { reapIdleBrowserSessions } from './browser/pool.ts'
 import { closeSsrfProxy } from './browser/proxy.ts'
@@ -84,6 +85,7 @@ export async function shutdownResources(): Promise<void> {
   }
   // Browsers first: the shared proxy closes after they are gone.
   await Promise.all([...r.browsers.values()].map((session) => session.close()))
+  await disconnectRunningBrowsers()
   const { shutdownMcpConnections } = await import('./mcp/pool.ts')
   await shutdownMcpConnections()
   r.mcp.clear()

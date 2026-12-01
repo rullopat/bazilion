@@ -29,9 +29,10 @@ where commands run, which a new installation is asked on its first-run page.
   here without a credential: it fetches public addresses for whoever asks, as they could
   themselves, and holds nothing of the browser. Your own running browser is yours to guard
   ([browser](browser-research.md#your-running-browser)): Chrome asks you before anything
-  attaches to it, but a browser you started with `--remote-debugging-port` answers every user
-  of the computer, with your logins. Do not start one that way on a computer you share with
-  people you do not trust.
+  attaches to it, and Bazilion holds the connection you allowed until Chrome or Bazilion stops,
+  so Agents work in it from then on without Chrome asking again. A browser you started with
+  `--remote-debugging-port` answers every user of the computer, with your logins. Do not start
+  one that way on a computer you share with people you do not trust.
 
 Not there: a limit on sign-in attempts (the tokens are too long to guess), rights per token, more
 than one person.

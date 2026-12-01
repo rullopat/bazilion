@@ -1,8 +1,9 @@
 // BROWSER_ATTACH: agents work in a browser that is already running (the operator's own Chrome or
 // Chromium, with its logins) instead of one Bazilion starts. Every agent shares one DevTools
-// connection, dropped when the last agent's session closes. An agent sees and drives only the
-// tabs it opened itself and the tabs those opened; the operator's own tabs are never listed,
-// read or closed.
+// connection. Chrome asks the operator to allow each new connection and keeps no answer, so the
+// one they allowed is held after the last agent's session closes: until the browser quits,
+// another browser is used, or the daemon stops. An agent sees and drives only the tabs it opened
+// itself and the tabs those opened; the operator's own tabs are never listed, read or closed.
 
 import { readFileSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
@@ -174,6 +175,10 @@ async function refuseAgentDownloads(
 
 function acquire(url: string | undefined): Shared {
   const key = url ?? ''
+  // Another browser in use: one that nobody works in any more is let go.
+  for (const [other, held] of connections) {
+    if (other !== key && held.users === 0) void disconnect(other, held)
+  }
   let shared = connections.get(key)
   if (!shared) {
     const created: Shared = { opened: openConnection(url), users: 0 }
@@ -189,12 +194,24 @@ function acquire(url: string | undefined): Shared {
   return shared
 }
 
-/** Give the connection back; the last session to do so disconnects, and the browser keeps running. */
-async function release(url: string | undefined, shared: Shared): Promise<void> {
-  if (--shared.users > 0) return
-  if (connections.get(url ?? '') === shared) connections.delete(url ?? '')
+/**
+ * Give the connection back. The last session to do so leaves it open: a new one would have to
+ * be allowed again in the browser.
+ */
+function release(shared: Shared): void {
+  shared.users--
+}
+
+/** Let go of a connection; the browser keeps running. */
+async function disconnect(key: string, shared: Shared): Promise<void> {
+  if (connections.get(key) === shared) connections.delete(key)
   // close() on a browser Playwright connected to only disconnects.
   await shared.opened.then(({ browser }) => browser.close()).catch(() => {})
+}
+
+/** Let go of every running browser this daemon is connected to; at shutdown. */
+export async function disconnectRunningBrowsers(): Promise<void> {
+  await Promise.all([...connections].map(([key, shared]) => disconnect(key, shared)))
 }
 
 /**
@@ -252,7 +269,7 @@ export async function attachBrowser(opts: AttachOptions): Promise<AgentBrowser> 
   try {
     connection = await shared.opened
   } catch (error) {
-    await release(opts.url, shared)
+    release(shared)
     throw error
   }
   const { browser, context, agentFrames } = connection
@@ -287,7 +304,7 @@ export async function attachBrowser(opts: AttachOptions): Promise<AgentBrowser> 
     close() {
       closed ??= (async () => {
         await Promise.all([...owned].map((page) => page.close().catch(() => {})))
-        await release(opts.url, shared)
+        release(shared)
       })()
       return closed
     },
