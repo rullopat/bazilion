@@ -1,5 +1,19 @@
 # bazilion
 
+## 0.71.1
+
+### Patch Changes
+
+- [#155](https://github.com/rullopat/bazilion/pull/155) [`cc278e3`](https://github.com/rullopat/bazilion/commit/cc278e3beeb351dd7a43648232f7037dd55cee1f) Thanks [@rullopat](https://github.com/rullopat)! - **The address other devices open Bazilion at is now a setting.** Reaching Bazilion from a phone through Tailscale Serve needed `BAZILION_PUBLIC_ORIGIN` in the environment Bazilion was started in, which the Bazilion app on macOS and the Linux service cannot be given: someone who used the installer had no way to open Bazilion on a phone. The address is now saved under **Setup → Access**, **From other devices**, or with `bazilion config set BAZILION_PUBLIC_ORIGIN https://<name>.ts.net`, and holds from the next request with nothing restarted. The variable still works and wins. A device that reaches Bazilion before the address is set is told so, and where to set it, instead of "loopback development only".
+
+- [#155](https://github.com/rullopat/bazilion/pull/155) [`cc278e3`](https://github.com/rullopat/bazilion/commit/cc278e3beeb351dd7a43648232f7037dd55cee1f) Thanks [@rullopat](https://github.com/rullopat)! - **A device that was just turned on is listed without loading the page again.** Under **Setup → Access**, a device whose push service answered while the page was refreshing its list stayed off the list until the page was loaded again. The page now looks once more after each change, one look after another.
+
+- [#155](https://github.com/rullopat/bazilion/pull/155) [`cc278e3`](https://github.com/rullopat/bazilion/commit/cc278e3beeb351dd7a43648232f7037dd55cee1f) Thanks [@rullopat](https://github.com/rullopat)! - **Bazilion answers nothing that came in through Tailscale Funnel.** Funnel opens the address Tailscale Serve gives Bazilion to the whole internet, which the guide always said not to use. Now that the address is one field away, Bazilion enforces it: a request that Funnel passed on is refused at every address, signed in or not.
+
+- [#155](https://github.com/rullopat/bazilion/pull/155) [`cc278e3`](https://github.com/rullopat/bazilion/commit/cc278e3beeb351dd7a43648232f7037dd55cee1f) Thanks [@rullopat](https://github.com/rullopat)! - **"Bazilion was updated. Reload" no longer comes back after the reload.** After an update, a page that had been reloaded, and so already ran the new release, was told to reload again whenever it showed a saved file it had shown before the update, for up to an hour, and reloading changed nothing. The browser keeps the start of a saved file for an hour, and the page read in that kept answer which release had sent it.
+
+- [#155](https://github.com/rullopat/bazilion/pull/155) [`cc278e3`](https://github.com/rullopat/bazilion/commit/cc278e3beeb351dd7a43648232f7037dd55cee1f) Thanks [@rullopat](https://github.com/rullopat)! - **With an address for other devices, this computer keeps its own.** Once the address was set, `http://127.0.0.1:4322` answered "not found", so `bazilion open` and the Bazilion app stopped working on the very computer Bazilion runs on. Both addresses now answer, each with sessions of its own: `__Host-` cookies over TLS at the HTTPS address, as before. A request that a gateway passed on is never taken for this computer, whatever host it names.
+
 ## 0.71.0
 
 ### Minor Changes
