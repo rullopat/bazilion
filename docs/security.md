@@ -10,9 +10,12 @@ where commands run, which a new installation is asked on its first-run page.
 - **The daemon and the web UI listen on this computer only** (`127.0.0.1:4321` and `:4322`).
   They can be told to listen elsewhere (`HOST`, `bazilion dashboard --host` and
   `--daemon-host`); Bazilion warns and goes on, so do not: a token would be all that stands
-  between your network and your Agents. From another device, use the [private gateway](private-gateway.md) (Tailscale Serve),
-  where the daemon refuses any other address and the web UI answers for that one host only.
-- **Everything needs a token**, except signing in and a bare `/api/health`. A token is 24 random
+  between your network and your Agents. From another device, use the [private gateway](private-gateway.md) (Tailscale Serve):
+  the web UI then answers for that one HTTPS host as well as for this computer, takes nothing
+  a gateway passed on for this computer, and answers nothing that came in through Tailscale
+  Funnel, from the internet.
+- **Everything needs a token**, except signing in, a bare `/api/health`, and the question
+  whether a host is the address for other devices (yes or no). A token is 24 random
   bytes, stored as a hash. A browser trades it for a session cookie (HttpOnly, SameSite=Strict)
   with a CSRF token; a session ends after 30 days without use, or with its token. A sign-in link
   (`bazilion open`) works once, for two minutes.

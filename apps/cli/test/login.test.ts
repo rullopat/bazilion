@@ -56,6 +56,38 @@ test('a token replaced while login checks the remote is not put back', async () 
   }
 })
 
+test('a server with an address for other devices is logged in to at that address, or on its own computer', async () => {
+  writeFileSync(authFile(), `${JSON.stringify({ token: 'the-token' })}\n`, { mode: 0o600 })
+  const server = createServer((_request, response) => {
+    response.writeHead(200, { 'content-type': 'application/json' })
+    response.end(
+      JSON.stringify({ authenticated: true, publicOrigin: 'https://bazilion.example.ts.net' }),
+    )
+  })
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  const port = (server.address() as AddressInfo).port
+  try {
+    // On its own computer it keeps its own address.
+    const here = await cli(['login', '--server', `http://127.0.0.1:${port}`, '--token', 'a-token'])
+    expect(here.stderr).toBe('')
+    expect(here.exitCode).toBe(0)
+    // Any other name is not that Bazilion's address (this one resolves to this computer).
+    const elsewhere = await cli([
+      'login',
+      '--server',
+      `http://bazilion.localhost:${port}`,
+      '--token',
+      'a-token',
+    ])
+    expect(elsewhere.exitCode).not.toBe(0)
+    expect(elsewhere.stderr).toContain(
+      'not the address this Bazilion has for other devices (https://bazilion.example.ts.net)',
+    )
+  } finally {
+    await new Promise((resolve) => server.close(resolve))
+  }
+})
+
 test('an auth.json that is a link stays one', async () => {
   const elsewhere = mkdtempSync(join(tmpdir(), 'bazilion-login-dotfiles-'))
   try {

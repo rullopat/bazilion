@@ -1,8 +1,10 @@
 // The gateway boundary. TanStack Start runs this middleware for every request it handles: pages,
-// the /api/* forwarder and server functions alike, so each check below exists once.
+// the /api/* forwarder and server functions alike, so each check below exists once. A request is
+// let in by one of Bazilion's two addresses (lib/address.ts), and checked by that address's rules.
 
-import { isLoopbackHost, type PublicOriginConfig, publicOriginConfig } from '@bazilion/api-types'
+import type { PublicOriginConfig } from '@bazilion/api-types'
 import { createMiddleware, createStart } from '@tanstack/react-start'
+import { DAEMON_AWAY, NOT_THIS_ADDRESS, OVER_FUNNEL, requestAddress } from './lib/address'
 import { BUILD_HEADER, PAGE_BUILD } from './lib/build'
 import { cookieValues } from './lib/cookies'
 
@@ -27,13 +29,16 @@ function text(body: string, status: number): Response {
   return new Response(body, { status })
 }
 
-/** The refusal for a request that may not pass, or null. */
+/**
+ * The refusal for a request that may not pass, or null. `config` is the address it came by: the
+ * computer's own carries no header of a proxy (lib/address.ts has seen to that).
+ */
 function refuse(request: Request, config: PublicOriginConfig): Response | null {
   const url = new URL(request.url)
   const origin = config.origin ?? url.origin
   if (config.production) {
     const host = new URL(origin).host
-    if (request.headers.get('host') !== host) return text('not found', 404)
+    if (request.headers.get('host') !== host) return text(NOT_THIS_ADDRESS, 403)
     const forwardedHost = request.headers.get('x-forwarded-host')
     const forwardedProto = request.headers.get('x-forwarded-proto')
     if (
@@ -42,10 +47,8 @@ function refuse(request: Request, config: PublicOriginConfig): Response | null {
     ) {
       return text('invalid forwarding headers', 400)
     }
-  } else if (!isLoopbackHost(url.hostname)) {
-    return text('loopback development only', 403)
+    if (request.headers.has('forwarded')) return text('invalid forwarding headers', 400)
   }
-  if (request.headers.has('forwarded')) return text('invalid forwarding headers', 400)
   const cookies = request.headers.get('cookie')
   const sessions = cookieValues(cookies, config.sessionCookie)
   const csrfs = cookieValues(cookies, config.csrfCookie)
@@ -91,11 +94,14 @@ function withSecurityHeaders(response: Response, production: boolean): Response 
 }
 
 const gateway = createMiddleware().server(async ({ request, next }) => {
-  const config = publicOriginConfig(process.env.BAZILION_PUBLIC_ORIGIN)
-  const refusal = refuse(request, config)
-  if (refusal) return withSecurityHeaders(refusal, config.production)
+  const address = await requestAddress(request)
+  if (address === 'funnel') return withSecurityHeaders(text(OVER_FUNNEL, 403), false)
+  if (address === 'unknown') return withSecurityHeaders(text(DAEMON_AWAY, 503), false)
+  if (address === 'neither') return withSecurityHeaders(text(NOT_THIS_ADDRESS, 403), false)
+  const refusal = refuse(request, address)
+  if (refusal) return withSecurityHeaders(refusal, address.production)
   const result = await next()
-  return { ...result, response: withSecurityHeaders(result.response, config.production) }
+  return { ...result, response: withSecurityHeaders(result.response, address.production) }
 })
 
 export const startInstance = createStart(() => ({ requestMiddleware: [gateway] }))

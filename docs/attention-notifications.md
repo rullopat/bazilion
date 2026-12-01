@@ -42,8 +42,9 @@ starts. Scheduled triggers keep their own kind.
 
 Bazilion can post new Attention items to the [Telegram](telegram.md) bot's service topic, so they
 reach your phone. This is off by default. Each new open item of a selected kind is sent once, with
-its title, Agent and Team. When the web UI is published at `BAZILION_PUBLIC_ORIGIN` the notice
-links to the item; otherwise open **Attention** in the web UI. A notice resolves nothing.
+its title, Agent and Team. When Bazilion has an address for other devices
+([private gateway](private-gateway.md)) the notice links to the item; otherwise open **Attention**
+in the web UI. A notice resolves nothing.
 
 A choice of kinds saved before 0.56.0 does not include failed turns: tick them to be told.
 

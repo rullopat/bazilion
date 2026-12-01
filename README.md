@@ -142,11 +142,11 @@ are most likely to change:
 | `BROWSER_ENABLED` | `true` | the managed browser ([browser](docs/browser-research.md)) |
 | `BAZILION_UPDATE_CHECK` | `true` | looks for a newer release when it starts and once a day ([upgrades](docs/upgrades.md)) |
 | `BACKUP_SCHEDULE` | `off` | `daily` or `weekly`: Bazilion backs itself up into `BACKUP_DIR` ([backup](docs/backup.md#on-a-schedule)) |
+| `BAZILION_PUBLIC_ORIGIN` | none | the HTTPS address other devices open Bazilion at, through Tailscale Serve ([private gateway](docs/private-gateway.md)) |
 
 Read only from the process environment: `BAZILION_HOME` (the home directory), `HOST` and `PORT`
-(the daemon, `127.0.0.1:4321`), `BAZILION_PUBLIC_ORIGIN` (the [private gateway](docs/private-gateway.md)),
-`BAZILION_SCHEDULER=off` (no triggers or inbox wakes) and, for a CLI talking to another daemon,
-`BAZILION_SERVER` and `BAZILION_TOKEN`.
+(the daemon, `127.0.0.1:4321`), `BAZILION_SCHEDULER=off` (no triggers or inbox wakes) and, for a
+CLI talking to another daemon, `BAZILION_SERVER` and `BAZILION_TOKEN`.
 
 ChatGPT sign-in: `bazilion auth openai login` runs the browser flow on `localhost:1455`
 (`--device-code` works headless or remote), then `bazilion provider connect openai-codex`; in the

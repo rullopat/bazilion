@@ -3,18 +3,25 @@
 // The daemon only answers with JSON status codes; the web app's root route
 // turns 401/409 into its login and welcome redirects.
 
-import { publicOriginConfig } from '@bazilion/api-types'
 import type { Context, Next } from 'hono'
 import { getCookie } from 'hono/cookie'
 import { setupMissing, setupState, webSessionRepo, webTokenRepo } from '../core/index.ts'
 import { authenticateToken, extractBearer } from './auth.ts'
 import { getCtx } from './ctx.ts'
+import { requestAddress } from './public-origin.ts'
 
 /**
  * Reachable without a token. The login route and a one-time sign-in link mint sessions; health
  * is a probe.
  */
-const PUBLIC_PATHS = new Set(['/api/login', '/api/login/link', '/api/health'])
+const PUBLIC_PATHS = new Set([
+  '/api/login',
+  '/api/login/link',
+  '/api/health',
+  // The web server asks whether a host a browser named is the public address's, before it
+  // answers that browser at all (lib/public-origin.ts).
+  '/api/gateway/address',
+])
 
 /**
  * Once authenticated, these paths still pass through the first-run gate so
@@ -61,10 +68,7 @@ function isSetupOpen(path: string): boolean {
  */
 export function credentialCheck(c: Context): () => boolean {
   const bearer = extractBearer(c.req.header('authorization'))
-  const sessionCookie = getCookie(
-    c,
-    publicOriginConfig(process.env.BAZILION_PUBLIC_ORIGIN).sessionCookie,
-  )
+  const sessionCookie = getCookie(c, requestAddress(c).sessionCookie)
   return () => {
     if (bearer) return authenticateToken(bearer) !== null
     return Boolean(sessionCookie && webSessionRepo.authenticate(getCtx().db, sessionCookie))
@@ -80,7 +84,7 @@ export async function authMiddleware(c: Context, next: Next): Promise<Response |
   }
 
   const bearer = extractBearer(c.req.header('authorization'))
-  const origin = publicOriginConfig(process.env.BAZILION_PUBLIC_ORIGIN)
+  const origin = requestAddress(c)
   const sessionCookie = getCookie(c, origin.sessionCookie)
   const bearerPrincipal = bearer ? authenticateToken(bearer) : null
   const session =

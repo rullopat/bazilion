@@ -29,7 +29,14 @@ export type FieldInput =
   /** Free text; `format` is checked when it is saved. */
   | {
       type: 'text'
-      format?: 'url' | 'path' | 'folder' | 'docker-image' | 'model' | 'age-recipient'
+      format?:
+        | 'url'
+        | 'path'
+        | 'folder'
+        | 'docker-image'
+        | 'model'
+        | 'age-recipient'
+        | 'https-origin'
     }
   | { type: 'choice'; options: readonly FieldOption[]; default: string }
   /** Stored as `on` or `off`; `default` is the position when nothing is stored. */
@@ -569,6 +576,25 @@ export const SERVICES: ServiceDef[] = [
         description:
           'When it starts and once a day, Bazilion asks the npm registry for the latest release and says when there is one. It installs nothing by itself.',
         input: yesNo(true),
+      },
+    ],
+  },
+  // On the "From other devices" card of the Access page. The web server asks the daemon about it
+  // for every request that does not name this computer (lib/public-origin.ts).
+  {
+    id: 'gateway',
+    displayName: 'Address for other devices',
+    category: 'system',
+    hint: 'The HTTPS address a private gateway (Tailscale Serve) gives this Bazilion.',
+    fields: [
+      {
+        envVar: 'BAZILION_PUBLIC_ORIGIN',
+        kind: 'config',
+        label: 'Address for other devices',
+        placeholder: 'https://bazilion.example.ts.net',
+        description:
+          'The address Tailscale Serve prints, exactly: https, its name, and nothing after it. Bazilion then answers there too, to whoever signs in.',
+        input: { type: 'text', format: 'https-origin' },
       },
     ],
   },

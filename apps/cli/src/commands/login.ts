@@ -9,6 +9,7 @@ import {
   rmSync,
   writeSync,
 } from 'node:fs'
+import { isLoopbackHost } from '@bazilion/api-types'
 import { defineCommand } from 'citty'
 import type { AuthFile } from '../auth-file.ts'
 import { resolveCliPaths } from '../paths.ts'
@@ -34,8 +35,13 @@ async function verifyToken(server: string, token: string): Promise<void> {
   if (res.status === 401) throw new Error('server rejected token (401)')
   if (!res.ok) throw new Error(`server returned ${res.status} from /api/auth/whoami`)
   const owner = (await res.json()) as { publicOrigin?: string | null }
-  if (owner.publicOrigin && owner.publicOrigin !== new URL(server).origin) {
-    throw new Error('server canonical private origin does not match --server')
+  // A server on another computer is reached at its address for other devices and no other. One
+  // on this computer keeps its own address beside that one.
+  const url = new URL(server)
+  if (owner.publicOrigin && owner.publicOrigin !== url.origin && !isLoopbackHost(url.hostname)) {
+    throw new Error(
+      `--server is not the address this Bazilion has for other devices (${owner.publicOrigin})`,
+    )
   }
 }
 

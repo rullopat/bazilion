@@ -2,26 +2,51 @@
 
 To use Bazilion from a laptop or phone elsewhere, publish the web UI over Tailscale Serve:
 tailnet-only HTTPS in front of the loopback web listener. The daemon and the web UI both stay on
-loopback. Tailscale Funnel, a public reverse proxy and exposing the daemon directly are not
-supported.
+loopback. A public reverse proxy and exposing the daemon directly are not supported, and
+Tailscale Funnel, which opens the same address to the whole internet, is refused: Bazilion
+answers nothing that came in through it.
 
 ## Set up
 
-Run Bazilion as an ordinary user, with the exact HTTPS origin in its environment (the daemon and
-the web UI both read it):
+1. Put Tailscale Serve in front of the web UI. It prints the address it serves:
 
-```sh
-export BAZILION_PUBLIC_ORIGIN=https://bazilion.example.ts.net
-bazilion dashboard --no-open        # daemon on 127.0.0.1:4321, web UI on 127.0.0.1:4322
-tailscale serve --bg --https=443 http://127.0.0.1:4322
-tailscale serve status --json       # must show Serve on the web port, never Funnel
-```
+   ```sh
+   tailscale serve --bg --https=443 http://127.0.0.1:4322
+   tailscale serve status --json       # must show Serve on the web port, never Funnel
+   ```
 
-With `BAZILION_PUBLIC_ORIGIN` set, the daemon refuses a non-loopback `HOST`, cookies become
-`__Host-` cookies, and the web UI answers only requests for that host. When the two processes run
-as separate services (`bazilion serve` with `HOST`/`PORT`, the web server with
-`WEB_HOST`/`WEB_PORT`), give both the same value. Check from outside that ports 4321 and 4322 are
-not reachable and that the HTTPS name does not resolve off the tailnet.
+2. Give Bazilion that address, on its own computer: **Setup → Access**, **From other devices**,
+   or
+
+   ```sh
+   bazilion config set BAZILION_PUBLIC_ORIGIN https://bazilion.example.ts.net
+   ```
+
+The address holds from the next request, with nothing restarted, and however Bazilion is started:
+from a terminal, as the Bazilion app or as a service. `bazilion config rm BAZILION_PUBLIC_ORIGIN`
+takes it away. It must be exact: `https://`, the name (and a port, when Serve uses another than
+443), and nothing after it.
+
+Bazilion then has two addresses:
+
+- **This computer** keeps `http://127.0.0.1:4322`, with sessions of its own.
+- **Other devices** use the HTTPS address. Their cookies are `__Host-` cookies, sent over TLS
+  only, and a session of one address is not read at the other.
+
+A request that names any other host is refused, with a line that says how to set the address. A
+request that Serve passed on is never taken for this computer, whatever host it names: Serve, set
+up as above, marks everything it forwards (`X-Forwarded-Host` and the like), and Bazilion lets a
+request in at `127.0.0.1` only when it carries no such mark. A forwarder that adds no mark, such
+as Serve's TCP forwarding, is not supported. Until the address is set, a device that reaches
+Bazilion through Serve gets that refusal; while the daemon is restarting it is told to try again.
+
+`BAZILION_PUBLIC_ORIGIN` in the daemon's environment does the same and wins over the stored
+address; the daemon then does not start on a `HOST` other than loopback. A stored address is left
+aside by a daemon or a web server that listens beyond loopback, and cannot be saved on such a
+daemon. When the two run as separate services (`bazilion serve` with `HOST`/`PORT`, the web
+server with `WEB_HOST`/`WEB_PORT`), only the daemon needs it: the web server asks the daemon.
+Check from outside that ports 4321 and 4322 are not reachable and that the HTTPS name does not
+resolve off the tailnet.
 
 ## Sign in
 

@@ -16,9 +16,19 @@ export const BUILD_HEADER = 'x-bazilion-build'
 let updated = false
 const listeners = new Set<() => void>()
 
-/** A response from the server: when it comes from another build, the page is out of date. */
-export function noteServerBuild(build: string | null | undefined): void {
+/**
+ * A response from the server: when it comes from another build, the page is out of date.
+ *
+ * Only an answer the browser may not keep counts (`no-store`, as the daemon marks all but saved
+ * files). A kept one says which build answered when it was kept: after an upgrade the page of
+ * the new build would read the build before in it and offer a reload that changes nothing,
+ * again and again, for as long as the browser keeps the answer.
+ */
+export function noteServerBuild(headers: Headers): void {
+  const build = headers.get(BUILD_HEADER)
   if (updated || !build || build === PAGE_BUILD) return
+  const keeping = (headers.get('cache-control') ?? '').split(',')
+  if (!keeping.some((directive) => directive.trim().toLowerCase() === 'no-store')) return
   updated = true
   for (const listener of listeners) listener()
 }

@@ -13,7 +13,7 @@ import type {
   AgentQuestionToolResult,
 } from '@bazilion/api-types'
 import type { InlineKeyboardMarkup, Message } from 'grammy/types'
-import { publicOrigin } from '../notification-message.ts'
+import { linkOrigin } from '../notification-message.ts'
 import { questionRegistry } from '../questions.ts'
 import { type TelegramLive, telegramLive } from './live.ts'
 import { clip, TELEGRAM_SAFE_BUDGET } from './markdown.ts'
@@ -63,7 +63,7 @@ function actionBody(question: AgentQuestion): string {
 function secretBody(question: AgentQuestion): string {
   const secret = question.question.secret
   if (!secret) return ''
-  const origin = publicOrigin(process.env)
+  const origin = linkOrigin()
   const where = origin
     ? `Type it in Bazilion, never here: ${origin}/?${new URLSearchParams({ agent: question.agentId })}`
     : 'Type it in Bazilion on your computer (the chat with this Agent), never here.'

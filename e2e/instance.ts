@@ -3,16 +3,76 @@
 // tests and the website's pictures; never the operator's own ~/.bazilion.
 
 import { type ChildProcess, spawn } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs'
+import {
+  cpSync,
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs'
 import { createServer as createHttpServer } from 'node:http'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 
 const ROOT = join(import.meta.dirname, '..')
 const CLI = join(ROOT, 'apps', 'cli', 'dist', 'cli.js')
 const DAEMON = join(ROOT, 'apps', 'cli', 'dist', 'daemon.js')
 const WEB_SERVER = join(ROOT, 'apps', 'cli', 'dist', 'web-server.js')
+const WEB_DIST = join(ROOT, 'apps', 'cli', 'dist', 'web')
+
+function filesUnder(dir: string): string[] {
+  return readdirSync(dir).flatMap((name) => {
+    const path = join(dir, name)
+    return statSync(path).isDirectory() ? filesUnder(path) : [path]
+  })
+}
+
+/**
+ * The built web UI once more as another build would be: the same pages and server under another
+ * build id (apps/web/vite.config.ts), in a folder of its own, which the caller removes. What a
+ * release after this one is to a browser that has pages of this one open. Its scripts have other
+ * names, as a real build's do when their content changes: under the same name a browser would
+ * go on using the ones it kept, and the page would still be the build before.
+ */
+export function anotherWebBuild(): string {
+  const BUILD_ID = /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z/g
+  // Beside the build it copies: its server finds its packages from there.
+  const copy = mkdtempSync(join(ROOT, 'apps', 'cli', 'dist', 'web-another-'))
+  cpSync(WEB_DIST, copy, { recursive: true })
+  const scripts = filesUnder(copy).filter((path) => /\.m?js$/.test(path))
+  const ids = new Set(scripts.flatMap((path) => readFileSync(path, 'utf8').match(BUILD_ID) ?? []))
+  if (ids.size !== 1)
+    throw new Error(`expected one build id in the built web UI, found ${ids.size}`)
+  const [id] = [...ids] as [string]
+  // The scripts a page loads, each by its name in the build and its name in this one.
+  const pageScripts = scripts.filter((path) => path.startsWith(join(copy, 'client', 'assets')))
+  const renamed = new Map(
+    pageScripts.map((path) => [basename(path), basename(path).replace(/\.js$/, '.another.js')]),
+  )
+  const names = new RegExp(
+    [...renamed.keys()]
+      .sort((a, b) => b.length - a.length)
+      .map((name) => name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+      .join('|'),
+    'g',
+  )
+  for (const path of scripts) {
+    const text = readFileSync(path, 'utf8')
+    const rewritten = text
+      .replaceAll(id, '2001-01-01T00:00:00.000Z')
+      .replace(names, (name) => renamed.get(name) ?? name)
+    if (rewritten !== text) writeFileSync(path, rewritten)
+  }
+  for (const path of pageScripts)
+    renameSync(path, join(dirname(path), renamed.get(basename(path)) ?? basename(path)))
+  return copy
+}
 /** The release the built package is. */
 export const BUILT_VERSION = (
   JSON.parse(readFileSync(join(ROOT, 'apps', 'cli', 'package.json'), 'utf8')) as {
@@ -31,8 +91,12 @@ export interface Instance {
   api<T = unknown>(path: string, init?: { method?: string; body?: unknown }): Promise<T>
   /** One chat turn, read to the end of its stream (or left running when not awaited). */
   chat(agentId: string, message: string, options?: { questionMode?: 'web' }): Promise<string>
-  /** Stop the daemon and the web server and start them again on the same home and ports. */
-  restart(): Promise<void>
+  /**
+   * Stop the daemon and the web server and start them again on the same home and ports; with
+   * `webDist`, the web server from that build of the web UI (`anotherWebBuild`), as after an
+   * upgrade.
+   */
+  restart(options?: { webDist?: string }): Promise<void>
   /**
    * Have the registry the daemon asks say that `version` is the latest release, and the daemon
    * ask it. The daemon never asks the real registry: until this is called, the latest release is
@@ -165,7 +229,7 @@ export async function startInstance({
     return child
   }
 
-  const boot = async () => {
+  const boot = async (webDist?: string) => {
     daemonChild = updater
       ? start([DAEMON], { PORT: String(daemonPort), BAZILION_UPDATER: JSON.stringify(updater) })
       : start([CLI, 'serve', '--port', String(daemonPort)], { PORT: String(daemonPort) })
@@ -179,6 +243,7 @@ export async function startInstance({
       BAZILION_DAEMON: daemon,
       WEB_HOST: '127.0.0.1',
       WEB_PORT: String(webPort),
+      ...(webDist ? { BAZILION_WEB_DIST: webDist } : {}),
     })
     await waitFor(
       `${web}/login`,
@@ -221,9 +286,9 @@ export async function startInstance({
       if (!response.ok) throw new Error(`chat ${agentId}: ${response.status} ${text.slice(0, 300)}`)
       return text
     },
-    async restart() {
+    async restart(options = {}) {
       await Promise.all(children.splice(0).map(stopGroup))
-      await boot()
+      await boot(options.webDist)
     },
     async release(version) {
       latest = version

@@ -1,7 +1,7 @@
 // The browser's one way to call the daemon: same-origin /api/* requests through the gateway,
 // which forwards the session cookie. State-changing requests echo the CSRF cookie in a header.
 
-import { BUILD_HEADER, noteServerBuild } from './build'
+import { noteServerBuild } from './build'
 import { CSRF_COOKIES, readCookie } from './cookies'
 
 export class ApiError extends Error {
@@ -69,7 +69,7 @@ export async function apiFetch(path: string, init: ApiInit = {}): Promise<Respon
     signal: init.signal,
     ...(init.keepalive ? { keepalive: true } : {}),
   })
-  noteServerBuild(response.headers.get(BUILD_HEADER))
+  noteServerBuild(response.headers)
   if (!response.ok) throw await failure(response)
   return response
 }

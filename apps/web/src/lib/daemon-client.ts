@@ -2,18 +2,23 @@
 // client bundle; browser code calls /api through lib/api.ts). It forwards the browser's session
 // cookie and nothing else, so loaders can read; every write goes through the /api forwarder.
 
-import { publicOriginConfig } from '@bazilion/api-types'
+import { ADDRESS_HEADER, ADDRESS_PUBLIC } from '@bazilion/api-types'
 import { type BazilionClient, createClient } from '@bazilion/client'
-import { getCookie } from '@tanstack/react-start/server'
+import { getCookie, getRequestHeader } from '@tanstack/react-start/server'
+import { admittedAddress } from './address'
 
 export const DAEMON_BASE_URL = process.env.BAZILION_DAEMON ?? 'http://127.0.0.1:4321'
 
 export function daemonClient(): BazilionClient {
-  const { sessionCookie } = publicOriginConfig(process.env.BAZILION_PUBLIC_ORIGIN)
+  // The session of the address the page was asked for (lib/address.ts), said to the daemon too.
+  const { sessionCookie, production } = admittedAddress(getRequestHeader('host'))
   const session = getCookie(sessionCookie)
   return createClient({
     serverUrl: DAEMON_BASE_URL,
     token: null,
-    headers: session ? { cookie: `${sessionCookie}=${session}` } : {},
+    headers: {
+      ...(session ? { cookie: `${sessionCookie}=${session}` } : {}),
+      ...(production ? { [ADDRESS_HEADER]: ADDRESS_PUBLIC } : {}),
+    },
   })
 }

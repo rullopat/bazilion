@@ -1,5 +1,7 @@
-// The origin the web gateway serves (BAZILION_PUBLIC_ORIGIN) and the cookie names that follow from
-// it. The daemon and the gateway both read it here, so they always agree.
+// Bazilion's two addresses and the cookie names that follow from each. The computer itself always
+// reaches it over plain HTTP on loopback. Other devices reach it at one HTTPS origin that a private
+// gateway serves (BAZILION_PUBLIC_ORIGIN: the daemon's environment, else the stored setting). The
+// daemon and the web server both read the rule here, so they always agree.
 
 export interface PublicOriginConfig {
   /** The exact HTTPS origin, or null for loopback development. */
@@ -47,4 +49,32 @@ export function publicOriginConfig(raw: string | undefined): PublicOriginConfig 
 
 export function isLoopbackHost(hostname: string): boolean {
   return ['127.0.0.1', 'localhost', '[::1]', '::1'].includes(hostname)
+}
+
+/** The address of the computer itself: loopback, plain HTTP. */
+export const LOCAL_ADDRESS: PublicOriginConfig = publicOriginConfig(undefined)
+
+/**
+ * The header in which the web server tells the daemon that a browser came by the public address
+ * (`ADDRESS_PUBLIC`): the daemon never sees the host a browser named. The web server removes
+ * whatever a client sent under this name.
+ */
+export const ADDRESS_HEADER = 'x-bazilion-address'
+export const ADDRESS_PUBLIC = 'public'
+
+/**
+ * What a proxy adds to a request it forwards. Tailscale Serve sets the `x-forwarded-` ones on
+ * everything it passes on, whatever host the device named: a request that carries one did not
+ * come from this computer's own browser.
+ */
+export const FORWARDING_HEADERS = [
+  'forwarded',
+  'x-forwarded-for',
+  'x-forwarded-host',
+  'x-forwarded-proto',
+] as const
+
+/** What `GET /api/gateway/address?host=…` answers: whether `host` is the public address's. */
+export interface PublicAddressResponse {
+  public: boolean
 }
