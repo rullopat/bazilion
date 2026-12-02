@@ -81,7 +81,13 @@ const FOCUSED = `(() => {
   if (!el || el === document.body) return null
   // A field may show the focus on the box around it (focus-within), so two levels up count too.
   const boxes = [el, el.parentElement, el.parentElement?.parentElement].filter(Boolean)
+  // A ring that fades in is read where it ends: a slow computer reads it before it shows.
+  const settle = () => {
+    for (const animation of document.getAnimations())
+      if (animation instanceof CSSTransition) animation.finish()
+  }
   const look = () =>
+    (settle(),
     boxes.map((box) => {
       const style = getComputedStyle(box)
       return [
@@ -90,7 +96,7 @@ const FOCUSED = `(() => {
         style.borderColor,
         style.backgroundColor,
       ].join('|')
-    })
+    }))
   const focused = look()
   el.blur()
   const unfocused = look()
@@ -733,11 +739,12 @@ test('Teams and Agents move in the list and stay there; the list is as wide as i
   // The page shows the order the daemon keeps.
   const rail = session.page.getByRole('navigation', { name: 'Teams and agents' })
   await pw(rail.locator('summary').first()).toContainText(second.name)
-  // Back as it was, for the other tests.
+  // Back as it was, for the other tests, and shown so: the page redraws the list when it hears.
   await instance.api('/api/teams/order', {
     method: 'PUT',
     body: { ids: before.map((team) => team.id) },
   })
+  await pw(rail.locator('summary').first()).toContainText(before[0]?.name ?? '')
 
   const handle = session.page.getByRole('separator', { name: 'Width of the list of Teams' })
   await handle.focus()
