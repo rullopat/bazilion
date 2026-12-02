@@ -5,7 +5,12 @@
 // remote clients all talk to it over HTTP.
 
 import { writeSync } from 'node:fs'
-import { isLoopbackHost, publicOriginConfig, UPDATE_EXIT_CODE } from '@bazilion/api-types'
+import {
+  DEFAULT_DAEMON_PORT,
+  isLoopbackHost,
+  publicOriginConfig,
+  UPDATE_EXIT_CODE,
+} from '@bazilion/api-types'
 import { serve } from '@hono/node-server'
 import { createApp } from './app.ts'
 import {
@@ -34,7 +39,7 @@ import { startUserQueuePump } from './lib/user-queue.ts'
 import { homeContainerPrefix, removeDockerContainers } from './runtime/shell/docker.ts'
 
 const host = process.env.HOST ?? '127.0.0.1'
-const port = Number.parseInt(process.env.PORT ?? '4321', 10)
+const port = Number.parseInt(process.env.PORT ?? String(DEFAULT_DAEMON_PORT), 10)
 // A public address named in the environment, before the home is opened. One that is stored is
 // left aside by a daemon that listens beyond this computer (lib/public-origin.ts).
 if (publicOriginConfig(process.env.BAZILION_PUBLIC_ORIGIN).production && !isLoopbackHost(host)) {
@@ -46,7 +51,8 @@ if (publicOriginConfig(process.env.BAZILION_PUBLIC_ORIGIN).production && !isLoop
 // refuses this home even before the port is bound.
 let releasePidFile: () => void
 try {
-  releasePidFile = claimDaemonPidFile(resolvePaths().home)
+  // A port the system picks (`PORT=0`, in tests) is not known yet, and not named.
+  releasePidFile = claimDaemonPidFile(resolvePaths().home, port > 0 ? port : undefined)
 } catch (error) {
   console.error('bazilion daemon failed to start:', error instanceof Error ? error.message : error)
   process.exit(1)

@@ -2,7 +2,7 @@ import { type ChildProcess, spawn } from 'node:child_process'
 import { existsSync, fstatSync } from 'node:fs'
 import { connect } from 'node:net'
 import { join } from 'node:path'
-import { UPDATE_EXIT_CODE } from '@bazilion/api-types'
+import { DEFAULT_DAEMON_PORT, DEFAULT_WEB_PORT, UPDATE_EXIT_CODE } from '@bazilion/api-types'
 import { defineCommand } from 'citty'
 import pkg from '../../package.json' with { type: 'json' }
 import { resolveCliPaths } from '../paths.ts'
@@ -143,9 +143,9 @@ export const dashboardCommand = defineCommand({
     description: 'Start the bazilion daemon and bundled web UI',
   },
   args: {
-    port: { type: 'string', description: 'Web UI port (default 4322)' },
+    port: { type: 'string', description: `Web UI port (default ${DEFAULT_WEB_PORT})` },
     host: { type: 'string', description: 'Web UI host (default 127.0.0.1)' },
-    'daemon-port': { type: 'string', description: 'Daemon port (default 4321)' },
+    'daemon-port': { type: 'string', description: `Daemon port (default ${DEFAULT_DAEMON_PORT})` },
     'daemon-host': { type: 'string', description: 'Daemon host (default 127.0.0.1)' },
     open: {
       type: 'boolean',
@@ -155,9 +155,9 @@ export const dashboardCommand = defineCommand({
   },
   async run({ args }) {
     const webHost = args.host ?? '127.0.0.1'
-    const webPort = args.port ?? '4322'
+    const webPort = args.port ?? String(DEFAULT_WEB_PORT)
     const daemonHost = args['daemon-host'] ?? '127.0.0.1'
-    const daemonPort = args['daemon-port'] ?? '4321'
+    const daemonPort = args['daemon-port'] ?? String(DEFAULT_DAEMON_PORT)
     const daemonUrl = `http://${daemonHost}:${daemonPort}`
     const webUrl = `http://${webHost}:${webPort}`
 

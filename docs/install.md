@@ -26,7 +26,7 @@ It needs nothing installed first, and asks for no password. On a Mac, open **Ter
 Running the line again updates Bazilion to the latest release and restarts it; a running Bazilion
 also says when a release is out and updates itself ([upgrading](upgrades.md)). Settings, all
 optional: `BAZILION_VERSION` (a release instead of the latest), `BAZILION_PORT` and
-`BAZILION_DAEMON_PORT` (4322 and 4321 otherwise), `BAZILION_NO_OPEN=1` (print the sign-in link
+`BAZILION_DAEMON_PORT` (22945 and 22946 otherwise), `BAZILION_NO_OPEN=1` (print the sign-in link
 instead of opening it), and `BAZILION_PACKAGE` (a package file to install, for testing).
 
 With Node.js 26.12.1 or a later 26.x already installed, `npm install -g bazilion` works as well;
@@ -72,6 +72,16 @@ Run `bazilion service install` again after moving the install; it restarts the s
 and removes it, and keeps your data. `bazilion open` starts a stopped service, then opens the web
 UI. A Bazilion already running on the same ports keeps them, as on a Mac. A home other than
 `~/.bazilion` gets a service of its own, named after it.
+
+## Ports
+
+Bazilion listens on this computer only: the web UI on `127.0.0.1:22945`, and the daemon behind it
+on `127.0.0.1:22946`, ports that developer tools do not take by themselves. `--port` and
+`--daemon-port` choose others for `bazilion dashboard`, `bazilion app install` and
+`bazilion service install` (for the installer, `BAZILION_PORT` and `BAZILION_DAEMON_PORT`). The app
+and the service keep the ports chosen when they are installed again; on the defaults they name
+none, and follow them. A service installed before 0.73.0, on 4322 and 4321, moves to the new ones
+when it is installed again. The CLI finds the daemon of its home on whatever port it runs.
 
 ## Signing in
 

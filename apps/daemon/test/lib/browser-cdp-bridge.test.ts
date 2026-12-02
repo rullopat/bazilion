@@ -239,7 +239,7 @@ test('an upgrade is let in on the secret path alone, without an Origin, and only
     expect(await upgradeStatus(base + path), path).toBe(404)
   }
   // A page in some browser that learned the address still says where it comes from.
-  expect(await upgradeStatus(endpoint, { origin: 'http://127.0.0.1:4322' })).toBe(403)
+  expect(await upgradeStatus(endpoint, { origin: 'http://127.0.0.1:22945' })).toBe(403)
   expect(await upgradeStatus(endpoint, { headers: { origin: 'null' } })).toBe(403)
   // None of the refusals took the place of the one client.
   const client = new WebSocket(endpoint)

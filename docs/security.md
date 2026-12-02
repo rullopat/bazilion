@@ -7,7 +7,7 @@ where commands run, which a new installation is asked on its first-run page.
 
 ## Who can reach Bazilion
 
-- **The daemon and the web UI listen on this computer only** (`127.0.0.1:4321` and `:4322`).
+- **The daemon and the web UI listen on this computer only** (`127.0.0.1:22946` and `:22945`).
   They can be told to listen elsewhere (`HOST`, `bazilion dashboard --host` and
   `--daemon-host`); Bazilion warns and goes on, so do not: a token would be all that stands
   between your network and your Agents. From another device, use the [private gateway](private-gateway.md) (Tailscale Serve):

@@ -10,7 +10,7 @@ in a short-lived worker process that drives the embedded Pi agent engine.
 CLI (@bazilion/client) ── bearer token ──────────────────┐
                                                          ▼
 Browser ── session + CSRF cookies ── web UI ──────── daemon ─── SQLite + files
-                                     :4322            :4321
+                                     :22945           :22946
                                                          │
                                        ┌─────────────────┴──────────────┐
                                        ▼                                ▼
@@ -46,6 +46,7 @@ helpers (pidfile, schema), and CLI tests reach into the daemon for setup.
   bazilion.db                 # every record, settings, encrypted secrets, tokens, saved results
   auth.json                   # bootstrap token; the CLI's remote target after `bazilion login`
   daemon.pid                  # PID of the running daemon
+  daemon.port                 # the port it listens on, which the CLI finds it at
   agents/<id>/                # SOUL.md IDENTITY.md [BOOTSTRAP.md], sessions/, uploads/
   teams/<slug>/               # Team workspace (a directory, or a symlink to a project); memory/
   profiles/<id>/              # Agent templates

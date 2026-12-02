@@ -11,7 +11,7 @@ functions use it to reach the loopback daemon; the published `bazilion` package 
 import { ApiClientError, createClient } from '@bazilion/client'
 import type { ChatFrame } from '@bazilion/api-types'
 
-const client = createClient({ serverUrl: 'http://127.0.0.1:4321', token })
+const client = createClient({ serverUrl: 'http://127.0.0.1:22946', token })
 const agents = await client.get('/api/agents')
 for await (const frame of client.stream<ChatFrame>('POST', `/api/agents/${id}/chat`, {
   message: 'say hi',

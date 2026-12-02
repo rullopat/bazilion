@@ -364,6 +364,7 @@ test('a turn that ended is announced with what the Agent said, or why it stopped
   notifyTurnEnd({
     agentId: 'ada',
     agentName: 'Ada',
+    conversationId: 'c1',
     failure: null,
     reply: 'The report\nis in  results.',
   })
@@ -374,13 +375,15 @@ test('a turn that ended is announced with what the Agent said, or why it stopped
     title: 'Ada has finished',
     body: 'The report is in results.',
     tag: 'turn_end:ada',
-    url: '/?agent=ada',
+    // Not the conversation Ada is in (she has none here): it opens to be read.
+    url: '/?agent=ada&conversation=c1',
   })
   // An undelivered one gives way to the Agent's next: the same topic.
   expect(first.headers.get('topic')).toMatch(/^[\w-]{32}$/)
   notifyTurnEnd({
     agentId: 'ada',
     agentName: 'Ada',
+    conversationId: 'c1',
     failure: 'The provider refused the key.',
     reply: '',
   })
@@ -391,15 +394,12 @@ test('a turn that ended is announced with what the Agent said, or why it stopped
     body: 'The provider refused the key.',
   })
 
-  expect(turnEndMessage({ agentId: 'a', agentName: 'Ada', failure: null, reply: '' }).body).toBe(
-    'Its reply is in the conversation.',
-  )
-  const long = turnEndMessage({
-    agentId: 'a',
-    agentName: 'Ada',
-    failure: null,
-    reply: 'x'.repeat(900),
-  })
+  const end = { agentId: 'a', agentName: 'Ada', conversationId: 'c1', failure: null, reply: '' }
+  expect(turnEndMessage(end, 'c1').body).toBe('Its reply is in the conversation.')
+  // The conversation the Agent is in opens as it is; another one is named.
+  expect(turnEndMessage(end, 'c1').url).toBe('/?agent=a')
+  expect(turnEndMessage(end, 'c2').url).toBe('/?agent=a&conversation=c1')
+  const long = turnEndMessage({ ...end, reply: 'x'.repeat(900) }, 'c1')
   expect(Array.from(long.body)).toHaveLength(240)
   expect(long.body.endsWith('…')).toBe(true)
 
@@ -432,7 +432,7 @@ test('a finished turn held back while a page had the focus is sent if no page wa
   const phone = browser()
   await subscribe(phone, device)
   const notifier = startPushNotifier(ctx.db, 0)
-  const ada = { agentId: 'ada', agentName: 'Ada', failure: null }
+  const ada = { agentId: 'ada', agentName: 'Ada', conversationId: 'c1', failure: null }
   try {
     // The phone said it has the focus, was locked without another word, and the turn ended.
     const start = Date.now() - 60_000
@@ -460,7 +460,7 @@ test('a finished turn that was on a screen is never sent', async () => {
   const phone = browser()
   await subscribe(phone, makeDevice())
   const notifier = startPushNotifier(ctx.db, 0)
-  const ada = { agentId: 'ada', agentName: 'Ada', failure: null }
+  const ada = { agentId: 'ada', agentName: 'Ada', conversationId: 'c1', failure: null }
   const settle = () => new Promise((resolve) => setTimeout(resolve, 80))
   try {
     const start = Date.now()
@@ -499,14 +499,14 @@ test('of two finished turns of one Agent held back, the later one is sent', asyn
   const phone = browser()
   await subscribe(phone, device)
   const notifier = startPushNotifier(ctx.db, 0)
-  const ada = { agentId: 'ada', agentName: 'Ada', failure: null }
+  const ada = { agentId: 'ada', agentName: 'Ada', conversationId: 'c1', failure: null }
   try {
     const start = Date.now()
     notePresence(phone.id, true, start)
     notifyTurnEnd({ ...ada, reply: 'First.' }, start + 1_000)
     notifyTurnEnd({ ...ada, reply: 'Second.' }, start + 2_000)
     notifyTurnEnd(
-      { agentId: 'bob', agentName: 'Bob', failure: null, reply: 'Mine.' },
+      { agentId: 'bob', agentName: 'Bob', conversationId: 'c2', failure: null, reply: 'Mine.' },
       start + 3_000,
     )
     // Long after: the page was never heard from again.

@@ -9,6 +9,7 @@
 // follow an update.
 
 import {
+  DEFAULT_DAEMON_PORT,
   FORWARDING_HEADERS,
   isLoopbackHost,
   LOCAL_ADDRESS,
@@ -59,7 +60,7 @@ function namesThisComputer(host: string): boolean {
 
 /** Whether `host` is the public address's; null when the daemon cannot be asked and it is not the one remembered. */
 async function daemonSaysPublic(host: string): Promise<boolean | null> {
-  const daemon = process.env.BAZILION_DAEMON ?? 'http://127.0.0.1:4321'
+  const daemon = process.env.BAZILION_DAEMON ?? `http://127.0.0.1:${DEFAULT_DAEMON_PORT}`
   try {
     const response = await fetch(`${daemon}/api/gateway/address?${new URLSearchParams({ host })}`)
     if (response.ok) {

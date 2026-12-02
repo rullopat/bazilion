@@ -86,7 +86,7 @@ function cookieHeader(response: Response): string {
 test('a new home has no address for other devices, and says so to who asks', async () => {
   const { app, bearer, isPublic } = await open()
   expect(await isPublic('bazilion.example.ts.net')).toBe(false)
-  expect(await isPublic('127.0.0.1:4322')).toBe(false)
+  expect(await isPublic('127.0.0.1:22945')).toBe(false)
   expect(await isPublic('')).toBe(false)
   // No host named at all.
   expect((await app.request('/api/gateway/address')).status).toBe(200)
@@ -141,7 +141,7 @@ test.each([
   ['no address at all', 'bazilion.example.ts.net'],
   ['a question after it', 'https://bazilion.example.ts.net/?token=1'],
   ['no name', 'https://'],
-  ['this computer by number', 'https://127.0.0.1:4322'],
+  ['this computer by number', 'https://127.0.0.1:22945'],
   ['this computer by name', 'https://localhost'],
   ['a name of this computer alone', 'https://bazilion.localhost'],
 ])('an address with %s is refused and nothing is stored', async (_what, value) => {

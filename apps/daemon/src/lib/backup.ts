@@ -6,7 +6,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { UPDATE_FILE } from '@bazilion/api-types'
 import { create } from 'tar'
 import { type BazilionDb, type Paths, webTokenRepo } from '../core/index.ts'
-import { DAEMON_PID_FILE } from './daemon-liveness.ts'
+import { DAEMON_PID_FILE, DAEMON_PORT_FILE } from './daemon-liveness.ts'
 
 export interface BackupSnapshot {
   directory: string
@@ -131,8 +131,8 @@ async function takeSnapshot(db: BazilionDb, holder?: string): Promise<BackupSnap
 
 /**
  * tar.gz of the home with the snapshot as `bazilion.db` and the `auth.json` taken with it. Left
- * out: the live database and its journals, the live `auth.json`, the pidfile, qmd indexes
- * (rebuilt from their Markdown) and browser profiles (they hold site logins).
+ * out: the live database and its journals, the live `auth.json`, the pidfile and the port file,
+ * qmd indexes (rebuilt from their Markdown) and browser profiles (they hold site logins).
  */
 export function createBackupArchive(paths: Paths, snapshot: BackupSnapshot) {
   const snapshotPath = resolve(snapshot.database)
@@ -156,6 +156,7 @@ export function createBackupArchive(paths: Paths, snapshot: BackupSnapshot) {
           // What a cut-short write of auth.json left beside it.
           /^auth\.json\.\d+\.partial$/.test(entry) ||
           entry === DAEMON_PID_FILE ||
+          entry === DAEMON_PORT_FILE ||
           /^teams\/[^/]+\/memory\/\.qmd-index\.sqlite/.test(entry) ||
           entry === 'browsers' ||
           entry.startsWith('browsers/') ||

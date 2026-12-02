@@ -105,6 +105,7 @@ type Origin = Pick<TurnRequest, never> &
         origin: 'trigger' | 'inbox' | 'wake'
         claim: { controller: AbortController }
         forOwner?: boolean
+        conversationId?: string
       }
     | {
         origin: 'helper'
@@ -134,7 +135,13 @@ test('a turn the owner started tells their devices what the Agent said', async (
   worker([done('The report is ready.')])
   await run(http)
   expect(ended).toEqual([
-    { agentId, agentName: 'Ada', failure: null, reply: 'The report is ready.' },
+    {
+      agentId,
+      agentName: 'Ada',
+      conversationId: expect.any(String),
+      failure: null,
+      reply: 'The report is ready.',
+    },
   ])
 })
 
@@ -155,8 +162,30 @@ test("a schedule's run tells their devices, unless the schedule is quiet", async
   await run({ origin: 'trigger', claim: { controller: new AbortController() }, forOwner: true })
   await run({ origin: 'trigger', claim: { controller: new AbortController() }, forOwner: false })
   expect(ended).toEqual([
-    { agentId, agentName: 'Ada', failure: null, reply: 'Three new threads about ATS pricing.' },
+    {
+      agentId,
+      agentName: 'Ada',
+      conversationId: expect.any(String),
+      failure: null,
+      reply: 'Three new threads about ATS pricing.',
+    },
   ])
+})
+
+test('a run in a conversation the Agent has left names that conversation', async () => {
+  const { startConversation } = await import('../../src/lib/conversation-target.ts')
+  // The schedule was set in the first conversation; the owner has started a second one since.
+  const first = startConversation(env.db, env.paths, agentId).id
+  const second = startConversation(env.db, env.paths, agentId).id
+  worker([done('Nothing new today.')])
+  await run({
+    origin: 'trigger',
+    claim: { controller: new AbortController() },
+    forOwner: true,
+    conversationId: first,
+  })
+  await run(http)
+  expect(ended.map((end) => end.conversationId)).toEqual([first, second])
 })
 
 test('the end of work a quiet schedule or another Agent started tells nobody', async () => {
@@ -214,7 +243,13 @@ test('a request the provider refused and Pi made again is not how the turn ended
   worker([overloaded, done('The report is ready.')])
   await run(http)
   expect(ended).toEqual([
-    { agentId, agentName: 'Ada', failure: null, reply: 'The report is ready.' },
+    {
+      agentId,
+      agentName: 'Ada',
+      conversationId: expect.any(String),
+      failure: null,
+      reply: 'The report is ready.',
+    },
   ])
 })
 

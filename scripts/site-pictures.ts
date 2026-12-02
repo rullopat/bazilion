@@ -447,7 +447,7 @@ async function setupPictures(browser: Browser): Promise<void> {
       await access.page.evaluate(`{
         const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT)
         for (let node = walker.nextNode(); node; node = walker.nextNode())
-          node.textContent = node.textContent.replaceAll(${scratch}, '127.0.0.1:4322')
+          node.textContent = node.textContent.replaceAll(${scratch}, '127.0.0.1:22945')
       }`)
       const card = await access.page
         .locator('section[aria-labelledby=access-other-devices]')

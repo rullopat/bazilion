@@ -26,20 +26,20 @@ Stories exist where a number is given; the others get one when picked.
    commands run, and a security page says what is protected and what is not. Shipped in 0.69.0.
 3. **A bootstrap token that can be replaced** when it has leaked
    ([BAZ-115](../done/BAZ-115-replaceable-bootstrap-token.md)). Shipped in 0.69.0.
-4. **macOS, supported or not:** the README says "macOS is untested" while there is a Mac app.
-   Run the whole suite on macOS in CI and say supported, or leave it out of the promise.
-5. **Checked against the real services:** each provider and paid tool run once with a real key
-   before a release (`x_search` shipped checked against a stand-in only).
-6. **Skills Agents write for themselves** ([BAZ-104](../done/BAZ-104-skills-agents-write.md)).
-   Shipped in 0.70.0.
+4. **macOS, supported or not:** its unit and browser suites and the installer run in CI since
+   0.72.0 (Docker on Linux only). Open: whether the promise covers it.
+5. **Checked against the real services:** `pnpm check:real` (0.72.0) calls each provider and
+   paid tool once with the keys in the environment. Open: its first run with real keys.
+6. **Skills Agents write** ([BAZ-104](../done/BAZ-104-skills-agents-write.md)). In 0.70.0.
 7. **About you for every Team** ([BAZ-108](../done/BAZ-108-about-you-shared.md)). In 0.70.0.
 8. **Other machines, phone and tablet** ([BAZ-110](BAZ-110-machines-phone-tablet.md)). The
    phone part shipped in 0.71.0 ([BAZ-116](../done/BAZ-116-phone-and-tablet.md)); other servers
    and installs talking are open.
 9. **Updating from the web UI** ([BAZ-113](../done/BAZ-113-updating-from-the-web-ui.md)): a
    notice when a newer release exists, and one click to take it. Shipped in 0.68.0.
-10. **Housekeeping:** npm publishing without a token that expires every 90 days (open);
-    backups on a schedule ([BAZ-117](../done/BAZ-117-scheduled-backups.md), shipped in 0.71.0).
+10. **Housekeeping:** npm through its trusted publisher alone (0.72.0; `NPM_TOKEN` is left to
+    delete), backups on a schedule ([BAZ-117](../done/BAZ-117-scheduled-backups.md), 0.71.0),
+    ports away from developer tools (22945 and 22946, 0.73.0).
 11. **Closed to the other users of the computer:** an Agent's browser without an open debugging
     port ([BAZ-118](../done/BAZ-118-browser-without-open-port.md)) and a private way to report
     a vulnerability (`SECURITY.md`). Shipped in 0.71.0.
