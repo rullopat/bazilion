@@ -45,6 +45,9 @@ const TWICE = new Set([
   'connections',
   'changes',
   'files',
+  'connections-dark',
+  'changes-dark',
+  'files-dark',
 ])
 
 const [outArg, ...only] = process.argv.slice(2)
@@ -140,6 +143,8 @@ async function demoPictures(browser: Browser): Promise<void> {
     const dark = await session(browser, instance, { dark: true, cookies })
     await dark.go(`/?agent=${ids.dev}&panel=changes&file=site/styles.css`, 4500)
     await shoot(dark.page, 'workspace-dark')
+    // The homepage shows these in its dark theme.
+    await tilePictures(dark, ids, '-dark')
     await dark.close()
 
     const phone = await session(browser, instance, { width: 390, height: 844, cookies })
@@ -199,6 +204,39 @@ async function demoPictures(browser: Browser): Promise<void> {
   }
 }
 
+/**
+ * Connections, Changes and Files, the homepage's three tiles; `suffix` names another theme's
+ * (`-dark`). The review's comments are the page's own, so a new session adds them again.
+ */
+async function tilePictures(main: Session, ids: DemoIds, suffix = ''): Promise<void> {
+  if (!['connections', 'changes', 'files'].some((name) => wanted(`${name}${suffix}`))) return
+  const page = main.page
+  await main.go(`/?agent=${ids.mira}&view=connections`, 2500)
+  const pair = `pair:${[ids.mira, ids.dev].sort().join('|')}`
+  await page
+    .locator(`[data-testid="rf__edge-${pair}"] .react-flow__edge-textwrapper`)
+    .click({ force: true })
+  await page.waitForTimeout(500)
+  await shoot(page, `connections${suffix}`)
+
+  await main.go(`/?agent=${ids.dev}&view=changes&file=site/styles.css`, 1800)
+  for (const [line, text] of [
+    [14, 'Keep the old colour as a fallback for browsers without custom properties.'],
+    [31, 'The button needs a visible focus style in both themes.'],
+  ] as const) {
+    await page.getByRole('button', { name: `Comment on line ${line}`, exact: true }).click()
+    await page.getByPlaceholder(/What should change on line/).fill(text)
+    await page.getByRole('button', { name: 'Add to the review' }).click()
+  }
+  await page.waitForTimeout(400)
+  await shoot(page, `changes${suffix}`)
+
+  await main.go(`/?agent=${ids.pixel}&view=files`, 1500)
+  await page.getByRole('link', { name: 'Open cover-warm.png' }).click()
+  await page.waitForTimeout(1200)
+  await shoot(page, `files${suffix}`)
+}
+
 async function workspacePictures(main: Session, ids: DemoIds): Promise<void> {
   const page = main.page
   await main.go('/', 2500)
@@ -248,30 +286,7 @@ async function workspacePictures(main: Session, ids: DemoIds): Promise<void> {
   await main.go(`/?agent=${ids.quill}&panel=files`, 1500)
   await shoot(page, 'question')
 
-  await main.go(`/?agent=${ids.mira}&view=connections`, 2500)
-  const pair = `pair:${[ids.mira, ids.dev].sort().join('|')}`
-  await page
-    .locator(`[data-testid="rf__edge-${pair}"] .react-flow__edge-textwrapper`)
-    .click({ force: true })
-  await page.waitForTimeout(500)
-  await shoot(page, 'connections')
-
-  await main.go(`/?agent=${ids.dev}&view=changes&file=site/styles.css`, 1800)
-  for (const [line, text] of [
-    [14, 'Keep the old colour as a fallback for browsers without custom properties.'],
-    [31, 'The button needs a visible focus style in both themes.'],
-  ] as const) {
-    await page.getByRole('button', { name: `Comment on line ${line}`, exact: true }).click()
-    await page.getByPlaceholder(/What should change on line/).fill(text)
-    await page.getByRole('button', { name: 'Add to the review' }).click()
-  }
-  await page.waitForTimeout(400)
-  await shoot(page, 'changes')
-
-  await main.go(`/?agent=${ids.pixel}&view=files`, 1500)
-  await page.getByRole('link', { name: 'Open cover-warm.png' }).click()
-  await page.waitForTimeout(1200)
-  await shoot(page, 'files')
+  await tilePictures(main, ids)
 
   const settle = async () => {
     // Nothing keeps a focus ring: the picture shows the page as it rests.
@@ -528,6 +543,9 @@ try {
     'compacted-conversation',
     'recall',
     'workspace-dark',
+    'connections-dark',
+    'changes-dark',
+    'files-dark',
     'phone-waiting',
     'phone-chat',
   ]
