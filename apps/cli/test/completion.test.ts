@@ -23,7 +23,7 @@ test('completion bash prints a sourceable function + complete directive', async 
   expect(res.stdout).toContain('"team-template import")')
   expect(res.stdout).toContain('"team policy mode")')
   // Flag enumeration (at least one known flag)
-  expect(res.stdout).toContain('--profile')
+  expect(res.stdout).toContain('--template')
 })
 
 test('completion zsh wraps bashcompinit around the bash script', async () => {

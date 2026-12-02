@@ -154,7 +154,7 @@ test('a stdio server gets provider keys but never Bazilion’s own credentials',
   const secrets = openSecrets(ctx.db, ctx.authToken)
   secrets.set('ANTHROPIC_API_KEY', 'provider-key')
   secrets.set('OPENAI_CODEX_OAUTH', '{"refresh":"r","access":"a","expires":1}')
-  secrets.set('TELEGRAM_BOT_TOKEN', '123:bot')
+  secrets.set('BAZILION_TELEGRAM_BOT_TOKEN', '123:bot')
   await httpServer() // stores an MCP_TOKEN_<id> secret
   process.env.BAZILION_TOKEN = 'cli-bearer'
   process.env.COPIED_BOOTSTRAP = ctx.authToken
@@ -172,7 +172,7 @@ test('a stdio server gets provider keys but never Bazilion’s own credentials',
   expect(keys).toContain('ANTHROPIC_API_KEY')
   for (const internal of [
     'OPENAI_CODEX_OAUTH',
-    'TELEGRAM_BOT_TOKEN',
+    'BAZILION_TELEGRAM_BOT_TOKEN',
     'BAZILION_TOKEN',
     'COPIED_BOOTSTRAP',
   ])

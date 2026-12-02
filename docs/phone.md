@@ -36,7 +36,7 @@ A device is notified when:
   do, a teammate's reply to what it asked;
 - **a schedule's run ends:** every schedule, whoever set it, unless it is made quiet: **Stop
   notifying me** in its menu under Schedules, the switch when adding or changing it, or
-  `bazilion trigger notify <id> off`. What the run starts in the background tells you too.
+  `bazilion schedule notify <id> off`. What the run starts in the background tells you too.
 
 The notification starts with what the Agent said, or says why it stopped. Not: a turn you
 stopped, a Telegram turn (its reply is in Telegram), a quiet schedule, a request from another

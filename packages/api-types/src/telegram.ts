@@ -2,9 +2,9 @@ import type { Agent, TelegramAclRole } from './entities.ts'
 
 /** Body for `PUT /api/config/telegram`; the token goes to `secrets`, the chat id to `config`. */
 export interface TelegramConfigInput {
-  /** Bot token from BotFather (TELEGRAM_BOT_TOKEN). */
+  /** Bot token from BotFather (BAZILION_TELEGRAM_BOT_TOKEN). */
   botToken: string
-  /** Supergroup numeric chat id (TELEGRAM_CHAT_ID). */
+  /** Supergroup numeric chat id (BAZILION_TELEGRAM_CHAT_ID). */
   chatId: string
 }
 

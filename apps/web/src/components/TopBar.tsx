@@ -36,6 +36,7 @@ import { setThemeMode, THEME_MODES, type ThemeMode, useThemeMode } from '../lib/
 import { useUpdateStatus } from '../lib/update'
 import { BaziuLogo } from './BaziuLogo'
 import { JumpPalette } from './JumpPalette'
+import { useMenuFocus } from './menu-focus'
 import { ShortcutsDialog } from './ShortcutsDialog'
 
 /** The pages each place covers, for marking it as the current one. */
@@ -218,6 +219,7 @@ function SessionMenu() {
   const mode = useThemeMode()
   const notifications = useNotificationsState()
   const [error, setError] = useState<string | null>(null)
+  const focus = useMenuFocus()
 
   async function logout() {
     setError(null)
@@ -232,7 +234,7 @@ function SessionMenu() {
   return (
     <>
       <DropdownMenuPrimitive.Root>
-        <DropdownMenuPrimitive.Trigger asChild>
+        <DropdownMenuPrimitive.Trigger asChild ref={focus.trigger}>
           <button
             type="button"
             aria-label="Theme, notifications and log out"
@@ -244,6 +246,7 @@ function SessionMenu() {
         </DropdownMenuPrimitive.Trigger>
         <DropdownMenuPrimitive.Portal>
           <DropdownMenuPrimitive.Content
+            {...focus.content}
             align="end"
             sideOffset={8}
             collisionPadding={12}

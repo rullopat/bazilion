@@ -410,8 +410,8 @@ export const dashboardCommand = defineCommand({
         console.log(`starting bazilion daemon at ${daemonUrl}`)
         daemon = run('bazilion daemon', daemonEntry, {
           ...process.env,
-          HOST: daemonHost,
-          PORT: daemonPort,
+          BAZILION_DAEMON_HOST: daemonHost,
+          BAZILION_DAEMON_PORT: daemonPort,
           BAZILION_UPDATER: updater,
         })
         await waitFor(`${daemonUrl}/api/health`, 'bazilion daemon', START_MS, daemon)
@@ -434,8 +434,8 @@ export const dashboardCommand = defineCommand({
         console.log(`starting bazilion web UI at ${webUrl}`)
         const web = run('bazilion web UI', webServerEntry, {
           ...process.env,
-          WEB_HOST: webHost,
-          WEB_PORT: webPort,
+          BAZILION_HOST: webHost,
+          BAZILION_PORT: webPort,
           BAZILION_DAEMON: daemonUrl,
           BAZILION_WEB_DIST: webDist,
         })

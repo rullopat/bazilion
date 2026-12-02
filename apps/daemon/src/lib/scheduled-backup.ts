@@ -265,7 +265,7 @@ function scheduledIn(dir: string): ScheduledArchive[] {
 
 /** Why a run cannot start with these settings, or null. */
 function refusal(settings: BackupSettings, home: string): string | null {
-  if (settings.dir === '') return 'no folder is named (BACKUP_DIR)'
+  if (settings.dir === '') return 'no folder is named (BAZILION_BACKUP_DIR)'
   if (insideHome(home, settings.dir))
     return `the folder ${settings.dir} is inside the Bazilion home (${home})`
   // Looked at again at every run: a Team may have been linked to the folder since it was named.
@@ -293,7 +293,7 @@ export async function makeScheduledBackup(
   try {
     encrypter?.addRecipient(settings.recipient)
   } catch {
-    throw new Error('BACKUP_RECIPIENT is not an age recipient (age1…)')
+    throw new Error('BAZILION_BACKUP_RECIPIENT is not an age recipient (age1…)')
   }
   try {
     mkdirSync(settings.dir, { recursive: true, mode: 0o700 })

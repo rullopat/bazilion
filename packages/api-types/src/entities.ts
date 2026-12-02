@@ -277,7 +277,7 @@ export interface WebSession {
 /** `once` runs at `runAt` and is then done. */
 export type TriggerKind = 'interval' | 'cron' | 'once'
 
-/** Who set a schedule: the owner (Schedules, `bazilion trigger`) or the Agent (`schedule_add`). */
+/** Who set a schedule: the owner (Schedules, `bazilion schedule`) or the Agent (`schedule_add`). */
 export type TriggerSetBy = 'owner' | 'agent'
 
 export interface AgentTrigger {

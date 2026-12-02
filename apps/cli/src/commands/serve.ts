@@ -35,8 +35,8 @@ export const serveCommand = defineCommand({
       ...process.env,
       BAZILION_UPDATER: JSON.stringify(updaterFor(describeInstall(), false)),
     }
-    if (args.port) env.PORT = args.port
-    if (args.host) env.HOST = args.host
+    if (args.port) env.BAZILION_DAEMON_PORT = args.port
+    if (args.host) env.BAZILION_DAEMON_HOST = args.host
     console.log("web UI: run 'bazilion dashboard' (it reuses this daemon)")
 
     // The daemon prints its own startup log and handles SIGINT/SIGTERM; Ctrl+C reaches it

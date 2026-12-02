@@ -127,7 +127,7 @@ export const doctorCommand = defineCommand({
       if (!hasProfiles) {
         todo.push('  - connect a provider: bazilion provider connect <provider>')
         todo.push(
-          '    (anthropic, openai, google, openai-codex after `bazilion auth openai login`,',
+          '    (anthropic, openai, google, openai-codex after `bazilion provider chatgpt login`,',
         )
         todo.push('    or a local lmstudio / ollama; `bazilion provider list --all` has the rest)')
       }
@@ -139,7 +139,7 @@ export const doctorCommand = defineCommand({
           '    as you, with nothing isolated). A new installation is asked; nothing is assumed.',
         )
       }
-      if (!hasAgents) todo.push('  - spawn an agent: bazilion agent spawn --profile <id>')
+      if (!hasAgents) todo.push('  - spawn an agent: bazilion agent spawn --template <id>')
       for (const line of todo) console.log(line)
     }
   },
@@ -154,7 +154,7 @@ export function backupDoctorLines(report: Partial<Pick<HealthReport, 'backup'>>)
     return [checkLine(`scheduled backup (${backup.schedule})`, false, terminalSafe(backup.failure))]
   }
   return backup.schedule === 'off'
-    ? ['  - scheduled backup (BACKUP_SCHEDULE=off): bazilion backup status']
+    ? ['  - scheduled backup (BAZILION_BACKUP_SCHEDULE=off): bazilion backup status']
     : [checkLine(`scheduled backup (${backup.schedule})`, true)]
 }
 

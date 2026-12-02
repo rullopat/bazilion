@@ -67,8 +67,8 @@ export function OtherDevicesCard({
       <CardBody>
         {leftAside && (
           <Notice tone="warning" title="The address is saved, and Bazilion does not answer at it.">
-            Bazilion is set to listen beyond this computer (<code>HOST</code> or{' '}
-            <code>WEB_HOST</code>), where a device could reach it without the gateway. Have it
+            Bazilion is set to listen beyond this computer (<code>BAZILION_DAEMON_HOST</code> or{' '}
+            <code>BAZILION_HOST</code>), where a device could reach it without the gateway. Have it
             listen on <code>127.0.0.1</code> again.
           </Notice>
         )}

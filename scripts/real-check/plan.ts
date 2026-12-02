@@ -449,7 +449,6 @@ export function daemonEnvironment(env: Env, without: readonly string[] = []): No
     if (value === undefined || without.includes(name)) continue
     if (/^(BAZILION|TELEGRAM|BROWSER|BACKUP)_/.test(name)) continue
     if (NOT_PROVIDER_SETTINGS.has(name)) continue
-    if (['HOST', 'PORT', 'WEB_HOST', 'WEB_PORT'].includes(name)) continue
     kept[name] = value
   }
   return kept

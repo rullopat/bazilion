@@ -1,4 +1,4 @@
-// Which browser binary to launch: BROWSER_EXECUTABLE_PATH when set, otherwise
+// Which browser binary to launch: BAZILION_BROWSER_EXECUTABLE_PATH when set, otherwise
 // the first installed Chrome, Brave, Edge or Chromium, otherwise a full
 // Chromium in Playwright's browser cache, which `install.ts` fills when
 // nothing else is found.
@@ -13,7 +13,7 @@ export interface BrowserExecutable {
 }
 
 export const NO_BROWSER_FOUND =
-  'No browser found: install Chrome, Brave, Edge or Chromium, or set BROWSER_EXECUTABLE_PATH.'
+  'No browser found: install Chrome, Brave, Edge or Chromium, or set BAZILION_BROWSER_EXECUTABLE_PATH.'
 
 const LINUX_INSTALLED: BrowserExecutable[] = [
   { path: '/usr/bin/google-chrome', name: 'Google Chrome' },
@@ -115,7 +115,9 @@ export function bundledChromium(root = playwrightCacheDir()): BrowserExecutable 
 export function findBrowserExecutable(configuredPath?: string): BrowserExecutable {
   if (configuredPath) {
     if (!isAbsolute(configuredPath) || !isExecutableFile(configuredPath)) {
-      throw new Error(`BROWSER_EXECUTABLE_PATH is not an executable file: ${configuredPath}`)
+      throw new Error(
+        `BAZILION_BROWSER_EXECUTABLE_PATH is not an executable file: ${configuredPath}`,
+      )
     }
     return { path: configuredPath, name: basename(configuredPath) }
   }

@@ -19,7 +19,7 @@ function executable(path: string): string {
   return path
 }
 
-test('an explicit BROWSER_EXECUTABLE_PATH wins', () => {
+test('an explicit BAZILION_BROWSER_EXECUTABLE_PATH wins', () => {
   const path = executable(join(root, 'bin', 'my-browser'))
   expect(findBrowserExecutable(path)).toEqual({ path, name: 'my-browser' })
 })
@@ -28,7 +28,9 @@ test('an explicit path that is not an executable file is an error, not a fallbac
   const plain = join(root, 'plain-file')
   writeFileSync(plain, '')
   for (const bad of [plain, join(root, 'missing'), 'relative/chrome', root]) {
-    expect(() => findBrowserExecutable(bad)).toThrow(/BROWSER_EXECUTABLE_PATH is not an executable/)
+    expect(() => findBrowserExecutable(bad)).toThrow(
+      /BAZILION_BROWSER_EXECUTABLE_PATH is not an executable/,
+    )
   }
 })
 

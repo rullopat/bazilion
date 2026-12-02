@@ -83,18 +83,18 @@ test('four tools on a new home, each with what it is doing', async () => {
   // Nothing is stored, and every setting says what is in effect.
   const browser = cards.find((card) => card.id === 'browser') as ServiceCard
   expect(browser.fields.every((entry) => !entry.set)).toBe(true)
-  expect(field(browser, 'BROWSER_ENABLED')).toMatchObject({
+  expect(field(browser, 'BAZILION_BROWSER_ENABLED')).toMatchObject({
     input: { type: 'switch', on: 'true', off: 'false', default: true },
     effective: 'true',
   })
   // "Show the browser window" is the headless setting the other way round.
-  expect(field(browser, 'BROWSER_HEADLESS')).toMatchObject({
+  expect(field(browser, 'BAZILION_BROWSER_HEADLESS')).toMatchObject({
     label: 'Show the browser window',
     input: { type: 'switch', on: 'false', off: 'true', default: false },
     effective: 'true',
     advanced: true,
   })
-  expect(field(browser, 'BROWSER_IDLE_MS')).toMatchObject({
+  expect(field(browser, 'BAZILION_BROWSER_IDLE_MS')).toMatchObject({
     input: { type: 'number', default: 900_000, unit: 'minutes', scale: 60_000 },
     effective: '900000',
   })
@@ -106,47 +106,49 @@ test('a value is checked before it is stored', async () => {
     expect(response.status, `${envVar}=${value}`).toBe(400)
     return ((await response.json()) as { error: string }).error
   }
-  expect(await refused('BROWSER_ENABLED', 'maybe')).toBe('BROWSER_ENABLED must be true or false')
+  expect(await refused('BAZILION_BROWSER_ENABLED', 'maybe')).toBe(
+    'BAZILION_BROWSER_ENABLED must be true or false',
+  )
   expect(await refused('BAZILION_BASH_APPROVAL', 'true')).toBe(
     'BAZILION_BASH_APPROVAL must be one of: off, dangerous, review',
   )
   expect(await refused('BAZILION_WEB_SEARCH_ROUTE', 'google')).toBe(
     'BAZILION_WEB_SEARCH_ROUTE must be one of: auto, brave, searxng, tavily, exa, native, off',
   )
-  expect(await refused('BROWSER_IDLE_MS', '15 minutes')).toBe(
-    'BROWSER_IDLE_MS must be a whole number',
+  expect(await refused('BAZILION_BROWSER_IDLE_MS', '15 minutes')).toBe(
+    'BAZILION_BROWSER_IDLE_MS must be a whole number',
   )
-  expect(await refused('BROWSER_IDLE_MS', '500')).toBe(
-    'BROWSER_IDLE_MS must be from 60000 to 86400000',
+  expect(await refused('BAZILION_BROWSER_IDLE_MS', '500')).toBe(
+    'BAZILION_BROWSER_IDLE_MS must be from 60000 to 86400000',
   )
-  expect(await refused('BROWSER_MAX_SESSIONS', '0')).toBe(
-    'BROWSER_MAX_SESSIONS must be from 1 to 64',
+  expect(await refused('BAZILION_BROWSER_MAX_SESSIONS', '0')).toBe(
+    'BAZILION_BROWSER_MAX_SESSIONS must be from 1 to 64',
   )
   expect(await refused('SEARXNG_URL', 'searx.example.com')).toContain('http:// or https://')
-  expect(await refused('BROWSER_EXECUTABLE_PATH', 'chromium')).toContain('full path')
+  expect(await refused('BAZILION_BROWSER_EXECUTABLE_PATH', 'chromium')).toContain('full path')
   expect(await refused('BAZILION_BASH_SANDBOX_IMAGE', 'debian bookworm')).toContain(
     'not a Docker image name',
   )
   expect(openConfig(env.db).getAll()).toEqual({})
 
   // Yes and no in their usual spellings are stored as true and false.
-  expect(((await (await set('BROWSER_ENABLED', 'No')).json()) as ServiceFieldState).value).toBe(
-    'false',
-  )
-  expect(((await (await set('BROWSER_ATTACH', 'yes')).json()) as ServiceFieldState).value).toBe(
-    'true',
-  )
-  expect((await set('BROWSER_MAX_SESSIONS', '8')).status).toBe(200)
+  expect(
+    ((await (await set('BAZILION_BROWSER_ENABLED', 'No')).json()) as ServiceFieldState).value,
+  ).toBe('false')
+  expect(
+    ((await (await set('BAZILION_BROWSER_ATTACH', 'yes')).json()) as ServiceFieldState).value,
+  ).toBe('true')
+  expect((await set('BAZILION_BROWSER_MAX_SESSIONS', '8')).status).toBe(200)
   expect((await set('SEARXNG_URL', ' https://searx.example.com ')).status).toBe(200)
   expect(openConfig(env.db).getAll()).toEqual({
-    BROWSER_ENABLED: 'false',
-    BROWSER_ATTACH: 'true',
-    BROWSER_MAX_SESSIONS: '8',
+    BAZILION_BROWSER_ENABLED: 'false',
+    BAZILION_BROWSER_ATTACH: 'true',
+    BAZILION_BROWSER_MAX_SESSIONS: '8',
     SEARXNG_URL: 'https://searx.example.com',
   })
   // An empty value clears a setting, back to its default.
-  expect((await set('BROWSER_ENABLED', '')).status).toBe(200)
-  expect(field(await tool('browser'), 'BROWSER_ENABLED')).toMatchObject({
+  expect((await set('BAZILION_BROWSER_ENABLED', '')).status).toBe(200)
+  expect(field(await tool('browser'), 'BAZILION_BROWSER_ENABLED')).toMatchObject({
     set: false,
     effective: 'true',
   })
@@ -279,30 +281,33 @@ test('commands say where they run, and whether Docker is ready before it is chos
 
 test('the browser and page reader follow their settings', async () => {
   await save({
-    BROWSER_ATTACH: 'true',
-    BROWSER_IDLE_MS: '300000',
+    BAZILION_BROWSER_ATTACH: 'true',
+    BAZILION_BROWSER_IDLE_MS: '300000',
     FIRECRAWL_API_KEY: 'fc-key-12345',
   })
   const browser = await tool('browser')
   expect(browser.state).toEqual({ label: 'On: your running Chrome', tone: 'on' })
-  expect(field(browser, 'BROWSER_IDLE_MS')).toMatchObject({ value: '300000', effective: '300000' })
+  expect(field(browser, 'BAZILION_BROWSER_IDLE_MS')).toMatchObject({
+    value: '300000',
+    effective: '300000',
+  })
   expect((await tool('web-pages')).state?.label).toBe('Built-in reader, then Firecrawl')
-  await save({ BROWSER_ENABLED: 'false' })
+  await save({ BAZILION_BROWSER_ENABLED: 'false' })
   expect((await tool('browser')).state).toEqual({ label: 'Off', tone: 'off' })
 })
 
 test('the daemon’s environment wins over what is stored, and the page says so', async () => {
-  await save({ BROWSER_HEADLESS: 'true', BAZILION_WEB_SEARCH_ROUTE: 'off' })
-  vi.stubEnv('BROWSER_HEADLESS', 'no')
+  await save({ BAZILION_BROWSER_HEADLESS: 'true', BAZILION_WEB_SEARCH_ROUTE: 'off' })
+  vi.stubEnv('BAZILION_BROWSER_HEADLESS', 'no')
   vi.stubEnv('BAZILION_WEB_SEARCH_ROUTE', 'brave')
   vi.stubEnv('BRAVE_API_KEY', 'BSA-from-the-environment')
   const browser = await tool('browser')
-  expect(field(browser, 'BROWSER_HEADLESS')).toMatchObject({
+  expect(field(browser, 'BAZILION_BROWSER_HEADLESS')).toMatchObject({
     value: 'true',
     effective: 'false',
     environment: true,
   })
-  expect(field(browser, 'BROWSER_ENABLED').environment).toBeUndefined()
+  expect(field(browser, 'BAZILION_BROWSER_ENABLED').environment).toBeUndefined()
   const search = await tool('web-search')
   expect(search.state).toEqual({ label: 'Using Brave', tone: 'on' })
   expect(field(search, 'BRAVE_API_KEY')).toMatchObject({ set: false, environment: true })
@@ -311,21 +316,24 @@ test('the daemon’s environment wins over what is stored, and the page says so'
 
 test('a value stored before values were checked is flagged when the daemon cannot use it', async () => {
   const config = openConfig(env.db)
-  config.set('BROWSER_MAX_SESSIONS', 'abc')
-  config.set('BROWSER_ENABLED', 'no')
-  config.set('BROWSER_IDLE_MS', '30000')
+  config.set('BAZILION_BROWSER_MAX_SESSIONS', 'abc')
+  config.set('BAZILION_BROWSER_ENABLED', 'no')
+  config.set('BAZILION_BROWSER_IDLE_MS', '30000')
   config.set('BAZILION_BASH_APPROVAL', 'Dangerous')
   const browser = await tool('browser')
   // Not a number: the default applies, and the page offers to replace it.
-  expect(field(browser, 'BROWSER_MAX_SESSIONS')).toMatchObject({
+  expect(field(browser, 'BAZILION_BROWSER_MAX_SESSIONS')).toMatchObject({
     value: 'abc',
     effective: '4',
     unusable: true,
   })
   // Another spelling of "no", and a number below what the page offers: both are honoured.
-  expect(field(browser, 'BROWSER_ENABLED')).toMatchObject({ value: 'no', effective: 'false' })
-  expect(field(browser, 'BROWSER_ENABLED').unusable).toBeUndefined()
-  expect(field(browser, 'BROWSER_IDLE_MS').unusable).toBeUndefined()
+  expect(field(browser, 'BAZILION_BROWSER_ENABLED')).toMatchObject({
+    value: 'no',
+    effective: 'false',
+  })
+  expect(field(browser, 'BAZILION_BROWSER_ENABLED').unusable).toBeUndefined()
+  expect(field(browser, 'BAZILION_BROWSER_IDLE_MS').unusable).toBeUndefined()
   // A mistyped mode stops every command: the card says so, and the setting is flagged.
   const commands = await tool('commands')
   expect(commands.state).toEqual({ label: 'Not usable', tone: 'warning' })

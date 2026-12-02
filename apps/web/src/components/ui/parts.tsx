@@ -14,6 +14,7 @@ import { DropdownMenu } from 'radix-ui'
 import type { ComponentProps, ReactNode } from 'react'
 import type { Tone } from '../../lib/model-facts'
 import { cn } from '../../lib/utils'
+import { useMenuFocus } from '../menu-focus'
 
 const CHIP: Record<Tone, string> = {
   success: 'bg-success/10 text-success',
@@ -513,9 +514,11 @@ export function RowMenu({
   disabled?: boolean
 }) {
   const shown = items.filter((item): item is RowMenuItem => Boolean(item))
+  const focus = useMenuFocus()
   return (
     <DropdownMenu.Root>
       <DropdownMenu.Trigger
+        ref={focus.trigger}
         aria-label={label}
         disabled={disabled}
         className="inline-flex size-9 shrink-0 items-center justify-center rounded-lg border border-transparent text-muted-foreground transition-colors hover:border-border hover:bg-card hover:text-foreground disabled:opacity-50 data-[state=open]:border-border data-[state=open]:bg-card data-[state=open]:text-foreground"
@@ -524,6 +527,7 @@ export function RowMenu({
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>
         <DropdownMenu.Content
+          {...focus.content}
           align="end"
           sideOffset={6}
           className="z-50 min-w-[13rem] max-w-[calc(100vw-1.5rem)] rounded-xl border border-border bg-popover p-1.5 text-popover-foreground shadow-baziu-lg"

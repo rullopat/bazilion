@@ -18,7 +18,7 @@ import { defineCommand } from 'citty'
 import { createClient } from '../client.ts'
 import { apiPath, positional, printRows } from '../command-helpers.ts'
 
-const profileArg = positional('Profile id')
+const templateArg = positional('Agent template id')
 
 function splitCsv(v: string | undefined): string[] | undefined {
   if (!v) return undefined
@@ -36,9 +36,9 @@ function parseSkillsMode(v: string | undefined): SkillsMode | undefined {
 }
 
 const createCmd = defineCommand({
-  meta: { name: 'create', description: 'Create a new profile' },
+  meta: { name: 'create', description: 'Create an Agent template' },
   args: {
-    id: positional('Profile slug'),
+    id: positional('Agent template id, a slug'),
     name: { type: 'string', description: 'Display name (defaults to slug)' },
     model: {
       type: 'string',
@@ -85,24 +85,24 @@ const createCmd = defineCommand({
       bootstrap: args['skip-bootstrap'] ? null : readTemplate(args['bootstrap-file']),
     }
     const profile = await createClient().post<Profile>('/api/profiles', body)
-    console.log(`created profile ${profile.id} at ${profile.dir}`)
+    console.log(`created Agent template ${profile.id} at ${profile.dir}`)
   },
 })
 
 const listCmd = defineCommand({
-  meta: { name: 'list', description: 'List profiles' },
+  meta: { name: 'list', description: 'List Agent templates' },
   async run() {
     const list = await createClient().get<Profile[]>('/api/profiles')
     printRows(
       list.map((p) => [p.id, p.defaultModel, p.name]),
-      '(no profiles)',
+      '(no Agent templates)',
     )
   },
 })
 
 const showCmd = defineCommand({
-  meta: { name: 'show', description: 'Show profile details' },
-  args: { id: profileArg },
+  meta: { name: 'show', description: 'Show an Agent template' },
+  args: { id: templateArg },
   async run({ args }) {
     const loaded = await createClient().get<LoadedProfile>(apiPath('profiles', args.id))
     console.log(`# ${loaded.profile.id}`)
@@ -127,9 +127,9 @@ const showCmd = defineCommand({
 })
 
 const editCmd = defineCommand({
-  meta: { name: 'edit', description: 'Open a profile file in $EDITOR' },
+  meta: { name: 'edit', description: "Open an Agent template's file in $EDITOR" },
   args: {
-    id: profileArg,
+    id: templateArg,
     file: {
       type: 'string',
       default: 'SOUL.md',
@@ -171,10 +171,10 @@ const editCmd = defineCommand({
 const updateCmd = defineCommand({
   meta: {
     name: 'update',
-    description: 'Update profile settings (name, model, skills-mode, skills)',
+    description: "Update an Agent template's settings (name, model, skills-mode, skills)",
   },
   args: {
-    id: profileArg,
+    id: templateArg,
     name: { type: 'string', description: 'New display name' },
     model: { type: 'string', description: 'New default model' },
     'skills-mode': {
@@ -196,21 +196,21 @@ const updateCmd = defineCommand({
       )
     }
     const profile = await createClient().patch<Profile>(apiPath('profiles', args.id), body)
-    console.log(`updated profile ${profile.id}`)
+    console.log(`updated Agent template ${profile.id}`)
   },
 })
 
 const deleteCmd = defineCommand({
-  meta: { name: 'delete', description: 'Permanently delete a profile and its files' },
-  args: { id: profileArg },
+  meta: { name: 'delete', description: 'Permanently delete an Agent template and its files' },
+  args: { id: templateArg },
   async run({ args }) {
     await createClient().del(apiPath('profiles', args.id))
-    console.log(`deleted profile ${args.id}`)
+    console.log(`deleted Agent template ${args.id}`)
   },
 })
 
-export const profileCommand = defineCommand({
-  meta: { name: 'profile', description: 'Manage profiles' },
+export const agentTemplateCommand = defineCommand({
+  meta: { name: 'agent-template', description: 'The templates Agents are made from' },
   subCommands: {
     create: createCmd,
     list: listCmd,

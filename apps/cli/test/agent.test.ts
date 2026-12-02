@@ -16,7 +16,7 @@ beforeEach(() => server.reset())
 
 test('scaffold profile, spawn three agents, inspect', async () => {
   let r = await server.cli([
-    'profile',
+    'agent-template',
     'create',
     'p',
     '--model',
@@ -30,12 +30,12 @@ test('scaffold profile, spawn three agents, inspect', async () => {
   await server.cli(['team', 'add', 'g2'])
 
   // A1: team g1, default skills
-  r = await server.cli(['agent', 'spawn', '--profile', 'p', '--name', 'A1', '--team', 'g1'])
+  r = await server.cli(['agent', 'spawn', '--template', 'p', '--name', 'A1', '--team', 'g1'])
   expect(r.exitCode).toBe(0)
   const id1 = extractAgentId(r.stdout)
 
   // A2: team g2, attach an extra skill post-spawn
-  r = await server.cli(['agent', 'spawn', '--profile', 'p', '--name', 'A2', '--team', 'g2'])
+  r = await server.cli(['agent', 'spawn', '--template', 'p', '--name', 'A2', '--team', 'g2'])
   expect(r.exitCode).toBe(0)
   const id2 = extractAgentId(r.stdout)
   await server.cli(['agent', 'skill', 'add', id2, 'extra'])
@@ -44,7 +44,7 @@ test('scaffold profile, spawn three agents, inspect', async () => {
   r = await server.cli([
     'agent',
     'spawn',
-    '--profile',
+    '--template',
     'p',
     '--name',
     'A3',
@@ -93,8 +93,8 @@ test('scaffold profile, spawn three agents, inspect', async () => {
 })
 
 test('agent skill add/rm on the fly', async () => {
-  await server.cli(['profile', 'create', 'p', '--model', 'm'])
-  let r = await server.cli(['agent', 'spawn', '--profile', 'p'])
+  await server.cli(['agent-template', 'create', 'p', '--model', 'm'])
+  let r = await server.cli(['agent', 'spawn', '--template', 'p'])
   const id = extractAgentId(r.stdout)
 
   await server.cli(['agent', 'skill', 'add', id, 'new-skill'])
@@ -107,8 +107,8 @@ test('agent skill add/rm on the fly', async () => {
 })
 
 test('agent lifecycle: spawn -> archive -> unarchive -> delete', async () => {
-  await server.cli(['profile', 'create', 'p', '--model', 'm'])
-  let r = await server.cli(['agent', 'spawn', '--profile', 'p', '--name', 'lifecycle'])
+  await server.cli(['agent-template', 'create', 'p', '--model', 'm'])
+  let r = await server.cli(['agent', 'spawn', '--template', 'p', '--name', 'lifecycle'])
   const id = extractAgentId(r.stdout)
 
   // archive -> hidden from default list, visible under --all
@@ -142,10 +142,10 @@ test('agent lifecycle: spawn -> archive -> unarchive -> delete', async () => {
 })
 
 test('deleting an agent with a mailbox history succeeds', async () => {
-  await server.cli(['profile', 'create', 'p', '--model', 'm'])
-  let r = await server.cli(['agent', 'spawn', '--profile', 'p', '--name', 'sender'])
+  await server.cli(['agent-template', 'create', 'p', '--model', 'm'])
+  let r = await server.cli(['agent', 'spawn', '--template', 'p', '--name', 'sender'])
   const a = extractAgentId(r.stdout)
-  r = await server.cli(['agent', 'spawn', '--profile', 'p', '--name', 'receiver'])
+  r = await server.cli(['agent', 'spawn', '--template', 'p', '--name', 'receiver'])
   const b = extractAgentId(r.stdout)
 
   await server.cli(['send', a, b, 'hello'])
@@ -161,8 +161,8 @@ test('deleting an agent with a mailbox history succeeds', async () => {
 })
 
 test('agent commands accept an unambiguous UUID prefix (8 chars)', async () => {
-  await server.cli(['profile', 'create', 'p', '--model', 'm'])
-  const r = await server.cli(['agent', 'spawn', '--profile', 'p', '--name', 'prefixed'])
+  await server.cli(['agent-template', 'create', 'p', '--model', 'm'])
+  const r = await server.cli(['agent', 'spawn', '--template', 'p', '--name', 'prefixed'])
   const fullId = extractAgentId(r.stdout)
   const prefix = fullId.slice(0, 8)
 
@@ -183,8 +183,8 @@ test('agent commands accept an unambiguous UUID prefix (8 chars)', async () => {
 })
 
 test('agent list short format shows 8-char prefix, --long shows full id + profile', async () => {
-  await server.cli(['profile', 'create', 'myprofile', '--model', 'm'])
-  const r = await server.cli(['agent', 'spawn', '--profile', 'myprofile', '--name', 'alpha'])
+  await server.cli(['agent-template', 'create', 'myprofile', '--model', 'm'])
+  const r = await server.cli(['agent', 'spawn', '--template', 'myprofile', '--name', 'alpha'])
   const fullId = extractAgentId(r.stdout)
 
   const short = await server.cli(['agent', 'list'])
@@ -199,8 +199,8 @@ test('agent list short format shows 8-char prefix, --long shows full id + profil
 })
 
 test('agent move changes team membership', async () => {
-  await server.cli(['profile', 'create', 'p', '--model', 'm'])
-  let r = await server.cli(['agent', 'spawn', '--profile', 'p', '--name', 'wanderer'])
+  await server.cli(['agent-template', 'create', 'p', '--model', 'm'])
+  let r = await server.cli(['agent', 'spawn', '--template', 'p', '--name', 'wanderer'])
   const id = extractAgentId(r.stdout)
 
   await server.cli(['team', 'add', 'elsewhere'])
@@ -213,11 +213,11 @@ test('agent move changes team membership', async () => {
 })
 
 test('team order and agent order set the order every list shows', async () => {
-  await server.cli(['profile', 'create', 'p', '--model', 'anthropic:claude-opus-4-6'])
+  await server.cli(['agent-template', 'create', 'p', '--model', 'anthropic:claude-opus-4-6'])
   await server.cli(['team', 'add', 'g1'])
   await server.cli(['team', 'add', 'g2'])
   for (const name of ['A1', 'A2', 'A3'])
-    await server.cli(['agent', 'spawn', '--profile', 'p', '--name', name, '--team', 'g1'])
+    await server.cli(['agent', 'spawn', '--template', 'p', '--name', name, '--team', 'g1'])
 
   let r = await server.cli(['team', 'order', 'g2', 'g1'])
   expect(r.exitCode).toBe(0)

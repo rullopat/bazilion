@@ -149,7 +149,7 @@ test('the worker environment, and so every shell command, never carries Bazilion
   const secrets = openSecrets(env.db, 'test-auth')
   secrets.set('ANTHROPIC_API_KEY', 'provider-key')
   secrets.set('OPENAI_CODEX_OAUTH', '{"refresh":"r","access":"a","expires":1}')
-  secrets.set('TELEGRAM_BOT_TOKEN', '123:bot')
+  secrets.set('BAZILION_TELEGRAM_BOT_TOKEN', '123:bot')
   secrets.set('MCP_TOKEN_ABC123', 'mcp-bearer')
   const prior = { token: process.env.BAZILION_TOKEN, copy: process.env.COPIED_BOOTSTRAP }
   process.env.BAZILION_TOKEN = 'cli-bearer'
@@ -159,7 +159,7 @@ test('the worker environment, and so every shell command, never carries Bazilion
     expect(hosts.env.ANTHROPIC_API_KEY).toBe('provider-key')
     for (const internal of [
       'OPENAI_CODEX_OAUTH',
-      'TELEGRAM_BOT_TOKEN',
+      'BAZILION_TELEGRAM_BOT_TOKEN',
       'MCP_TOKEN_ABC123',
       'BAZILION_TOKEN',
       'COPIED_BOOTSTRAP',

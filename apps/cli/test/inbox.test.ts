@@ -21,10 +21,10 @@ afterAll(async () => {
 beforeEach(() => server.reset())
 
 async function spawnTwoAgents(): Promise<{ a: string; b: string }> {
-  await server.cli(['profile', 'create', 'p', '--model', 'm'])
-  let r = await server.cli(['agent', 'spawn', '--profile', 'p'])
+  await server.cli(['agent-template', 'create', 'p', '--model', 'm'])
+  let r = await server.cli(['agent', 'spawn', '--template', 'p'])
   const a = extractAgentId(r.stdout)
-  r = await server.cli(['agent', 'spawn', '--profile', 'p'])
+  r = await server.cli(['agent', 'spawn', '--template', 'p'])
   const b = extractAgentId(r.stdout)
   return { a, b }
 }
@@ -124,7 +124,7 @@ test('inbox read marks a message read', async () => {
 })
 
 test('inbox show fails for unknown message id', async () => {
-  await server.cli(['profile', 'create', 'p', '--model', 'm'])
+  await server.cli(['agent-template', 'create', 'p', '--model', 'm'])
   const r = await server.cli(['inbox', 'show', 'nope-not-real'])
   expect(r.exitCode).not.toBe(0)
   expect(r.stderr + r.stdout).toContain('message not found')
@@ -212,11 +212,11 @@ test('inbox lists the exchanges going on, stops one, and lists the stopped ones'
 })
 
 test('send_message from a chat turn lands unread in the peer inbox without starting its turn', async () => {
-  await server.cli(['profile', 'create', 'talker', '--model', 'lmstudio:test-model'])
+  await server.cli(['agent-template', 'create', 'talker', '--model', 'lmstudio:test-model'])
   const sender = extractAgentId(
-    (await server.cli(['agent', 'spawn', '--profile', 'talker'])).stdout,
+    (await server.cli(['agent', 'spawn', '--template', 'talker'])).stdout,
   )
-  const peer = extractAgentId((await server.cli(['agent', 'spawn', '--profile', 'talker'])).stdout)
+  const peer = extractAgentId((await server.cli(['agent', 'spawn', '--template', 'talker'])).stdout)
   const calls = mock.callCount()
   mock.push([
     toolCall('send_message', { to: peer, text: 'Please review the draft.' }),

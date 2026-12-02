@@ -30,19 +30,19 @@ function envInt(value: string | undefined, fallback: number): number {
 
 /** Whether agents get the `browser_*` tools at all (default on). */
 export function isBrowserEnabled(env: NodeJS.ProcessEnv): boolean {
-  return envBool(env.BROWSER_ENABLED, true)
+  return envBool(env.BAZILION_BROWSER_ENABLED, true)
 }
 
 export function resolveBrowserConfig(env: NodeJS.ProcessEnv): BrowserConfig {
-  const executablePath = env.BROWSER_EXECUTABLE_PATH?.trim()
-  const attachUrl = env.BROWSER_ATTACH_URL?.trim()
+  const executablePath = env.BAZILION_BROWSER_EXECUTABLE_PATH?.trim()
+  const attachUrl = env.BAZILION_BROWSER_ATTACH_URL?.trim()
   return {
-    headless: envBool(env.BROWSER_HEADLESS, true),
+    headless: envBool(env.BAZILION_BROWSER_HEADLESS, true),
     ...(executablePath ? { executablePath } : {}),
-    allowPrivate: envBool(env.BROWSER_ALLOW_PRIVATE_NETWORK, false),
-    attach: envBool(env.BROWSER_ATTACH, false),
+    allowPrivate: envBool(env.BAZILION_BROWSER_ALLOW_PRIVATE_NETWORK, false),
+    attach: envBool(env.BAZILION_BROWSER_ATTACH, false),
     ...(attachUrl ? { attachUrl } : {}),
-    idleMs: envInt(env.BROWSER_IDLE_MS, 900_000),
-    maxSessions: envInt(env.BROWSER_MAX_SESSIONS, 4),
+    idleMs: envInt(env.BAZILION_BROWSER_IDLE_MS, 900_000),
+    maxSessions: envInt(env.BAZILION_BROWSER_MAX_SESSIONS, 4),
   }
 }

@@ -75,6 +75,7 @@
 }
 
 :root {
+  color-scheme: light;
   /* Semantic tokens, mapped to Baziu colors */
   --background: #f4f1eb; /* cream */
   --foreground: #342820; /* chocolate */
@@ -97,6 +98,9 @@
   --radius: 16px;
   /* A chart's one series: sapphire with enough chroma to read as a hue (checked, not guessed). */
   --chart-bar: #2f6fa0;
+  /* Scrollbars in the page's colours: the browser's own are grey, and light in the dark theme. */
+  --scrollbar-thumb: #c9beb1; /* fawn */
+  --scrollbar-thumb-hover: #a99c8e;
 }
 
 /* Dark theme — "Mask & Moonlight".
@@ -109,49 +113,53 @@
    script in __root.tsx — it picks 'system' / 'light' / 'dark' from
    localStorage and falls back to prefers-color-scheme. */
 :root.dark {
-  /* Raw palette — re-mapped to the dark side of Baziu */
-  --color-cream: #1a140f;
-  --color-ivory: #211a13;
-  --color-frost: #3b2e24;
-  --color-fawn: #5c4a3d;
+  color-scheme: dark;
+  /* Raw palette — re-mapped to the dark side of Baziu: the warm grey-brown of the mask at dusk,
+     light enough that cards and lists stand apart from the page (asked for in 0.74.0). */
+  --color-cream: #2a241f;
+  --color-ivory: #302923;
+  --color-frost: #4b4038;
+  --color-fawn: #6f6053;
   --color-chocolate: #f5f0e8;
   --color-charcoal: #faf8f4;
-  --color-mocha: #c4b3a0;
-  --color-mocha-light: #a89789;
-  --color-sapphire: #7bb4d2;
-  --color-sapphire-deep: #5e9bba;
-  --color-sapphire-light: #a0cee3;
+  --color-mocha: #d6c7b6;
+  --color-mocha-light: #c2b3a6;
+  --color-sapphire: #8cc3de;
+  --color-sapphire-deep: #7ab3cf;
+  --color-sapphire-light: #acd5e8;
   --color-sapphire-glow: rgba(123, 180, 210, 0.18);
   --color-rose-baziu: #d89a9d;
-  --color-snow: #2a211a;
-  --color-success: #75b99a;
-  --color-warning: #d2a15d;
-  --color-danger: #e28a8e;
+  --color-snow: #37302a;
+  --color-success: #8ccbab;
+  --color-warning: #e0b678;
+  --color-danger: #efa3a6;
 
-  --shadow-baziu-sm: 0 1px 3px rgba(0, 0, 0, 0.4);
-  --shadow-baziu-md: 0 4px 12px rgba(0, 0, 0, 0.5);
-  --shadow-baziu-lg: 0 8px 30px rgba(0, 0, 0, 0.6);
+  --shadow-baziu-sm: 0 1px 3px rgba(0, 0, 0, 0.3);
+  --shadow-baziu-md: 0 4px 12px rgba(0, 0, 0, 0.35);
+  --shadow-baziu-lg: 0 8px 30px rgba(0, 0, 0, 0.45);
 
-  /* Semantic tokens */
-  --background: #1a140f;
+  /* Semantic tokens. Text keeps 4.5:1 on every surface, the tinted rows included. */
+  --background: #2a241f;
   --foreground: #f5f0e8;
-  --card: #2a211a;
+  --card: #37302a;
   --card-foreground: #f5f0e8;
-  --popover: #2a211a;
+  --popover: #37302a;
   --popover-foreground: #f5f0e8;
-  --primary: #7bb4d2;
+  --primary: #8cc3de;
   --primary-foreground: #0f0a07;
-  --chart-bar: #4a98d0;
-  --secondary: #211a13;
+  --chart-bar: #62acdf;
+  --secondary: #302923;
   --secondary-foreground: #f5f0e8;
-  --muted: #211a13;
-  --muted-foreground: #baa99b; /* 4.5:1 on the tinted rows too (a selected Agent, a diff) */
+  --muted: #302923;
+  --muted-foreground: #cfc1b4;
   --accent: rgba(123, 180, 210, 0.18);
-  --accent-foreground: #a0cee3;
-  --destructive: #d87878;
-  --border: #3b2e24;
-  --input: #3b2e24;
-  --ring: #7bb4d2;
+  --accent-foreground: #acd5e8;
+  --destructive: #ec9494;
+  --border: #4b4038;
+  --input: #4b4038;
+  --ring: #8cc3de;
+  --scrollbar-thumb: #6f6053; /* fawn */
+  --scrollbar-thumb-hover: #8a7a6c;
 }
 
 @layer base {
@@ -179,6 +187,28 @@
     overflow-y: scroll;
     overflow-x: hidden;
     scrollbar-gutter: stable;
+    /* Inherited: every scrolling list and panel takes it. */
+    scrollbar-color: var(--scrollbar-thumb) transparent;
+  }
+  /* A browser without scrollbar-color (Safari) draws them from these. */
+  @supports not (scrollbar-color: auto) {
+    ::-webkit-scrollbar {
+      width: 12px;
+      height: 12px;
+    }
+    ::-webkit-scrollbar-track,
+    ::-webkit-scrollbar-corner {
+      background: transparent;
+    }
+    ::-webkit-scrollbar-thumb {
+      border: 3px solid transparent;
+      border-radius: 999px;
+      background-color: var(--scrollbar-thumb);
+      background-clip: content-box;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background-color: var(--scrollbar-thumb-hover);
+    }
   }
   /* Workspaces lock html and body to the viewport so their panels own internal
    * scrolling. Set via the data-layout attribute in __root.tsx. */

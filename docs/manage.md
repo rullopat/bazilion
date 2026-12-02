@@ -12,7 +12,7 @@ with the reason.
 | --- | --- | --- | --- |
 | Agents | `/agents` | Find an Agent, add one, archive, restore, move to another Team, delete | `bazilion agent list\|spawn\|archive\|unarchive\|move\|delete` |
 | Teams | `/teams` | Create a Team in a new folder or on a project folder; remove an empty one | `bazilion team add\|list\|rm` |
-| Agent templates | `/templates/agents` | Create a template; edit its settings and files; add an Agent from it; delete an unused one | `bazilion profile create\|list\|show\|edit\|update\|delete` |
+| Agent templates | `/templates/agents` | Create a template; edit its settings and files; add an Agent from it; delete an unused one | `bazilion agent-template create\|list\|show\|edit\|update\|delete` |
 | Team templates | `/templates/teams` | Create a roster; arrange its Agents and connections; use it for a Team | `bazilion team-template list\|create\|show\|spawn\|rm` |
 | Skills | `/skills` | Import from OpenClaw, a folder or a ZIP file; see what Agents wrote for themselves; read and edit a skill; read the scan's findings; remove ([skills](skills.md)) | `bazilion skill list\|show\|set\|import\|rm` |
 | Usage | `/usage` | Tokens and money per day, Team, Agent and model ([usage](usage.md)) | `bazilion usage` |
@@ -32,7 +32,7 @@ gave itself in IDENTITY.md when it differs (`· calls itself Sales Director`).
 **Add an Agent** asks for a template, a Team, a name and **What is it for?**. With a role the
 Agent starts working at once: the role goes on top of its SOUL.md with who added it, and it skips
 the first-run ritual that would ask you its name and purpose. Without one it starts with that
-ritual. From the CLI: `bazilion agent spawn --profile <template> --name Ana --role "Runs the
+ritual. From the CLI: `bazilion agent spawn --template <template> --name Ana --role "Runs the
 weekly newsletter"`. Names are unique within a Team, whatever their case: adding, renaming or
 moving an Agent to a Team that has one by that name is refused (an Agent added without a name
 takes its template's, numbered when taken: `Writer 2`).

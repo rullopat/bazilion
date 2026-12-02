@@ -80,7 +80,7 @@ describe('dashboard command', () => {
           String(occupant.port),
         ],
         h.home,
-        { BAZILION_SCHEDULER: 'off', BROWSER_ENABLED: 'false' },
+        { BAZILION_SCHEDULER: 'off', BAZILION_BROWSER_ENABLED: 'false' },
       )
       const output = `${r.stdout}\n${r.stderr}`
       expect(output).toContain(`starting bazilion daemon at http://127.0.0.1:${daemonPort}`)

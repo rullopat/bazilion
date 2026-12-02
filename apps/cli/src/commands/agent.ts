@@ -17,12 +17,12 @@ import { agentSecretCommand } from './agent-secrets.ts'
 import { agentSkillCommand } from './agent-skills.ts'
 
 const spawnCmd = defineCommand({
-  meta: { name: 'spawn', description: 'Spawn an agent from a profile into a team' },
+  meta: { name: 'spawn', description: 'Spawn an Agent from an Agent template into a Team' },
   args: {
-    profile: { type: 'string', required: true, description: 'Profile id' },
-    name: { type: 'string', description: 'Agent name (defaults to profile name)' },
+    template: { type: 'string', required: true, description: 'Agent template id' },
+    name: { type: 'string', description: "Agent name (defaults to the template's name)" },
     team: { type: 'string', description: "Team to join (defaults to 'default')" },
-    model: { type: 'string', description: 'Override profile default model' },
+    model: { type: 'string', description: "Override the template's default model" },
     reasoning: {
       type: 'string',
       description: 'Reasoning level: off|minimal|low|medium|high|xhigh (default: medium)',
@@ -35,7 +35,7 @@ const spawnCmd = defineCommand({
   },
   async run({ args }) {
     const body: SpawnAgentRequest = {
-      profileId: args.profile,
+      profileId: args.template,
       name: args.name,
       model: args.model,
       reasoningLevel: args.reasoning as SpawnAgentRequest['reasoningLevel'],

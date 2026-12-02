@@ -55,22 +55,22 @@ test('team add --link fails when target does not exist', async () => {
   expect(r.stderr + r.stdout).toContain('does not exist')
 })
 
-test('team user-md set + show + clear round-trip', async () => {
-  let r = await server.cli(['team', 'user-md', 'show', 'default'])
+test('team about-you set + show + clear round-trip', async () => {
+  let r = await server.cli(['team', 'about-you', 'show', 'default'])
   expect(r.exitCode).toBe(0)
   // A Team's USER.md starts empty: the operator or its Agents write it.
   expect(r.stdout.trim()).toBe('')
 
-  r = await server.cli(['team', 'user-md', 'set', 'default', '--text', 'call me Pat'])
+  r = await server.cli(['team', 'about-you', 'set', 'default', '--text', 'call me Pat'])
   expect(r.exitCode).toBe(0)
 
-  r = await server.cli(['team', 'user-md', 'show', 'default'])
+  r = await server.cli(['team', 'about-you', 'show', 'default'])
   expect(r.stdout).toContain('call me Pat')
 
-  r = await server.cli(['team', 'user-md', 'clear', 'default'])
+  r = await server.cli(['team', 'about-you', 'clear', 'default'])
   expect(r.exitCode).toBe(0)
 
-  r = await server.cli(['team', 'user-md', 'show', 'default'])
+  r = await server.cli(['team', 'about-you', 'show', 'default'])
   expect(r.stdout.trim()).toBe('')
 })
 
@@ -82,10 +82,10 @@ test("about-you set + show + clear round-trip, apart from a Team's own notes", a
   r = await server.cli(['about-you', 'set', '--text', 'I am Pat'])
   expect(r.exitCode).toBe(0)
   expect(r.stdout).toContain('updated About you (8 bytes)')
-  await server.cli(['team', 'user-md', 'set', 'default', '--text', 'the editor here'])
+  await server.cli(['team', 'about-you', 'set', 'default', '--text', 'the editor here'])
 
   expect((await server.cli(['about-you', 'show'])).stdout).toBe('I am Pat\n')
-  expect((await server.cli(['team', 'user-md', 'show', 'default'])).stdout).toBe(
+  expect((await server.cli(['team', 'about-you', 'show', 'default'])).stdout).toBe(
     'the editor here\n',
   )
 
@@ -95,39 +95,41 @@ test("about-you set + show + clear round-trip, apart from a Team's own notes", a
 
   expect((await server.cli(['about-you', 'clear'])).exitCode).toBe(0)
   expect((await server.cli(['about-you', 'show'])).stdout.trim()).toBe('')
-  expect((await server.cli(['team', 'user-md', 'show', 'default'])).stdout).toBe(
+  expect((await server.cli(['team', 'about-you', 'show', 'default'])).stdout).toBe(
     'the editor here\n',
   )
 })
 
 test('team about-you says whether a Team reads About you, and turns it off and on', async () => {
-  let r = await server.cli(['team', 'about-you', 'default'])
+  let r = await server.cli(['team', 'about-you', 'read', 'default'])
   expect(r.stdout).toContain('default reads About you')
   expect((await server.cli(['team', 'list'])).stdout).not.toContain('does not read About you')
 
-  r = await server.cli(['team', 'about-you', 'default', 'off'])
+  r = await server.cli(['team', 'about-you', 'read', 'default', 'off'])
   expect(r.exitCode).toBe(0)
   expect(r.stdout).toContain('default does not read About you')
-  expect((await server.cli(['team', 'about-you', 'default'])).stdout).toContain('does not read')
+  expect((await server.cli(['team', 'about-you', 'read', 'default'])).stdout).toContain(
+    'does not read',
+  )
   expect((await server.cli(['team', 'list'])).stdout).toContain('(does not read About you)')
 
-  r = await server.cli(['team', 'about-you', 'default', 'maybe'])
+  r = await server.cli(['team', 'about-you', 'read', 'default', 'maybe'])
   expect(r.exitCode).not.toBe(0)
   expect(r.stderr).toContain('say on or off')
-  r = await server.cli(['team', 'about-you', 'ghost', 'on'])
+  r = await server.cli(['team', 'about-you', 'read', 'ghost', 'on'])
   expect(r.exitCode).not.toBe(0)
 
-  r = await server.cli(['team', 'about-you', 'default', 'on'])
+  r = await server.cli(['team', 'about-you', 'read', 'default', 'on'])
   expect(r.stdout).toContain('default reads About you')
 })
 
 test("About you and a Team's notes cannot drive the terminal; --raw prints them as they are", async () => {
   // As an Agent could write them: a control sequence in the text.
   await server.cli(['about-you', 'set', '--text', 'I am Pat.\u001b[2K'])
-  await server.cli(['team', 'user-md', 'set', 'default', '--text', 'The editor.\u001b[2K'])
+  await server.cli(['team', 'about-you', 'set', 'default', '--text', 'The editor.\u001b[2K'])
   for (const show of [
     ['about-you', 'show'],
-    ['team', 'user-md', 'show', 'default'],
+    ['team', 'about-you', 'show', 'default'],
   ]) {
     const safe = await server.cli(show)
     expect(safe.stdout, show.join(' ')).toContain('\\x1b[2K')

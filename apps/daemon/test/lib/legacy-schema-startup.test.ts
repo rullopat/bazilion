@@ -74,8 +74,8 @@ test('daemon entry reports the recovery action and exits before binding HTTP', a
       ...process.env,
       BAZILION_HOME: home,
       BAZILION_SCHEDULER: 'on',
-      HOST: '127.0.0.1',
-      PORT: '0',
+      BAZILION_DAEMON_HOST: '127.0.0.1',
+      BAZILION_DAEMON_PORT: '0',
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   })

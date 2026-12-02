@@ -25,7 +25,8 @@ vi.mock('../../src/lib/browser/executable.ts', async (importOriginal) => {
   return {
     ...original,
     findBrowserExecutable: (configuredPath?: string) => {
-      if (configuredPath) throw new Error(`BROWSER_EXECUTABLE_PATH is not an executable file`)
+      if (configuredPath)
+        throw new Error(`BAZILION_BROWSER_EXECUTABLE_PATH is not an executable file`)
       if (!installed) throw new Error(original.NO_BROWSER_FOUND)
       return { path: '/cache/chromium', name: 'Chromium (Playwright)' }
     },
@@ -94,7 +95,7 @@ test('a failed download says why, in the error and in the status note', async ()
 
 test('nothing is downloaded for a configured path or when downloads are switched off', async () => {
   await expect(ensureBrowserExecutable('/missing/browser')).rejects.toThrow(
-    /BROWSER_EXECUTABLE_PATH/,
+    /BAZILION_BROWSER_EXECUTABLE_PATH/,
   )
   vi.stubEnv('PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD', '1')
   await expect(ensureBrowserExecutable()).rejects.toThrow(/No browser found/)

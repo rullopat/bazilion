@@ -86,8 +86,8 @@ test('a skill with scan findings needs --force to import and --allow-warnings to
   expect(imported.exitCode, imported.stderr).toBe(0)
   expect(imported.stdout).toContain('confirmed scan findings:')
 
-  await server.cli(['profile', 'create', 'p', '--model', 'm'])
-  const id = extractAgentId((await server.cli(['agent', 'spawn', '--profile', 'p'])).stdout)
+  await server.cli(['agent-template', 'create', 'p', '--model', 'm'])
+  const id = extractAgentId((await server.cli(['agent', 'spawn', '--template', 'p'])).stdout)
   const refused = await server.cli(['agent', 'skill', 'add', id, 'risky'])
   expect(refused.exitCode).toBe(1)
   expect(refused.stderr).toContain(
@@ -115,8 +115,8 @@ test('skill list --agent shows attached skills with descriptions', async () => {
   const source = fixtureSkillsDir(['s1', 's2'])
   await server.cli(['skill', 'import', '--from', source])
 
-  await server.cli(['profile', 'create', 'p', '--model', 'm', '--skills', 's1,s2'])
-  let r = await server.cli(['agent', 'spawn', '--profile', 'p'])
+  await server.cli(['agent-template', 'create', 'p', '--model', 'm', '--skills', 's1,s2'])
+  let r = await server.cli(['agent', 'spawn', '--template', 'p'])
   const id = extractAgentId(r.stdout)
 
   r = await server.cli(['skill', 'list', '--agent', id])
@@ -126,8 +126,8 @@ test('skill list --agent shows attached skills with descriptions', async () => {
 })
 
 test('skill list --agent reports missing skills', async () => {
-  await server.cli(['profile', 'create', 'p', '--model', 'm', '--skills', 'ghost'])
-  let r = await server.cli(['agent', 'spawn', '--profile', 'p'])
+  await server.cli(['agent-template', 'create', 'p', '--model', 'm', '--skills', 'ghost'])
+  let r = await server.cli(['agent', 'spawn', '--template', 'p'])
   const id = extractAgentId(r.stdout)
 
   r = await server.cli(['skill', 'list', '--agent', id])
@@ -198,8 +198,8 @@ test('skill show prints the SKILL.md, and skill set replaces it after the scan',
 
 test('a skill an Agent wrote says who wrote it, in every list, and rm detaches it', async () => {
   await server.cli(['skill', 'import', '--from', fixtureSkillsDir(['deploy', 'other'])])
-  await server.cli(['profile', 'create', 'p', '--model', 'm', '--skills', 'deploy,other'])
-  let r = await server.cli(['agent', 'spawn', '--profile', 'p', '--name', 'Rosa'])
+  await server.cli(['agent-template', 'create', 'p', '--model', 'm', '--skills', 'deploy,other'])
+  let r = await server.cli(['agent', 'spawn', '--template', 'p', '--name', 'Rosa'])
   const id = extractAgentId(r.stdout)
   // As `skill_write` records it, straight in the scratch database.
   const db = openDb(resolvePaths(server.home).db)

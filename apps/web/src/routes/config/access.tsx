@@ -35,9 +35,9 @@ const fetchTokens = createServerFn({ method: 'GET' })
       // Whether Bazilion answers at it: the daemon says which address it honours, and this web
       // server honours one only while it listens on this computer alone (lib/address.ts).
       otherDevicesInUse:
-        owner.publicOrigin !== null && isLoopbackHost(process.env.WEB_HOST ?? '127.0.0.1'),
+        owner.publicOrigin !== null && isLoopbackHost(process.env.BAZILION_HOST ?? '127.0.0.1'),
       // Where this web server listens: what a gateway is put in front of.
-      localAddress: `http://127.0.0.1:${process.env.WEB_PORT ?? DEFAULT_WEB_PORT}`,
+      localAddress: `http://127.0.0.1:${process.env.BAZILION_PORT ?? DEFAULT_WEB_PORT}`,
       // This web server runs on the computer the gateway is set up on.
       macApp:
         process.platform === 'darwin' && (await import('node:fs')).existsSync(MAC_APP_TAILSCALE),

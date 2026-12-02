@@ -1,11 +1,11 @@
 // Wire shape of an agent's managed browser status (GET /api/agents/:id/browser).
 
-/** `attached`: BROWSER_ATTACH, the Agent works in a browser that is already running. */
+/** `attached`: BAZILION_BROWSER_ATTACH, the Agent works in a browser that is already running. */
 export type BrowserMode = 'headed' | 'headless' | 'attached'
 
 export interface BrowserStatus {
   agentId: string
-  /** BROWSER_ENABLED: whether agents get the `browser_*` tools. */
+  /** BAZILION_BROWSER_ENABLED: whether agents get the `browser_*` tools. */
   enabled: boolean
   /** A browser is running for this agent right now. */
   running: boolean

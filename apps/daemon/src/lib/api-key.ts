@@ -39,7 +39,7 @@ export function assertProviderReady(db: BazilionDb, authToken: string, model: st
   }
   if (providerName === 'openai-codex' && !hasOpenAICodexCredentials(db, authToken)) {
     throw new ExecutionUnavailableError(
-      'ChatGPT is not signed in: sign in under Setup, Models, or run bazilion auth openai login',
+      'ChatGPT is not signed in: sign in under Setup, Models, or run bazilion provider chatgpt login',
     )
   }
 }

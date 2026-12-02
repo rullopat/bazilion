@@ -12,7 +12,7 @@ One setting, `BAZILION_IMAGE_MODEL`, chooses the model and the account that pays
 | Value | Account |
 | --- | --- |
 | `off` (default) | Image generation is off; Agents have no `image_generate` tool. |
-| `openai-codex:gpt-image-2` | Your ChatGPT login (ChatGPT under **Add a provider**, or `bazilion auth openai login`); uses the subscription. |
+| `openai-codex:gpt-image-2` | Your ChatGPT login (ChatGPT under **Add a provider**, or `bazilion provider chatgpt login`); uses the subscription. |
 | `openai:gpt-image-2` | `OPENAI_API_KEY` (the OpenAI provider); billed per image by OpenAI. |
 | `openrouter:google/gemini-3.1-flash-image` | `OPENROUTER_API_KEY`; billed by OpenRouter. |
 | `openrouter:openai/gpt-image-2` | `OPENROUTER_API_KEY`; billed by OpenRouter. |

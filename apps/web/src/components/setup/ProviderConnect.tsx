@@ -232,7 +232,7 @@ export function ProviderConnect({
         <p className="m-0 rounded-xl border border-border bg-muted/40 p-3 text-sm text-muted-foreground">
           {signedIn
             ? 'You are signed in with ChatGPT. Bazilion renews the sign-in by itself.'
-            : 'A browser tab opens on the machine Bazilion runs on, and you sign in with your ChatGPT account there. On another machine, run bazilion auth openai login --device-code on it instead.'}
+            : 'A browser tab opens on the machine Bazilion runs on, and you sign in with your ChatGPT account there. On another machine, run bazilion provider chatgpt login --device-code on it instead.'}
         </p>
       )}
 

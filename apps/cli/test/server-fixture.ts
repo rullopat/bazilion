@@ -213,14 +213,14 @@ async function bootTestServer(
   extraServerEnv: NodeJS.ProcessEnv,
   preserveOnFailure = false,
 ): Promise<TestServer> {
-  // PORT=0 lets the daemon pick its own port, so parallel fixtures never race for one.
+  // BAZILION_DAEMON_PORT=0 lets the daemon pick its own port, so parallel fixtures never race for one.
   const proc: ChildProcess = spawn('node', ['--import', 'tsx/esm', daemonEntry], {
     env: {
       ...process.env,
       ...extraServerEnv,
       BAZILION_HOME: home,
-      HOST: '127.0.0.1',
-      PORT: '0',
+      BAZILION_DAEMON_HOST: '127.0.0.1',
+      BAZILION_DAEMON_PORT: '0',
     },
     stdio: ['ignore', 'pipe', 'ignore'],
   })

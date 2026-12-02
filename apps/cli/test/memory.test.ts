@@ -59,9 +59,9 @@ test('memory persists across CLI invocations under the team dir', async () => {
 test('memory is shared across every agent in the team', async () => {
   // Spawn two agents both implicitly placed in `default`. They must see
   // the same entry — the whole point of moving memory to the team level.
-  await server.cli(['profile', 'create', 'p', '--model', 'm'])
-  await server.cli(['agent', 'spawn', '--profile', 'p'])
-  await server.cli(['agent', 'spawn', '--profile', 'p'])
+  await server.cli(['agent-template', 'create', 'p', '--model', 'm'])
+  await server.cli(['agent', 'spawn', '--template', 'p'])
+  await server.cli(['agent', 'spawn', '--template', 'p'])
 
   await server.cli(['memory', 'write', GROUP, 'shared.md', 'visible to all'])
   const r = await server.cli(['memory', 'read', GROUP, 'shared.md'])

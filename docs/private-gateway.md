@@ -52,13 +52,13 @@ request in at `127.0.0.1` only when it carries no such mark. A forwarder that ad
 as Serve's TCP forwarding, is not supported. Until the address is set, a device that reaches
 Bazilion through Serve gets that refusal; while the daemon is restarting it is told to try again.
 
-`BAZILION_PUBLIC_ORIGIN` in the daemon's environment does the same and wins over the stored
-address; the daemon then does not start on a `HOST` other than loopback. A stored address is left
-aside by a daemon or a web server that listens beyond loopback, and cannot be saved on such a
-daemon. When the two run as separate services (`bazilion serve` with `HOST`/`PORT`, the web
-server with `WEB_HOST`/`WEB_PORT`), only the daemon needs it: the web server asks the daemon.
-Check from outside that ports 22945 and 22946 are not reachable and that the HTTPS name does not
-resolve off the tailnet.
+`BAZILION_PUBLIC_ORIGIN` in the daemon's environment does the same and wins over the stored address;
+the daemon then does not start on a `BAZILION_DAEMON_HOST` other than loopback. A stored address is
+left aside by a daemon or a web server that listens beyond loopback, and cannot be saved on such a
+daemon. When the two run as separate services (`bazilion serve` with `BAZILION_DAEMON_HOST`/
+`BAZILION_DAEMON_PORT`, the web server with `BAZILION_HOST`/`BAZILION_PORT`), only the daemon needs
+it: the web server asks the daemon. Check from outside that ports 22945 and 22946 are not reachable
+and that the HTTPS name does not resolve off the tailnet.
 
 ## Sign in
 

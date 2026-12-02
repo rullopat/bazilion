@@ -177,13 +177,13 @@ test("the scratch daemon gets the providers' credentials and none of Bazilion's 
     OLLAMA_URL: 'http://127.0.0.1:11434/v1',
     BAZILION_HOME: '/home/someone/.bazilion',
     BAZILION_SERVER: 'http://127.0.0.1:22946',
-    TELEGRAM_BOT_TOKEN: '123:abc',
+    BAZILION_TELEGRAM_BOT_TOKEN: '123:abc',
     BRAVE_API_KEY: 'BSA-test',
     FIRECRAWL_API_KEY: 'fc-test',
-    BACKUP_DIR: '/backups',
-    BROWSER_ATTACH: 'true',
-    HOST: '0.0.0.0',
-    PORT: '22946',
+    BAZILION_BACKUP_DIR: '/backups',
+    BAZILION_BROWSER_ATTACH: 'true',
+    BAZILION_DAEMON_HOST: '0.0.0.0',
+    BAZILION_DAEMON_PORT: '22946',
   }
   expect(daemonEnvironment(env, ['ANTHROPIC_OAUTH_TOKEN'])).toEqual({
     PATH: '/usr/bin',

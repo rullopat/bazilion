@@ -103,7 +103,7 @@ test('denied, or nobody to ask, it keeps its own browser', async () => {
 
 test('with your Chrome as the default, nothing is asked; a conversation keeps its own choice', async () => {
   const { asked, askYours } = gate('denied')
-  const host = createBrowserHost(resolveBrowserConfig({ BROWSER_ATTACH: 'true' }), {
+  const host = createBrowserHost(resolveBrowserConfig({ BAZILION_BROWSER_ATTACH: 'true' }), {
     agentId: 'agent-1',
     paths: paths(),
     askYours,
@@ -115,7 +115,7 @@ test('with your Chrome as the default, nothing is asked; a conversation keeps it
   expect(asked).toEqual([])
 
   // A conversation that switched earlier starts its next turn where it left off.
-  const chosen = createBrowserHost(resolveBrowserConfig({ BROWSER_ATTACH: 'true' }), {
+  const chosen = createBrowserHost(resolveBrowserConfig({ BAZILION_BROWSER_ATTACH: 'true' }), {
     agentId: 'agent-1',
     paths: paths(),
     chosen: 'own',

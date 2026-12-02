@@ -13,7 +13,7 @@ beforeEach(() => server.reset())
 
 test('profile create + list + show', async () => {
   let r = await server.cli([
-    'profile',
+    'agent-template',
     'create',
     'researcher',
     '--model',
@@ -24,13 +24,13 @@ test('profile create + list + show', async () => {
     's1,s2',
   ])
   expect(r.exitCode).toBe(0)
-  expect(r.stdout).toContain('created profile researcher')
+  expect(r.stdout).toContain('created Agent template researcher')
 
-  r = await server.cli(['profile', 'list'])
+  r = await server.cli(['agent-template', 'list'])
   expect(r.stdout).toContain('researcher')
   expect(r.stdout).toContain('claude-opus-4-6')
 
-  r = await server.cli(['profile', 'show', 'researcher'])
+  r = await server.cli(['agent-template', 'show', 'researcher'])
   expect(r.stdout).toContain('researcher')
   expect(r.stdout).toContain('default skills: s1, s2')
   expect(r.stdout).toContain('skills mode:    selected')
@@ -38,15 +38,21 @@ test('profile create + list + show', async () => {
 })
 
 test('profile create with invalid slug fails', async () => {
-  const r = await server.cli(['profile', 'create', 'Bad Id', '--model', 'm'])
+  const r = await server.cli(['agent-template', 'create', 'Bad Id', '--model', 'm'])
   expect(r.exitCode).not.toBe(0)
   expect(r.stderr + r.stdout).toContain('invalid slug')
 })
 
 test('profile update switches model and skills-mode', async () => {
-  await server.cli(['profile', 'create', 'to-update', '--model', 'anthropic:claude-opus-4-6'])
+  await server.cli([
+    'agent-template',
+    'create',
+    'to-update',
+    '--model',
+    'anthropic:claude-opus-4-6',
+  ])
   const r = await server.cli([
-    'profile',
+    'agent-template',
     'update',
     'to-update',
     '--model',
@@ -55,13 +61,13 @@ test('profile update switches model and skills-mode', async () => {
     'all',
   ])
   expect(r.exitCode).toBe(0)
-  const show = await server.cli(['profile', 'show', 'to-update'])
+  const show = await server.cli(['agent-template', 'show', 'to-update'])
   expect(show.stdout).toContain('claude-opus-4-7')
   expect(show.stdout).toContain('skills mode:    all')
 })
 
 test('PUT /api/profiles/:id/files/:file edits SOUL.md post-creation', async () => {
-  await server.cli(['profile', 'create', 'editable', '--model', 'anthropic:claude-opus-4-6'])
+  await server.cli(['agent-template', 'create', 'editable', '--model', 'anthropic:claude-opus-4-6'])
   const res = await fetch(`${server.url}/api/profiles/editable/files/SOUL.md`, {
     method: 'PUT',
     headers: {
@@ -82,7 +88,7 @@ test('profile create --soul-file and --skip-bootstrap write custom templates', a
   writeFileSync(soulPath, '# custom soul\nmake it yours')
   try {
     const r = await server.cli([
-      'profile',
+      'agent-template',
       'create',
       'custom-tmpl',
       '--model',
@@ -96,7 +102,7 @@ test('profile create --soul-file and --skip-bootstrap write custom templates', a
     const soul = readFileSync(join(server.home, 'profiles', 'custom-tmpl', 'SOUL.md'), 'utf8')
     expect(soul).toBe('# custom soul\nmake it yours')
 
-    const show = await server.cli(['profile', 'show', 'custom-tmpl'])
+    const show = await server.cli(['agent-template', 'show', 'custom-tmpl'])
     expect(show.stdout).toContain('bootstrap: no')
     expect(readdirSync(join(server.home, 'profiles', 'custom-tmpl')).sort()).toEqual([
       'IDENTITY.md',

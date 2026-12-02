@@ -10,11 +10,11 @@ afterAll(() => server.stop())
 beforeEach(() => server.reset())
 
 test('send writes a message between two agents', async () => {
-  await server.cli(['profile', 'create', 'p', '--model', 'm'])
+  await server.cli(['agent-template', 'create', 'p', '--model', 'm'])
 
-  let r = await server.cli(['agent', 'spawn', '--profile', 'p'])
+  let r = await server.cli(['agent', 'spawn', '--template', 'p'])
   const a = extractAgentId(r.stdout)
-  r = await server.cli(['agent', 'spawn', '--profile', 'p'])
+  r = await server.cli(['agent', 'spawn', '--template', 'p'])
   const b = extractAgentId(r.stdout)
 
   r = await server.cli(['send', a, b, 'hello there'])
@@ -30,20 +30,20 @@ test('send writes a message between two agents', async () => {
 })
 
 test('send fails when an agent is missing', async () => {
-  await server.cli(['profile', 'create', 'p', '--model', 'm'])
+  await server.cli(['agent-template', 'create', 'p', '--model', 'm'])
   const r = await server.cli(['send', 'nope1', 'nope2', 'hi'])
   expect(r.exitCode).not.toBe(0)
   expect(r.stderr + r.stdout).toContain('agent not found')
 })
 
 test('a name shared by several agents is reported as ambiguous', async () => {
-  await server.cli(['profile', 'create', 'p', '--model', 'm'])
+  await server.cli(['agent-template', 'create', 'p', '--model', 'm'])
   const a = extractAgentId(
-    (await server.cli(['agent', 'spawn', '--profile', 'p', '--name', 'ann'])).stdout,
+    (await server.cli(['agent', 'spawn', '--template', 'p', '--name', 'ann'])).stdout,
   )
   // One Team has each name once; two Teams can share one.
   await server.cli(['team', 'add', 'other', '--name', 'Other'])
-  await server.cli(['agent', 'spawn', '--profile', 'p', '--name', 'ann', '--team', 'other'])
+  await server.cli(['agent', 'spawn', '--template', 'p', '--name', 'ann', '--team', 'other'])
   const r = await server.cli(['send', a, 'ann', 'hi'])
   expect(r.exitCode).not.toBe(0)
   expect(r.stderr).toContain('agent name "ann" is ambiguous')

@@ -67,7 +67,7 @@ export const handle: CommandHandler = async (ctx) => {
   if (!profile) {
     return {
       text:
-        `No profile named <code>${htmlEscape(profileIdArg)}</code>.\n` +
+        `No Agent template named <code>${htmlEscape(profileIdArg)}</code>.\n` +
         'Run <code>/spawn</code> (no args) to see the picker.',
       parseMode: 'HTML',
     }
@@ -98,7 +98,7 @@ function renderProfilePicker(ctx: CommandCtx): CommandResult {
   const profiles = profileRepo.list(ctx.db)
   if (profiles.length === 0) {
     return {
-      text: 'No profiles registered yet. Create one with <code>bazilion profile create</code> first.',
+      text: 'No Agent templates yet. Create one with <code>bazilion agent-template create</code> first.',
       parseMode: 'HTML',
     }
   }

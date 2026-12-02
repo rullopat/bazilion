@@ -71,10 +71,10 @@ The same from a second terminal:
 
 ```sh
 bazilion provider connect anthropic       # asks for the key, tests it, switches it on
-bazilion auth openai login && bazilion provider connect openai-codex    # or a ChatGPT plan
+bazilion provider chatgpt login && bazilion provider connect openai-codex    # or a ChatGPT plan
 bazilion config set BAZILION_BASH_SANDBOX docker    # or off: commands on this computer, as you
 
-bazilion agent spawn --profile default --name first
+bazilion agent spawn --template default --name first
 bazilion agent chat <agent-id> --message "say hi"
 ```
 
@@ -121,8 +121,8 @@ Most commands talk to the daemon over HTTP; `serve` and `dashboard` start it, an
 | Area | Commands |
 | --- | --- |
 | Setup | `serve`, `dashboard`, `open`, `app`, `service`, `doctor`, `update`, `backup`, `uninstall`, `completion` |
-| Catalog | `profile`, `team`, `team-template`, `about-you`, `skill`, `provider`, `config`, `auth`, `mcp` |
-| Agents | `agent`, `activity`, `usage`, `conversation`, `queue`, `question`, `result`, `memory`, `send`, `inbox`, `trigger`, `attention` |
+| Catalog | `agent-template`, `team`, `team-template`, `about-you`, `skill`, `provider`, `config`, `mcp` |
+| Agents | `agent`, `activity`, `usage`, `conversation`, `queue`, `question`, `result`, `memory`, `send`, `inbox`, `schedule`, `attention` |
 | Integrations | `telegram`, `notification` |
 | Remote | `login`, `token`, `session` |
 
@@ -166,16 +166,18 @@ are most likely to change:
 | `BAZILION_BASH_APPROVAL` | `off` | `dangerous` pauses flagged shell commands for approval in chat |
 | `BAZILION_WEB_SEARCH_ROUTE` | `auto` | `brave`, `searxng`, `native` or `off` ([web research](docs/web-research.md)) |
 | `BAZILION_IMAGE_MODEL` | `off` | the image model and account ([image generation](docs/image-generation.md)) |
-| `BROWSER_ENABLED` | `true` | the managed browser ([browser](docs/browser-research.md)) |
+| `BAZILION_BROWSER_ENABLED` | `true` | the managed browser ([browser](docs/browser-research.md)) |
 | `BAZILION_UPDATE_CHECK` | `true` | looks for a newer release when it starts and once a day ([upgrades](docs/upgrades.md)) |
-| `BACKUP_SCHEDULE` | `off` | `daily` or `weekly`: Bazilion backs itself up into `BACKUP_DIR` ([backup](docs/backup.md#on-a-schedule)) |
+| `BAZILION_BACKUP_SCHEDULE` | `off` | `daily` or `weekly`: Bazilion backs itself up into `BAZILION_BACKUP_DIR` ([backup](docs/backup.md#on-a-schedule)) |
 | `BAZILION_PUBLIC_ORIGIN` | none | the HTTPS address other devices open Bazilion at, through Tailscale Serve ([private gateway](docs/private-gateway.md)) |
 
-Read only from the process environment: `BAZILION_HOME` (the home directory), `HOST` and `PORT`
-(the daemon, `127.0.0.1:22946`), `BAZILION_SCHEDULER=off` (no triggers or inbox wakes) and, for a
-CLI talking to another daemon, `BAZILION_SERVER` and `BAZILION_TOKEN`.
+Read only from the process environment: `BAZILION_HOME` (the home directory),
+`BAZILION_DAEMON_HOST` and `BAZILION_DAEMON_PORT` (the daemon, `127.0.0.1:22946`), `BAZILION_HOST`
+and `BAZILION_PORT` (the web UI, `127.0.0.1:22945`; `bazilion dashboard` sets all four from its
+flags), `BAZILION_SCHEDULER=off` (no schedules or inbox wakes) and, for a CLI talking to another
+daemon, `BAZILION_SERVER` and `BAZILION_TOKEN`.
 
-ChatGPT sign-in: `bazilion auth openai login` runs the browser flow on `localhost:1455`
+ChatGPT sign-in: `bazilion provider chatgpt login` runs the browser flow on `localhost:1455`
 (`--device-code` works headless or remote), then `bazilion provider connect openai-codex`; in the
 web UI, choose ChatGPT under **Add a provider**. Credentials are stored encrypted and refreshed
 by the daemon.

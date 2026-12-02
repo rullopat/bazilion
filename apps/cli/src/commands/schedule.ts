@@ -14,7 +14,7 @@ import { createClient } from '../client.ts'
 import { agentArg, apiPath, positional, printRows } from '../command-helpers.ts'
 import { UsageError } from '../errors.ts'
 
-const triggerArg = positional('Trigger id')
+const scheduleArg = positional('Schedule id')
 
 function spec(t: AgentTrigger): string {
   if (t.kind === 'once') return `once ${t.runAt === null ? '?' : localTime(t.runAt)}`
@@ -64,14 +64,14 @@ function timingOf(args: { every?: string; cron?: string; at?: string }): Trigger
 }
 
 const addCmd = defineCommand({
-  meta: { name: 'add', description: 'Add an interval, cron or one-time trigger to an agent' },
+  meta: { name: 'add', description: 'Add an interval, cron or one-time schedule to an Agent' },
   args: {
     agent: agentArg,
     ...TIMING_ARGS,
     message: {
       type: 'string',
       required: true,
-      description: 'Message to inject when the trigger fires',
+      description: 'The message the Agent gets when it runs',
     },
     disabled: { type: 'boolean', description: 'Create in disabled state' },
     notify: {
@@ -101,10 +101,10 @@ const addCmd = defineCommand({
 const editCmd = defineCommand({
   meta: {
     name: 'edit',
-    description: "Change a trigger's timing or message, whether you or its Agent set it",
+    description: "Change a schedule's timing or message, whether you or its Agent set it",
   },
   args: {
-    id: positional('Trigger id'),
+    id: positional('Schedule id'),
     ...TIMING_ARGS,
     message: { type: 'string', description: 'The new message' },
   },
@@ -150,7 +150,7 @@ function triggerRow(t: AgentTrigger, next: number | null | undefined): string[] 
 }
 
 const listCmd = defineCommand({
-  meta: { name: 'list', description: 'List triggers for an agent' },
+  meta: { name: 'list', description: "List an Agent's schedules" },
   args: { agent: agentArg },
   async run({ args }) {
     const { triggers, nextRuns, schedulerOff } = await createClient().get<ListTriggersResponse>(
@@ -158,7 +158,7 @@ const listCmd = defineCommand({
     )
     printRows(
       triggers.map((trigger) => triggerRow(trigger, nextRuns[trigger.id])),
-      '(no triggers)',
+      '(no schedules)',
     )
     if (schedulerOff && triggers.length > 0)
       console.log('The daemon runs no schedules: it was started with BAZILION_SCHEDULER=off.')
@@ -166,31 +166,31 @@ const listCmd = defineCommand({
 })
 
 const rmCmd = defineCommand({
-  meta: { name: 'rm', description: 'Delete a trigger' },
-  args: { id: triggerArg },
+  meta: { name: 'rm', description: 'Delete a schedule' },
+  args: { id: scheduleArg },
   async run({ args }) {
     await createClient().del(apiPath('triggers', args.id))
-    console.log(`removed trigger ${args.id}`)
+    console.log(`removed schedule ${args.id}`)
   },
 })
 
 const enableCmd = defineCommand({
-  meta: { name: 'enable', description: 'Enable a trigger' },
-  args: { id: triggerArg },
+  meta: { name: 'enable', description: 'Turn a schedule on' },
+  args: { id: scheduleArg },
   async run({ args }) {
     const body: UpdateTriggerRequest = { enabled: true }
     await createClient().patch(apiPath('triggers', args.id), body)
-    console.log(`enabled trigger ${args.id}`)
+    console.log(`enabled schedule ${args.id}`)
   },
 })
 
 const disableCmd = defineCommand({
-  meta: { name: 'disable', description: 'Disable a trigger' },
-  args: { id: triggerArg },
+  meta: { name: 'disable', description: 'Pause a schedule' },
+  args: { id: scheduleArg },
   async run({ args }) {
     const body: UpdateTriggerRequest = { enabled: false }
     await createClient().patch(apiPath('triggers', args.id), body)
-    console.log(`disabled trigger ${args.id}`)
+    console.log(`disabled schedule ${args.id}`)
   },
 })
 
@@ -198,10 +198,10 @@ const notifyCmd = defineCommand({
   meta: {
     name: 'notify',
     description:
-      'Say whether your devices are notified when each run of a trigger ends (on) or not (off); without on or off, print which',
+      'Say whether your devices are notified when each run of a schedule ends (on) or not (off); without on or off, print which',
   },
   args: {
-    id: triggerArg,
+    id: scheduleArg,
     notify: { type: 'positional', required: false, description: 'on or off' },
   },
   async run({ args }) {
@@ -225,9 +225,9 @@ const notifyCmd = defineCommand({
 })
 
 const historyCmd = defineCommand({
-  meta: { name: 'history', description: 'Show recent runs of a trigger' },
+  meta: { name: 'history', description: 'Show recent runs of a schedule' },
   args: {
-    id: triggerArg,
+    id: scheduleArg,
     limit: { type: 'string', description: 'Maximum rows (default 20)' },
   },
   async run({ args }) {
@@ -249,8 +249,11 @@ const historyCmd = defineCommand({
   },
 })
 
-export const triggerCommand = defineCommand({
-  meta: { name: 'trigger', description: 'Manage scheduled agent triggers' },
+export const scheduleCommand = defineCommand({
+  meta: {
+    name: 'schedule',
+    description: 'What Agents do on a schedule: add, change, pause, notify',
+  },
   subCommands: {
     add: addCmd,
     edit: editCmd,

@@ -44,12 +44,12 @@ beforeEach(() => {
 })
 
 async function spawnAgent(name: string): Promise<string> {
-  const r = await server.cli(['agent', 'spawn', '--profile', 'p', '--name', name])
+  const r = await server.cli(['agent', 'spawn', '--template', 'p', '--name', name])
   return extractAgentId(r.stdout)
 }
 
 test('the scheduler delivers inbox mail as a host turn when the sandbox is off', async () => {
-  await server.cli(['profile', 'create', 'p', '--model', 'lmstudio:test-model'])
+  await server.cli(['agent-template', 'create', 'p', '--model', 'lmstudio:test-model'])
   const a = await spawnAgent('alice')
   const b = await spawnAgent('bob')
 

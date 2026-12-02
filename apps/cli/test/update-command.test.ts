@@ -29,7 +29,7 @@ beforeAll(async () => {
   await new Promise<void>((resolve) => registry.listen(0, '127.0.0.1', resolve))
   server = await startTestServer({
     BAZILION_SCHEDULER: 'off',
-    BROWSER_ENABLED: 'false',
+    BAZILION_BROWSER_ENABLED: 'false',
     BAZILION_UPDATE_CHECK: undefined,
     BAZILION_UPDATER: undefined,
     npm_config_registry: `http://127.0.0.1:${(registry.address() as AddressInfo).port}`,

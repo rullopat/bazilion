@@ -41,7 +41,7 @@ export const aboutYouCommand = defineCommand({
   meta: {
     name: 'about-you',
     description:
-      "What every Team's Agents are told about you (a Team's own notes: `bazilion team user-md`)",
+      "What every Team's Agents are told about you (a Team's own notes: `bazilion team about-you`)",
   },
   subCommands: { show: showCmd, set: setCmd, clear: clearCmd },
 })

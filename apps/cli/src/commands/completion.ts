@@ -10,7 +10,7 @@ interface Flatten {
   path: string[]
   /** immediate subcommand names available at this path */
   subs: string[]
-  /** flag tokens e.g. ["--profile", "--name", "--long", "-l"] */
+  /** flag tokens e.g. ["--template", "--name", "--long", "-l"] */
   flags: string[]
 }
 

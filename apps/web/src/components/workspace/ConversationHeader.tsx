@@ -33,6 +33,7 @@ import { AgentAvatar } from '../AgentAvatar'
 import { Button } from '../Button'
 import type { ChatControls } from '../chat/ChatPane'
 import { Dialog, DialogActions } from '../Dialog'
+import { useMenuFocus } from '../menu-focus'
 import { useWorkspace } from './context'
 
 // A chip gives way to a long name with an ellipsis, never pushing the controls out of the bar.
@@ -190,6 +191,7 @@ function WindowMeter({ context }: { context: ContextUse | null }) {
 
 /** The Agent's conversations: read an earlier one, continue it, start a new one, rename. */
 function ConversationMenu({ agentId, chat }: { agentId: string; chat?: ChatControls }) {
+  const focus = useMenuFocus()
   const { search, to } = useWorkspace()
   const { turnsEnded } = useActivity()
   const router = useRouter()
@@ -258,7 +260,7 @@ function ConversationMenu({ agentId, chat }: { agentId: string; chat?: ChatContr
           if (next) void list.reload()
         }}
       >
-        <DropdownMenu.Trigger asChild>
+        <DropdownMenu.Trigger asChild ref={focus.trigger}>
           <button
             type="button"
             // The title it shows comes first in its name (what is seen is what is said).
@@ -272,6 +274,7 @@ function ConversationMenu({ agentId, chat }: { agentId: string; chat?: ChatContr
         </DropdownMenu.Trigger>
         <DropdownMenu.Portal>
           <DropdownMenu.Content
+            {...focus.content}
             align="end"
             sideOffset={6}
             collisionPadding={12}

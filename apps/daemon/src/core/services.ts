@@ -90,8 +90,8 @@ const yesNo = (fallback: boolean): FieldInput => ({
   default: fallback,
 })
 
-const BROWSER_ON = { envVar: 'BROWSER_ENABLED', is: ['true'] } as const
-const BACKUP_ON = { envVar: 'BACKUP_SCHEDULE', is: ['daily', 'weekly'] } as const
+const BROWSER_ON = { envVar: 'BAZILION_BROWSER_ENABLED', is: ['true'] } as const
+const BACKUP_ON = { envVar: 'BAZILION_BACKUP_SCHEDULE', is: ['daily', 'weekly'] } as const
 
 /** Order here is the display order on the Tools page and in `bazilion config list`. */
 export const SERVICES: ServiceDef[] = [
@@ -367,13 +367,13 @@ export const SERVICES: ServiceDef[] = [
     footnote: 'Each Agent’s browser is stopped and reset under Browser in its Agent tab.',
     fields: [
       {
-        envVar: 'BROWSER_ENABLED',
+        envVar: 'BAZILION_BROWSER_ENABLED',
         kind: 'config',
         label: 'Agents can use a browser',
         input: yesNo(true),
       },
       {
-        envVar: 'BROWSER_ATTACH',
+        envVar: 'BAZILION_BROWSER_ATTACH',
         kind: 'config',
         label: 'Which browser, unless you say otherwise',
         description:
@@ -397,7 +397,7 @@ export const SERVICES: ServiceDef[] = [
         },
       },
       {
-        envVar: 'BROWSER_HEADLESS',
+        envVar: 'BAZILION_BROWSER_HEADLESS',
         kind: 'config',
         label: 'Show the browser window',
         description: 'Off: it works out of sight. Not used with your running Chrome.',
@@ -408,7 +408,7 @@ export const SERVICES: ServiceDef[] = [
         when: [BROWSER_ON],
       },
       {
-        envVar: 'BROWSER_ALLOW_PRIVATE_NETWORK',
+        envVar: 'BAZILION_BROWSER_ALLOW_PRIVATE_NETWORK',
         kind: 'config',
         label: 'Reach addresses on your own network',
         description: 'Off is safer. On is for local development only.',
@@ -417,7 +417,7 @@ export const SERVICES: ServiceDef[] = [
         when: [BROWSER_ON],
       },
       {
-        envVar: 'BROWSER_IDLE_MS',
+        envVar: 'BAZILION_BROWSER_IDLE_MS',
         kind: 'config',
         label: 'Close an idle browser after',
         input: {
@@ -432,7 +432,7 @@ export const SERVICES: ServiceDef[] = [
         when: [BROWSER_ON],
       },
       {
-        envVar: 'BROWSER_MAX_SESSIONS',
+        envVar: 'BAZILION_BROWSER_MAX_SESSIONS',
         kind: 'config',
         label: 'Browsers open at the same time',
         input: { type: 'number', default: 4, min: 1, max: 64, unit: 'at most' },
@@ -440,7 +440,7 @@ export const SERVICES: ServiceDef[] = [
         when: [BROWSER_ON],
       },
       {
-        envVar: 'BROWSER_EXECUTABLE_PATH',
+        envVar: 'BAZILION_BROWSER_EXECUTABLE_PATH',
         kind: 'config',
         label: 'Browser program',
         placeholder: '/usr/bin/brave-browser',
@@ -451,7 +451,7 @@ export const SERVICES: ServiceDef[] = [
         when: [BROWSER_ON],
       },
       {
-        envVar: 'BROWSER_ATTACH_URL',
+        envVar: 'BAZILION_BROWSER_ATTACH_URL',
         kind: 'config',
         label: 'Address of the running browser',
         placeholder: 'http://127.0.0.1:9222',
@@ -544,14 +544,14 @@ export const SERVICES: ServiceDef[] = [
     hint: 'Forum-supergroup bot for talking to your agents from a phone',
     fields: [
       {
-        envVar: 'TELEGRAM_BOT_TOKEN',
+        envVar: 'BAZILION_TELEGRAM_BOT_TOKEN',
         kind: 'secret',
         label: 'Bot token',
         placeholder: '1234567890:ABC...',
         description: 'Get one from @BotFather → /newbot. Disable Privacy Mode in Bot Settings.',
       },
       {
-        envVar: 'TELEGRAM_CHAT_ID',
+        envVar: 'BAZILION_TELEGRAM_CHAT_ID',
         kind: 'config',
         label: 'Supergroup chat ID',
         placeholder: '-1001234567890',
@@ -607,7 +607,7 @@ export const SERVICES: ServiceDef[] = [
     hint: 'A backup of the home that Bazilion makes by itself, into a folder you name.',
     fields: [
       {
-        envVar: 'BACKUP_SCHEDULE',
+        envVar: 'BAZILION_BACKUP_SCHEDULE',
         kind: 'config',
         label: 'Back up by itself',
         input: {
@@ -621,7 +621,7 @@ export const SERVICES: ServiceDef[] = [
         },
       },
       {
-        envVar: 'BACKUP_DIR',
+        envVar: 'BAZILION_BACKUP_DIR',
         kind: 'config',
         label: 'Folder',
         placeholder: '/mnt/backups/bazilion',
@@ -631,7 +631,7 @@ export const SERVICES: ServiceDef[] = [
         when: [BACKUP_ON],
       },
       {
-        envVar: 'BACKUP_KEEP',
+        envVar: 'BAZILION_BACKUP_KEEP',
         kind: 'config',
         label: 'Keep',
         description: 'Older scheduled archives are removed after a new one is written.',
@@ -639,7 +639,7 @@ export const SERVICES: ServiceDef[] = [
         when: [BACKUP_ON],
       },
       {
-        envVar: 'BACKUP_RECIPIENT',
+        envVar: 'BAZILION_BACKUP_RECIPIENT',
         kind: 'config',
         label: 'Encrypt to',
         placeholder: 'age1…',

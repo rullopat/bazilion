@@ -9,7 +9,7 @@ let server: TestServer
 beforeAll(async () => {
   server = await startTestServer({
     BAZILION_SCHEDULER: 'off',
-    BROWSER_ENABLED: 'false',
+    BAZILION_BROWSER_ENABLED: 'false',
     // Unset so the default (off) applies and `config set` can select docker below.
     BAZILION_BASH_SANDBOX: undefined,
     BAZILION_BASH_SANDBOX_IMAGE: 'bazilion-doctor-definitely-missing:v0',

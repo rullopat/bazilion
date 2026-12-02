@@ -120,7 +120,7 @@ const openaiLoginCmd = defineCommand({
       .catch((error: unknown) => {
         throw login.signal.aborted
           ? new Error(
-              'OpenAI login timed out after 10 minutes. Try again, or use `bazilion auth openai login --device-code`.',
+              'OpenAI login timed out after 10 minutes. Try again, or use `bazilion provider chatgpt login --device-code`.',
             )
           : error
       })
@@ -162,7 +162,7 @@ const openaiStatusCmd = defineCommand({
     const client = createClient()
     const status = await client.get<OpenAICodexStatus>('/api/auth/openai')
     if (!status.connected) {
-      console.log('not connected — run `bazilion auth openai login`')
+      console.log('not connected — run `bazilion provider chatgpt login`')
       return
     }
     console.log('connected ✓')
@@ -171,24 +171,14 @@ const openaiStatusCmd = defineCommand({
   },
 })
 
-const openaiCmd = defineCommand({
+export const chatgptCommand = defineCommand({
   meta: {
-    name: 'openai',
-    description: 'Manage ChatGPT (OAuth) authentication',
+    name: 'chatgpt',
+    description: 'Your ChatGPT account for the openai-codex provider: sign in, sign out, status',
   },
   subCommands: {
     login: openaiLoginCmd,
     logout: openaiLogoutCmd,
     status: openaiStatusCmd,
-  },
-})
-
-export const authCommand = defineCommand({
-  meta: {
-    name: 'auth',
-    description: 'OAuth-based provider authentication (ChatGPT account, etc.)',
-  },
-  subCommands: {
-    openai: openaiCmd,
   },
 })

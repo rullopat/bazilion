@@ -37,7 +37,7 @@ beforeAll(async () => {
     BAZILION_SCHEDULER: 'off',
     BAZILION_PUBLIC_ORIGIN: '',
     BAZILION_BASH_SANDBOX: 'off',
-    TELEGRAM_BOT_TOKEN: '',
+    BAZILION_TELEGRAM_BOT_TOKEN: '',
   })
 })
 afterAll(async () => {
@@ -51,10 +51,11 @@ test('the worker receives the workspace AGENTS.md, and an unusable one never blo
   writeFileSync(join(root, 'AGENTS.md'), 'ROOT_PROVIDER_CONTEXT_SENTINEL\n')
   writeFileSync(join(root, 'app', 'AGENTS.md'), 'NESTED_PROVIDER_CONTEXT_SENTINEL\n')
   expect(
-    (await server.cli(['profile', 'create', 'coder', '--model', 'lmstudio:test-model'])).exitCode,
+    (await server.cli(['agent-template', 'create', 'coder', '--model', 'lmstudio:test-model']))
+      .exitCode,
   ).toBe(0)
   const agentId = extractAgentId(
-    (await server.cli(['agent', 'spawn', '--profile', 'coder'])).stdout,
+    (await server.cli(['agent', 'spawn', '--template', 'coder'])).stdout,
   )
   const chat = (message: string) => server.cli(['agent', 'chat', agentId, '--message', message])
 

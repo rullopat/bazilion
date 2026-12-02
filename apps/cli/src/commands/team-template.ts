@@ -30,7 +30,7 @@ function printTemplate(template: TeamTemplate): void {
   if (template.slots.length) {
     console.log('')
     for (const line of columnize([
-      ['slot', 'profile', 'Agent name', 'model', 'reasoning'],
+      ['slot', 'Agent template', 'Agent name', 'model', 'reasoning'],
       ...template.slots.map((slot, index) => [
         String(index),
         slot.profileId,

@@ -99,8 +99,8 @@ test('an image from a CLI turn is saved in the working directory, never over a f
     return result.stdout
   }
   await cli(['config', 'set', 'BAZILION_IMAGE_MODEL', 'openai:gpt-image-2'])
-  await cli(['profile', 'create', 'illustrator', '--model', 'lmstudio:test-model'])
-  const agentId = extractAgentId(await cli(['agent', 'spawn', '--profile', 'illustrator']))
+  await cli(['agent-template', 'create', 'illustrator', '--model', 'lmstudio:test-model'])
+  const agentId = extractAgentId(await cli(['agent', 'spawn', '--template', 'illustrator']))
 
   // A file of the same name stays untouched; the image remains a saved result.
   writeFileSync(join(directory, 'first.png'), 'existing operator file')

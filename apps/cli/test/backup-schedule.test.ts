@@ -33,11 +33,11 @@ let outside: string
 beforeAll(async () => {
   server = await startTestServer({
     BAZILION_SCHEDULER: 'off',
-    BROWSER_ENABLED: 'false',
-    BACKUP_SCHEDULE: undefined,
-    BACKUP_DIR: undefined,
-    BACKUP_KEEP: undefined,
-    BACKUP_RECIPIENT: undefined,
+    BAZILION_BROWSER_ENABLED: 'false',
+    BAZILION_BACKUP_SCHEDULE: undefined,
+    BAZILION_BACKUP_DIR: undefined,
+    BAZILION_BACKUP_KEEP: undefined,
+    BAZILION_BACKUP_RECIPIENT: undefined,
   })
   outside = mkdtempSync(join(tmp, 'bz-scheduled-cli-'))
 })
@@ -80,14 +80,14 @@ test('a schedule set from a terminal makes an encrypted backup at once, and rest
   const before = await server.cli(['backup', 'status'])
   expect(before.exitCode, before.stderr).toBe(0)
   expect(before.stdout).toContain('schedule:   off')
-  expect(before.stdout).toContain('bazilion config set BACKUP_SCHEDULE daily')
+  expect(before.stdout).toContain('bazilion config set BAZILION_BACKUP_SCHEDULE daily')
 
   // What the web refuses, the terminal is refused too, and nothing of it is stored.
   for (const [name, value, why] of [
-    ['BACKUP_SCHEDULE', 'daily', /BACKUP_DIR is needed for a schedule/],
-    ['BACKUP_DIR', join(server.home, 'backups'), /must be outside the Bazilion home/],
-    ['BACKUP_DIR', 'backups', /must be the full path of a folder/],
-    ['BACKUP_RECIPIENT', `${recipient.slice(0, -2)}xx`, /is not an age recipient/],
+    ['BAZILION_BACKUP_SCHEDULE', 'daily', /BAZILION_BACKUP_DIR is needed for a schedule/],
+    ['BAZILION_BACKUP_DIR', join(server.home, 'backups'), /must be outside the Bazilion home/],
+    ['BAZILION_BACKUP_DIR', 'backups', /must be the full path of a folder/],
+    ['BAZILION_BACKUP_RECIPIENT', `${recipient.slice(0, -2)}xx`, /is not an age recipient/],
   ] as const) {
     const refused = await set(name, value)
     expect(refused.exitCode, `${name}=${value}`).not.toBe(0)
@@ -96,9 +96,9 @@ test('a schedule set from a terminal makes an encrypted backup at once, and rest
   expect(await status()).toMatchObject({ schedule: 'off', dir: null, archives: [] })
 
   for (const [name, value] of [
-    ['BACKUP_DIR', dir],
-    ['BACKUP_RECIPIENT', recipient],
-    ['BACKUP_SCHEDULE', 'daily'],
+    ['BAZILION_BACKUP_DIR', dir],
+    ['BAZILION_BACKUP_RECIPIENT', recipient],
+    ['BAZILION_BACKUP_SCHEDULE', 'daily'],
   ] as const) {
     const stored = await set(name, value)
     expect(stored.exitCode, stored.stderr).toBe(0)
@@ -151,8 +151,8 @@ test('a schedule set from a terminal makes an encrypted backup at once, and rest
 test('a run that fails is said by status, health and doctor, and made good by naming a folder that works', async () => {
   writeFileSync(join(outside, 'a-file'), 'not a folder')
   const broken = join(outside, 'a-file', 'backups')
-  expect((await set('BACKUP_DIR', broken)).exitCode).toBe(0)
-  expect((await set('BACKUP_SCHEDULE', 'weekly')).exitCode).toBe(0)
+  expect((await set('BAZILION_BACKUP_DIR', broken)).exitCode).toBe(0)
+  expect((await set('BAZILION_BACKUP_SCHEDULE', 'weekly')).exitCode).toBe(0)
 
   let failed = await status()
   for (let i = 0; i < 100 && !failed.failure; i++) {
@@ -176,7 +176,7 @@ test('a run that fails is said by status, health and doctor, and made good by na
 
   // Another folder is an empty one: the backup is made at once, and nothing fails any more.
   const dir = join(outside, 'plain')
-  expect((await set('BACKUP_DIR', dir)).exitCode).toBe(0)
+  expect((await set('BAZILION_BACKUP_DIR', dir)).exitCode).toBe(0)
   const after = await written(1)
   expect(after).toMatchObject({ encrypted: false, failure: null })
   expect(after.archives[0]?.file).toMatch(/^bazilion-scheduled-.*Z\.tar\.gz$/)
@@ -240,14 +240,14 @@ test('what status prints', () => {
     'last:       bazilion-scheduled-2026-11-30T142233Z.tar.gz  3.00 GiB  2026-11-30 14:22 UTC',
   )
   expect(off.join('\n')).not.toContain('next:')
-  expect(off.at(-1)).toBe('  bazilion config set BACKUP_SCHEDULE daily')
+  expect(off.at(-1)).toBe('  bazilion config set BAZILION_BACKUP_SCHEDULE daily')
   // Nothing set up at all.
   expect(
     backupStatusLines(
       { ...base, schedule: 'off', dir: null, archives: [], nextAt: null },
       now,
     ).slice(0, 3),
-  ).toEqual(['schedule:   off', 'folder:     none named (BACKUP_DIR)', ''])
+  ).toEqual(['schedule:   off', 'folder:     none named (BAZILION_BACKUP_DIR)', ''])
 })
 
 test('status against a daemon from before 0.71.0 says that it makes no backups by itself', async () => {
@@ -275,7 +275,7 @@ test('status against a daemon from before 0.71.0 says that it makes no backups b
 test('doctor names the scheduled backup, and says nothing of it for an older daemon', () => {
   expect(backupDoctorLines({})).toEqual([])
   expect(backupDoctorLines({ backup: { schedule: 'off', failure: null } })).toEqual([
-    '  - scheduled backup (BACKUP_SCHEDULE=off): bazilion backup status',
+    '  - scheduled backup (BAZILION_BACKUP_SCHEDULE=off): bazilion backup status',
   ])
   expect(backupDoctorLines({ backup: { schedule: 'daily', failure: null } })).toEqual([
     '  ✓ scheduled backup (daily)',
