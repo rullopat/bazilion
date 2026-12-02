@@ -28,8 +28,8 @@ From a terminal, one setting or several together:
 ```sh
 bazilion config list                                # every setting, and what is in effect
 bazilion config set BAZILION_WEB_SEARCH_ROUTE brave
-bazilion config set BROWSER_ATTACH=true BROWSER_ATTACH_URL=http://127.0.0.1:9222
-bazilion config rm BROWSER_ATTACH_URL               # back to its default
+bazilion config set BAZILION_BROWSER_ATTACH=true BAZILION_BROWSER_ATTACH_URL=http://127.0.0.1:9222
+bazilion config rm BAZILION_BROWSER_ATTACH_URL               # back to its default
 ```
 
 `config set` runs the same checks: a choice must be one of its values, a switch `true` or `false`

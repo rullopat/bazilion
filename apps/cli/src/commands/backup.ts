@@ -307,14 +307,14 @@ export function backupStatusLines(status: BackupStatus, now: number = Date.now()
   const [last] = status.archives
   const lines = [
     `schedule:   ${EVERY[status.schedule]}`,
-    `folder:     ${status.dir ?? 'none named (BACKUP_DIR)'}`,
+    `folder:     ${status.dir ?? 'none named (BAZILION_BACKUP_DIR)'}`,
   ]
   if (on || status.dir !== null) {
     lines.push(
       `keeps:      the ${status.keep} newest`,
       `encrypted:  ${
         status.encrypted
-          ? 'yes, to the age recipient in BACKUP_RECIPIENT'
+          ? 'yes, to the age recipient in BAZILION_BACKUP_RECIPIENT'
           : 'no: each archive holds every stored credential'
       }`,
       `last:       ${last ? `${last.file}  ${size(last.bytes)}  ${utc(last.at)}` : 'none yet'}`,
@@ -339,8 +339,8 @@ export function backupStatusLines(status: BackupStatus, now: number = Date.now()
     lines.push(
       '',
       'Bazilion makes no backup by itself. To have one made every day:',
-      '  bazilion config set BACKUP_DIR <a folder outside the Bazilion home>',
-      '  bazilion config set BACKUP_SCHEDULE daily',
+      '  bazilion config set BAZILION_BACKUP_DIR <a folder outside the Bazilion home>',
+      '  bazilion config set BAZILION_BACKUP_SCHEDULE daily',
     )
   }
   return lines

@@ -367,32 +367,32 @@ the running ones and waits for them before closing browsers, MCP connections and
 `apps/daemon/src/lib/scheduler.ts` ticks every 5 s (`BAZILION_SCHEDULER_TICK_MS`;
 `BAZILION_SCHEDULER=off` disables it) and does four jobs:
 
-- **Triggers.** An interval trigger is due when `last_fired_at + every` has passed (the creation
-  time counts as the first `last_fired_at`); a cron trigger is due when the current minute matches
-  its 5-field expression (`lib/cron.ts`, daemon local time); a one-time trigger is due once its
-  time has come and it has not run since. The due occurrence is recorded in
-  `trigger_dispatches` and runs at most once: a busy Agent leaves it pending, then it ends
-  succeeded, failed or cancelled, and nothing is retried. While one is open, later interval
-  occurrences coalesce, and a minute missed while the daemon was down is not caught up. An
-  interval or a one-time trigger whose time passed while the daemon was down runs once at the
-  next start. A run cut short by a daemon stop is marked failed at the next start. Failures show
-  in Attention and in `bazilion trigger history <id>`. A run's turn is the owner's work unless
-  the trigger is quiet (`notify`, on by default): its end, and the end of what it starts in the
+- **Schedules** (triggers in the code and the API). An interval schedule is due when
+  `last_fired_at + every` has passed (the creation time counts as the first `last_fired_at`); a cron
+  schedule is due when the current minute matches its 5-field expression (`lib/cron.ts`, daemon
+  local time); a one-time schedule is due once its time has come and it has not run since. The due
+  occurrence is recorded in `trigger_dispatches` and runs at most once: a busy Agent leaves it
+  pending, then it ends succeeded, failed or cancelled, and nothing is retried. While one is open,
+  later interval occurrences coalesce, and a minute missed while the daemon was down is not caught
+  up. An interval or a one-time schedule whose time passed while the daemon was down runs once at
+  the next start. A run cut short by a daemon stop is marked failed at the next start. Failures show
+  in Attention and in `bazilion schedule history <id>`. A run's turn is the owner's work unless the
+  schedule is quiet (`notify`, on by default): its end, and the end of what it starts in the
   background, is told to their devices ([phone and tablet](phone.md)). A run whose request the
-  provider refused and Pi made again succeeded when the reply that followed did; a failed one
-  keeps the last error (`followTurn` in `lib/turn-outcome.ts`). The Schedules sheet and
-  `bazilion trigger list` say when each trigger runs next (`nextRuns` in
-  `GET /api/agents/:id/triggers`; none while it is paused, once a one-time trigger has run, or
+  provider refused and Pi made again succeeded when the reply that followed did; a failed one keeps
+  the last error (`followTurn` in `lib/turn-outcome.ts`). The Schedules sheet and
+  `bazilion schedule list` say when each schedule runs next (`nextRuns` in
+  `GET /api/agents/:id/triggers`; none while it is paused, once a one-time schedule has run, or
   while the scheduler is off, which they also say).
 - **Schedules an Agent sets.** `schedule_add` takes a message and one of `at` (a local time),
   `in_minutes`, `every_minutes` and `cron`; its description gives the current time and time zone.
-  The trigger is stored with `set_by = 'agent'` and the conversation it was set in, and runs
+  The schedule is stored with `set_by = 'agent'` and the conversation it was set in, and runs
   there, or in the selected conversation once that one is gone. Its turn's message says that the
   Agent set it. `schedule_list` shows all the Agent's schedules and who set each;
   `schedule_remove` removes only its own. `schedule_add` takes `notify: false` for a quiet one,
   and `schedule_list` says which notify. Agents have these tools in every kind of turn. You
   change or remove any schedule: in the Schedules sheet (**Change…**, **Stop notifying me**,
-  **Delete…**), with `bazilion trigger edit|notify|rm`, or `PATCH /api/triggers/:id`
+  **Delete…**), with `bazilion schedule edit|notify|rm`, or `PATCH /api/triggers/:id`
   (`message`, `notify`, and a new timing as `kind` with its field).
 - **Inbox wakes.** An idle Agent with unread mail gets one turn whose prompt contains the
   messages, marked read in the same transaction, in the Agent's current conversation. The

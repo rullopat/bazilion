@@ -187,37 +187,45 @@ test('several settings are saved together or not at all; yes and no are stored a
   const mixed = await server.cli([
     'config',
     'set',
-    'BROWSER_MAX_SESSIONS=2',
-    'BROWSER_IDLE_MS=soon',
+    'BAZILION_BROWSER_MAX_SESSIONS=2',
+    'BAZILION_BROWSER_IDLE_MS=soon',
   ])
   expect(mixed.exitCode).not.toBe(0)
-  expect(`${mixed.stdout}${mixed.stderr}`).toContain('BROWSER_IDLE_MS must be a whole number')
+  expect(`${mixed.stdout}${mixed.stderr}`).toContain(
+    'BAZILION_BROWSER_IDLE_MS must be a whole number',
+  )
   const browser = await findService('browser')
-  expect(browser.fields.find((field) => field.envVar === 'BROWSER_MAX_SESSIONS')?.set).toBe(false)
+  expect(
+    browser.fields.find((field) => field.envVar === 'BAZILION_BROWSER_MAX_SESSIONS')?.set,
+  ).toBe(false)
 
   const saved = await server.cli([
     'config',
     'set',
-    'BROWSER_MAX_SESSIONS=2',
-    'BROWSER_HEADLESS=no',
+    'BAZILION_BROWSER_MAX_SESSIONS=2',
+    'BAZILION_BROWSER_HEADLESS=no',
     'SEARXNG_URL=https://search.example.com',
   ])
   expect(saved.exitCode).toBe(0)
-  expect(saved.stdout).toMatch(/BROWSER_MAX_SESSIONS \(config\): 2/)
-  expect(saved.stdout).toMatch(/BROWSER_HEADLESS \(config\): false/)
-  const one = await server.cli(['config', 'set', 'BROWSER_MAX_SESSIONS'])
+  expect(saved.stdout).toMatch(/BAZILION_BROWSER_MAX_SESSIONS \(config\): 2/)
+  expect(saved.stdout).toMatch(/BAZILION_BROWSER_HEADLESS \(config\): false/)
+  const one = await server.cli(['config', 'set', 'BAZILION_BROWSER_MAX_SESSIONS'])
   expect(one.exitCode).not.toBe(0)
 
   const listed = await server.cli(['config', 'list'])
-  expect(listed.stdout).toMatch(/browser\s+BROWSER_MAX_SESSIONS\s+config\s+2\b/)
-  expect(listed.stdout).toMatch(/browser\s+BROWSER_ENABLED\s+config\s+true \(default\)/)
+  expect(listed.stdout).toMatch(/browser\s+BAZILION_BROWSER_MAX_SESSIONS\s+config\s+2\b/)
+  expect(listed.stdout).toMatch(/browser\s+BAZILION_BROWSER_ENABLED\s+config\s+true \(default\)/)
   expect(listed.stdout).toContain('Web search: Using SearXNG')
   expect(listed.stdout).toContain('Browser: On: a browser per Agent')
-  expect(listed.stdout).toContain('BROWSER_ENABLED: true or false')
+  expect(listed.stdout).toContain('BAZILION_BROWSER_ENABLED: true or false')
   expect(listed.stdout).toMatch(
     /BAZILION_WEB_SEARCH_ROUTE: auto \(Automatic\), brave \(Brave Search\)/,
   )
-  for (const name of ['BROWSER_MAX_SESSIONS', 'BROWSER_HEADLESS', 'SEARXNG_URL']) {
+  for (const name of [
+    'BAZILION_BROWSER_MAX_SESSIONS',
+    'BAZILION_BROWSER_HEADLESS',
+    'SEARXNG_URL',
+  ]) {
     expect((await server.cli(['config', 'rm', name])).exitCode).toBe(0)
   }
 })

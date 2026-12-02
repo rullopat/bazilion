@@ -27,10 +27,10 @@ beforeAll(async () => {
     BAZILION_SCHEDULER: 'off',
     BAZILION_BASH_SANDBOX: 'off',
     BAZILION_BASH_APPROVAL: 'off',
-    TELEGRAM_BOT_TOKEN: '',
+    BAZILION_TELEGRAM_BOT_TOKEN: '',
   })
-  await server.cli(['profile', 'create', 'keys', '--model', 'lmstudio:test-model'])
-  agent = extractAgentId((await server.cli(['agent', 'spawn', '--profile', 'keys'])).stdout)
+  await server.cli(['agent-template', 'create', 'keys', '--model', 'lmstudio:test-model'])
+  agent = extractAgentId((await server.cli(['agent', 'spawn', '--template', 'keys'])).stdout)
 })
 
 afterAll(async () => {

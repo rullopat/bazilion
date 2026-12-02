@@ -109,7 +109,7 @@ export function getStatus(db: BazilionDb, authToken: string): OpenAICodexStatus 
 /**
  * Returns a valid access token, refreshing via pi-ai if the stored one is
  * within `REFRESH_MARGIN_MS` of expiry. Throws when no credentials are stored
- * so callers can surface an actionable "run `bazilion auth openai login`"
+ * so callers can surface an actionable "run `bazilion provider chatgpt login`"
  * error rather than a 401 from the upstream API.
  */
 export async function loadAccessToken(db: BazilionDb, authToken: string): Promise<string> {
@@ -152,7 +152,7 @@ async function refreshExpiredAccessToken(db: BazilionDb, authToken: string): Pro
     const detail = error instanceof Error ? error.message : String(error)
     throw new Error(
       `OpenAI ChatGPT credentials could not be refreshed (${detail}). Sign in again: run ` +
-        '`bazilion auth openai login` or click Connect on /config.',
+        '`bazilion provider chatgpt login` or click Connect on /config.',
     )
   }
 
@@ -171,7 +171,7 @@ async function refreshExpiredAccessToken(db: BazilionDb, authToken: string): Pro
 
 function credentialsMissingError(): Error {
   return new Error(
-    'OpenAI ChatGPT OAuth not configured — run `bazilion auth openai login` (or use the Connect button on /config)',
+    'OpenAI ChatGPT OAuth not configured — run `bazilion provider chatgpt login` (or use the Connect button on /config)',
   )
 }
 

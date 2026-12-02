@@ -32,14 +32,14 @@ run commands: on this computer, as you, or in a Docker container. Nothing is cho
 no Agent can be made before you answer. The same from a terminal:
 
 ```sh
-bazilion auth openai login                         # use your ChatGPT account, or store a key
+bazilion provider chatgpt login                         # use your ChatGPT account, or store a key
 bazilion config set ANTHROPIC_API_KEY sk-ant-…     # (encrypted; /config keeps it out of history)
 
 bazilion provider enable anthropic
 bazilion provider models-set anthropic claude-opus-5
 bazilion config set BAZILION_BASH_SANDBOX docker    # or off: commands on this computer, as you
 
-bazilion agent spawn --profile default --name first
+bazilion agent spawn --template default --name first
 bazilion agent chat <agent-id> --message "say hi"   # one turn; the web UI is the chat client
 ```
 
@@ -51,7 +51,7 @@ bazilion agent chat <agent-id> --message "say hi"   # one turn; the web UI is th
 ```sh
 bazilion team add my-app --link ~/code/my-app   # a Team working in an existing project
 bazilion agent move <agent-id> my-app
-bazilion trigger add <agent-id> --cron "0 9 * * 1-5" --message "Plan the day"
+bazilion schedule add <agent-id> --cron "0 9 * * 1-5" --message "Plan the day"
 bazilion mcp add files --command npx --args "-y @modelcontextprotocol/server-filesystem /tmp"
 bazilion backup create --recipient age1…         # encrypted online backup
 bazilion uninstall                               # reset the home (keeps skills)

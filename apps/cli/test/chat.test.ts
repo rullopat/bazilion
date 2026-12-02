@@ -38,8 +38,8 @@ beforeEach(() => {
 })
 
 async function spawnLmStudioAgent(): Promise<string> {
-  await server.cli(['profile', 'create', 'p', '--model', 'lmstudio:test-model'])
-  const r = await server.cli(['agent', 'spawn', '--profile', 'p'])
+  await server.cli(['agent-template', 'create', 'p', '--model', 'lmstudio:test-model'])
+  const r = await server.cli(['agent', 'spawn', '--template', 'p'])
   return extractAgentId(r.stdout)
 }
 

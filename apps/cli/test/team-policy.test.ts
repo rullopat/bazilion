@@ -36,13 +36,13 @@ async function policy(team: string): Promise<TeamPolicy> {
 }
 
 test('team policy sets the mode and adds or removes edges by member name or outside', async () => {
-  await ok(['profile', 'create', 'worker', '--model', 'lmstudio:test-model'])
+  await ok(['agent-template', 'create', 'worker', '--model', 'lmstudio:test-model'])
   await ok(['team', 'add', 'ops'])
   const lead = extractAgentId(
-    await ok(['agent', 'spawn', '--profile', 'worker', '--team', 'ops', '--name', 'lead']),
+    await ok(['agent', 'spawn', '--template', 'worker', '--team', 'ops', '--name', 'lead']),
   )
   const peer = extractAgentId(
-    await ok(['agent', 'spawn', '--profile', 'worker', '--team', 'ops', '--name', 'peer']),
+    await ok(['agent', 'spawn', '--template', 'worker', '--team', 'ops', '--name', 'peer']),
   )
   expect(await policy('ops')).toMatchObject({ mode: 'open', edges: [] })
 
@@ -80,7 +80,7 @@ test('team policy sets the mode and adds or removes edges by member name or outs
 })
 
 test('team-template create, import, export, spawn, save and rm cover the template lifecycle', async () => {
-  await ok(['profile', 'create', 'worker', '--model', 'lmstudio:test-model'])
+  await ok(['agent-template', 'create', 'worker', '--model', 'lmstudio:test-model'])
   expect(await ok(['team-template', 'create', 'empty', '--name', 'Empty'])).toContain(
     'created Team template empty',
   )
@@ -141,8 +141,8 @@ test('an invalid template document is refused without creating anything', async 
 })
 
 test('the About you switch is said when a Team or a template is made, and a template keeps it', async () => {
-  await ok(['profile', 'create', 'worker', '--model', 'lmstudio:test-model'])
-  const reads = async (team: string) => ok(['team', 'about-you', team])
+  await ok(['agent-template', 'create', 'worker', '--model', 'lmstudio:test-model'])
+  const reads = async (team: string) => ok(['team', 'about-you', 'read', team])
 
   // A Team reads About you unless it is made with --no-about-you.
   await ok(['team', 'add', 'ours'])

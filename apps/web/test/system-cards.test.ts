@@ -120,7 +120,7 @@ const AT = Date.UTC(2026, 10, 30, 14, 22, 33)
 
 /** The schedule's settings as the daemon lists them (`core/services.ts`). */
 function backupSettings(values: Record<string, string> = {}): ServiceCard {
-  const on = [{ envVar: 'BACKUP_SCHEDULE', is: ['daily', 'weekly'] }]
+  const on = [{ envVar: 'BAZILION_BACKUP_SCHEDULE', is: ['daily', 'weekly'] }]
   const field = (
     envVar: string,
     label: string,
@@ -139,7 +139,7 @@ function backupSettings(values: Record<string, string> = {}): ServiceCard {
     id: 'backup',
     displayName: 'Scheduled backup',
     fields: [
-      field('BACKUP_SCHEDULE', 'Back up by itself', {
+      field('BAZILION_BACKUP_SCHEDULE', 'Back up by itself', {
         input: {
           type: 'choice',
           default: 'off',
@@ -149,15 +149,15 @@ function backupSettings(values: Record<string, string> = {}): ServiceCard {
             { value: 'weekly', label: 'Every week' },
           ],
         },
-        effective: values.BACKUP_SCHEDULE ?? 'off',
+        effective: values.BAZILION_BACKUP_SCHEDULE ?? 'off',
       }),
-      field('BACKUP_DIR', 'Folder', { when: on }),
-      field('BACKUP_KEEP', 'Keep', {
+      field('BAZILION_BACKUP_DIR', 'Folder', { when: on }),
+      field('BAZILION_BACKUP_KEEP', 'Keep', {
         input: { type: 'number', default: 7, min: 1, max: 1000, unit: 'archives' },
-        effective: values.BACKUP_KEEP ?? '7',
+        effective: values.BAZILION_BACKUP_KEEP ?? '7',
         when: on,
       }),
-      field('BACKUP_RECIPIENT', 'Encrypt to', { when: on }),
+      field('BAZILION_BACKUP_RECIPIENT', 'Encrypt to', { when: on }),
     ],
   }
 }
@@ -231,7 +231,10 @@ test('a schedule shows its last and next backup, what the folder holds, and its 
   }
   const html = backup(
     status,
-    backupSettings({ BACKUP_SCHEDULE: 'daily', BACKUP_DIR: '/mnt/backups/bazilion' }),
+    backupSettings({
+      BAZILION_BACKUP_SCHEDULE: 'daily',
+      BAZILION_BACKUP_DIR: '/mnt/backups/bazilion',
+    }),
   )
   expect(Array.from(html.matchAll(/<dt[^>]*>(.*?)<\/dt>/g), (match) => match[1])).toEqual([
     'Last backup',
@@ -255,7 +258,10 @@ test('a scheduled backup that failed is said on the card, with what went wrong',
       nextAt: AT,
       failure: { at: AT, message: 'ENOSPC: no space left on device' },
     },
-    backupSettings({ BACKUP_SCHEDULE: 'weekly', BACKUP_DIR: '/mnt/backups/bazilion' }),
+    backupSettings({
+      BAZILION_BACKUP_SCHEDULE: 'weekly',
+      BAZILION_BACKUP_DIR: '/mnt/backups/bazilion',
+    }),
   )
   expect(html).toContain('role="alert"')
   expect(html).toContain('The last scheduled backup failed.')

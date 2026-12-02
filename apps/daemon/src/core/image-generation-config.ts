@@ -80,7 +80,7 @@ export function imageRoute(env: NodeJS.ProcessEnv, codexConnected: boolean): Ima
       ? { ready: true, model, provider, modelId }
       : {
           ready: false,
-          reason: `${model} needs a ChatGPT login: sign in under Setup, Models, or run bazilion auth openai login.`,
+          reason: `${model} needs a ChatGPT login: sign in under Setup, Models, or run bazilion provider chatgpt login.`,
         }
   const key = ROUTE_KEY[provider]
   const apiKey = env[key]?.trim()

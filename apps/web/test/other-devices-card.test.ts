@@ -59,6 +59,6 @@ test('an address that is saved and left aside does not read On', () => {
   const html = card('https://bazilion.example.ts.net', false)
   expect(html).toContain('Not in use')
   expect(html).toContain('Bazilion does not answer at it')
-  expect(html).toContain('WEB_HOST')
+  expect(html).toContain('BAZILION_HOST')
   expect(html).not.toContain('>On<')
 })

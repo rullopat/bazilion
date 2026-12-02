@@ -124,7 +124,7 @@ const userMdSetCmd = defineCommand({
     const content = await givenText(args)
     const body: SetTeamUserMdRequest = { userMd: content }
     await createClient().put(apiPath('teams', args.id, 'user-md'), body)
-    console.log(`updated USER.md for team ${args.id} (${content.length} bytes)`)
+    console.log(`updated About you in this Team for ${args.id} (${content.length} bytes)`)
   },
 })
 
@@ -134,28 +134,15 @@ const userMdClearCmd = defineCommand({
   async run({ args }) {
     const body: SetTeamUserMdRequest = { userMd: '' }
     await createClient().put(apiPath('teams', args.id, 'user-md'), body)
-    console.log(`cleared USER.md for team ${args.id}`)
+    console.log(`cleared About you in this Team for ${args.id}`)
   },
 })
 
-const userMdCmd = defineCommand({
+const readsAboutYouCmd = defineCommand({
   meta: {
-    name: 'user-md',
+    name: 'read',
     description:
-      "View or edit a Team's own notes about you; what every Team reads is `bazilion about-you`",
-  },
-  subCommands: {
-    show: userMdShowCmd,
-    set: userMdSetCmd,
-    clear: userMdClearCmd,
-  },
-})
-
-const aboutYouCmd = defineCommand({
-  meta: {
-    name: 'about-you',
-    description:
-      "Say whether a Team's Agents are told About you (on) or its own notes only (off); without on or off, print which",
+      "Say whether a Team's Agents read About you (on) or its own notes only (off); without on or off, print which",
   },
   args: {
     id: teamArg,
@@ -179,6 +166,20 @@ const aboutYouCmd = defineCommand({
     if (args.reads !== 'on' && args.reads !== 'off') throw new UsageError('say on or off')
     const body: SetTeamReadsAboutYouRequest = { reads: args.reads === 'on' }
     console.log(says(await client.put<Team>(apiPath('teams', args.id, 'about-you'), body)))
+  },
+})
+
+const aboutYouCmd = defineCommand({
+  meta: {
+    name: 'about-you',
+    description:
+      'About you in this Team: its own notes, and whether it reads About you (`bazilion about-you`)',
+  },
+  subCommands: {
+    show: userMdShowCmd,
+    set: userMdSetCmd,
+    clear: userMdClearCmd,
+    read: readsAboutYouCmd,
   },
 })
 
@@ -245,7 +246,6 @@ export const teamCommand = defineCommand({
     list: listCmd,
     order: orderCmd,
     rm: rmCmd,
-    'user-md': userMdCmd,
     'about-you': aboutYouCmd,
     'topic-format': topicFormatCmd,
     policy: teamPolicyCommand,

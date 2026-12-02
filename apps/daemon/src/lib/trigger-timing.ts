@@ -1,4 +1,4 @@
-// When a schedule runs, checked the same way for the Schedules sheet, `bazilion trigger` and the
+// When a schedule runs, checked the same way for the Schedules sheet, `bazilion schedule` and the
 // Agent's `schedule_add`.
 
 import type { AgentTrigger, TriggerKind, TriggerTiming } from '@bazilion/api-types'

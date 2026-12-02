@@ -46,7 +46,7 @@ function namedOrigin(): string | null {
 
 /** A public address needs a web server that only its gateway reaches (apps/cli/src/web-server.ts). */
 function listensOnLoopback(): boolean {
-  return isLoopbackHost(process.env.WEB_HOST ?? '127.0.0.1')
+  return isLoopbackHost(process.env.BAZILION_HOST ?? '127.0.0.1')
 }
 
 /** Whether a `Host` header names this computer. */

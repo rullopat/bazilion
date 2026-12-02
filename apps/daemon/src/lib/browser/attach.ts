@@ -1,4 +1,4 @@
-// BROWSER_ATTACH: agents work in a browser that is already running (the operator's own Chrome or
+// BAZILION_BROWSER_ATTACH: agents work in a browser that is already running (the operator's own Chrome or
 // Chromium, with its logins) instead of one Bazilion starts. Every agent shares one DevTools
 // connection. Chrome asks the operator to allow each new connection and keeps no answer, so the
 // one they allowed is held after the last agent's session closes: until the browser quits,
@@ -18,7 +18,7 @@ import { browserBlockReason } from './ssrf.ts'
 const CONNECT_MS = 60_000
 const HOW_TO_ENABLE =
   'In Chrome 144 or later, open chrome://inspect/#remote-debugging and allow remote debugging; ' +
-  'or start the browser with --remote-debugging-port and set BROWSER_ATTACH_URL.'
+  'or start the browser with --remote-debugging-port and set BAZILION_BROWSER_ATTACH_URL.'
 
 export interface RunningBrowser {
   name: string
@@ -92,7 +92,7 @@ export async function findRunningBrowser(dirs = runningBrowserDirs()): Promise<R
   }
   throw new Error(
     denied
-      ? `Cannot read ${denied}: the system denies the daemon access to the browser's folder. On macOS, allow the terminal that runs Bazilion under System Settings > Privacy & Security > Files & Folders, or set BROWSER_ATTACH_URL.`
+      ? `Cannot read ${denied}: the system denies the daemon access to the browser's folder. On macOS, allow the terminal that runs Bazilion under System Settings > Privacy & Security > Files & Folders, or set BAZILION_BROWSER_ATTACH_URL.`
       : `No running Chrome or Chromium accepts remote debugging. ${HOW_TO_ENABLE}`,
   )
 }
@@ -110,7 +110,7 @@ interface Shared {
   users: number
 }
 
-// One connection per BROWSER_ATTACH_URL value ('' is the browser found on this machine).
+// One connection per BAZILION_BROWSER_ATTACH_URL value ('' is the browser found on this machine).
 const connections = new Map<string, Shared>()
 
 async function openConnection(url: string | undefined): Promise<Connection> {
@@ -256,9 +256,9 @@ async function setUpAgentTab(
 }
 
 export interface AttachOptions {
-  /** BROWSER_ATTACH_URL; unset means the Chrome or Chromium running on this machine. */
+  /** BAZILION_BROWSER_ATTACH_URL; unset means the Chrome or Chromium running on this machine. */
   url?: string
-  /** BROWSER_ALLOW_PRIVATE_NETWORK: skip the per-request private-address check. */
+  /** BAZILION_BROWSER_ALLOW_PRIVATE_NETWORK: skip the per-request private-address check. */
   allowPrivate: boolean
 }
 

@@ -253,8 +253,8 @@ test('daemon reports a stale bootstrap identity without binding HTTP or leaking 
       ...process.env,
       BAZILION_HOME: home,
       BAZILION_SCHEDULER: 'on',
-      HOST: '127.0.0.1',
-      PORT: '0',
+      BAZILION_DAEMON_HOST: '127.0.0.1',
+      BAZILION_DAEMON_PORT: '0',
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   })
@@ -292,15 +292,15 @@ test('daemon reports a stale bootstrap identity without binding HTTP or leaking 
   expect(existsSync(join(home, DAEMON_PID_FILE))).toBe(false)
 })
 
-test('a daemon behind BAZILION_PUBLIC_ORIGIN refuses a non-loopback HOST before touching the home', async () => {
+test('a daemon behind BAZILION_PUBLIC_ORIGIN refuses a non-loopback BAZILION_DAEMON_HOST before touching the home', async () => {
   const daemonEntry = join(import.meta.dirname, '..', '..', 'src', 'index.ts')
   const child = spawn(process.execPath, ['--import', 'tsx/esm', daemonEntry], {
     env: {
       ...process.env,
       BAZILION_HOME: home,
       BAZILION_PUBLIC_ORIGIN: 'https://bazilion.example.ts.net',
-      HOST: '0.0.0.0',
-      PORT: '0',
+      BAZILION_DAEMON_HOST: '0.0.0.0',
+      BAZILION_DAEMON_PORT: '0',
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   })

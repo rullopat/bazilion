@@ -112,7 +112,7 @@ test('web OAuth preflight reports an occupied callback port with device-code gui
   if (!address || typeof address === 'string') throw new Error('expected an IP callback address')
   try {
     await expect(preflightOpenAICodexCallback('127.0.0.1', address.port)).rejects.toThrow(
-      /already in use.*bazilion auth openai login --device-code/s,
+      /already in use.*bazilion provider chatgpt login --device-code/s,
     )
   } finally {
     await new Promise<void>((resolve) => occupied.close(() => resolve()))

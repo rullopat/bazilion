@@ -1,4 +1,4 @@
-// BROWSER_ATTACH: finding a running browser from its DevToolsActivePort file, and the pool
+// BAZILION_BROWSER_ATTACH: finding a running browser from its DevToolsActivePort file, and the pool
 // working in one. The live part runs against a real Chromium started here with remote
 // debugging on a scratch profile, standing in for the operator's own browser; it is skipped
 // when no browser is installed.

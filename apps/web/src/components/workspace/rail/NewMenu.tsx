@@ -5,6 +5,7 @@ import { DEFAULT_PROFILE_ID, type Profile, type TeamTemplate } from '@bazilion/a
 import { Bot, ChevronDown, Plus, UsersRound } from 'lucide-react'
 import { DropdownMenu } from 'radix-ui'
 import type { Ref } from 'react'
+import { useMenuFocus } from '../../menu-focus'
 import { MENU_ITEM, MENU_LABEL } from './menu'
 
 export function NewMenu({
@@ -24,9 +25,10 @@ export function NewMenu({
   onSpawnTeam: (templateId: string) => void
   onCreateTeam: () => void
 }) {
+  const focus = useMenuFocus({ modal: false })
   return (
     <DropdownMenu.Root modal={false}>
-      <DropdownMenu.Trigger asChild>
+      <DropdownMenu.Trigger asChild ref={focus.trigger}>
         <button
           ref={buttonRef}
           type="button"
@@ -43,6 +45,7 @@ export function NewMenu({
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>
         <DropdownMenu.Content
+          {...focus.content}
           align="end"
           sideOffset={6}
           className="z-50 w-60 rounded-xl border border-border bg-popover p-1.5 text-popover-foreground shadow-baziu-lg outline-none"

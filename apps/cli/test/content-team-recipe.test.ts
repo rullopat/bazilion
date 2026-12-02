@@ -67,7 +67,7 @@ beforeAll(async () => {
   const url = `http://127.0.0.1:${address.port}`
   server = await startTestServer({
     BAZILION_SCHEDULER: 'off',
-    TELEGRAM_BOT_TOKEN: '',
+    BAZILION_TELEGRAM_BOT_TOKEN: '',
     LMSTUDIO_URL: `${url}/v1`,
     OLLAMA_URL: url,
   })
@@ -78,7 +78,7 @@ beforeAll(async () => {
     const soulFile = join(scratch, `${role}.md`)
     writeFileSync(soulFile, soulOf(role))
     const created = await server.cli([
-      'profile',
+      'agent-template',
       'create',
       `content-${role}`,
       '--model',

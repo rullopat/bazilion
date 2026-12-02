@@ -3,8 +3,8 @@
 Each Agent has a browser of its own: the Chrome, Brave, Edge or Chromium installed on the machine,
 running on a persistent profile, so cookies and logins carry over from turn to turn. Agents use it
 through the `browser_*` tools: they read pages as accessibility snapshots, click, type, fill forms,
-switch tabs and take screenshots. Every Agent turn gets these tools while `BROWSER_ENABLED` is on
-(the default).
+switch tabs and take screenshots. Every Agent turn gets these tools while `BAZILION_BROWSER_ENABLED`
+is on (the default).
 
 Agents can work in the browser you already have open instead, with your logins: see
 [Your running browser](#your-running-browser). The setting is the default, and you can tell an
@@ -13,11 +13,11 @@ Agent which one to use in a conversation: see
 
 ## Its own or yours, per conversation
 
-**Which browser, unless you say otherwise** on the **Browser** card (`BROWSER_ATTACH`) is where
-every conversation starts: the Agent's own browser unless you change it. In a conversation, ask
-the Agent to "use my Chrome" or "use your own browser": it switches with `browser_use`, and its
-browser tools work there for the rest of that conversation, in later turns too. Other
-conversations keep the default.
+**Which browser, unless you say otherwise** on the **Browser** card (`BAZILION_BROWSER_ATTACH`) is
+where every conversation starts: the Agent's own browser unless you change it. In a conversation,
+ask the Agent to "use my Chrome" or "use your own browser": it switches with `browser_use`, and its
+browser tools work there for the rest of that conversation, in later turns too. Other conversations
+keep the default.
 
 - Moving to your Chrome asks you first, in the conversation and on Telegram, as a risky command
   does: on every site you are signed in to, the Agent acts as you, and a page it reads must not
@@ -36,8 +36,8 @@ conversations keep the default.
 
 ## Which browser
 
-Without `BROWSER_EXECUTABLE_PATH`, Bazilion uses the first browser it finds in the usual install
-places: Chrome, then Brave, Edge and Chromium. On Linux those are paths such as
+Without `BAZILION_BROWSER_EXECUTABLE_PATH`, Bazilion uses the first browser it finds in the usual
+install places: Chrome, then Brave, Edge and Chromium. On Linux those are paths such as
 `/usr/bin/google-chrome`; on macOS the app bundles in `/Applications` and `~/Applications`.
 
 When none is installed, the daemon downloads Chromium once (a few hundred MB on disk) into
@@ -69,10 +69,10 @@ names them, and `npx playwright install-deps chromium` installs them.
 - `browser_pdf` saves the page as a PDF, and a file a page downloads is saved: both with the
   Agent's uploads (`uploads/browser/` in its folder, `/inputs/browser/` in Docker), and the result
   says where.
-- A browser idle for `BROWSER_IDLE_MS` is stopped. At most `BROWSER_MAX_SESSIONS` browsers run at
-  once; when another Agent needs one, the least recently used idle browser is stopped. A browser
-  that leaves a call unanswered for two minutes (a hung page) is stopped too, and so is one whose
-  turn is cancelled while an action runs; the next call starts it again.
+- A browser idle for `BAZILION_BROWSER_IDLE_MS` is stopped. At most `BAZILION_BROWSER_MAX_SESSIONS`
+  browsers run at once; when another Agent needs one, the least recently used idle browser is
+  stopped. A browser that leaves a call unanswered for two minutes (a hung page) is stopped too, and
+  so is one whose turn is cancelled while an action runs; the next call starts it again.
 
 ## Settings
 
@@ -81,39 +81,40 @@ are under **More settings**, or with `bazilion config set <KEY> <value>`:
 
 | Key | Default | Meaning |
 | --- | --- | --- |
-| `BROWSER_ENABLED` | `true` | Give Agent turns the browser tools. |
-| `BROWSER_EXECUTABLE_PATH` | discovery | Browser binary to run. Without it: see [Which browser](#which-browser). |
-| `BROWSER_ATTACH` | `false` | `true` makes conversations start in [your running browser](#your-running-browser); a conversation can [switch](#its-own-or-yours-per-conversation). |
-| `BROWSER_ATTACH_URL` | found | DevTools address of the running browser, such as `http://127.0.0.1:9222`. Without it, Bazilion finds the running Chrome or Chromium. |
-| `BROWSER_HEADLESS` | `true` | `false` opens a visible window on the desktop the daemon runs in. Not used with a running browser. |
-| `BROWSER_ALLOW_PRIVATE_NETWORK` | `false` | Let pages reach loopback and private addresses by turning the SSRF proxy off. Local development only. |
-| `BROWSER_IDLE_MS` | `900000` | Stop a browser after this much inactivity (15 minutes). |
-| `BROWSER_MAX_SESSIONS` | `4` | Browsers running at the same time. |
+| `BAZILION_BROWSER_ENABLED` | `true` | Give Agent turns the browser tools. |
+| `BAZILION_BROWSER_EXECUTABLE_PATH` | discovery | Browser binary to run. Without it: see [Which browser](#which-browser). |
+| `BAZILION_BROWSER_ATTACH` | `false` | `true` makes conversations start in [your running browser](#your-running-browser); a conversation can [switch](#its-own-or-yours-per-conversation). |
+| `BAZILION_BROWSER_ATTACH_URL` | found | DevTools address of the running browser, such as `http://127.0.0.1:9222`. Without it, Bazilion finds the running Chrome or Chromium. |
+| `BAZILION_BROWSER_HEADLESS` | `true` | `false` opens a visible window on the desktop the daemon runs in. Not used with a running browser. |
+| `BAZILION_BROWSER_ALLOW_PRIVATE_NETWORK` | `false` | Let pages reach loopback and private addresses by turning the SSRF proxy off. Local development only. |
+| `BAZILION_BROWSER_IDLE_MS` | `900000` | Stop a browser after this much inactivity (15 minutes). |
+| `BAZILION_BROWSER_MAX_SESSIONS` | `4` | Browsers running at the same time. |
 
-Changes apply from the Agent's next turn. A new executable, `BROWSER_HEADLESS`, `BROWSER_ATTACH`,
-`BROWSER_ATTACH_URL` or `BROWSER_ALLOW_PRIVATE_NETWORK` value restarts a running browser at its next
-action; the other settings need no restart.
+Changes apply from the Agent's next turn. A new executable, `BAZILION_BROWSER_HEADLESS`,
+`BAZILION_BROWSER_ATTACH`, `BAZILION_BROWSER_ATTACH_URL` or `BAZILION_BROWSER_ALLOW_PRIVATE_NETWORK`
+value restarts a running browser at its next action; the other settings need no restart.
 
-To sign an Agent in to a site in its own browser, set `BROWSER_HEADLESS=false`, let the Agent open
-the site, and sign in in the window that appears. The login stays in that Agent's profile.
+To sign an Agent in to a site in its own browser, set `BAZILION_BROWSER_HEADLESS=false`, let the
+Agent open the site, and sign in in the window that appears. The login stays in that Agent's
+profile.
 
 ## Your running browser
 
-With `BROWSER_ATTACH=true`, or in a conversation you switched to it, Agents work in the Chrome or
-Chromium you have open, signed in wherever you are.
+With `BAZILION_BROWSER_ATTACH=true`, or in a conversation you switched to it, Agents work in the
+Chrome or Chromium you have open, signed in wherever you are.
 
 1. In Chrome 144 or later, open `chrome://inspect/#remote-debugging` and allow remote debugging.
 2. Choose **My running Chrome** on the **Browser** card under **Setup → Tools**, or run
-   `bazilion config set BROWSER_ATTACH true`; or ask an Agent in a conversation to use your
+   `bazilion config set BAZILION_BROWSER_ATTACH true`; or ask an Agent in a conversation to use your
    Chrome.
 3. At an Agent's first browser action, Chrome asks whether to allow the connection. Allow it within
    a minute. Chrome asks again only once it or Bazilion has restarted.
 
 Bazilion finds the browser through the `DevToolsActivePort` file in the default profile directory of
-Chrome (stable, beta, canary or dev) or Chromium. For any other Chromium-family browser, or a profile
-elsewhere, start it with `--remote-debugging-port=9222 --user-data-dir=<directory>` and set
-`BROWSER_ATTACH_URL=http://127.0.0.1:9222`. On macOS the system can deny the daemon access to
-Chrome's folder; the error says so, and System Settings > Privacy & Security > Files & Folders is
+Chrome (stable, beta, canary or dev) or Chromium. For any other Chromium-family browser, or a
+profile elsewhere, start it with `--remote-debugging-port=9222 --user-data-dir=<directory>` and set
+`BAZILION_BROWSER_ATTACH_URL=http://127.0.0.1:9222`. On macOS the system can deny the daemon access
+to Chrome's folder; the error says so, and System Settings > Privacy & Security > Files & Folders is
 where to allow the terminal that runs Bazilion.
 
 What changes in this mode:
@@ -125,8 +126,8 @@ What changes in this mode:
   trust.
 - All Agents share one connection. Chrome asks you to allow every new connection and keeps no
   answer, so Bazilion holds the one you allowed until Chrome quits, Bazilion stops (an update
-  restarts it) or `BROWSER_ATTACH_URL` names another browser. Chrome shows its "controlled by
-  automated test software" banner while it is open. When an Agent's session ends (idle timeout,
+  restarts it) or `BAZILION_BROWSER_ATTACH_URL` names another browser. Chrome shows its "controlled
+  by automated test software" banner while it is open. When an Agent's session ends (idle timeout,
   **Stop it**), its tabs close and your browser keeps running.
 - There is no proxy between your browser and the network. Bazilion checks each request of an
   Agent's tab against the same rules and refuses loopback and private addresses, but a service
@@ -136,18 +137,19 @@ What changes in this mode:
   where your browser saves them, and your tabs keep their own settings, such as dark mode. A
   download that a page starts in a tab it has just opened can get through before Bazilion knows the
   tab is the Agent's.
-- `BROWSER_HEADLESS` and `BROWSER_EXECUTABLE_PATH` are not used, and an Agent's saved profile is
-  left as it is for when it works in its own browser again.
+- `BAZILION_BROWSER_HEADLESS` and `BAZILION_BROWSER_EXECUTABLE_PATH` are not used, and an Agent's
+  saved profile is left as it is for when it works in its own browser again.
 
 ## Network
 
-In an Agent's own browser, all traffic goes through a proxy in the daemon. It refuses loopback, private and link-local
-addresses, including host names that resolve to one, and connects only to the address it checked.
-Navigation to `file:` and similar local schemes is refused. WebRTC is removed from pages and QUIC is
-off, so no traffic goes around the proxy; downloads go through it like any request, and are saved
-with the Agent's uploads, never in the browser's own Downloads folder. Service workers can register
-and keep running, but their requests go through the same proxy. `BROWSER_ALLOW_PRIVATE_NETWORK=true`
-turns off the proxy and the URL check, so `file:` pages open too; WebRTC and QUIC stay off.
+In an Agent's own browser, all traffic goes through a proxy in the daemon. It refuses loopback,
+private and link-local addresses, including host names that resolve to one, and connects only to the
+address it checked. Navigation to `file:` and similar local schemes is refused. WebRTC is removed
+from pages and QUIC is off, so no traffic goes around the proxy; downloads go through it like any
+request, and are saved with the Agent's uploads, never in the browser's own Downloads folder.
+Service workers can register and keep running, but their requests go through the same proxy.
+`BAZILION_BROWSER_ALLOW_PRIVATE_NETWORK=true` turns off the proxy and the URL check, so `file:`
+pages open too; WebRTC and QUIC stay off.
 
 ## Profile
 
@@ -188,7 +190,7 @@ Stop and reset are refused while the Agent has a turn running.
   fresh snapshot before trying again.
 - Screenshots larger than 4 MB are refused; take one of the visible area instead of `full_page`.
 - `browser_pdf` needs the Agent's own browser running headless: a visible window
-  (`BROWSER_HEADLESS=false`) and your running browser cannot print to PDF.
+  (`BAZILION_BROWSER_HEADLESS=false`) and your running browser cannot print to PDF.
 - A call that waits longer than `browser_wait` was asked to, by two minutes, stops the browser as a
   hung page would.
 - Results are bounded: page URLs and titles are cut at 500 characters, console messages at 2,000,

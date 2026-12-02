@@ -266,8 +266,13 @@ export async function startInstance({
 
   const boot = async (webDist?: string) => {
     daemonChild = updater
-      ? start([DAEMON], { PORT: String(daemonPort), BAZILION_UPDATER: JSON.stringify(updater) })
-      : start([CLI, 'serve', '--port', String(daemonPort)], { PORT: String(daemonPort) })
+      ? start([DAEMON], {
+          BAZILION_DAEMON_PORT: String(daemonPort),
+          BAZILION_UPDATER: JSON.stringify(updater),
+        })
+      : start([CLI, 'serve', '--port', String(daemonPort)], {
+          BAZILION_DAEMON_PORT: String(daemonPort),
+        })
     await waitFor(
       `${daemon}/api/health`,
       (status) => status === 200 || status === 401,
@@ -277,8 +282,8 @@ export async function startInstance({
     if (!withWeb) return
     start([WEB_SERVER], {
       BAZILION_DAEMON: daemon,
-      WEB_HOST: '127.0.0.1',
-      WEB_PORT: String(webPort),
+      BAZILION_HOST: '127.0.0.1',
+      BAZILION_PORT: String(webPort),
       ...(webDist ? { BAZILION_WEB_DIST: webDist } : {}),
     })
     await waitFor(

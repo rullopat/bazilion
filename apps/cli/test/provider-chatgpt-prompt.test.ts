@@ -1,6 +1,6 @@
 import { EventEmitter } from 'node:events'
 import { expect, test, vi } from 'vitest'
-import { answerCliOpenAIPrompt } from '../src/commands/auth.ts'
+import { answerCliOpenAIPrompt } from '../src/commands/provider-chatgpt.ts'
 
 class FakeInput extends EventEmitter {
   pause = vi.fn()

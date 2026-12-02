@@ -1,7 +1,7 @@
 // Check a URL before the browser navigates to it. All browser traffic goes
 // through the SSRF proxy (`proxy.ts`), but schemes such as file: never reach a
 // proxy, and a private http(s) target gets a clear error here instead of a
-// bare proxy refusal. `allowPrivate` (BROWSER_ALLOW_PRIVATE_NETWORK) skips it.
+// bare proxy refusal. `allowPrivate` (BAZILION_BROWSER_ALLOW_PRIVATE_NETWORK) skips it.
 
 import { lookup as dnsLookup } from 'node:dns/promises'
 import { isBlockedHostname, isPrivateIpAddress } from '../../runtime/tools/web-ssrf.ts'

@@ -6,8 +6,8 @@ import { serve } from '@hono/node-server'
 import { serveStatic } from '@hono/node-server/serve-static'
 import { Hono } from 'hono'
 
-const host = process.env.WEB_HOST ?? '127.0.0.1'
-const port = Number.parseInt(process.env.WEB_PORT ?? String(DEFAULT_WEB_PORT), 10)
+const host = process.env.BAZILION_HOST ?? '127.0.0.1'
+const port = Number.parseInt(process.env.BAZILION_PORT ?? String(DEFAULT_WEB_PORT), 10)
 const webDist = process.env.BAZILION_WEB_DIST ?? join(import.meta.dirname, 'web')
 const clientDir = join(webDist, 'client')
 const serverEntry = join(webDist, 'server', 'server.js')

@@ -10,7 +10,7 @@ const serverEnv = (provider: MockLlm) => ({
   LMSTUDIO_URL: provider.url,
   BAZILION_BASH_SANDBOX: 'off',
   BAZILION_SCHEDULER: 'off',
-  BROWSER_ENABLED: 'false',
+  BAZILION_BROWSER_ENABLED: 'false',
 })
 let server: TestServer
 let provider: MockLlm
@@ -19,14 +19,14 @@ beforeAll(async () => {
   provider = await startLmStudioMock()
   server = await startTestServer(serverEnv(provider))
   const profile = await server.cli([
-    'profile',
+    'agent-template',
     'create',
     'shutdown',
     '--model',
     'lmstudio:test-model',
   ])
   expect(profile.exitCode).toBe(0)
-  const spawned = await server.cli(['agent', 'spawn', '--profile', 'shutdown'])
+  const spawned = await server.cli(['agent', 'spawn', '--template', 'shutdown'])
   expect(spawned.exitCode).toBe(0)
   agentId = extractAgentId(spawned.stdout)
 })

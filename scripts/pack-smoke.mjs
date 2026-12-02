@@ -184,7 +184,7 @@ try {
   await cli('provider', 'enable', 'lmstudio')
   await cli('provider', 'models-set', 'lmstudio', 'smoke-model')
   // A new home is asked where commands run, and no Agent is made before the answer.
-  const early = await cli('agent', 'spawn', '--profile', 'default').then(
+  const early = await cli('agent', 'spawn', '--template', 'default').then(
     () => 'made',
     (error) => String(error.stderr ?? error.message),
   )
@@ -192,7 +192,7 @@ try {
     throw new Error(`an Agent before it was said where commands run: ${early}`)
   }
   await cli('config', 'set', 'BAZILION_BASH_SANDBOX', 'off')
-  const spawned = await cli('agent', 'spawn', '--profile', 'default')
+  const spawned = await cli('agent', 'spawn', '--template', 'default')
   const agentId = /spawned agent (\S+)/.exec(spawned)?.[1]
   if (!agentId) throw new Error('agent spawn printed no id')
   const chat = await cli('agent', 'chat', agentId, '--message', 'hi')
@@ -202,7 +202,12 @@ try {
   const webUrl = await startListening(
     process.execPath,
     [join(packageDir, 'dist', 'web-server.js')],
-    { BAZILION_HOME: home, BAZILION_DAEMON: daemonUrl, WEB_HOST: '127.0.0.1', WEB_PORT: '0' },
+    {
+      BAZILION_HOME: home,
+      BAZILION_DAEMON: daemonUrl,
+      BAZILION_HOST: '127.0.0.1',
+      BAZILION_PORT: '0',
+    },
     /bazilion web UI listening at (http:\/\/\S+)\n/,
   )
   const login = await fetch(`${webUrl}/login`)

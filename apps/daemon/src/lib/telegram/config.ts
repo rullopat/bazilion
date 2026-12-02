@@ -1,8 +1,8 @@
 import type { BazilionDb } from '../../core/db/client.ts'
 import { openConfig, openSecrets } from '../../core/index.ts'
 
-export const BOT_TOKEN_KEY = 'TELEGRAM_BOT_TOKEN'
-export const CHAT_ID_KEY = 'TELEGRAM_CHAT_ID'
+export const BOT_TOKEN_KEY = 'BAZILION_TELEGRAM_BOT_TOKEN'
+export const CHAT_ID_KEY = 'BAZILION_TELEGRAM_CHAT_ID'
 /** Ids the bot derives at runtime; cleared when the credentials change. */
 export const LAST_UPDATE_KEY = 'TELEGRAM_LAST_UPDATE_ID'
 export const SERVICE_TOPIC_KEY = 'TELEGRAM_SERVICE_TOPIC_ID'

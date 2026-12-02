@@ -8,10 +8,10 @@ Telegram message), an Agent can stop and ask you through its `ask_user` tool, in
   answer, or skip it, and send the card; the first answer from any surface wins and the turn
   continues. Without an answer the Agent carries on knowing it got none.
 - **Something only you can do:** a sign-in, a confirmation in your bank's app, a cable to plug in.
-  The card says why, what to do, and may carry a link. It does not hold the turn: the Agent ends
-  it, saying what it waits for. You answer **Done** or **Can't**, with a note if you like, when it
-  suits you; that answer starts the Agent's next turn in the same conversation. A sign-in in the
-  Agent's own browser needs it to show a window (`BROWSER_HEADLESS=false`) or your running Chrome
+  The card says why, what to do, and may carry a link. It does not hold the turn: the Agent ends it,
+  saying what it waits for. You answer **Done** or **Can't**, with a note if you like, when it suits
+  you; that answer starts the Agent's next turn in the same conversation. A sign-in in the Agent's
+  own browser needs it to show a window (`BAZILION_BROWSER_HEADLESS=false`) or your running Chrome
   ([browser research](browser-research.md)).
 
 The card and its outcome stay in the conversation transcript. An open conversation in the web

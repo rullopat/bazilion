@@ -2,6 +2,7 @@
 // routers share a prefix (/api/agents, /api/teams); each claims only its own sub-paths.
 
 import { Hono } from 'hono'
+import { signalLiveChange } from './lib/live-signal.ts'
 import { authMiddleware } from './lib/middleware-auth.ts'
 import { aboutYouRouter } from './routes/about-you.ts'
 import { activityRouter } from './routes/activity.ts'
@@ -56,6 +57,13 @@ export function createApp(): Hono {
   app.use('/api/*', async (c, next) => {
     await next()
     if (!c.res.headers.has('cache-control')) c.res.headers.set('cache-control', 'no-store')
+  })
+  // A change made through the API (the web UI, the CLI, another tab) reaches the open pages at
+  // once: the live feed looks now, not at its next check up to a second later, by which time a
+  // change and its undoing (a Team moved and moved back) would have cancelled out unseen.
+  app.use('/api/*', async (c, next) => {
+    await next()
+    if (c.req.method !== 'GET' && c.req.method !== 'HEAD') signalLiveChange()
   })
 
   app.route('/api/agents', agentsRouter)

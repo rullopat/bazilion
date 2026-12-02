@@ -8,16 +8,16 @@ import type { BackupSchedule } from '@bazilion/api-types'
 import { type BazilionDb, findFieldByEnvVar, openConfig } from '../core/index.ts'
 import { effectiveValue } from './setting-fields.ts'
 
-export const BACKUP_SCHEDULE = 'BACKUP_SCHEDULE'
-export const BACKUP_DIR = 'BACKUP_DIR'
-export const BACKUP_KEEP = 'BACKUP_KEEP'
-export const BACKUP_RECIPIENT = 'BACKUP_RECIPIENT'
+export const BAZILION_BACKUP_SCHEDULE = 'BAZILION_BACKUP_SCHEDULE'
+export const BAZILION_BACKUP_DIR = 'BAZILION_BACKUP_DIR'
+export const BAZILION_BACKUP_KEEP = 'BAZILION_BACKUP_KEEP'
+export const BAZILION_BACKUP_RECIPIENT = 'BAZILION_BACKUP_RECIPIENT'
 
 export const BACKUP_SETTINGS: readonly string[] = [
-  BACKUP_SCHEDULE,
-  BACKUP_DIR,
-  BACKUP_KEEP,
-  BACKUP_RECIPIENT,
+  BAZILION_BACKUP_SCHEDULE,
+  BAZILION_BACKUP_DIR,
+  BAZILION_BACKUP_KEEP,
+  BAZILION_BACKUP_RECIPIENT,
 ]
 
 export interface BackupSettings {
@@ -41,10 +41,10 @@ function settingsFrom(
   env: NodeJS.ProcessEnv = process.env,
 ): BackupSettings {
   return {
-    schedule: effective(BACKUP_SCHEDULE, stored, env) as BackupSchedule,
-    dir: effective(BACKUP_DIR, stored, env),
-    keep: Number(effective(BACKUP_KEEP, stored, env)),
-    recipient: effective(BACKUP_RECIPIENT, stored, env),
+    schedule: effective(BAZILION_BACKUP_SCHEDULE, stored, env) as BackupSchedule,
+    dir: effective(BAZILION_BACKUP_DIR, stored, env),
+    keep: Number(effective(BAZILION_BACKUP_KEEP, stored, env)),
+    recipient: effective(BAZILION_BACKUP_RECIPIENT, stored, env),
   }
 }
 
@@ -124,28 +124,28 @@ export function backupSettingProblems(
   },
 ): Record<string, string> {
   const problems: Record<string, string> = {}
-  const dir = changes[BACKUP_DIR]
+  const dir = changes[BAZILION_BACKUP_DIR]
   if (dir && insideHome(current.home, dir)) {
-    problems[BACKUP_DIR] =
-      `${BACKUP_DIR} must be outside the Bazilion home (${current.home}): a backup kept in the home is lost with it`
+    problems[BAZILION_BACKUP_DIR] =
+      `${BAZILION_BACKUP_DIR} must be outside the Bazilion home (${current.home}): a backup kept in the home is lost with it`
     return problems
   }
   const team = dir ? teamFolderOf(current.teams?.() ?? [], dir) : null
   if (team) {
-    problems[BACKUP_DIR] =
-      `${BACKUP_DIR} must be outside the folder the Team ${team.name} works in (${team.path}): its Agents would read every archive, with the credentials in it`
+    problems[BAZILION_BACKUP_DIR] =
+      `${BAZILION_BACKUP_DIR} must be outside the folder the Team ${team.name} works in (${team.path}): its Agents would read every archive, with the credentials in it`
     return problems
   }
-  if (!(BACKUP_SCHEDULE in changes) && !(BACKUP_DIR in changes)) return problems
+  if (!(BAZILION_BACKUP_SCHEDULE in changes) && !(BAZILION_BACKUP_DIR in changes)) return problems
   const after = settingsFrom(
     (name) => (name in changes ? (changes[name] ?? '') : current.stored(name)),
     current.env,
   )
   if (after.schedule !== 'off' && after.dir === '') {
-    problems[BACKUP_DIR] =
-      BACKUP_DIR in changes && !(BACKUP_SCHEDULE in changes)
-        ? `${BACKUP_DIR} cannot be removed while ${BACKUP_SCHEDULE} is ${after.schedule}: set ${BACKUP_SCHEDULE} to off first`
-        : `${BACKUP_DIR} is needed for a schedule: name a folder outside the Bazilion home`
+    problems[BAZILION_BACKUP_DIR] =
+      BAZILION_BACKUP_DIR in changes && !(BAZILION_BACKUP_SCHEDULE in changes)
+        ? `${BAZILION_BACKUP_DIR} cannot be removed while ${BAZILION_BACKUP_SCHEDULE} is ${after.schedule}: set ${BAZILION_BACKUP_SCHEDULE} to off first`
+        : `${BAZILION_BACKUP_DIR} is needed for a schedule: name a folder outside the Bazilion home`
   }
   return problems
 }

@@ -22,7 +22,7 @@ beforeAll(async () => {
     BAZILION_SCHEDULER: 'off',
     BAZILION_BASH_SANDBOX: 'off',
     BAZILION_BASH_APPROVAL: 'off',
-    TELEGRAM_BOT_TOKEN: '',
+    BAZILION_TELEGRAM_BOT_TOKEN: '',
   })
 })
 
@@ -64,9 +64,9 @@ test('a helper works in its own conversation and its answer comes back to the tu
     return sseFromCanned(res, text('PARENT DONE'))
   })
 
-  await server.cli(['profile', 'create', 'helpers', '--model', 'lmstudio:test-model'])
+  await server.cli(['agent-template', 'create', 'helpers', '--model', 'lmstudio:test-model'])
   const agent = extractAgentId(
-    (await server.cli(['agent', 'spawn', '--profile', 'helpers'])).stdout,
+    (await server.cli(['agent', 'spawn', '--template', 'helpers'])).stdout,
   )
   const chat = await server.cli(['agent', 'chat', agent, '--message', 'Compare two sources.'])
   expect(chat.exitCode, chat.stderr).toBe(0)

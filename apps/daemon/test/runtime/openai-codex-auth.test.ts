@@ -115,7 +115,7 @@ test('a failed refresh surfaces an actionable re-login error, not the raw upstre
 
   // BAZ-051: the operator must see the fix, not an opaque upstream error.
   await expect(loadAccessToken(db, authToken)).rejects.toThrow(
-    /could not be refreshed.*bazilion auth openai login/s,
+    /could not be refreshed.*bazilion provider chatgpt login/s,
   )
   // The stored credentials are left untouched for the operator to replace.
   expect(hasCredentials(db, authToken)).toBe(true)

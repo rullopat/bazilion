@@ -19,7 +19,7 @@ in place of `bazilion`. The loop needs bash or zsh:
 recipe="$PWD/examples/content-team"
 bazilion skill import --from "$recipe/skills"
 for role in coordinator researcher writer designer; do
-  bazilion profile create "content-$role" --model "$CONTENT_MODEL" \
+  bazilion agent-template create "content-$role" --model "$CONTENT_MODEL" \
     --skills-mode selected --skills content-preparation --skip-bootstrap \
     --soul-file <(cat "$recipe/profiles/$role.md" "$recipe/operating-rules.md" "$recipe/tools.md")
 done

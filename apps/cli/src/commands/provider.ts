@@ -22,6 +22,7 @@ import { defineCommand } from 'citty'
 import { type BazilionClient, createClient } from '../client.ts'
 import { apiPath, askSecret, confirm, positional, printRows } from '../command-helpers.ts'
 import { collectFlagValues } from '../repeatable-args.ts'
+import { chatgptCommand } from './provider-chatgpt.ts'
 
 const providerArg = positional('Provider id (e.g. anthropic)')
 
@@ -422,5 +423,6 @@ export const providerCommand = defineCommand({
     window: windowCmd,
     enable: enableCmd,
     disable: disableCmd,
+    chatgpt: chatgptCommand,
   },
 })

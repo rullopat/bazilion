@@ -15,8 +15,8 @@ you, from whichever Team the Agent is in, and reaches the others at their next t
 | | Web | CLI |
 | --- | --- | --- |
 | About you | **Setup → About you** | `bazilion about-you show\|set\|clear` |
-| A Team's notes | the Team tab, **About you in this Team** | `bazilion team user-md show\|set\|clear <team>` |
-| Whether a Team reads About you | the switch when the Team is made, and on that card | `bazilion team add <team> --no-about-you`, `bazilion team about-you <team> [on\|off]` |
+| A Team's notes | the Team tab, **About you in this Team** | `bazilion team about-you show\|set\|clear <team>` |
+| Whether a Team reads About you | the switch when the Team is made, and on that card | `bazilion team add <team> --no-about-you`, `bazilion team about-you read <team> [on\|off]` |
 
 `set` takes `--text`, `--file` or `--from-stdin`. `show` prints control characters escaped, so
 that a text an Agent wrote cannot drive your terminal; `show --raw` prints it byte for byte.

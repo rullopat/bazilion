@@ -24,7 +24,7 @@ beforeAll(async () => {
     BAZILION_SCHEDULER: 'off',
     BAZILION_BASH_SANDBOX: 'off',
     BAZILION_BASH_APPROVAL: 'off',
-    TELEGRAM_BOT_TOKEN: '',
+    BAZILION_TELEGRAM_BOT_TOKEN: '',
     OPENAI_API_KEY: 'provider-key-in-daemon-env',
     BAZILION_TOKEN: 'cli-bearer-in-daemon-env',
   })
@@ -74,9 +74,10 @@ test('host bash never sees Bazilion’s own credentials', async () => {
     },
   ])
   expect(
-    (await server.cli(['profile', 'create', 'shell', '--model', 'lmstudio:test-model'])).exitCode,
+    (await server.cli(['agent-template', 'create', 'shell', '--model', 'lmstudio:test-model']))
+      .exitCode,
   ).toBe(0)
-  const agent = extractAgentId((await server.cli(['agent', 'spawn', '--profile', 'shell'])).stdout)
+  const agent = extractAgentId((await server.cli(['agent', 'spawn', '--template', 'shell'])).stdout)
   const chat = await server.cli(['agent', 'chat', agent, '--message', 'Print the environment.'])
   expect(chat.exitCode, chat.stderr).toBe(0)
   expect(chat.stdout).toContain('ENV_DONE')

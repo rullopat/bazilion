@@ -17,6 +17,7 @@ import { DropdownMenu } from 'radix-ui'
 import { type AgentState, shortTime } from '../../../lib/activity'
 import { useHydrated } from '../../../lib/use-resource'
 import { AgentAvatar } from '../../AgentAvatar'
+import { useMenuFocus } from '../../menu-focus'
 import type { useWorkspace } from '../context'
 import { STATE_DOT, STATE_TEXT } from '../state-style'
 import { MENU_ITEM } from './menu'
@@ -48,6 +49,7 @@ export function AgentRow({
   onMoveDown?: () => void
 }) {
   const hydrated = useHydrated()
+  const focus = useMenuFocus({ modal: false })
   const mark = order.dropMark(agent.id)
   return (
     <div
@@ -112,7 +114,7 @@ export function AgentRow({
         </span>
       </Link>
       <DropdownMenu.Root modal={false}>
-        <DropdownMenu.Trigger asChild>
+        <DropdownMenu.Trigger asChild ref={focus.trigger}>
           <button
             type="button"
             aria-label={`More for ${agent.name}`}
@@ -123,6 +125,7 @@ export function AgentRow({
         </DropdownMenu.Trigger>
         <DropdownMenu.Portal>
           <DropdownMenu.Content
+            {...focus.content}
             align="start"
             sideOffset={4}
             className="z-50 w-48 rounded-xl border border-border bg-popover p-1.5 text-popover-foreground shadow-baziu-lg outline-none"

@@ -25,6 +25,8 @@ import {
   type SchemaPlan,
   shippedSchema,
 } from '../../src/core/db/schema.ts'
+import { openConfig } from '../../src/core/repos/config.ts'
+import { openSecrets } from '../../src/core/repos/secrets.ts'
 
 const shipped = shippedSchema()
 const baseline = shipped.migrations[0] as Migration
@@ -320,6 +322,52 @@ test('the Team templates there are go on making Teams that read About you', () =
   }
 })
 
+test("Bazilion's own settings keep their values under their BAZILION_ names", () => {
+  const path = join(home, 'bazilion.db')
+  writeUnversionedHome(path)
+  const seed = openDb(path)
+  seed.raw.exec(`
+    INSERT INTO config (key, value, updated_at) VALUES
+      ('BROWSER_ENABLED', 'false', 1), ('BROWSER_ATTACH_URL', 'http://127.0.0.1:9222', 1),
+      ('TELEGRAM_CHAT_ID', '-100123', 1), ('BACKUP_SCHEDULE', 'daily', 1),
+      ('BACKUP_DIR', '/backups', 1), ('TELEGRAM_LAST_UPDATE_ID', '42', 1),
+      ('SEARXNG_URL', 'http://127.0.0.1:8888', 1), ('BAZILION_UPDATE_CHECK', 'false', 1);
+  `)
+  openSecrets(seed, 'the bootstrap token').set('TELEGRAM_BOT_TOKEN', '123:bot')
+  openSecrets(seed, 'the bootstrap token').set('BRAVE_API_KEY', 'BSA-key')
+  seed.close()
+  const db = openDb(path)
+  try {
+    initSchema(db, { copyDir: join(home, 'upgrades') })
+    expect(
+      Object.fromEntries(
+        openConfig(db)
+          .list()
+          .map((row) => [row.key, row.value]),
+      ),
+    ).toEqual({
+      BAZILION_BROWSER_ENABLED: 'false',
+      BAZILION_BROWSER_ATTACH_URL: 'http://127.0.0.1:9222',
+      BAZILION_TELEGRAM_CHAT_ID: '-100123',
+      BAZILION_BACKUP_SCHEDULE: 'daily',
+      BAZILION_BACKUP_DIR: '/backups',
+      // Not settings, or not Bazilion's: as they were.
+      kept: 'yes',
+      TELEGRAM_LAST_UPDATE_ID: '42',
+      SEARXNG_URL: 'http://127.0.0.1:8888',
+      BAZILION_UPDATE_CHECK: 'false',
+    })
+    const secrets = openSecrets(db, 'the bootstrap token')
+    expect(secrets.list().map((row) => row.key)).toEqual([
+      'BAZILION_TELEGRAM_BOT_TOKEN',
+      'BRAVE_API_KEY',
+    ])
+    expect(secrets.get('BAZILION_TELEGRAM_BOT_TOKEN')).toBe('123:bot')
+  } finally {
+    db.close()
+  }
+})
+
 test('a home without a Default Team, or with an empty one, starts with no About you', () => {
   for (const [name, defaultTeam] of [
     ['none', ''],
@@ -582,6 +630,9 @@ const SHIPPED_MIGRATIONS: Record<string, string> = {
   // 0.72.0: a schedule's runs are told to the owner's devices, unless it is quiet.
   '010-schedule-notifications.sql':
     'c8a9514dea5b5230d47f4eab39b8b4dd4b41da26660a4a24ef531c0089e0219b',
+  // 0.74.0: Bazilion's own settings under BAZILION_ names.
+  '011-bazilion-setting-names.sql':
+    'ce5297cf7529e8aafc49993e8e1872a841f814d3abe9392c508a2dd239c390e1',
 }
 
 test('migrations that releases shipped are unchanged', () => {

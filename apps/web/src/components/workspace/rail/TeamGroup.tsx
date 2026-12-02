@@ -6,6 +6,7 @@ import { Link } from '@tanstack/react-router'
 import { ArrowDown, ArrowUp, ChevronRight, Ellipsis, GripVertical, PanelRight } from 'lucide-react'
 import { DropdownMenu } from 'radix-ui'
 import { teamSummary, type useActivity } from '../../../lib/activity'
+import { useMenuFocus } from '../../menu-focus'
 import type { useWorkspace } from '../context'
 import { AgentRow } from './AgentRow'
 import { MENU_ITEM } from './menu'
@@ -49,6 +50,7 @@ export function TeamGroup({
 }) {
   const summary = teamSummary(members.map((agent) => activity.stateOf(agent.id)))
   const mark = order.dropMark(team.id)
+  const focus = useMenuFocus({ modal: false })
   return (
     // The way into the Team sits over the fold's line, not inside it: a control inside a
     // <summary> is a control inside a control.
@@ -113,7 +115,7 @@ export function TeamGroup({
         )}
       </details>
       <DropdownMenu.Root modal={false}>
-        <DropdownMenu.Trigger asChild>
+        <DropdownMenu.Trigger asChild ref={focus.trigger}>
           <button
             type="button"
             aria-label={`More for ${team.name}`}
@@ -124,6 +126,7 @@ export function TeamGroup({
         </DropdownMenu.Trigger>
         <DropdownMenu.Portal>
           <DropdownMenu.Content
+            {...focus.content}
             align="start"
             sideOffset={4}
             className="z-50 w-44 rounded-xl border border-border bg-popover p-1.5 text-popover-foreground shadow-baziu-lg outline-none"

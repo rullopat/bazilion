@@ -21,7 +21,8 @@ Stories exist where a number is given; the others get one when picked.
 
 1. **A compatibility promise:** what does not break without a 2.0 (the home, CLI commands,
    setting names, the HTTP API) and how a removal is announced. `AGENTS.md` says "no
-   deprecation periods". **Needs your word:** it changes that standing decision.
+   deprecation periods". **Needs your word:** it changes that standing decision. The names
+   were settled first, in 0.74.0 (`agent-template`, `schedule`, `BAZILION_` settings).
 2. **Safe to start** ([BAZ-114](../done/BAZ-114-safe-to-start.md)): first run asks where
    commands run, and a security page says what is protected and what is not. Shipped in 0.69.0.
 3. **A bootstrap token that can be replaced** when it has leaked
@@ -55,6 +56,5 @@ skill shared with every Agent (BAZ-104 keeps the sketch).
 ## To decide
 
 - The rest of BAZ-110 (nodes, installs talking) before 1.0 or after.
-- What the promise covers (the HTTP API too?) and how long ahead a removal is announced.
-- macOS in or out of the promise.
+- What the promise covers (the HTTP API too?), how long ahead a removal is announced, macOS.
 - How long the release candidate runs, and what counts as passing.

@@ -7,7 +7,7 @@ import type { AuthPrompt } from '@earendil-works/pi-ai'
 
 const OPENAI_CODEX_CALLBACK_PORT = 1455
 export const WEB_OPENAI_LOGIN_TIMEOUT_MS = 10 * 60_000
-const DEVICE_CODE_FALLBACK = '`bazilion auth openai login --device-code` in a terminal'
+const DEVICE_CODE_FALLBACK = '`bazilion provider chatgpt login --device-code` in a terminal'
 
 /**
  * Pi turns a callback bind failure into a wait for a pasted code, which the web UI cannot send.

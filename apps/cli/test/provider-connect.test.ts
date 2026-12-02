@@ -71,7 +71,7 @@ test('connect tests before it saves, switches the provider on and finishes first
   expect(connected.stdout).toContain('One thing is left before the first Agent')
   expect(connected.stdout).toContain('bazilion config set BAZILION_BASH_SANDBOX docker')
   expect(connected.stdout).toContain('bazilion config set BAZILION_BASH_SANDBOX off')
-  const early = await server.cli(['agent', 'spawn', '--profile', 'default'])
+  const early = await server.cli(['agent', 'spawn', '--template', 'default'])
   expect(early.exitCode).not.toBe(0)
   expect(early.stderr).toContain('setup incomplete: say where Agents run commands first')
   expect(early.stderr).toContain('bazilion config set BAZILION_BASH_SANDBOX docker')
@@ -107,9 +107,9 @@ test('connect tests before it saves, switches the provider on and finishes first
   })
 
   // Setup is complete: the default template and Team exist, on the first model.
-  const spawned = await server.cli(['agent', 'spawn', '--profile', 'default'])
+  const spawned = await server.cli(['agent', 'spawn', '--template', 'default'])
   expect(spawned.exitCode).toBe(0)
-  expect((await server.cli(['profile', 'show', 'default'])).stdout).toContain(
+  expect((await server.cli(['agent-template', 'show', 'default'])).stdout).toContain(
     'lmstudio:qwen3-coder-30b',
   )
 

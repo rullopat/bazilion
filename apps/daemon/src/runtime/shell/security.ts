@@ -370,9 +370,12 @@ export function resolveShellSecurityConfig(
   }
 }
 
-/** Bazilion's own credentials, by variable name: never handed to Agent tools. */
+/**
+ * Bazilion's own credentials, by variable name: never handed to Agent tools. The Telegram bot
+ * token also under its name before 0.74.0, which whoever set it then set for Bazilion.
+ */
 const INTERNAL_SECRET_NAME =
-  /^(?:OPENAI_CODEX_OAUTH|TELEGRAM_BOT_TOKEN|BAZILION_TOKEN|WEB_PUSH_VAPID_KEY|MCP_TOKEN_.*|MCP_ENV_.*|MCP_ASK_.*)$/
+  /^(?:OPENAI_CODEX_OAUTH|(?:BAZILION_)?TELEGRAM_BOT_TOKEN|BAZILION_TOKEN|WEB_PUSH_VAPID_KEY|MCP_TOKEN_.*|MCP_ENV_.*|MCP_ASK_.*)$/
 
 /**
  * What Bazilion's own processes tell each other about updates (apps/cli/src/commands/dashboard.ts):

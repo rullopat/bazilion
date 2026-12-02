@@ -200,9 +200,15 @@ test('backup create writes a tar.gz of the home around an online database snapsh
 
 test('restore installs a backup into a new home that the daemon then starts on', async () => {
   writeFileSync(join(server.home, 'marker.txt'), 'restored-value')
-  const profile = await server.cli(['profile', 'create', 'kept', '--model', 'lmstudio:test-model'])
+  const profile = await server.cli([
+    'agent-template',
+    'create',
+    'kept',
+    '--model',
+    'lmstudio:test-model',
+  ])
   expect(profile.exitCode, profile.stderr).toBe(0)
-  const spawned = await server.cli(['agent', 'spawn', '--profile', 'kept', '--name', 'Kept Agent'])
+  const spawned = await server.cli(['agent', 'spawn', '--template', 'kept', '--name', 'Kept Agent'])
   expect(spawned.exitCode, spawned.stderr).toBe(0)
   const agentId = extractAgentId(spawned.stdout)
   for (const [key, value] of [
@@ -489,7 +495,12 @@ test('restore and a second daemon refuse a home whose daemon is running', async 
   expect(restored.stderr).toContain(`a bazilion daemon (pid ${pid}) is running on ${server.home}`)
 
   const second = spawn(process.execPath, ['--import', 'tsx/esm', daemonEntry], {
-    env: { ...process.env, BAZILION_HOME: server.home, HOST: '127.0.0.1', PORT: '0' },
+    env: {
+      ...process.env,
+      BAZILION_HOME: server.home,
+      BAZILION_DAEMON_HOST: '127.0.0.1',
+      BAZILION_DAEMON_PORT: '0',
+    },
   })
   let stderr = ''
   second.stderr.on('data', (chunk: Buffer) => {

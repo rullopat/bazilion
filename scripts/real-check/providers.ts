@@ -34,13 +34,13 @@ export class Daemons {
         web: false,
         inherit: daemonEnvironment(this.env, without),
         env: {
-          HOST: '127.0.0.1',
+          BAZILION_DAEMON_HOST: '127.0.0.1',
           // Commands could never run on this computer, a turn searches nothing, and no browser
           // starts: an Agent asked for one word costs one model call.
           BAZILION_BASH_SANDBOX: 'docker',
           BAZILION_WEB_SEARCH_ROUTE: 'off',
           BAZILION_X_SEARCH: 'false',
-          BROWSER_ENABLED: 'false',
+          BAZILION_BROWSER_ENABLED: 'false',
         },
       })
       this.started.set(key, instance)

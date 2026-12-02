@@ -18,12 +18,11 @@ Browser ── session + CSRF cookies ── web UI ──────── dae
                           (stdin / stdout / Node IPC)        (live across turns)
 ```
 
-Both listeners bind loopback unless `HOST` or `WEB_HOST` says otherwise, which the daemon warns
-about. Remote access goes through the web UI behind Tailscale Serve
-([private gateway](private-gateway.md)), at one HTTPS address that Bazilion is given. The web server
-decides for each request whether it came by that address or by this computer's own, tells the
-daemon, forwards the browser's session cookie of that address and never turns it into a bearer
-token.
+Both listeners bind loopback unless `BAZILION_DAEMON_HOST` or `BAZILION_HOST` says otherwise, which
+the daemon warns about. Remote access goes through the web UI behind Tailscale Serve
+([private gateway](private-gateway.md)), at one HTTPS address that Bazilion is given. The web server decides
+for each request whether it came by that address or by this computer's own, tells the daemon,
+forwards the browser's session cookie of that address and never turns it into a bearer token.
 
 | Location | Holds |
 | --- | --- |
@@ -59,7 +58,7 @@ helpers (pidfile, schema), and CLI tests reach into the daemon for setup.
 | Agent documents | `agents/<id>/` | Copied from the Profile at spawn; the Agent edits them with `home_write` and `home_edit`. `BOOTSTRAP.md` is read-only to it and removed by `bootstrap_done` |
 | Profile documents | `profiles/<id>/` | You; existing Agents keep their own copies |
 | About you | `about_you` | You (Setup → About you, `bazilion about-you`); Agents through `user_md_get` / `user_md_write` with an etag ([About you](about-you.md)) |
-| A Team's notes about you | `teams.user_md` | You (the Team's sheet, `bazilion team user-md`); its Agents through the same tools, part `team` |
+| A Team's notes about you | `teams.user_md` | You (the Team's sheet, `bazilion team about-you`); its Agents through the same tools, part `team` |
 | Skills | `skills/<name>/`; who wrote one in `skill_meta` | Imports; an Agent's `skill_write` for a skill of its own; your edits under Manage → Skills ([skills](skills.md)) |
 | Team memory | `teams/<slug>/memory/` | `memory_*` tools, the Team's memory sheet in the web workspace, `bazilion memory`; the qmd index beside the notes is rebuilt from them |
 | Conversations | `agents/<id>/sessions/<id>.jsonl` | Pi; the database keeps titles and which one is active |

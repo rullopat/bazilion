@@ -29,7 +29,7 @@ beforeAll(async () => {
     LMSTUDIO_URL: `http://127.0.0.1:${address.port}/v1`,
     BAZILION_SCHEDULER: 'off',
     BAZILION_PUBLIC_ORIGIN: '',
-    TELEGRAM_BOT_TOKEN: '',
+    BAZILION_TELEGRAM_BOT_TOKEN: '',
   })
 })
 afterAll(async () => {
@@ -67,9 +67,10 @@ test('team review lists changes, prints diffs on request and queues file feedbac
   expect(patch.stdout).toContain('+new notes')
 
   expect(
-    (await server.cli(['profile', 'create', 'coder', '--model', 'lmstudio:test-model'])).exitCode,
+    (await server.cli(['agent-template', 'create', 'coder', '--model', 'lmstudio:test-model']))
+      .exitCode,
   ).toBe(0)
-  const agent = extractAgentId((await server.cli(['agent', 'spawn', '--profile', 'coder'])).stdout)
+  const agent = extractAgentId((await server.cli(['agent', 'spawn', '--template', 'coder'])).stdout)
   const queued = await server.cli([
     'team',
     'review',

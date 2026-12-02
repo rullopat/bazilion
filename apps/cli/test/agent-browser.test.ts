@@ -10,8 +10,8 @@ afterAll(() => server.stop())
 beforeEach(() => server.reset())
 
 async function spawnAgent(): Promise<string> {
-  await server.cli(['profile', 'create', 'p', '--model', 'm'])
-  const result = await server.cli(['agent', 'spawn', '--profile', 'p', '--name', 'Browser test'])
+  await server.cli(['agent-template', 'create', 'p', '--model', 'm'])
+  const result = await server.cli(['agent', 'spawn', '--template', 'p', '--name', 'Browser test'])
   expect(result.exitCode, result.stderr).toBe(0)
   return extractAgentId(result.stdout)
 }

@@ -73,7 +73,7 @@ test('a replaced token stops signing in, and the secrets open with the new one',
   // A holder from before the replacement: a turn, the Telegram bot, a token refresh in flight.
   const before = daemon.openSecrets(db, old)
   before.set('ANTHROPIC_API_KEY', 'sk-ant-one')
-  before.set('TELEGRAM_BOT_TOKEN', '123:abc')
+  before.set('BAZILION_TELEGRAM_BOT_TOKEN', '123:abc')
   // A row that was already unreadable is left alone.
   db.raw.run("INSERT INTO secrets (key, envelope, updated_at) VALUES ('BROKEN', 'not json', 1)")
 
@@ -96,7 +96,7 @@ test('a replaced token stops signing in, and the secrets open with the new one',
   // The new token opens them, and so does whoever still holds the old one, to read and to write.
   expect(daemon.openSecrets(db, now).getAll()).toEqual({
     ANTHROPIC_API_KEY: 'sk-ant-one',
-    TELEGRAM_BOT_TOKEN: '123:abc',
+    BAZILION_TELEGRAM_BOT_TOKEN: '123:abc',
   })
   expect(before.get('ANTHROPIC_API_KEY')).toBe('sk-ant-one')
   before.set('OPENAI_CODEX_OAUTH', 'refreshed')
@@ -116,7 +116,7 @@ test('a replaced token stops signing in, and the secrets open with the new one',
   expect(again.openSecrets(ctx.db, now).getAll()).toEqual({
     ANTHROPIC_API_KEY: 'sk-ant-one',
     OPENAI_CODEX_OAUTH: 'refreshed',
-    TELEGRAM_BOT_TOKEN: '123:abc',
+    BAZILION_TELEGRAM_BOT_TOKEN: '123:abc',
   })
   // The old token is a stranger to it.
   expect(again.openSecrets(ctx.db, old).getAll()).toEqual({})

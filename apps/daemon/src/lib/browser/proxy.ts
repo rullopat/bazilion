@@ -1,4 +1,4 @@
-// Forward proxy for all managed-browser traffic (unless BROWSER_ALLOW_PRIVATE_NETWORK
+// Forward proxy for all managed-browser traffic (unless BAZILION_BROWSER_ALLOW_PRIVATE_NETWORK
 // is on). It resolves every target itself, refuses loopback/private/link-local
 // addresses and connects to the exact address it checked, so a DNS rebinding
 // answer cannot swap in a private one. Being a proxy, it also sees service-worker

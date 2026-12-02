@@ -30,8 +30,8 @@ There is no build step for development: `tsx` runs the TypeScript directly.
 
 ## Layout
 
-- `apps/daemon`: Hono on `127.0.0.1:22946` (`HOST`/`PORT`); the only process that opens
-  `~/.bazilion` (`BAZILION_HOME`). `src/index.ts` writes the pidfile, bootstraps the home
+- `apps/daemon`: Hono on `127.0.0.1:22946` (`BAZILION_DAEMON_HOST`/`_PORT`); the only process that
+  opens `~/.bazilion` (`BAZILION_HOME`). `src/index.ts` writes the pidfile, bootstraps the home
   (`src/lib/ctx.ts`), starts the scheduler, Telegram and the queue pump, then serves `src/app.ts`,
   which mounts `src/routes/` behind `src/lib/middleware-auth.ts`.
   - `src/core/`: the schema (`db/schema.sql`, `db/migrations/`), repositories, domain operations
@@ -145,16 +145,16 @@ Paths in this section are relative to `apps/daemon/`.
   Tailscale Funnel (Serve marks it) is let in at neither. The web server tells
   the daemon which address it was (`ADDRESS_HEADER`, removed from what a client sends), and the
   daemon names the cookies by it: `__Host-` ones for the public address, which takes no others.
-- Scheduled backups (`src/lib/scheduled-backup.ts`, `docs/backup.md`): the daemon writes the
-  archive of `GET /api/backup` into `BACKUP_DIR` when `BACKUP_SCHEDULE` says so. The folder is
-  the record: a backup is due when it holds no `bazilion-scheduled-<UTC time>.tar.gz[.age]` or
-  its newest is a period old, so there is no table and no stored last run, and pruning touches
-  that name pattern only. What the settings refuse together (a folder in the home or in a
-  project a Team links to, a schedule without a folder) is checked on the settings as they
-  would be after the write (`src/lib/backup-settings.ts`), by all three field routes.
-  `createBackupArchive` keeps an `error` listener for the archive's whole life: tar raises one
-  for every file it cannot read, also when nobody reads the archive, and an unheard one ends the
-  daemon. Whoever reads an archive to its end asks `backupArchiveFailure` before keeping it.
+- Scheduled backups (`src/lib/scheduled-backup.ts`, `docs/backup.md`): the daemon writes the archive
+  of `GET /api/backup` into `BAZILION_BACKUP_DIR` when `BAZILION_BACKUP_SCHEDULE` says so. The
+  folder is the record: a backup is due when it holds no
+  `bazilion-scheduled-<UTC time>.tar.gz[.age]` or its newest is a period old, so there is no table
+  and no stored last run, and pruning touches that name pattern only. What the settings refuse together (a folder in the
+  home or in a project a Team links to, a schedule without a folder) is checked on the settings as
+  they would be after the write (`src/lib/backup-settings.ts`), by all three field routes.
+  `createBackupArchive` keeps an `error` listener for the archive's whole life: tar raises one for
+  every file it cannot read, also when nobody reads the archive, and an unheard one ends the daemon.
+  Whoever reads an archive to its end asks `backupArchiveFailure` before keeping it.
 - Updating (`docs/upgrades.md`): the daemon knows which release is out and waits for running
   turns (`src/lib/update.ts`), then writes `update.json` in the home and exits with
   `UPDATE_EXIT_CODE`. The `bazilion dashboard` that started it has npm install the release

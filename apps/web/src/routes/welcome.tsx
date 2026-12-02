@@ -132,7 +132,7 @@ function WelcomePage() {
               <span
                 className={`flex size-7 items-center justify-center rounded-full border-[1.5px] text-sm font-bold ${
                   done
-                    ? 'border-success bg-success text-white'
+                    ? 'border-success bg-success text-snow'
                     : now
                       ? 'border-primary bg-primary text-primary-foreground'
                       : 'border-fawn text-muted-foreground'

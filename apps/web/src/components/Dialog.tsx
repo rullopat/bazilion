@@ -25,12 +25,17 @@ export function getDialogFocusRestoreTarget(doc: Document): FocusTarget | null {
 /**
  * Give the focus back to what had it before a dialog or a dropdown list opened, unless a dialog
  * has the focus now: one opened meanwhile (⌘K pressed straight after Escape or a pick) keeps it.
- * Radix gives it back on a timer, which a busy page runs after keys pressed since.
+ * Radix gives it back on a timer, which a busy page runs after keys pressed since. `scroll`: bring
+ * the target into view, as Radix does for a menu's button (a row moved by the menu may be out of it).
  */
-export function restoreDialogFocus(target: FocusTarget | null, doc: Document): void {
+export function restoreDialogFocus(
+  target: FocusTarget | null,
+  doc: Document,
+  { scroll = false }: { scroll?: boolean } = {},
+): void {
   if (!target?.isConnected || target.ownerDocument !== doc) return
   if (doc.activeElement?.closest?.('[role="dialog"], [role="alertdialog"]')) return
-  target.focus({ preventScroll: true })
+  target.focus({ preventScroll: !scroll })
 }
 
 /**

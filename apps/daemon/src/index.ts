@@ -1,4 +1,4 @@
-// Daemon entry point. Reads HOST/PORT env, boots the Hono app, and waits on
+// Daemon entry point. Reads BAZILION_DAEMON_HOST/BAZILION_DAEMON_PORT env, boots the Hono app, and waits on
 // SIGINT/SIGTERM for shutdown.
 //
 // This process is the single owner of `~/.bazilion`. The web app, CLI, and
@@ -38,8 +38,8 @@ import { startUpdates, stopUpdates } from './lib/update.ts'
 import { startUserQueuePump } from './lib/user-queue.ts'
 import { homeContainerPrefix, removeDockerContainers } from './runtime/shell/docker.ts'
 
-const host = process.env.HOST ?? '127.0.0.1'
-const port = Number.parseInt(process.env.PORT ?? String(DEFAULT_DAEMON_PORT), 10)
+const host = process.env.BAZILION_DAEMON_HOST ?? '127.0.0.1'
+const port = Number.parseInt(process.env.BAZILION_DAEMON_PORT ?? String(DEFAULT_DAEMON_PORT), 10)
 // A public address named in the environment, before the home is opened. One that is stored is
 // left aside by a daemon that listens beyond this computer (lib/public-origin.ts).
 if (publicOriginConfig(process.env.BAZILION_PUBLIC_ORIGIN).production && !isLoopbackHost(host)) {
@@ -51,7 +51,7 @@ if (publicOriginConfig(process.env.BAZILION_PUBLIC_ORIGIN).production && !isLoop
 // refuses this home even before the port is bound.
 let releasePidFile: () => void
 try {
-  // A port the system picks (`PORT=0`, in tests) is not known yet, and not named.
+  // A port the system picks (`BAZILION_DAEMON_PORT=0`, in tests) is not known yet, and not named.
   releasePidFile = claimDaemonPidFile(resolvePaths().home, port > 0 ? port : undefined)
 } catch (error) {
   console.error('bazilion daemon failed to start:', error instanceof Error ? error.message : error)

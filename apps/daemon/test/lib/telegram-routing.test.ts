@@ -94,8 +94,8 @@ function messageUpdate(opts: {
 let env: TestEnv
 beforeEach(() => {
   env = makeTestEnv()
-  vi.stubEnv('TELEGRAM_BOT_TOKEN', 'bot')
-  vi.stubEnv('TELEGRAM_CHAT_ID', String(CHAT_ID))
+  vi.stubEnv('BAZILION_TELEGRAM_BOT_TOKEN', 'bot')
+  vi.stubEnv('BAZILION_TELEGRAM_CHAT_ID', String(CHAT_ID))
   // Stash the service topic id so routing can recognize the ⚙ bazilion chat.
   openConfig(env.db).set('TELEGRAM_SERVICE_TOPIC_ID', String(SERVICE_TOPIC))
   // A home past first run: it has been said where commands run.

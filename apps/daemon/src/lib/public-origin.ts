@@ -24,7 +24,7 @@ export const PUBLIC_ORIGIN_SETTING = 'BAZILION_PUBLIC_ORIGIN'
 
 /** Where this daemon listens (src/index.ts reads the same). */
 function daemonHost(env: NodeJS.ProcessEnv): string {
-  return env.HOST ?? '127.0.0.1'
+  return env.BAZILION_DAEMON_HOST ?? '127.0.0.1'
 }
 
 /**
@@ -34,7 +34,7 @@ function daemonHost(env: NodeJS.ProcessEnv): string {
 export function publicOriginRefusal(env: NodeJS.ProcessEnv = process.env): string | null {
   return isLoopbackHost(daemonHost(env))
     ? null
-    : `${PUBLIC_ORIGIN_SETTING} requires the daemon to bind loopback only (HOST is ${daemonHost(env)})`
+    : `${PUBLIC_ORIGIN_SETTING} requires the daemon to bind loopback only (BAZILION_DAEMON_HOST is ${daemonHost(env)})`
 }
 
 /**

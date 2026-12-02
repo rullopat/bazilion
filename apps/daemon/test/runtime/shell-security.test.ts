@@ -155,7 +155,9 @@ test("the tool environment keeps provider keys but never Bazilion's own credenti
         ANTHROPIC_API_KEY: 'provider-key',
         GITHUB_TOKEN: 'operator-secret',
         OPENAI_CODEX_OAUTH: '{"refresh":"r"}',
-        TELEGRAM_BOT_TOKEN: '123:bot',
+        BAZILION_TELEGRAM_BOT_TOKEN: '123:bot',
+        // Set for a Bazilion from before 0.74.0, which read it under this name.
+        TELEGRAM_BOT_TOKEN: '123:old',
         MCP_TOKEN_ABC123: 'mcp-bearer',
         BAZILION_TOKEN: 'cli-bearer',
         COPIED_BOOTSTRAP: 'bootstrap-token',

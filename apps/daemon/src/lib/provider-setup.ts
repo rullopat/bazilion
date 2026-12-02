@@ -566,7 +566,7 @@ function missingCredentials(provider: ProviderDef): ProviderFailure {
     return {
       kind: 'credentials',
       title: 'ChatGPT is not signed in',
-      hint: 'Sign in with ChatGPT first, here or with bazilion auth openai login.',
+      hint: 'Sign in with ChatGPT first, here or with bazilion provider chatgpt login.',
       detail: '',
     }
   }

@@ -3,10 +3,10 @@ import pkg from '../package.json' with { type: 'json' }
 import { aboutYouCommand } from './commands/about-you.ts'
 import { activityCommand } from './commands/activity.ts'
 import { agentCommand } from './commands/agent.ts'
+import { agentTemplateCommand } from './commands/agent-template.ts'
 import { appCommand } from './commands/app.ts'
 import { approvalCommand } from './commands/approval.ts'
 import { attentionCommand } from './commands/attention.ts'
-import { authCommand } from './commands/auth.ts'
 import { backupCommand } from './commands/backup.ts'
 import { completionCommand } from './commands/completion.ts'
 import { configCommand } from './commands/config.ts'
@@ -20,11 +20,11 @@ import { mcpCommand } from './commands/mcp.ts'
 import { memoryCommand } from './commands/memory.ts'
 import { notificationCommand } from './commands/notification.ts'
 import { openCommand } from './commands/open.ts'
-import { profileCommand } from './commands/profile.ts'
 import { providerCommand } from './commands/provider.ts'
 import { questionCommand } from './commands/question.ts'
 import { queueCommand } from './commands/queue.ts'
 import { resultCommand } from './commands/result.ts'
+import { scheduleCommand } from './commands/schedule.ts'
 import { sendCommand } from './commands/send.ts'
 import { serveCommand } from './commands/serve.ts'
 import { serviceCommand } from './commands/service.ts'
@@ -35,7 +35,6 @@ import { teamCommand } from './commands/team.ts'
 import { teamTemplateCommand } from './commands/team-template.ts'
 import { telegramCommand } from './commands/telegram.ts'
 import { tokenCommand } from './commands/token.ts'
-import { triggerCommand } from './commands/trigger.ts'
 import { uninstallCommand } from './commands/uninstall.ts'
 import { updateCommand } from './commands/update.ts'
 import { usageCommand } from './commands/usage.ts'
@@ -51,7 +50,7 @@ const main = defineCommand({
   },
   subCommands: {
     login: loginCommand,
-    profile: profileCommand,
+    'agent-template': agentTemplateCommand,
     team: teamCommand,
     'about-you': aboutYouCommand,
     'team-template': teamTemplateCommand,
@@ -81,11 +80,10 @@ const main = defineCommand({
     doctor: doctorCommand,
     update: updateCommand,
     backup: backupCommand,
-    trigger: triggerCommand,
+    schedule: scheduleCommand,
     job: jobCommand,
     approval: approvalCommand,
     token: tokenCommand,
-    auth: authCommand,
     telegram: telegramCommand,
     uninstall: uninstallCommand,
   },
@@ -132,7 +130,7 @@ const HELP_GROUPS: Record<string, string[]> = {
     'uninstall',
   ],
   catalog: [
-    'profile',
+    'agent-template',
     'team-template',
     'team',
     'about-you',
@@ -140,7 +138,6 @@ const HELP_GROUPS: Record<string, string[]> = {
     'provider',
     'config',
     'speech',
-    'auth',
     'mcp',
   ],
   agents: [
@@ -154,7 +151,7 @@ const HELP_GROUPS: Record<string, string[]> = {
     'memory',
     'send',
     'inbox',
-    'trigger',
+    'schedule',
     'job',
     'approval',
   ],

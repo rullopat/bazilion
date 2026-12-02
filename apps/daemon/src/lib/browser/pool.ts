@@ -1,8 +1,8 @@
-// One persistent browser per agent (or, with BROWSER_ATTACH, one set of tabs per agent in a
+// One persistent browser per agent (or, with BAZILION_BROWSER_ATTACH, one set of tabs per agent in a
 // browser that is already running), held in the daemon's resource registry so
 // cookies, logins and open tabs survive across turns. The worker's `browser_*`
 // tools reach it over IPC (`host.ts`); every call runs here, one at a time per
-// agent. A browser quits when idle for BROWSER_IDLE_MS, when the pool needs room
+// agent. A browser quits when idle for BAZILION_BROWSER_IDLE_MS, when the pool needs room
 // (least recently used idle browser first), when the browser settings change, when
 // a call hangs or its turn is cancelled mid-call, on operator stop or reset, and at
 // daemon shutdown. Its profile stays on disk until a reset or the agent's deletion.
@@ -256,7 +256,7 @@ async function claimSession(
   const key = configKey(config)
   const existing = sessions.get(agentId)
   if (existing && existing.key === key && existing.browser.running) {
-    existing.idleMs = config.idleMs // a new BROWSER_IDLE_MS needs no restart
+    existing.idleMs = config.idleMs // a new BAZILION_BROWSER_IDLE_MS needs no restart
     existing.busy++
     return existing
   }
@@ -269,7 +269,7 @@ async function claimSession(
       .sort((a, b) => a.lastUsedAt - b.lastUsedAt)[0]
     if (!idle) {
       throw new Error(
-        `All ${config.maxSessions} browser sessions are in use (BROWSER_MAX_SESSIONS); try again shortly.`,
+        `All ${config.maxSessions} browser sessions are in use (BAZILION_BROWSER_MAX_SESSIONS); try again shortly.`,
       )
     }
     await idle.close()

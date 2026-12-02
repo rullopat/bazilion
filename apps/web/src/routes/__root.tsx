@@ -65,7 +65,7 @@ export const Route = createRootRoute({
       { name: 'apple-mobile-web-app-title', content: 'Bazilion' },
       { name: 'mobile-web-app-capable', content: 'yes' },
       { name: 'theme-color', content: '#f4f1eb', media: '(prefers-color-scheme: light)' },
-      { name: 'theme-color', content: '#1a140f', media: '(prefers-color-scheme: dark)' },
+      { name: 'theme-color', content: '#2a241f', media: '(prefers-color-scheme: dark)' },
     ],
     links: [
       { rel: 'icon', type: 'image/svg+xml', href: '/baziu.svg' },

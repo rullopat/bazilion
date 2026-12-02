@@ -110,6 +110,13 @@ const FOCUSED = `(() => {
   return { key: path.join('/'), name: el.tagName.toLowerCase() + ' "' + name + '"', marked }
 })()`
 
+// What has the page's focus, by name. (toBeFocused also wants the window to have the computer's,
+// which a Mac in use takes away; if the element does not have it, this says what does.)
+const FOCUSED_ON = `(() => {
+  const el = document.activeElement
+  return el?.getAttribute('aria-label') || el?.getAttribute('name') || el?.tagName || 'nothing'
+})()`
+
 // Holds the page's timers that are due at once, as a busy page runs them: after what comes next.
 // `releaseTimers()` runs them in order and says how many there were. Run in the page.
 const HOLD_TIMERS = `(() => {
@@ -337,18 +344,31 @@ test('dropdowns pick, and shortcuts open only outside fields and lists', async (
 
   await page.keyboard.press('Control+k')
   expect(await page.evaluate<number>('window.releaseTimers()')).toBeGreaterThan(0)
-  // The field has the page's focus. (toBeFocused also wants the window to have the computer's,
-  // which a Mac in use takes away; if the field does not have it, this says what does.)
-  const focusedOn = `(() => {
-    const el = document.activeElement
-    return el?.getAttribute('aria-label') || el?.getAttribute('name') || el?.tagName || 'nothing'
-  })()`
-  await pw.poll(() => page.evaluate<string>(focusedOn)).toBe('Jump to or do anything')
+  await pw.poll(() => page.evaluate<string>(FOCUSED_ON)).toBe('Jump to or do anything')
   await page.keyboard.type('Dev')
   // Typed and entered at once, before the palette's lists have arrived.
   await page.keyboard.press('Enter')
   await pw(page).toHaveURL(new RegExp(`agent=${ids.dev}`))
   await pw(page.getByPlaceholder('Message Dev')).toBeVisible()
+  expect(session.problems).toEqual([])
+})
+
+test('a menu gives the focus back to its button, unless a dialog opened meanwhile has it', async () => {
+  const session = await open()
+  await session.go('/attention')
+  const page = session.page
+  const menu = page.getByRole('button', { name: 'Theme, notifications and log out' })
+  const pick = page.getByRole('menuitemradio', { name: 'Same as this computer' })
+  await menu.click()
+  await pick.click()
+  await pw.poll(() => page.evaluate<string>(FOCUSED_ON)).toBe('Theme, notifications and log out')
+  // A busy page runs the menu's timer late: here after ⌘K, whose field keeps the focus.
+  await menu.click()
+  await page.evaluate(HOLD_TIMERS)
+  await pick.click()
+  await page.keyboard.press('Control+k')
+  expect(await page.evaluate<number>('window.releaseTimers()')).toBeGreaterThan(0)
+  await pw.poll(() => page.evaluate<string>(FOCUSED_ON)).toBe('Jump to or do anything')
   expect(session.problems).toEqual([])
 })
 
@@ -1366,7 +1386,13 @@ test('a backup schedule saved on Setup → System makes the first backup at once
   } finally {
     await instance.api('/api/config/fields', {
       method: 'PUT',
-      body: { values: { BACKUP_SCHEDULE: 'off', BACKUP_DIR: '', BACKUP_KEEP: '' } },
+      body: {
+        values: {
+          BAZILION_BACKUP_SCHEDULE: 'off',
+          BAZILION_BACKUP_DIR: '',
+          BAZILION_BACKUP_KEEP: '',
+        },
+      },
     })
     rmSync(folder, { recursive: true, force: true })
   }

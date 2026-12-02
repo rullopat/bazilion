@@ -14,11 +14,12 @@ let home: string
 const kept: Record<string, string | undefined> = {}
 
 beforeEach(() => {
-  for (const name of ['BAZILION_HOME', SETTING, 'HOST']) kept[name] = process.env[name]
+  for (const name of ['BAZILION_HOME', SETTING, 'BAZILION_DAEMON_HOST'])
+    kept[name] = process.env[name]
   home = mkdtempSync(join(tmpdir(), 'bazilion-public-address-'))
   process.env.BAZILION_HOME = home
   delete process.env[SETTING]
-  delete process.env.HOST
+  delete process.env.BAZILION_DAEMON_HOST
   vi.resetModules()
 })
 
@@ -258,7 +259,7 @@ test('the address named in the environment wins over the stored one', async () =
 })
 
 test('a daemon that listens beyond this computer takes no address for other devices', async () => {
-  process.env.HOST = '0.0.0.0'
+  process.env.BAZILION_DAEMON_HOST = '0.0.0.0'
   const { app, bearer, set, isPublic, ctx } = await open()
   const refused = await set(ADDRESS)
   expect(refused.status).toBe(400)

@@ -78,7 +78,7 @@ beforeAll(async () => {
     BAZILION_SCHEDULER: 'off',
     BAZILION_PUBLIC_ORIGIN: '',
     BAZILION_BASH_SANDBOX: 'off',
-    TELEGRAM_BOT_TOKEN: '',
+    BAZILION_TELEGRAM_BOT_TOKEN: '',
   })
 })
 afterAll(async () => {
@@ -126,9 +126,10 @@ snapshots:
   )
   const lock = readFileSync(join(root, 'pnpm-lock.yaml'), 'utf8')
   expect(
-    (await server.cli(['profile', 'create', 'coder', '--model', 'lmstudio:test-model'])).exitCode,
+    (await server.cli(['agent-template', 'create', 'coder', '--model', 'lmstudio:test-model']))
+      .exitCode,
   ).toBe(0)
-  const agent = extractAgentId((await server.cli(['agent', 'spawn', '--profile', 'coder'])).stdout)
+  const agent = extractAgentId((await server.cli(['agent', 'spawn', '--template', 'coder'])).stdout)
   const chat = await server.cli([
     'agent',
     'chat',
