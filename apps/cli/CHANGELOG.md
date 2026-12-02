@@ -1,5 +1,19 @@
 # bazilion
 
+## 0.72.0
+
+### Minor Changes
+
+- [#159](https://github.com/rullopat/bazilion/pull/159) [`c348cff`](https://github.com/rullopat/bazilion/commit/c348cff75a9e65cea450bfe78c7acfba4d087016) Thanks [@rullopat](https://github.com/rullopat)! - **A schedule's run tells your phone and other devices when it ends.** Every schedule, the ones you set and the ones Agents set themselves, notifies the devices you turned notifications on for, with what the Agent said, as a turn of a conversation with you does; what the run starts in the background tells them too. Nothing is sent while a Bazilion page is in front of you. To make one quiet: **Stop notifying me** in its menu under Schedules, the switch when adding or changing it, `bazilion trigger notify <id> off` (or `--no-notify` on `trigger add`), or ask the Agent, whose `schedule_add` takes `notify`. Every schedule you have notifies after the upgrade.
+
+### Patch Changes
+
+- [#159](https://github.com/rullopat/bazilion/pull/159) [`c348cff`](https://github.com/rullopat/bazilion/commit/c348cff75a9e65cea450bfe78c7acfba4d087016) Thanks [@rullopat](https://github.com/rullopat)! - **⌘K straight after picking from a dropdown keeps Jump to's field.** The dropdown gave the focus back to itself a moment after it closed, so on a busy page what you typed next went to the dropdown instead of Jump to. It now leaves the focus where a dialog took it, as dialogs already did.
+
+- [#159](https://github.com/rullopat/bazilion/pull/159) [`c348cff`](https://github.com/rullopat/bazilion/commit/c348cff75a9e65cea450bfe78c7acfba4d087016) Thanks [@rullopat](https://github.com/rullopat)! - **A background turn that recovered is no longer listed as failed.** When a provider refused a request and the retry was answered, a scheduled run, a turn for new mail, a background update, a helper or a queued follow-up was recorded as failed with the first error, and Attention listed it. The reply that followed now decides, and a turn that did fail gives the last thing that went wrong, as a conversation with you already did.
+
+- [#159](https://github.com/rullopat/bazilion/pull/159) [`c348cff`](https://github.com/rullopat/bazilion/commit/c348cff75a9e65cea450bfe78c7acfba4d087016) Thanks [@rullopat](https://github.com/rullopat)! - **On a Mac, Setup → Access shows the Tailscale command that works there.** The Tailscale app keeps its command inside the app, so the `tailscale serve …` line on **From other devices** failed with "command not found"; on a Mac with Tailscale's app it now reads `/Applications/Tailscale.app/Contents/MacOS/Tailscale serve …`. The private gateway guide says so, and that Serve needs MagicDNS and HTTPS certificates turned on for your tailnet first.
+
 ## 0.71.2
 
 ### Patch Changes
