@@ -29,6 +29,9 @@ test('the owner orders the Teams and the Agents of a Team; new ones go at the en
   const { getCtx } = await import('../../src/lib/ctx.ts')
   const { agentRepo, teamRepo } = await import('../../src/core/index.ts')
   const { rosterRevision } = await import('../../src/lib/activity.ts')
+  const { onLiveChange } = await import('../../src/lib/live-signal.ts')
+  let signals = 0
+  onLiveChange(() => signals++)
   const ctx = getCtx()
   const now = Date.now()
   ctx.db.raw.run(
@@ -86,8 +89,13 @@ test('the owner orders the Teams and the Agents of a Team; new ones go at the en
     'launch',
   ])
   expect(teamIds()).toEqual(['ops', 'default', 'launch'])
-  // The web's lists load again when another client changes the order.
+  // The web's lists load again when another client changes the order, told at once: a move and
+  // its undoing within the live feed's second would otherwise go unseen.
   expect(rosterRevision(ctx.db)).not.toBe(before)
+  expect(signals).toBeGreaterThan(0)
+  const told = signals
+  await app.request('/api/teams', { headers })
+  expect(signals).toBe(told)
 
   // Agents by name or id prefix; every list follows the Teams' order, then the Agents'.
   const agents = await put('/api/teams/launch/agents/order', [
