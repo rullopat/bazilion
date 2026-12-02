@@ -2,6 +2,33 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
+**Your own team of AI assistants, running on your computer.**
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/workspace-dark.webp">
+  <img src="docs/images/workspace.webp" alt="Bazilion in the browser: Teams of Agents on the left, a conversation with one of them in the middle, and the changes it made on the right.">
+</picture>
+
+Bazilion gives you AI assistants, called Agents, that live on your own computer. Each has a name,
+a job and a memory. They look things up, write, make pictures, work to a timetable and tell your
+phone when they have finished. You ask in plain words, as you would ask a person:
+
+- “Every weekday at 9, look at what’s new on the sites I follow, and give me the five things worth
+  my time.”
+- “Twice a day, check whether this coffee machine is back in stock at these three shops, and at
+  what price.”
+- “Find out what our three competitors charge for delivery, and write it up as a one-page
+  comparison I can send.”
+- “Make a cover picture for this post, then read the post aloud.”
+- “Before you send it, ask me which headline to use.”
+
+It works with the AI account you already have: sign in with ChatGPT, use a key from Anthropic,
+OpenAI, Google and many others, or a model that runs on your computer. It is free and open
+source, on macOS and Linux. [What it can do](https://bazilion.com/use-cases/) goes through
+each case, and [Phone and tablet](docs/phone.md) shows how to add your phone.
+
+## How it works
+
 Bazilion is a local multi-agent runtime for one person. Agents run on
 [Pi's coding agent](https://www.npmjs.com/package/@earendil-works/pi-coding-agent) with the LLM
 provider of your choice (a ChatGPT login, an API key for OpenAI, Anthropic, Google and many
