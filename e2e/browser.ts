@@ -79,9 +79,13 @@ export async function signIn(
   }
   const page = await context.newPage()
   const problems: string[] = []
+  // While `go` leaves a page, what it was still fetching is cut, and the page may say so.
+  let leaving = false
   page.on('pageerror', (error) => problems.push(`page error: ${String(error).slice(0, 400)}`))
   page.on('console', (message) => {
-    if (message.type() === 'error') problems.push(`console: ${message.text().slice(0, 400)}`)
+    if (message.type() !== 'error') return
+    if (leaving && message.text().startsWith('TypeError: Failed to fetch')) return
+    problems.push(`console: ${message.text().slice(0, 400)}`)
   })
   page.on('response', (response) => {
     if (response.status() >= 400)
@@ -109,7 +113,12 @@ export async function signIn(
     async go(path, settleMs = 800) {
       await page.mouse.move(2, 2)
       // The live stream stays open, so the network never goes idle: wait for the page instead.
-      await page.goto(`${web}${path}`, { waitUntil: 'load' })
+      leaving = true
+      try {
+        await page.goto(`${web}${path}`, { waitUntil: 'load' })
+      } finally {
+        leaving = false
+      }
       await page.waitForTimeout(settleMs)
     },
     close: () => context.close(),

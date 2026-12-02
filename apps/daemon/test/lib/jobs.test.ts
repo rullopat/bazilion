@@ -39,7 +39,12 @@ function host(
     conversationId: 'conversation-1',
     ...(forOwner === undefined ? {} : { forOwner }),
     redact,
-    host: { cwd: workspace, env: { PATH: process.env.PATH ?? '/usr/bin:/bin', ...extraEnv } },
+    // A turn's jobs have the daemon's environment, HOME with it: commands on a Mac CI runner's
+    // path (sleep among them) stop without one.
+    host: {
+      cwd: workspace,
+      env: { PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: env.home, ...extraEnv },
+    },
   })
 }
 

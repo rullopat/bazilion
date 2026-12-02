@@ -17,6 +17,7 @@ pnpm lint                      # biome check (pnpm format applies fixes)
 pnpm test                      # vitest across the tree
 pnpm test:docker               # the Docker sandbox suite (needs Docker and debian:bookworm-slim)
 pnpm test:e2e                  # browser tests of the built package (pnpm build first; needs Chrome)
+pnpm check:real [--list]       # each provider and paid tool once, with the real keys in your env
 pnpm site-pictures <dir>       # the website's product pictures (pnpm build first; needs cwebp)
 pnpm pictures:accept [run]     # take a CI run's differing pictures as the references (needs gh)
 pnpm build                     # web build, then the CLI bundle
@@ -118,13 +119,14 @@ Paths in this section are relative to `apps/daemon/`.
   environment) under its session (`push_subscriptions`, gone with the session), and the daemon
   encrypts each notification for it (`encrypt.ts`, checked against RFC 8291's own example) and
   hands it to the browser's push service through the fetch guard. `notifier.ts` decides when:
-  an Agent that starts waiting, and the end of a turn of a conversation with the owner
-  (`tellsTheOwner` in `src/lib/agent-turn.ts`); never while a page has the focus on any device
+  an Agent that starts waiting, and the end of a turn of a conversation with the owner or of a
+  schedule's run, unless the schedule is quiet (`agent_triggers.notify`; `tellsTheOwner` in
+  `src/lib/agent-turn.ts`); never while a page has the focus on any device
   (`src/lib/presence.ts`, which pages feed over `POST /api/presence`): what is held back then
   is sent once nobody looks. Whose work a turn is travels with what it starts: `forOwner` on a
   job, a helper, a picture, a `Wake`, and the ids of the messages it sent
   (`src/lib/owner-work.ts`), so that the turn their end starts tells the owner too, and one a
-  schedule started does not. Whatever queues a wake says whose work it is. The service worker
+  quiet schedule or another Agent started does not. Whatever queues a wake says whose work it is. The service worker
   (`apps/web/public/sw.js`) shows every push it gets and does nothing else: no cache, no
   fetch handler. The packaged web server serves the files of `apps/web/public` by name
   (`apps/cli/src/web-server.ts`): add a new one there.
@@ -232,6 +234,12 @@ Daemon paths are again relative to `apps/daemon/`.
   choose). A failed CI run uploads what it saw, with diffs, as the `pictures` artifact; after
   looking at them, `pnpm pictures:accept [run id]` takes them as the new references. Never take
   references on macOS.
+- `pnpm check:real` (`scripts/real-check.ts`) is the only thing run against the real services:
+  by the owner before a release, with the keys in their environment under the settings' names.
+  Each provider answers one turn in a scratch Bazilion of the built package (`e2e/instance.ts`)
+  whose environment holds the keys, so none is saved; each paid tool is called through its
+  adapter; music and video only with `--only`. ChatGPT is never checked (its sign-in is in a
+  home's database). Every line goes through `redact`; `scripts/real-check/plan.test.ts` tests it.
 
 ## Conventions
 
@@ -257,7 +265,8 @@ Daemon paths are again relative to `apps/daemon/`.
   the code directly. Database migrations are the exception: an upgrade keeps the owner's home
   (asked for on 2026-11-27).
 - Every management feature ships in both the CLI and the web UI.
-- Linux first; macOS runs plain host execution and is untested; Windows is unsupported.
+- Linux first; macOS runs plain host execution, and CI runs the unit and browser suites and the
+  installer on a Mac too (the Docker suite on Linux only); Windows is unsupported.
 - Docker is the only sandbox (`BAZILION_BASH_SANDBOX=off|docker`) and applies to every kind of
   turn.
 - Removed in the November 2026 cleanup and not to be reintroduced unless the owner asks: review

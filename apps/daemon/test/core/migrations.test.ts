@@ -166,7 +166,7 @@ test("the shipped migrations keep a home's schedules and their runs, set by the 
     expect(
       db.raw
         .query<Record<string, unknown>, []>(
-          'SELECT id, kind, cron_expr, run_at, message, conversation_id, set_by FROM agent_triggers',
+          'SELECT id, kind, cron_expr, run_at, message, conversation_id, set_by, notify FROM agent_triggers',
         )
         .all(),
     ).toEqual([
@@ -178,6 +178,8 @@ test("the shipped migrations keep a home's schedules and their runs, set by the 
         message: 'Morning summary',
         conversation_id: null,
         set_by: 'owner',
+        // Every schedule there is tells the owner's devices when it ends, from 0.72.0.
+        notify: 1,
       },
     ])
     expect(db.raw.query<{ id: string }, []>('SELECT id FROM trigger_dispatches').all()).toEqual([
@@ -577,6 +579,9 @@ const SHIPPED_MIGRATIONS: Record<string, string> = {
     'c00af212489efa16b7471f8545b1b067d069a5a03939596565c3edefb5ed3d40',
   // 0.71.0: the browsers that are notified while Bazilion is closed.
   '009-push-subscriptions.sql': '4aa341742f5cc031f78f8e2fbb9e477824f9dab9ea4972a2e4163c8dfce2cbb2',
+  // 0.72.0: a schedule's runs are told to the owner's devices, unless it is quiet.
+  '010-schedule-notifications.sql':
+    'c8a9514dea5b5230d47f4eab39b8b4dd4b41da26660a4a24ef531c0089e0219b',
 }
 
 test('migrations that releases shipped are unchanged', () => {

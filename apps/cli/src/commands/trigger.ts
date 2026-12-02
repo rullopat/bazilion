@@ -2,6 +2,7 @@ import type {
   AgentTrigger,
   CreateTriggerRequest,
   CreateTriggerResponse,
+  GetTriggerResponse,
   ListTriggerDispatchesResponse,
   ListTriggersResponse,
   TriggerTiming,
@@ -11,6 +12,7 @@ import type {
 import { defineCommand } from 'citty'
 import { createClient } from '../client.ts'
 import { agentArg, apiPath, positional, printRows } from '../command-helpers.ts'
+import { UsageError } from '../errors.ts'
 
 const triggerArg = positional('Trigger id')
 
@@ -72,11 +74,22 @@ const addCmd = defineCommand({
       description: 'Message to inject when the trigger fires',
     },
     disabled: { type: 'boolean', description: 'Create in disabled state' },
+    notify: {
+      type: 'boolean',
+      default: true,
+      description:
+        'Notify your devices when each run ends (default true); --no-notify for a quiet one',
+    },
   },
   async run({ args }) {
     const timing = timingOf(args)
     if (!timing) throw new Error('give one of --every <seconds>, --cron "<expr>" or --at "<time>"')
-    const body: CreateTriggerRequest = { ...timing, message: args.message, enabled: !args.disabled }
+    const body: CreateTriggerRequest = {
+      ...timing,
+      message: args.message,
+      enabled: !args.disabled,
+      ...(args.notify === false ? { notify: false } : {}),
+    }
     const { trigger } = await createClient().post<CreateTriggerResponse>(
       apiPath('agents', args.agent, 'triggers'),
       body,
@@ -123,7 +136,17 @@ function triggerRow(t: AgentTrigger, next: number | null | undefined): string[] 
         ? 'done'
         : '-'
   const setBy = t.setBy === 'agent' ? 'set by the agent' : 'set by you'
-  return [t.id, state, spec(t), setBy, `next: ${upcoming}`, `last: ${last}`, `"${msgPreview}"`]
+  const tells = t.notify === false ? 'quiet' : 'notifies'
+  return [
+    t.id,
+    state,
+    spec(t),
+    setBy,
+    tells,
+    `next: ${upcoming}`,
+    `last: ${last}`,
+    `"${msgPreview}"`,
+  ]
 }
 
 const listCmd = defineCommand({
@@ -171,6 +194,36 @@ const disableCmd = defineCommand({
   },
 })
 
+const notifyCmd = defineCommand({
+  meta: {
+    name: 'notify',
+    description:
+      'Say whether your devices are notified when each run of a trigger ends (on) or not (off); without on or off, print which',
+  },
+  args: {
+    id: triggerArg,
+    notify: { type: 'positional', required: false, description: 'on or off' },
+  },
+  async run({ args }) {
+    const says = (trigger: AgentTrigger) =>
+      trigger.notify
+        ? `trigger ${trigger.id} notifies your devices when each run ends`
+        : `trigger ${trigger.id} is quiet: its runs notify no device`
+    if (args.notify === undefined) {
+      const { trigger } = await createClient().get<GetTriggerResponse>(apiPath('triggers', args.id))
+      console.log(says(trigger))
+      return
+    }
+    if (args.notify !== 'on' && args.notify !== 'off') throw new UsageError('say on or off')
+    const body: UpdateTriggerRequest = { notify: args.notify === 'on' }
+    const { trigger } = await createClient().patch<UpdateTriggerResponse>(
+      apiPath('triggers', args.id),
+      body,
+    )
+    console.log(says(trigger))
+  },
+})
+
 const historyCmd = defineCommand({
   meta: { name: 'history', description: 'Show recent runs of a trigger' },
   args: {
@@ -205,6 +258,7 @@ export const triggerCommand = defineCommand({
     rm: rmCmd,
     enable: enableCmd,
     disable: disableCmd,
+    notify: notifyCmd,
     history: historyCmd,
   },
 })

@@ -19,9 +19,10 @@ export interface Wake {
   onFired?: () => void
   /**
    * The work it reports was started in a turn of a conversation with the owner (their message
-   * or follow-up, or a wake that went on with one), or is their own answer: the end of the wake's
-   * turn is then news for their devices (lib/push/notifier.ts). What a schedule, a Telegram turn
-   * or a message from another Agent started is not.
+   * or follow-up, or a wake that went on with one) or of a schedule that notifies them, or is
+   * their own answer: the end of the wake's turn is then news for their devices
+   * (lib/push/notifier.ts). What a quiet schedule, a Telegram turn or a message from another
+   * Agent started is not.
    */
   forOwner?: boolean
 }

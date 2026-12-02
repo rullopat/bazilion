@@ -205,6 +205,8 @@ export interface ScheduleAddArgs {
   everyMinutes?: number
   /** Five fields, on the daemon's clock. */
   cron?: string
+  /** Tell the user's devices when each run ends; true when omitted. */
+  notify?: boolean
 }
 
 /** One of the Agent's schedules, as its tools show it. */

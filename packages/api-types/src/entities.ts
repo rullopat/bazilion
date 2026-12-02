@@ -295,6 +295,8 @@ export interface AgentTrigger {
   /** The conversation it runs in; null means the Agent's selected one. */
   conversationId: string | null
   setBy: TriggerSetBy
+  /** The end of each run is told to the owner's devices (`docs/phone.md`). */
+  notify: boolean
 }
 
 /** pending waits for a free Agent; each occurrence runs at most once. */

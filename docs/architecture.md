@@ -173,4 +173,5 @@ token over IPC.
 - A2A federation or any other remote-agent protocol: the HTTP API is the integration point.
 - Native mobile apps: phones use the web UI through the private gateway, on the home screen and
   with notifications ([phone and tablet](phone.md)).
-- Windows. Bazilion is developed on Linux; macOS runs plain host execution and is untested.
+- Windows. Bazilion is developed on Linux and tested on Linux and macOS (the Docker sandbox on
+  Linux only).

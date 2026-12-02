@@ -63,6 +63,24 @@ jobs:
           path: e2e/pictures-out/
           if-no-files-found: ignore
 
+  # The same unit and browser suites on a Mac, where Bazilion runs as the Bazilion app or from a
+  # terminal (pictures are compared on Linux only: fonts render per system).
+  macos:
+    name: Tests on macOS
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '26.12.1'
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test
+      - run: pnpm build
+      - run: pnpm test:e2e
+
   docker:
     name: Docker sandbox tests
     runs-on: ubuntu-latest

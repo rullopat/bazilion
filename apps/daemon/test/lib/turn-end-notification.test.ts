@@ -150,7 +150,16 @@ test('what the Agent goes on with by itself tells them too, when the work was th
   ])
 })
 
-test('the end of work a schedule or another Agent started tells nobody', async () => {
+test("a schedule's run tells their devices, unless the schedule is quiet", async () => {
+  worker([done('Three new threads about ATS pricing.')])
+  await run({ origin: 'trigger', claim: { controller: new AbortController() }, forOwner: true })
+  await run({ origin: 'trigger', claim: { controller: new AbortController() }, forOwner: false })
+  expect(ended).toEqual([
+    { agentId, agentName: 'Ada', failure: null, reply: 'Three new threads about ATS pricing.' },
+  ])
+})
+
+test('the end of work a quiet schedule or another Agent started tells nobody', async () => {
   worker([done('The nightly build passed.')])
   await run({ origin: 'wake', claim: { controller: new AbortController() } })
   await run({ origin: 'wake', claim: { controller: new AbortController() }, forOwner: false })
@@ -173,6 +182,7 @@ test("what a turn starts in the background, and whom it asks, is marked as the o
   expect(await marks({ origin: 'wake', claim: claim() })).toEqual(nobodys)
   expect(await marks({ origin: 'inbox', claim: claim() })).toEqual(nobodys)
   expect(await marks({ origin: 'trigger', claim: claim() })).toEqual(nobodys)
+  expect(await marks({ origin: 'trigger', claim: claim(), forOwner: true })).toEqual(theirs)
   expect(await marks({ origin: 'telegram' })).toEqual(nobodys)
   // A helper has no helpers of its own; the rest is its starter's work.
   const conversations = await import('../../src/core/repos/conversations.ts')
@@ -253,7 +263,7 @@ test('a turn nobody read to its end tells nobody', async () => {
   expect(ended).toEqual([])
 })
 
-test('a Telegram turn, a schedule, a message from another Agent and a helper tell nobody', async () => {
+test('a Telegram turn, a quiet schedule, a message from another Agent and a helper tell nobody', async () => {
   worker([done('Done.')])
   await run({ origin: 'telegram' })
   await run({ origin: 'trigger', claim: { controller: new AbortController() } })

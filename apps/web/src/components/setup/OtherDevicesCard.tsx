@@ -10,10 +10,23 @@ import { SettingsForm } from './ToolCard'
 
 const ADDRESS = 'BAZILION_PUBLIC_ORIGIN'
 
+/** Where the Tailscale app for the Mac keeps its command. */
+export const MAC_APP_TAILSCALE = '/Applications/Tailscale.app/Contents/MacOS/Tailscale'
+
+/**
+ * The Tailscale command on this computer. The Mac app keeps it inside the app and puts none on a
+ * shell's path (the Mac App Store app never does; the standalone one only when asked to); without
+ * the app (Linux, or a Mac with Tailscale's command-line build) it is `tailscale`.
+ */
+export function tailscaleCommand(macApp: boolean): string {
+  return macApp ? MAC_APP_TAILSCALE : 'tailscale'
+}
+
 export function OtherDevicesCard({
   settings,
   inUse,
   localAddress,
+  macApp,
   justSaved,
   onSaved,
 }: {
@@ -26,6 +39,8 @@ export function OtherDevicesCard({
   inUse: boolean
   /** Where the web UI listens on this computer: what the gateway is put in front of. */
   localAddress: string
+  /** This computer is a Mac with Tailscale's app, which keeps its command inside the app. */
+  macApp: boolean
   /** The address was saved a moment ago. */
   justSaved: boolean
   /** Called after a save; resolves once the page has the new state. */
@@ -63,7 +78,7 @@ export function OtherDevicesCard({
             : 'Bazilion answers this computer only. To open it elsewhere, put Tailscale Serve in front of it, then give Bazilion the address Serve prints:'}
         </p>
         <pre className="m-0 overflow-x-auto rounded-lg border border-border bg-muted px-3 py-2 text-xs">
-          tailscale serve --bg --https=443 {localAddress}
+          {tailscaleCommand(macApp)} serve --bg --https=443 {localAddress}
         </pre>
         <p className="m-0 text-sm text-muted-foreground">
           Only the devices of your tailnet reach that address, and each signs in with a token of its

@@ -12,7 +12,7 @@ import { useState } from 'react'
 import { ConfigPage } from '../../components/ConfigPage'
 import { MintTokenCard, SessionsCard, TokensCard } from '../../components/setup/AccessCards'
 import { DeviceNotificationsCard } from '../../components/setup/DeviceNotificationsCard'
-import { OtherDevicesCard } from '../../components/setup/OtherDevicesCard'
+import { MAC_APP_TAILSCALE, OtherDevicesCard } from '../../components/setup/OtherDevicesCard'
 import { daemonClient } from '../../lib/daemon-client'
 
 const fetchTokens = createServerFn({ method: 'GET' })
@@ -38,6 +38,9 @@ const fetchTokens = createServerFn({ method: 'GET' })
         owner.publicOrigin !== null && isLoopbackHost(process.env.WEB_HOST ?? '127.0.0.1'),
       // Where this web server listens: what a gateway is put in front of.
       localAddress: `http://127.0.0.1:${process.env.WEB_PORT ?? '4322'}`,
+      // This web server runs on the computer the gateway is set up on.
+      macApp:
+        process.platform === 'darwin' && (await import('node:fs')).existsSync(MAC_APP_TAILSCALE),
       // Whether a token has expired is counted from one clock, on the server and in the browser.
       now: Date.now(),
     }
@@ -54,7 +57,7 @@ export const Route = createFileRoute('/config/access')({
 })
 
 function AccessPage() {
-  const { tokens, sessions, devices, otherDevices, otherDevicesInUse, localAddress, now } =
+  const { tokens, sessions, devices, otherDevices, otherDevicesInUse, localAddress, macApp, now } =
     Route.useLoaderData()
   const includeRevoked = Route.useSearch().all === 1
   const router = useRouter()
@@ -94,6 +97,7 @@ function AccessPage() {
           settings={otherDevices}
           inUse={otherDevicesInUse}
           localAddress={localAddress}
+          macApp={macApp}
           justSaved={saves > 0}
           onSaved={async () => {
             await router.invalidate({ sync: true })

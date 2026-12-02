@@ -19,11 +19,14 @@ export interface CreateTriggerRequest {
   /** injected as the user message when the trigger fires */
   message: string
   enabled?: boolean
+  /** Tell the owner's devices when each run ends (default true). */
+  notify?: boolean
 }
 
 /** Any of the fields; a new timing gives `kind` with the field it needs, as on create. */
 export interface UpdateTriggerRequest {
   enabled?: boolean
+  notify?: boolean
   message?: string
   kind?: TriggerKind
   intervalSec?: number
@@ -32,6 +35,10 @@ export interface UpdateTriggerRequest {
 }
 
 export interface UpdateTriggerResponse {
+  trigger: AgentTrigger
+}
+
+export interface GetTriggerResponse {
   trigger: AgentTrigger
 }
 

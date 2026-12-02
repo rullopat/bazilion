@@ -6,7 +6,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { expect, test } from 'vitest'
 import { OtherDevicesCard } from '../src/components/setup/OtherDevicesCard.tsx'
 
-function card(address: string, inUse: boolean): string {
+function card(address: string, inUse: boolean, macApp = false): string {
   const settings: ServiceCard = {
     id: 'gateway',
     displayName: 'Address for other devices',
@@ -27,6 +27,7 @@ function card(address: string, inUse: boolean): string {
       settings,
       inUse,
       localAddress: 'http://127.0.0.1:4322',
+      macApp,
       justSaved: false,
       onSaved: async () => {},
     }),
@@ -38,6 +39,12 @@ test('without an address the card says this computer only, and what to run', () 
   expect(html).toContain('This computer only')
   expect(html).toContain('tailscale serve --bg --https=443 http://127.0.0.1:4322')
   expect(html).not.toContain('Not in use')
+})
+
+test("with Tailscale's Mac app the command is the one inside it, which a shell has no name for", () => {
+  expect(card('', false, true)).toContain(
+    '/Applications/Tailscale.app/Contents/MacOS/Tailscale serve --bg --https=443 http://127.0.0.1:4322',
+  )
 })
 
 test('an address Bazilion answers at reads On', () => {

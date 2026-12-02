@@ -17,6 +17,7 @@
     "version-packages": "changeset version",
     "release": "pnpm build && changeset publish",
     "test:e2e": "vitest run --config vitest.e2e.config.ts",
+    "check:real": "tsx scripts/real-check.ts",
     "pictures:accept": "tsx scripts/accept-pictures.ts",
     "site-pictures": "tsx scripts/site-pictures.ts"
   },

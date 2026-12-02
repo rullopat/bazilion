@@ -1,8 +1,10 @@
 // Scheduled triggers: /api/agents/:id/triggers lists and creates an agent's triggers,
-// /api/triggers/:id enables, disables, deletes one and shows its run history.
+// /api/triggers/:id shows, changes (timing, message, on or paused, notifying or not) and deletes
+// one, and shows its run history.
 
 import type {
   CreateTriggerRequest,
+  GetTriggerResponse,
   ListTriggerDispatchesResponse,
   ListTriggersResponse,
   UpdateTriggerRequest,
@@ -31,6 +33,13 @@ triggersRouter.get('/:id/dispatches', (c) => {
   } satisfies ListTriggerDispatchesResponse)
 })
 
+triggersRouter.get('/:id', (c) => {
+  const id = c.req.param('id')
+  const trigger = triggerRepo.get(getCtx().db, id)
+  if (!trigger) return c.json({ error: `trigger not found: ${id}` }, 404)
+  return c.json({ trigger } satisfies GetTriggerResponse)
+})
+
 triggersRouter.delete('/:id', (c) => {
   const id = c.req.param('id')
   if (!triggerExists(id)) return c.json({ error: `trigger not found: ${id}` }, 404)
@@ -49,9 +58,13 @@ triggersRouter.patch('/:id', async (c) => {
   if (body.message !== undefined && (typeof body.message !== 'string' || !body.message.trim())) {
     return c.json({ error: 'message cannot be empty' }, 400)
   }
+  if (body.notify !== undefined && typeof body.notify !== 'boolean') {
+    return c.json({ error: 'notify is true or false' }, 400)
+  }
   if (timing) triggerRepo.setTiming(db, id, timing)
   if (typeof body.message === 'string') triggerRepo.setMessage(db, id, body.message)
   if (typeof body.enabled === 'boolean') triggerRepo.setEnabled(db, id, body.enabled)
+  if (typeof body.notify === 'boolean') triggerRepo.setNotify(db, id, body.notify)
   return c.json({ trigger: triggerRepo.get(db, id) })
 })
 
@@ -80,12 +93,16 @@ agentTriggersRouter.post('/:id/triggers', async (c) => {
   if (typeof body.message !== 'string' || !body.message.trim()) {
     return c.json({ error: 'message is required' }, 400)
   }
+  if (body.notify !== undefined && typeof body.notify !== 'boolean') {
+    return c.json({ error: 'notify is true or false' }, 400)
+  }
   const timing = triggerTiming(body)
   const trigger = triggerRepo.insert(getCtx().db, {
     agentId: routeAgent(c).id,
     ...timing,
     message: body.message,
     enabled: body.enabled,
+    notify: body.notify,
   })
   return c.json({ trigger }, 201)
 })

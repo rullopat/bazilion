@@ -4,9 +4,10 @@
 import type { ChatModelEntry } from '@bazilion/api-types'
 import { Check, ChevronDown } from 'lucide-react'
 import { Select } from 'radix-ui'
-import { useId } from 'react'
+import { useId, useRef } from 'react'
 import { menuFacts, menuGroups, modelName } from '../lib/model-facts'
 import { cn } from '../lib/utils'
+import { restoreDialogFocus } from './Dialog'
 
 /** The Models overview, whose `chat` list the menu shows. */
 export const MODELS_PATH = '/api/config/models'
@@ -41,6 +42,7 @@ export function ModelMenu({
   kit?: boolean
 }) {
   const id = useId()
+  const trigger = useRef<HTMLButtonElement>(null)
   const find = (candidate: string | undefined) => models.find((model) => model.value === candidate)
   const named = (candidate: string) => {
     const model = find(candidate)
@@ -70,6 +72,7 @@ export function ModelMenu({
         disabled={empty || disabled}
       >
         <Select.Trigger
+          ref={trigger}
           aria-labelledby={`${id}-label ${id}-value`}
           className="flex min-h-[2.65rem] w-full items-center justify-between gap-2 rounded-[var(--radius-md)] border border-frost bg-[color-mix(in_srgb,var(--color-snow)_82%,var(--color-ivory))] px-[0.8rem] py-[0.5rem] text-left text-[0.95em] text-chocolate transition-all focus-visible:border-sapphire focus-visible:bg-snow focus-visible:shadow-[0_0_0_3px_var(--color-sapphire-glow)] disabled:opacity-60 data-[state=open]:border-sapphire"
           // The border and glow are the focus ring, as on the other fields.
@@ -108,6 +111,11 @@ export function ModelMenu({
           <Select.Content
             position="popper"
             sideOffset={6}
+            // As in SelectMenu (ui/form.tsx): a dialog opened before the focus comes back keeps it.
+            onCloseAutoFocus={(event) => {
+              event.preventDefault()
+              restoreDialogFocus(trigger.current, document)
+            }}
             className="z-50 max-h-[min(26rem,var(--radix-select-content-available-height))] w-[max(var(--radix-select-trigger-width),18rem)] max-w-[calc(100vw-1.5rem)] overflow-hidden rounded-xl border border-border bg-popover text-popover-foreground shadow-baziu-lg"
           >
             <Select.Viewport className="p-1.5">

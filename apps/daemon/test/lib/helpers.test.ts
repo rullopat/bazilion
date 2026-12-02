@@ -16,6 +16,8 @@ let wakes: typeof import('../../src/lib/wakes.ts')
 /** Each helper's turn ends when the test answers it. */
 let answer: Map<string, (text: string) => void>
 let prepared: Prepared[]
+/** Frames a helper's turn yields before its answer, such as a refused request Pi made again. */
+let before: ChatFrame[]
 
 beforeEach(async () => {
   env = makeTestEnv()
@@ -36,6 +38,7 @@ beforeEach(async () => {
   })
   answer = new Map()
   prepared = []
+  before = []
   vi.resetModules()
   vi.doMock('../../src/lib/agent-turn.ts', () => ({
     prepareAgentTurn: async (request: Prepared['request']) => {
@@ -49,6 +52,7 @@ beforeEach(async () => {
           kind: 'event',
           event: { type: 'tool_call', id: 'c1', name: 'web_fetch', arguments: '{}' },
         }
+        for (const frame of before) yield frame
         const signal = turn.request.helper.controller.signal
         const text = await new Promise<string | null>((resolve) => {
           answer.set(turn.request.conversationId, resolve)
@@ -191,4 +195,15 @@ test('a helper started in a turn of a conversation with the owner says so, in it
   await settle()
   await settle()
   expect(wakes.takeWakes('a1')[0]).toMatchObject({ id: `helper:${helper.id}`, forOwner: true })
+})
+
+test('a helper whose request was refused and made again, then answered, is done', async () => {
+  before = [{ kind: 'event', event: { type: 'error', error: '529 overloaded' } }]
+  helpers.turnOpened('turn-1')
+  const { helper } = await start(new AbortController())
+  await settle()
+  const waited = helpers.waitForHelpers('a1', [helper.id], 60_000)
+  answer.get(helper.conversationId)?.('It agrees.')
+  expect(await waited).toMatchObject([{ status: 'done', answer: 'It agrees.' }])
+  helpers.turnClosed('turn-1')
 })

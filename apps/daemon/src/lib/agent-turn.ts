@@ -44,7 +44,7 @@ import { createJobHost } from './jobs.ts'
 import { resolveMcpForTurn } from './mcp/resolve.ts'
 import { mediaHosts } from './media-host.ts'
 import { createDbMessagingHost } from './messaging-host.ts'
-import { lastReplyFailed, notifyTurnEnd, turnReply } from './push/notifier.ts'
+import { notifyTurnEnd, turnReply } from './push/notifier.ts'
 import { questionRegistry } from './questions.ts'
 import { createRecallHost } from './recall-host.ts'
 import { createResultHost } from './result-host.ts'
@@ -52,7 +52,7 @@ import { createScheduleHost } from './schedule-host.ts'
 import { agentContacts, createDbTeamHost } from './team-host.ts'
 import { telegramLive } from './telegram/live.ts'
 import { mirrorAgentTurnFrame, mirrorTypingStart, mirrorTypingStop } from './telegram/mirror.ts'
-import { turnFailureReason, turnFrameFailure } from './turn-outcome.ts'
+import { followTurn, turnFailureReason } from './turn-outcome.ts'
 import {
   type PreparedAgentTurn,
   prepareAgentTurn,
@@ -72,6 +72,7 @@ export async function* runAgentTurn(turn: PreparedAgentTurn): AsyncGenerator<Cha
   const helper = turn.request.origin === 'helper'
   if (!helper) turnOpened(turn.request.attemptId)
   // How the turn ends, for the owner's devices (lib/push/notifier.ts).
+  const outcome = followTurn()
   let failure: string | null = null
   let reply = ''
   let ended = false
@@ -179,13 +180,9 @@ export async function* runAgentTurn(turn: PreparedAgentTurn): AsyncGenerator<Cha
         if (typeof window === 'number' && window > 0)
           rememberLocalModelWindow(turn.agent.model, window)
         reply = turnReply(frame.messages)
-        // The turn ended with a reply that did not fail: what went wrong on the way (a request
-        // the provider refused and Pi made again) is not how it ended.
-        if (lastReplyFailed(frame.messages) === false) failure = null
       }
-      // The last thing that went wrong is why a turn stopped, not the first.
-      const frameFailure = turnFrameFailure(frame)
-      if (frameFailure) failure = turnFailureReason(frameFailure)
+      outcome.see(frame)
+      failure = outcome.failure === null ? null : turnFailureReason(outcome.failure)
       if (!helper) noteTurnFrame(agentId, frame)
       yield frame
     }
@@ -233,15 +230,17 @@ function reviewer(turn: PreparedAgentTurn, env: NodeJS.ProcessEnv) {
 
 /**
  * The turn's end is news for the owner's devices: a web or terminal chat or a follow-up queued
- * from one, and what the Agent goes on with by itself afterwards when that work was started in
- * such a turn: a wake (a job, a helper, a picture that ended) and a teammate's reply to what it
- * asked. A Telegram turn is answered in Telegram; a schedule, a request from another Agent and a
- * helper are not the owner's conversation, and neither is what they start in the background.
+ * from one, a schedule that says so, and what the Agent goes on with by itself afterwards when
+ * that work was started in such a turn: a wake (a job, a helper, a picture that ended) and a
+ * teammate's reply to what it asked. A Telegram turn is answered in Telegram; a quiet schedule, a
+ * request from another Agent and a helper are not news for them, and neither is what they start
+ * in the background.
  */
 function tellsTheOwner(turn: PreparedAgentTurn): boolean {
-  if (turn.request.origin === 'wake' || turn.request.origin === 'inbox')
-    return turn.request.forOwner === true
-  return turn.request.origin === 'http'
+  const { request } = turn
+  if (request.origin === 'wake' || request.origin === 'inbox' || request.origin === 'trigger')
+    return request.forOwner === true
+  return request.origin === 'http'
 }
 
 /**

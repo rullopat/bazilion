@@ -23,8 +23,9 @@ export function getDialogFocusRestoreTarget(doc: Document): FocusTarget | null {
 }
 
 /**
- * Give the focus back to what had it before a dialog opened, unless another dialog has the focus
- * now: one opened meanwhile (⌘K pressed straight after Escape) keeps it.
+ * Give the focus back to what had it before a dialog or a dropdown list opened, unless a dialog
+ * has the focus now: one opened meanwhile (⌘K pressed straight after Escape or a pick) keeps it.
+ * Radix gives it back on a timer, which a busy page runs after keys pressed since.
  */
 export function restoreDialogFocus(target: FocusTarget | null, doc: Document): void {
   if (!target?.isConnected || target.ownerDocument !== doc) return

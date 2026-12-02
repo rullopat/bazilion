@@ -432,6 +432,51 @@ async function setupPictures(browser: Browser): Promise<void> {
     await tall('/config', 'models', 1620)
     await tall('/config/tools', 'tools', 1710)
 
+    // Setup → Access once a phone reaches this computer, cut to the card with the address
+    // Tailscale Serve printed (made up); then, on the phone, the menu that turns notifications on.
+    // The card's command is this computer's: the app's path on a Mac with Tailscale's app.
+    if (wanted('access') || wanted('phone-notify')) {
+      await instance.api('/api/config/fields/BAZILION_PUBLIC_ORIGIN', {
+        method: 'PUT',
+        body: { value: 'https://studio.tail4f2a9c.ts.net' },
+      })
+      const access = await session(browser, instance, { height: 2400 })
+      await access.go('/config/access', 1200)
+      // The web UI's usual address, not the scratch instance's free port.
+      const scratch = JSON.stringify(new URL(instance.web).host)
+      await access.page.evaluate(`{
+        const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT)
+        for (let node = walker.nextNode(); node; node = walker.nextNode())
+          node.textContent = node.textContent.replaceAll(${scratch}, '127.0.0.1:4322')
+      }`)
+      const card = await access.page
+        .locator('section[aria-labelledby=access-other-devices]')
+        .boundingBox()
+      if (!card) throw new Error('access: no From other devices card')
+      const pad = 24
+      await shoot(access.page, 'access', {
+        x: card.x - pad,
+        y: card.y - pad,
+        width: card.width + 2 * pad,
+        height: card.height + 2 * pad,
+      })
+      await access.close()
+      // On the phone, the person menu turns them on: cut to the top bar and the open menu.
+      const phone = await session(browser, instance, { width: 390, height: 844 })
+      await phone.go('/', 1200)
+      await phone.page.getByRole('button', { name: 'Theme, notifications and log out' }).click()
+      const menu = await phone.page.getByRole('menu').boundingBox()
+      if (!menu) throw new Error('phone-notify: the person menu did not open')
+      await phone.page.waitForTimeout(400)
+      await shoot(phone.page, 'phone-notify', {
+        x: 0,
+        y: 0,
+        width: 390,
+        height: Math.ceil(menu.y + menu.height + 24),
+      })
+      await phone.close()
+    }
+
     // The model menu, open in the spawn dialog, cut to the dialog and its menu.
     const menu = await session(browser, instance, { height: 1400 })
     await menu.go('/', 1200)
@@ -486,7 +531,7 @@ try {
     'phone-waiting',
     'phone-chat',
   ]
-  const setup = ['first-run', 'connect', 'models', 'tools', 'model-menu']
+  const setup = ['first-run', 'connect', 'models', 'tools', 'access', 'phone-notify', 'model-menu']
   if (demo.some(wanted)) await demoPictures(browser)
   if (setup.some(wanted)) await setupPictures(browser)
   for (const name of [...demo, ...setup].filter(wanted)) toWebp(name)

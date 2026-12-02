@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, test } from 'vitest'
-import { type WebFetchOpts, webFetchTool } from '../../src/runtime/tools/web.ts'
+import { firecrawlScrape, type WebFetchOpts, webFetchTool } from '../../src/runtime/tools/web.ts'
 import { isPrivateIpAddress } from '../../src/runtime/tools/web-ssrf.ts'
 import { createToolRegistry } from '../fixtures/tool-registry.ts'
 import { type MockServer, startMockServer } from './mock-server.ts'
@@ -228,6 +228,21 @@ test('web_fetch swallows Firecrawl failures and returns primary extraction', asy
   const result = await tools.invoke('web_fetch', JSON.stringify({ url: `${base}/spa` }))
   expect(result).not.toContain('Firecrawl')
   expect(result).not.toThrow
+})
+
+test("Firecrawl called on its own (pnpm check:real) says Firecrawl's reason for a refusal", async () => {
+  const base = await startMock((req) =>
+    new URL(req.url).pathname === '/v1/scrape'
+      ? new Response('{"success":false,"error":"Unauthorized: Invalid token"}', { status: 401 })
+      : new Response('not here', { status: 404 }),
+  )
+  const env = { FIRECRAWL_API_KEY: 'fc-test', FIRECRAWL_URL: base }
+  await expect(
+    firecrawlScrape('https://example.com/', 'markdown', env, fetch, 5_000),
+  ).rejects.toThrow('Firecrawl answered 401: Unauthorized: Invalid token')
+  await expect(
+    firecrawlScrape('https://example.com/', 'markdown', {}, fetch, 5_000),
+  ).rejects.toThrow('Firecrawl needs FIRECRAWL_API_KEY')
 })
 
 test('web_fetch throws on non-2xx', async () => {

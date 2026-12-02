@@ -8,6 +8,18 @@ answers nothing that came in through it.
 
 ## Set up
 
+Serve needs HTTPS certificates on your tailnet: in the Tailscale admin console, on the **DNS**
+page, turn on MagicDNS, then **Enable HTTPS** under **HTTPS Certificates**. The computer's name
+and the tailnet's name are then published in the public certificate logs.
+
+On a Mac, the Tailscale app keeps its command inside the app, and a shell has no `tailscale`
+(the standalone app adds one with **Settings → CLI integration → Install Now**). Name it first,
+and add the line to `~/.zshrc` to keep it:
+
+```sh
+alias tailscale=/Applications/Tailscale.app/Contents/MacOS/Tailscale
+```
+
 1. Put Tailscale Serve in front of the web UI. It prints the address it serves:
 
    ```sh

@@ -53,6 +53,7 @@ test('a schedule reads as words, its message under it, and nothing internal show
           runAt: null,
           conversationId: null,
           setBy: 'owner',
+          notify: true,
         },
       ],
       dispatches: [],
@@ -66,6 +67,8 @@ test('a schedule reads as words, its message under it, and nothing internal show
   expect(html).toContain('Morning check')
   expect(html).toContain('Has not run yet')
   expect(html).toContain('role="switch"')
+  // Notifying is what a schedule does unless it is quiet: nothing to mark.
+  expect(html).not.toContain('No notification')
   expect(html).not.toContain('c9ae96b1')
   expect(html).not.toContain('0 9 * * 1-5')
 })
@@ -84,6 +87,7 @@ test('a schedule the Agent set is marked, and a one-time schedule that ran is do
     cronExpr: null,
     enabled: true,
     createdAt: 0,
+    notify: true,
   }
   const runAt = Date.UTC(2026, 10, 28, 9, 0)
   const html = renderToStaticMarkup(
@@ -100,6 +104,7 @@ test('a schedule the Agent set is marked, and a one-time schedule that ran is do
           lastFiredAt: runAt,
           conversationId: 'conversation-1',
           setBy: 'agent',
+          notify: false,
         },
       ],
       dispatches: [],
@@ -111,6 +116,7 @@ test('a schedule the Agent set is marked, and a one-time schedule that ran is do
   expect(html).toContain('Set by Mira')
   expect(html).toContain('Done')
   expect(html).toContain('In the conversation it was set in')
+  expect(html).toContain('No notification')
   // A schedule that has run has nothing left to pause.
   expect(html).not.toContain('role="switch"')
 })

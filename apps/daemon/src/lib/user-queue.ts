@@ -18,7 +18,7 @@ import {
 } from './telegram/origin.ts'
 import { notifyTelegramQueueOutcome } from './telegram/queue-notice.ts'
 import { sendVoiceReply } from './telegram/voice-reply.ts'
-import { turnFailureReason, turnFrameFailure } from './turn-outcome.ts'
+import { followTurn, turnFailureReason } from './turn-outcome.ts'
 
 // The follow-up queue in the daemon: input queued while an Agent is busy runs afterwards as its
 // own turn, oldest first, in the conversation it was sent to. A pump starts the next item when
@@ -105,19 +105,21 @@ export async function drainUserQueueHead(agentId: string): Promise<boolean> {
     await finish('failed', turnFailureReason(error))
     return true
   }
+  const outcome = followTurn()
   let failure: string | null = null
   let done = false
   // The answer, for a voice reply to a voice note.
   let answer = ''
   try {
     for await (const frame of runAgentTurn(prepared)) {
-      failure ??= turnFrameFailure(frame)
+      outcome.see(frame)
       if (frame.kind === 'done') done = true
       if (frame.kind === 'event' && frame.event.type === 'assistant_message')
         answer = frame.event.text
     }
+    failure = outcome.failure
   } catch (error) {
-    failure ??= turnFailureReason(error)
+    failure = outcome.failure ?? turnFailureReason(error)
   }
   // The conversation holds the turn's full error; the item keeps the reason on one line. Stop
   // pressed before the worker started surfaces as an AbortError, not as 'cancelled'.
