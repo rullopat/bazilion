@@ -100,7 +100,6 @@
   --chart-bar: #2f6fa0;
   /* Scrollbars in the page's colours: the browser's own are grey, and light in the dark theme. */
   --scrollbar-thumb: #c9beb1; /* fawn */
-  --scrollbar-thumb-hover: #a99c8e;
 }
 
 /* Dark theme — "Mask & Moonlight".
@@ -159,7 +158,6 @@
   --input: #4b4038;
   --ring: #8cc3de;
   --scrollbar-thumb: #6f6053; /* fawn */
-  --scrollbar-thumb-hover: #8a7a6c;
 }
 
 @layer base {
@@ -187,28 +185,9 @@
     overflow-y: scroll;
     overflow-x: hidden;
     scrollbar-gutter: stable;
-    /* Inherited: every scrolling list and panel takes it. */
+    /* Inherited: every scrolling list and panel takes it. A browser without it draws its own,
+       dark in the dark theme through color-scheme. */
     scrollbar-color: var(--scrollbar-thumb) transparent;
-  }
-  /* A browser without scrollbar-color (Safari) draws them from these. */
-  @supports not (scrollbar-color: auto) {
-    ::-webkit-scrollbar {
-      width: 12px;
-      height: 12px;
-    }
-    ::-webkit-scrollbar-track,
-    ::-webkit-scrollbar-corner {
-      background: transparent;
-    }
-    ::-webkit-scrollbar-thumb {
-      border: 3px solid transparent;
-      border-radius: 999px;
-      background-color: var(--scrollbar-thumb);
-      background-clip: content-box;
-    }
-    ::-webkit-scrollbar-thumb:hover {
-      background-color: var(--scrollbar-thumb-hover);
-    }
   }
   /* Workspaces lock html and body to the viewport so their panels own internal
    * scrolling. Set via the data-layout attribute in __root.tsx. */

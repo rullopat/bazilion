@@ -26,7 +26,7 @@ export function useMenuFocus({ modal = true }: { modal?: boolean } = {}) {
     },
     onCloseAutoFocus: (event) => {
       event.preventDefault()
-      if (!outside.current) restoreDialogFocus(trigger.current, document)
+      if (!outside.current) restoreDialogFocus(trigger.current, document, { scroll: true })
       outside.current = false
     },
   }

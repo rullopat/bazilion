@@ -28,6 +28,13 @@ describe('dialog focus restoration', () => {
     expect(focus).toHaveBeenCalledWith({ preventScroll: true })
   })
 
+  test("a menu's button comes into view as it takes the focus back", () => {
+    const { doc, focus, target } = focusFixture()
+
+    restoreDialogFocus(target, doc, { scroll: true })
+    expect(focus).toHaveBeenCalledWith({ preventScroll: false })
+  })
+
   test('does not restore focus when the opening element was removed', () => {
     const { doc, focus, target } = focusFixture({ connected: false })
 
