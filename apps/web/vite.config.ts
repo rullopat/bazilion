@@ -1,4 +1,4 @@
-import { isLoopbackHost } from '@bazilion/api-types'
+import { DEFAULT_WEB_PORT, isLoopbackHost } from '@bazilion/api-types'
 import tailwindcss from '@tailwindcss/vite'
 import { tanstackStart } from '@tanstack/react-start/plugin/vite'
 import viteReact from '@vitejs/plugin-react'
@@ -16,8 +16,8 @@ if (process.env.BAZILION_PUBLIC_ORIGIN && !isLoopbackHost(webHost)) {
 
 export default defineConfig({
   define: { __BAZILION_BUILD__: JSON.stringify(build) },
-  // The daemon owns 4321; the web app binds 4322 unless WEB_HOST/WEB_PORT say otherwise.
-  server: { host: webHost, port: Number(process.env.WEB_PORT ?? 4322) },
+  // The web app binds Bazilion's own port unless WEB_HOST/WEB_PORT say otherwise.
+  server: { host: webHost, port: Number(process.env.WEB_PORT ?? DEFAULT_WEB_PORT) },
   resolve: {
     // Start's internals and application routes must share one React/router
     // context even when another workspace package resolves a different version.

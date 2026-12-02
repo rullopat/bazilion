@@ -11,7 +11,9 @@ import {
   userManagerRuns,
   writeUnit,
 } from '../linux-service.ts'
+import { DEFAULT_PORTS, portsToInstall, servicePorts } from '../mac-app.ts'
 import { requestedHome } from '../paths.ts'
+import { moved } from './app.ts'
 import { responds, waitFor } from './dashboard.ts'
 
 const START_MS = 120_000
@@ -38,8 +40,14 @@ const installCmd = defineCommand({
       'Run Bazilion in the background from login on (Linux, systemd); again after moving the install',
   },
   args: {
-    port: { type: 'string', description: 'Web UI port (default 4322)' },
-    'daemon-port': { type: 'string', description: 'Daemon port (default 4321)' },
+    port: {
+      type: 'string',
+      description: `Web UI port (default ${DEFAULT_PORTS.web}, or the one chosen before)`,
+    },
+    'daemon-port': {
+      type: 'string',
+      description: `Daemon port (default ${DEFAULT_PORTS.daemon}, or the one chosen before)`,
+    },
   },
   async run({ args }) {
     linuxOnly()
@@ -49,10 +57,11 @@ const installCmd = defineCommand({
       )
     }
     const layout = serviceLayout(requestedHome())
-    const ports = {
-      web: args.port ?? unitPorts(layout)?.web ?? '4322',
-      daemon: args['daemon-port'] ?? unitPorts(layout)?.daemon ?? '4321',
-    }
+    const before = unitPorts(layout)
+    const ports = portsToInstall(
+      { web: args.port, daemon: args['daemon-port'] },
+      before?.chosen ?? {},
+    )
     // A Bazilion this service does not run, such as `bazilion dashboard` in a terminal, keeps
     // the ports: the service's dashboard then uses it and ends, and runs it at the next login.
     const elsewhere =
@@ -73,6 +82,8 @@ const installCmd = defineCommand({
     )
     console.log(`dashboard: ${webUrl}`)
     console.log(`log:       journalctl --user -u ${layout.unit}`)
+    const was = before && servicePorts(before.named).web
+    if (was && was !== ports.web) console.log(moved(was))
     // On a server reached over SSH the user's services stop with the last session.
     if (layout.atLogin && lingers() === false) {
       console.log('')
@@ -113,8 +124,8 @@ const statusCmd = defineCommand({
       return
     }
     const state = unitState(layout)
-    const ports = unitPorts(layout)
-    const web = ports ? `http://127.0.0.1:${ports.web}` : null
+    const named = unitPorts(layout)?.named
+    const web = named ? `http://127.0.0.1:${servicePorts(named).web}` : null
     console.log(
       `service:   ${layout.unit}, ${state.active ? `running${state.pid ? ` (pid ${state.pid})` : ''}` : 'not running'}`,
     )

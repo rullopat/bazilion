@@ -5,7 +5,7 @@ import type {
   PushState,
   SystemSettingsResponse,
 } from '@bazilion/api-types'
-import { isLoopbackHost } from '@bazilion/api-types'
+import { DEFAULT_WEB_PORT, isLoopbackHost } from '@bazilion/api-types'
 import { createFileRoute, useRouter } from '@tanstack/react-router'
 import { createServerFn } from '@tanstack/react-start'
 import { useState } from 'react'
@@ -37,7 +37,7 @@ const fetchTokens = createServerFn({ method: 'GET' })
       otherDevicesInUse:
         owner.publicOrigin !== null && isLoopbackHost(process.env.WEB_HOST ?? '127.0.0.1'),
       // Where this web server listens: what a gateway is put in front of.
-      localAddress: `http://127.0.0.1:${process.env.WEB_PORT ?? '4322'}`,
+      localAddress: `http://127.0.0.1:${process.env.WEB_PORT ?? DEFAULT_WEB_PORT}`,
       // This web server runs on the computer the gateway is set up on.
       macApp:
         process.platform === 'darwin' && (await import('node:fs')).existsSync(MAC_APP_TAILSCALE),

@@ -19,6 +19,7 @@ import type {
 } from '@bazilion/api-types'
 import { bounded } from '../../core/attention.ts'
 import type { BazilionDb } from '../../core/db/client.ts'
+import * as conversations from '../../core/repos/conversations.ts'
 import * as subscriptions from '../../core/repos/pushSubscriptions.ts'
 import { waitingAttention } from '../attention-waiting.ts'
 import { getCtx } from '../ctx.ts'
@@ -162,6 +163,8 @@ function waitingSeconds(item: AttentionItem, now: number): number {
 export interface TurnEnd {
   agentId: string
   agentName: string
+  /** The conversation the turn wrote in. */
+  conversationId: string
   /** Why the turn failed, or null when it ended as it should. */
   failure: string | null
   /** The Agent's last words of the turn; empty when it said nothing. */
@@ -181,8 +184,12 @@ export function turnReply(messages: readonly ProviderMessage[]): string {
   return ''
 }
 
-/** The notification for a turn that ended. */
-export function turnEndMessage(end: TurnEnd): PushMessage {
+/**
+ * The notification for a turn that ended. Tapped, it opens the conversation the turn wrote in:
+ * the Agent's own, or, when the Agent is in another one (a schedule runs in the conversation it
+ * was set in), that one, to read, as Jump to opens it.
+ */
+export function turnEndMessage(end: TurnEnd, selectedId: string | null): PushMessage {
   const name = notificationLine(end.agentName) || 'An Agent'
   return {
     title: end.failure === null ? `${name} has finished` : `${name} stopped`,
@@ -192,14 +199,17 @@ export function turnEndMessage(end: TurnEnd): PushMessage {
         : notificationLine(bounded(end.failure, 'The turn failed.')),
     // One per Agent: its next one takes this one's place.
     tag: `turn_end:${end.agentId}`,
-    url: `/?${new URLSearchParams({ agent: end.agentId })}`,
+    url: `/?${new URLSearchParams({
+      agent: end.agentId,
+      ...(end.conversationId === selectedId ? {} : { conversation: end.conversationId }),
+    })}`,
   }
 }
 
 /** A turn of a conversation with the owner ended (lib/agent-turn.ts). */
 export function notifyTurnEnd(end: TurnEnd, now = Date.now()): void {
   const { db } = getCtx()
-  const message = turnEndMessage(end)
+  const message = turnEndMessage(end, conversations.selectedId(db, end.agentId))
   const delivery = { ttlSeconds: KEEP_SECONDS, topic: topicOf(message.tag) }
   if (!someoneLooking(now)) {
     send(db, message, delivery)

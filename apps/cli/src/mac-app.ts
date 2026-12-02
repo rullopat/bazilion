@@ -25,6 +25,7 @@ import {
 } from 'node:fs'
 import { homedir, userInfo } from 'node:os'
 import { delimiter, dirname, join } from 'node:path'
+import { DEFAULT_DAEMON_PORT, DEFAULT_WEB_PORT } from '@bazilion/api-types'
 import { nodeArgs } from './commands/serve.ts'
 import { canonicalPath } from './paths.ts'
 import { STOP_MS } from './update.ts'
@@ -42,6 +43,61 @@ const ICON = existsSync(bundledIcon)
 export interface Ports {
   web: string
   daemon: string
+}
+
+/** Where `bazilion dashboard` runs when given no ports. */
+export const DEFAULT_PORTS: Ports = {
+  web: String(DEFAULT_WEB_PORT),
+  daemon: String(DEFAULT_DAEMON_PORT),
+}
+
+/** Said in every service file since 0.73.0, from which they name only the ports chosen. */
+export const PORTS_CHOSEN = 'It names only the ports chosen.'
+
+/** The defaults before 0.73.0, which every service file named then. */
+const DEFAULTS_BEFORE_0_73: Ports = { web: '4322', daemon: '4321' }
+
+/** What a service file says of its ports. */
+export interface FilePorts {
+  /** The ports it names: where the service runs, with the defaults for the others. */
+  named: Partial<Ports>
+  /** Those of them that were chosen, which installing it again keeps. */
+  chosen: Partial<Ports>
+}
+
+/** Read from a service file's text; `value` finds the number after a flag. */
+export function filePorts(text: string, value: (flag: string) => string | undefined): FilePorts {
+  const web = value('--port')
+  const daemon = value('--daemon-port')
+  const named = { ...(web ? { web } : {}), ...(daemon ? { daemon } : {}) }
+  // A file from before 0.73.0 that names the defaults of then chose nothing: installing it
+  // again moves it to today's.
+  const before =
+    !text.includes(PORTS_CHOSEN) &&
+    web === DEFAULTS_BEFORE_0_73.web &&
+    daemon === DEFAULTS_BEFORE_0_73.daemon
+  return { named, chosen: before ? {} : named }
+}
+
+/** Where a service runs: the ports its file names, the defaults for those it leaves out. */
+export function servicePorts(named: Partial<Ports>): Ports {
+  return { web: named.web ?? DEFAULT_PORTS.web, daemon: named.daemon ?? DEFAULT_PORTS.daemon }
+}
+
+/** The ports to install a service with: those given, else those its file chose, else defaults. */
+export function portsToInstall(given: Partial<Ports>, chosen: Partial<Ports>): Ports {
+  return servicePorts({ web: given.web ?? chosen.web, daemon: given.daemon ?? chosen.daemon })
+}
+
+/**
+ * The flags of a service's command: only the ports that are not the defaults, so that a service
+ * left on the defaults follows them when they change.
+ */
+export function portFlags(ports: Ports): string[] {
+  return [
+    ...(ports.web === DEFAULT_PORTS.web ? [] : ['--port', ports.web]),
+    ...(ports.daemon === DEFAULT_PORTS.daemon ? [] : ['--daemon-port', ports.daemon]),
+  ]
 }
 
 export interface AppLayout {
@@ -148,7 +204,7 @@ export function launchAgentPlist(opts: {
     .join('\n')
   return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<!-- Made by \`bazilion app install\`; \`bazilion app remove\` removes it. -->
+<!-- Made by \`bazilion app install\`; \`bazilion app remove\` removes it. ${PORTS_CHOSEN} -->
 <plist version="1.0">
 <dict>
   <key>Label</key>
@@ -315,15 +371,14 @@ export async function unloadService(layout: AppLayout): Promise<boolean> {
   return true
 }
 
-/** The ports an installed service runs the dashboard on, read from its file. */
-export function installedPorts(layout: AppLayout): Ports | null {
+/** What the installed service's file says of its ports; null without a file. */
+export function installedPorts(layout: AppLayout): FilePorts | null {
   if (!existsSync(layout.plist)) return null
   const text = readFileSync(layout.plist, 'utf8')
-  const value = (flag: string) =>
-    new RegExp(`<string>${flag}</string>\\s*<string>(\\d+)</string>`).exec(text)?.[1]
-  const web = value('--port')
-  const daemon = value('--daemon-port')
-  return web && daemon ? { web, daemon } : null
+  return filePorts(
+    text,
+    (flag) => new RegExp(`<string>${flag}</string>\\s*<string>(\\d+)</string>`).exec(text)?.[1],
+  )
 }
 
 /** The service file, the app and its log: everything `install` made. Data stays in the home. */
@@ -334,14 +389,7 @@ export function writeService(layout: AppLayout, ports: Ports): void {
     layout.plist,
     launchAgentPlist({
       label: layout.label,
-      command: cliCommand(
-        'dashboard',
-        '--no-open',
-        '--port',
-        ports.web,
-        '--daemon-port',
-        ports.daemon,
-      ),
+      command: cliCommand('dashboard', '--no-open', ...portFlags(ports)),
       env: serviceEnvironment(layout),
       log: layout.log,
       workingDirectory: homedir(),

@@ -199,7 +199,13 @@ export async function* runAgentTurn(turn: PreparedAgentTurn): AsyncGenerator<Cha
     }
     // A turn of a conversation with the owner that ran to its end, not one they stopped.
     if (ended && tellsTheOwner(turn) && !turn.controller.signal.aborted)
-      notifyTurnEnd({ agentId, agentName: turn.agent.agent.name, failure, reply })
+      notifyTurnEnd({
+        agentId,
+        agentName: turn.agent.agent.name,
+        conversationId: turn.conversation.id,
+        failure,
+        reply,
+      })
     // A killed worker cannot remove the container its last command was running in.
     if (turn.docker) await removeDockerContainers(turn.docker.containerPrefix)
     releasePreparedAgentTurn(turn)

@@ -14,7 +14,7 @@ import {
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { DAEMON_PID_FILE } from '../../daemon/src/lib/daemon-liveness.ts'
+import { DAEMON_PID_FILE, DAEMON_PORT_FILE } from '../../daemon/src/lib/daemon-liveness.ts'
 import type { CliResult } from './helpers.ts'
 import { startTestServer } from './server-fixture.ts'
 
@@ -62,7 +62,9 @@ beforeEach(() => {
   // A linked Team is a symlink into the operator's own project.
   symlinkSync(external, join(home, 'teams', 'linked'), 'dir')
   // Left behind by a daemon that crashed: its PID is gone.
-  writeFileSync(join(home, DAEMON_PID_FILE), `${exitedProcessId()}\n`)
+  const crashed = exitedProcessId()
+  writeFileSync(join(home, DAEMON_PID_FILE), `${crashed}\n`)
+  writeFileSync(join(home, DAEMON_PORT_FILE), `${crashed} 22946\n`)
 })
 afterEach(() => rmSync(scratch, { recursive: true, force: true }))
 

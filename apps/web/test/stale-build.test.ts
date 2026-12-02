@@ -7,7 +7,7 @@ test('a part of the page that is gone from the server is told apart from other f
   expect(
     isStaleBuildError(
       new TypeError(
-        'Failed to fetch dynamically imported module: http://localhost:4322/assets/ConnectionsView-D7Fmutl2.js',
+        'Failed to fetch dynamically imported module: http://localhost:22945/assets/ConnectionsView-D7Fmutl2.js',
       ),
     ),
   ).toBe(true)

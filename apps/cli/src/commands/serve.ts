@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
+import { DEFAULT_DAEMON_PORT } from '@bazilion/api-types'
 import { defineCommand } from 'citty'
 import { describeInstall, updaterFor } from '../update.ts'
 
@@ -21,7 +22,7 @@ export const serveCommand = defineCommand({
     description: 'Start the bazilion daemon (HTTP API)',
   },
   args: {
-    port: { type: 'string', description: 'Port (default 4321)' },
+    port: { type: 'string', description: `Port (default ${DEFAULT_DAEMON_PORT})` },
     host: {
       type: 'string',
       description: 'Host (default 127.0.0.1). Put a TLS proxy in front before binding 0.0.0.0',

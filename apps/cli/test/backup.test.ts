@@ -36,7 +36,7 @@ import {
   resolvePaths,
   webTokenRepo,
 } from '../../daemon/src/core/index.ts'
-import { DAEMON_PID_FILE } from '../../daemon/src/lib/daemon-liveness.ts'
+import { DAEMON_PID_FILE, DAEMON_PORT_FILE } from '../../daemon/src/lib/daemon-liveness.ts'
 import { installRestoredHome } from '../src/commands/backup.ts'
 import { extractAgentId, runCli } from './helpers.ts'
 import { restartTestServer, startTestServer, type TestServer } from './server-fixture.ts'
@@ -164,6 +164,8 @@ test('backup create writes a tar.gz of the home around an online database snapsh
   writeFileSync(join(server.home, 'upgrades', 'bazilion-schema-1-old.db'), 'an older database')
   expect(existsSync(join(server.home, 'bazilion.db-wal'))).toBe(true)
   expect(existsSync(join(server.home, DAEMON_PID_FILE))).toBe(true)
+  // As a daemon on a port of its own writes it (this one's port is picked by the system).
+  writeFileSync(join(server.home, DAEMON_PORT_FILE), '22946\n')
   const archive = join(tmp, `bz-backup-${randomUUID()}.tar.gz`)
 
   const created = await server.cli(['backup', 'create', archive])
@@ -184,6 +186,7 @@ test('backup create writes a tar.gz of the home around an online database snapsh
     'bazilion.db-wal',
     'bazilion.db-shm',
     DAEMON_PID_FILE,
+    DAEMON_PORT_FILE,
     'teams/default/memory/.qmd-index.sqlite',
   ]) {
     expect(members).not.toContain(excluded)

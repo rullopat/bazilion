@@ -18,8 +18,8 @@
 # Settings, all optional:
 #   BAZILION_VERSION       the version to install (default: latest)
 #   BAZILION_PACKAGE       a package file (.tgz) to install instead, for testing
-#   BAZILION_PORT          the web UI's port (default 4322)
-#   BAZILION_DAEMON_PORT   the daemon's port (default 4321)
+#   BAZILION_PORT          the web UI's port (default 22945)
+#   BAZILION_DAEMON_PORT   the daemon's port (default 22946)
 #   BAZILION_NO_OPEN=1     do not open the browser; print the sign-in link instead
 
 set -euo pipefail

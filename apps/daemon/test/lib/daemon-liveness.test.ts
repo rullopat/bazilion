@@ -7,7 +7,9 @@ import {
   assertDaemonStopped,
   claimDaemonPidFile,
   DAEMON_PID_FILE,
+  DAEMON_PORT_FILE,
   runningDaemonPid,
+  runningDaemonPort,
 } from '../../src/lib/daemon-liveness.ts'
 
 let home: string
@@ -64,6 +66,47 @@ test.each([
   expect(readFileSync(pidfile, 'utf8')).toBe(`${process.pid}\n`)
   release()
   expect(existsSync(pidfile)).toBe(false)
+})
+
+test('a port file beside the pidfile says where the daemon listens, while it runs', async () => {
+  const portfile = join(home, DAEMON_PORT_FILE)
+  const release = claimDaemonPidFile(home, 22946)
+  // The pidfile holds the PID alone, as scripts that read it expect.
+  expect(readFileSync(pidfile, 'utf8')).toBe(`${process.pid}\n`)
+  expect(readFileSync(portfile, 'utf8')).toBe(`${process.pid} 22946\n`)
+  release()
+  expect(existsSync(pidfile)).toBe(false)
+  expect(existsSync(portfile)).toBe(false)
+  // A daemon on a port the system picks leaves none, and removes one a dead daemon left.
+  writeFileSync(portfile, '1 5000\n')
+  const releasePicked = claimDaemonPidFile(home)
+  expect(existsSync(portfile)).toBe(false)
+  releasePicked()
+
+  const other = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' })
+  const exited = new Promise((resolve) => other.once('close', resolve))
+  try {
+    writeFileSync(pidfile, `${other.pid}\n`)
+    writeFileSync(portfile, `${other.pid} 5123\n`)
+    expect(runningDaemonPort(home)).toBe(5123)
+    writeFileSync(portfile, `${other.pid} 80a\n`)
+    expect(runningDaemonPort(home)).toBeNull()
+    // Left by another daemon, which died without removing it: a release that writes none (after
+    // a downgrade) holds the home now.
+    writeFileSync(portfile, `${exitedProcessId()} 5123\n`)
+    expect(runningDaemonPort(home)).toBeNull()
+    // A daemon from before 0.73.0 writes none.
+    rmSync(portfile)
+    expect(runningDaemonPort(home)).toBeNull()
+  } finally {
+    other.kill('SIGKILL')
+    await exited
+  }
+  // A daemon that has gone says nothing about where it listened.
+  const gone = exitedProcessId()
+  writeFileSync(pidfile, `${gone}\n`)
+  writeFileSync(portfile, `${gone} 5123\n`)
+  expect(runningDaemonPort(home)).toBeNull()
 })
 
 test('release leaves a pidfile that another daemon wrote', () => {

@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs'
 import { defineCommand } from 'citty'
 import { ensureUnitStarted, serviceLayout, unitPorts } from '../linux-service.ts'
-import { appLayout, installedPorts, startService } from '../mac-app.ts'
+import { appLayout, DEFAULT_PORTS, installedPorts, servicePorts, startService } from '../mac-app.ts'
 import { requestedHome } from '../paths.ts'
 import { openBrowser, signInUrl } from '../sign-in.ts'
 import { responds, waitFor } from './dashboard.ts'
@@ -25,8 +25,14 @@ export const openCommand = defineCommand({
       'Open the dashboard in your browser, signed in; start the Bazilion app (macOS) or service (Linux) first when it is not running',
   },
   args: {
-    port: { type: 'string', description: 'Web UI port (default 4322, or the app’s)' },
-    'daemon-port': { type: 'string', description: 'Daemon port (default 4321, or the app’s)' },
+    port: {
+      type: 'string',
+      description: `Web UI port (default ${DEFAULT_PORTS.web}, or the service’s)`,
+    },
+    'daemon-port': {
+      type: 'string',
+      description: `Daemon port (default ${DEFAULT_PORTS.daemon}, or the service’s)`,
+    },
     print: {
       type: 'boolean',
       description: 'Print the sign-in link instead of opening it (it works once, for 2 minutes)',
@@ -39,8 +45,9 @@ export const openCommand = defineCommand({
     const app = layout && existsSync(layout.plist) ? layout : null
     const unitLayout = process.platform === 'linux' ? serviceLayout(requestedHome()) : null
     const unit = unitLayout && existsSync(unitLayout.file) ? unitLayout : null
-    const ports = (app && installedPorts(app)) ??
-      (unit && unitPorts(unit)) ?? { web: '4322', daemon: '4321' }
+    const ports = servicePorts(
+      (app && installedPorts(app)?.named) ?? (unit && unitPorts(unit)?.named) ?? {},
+    )
     const webUrl = `http://127.0.0.1:${args.port ?? ports.web}`
     const daemonUrl = `http://127.0.0.1:${args['daemon-port'] ?? ports.daemon}`
 

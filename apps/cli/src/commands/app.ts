@@ -8,10 +8,14 @@ import {
   appScript,
   buildApp,
   cliCommand,
+  DEFAULT_PORTS,
   installedPorts,
   loadService,
   madeByBazilion,
+  portFlags,
+  portsToInstall,
   serviceEnvironment,
+  servicePorts,
   serviceState,
   unloadService,
   writeService,
@@ -31,6 +35,11 @@ const applicationsArg = {
   type: 'string',
   description: 'The folder for Bazilion.app (default /Applications, or ~/Applications)',
 } as const
+
+/** What installing again says when it moved Bazilion from the web port it ran on. */
+export function moved(was: string): string {
+  return `moved:     from http://127.0.0.1:${was}; a Tailscale Serve that points there needs its command again, as Setup → Access shows it`
+}
 
 /** Shorten the user's home to ~ in what is printed. */
 function shown(path: string): string {
@@ -56,24 +65,25 @@ const installCmd = defineCommand({
   },
   args: {
     applications: applicationsArg,
-    port: { type: 'string', description: 'Web UI port (default 4322)' },
-    'daemon-port': { type: 'string', description: 'Daemon port (default 4321)' },
+    port: {
+      type: 'string',
+      description: `Web UI port (default ${DEFAULT_PORTS.web}, or the one chosen before)`,
+    },
+    'daemon-port': {
+      type: 'string',
+      description: `Daemon port (default ${DEFAULT_PORTS.daemon}, or the one chosen before)`,
+    },
   },
   async run({ args }) {
     macOnly()
     const layout = appLayout(requestedHome(), args.applications)
-    const ports = {
-      web: args.port ?? installedPorts(layout)?.web ?? '4322',
-      daemon: args['daemon-port'] ?? installedPorts(layout)?.daemon ?? '4321',
-    }
-    writeService(layout, ports)
-    buildApp(
-      layout,
-      appScript(
-        cliCommand('open', '--port', ports.web, '--daemon-port', ports.daemon),
-        serviceEnvironment(layout),
-      ),
+    const before = installedPorts(layout)
+    const ports = portsToInstall(
+      { web: args.port, daemon: args['daemon-port'] },
+      before?.chosen ?? {},
     )
+    writeService(layout, ports)
+    buildApp(layout, appScript(cliCommand('open', ...portFlags(ports)), serviceEnvironment(layout)))
     // A Bazilion this service does not run, such as `bazilion dashboard` in a terminal, keeps
     // the ports: the service's dashboard then uses it and ends, and runs it at the next login.
     const elsewhere =
@@ -95,6 +105,8 @@ const installCmd = defineCommand({
     )
     console.log(`dashboard: ${webUrl}`)
     console.log(`log:       ${shown(layout.log)}`)
+    const was = before && servicePorts(before.named).web
+    if (was && was !== ports.web) console.log(moved(was))
   },
 })
 
@@ -142,8 +154,8 @@ const statusCmd = defineCommand({
       return
     }
     const state = serviceState(layout.label)
-    const ports = installedPorts(layout)
-    const web = ports ? `http://127.0.0.1:${ports.web}` : null
+    const named = installedPorts(layout)?.named
+    const web = named ? `http://127.0.0.1:${servicePorts(named).web}` : null
     console.log(
       `app:       ${apps.map(shown).join(', ') || '(missing: `bazilion app install` makes it again)'}`,
     )

@@ -19,10 +19,16 @@ import {
   appLayout,
   appScript,
   buildApp,
+  DEFAULT_PORTS,
   installedPorts,
   launchAgentPlist,
   madeByBazilion,
+  PORTS_CHOSEN,
+  portFlags,
+  portsToInstall,
   serviceEnvironment,
+  servicePorts,
+  writeService,
 } from '../src/mac-app.ts'
 
 const scratch = mkdtempSync(join(tmpdir(), 'baz-mac-app-'))
@@ -87,11 +93,72 @@ test('the service runs the dashboard from login on, restarts it when it fails, a
   expect(plist).toMatch(/<key>ExitTimeOut<\/key>\s*<integer>60<\/integer>/)
   mkdirSync(join(layout.plist, '..'), { recursive: true })
   writeFileSync(layout.plist, plist)
-  expect(installedPorts(layout)).toEqual({ web: '4422', daemon: '4421' })
+  expect(installedPorts(layout)?.named).toEqual({ web: '4422', daemon: '4421' })
   if (process.platform === 'darwin') {
     const lint = spawnSync('/usr/bin/plutil', ['-lint', layout.plist], { encoding: 'utf8' })
     expect(lint.stdout).toContain('OK')
   }
+})
+
+test('a service on the default ports names none, and follows the defaults when they change', () => {
+  const layout = appLayout(join(scratch, 'home'), join(scratch, 'Apps'))
+  expect(DEFAULT_PORTS).toEqual({ web: '22945', daemon: '22946' })
+  writeService(layout, DEFAULT_PORTS)
+  expect(readFileSync(layout.plist, 'utf8')).not.toMatch(/--(daemon-)?port/)
+  expect(installedPorts(layout)?.named).toEqual({})
+  expect(servicePorts({})).toEqual(DEFAULT_PORTS)
+  // A port that was chosen is named, the other one left to the default.
+  writeService(layout, { web: '8800', daemon: DEFAULT_PORTS.daemon })
+  expect(installedPorts(layout)?.named).toEqual({ web: '8800' })
+  expect(servicePorts({ web: '8800' })).toEqual({ web: '8800', daemon: '22946' })
+  expect(portFlags({ web: '8800', daemon: '9900' })).toEqual([
+    '--port',
+    '8800',
+    '--daemon-port',
+    '9900',
+  ])
+})
+
+test('installing again keeps the ports chosen, and moves a service on the defaults of before 0.73.0', () => {
+  const layout = appLayout(join(scratch, 'home'), join(scratch, 'Apps'))
+  // What is given wins; then what the service file chose; then the defaults.
+  expect(portsToInstall({ web: '7000' }, { web: '8800', daemon: '9900' })).toEqual({
+    web: '7000',
+    daemon: '9900',
+  })
+  expect(portsToInstall({}, { web: '8800' })).toEqual({ web: '8800', daemon: '22946' })
+  expect(portsToInstall({}, {})).toEqual(DEFAULT_PORTS)
+
+  // Before 0.73.0 every file named its ports, the defaults of then included: those were no
+  // choice. The service runs on them until it is installed again.
+  const before = (web: string, daemon: string) =>
+    writeFileSync(
+      layout.plist,
+      launchAgentPlist({
+        label: layout.label,
+        command: [
+          '/n',
+          '/cli.js',
+          'dashboard',
+          '--no-open',
+          '--port',
+          web,
+          '--daemon-port',
+          daemon,
+        ],
+        env: {},
+        log: '/l',
+        workingDirectory: '/w',
+      }).replace(PORTS_CHOSEN, ''),
+    )
+  mkdirSync(join(layout.plist, '..'), { recursive: true })
+  before('4322', '4321')
+  expect(installedPorts(layout)).toEqual({ named: { web: '4322', daemon: '4321' }, chosen: {} })
+  before('8800', '4321')
+  expect(installedPorts(layout)?.chosen).toEqual({ web: '8800', daemon: '4321' })
+  // Since then a file names only ports chosen, so the same two chosen again are kept.
+  writeService(layout, { web: '4322', daemon: '4321' })
+  expect(installedPorts(layout)?.chosen).toEqual({ web: '4322', daemon: '4321' })
 })
 
 test("the app's script quotes paths for the shell and for AppleScript", () => {

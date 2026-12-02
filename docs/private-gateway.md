@@ -23,7 +23,7 @@ alias tailscale=/Applications/Tailscale.app/Contents/MacOS/Tailscale
 1. Put Tailscale Serve in front of the web UI. It prints the address it serves:
 
    ```sh
-   tailscale serve --bg --https=443 http://127.0.0.1:4322
+   tailscale serve --bg --https=443 http://127.0.0.1:22945
    tailscale serve status --json       # must show Serve on the web port, never Funnel
    ```
 
@@ -41,7 +41,7 @@ takes it away. It must be exact: `https://`, the name (and a port, when Serve us
 
 Bazilion then has two addresses:
 
-- **This computer** keeps `http://127.0.0.1:4322`, with sessions of its own.
+- **This computer** keeps `http://127.0.0.1:22945`, with sessions of its own.
 - **Other devices** use the HTTPS address. Their cookies are `__Host-` cookies, sent over TLS
   only, and a session of one address is not read at the other.
 
@@ -57,7 +57,7 @@ address; the daemon then does not start on a `HOST` other than loopback. A store
 aside by a daemon or a web server that listens beyond loopback, and cannot be saved on such a
 daemon. When the two run as separate services (`bazilion serve` with `HOST`/`PORT`, the web
 server with `WEB_HOST`/`WEB_PORT`), only the daemon needs it: the web server asks the daemon.
-Check from outside that ports 4321 and 4322 are not reachable and that the HTTPS name does not
+Check from outside that ports 22945 and 22946 are not reachable and that the HTTPS name does not
 resolve off the tailnet.
 
 ## Sign in

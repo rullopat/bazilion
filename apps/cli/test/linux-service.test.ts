@@ -7,7 +7,7 @@ import { homedir, tmpdir, userInfo } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { serviceLayout, serviceUnit, unitPorts, writeUnit } from '../src/linux-service.ts'
-import { serviceEnvironment } from '../src/mac-app.ts'
+import { DEFAULT_PORTS, serviceEnvironment } from '../src/mac-app.ts'
 
 const scratch = mkdtempSync(join(tmpdir(), 'baz-linux-service-'))
 // Every test runs with a scratch HOME, so nothing lands in the user's own configuration.
@@ -85,5 +85,8 @@ test('the unit that was written says which ports the dashboard is on', () => {
   expect(unitPorts(layout)).toBeNull()
   mkdirSync(join(scratch, 'run'), { recursive: true })
   writeUnit(layout, { web: '5322', daemon: '5321' })
-  expect(unitPorts(layout)).toEqual({ web: '5322', daemon: '5321' })
+  expect(unitPorts(layout)?.named).toEqual({ web: '5322', daemon: '5321' })
+  // The defaults are not named, so that the service follows them.
+  writeUnit(layout, DEFAULT_PORTS)
+  expect(unitPorts(layout)?.named).toEqual({})
 })

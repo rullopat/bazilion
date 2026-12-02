@@ -26,7 +26,7 @@ function card(address: string, inUse: boolean, macApp = false): string {
     createElement(OtherDevicesCard, {
       settings,
       inUse,
-      localAddress: 'http://127.0.0.1:4322',
+      localAddress: 'http://127.0.0.1:22945',
       macApp,
       justSaved: false,
       onSaved: async () => {},
@@ -37,13 +37,13 @@ function card(address: string, inUse: boolean, macApp = false): string {
 test('without an address the card says this computer only, and what to run', () => {
   const html = card('', false)
   expect(html).toContain('This computer only')
-  expect(html).toContain('tailscale serve --bg --https=443 http://127.0.0.1:4322')
+  expect(html).toContain('tailscale serve --bg --https=443 http://127.0.0.1:22945')
   expect(html).not.toContain('Not in use')
 })
 
 test("with Tailscale's Mac app the command is the one inside it, which a shell has no name for", () => {
   expect(card('', false, true)).toContain(
-    '/Applications/Tailscale.app/Contents/MacOS/Tailscale serve --bg --https=443 http://127.0.0.1:4322',
+    '/Applications/Tailscale.app/Contents/MacOS/Tailscale serve --bg --https=443 http://127.0.0.1:22945',
   )
 })
 

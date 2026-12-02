@@ -13,7 +13,15 @@ import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir, userInfo } from 'node:os'
 import { dirname, join } from 'node:path'
-import { cliCommand, type Ports, serviceEnvironment } from './mac-app.ts'
+import {
+  cliCommand,
+  type FilePorts,
+  filePorts,
+  PORTS_CHOSEN,
+  type Ports,
+  portFlags,
+  serviceEnvironment,
+} from './mac-app.ts'
 import { canonicalPath } from './paths.ts'
 import { STOP_MS } from './update.ts'
 
@@ -80,6 +88,7 @@ export function serviceUnit(opts: {
     .map(([key, value]) => `Environment=${quoted(`${key}=${value}`, false)}`)
     .join('\n')
   return `# Made by \`bazilion service install\`; \`bazilion service remove\` removes it.
+# ${PORTS_CHOSEN}
 [Unit]
 Description=Bazilion
 
@@ -141,14 +150,11 @@ export function unitState(layout: ServiceLayout): UnitState {
   return { installed, active: value('ActiveState') === 'active', pid: pid > 0 ? pid : null }
 }
 
-/** The ports an installed service runs the dashboard on, read from its file. */
-export function unitPorts(layout: ServiceLayout): Ports | null {
+/** What the installed unit says of its ports; null without one. */
+export function unitPorts(layout: ServiceLayout): FilePorts | null {
   if (!existsSync(layout.file)) return null
   const text = readFileSync(layout.file, 'utf8')
-  const value = (flag: string) => new RegExp(`"${flag}" "(\\d+)"`).exec(text)?.[1]
-  const web = value('--port')
-  const daemon = value('--daemon-port')
-  return web && daemon ? { web, daemon } : null
+  return filePorts(text, (flag) => new RegExp(`"${flag}" "(\\d+)"`).exec(text)?.[1])
 }
 
 export function writeUnit(layout: ServiceLayout, ports: Ports): void {
@@ -156,14 +162,7 @@ export function writeUnit(layout: ServiceLayout, ports: Ports): void {
   writeFileSync(
     layout.file,
     serviceUnit({
-      command: cliCommand(
-        'dashboard',
-        '--no-open',
-        '--port',
-        ports.web,
-        '--daemon-port',
-        ports.daemon,
-      ),
+      command: cliCommand('dashboard', '--no-open', ...portFlags(ports)),
       env: serviceEnvironment(layout),
       workingDirectory: homedir(),
     }),

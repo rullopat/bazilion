@@ -3,7 +3,11 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { UPDATE_FILE } from '@bazilion/api-types'
 import { defineCommand } from 'citty'
-import { assertDaemonStopped, DAEMON_PID_FILE } from '../../../daemon/src/lib/daemon-liveness.ts'
+import {
+  assertDaemonStopped,
+  DAEMON_PID_FILE,
+  DAEMON_PORT_FILE,
+} from '../../../daemon/src/lib/daemon-liveness.ts'
 import { confirm } from '../command-helpers.ts'
 import { serviceLayout } from '../linux-service.ts'
 import { appLayout } from '../mac-app.ts'
@@ -18,6 +22,7 @@ const RESET_ENTRIES = [
   'upgrades',
   UPDATE_FILE,
   DAEMON_PID_FILE,
+  DAEMON_PORT_FILE,
   'bazilion.db-wal',
   'bazilion.db-shm',
   'bazilion.db-journal',

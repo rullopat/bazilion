@@ -54,7 +54,7 @@ npm install -g bazilion         # or run each command below as `npx bazilion …
 bazilion dashboard
 ```
 
-`dashboard` starts the daemon on `127.0.0.1:4321` and the web UI on `127.0.0.1:4322` and opens
+`dashboard` starts the daemon on `127.0.0.1:22946` and the web UI on `127.0.0.1:22945` and opens
 your browser, signed in with a one-time link. On first start the daemon creates `~/.bazilion`
 (or `$BAZILION_HOME`) with its database and a bootstrap token in `auth.json`; `bazilion open`
 signs a browser in again, and another device signs in with a token
@@ -172,7 +172,7 @@ are most likely to change:
 | `BAZILION_PUBLIC_ORIGIN` | none | the HTTPS address other devices open Bazilion at, through Tailscale Serve ([private gateway](docs/private-gateway.md)) |
 
 Read only from the process environment: `BAZILION_HOME` (the home directory), `HOST` and `PORT`
-(the daemon, `127.0.0.1:4321`), `BAZILION_SCHEDULER=off` (no triggers or inbox wakes) and, for a
+(the daemon, `127.0.0.1:22946`), `BAZILION_SCHEDULER=off` (no triggers or inbox wakes) and, for a
 CLI talking to another daemon, `BAZILION_SERVER` and `BAZILION_TOKEN`.
 
 ChatGPT sign-in: `bazilion auth openai login` runs the browser flow on `localhost:1455`
@@ -205,7 +205,7 @@ git clone https://github.com/rullopat/bazilion && cd bazilion
 mise install                                  # Node 26.12.1 and pnpm 12.15.0 from mise.toml
 pnpm install
 pnpm tsx apps/cli/src/index.ts serve          # the daemon from source, no build step
-cd apps/web && pnpm dev                       # the web UI on http://127.0.0.1:4322
+cd apps/web && pnpm dev                       # the web UI on http://127.0.0.1:22945
 ```
 
 From a checkout every `bazilion <cmd>` is `pnpm tsx apps/cli/src/index.ts <cmd>`. Before a

@@ -21,7 +21,7 @@ bazilion dashboard
 
 ## First run
 
-`bazilion dashboard` starts the daemon on `127.0.0.1:4321` and the web UI on `127.0.0.1:4322`
+`bazilion dashboard` starts the daemon on `127.0.0.1:22946` and the web UI on `127.0.0.1:22945`
 and opens your browser. On first start the daemon creates `~/.bazilion` (or `$BAZILION_HOME`)
 and a bootstrap token in `~/.bazilion/auth.json`; the CLI uses it automatically, and you paste it
 into the web login (`bazilion token show-local` prints it).

@@ -23,14 +23,14 @@ pnpm pictures:accept [run]     # take a CI run's differing pictures as the refer
 pnpm build                     # web build, then the CLI bundle
 pnpm vitest run <file>         # one file; add -t 'name' for one test
 pnpm tsx apps/cli/src/index.ts <command>   # the CLI from source; `serve` starts the daemon
-cd apps/web && pnpm dev                    # the web UI on http://127.0.0.1:4322
+cd apps/web && pnpm dev                    # the web UI on http://127.0.0.1:22945
 ```
 
 There is no build step for development: `tsx` runs the TypeScript directly.
 
 ## Layout
 
-- `apps/daemon`: Hono on `127.0.0.1:4321` (`HOST`/`PORT`); the only process that opens
+- `apps/daemon`: Hono on `127.0.0.1:22946` (`HOST`/`PORT`); the only process that opens
   `~/.bazilion` (`BAZILION_HOME`). `src/index.ts` writes the pidfile, bootstraps the home
   (`src/lib/ctx.ts`), starts the scheduler, Telegram and the queue pump, then serves `src/app.ts`,
   which mounts `src/routes/` behind `src/lib/middleware-auth.ts`.
@@ -75,7 +75,9 @@ Paths in this section are relative to `apps/daemon/`.
   or events tables). `src/runtime/pi/session.ts` builds sessions with in-memory credentials and
   settings and with Pi's resource discovery off; keep it that way.
 - Only the daemon imports daemon code at runtime. Exceptions: the CLI's offline commands
-  (`backup restore`, `uninstall`) and the CLI tests.
+  (`backup restore`, `uninstall`), its updater and client, which read `daemon.pid` and
+  `daemon.port` (`src/lib/daemon-liveness.ts`), and the CLI tests. `daemon.pid` holds the PID
+  alone, as scripts that read it expect.
 - `src/core/db/schema.sql` is the whole schema, which a fresh home gets. Every change to it comes
   with a migration, `src/core/db/migrations/NNN-name.sql`, numbered after the last one, that turns
   the previous version into it; `001-baseline.sql` is frozen (the schema of 0.26.0 to 0.62.0).
@@ -180,7 +182,7 @@ Paths in this section are relative to `apps/daemon/`.
 The home (`~/.bazilion`, or `BAZILION_HOME`):
 
 ```text
-bazilion.db  auth.json  daemon.pid
+bazilion.db  auth.json  daemon.pid  daemon.port
 agents/<id>/        SOUL.md IDENTITY.md [BOOTSTRAP.md] sessions/ uploads/
 teams/<slug>/       the Team workspace (or a symlink to a project), with memory/ (qmd notes)
 profiles/<id>/  skills/<name>/  browsers/<agent-id>/
