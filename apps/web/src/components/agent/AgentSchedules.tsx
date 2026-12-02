@@ -1,13 +1,15 @@
 // An Agent's schedules: messages it gets at set times, as if the operator had written them, and
 // what happened the last times they ran. The Agent can set its own (schedule_add); those are
-// marked, and the owner changes or removes any of them. Times are this computer's, where the
-// daemon runs.
+// marked, and the owner changes or removes any of them. The end of each run is told to the
+// owner's devices unless a schedule is quiet. Times are this computer's, where the daemon runs.
 
 import type {
   Agent,
   AgentTrigger,
+  CreateTriggerRequest,
   ListTriggersResponse,
   TriggerDispatch,
+  UpdateTriggerRequest,
 } from '@bazilion/api-types'
 import { CalendarClock, History, Plus } from 'lucide-react'
 import { type FormEvent, useState } from 'react'
@@ -29,7 +31,7 @@ import { useHydrated, useResource } from '../../lib/use-resource'
 import { Button } from '../Button'
 import { ConfirmDialog } from '../ConfirmDialog'
 import { Dialog } from '../Dialog'
-import { SelectField, TextAreaField, TextField } from '../ui/form'
+import { SelectField, SwitchRow, TextAreaField, TextField } from '../ui/form'
 import { CardEmpty, CardList, Chip, ListRow, Notice, RowMenu, SetupCard, Switch } from '../ui/parts'
 
 export function AgentSchedules({ agent }: { agent: Agent }) {
@@ -103,14 +105,11 @@ export function SchedulesView({
   const clock = hydrated ? (at: number) => onceWords(at) : undefined
   const byId = new Map(triggers.map((trigger) => [trigger.id, trigger]))
 
-  async function toggle(trigger: AgentTrigger) {
+  async function change(trigger: AgentTrigger, body: UpdateTriggerRequest) {
     setBusyId(trigger.id)
     setError(null)
     try {
-      await api(`/api/triggers/${encodeURIComponent(trigger.id)}`, {
-        method: 'PATCH',
-        body: { enabled: !trigger.enabled },
-      })
+      await api(`/api/triggers/${encodeURIComponent(trigger.id)}`, { method: 'PATCH', body })
       await onChanged()
     } catch (cause) {
       setError(errorMessage(cause))
@@ -193,6 +192,7 @@ export function SchedulesView({
                         <Chip tone="neutral">Paused</Chip>
                       )}
                       {trigger.setBy === 'agent' && <Chip tone="neutral">Set by {agentName}</Chip>}
+                      {!trigger.notify && <Chip tone="neutral">No notification</Chip>}
                     </>
                   }
                   meta={
@@ -215,13 +215,17 @@ export function SchedulesView({
                           label={`${schedule.text}: ${trigger.enabled ? 'on' : 'paused'}`}
                           checked={trigger.enabled}
                           disabled={busyId === trigger.id}
-                          onChange={() => void toggle(trigger)}
+                          onChange={() => void change(trigger, { enabled: !trigger.enabled })}
                         />
                       )}
                       <RowMenu
                         label={`More for ${schedule.text}`}
                         items={[
                           { label: 'Change…', onSelect: () => setChanging(trigger) },
+                          {
+                            label: trigger.notify ? 'Stop notifying me' : 'Notify me when it ends',
+                            onSelect: () => void change(trigger, { notify: !trigger.notify }),
+                          },
                           {
                             label: 'Delete…',
                             danger: true,
@@ -339,6 +343,7 @@ function ScheduleDialog({
   // A change sends the timing only when it was touched, so a timing the presets cannot show
   // (an interval in seconds, a one-time schedule that has run) stays as it is.
   const [timingTouched, setTimingTouched] = useState(!changing)
+  const [notify, setNotify] = useState(changing?.notify ?? true)
   const [tried, setTried] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -368,10 +373,13 @@ function ScheduleDialog({
       if (changing) {
         await api(`/api/triggers/${encodeURIComponent(changing.id)}`, {
           method: 'PATCH',
-          body: built.request,
+          body: { ...built.request, notify } satisfies UpdateTriggerRequest,
         })
       } else {
-        await api(`/api/agents/${encodeURIComponent(agentId)}/triggers`, { body: built.request })
+        await api(`/api/agents/${encodeURIComponent(agentId)}/triggers`, {
+          // Without a change to edit, the timing is always part of it.
+          body: { ...(built.request as CreateTriggerRequest), notify },
+        })
       }
       await onSaved()
     } catch (cause) {
@@ -477,6 +485,13 @@ function ScheduleDialog({
           placeholder="Morning check: what is blocked, what ships today?"
           problem={problemOf('message')}
           onChange={(value) => set('message', value)}
+        />
+        <SwitchRow
+          label="Notify my devices when it ends"
+          description={`What ${agentName} says shows on your phone or other devices, as when it answers you. Not while you are looking at Bazilion.`}
+          checked={notify}
+          disabled={busy}
+          onChange={setNotify}
         />
         {preview && (
           <p className="m-0 text-sm text-muted-foreground">

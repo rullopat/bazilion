@@ -80,6 +80,47 @@ test('trigger enable/disable toggles state', async () => {
   expect(list.stdout).toMatch(/disabled/)
 })
 
+test('trigger notify says whether a run is told to your devices, and changes it', async () => {
+  const agentId = await spawnAgent()
+  const add = await server.cli([
+    'trigger',
+    'add',
+    agentId,
+    '--cron',
+    '30 9 * * *',
+    '--message',
+    'scan',
+  ])
+  const [id] = add.stdout.trim().split('\t') as [string]
+  const quiet = await server.cli([
+    'trigger',
+    'add',
+    agentId,
+    '--cron',
+    '0 10 * * *',
+    '--message',
+    'poll',
+    '--no-notify',
+  ])
+  const [quietId] = quiet.stdout.trim().split('\t') as [string]
+
+  expect((await server.cli(['trigger', 'notify', id])).stdout).toContain(
+    `trigger ${id} notifies your devices when each run ends`,
+  )
+  expect((await server.cli(['trigger', 'notify', quietId])).stdout).toContain(
+    `trigger ${quietId} is quiet`,
+  )
+  const list = await server.cli(['trigger', 'list', agentId])
+  expect(list.stdout).toMatch(new RegExp(`${id}.*notifies`))
+  expect(list.stdout).toMatch(new RegExp(`${quietId}.*quiet`))
+
+  expect((await server.cli(['trigger', 'notify', id, 'off'])).stdout).toContain('is quiet')
+  expect((await server.cli(['trigger', 'notify', quietId, 'on'])).stdout).toContain('notifies')
+  const wrong = await server.cli(['trigger', 'notify', id, 'maybe'])
+  expect(wrong.exitCode).not.toBe(0)
+  expect(wrong.stderr).toContain('say on or off')
+})
+
 test('trigger rm deletes the trigger', async () => {
   const agentId = await spawnAgent()
   const add = await server.cli([

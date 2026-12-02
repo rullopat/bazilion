@@ -106,10 +106,21 @@ test('the tools tell the Agent the time and zone, and who set each schedule', as
   expect(byName.get('schedule_add')?.def.description).toContain(`(${zone})`)
   const added = await byName.get('schedule_add')?.invoke({ message: 'later', every_minutes: 30 })
   expect(added).toMatch(
-    /^Set schedule .*: every 30 min\. It runs next .* It runs in this conversation\.$/,
+    /^Set schedule .*: every 30 min\. It runs next .* It runs in this conversation; the user's devices are notified when it ends\.$/,
   )
+  const quiet = await byName
+    .get('schedule_add')
+    ?.invoke({ message: 'poll the price', every_minutes: 90, notify: false })
+  expect(quiet).toMatch(/the user's devices are not notified\.$/)
+  // A model may write the boolean as text.
+  await byName
+    .get('schedule_add')
+    ?.invoke({ message: 'again', every_minutes: 120, notify: 'false' })
   const list = String(await byName.get('schedule_list')?.invoke({}))
   expect(list).toContain('cron "0 9 * * *"  set by the user')
   expect(list).toContain('every 30 min  set by you')
+  expect(list).toContain('every 90 min  set by you')
+  expect(list.match(/ {2}notifies the user/g)).toHaveLength(2)
+  expect(list.match(/does not notify the user/g)).toHaveLength(2)
   expect(list).toContain("runs in the user's current conversation with you")
 })

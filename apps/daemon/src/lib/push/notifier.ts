@@ -2,8 +2,9 @@
 //  - an Agent starts waiting for them: a question, a secret or an action it asks for, a command
 //    or a tool to approve;
 //  - an Agent ends a turn of a conversation with them: their own message or follow-up, or what
-//    the Agent went on with by itself afterwards (a wake). Not a turn they stopped, and not what
-//    Agents say to each other or do on a schedule.
+//    the Agent went on with by itself afterwards (a wake);
+//  - a schedule's run ends, unless the schedule is quiet (`AgentTrigger.notify`).
+//    Not a turn they stopped, and not what Agents say to each other or a quiet schedule does.
 // Nothing goes out while a Bazilion page has the focus on any device (lib/presence.ts): what a
 // page shows needs no notification. It is held back instead, and sent once nobody is looking:
 // an Agent that still waits then, and a finished turn that no page was there for (a phone
@@ -178,20 +179,6 @@ export function turnReply(messages: readonly ProviderMessage[]): string {
     if (message.role === 'assistant' && message.content.trim()) return message.content
   }
   return ''
-}
-
-/**
- * Whether the turn's last word failed: its last reply after the last message the Agent was
- * given. Null when it said nothing. An error on the way is not the turn's end: Pi tries a
- * refused request again by itself, and the reply that follows is the turn's.
- */
-export function lastReplyFailed(messages: readonly ProviderMessage[]): boolean | null {
-  for (let index = messages.length - 1; index >= 0; index--) {
-    const message = messages[index]
-    if (!message || message.role === 'user') return null
-    if (message.role === 'assistant') return message.stopped === 'failed'
-  }
-  return null
 }
 
 /** The notification for a turn that ended. */

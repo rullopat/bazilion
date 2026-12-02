@@ -33,11 +33,15 @@ A device is notified when:
 - **an Agent ends a turn of a conversation with you:** your own message or follow-up from the web
   or a terminal, and what the Agent goes on with by itself afterwards for that work: a
   background job, a helper or a picture that ended, your answer to something it asked you to
-  do, a teammate's reply to what it asked. The notification starts with what it said, or says
-  why it stopped. Not: a turn you stopped, a Telegram turn (its reply is in Telegram), a
-  schedule, a request from another Agent, nor what any of those start in the background. Failed
-  schedules and background turns are in **Attention**, and
-  [Telegram can send those](attention-notifications.md).
+  do, a teammate's reply to what it asked;
+- **a schedule's run ends:** every schedule, whoever set it, unless it is made quiet: **Stop
+  notifying me** in its menu under Schedules, the switch when adding or changing it, or
+  `bazilion trigger notify <id> off`. What the run starts in the background tells you too.
+
+The notification starts with what the Agent said, or says why it stopped. Not: a turn you
+stopped, a Telegram turn (its reply is in Telegram), a quiet schedule, a request from another
+Agent, nor what any of those start in the background. Failed schedules and background turns are
+in **Attention** too, and [Telegram can send those](attention-notifications.md).
 
 **Nothing is sent while a Bazilion page has the focus, on any device.** What a page in front of
 you shows needs no notification. It is held back instead:
@@ -94,8 +98,8 @@ says which of the two a device has.
 
 ## Limits
 
-- No notification for failed schedules and background turns, or for a new release: see
-  **Attention** and the notice in the header.
+- No notification for a quiet schedule's failed run, a failed background turn or a new release:
+  see **Attention** and the notice in the header.
 - No quiet hours of Bazilion's own: use the device's Focus or Do Not Disturb.
 - A notification is not taken back when you answer elsewhere; tapping it then opens a
   conversation that is no longer waiting.

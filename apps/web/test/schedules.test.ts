@@ -89,6 +89,7 @@ test('a one-time schedule needs a time to come, and an existing schedule opens a
     createdAt: 0,
     conversationId: null,
     setBy: 'owner' as const,
+    notify: true,
   }
   expect(draftOf({ ...trigger, kind: 'cron', cronExpr: '0 9 * * 1-5' })).toMatchObject({
     repeat: 'weekdays',

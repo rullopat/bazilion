@@ -170,4 +170,39 @@ describe('one-time schedules and changes', () => {
     })
     expect((await patch({ message: '  ' })).status).toBe(400)
   })
+
+  test("a schedule notifies the owner's devices unless it is made quiet; one can be read alone", async () => {
+    const { ctx, trigger, triggersRouter } = await setupTrigger()
+    const { agentTriggersRouter } = await import('../../src/routes/triggers.ts')
+    const { triggerRepo } = await import('../../src/core/index.ts')
+    const create = (body: unknown) =>
+      agentTriggersRouter.request(`/${trigger.agentId}/triggers`, {
+        method: 'POST',
+        body: JSON.stringify(body),
+      })
+    const created = async (body: unknown) =>
+      ((await (await create(body)).json()) as { trigger: { id: string; notify: boolean } }).trigger
+    const base = { kind: 'cron', cronExpr: '30 9 * * *', message: 'scan Reddit' }
+
+    expect(trigger.notify).toBe(true)
+    expect((await created(base)).notify).toBe(true)
+    const quiet = await created({ ...base, notify: false })
+    expect(quiet.notify).toBe(false)
+    expect((await create({ ...base, notify: 'no' })).status).toBe(400)
+
+    const patch = (body: unknown) =>
+      triggersRouter.request(`/${trigger.id}`, { method: 'PATCH', body: JSON.stringify(body) })
+    expect((await patch({ notify: 'off' })).status).toBe(400)
+    expect(triggerRepo.get(ctx.db, trigger.id)?.notify).toBe(true)
+    expect((await patch({ notify: false })).status).toBe(200)
+    expect(triggerRepo.get(ctx.db, trigger.id)?.notify).toBe(false)
+
+    const read = await triggersRouter.request(`/${quiet.id}`)
+    expect(read.status).toBe(200)
+    expect(((await read.json()) as { trigger: unknown }).trigger).toMatchObject({
+      id: quiet.id,
+      notify: false,
+    })
+    expect((await triggersRouter.request('/no-such-trigger')).status).toBe(404)
+  })
 })

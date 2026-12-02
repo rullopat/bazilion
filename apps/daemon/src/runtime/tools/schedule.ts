@@ -52,7 +52,8 @@ function describe(entry: ScheduleEntry): string {
         ? 'done'
         : 'not scheduled'
   const setBy = trigger.setBy === 'agent' ? 'set by you' : 'set by the user'
-  return `${trigger.id}  ${timing(trigger)}  ${setBy}  ${state}  ${where(entry)}\n  ${JSON.stringify(trigger.message)}`
+  const tells = trigger.notify ? 'notifies the user' : 'does not notify the user'
+  return `${trigger.id}  ${timing(trigger)}  ${setBy}  ${state}  ${tells}  ${where(entry)}\n  ${JSON.stringify(trigger.message)}`
 }
 
 const ID = { type: 'string', description: 'The schedule id, from schedule_list.' }
@@ -68,7 +69,7 @@ export function scheduleTools(
       def: {
         name: 'schedule_add',
         description: [
-          'Set a schedule for yourself: when its time comes you get its message in a new turn, in this conversation, and the user sees your reply as they see any of your turns (on Telegram too, when you are there).',
+          'Set a schedule for yourself: when its time comes you get its message in a new turn, in this conversation, and the user sees your reply as they see any of your turns (on Telegram too, when you are there). Their phone and other devices are notified when the run ends, unless notify is false.',
           'Use it when the user asks for a reminder, a later check or something that repeats ("remind me Friday at nine", "check the deploy again in two hours", "every morning summarise the inbox"), or when you must come back to something yourself.',
           'Give exactly one of at, in_minutes, every_minutes and cron.',
           `Times are on this computer's clock: it is now ${localNow(date)}, ${clock(date.getTime())} (${zone}).`,
@@ -97,6 +98,11 @@ export function scheduleTools(
               description:
                 'A five-field cron expression (minute hour day-of-month month day-of-week), e.g. "0 8 * * 1-5" for weekdays at 08:00.',
             },
+            notify: {
+              type: 'boolean',
+              description:
+                "Notify the user's devices when each run ends (default true). False when the user asked not to be told, e.g. for a frequent check they only want to hear about through you.",
+            },
           },
           required: ['message'],
           additionalProperties: false,
@@ -109,16 +115,21 @@ export function scheduleTools(
           ...(args.in_minutes !== undefined ? { inMinutes: Number(args.in_minutes) } : {}),
           ...(args.every_minutes !== undefined ? { everyMinutes: Number(args.every_minutes) } : {}),
           ...(args.cron !== undefined ? { cron: String(args.cron) } : {}),
+          // A model may write the boolean as text.
+          ...(args.notify !== undefined ? { notify: String(args.notify) !== 'false' } : {}),
         })
         const next = entry.nextRunAt === null ? '' : ` It runs next ${clock(entry.nextRunAt)}.`
-        return `Set schedule ${entry.trigger.id}: ${timing(entry.trigger)}.${next} It runs in this conversation.`
+        const tells = entry.trigger.notify
+          ? "the user's devices are notified when it ends"
+          : "the user's devices are not notified"
+        return `Set schedule ${entry.trigger.id}: ${timing(entry.trigger)}.${next} It runs in this conversation; ${tells}.`
       },
     },
     {
       def: {
         name: 'schedule_list',
         description:
-          'List your schedules, the ones you set and the ones the user set: id, when, who set it, when it runs next, where it runs, and its message.',
+          'List your schedules, the ones you set and the ones the user set: id, when, who set it, when it runs next, whether it notifies the user, where it runs, and its message.',
         parameters: { type: 'object', properties: {}, additionalProperties: false },
       },
       async invoke() {

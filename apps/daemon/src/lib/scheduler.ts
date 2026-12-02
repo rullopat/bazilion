@@ -50,7 +50,7 @@ import { endExchangeTurn, exchangeSoFar, noteExchangeTurn } from './exchanges.ts
 import { signalLiveChange } from './live-signal.ts'
 import { repliesToOwnerWork } from './owner-work.ts'
 import { floorToMinute } from './trigger-timing.ts'
-import { turnFailureReason, turnFrameFailure } from './turn-outcome.ts'
+import { followTurn, turnFailureReason } from './turn-outcome.ts'
 import { agentsWithWakes, returnWakes, takeWakes, wakeMessage } from './wakes.ts'
 
 const SCHEDULER_KEY = Symbol.for('bazilion.scheduler')
@@ -151,6 +151,7 @@ async function fireTrigger(dispatch: TriggerDispatch): Promise<void> {
     const controller = new AbortController()
     registerAgent(t.agentId, controller)
 
+    const outcome = followTurn()
     let failure: string | null = null
     try {
       const preparedTurn = await prepareAgentTurn({
@@ -161,21 +162,21 @@ async function fireTrigger(dispatch: TriggerDispatch): Promise<void> {
         message: t.setBy === 'agent' ? ownScheduleMessage(t) : t.message,
         attachments: [],
         claim: { controller },
+        // Its end is told to the owner's devices, and so is the end of what it starts.
+        forOwner: t.notify,
       })
       // Drain the turn; we don't stream to anyone. The dispatch row carries the
       // outcome, while pi's session JSONL remains the transcript.
-      for await (const frame of runAgentTurn(preparedTurn)) {
-        const frameFailure = turnFrameFailure(frame)
-        if (frameFailure) {
-          console.warn(
-            JSON.stringify({
-              event: 'scheduled_trigger_failed',
-              triggerId: t.id,
-              dispatchId: dispatch.id,
-            }),
-          )
-          failure ??= turnFailureReason(frameFailure)
-        }
+      for await (const frame of runAgentTurn(preparedTurn)) outcome.see(frame)
+      if (outcome.failure !== null) {
+        console.warn(
+          JSON.stringify({
+            event: 'scheduled_trigger_failed',
+            triggerId: t.id,
+            dispatchId: dispatch.id,
+          }),
+        )
+        failure = turnFailureReason(outcome.failure)
       }
     } catch (err) {
       console.warn(
@@ -373,16 +374,15 @@ async function fireInboxWake(agentId: string): Promise<void> {
     turnStarted = true
     s.inboxBackoff.delete(agentId)
     if (forgetTurnFailure(`inbox-start:${agentId}`)) signalLiveChange()
+    const outcome = followTurn()
     let failure: string | null = null
     // The Connections tab shows the exchange going on, and stopping it stops this turn.
     if (exchange) noteExchangeTurn(agentId, exchange)
     try {
-      for await (const frame of runAgentTurn(preparedTurn)) {
-        const frameFailure = turnFrameFailure(frame)
-        if (frameFailure) failure ??= turnFailureReason(frameFailure)
-      }
+      for await (const frame of runAgentTurn(preparedTurn)) outcome.see(frame)
+      if (outcome.failure !== null) failure = turnFailureReason(outcome.failure)
     } catch (error) {
-      failure ??= turnFailureReason(error)
+      failure = turnFailureReason(outcome.failure ?? error)
     } finally {
       endExchangeTurn(agentId)
     }
@@ -474,14 +474,13 @@ async function fireWake(agentId: string): Promise<void> {
     s.wakeBackoff.delete(agentId)
     if (forgetTurnFailure(`wake-start:${agentId}`)) signalLiveChange()
     for (const wake of wakes) wake.onFired?.()
+    const outcome = followTurn()
     let failure: string | null = null
     try {
-      for await (const frame of runAgentTurn(preparedTurn)) {
-        const frameFailure = turnFrameFailure(frame)
-        if (frameFailure) failure ??= turnFailureReason(frameFailure)
-      }
+      for await (const frame of runAgentTurn(preparedTurn)) outcome.see(frame)
+      if (outcome.failure !== null) failure = turnFailureReason(outcome.failure)
     } catch (error) {
-      failure ??= turnFailureReason(error)
+      failure = turnFailureReason(outcome.failure ?? error)
     }
     if (failure && !controller.signal.aborted) {
       rememberTurnFailure({

@@ -114,6 +114,7 @@ export function createScheduleHost(opts: {
         message,
         conversationId,
         setBy: 'agent',
+        notify: args.notify !== false,
       })
       signalLiveChange()
       return entry(trigger)

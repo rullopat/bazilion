@@ -53,8 +53,8 @@ bazilion agent chat <agent-id> --message "say hi"
 
 See [models and providers](docs/models-and-providers.md).
 
-`bazilion serve` starts only the daemon. Developed and run on Linux; macOS is untested; Windows
-is not supported.
+`bazilion serve` starts only the daemon. Developed on Linux; every change is tested on Linux and
+macOS, except the Docker sandbox, which is tested on Linux only; Windows is not supported.
 
 ## Concepts
 
@@ -183,7 +183,10 @@ cd apps/web && pnpm dev                       # the web UI on http://127.0.0.1:4
 
 From a checkout every `bazilion <cmd>` is `pnpm tsx apps/cli/src/index.ts <cmd>`. Before a
 change is done: `pnpm typecheck`, `pnpm lint`, `pnpm test` and `pnpm build`; `pnpm test:docker`
-runs the Docker sandbox tests (it needs Docker and a pulled `debian:bookworm-slim`). After
+runs the Docker sandbox tests (it needs Docker and a pulled `debian:bookworm-slim`). Before a
+release, `pnpm build` and then `pnpm check:real` call each LLM provider and paid tool once with
+the keys in your environment (the variable names of the settings) and say which work; `--list`
+shows what it would call, `--only` narrows it, and music and video run only when named. After
 switching Node versions, run `pnpm rebuild better-sqlite3` (or `pnpm install --force`) so native
 modules match.
 

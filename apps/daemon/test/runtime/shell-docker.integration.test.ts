@@ -3,11 +3,12 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSy
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
-import { afterEach, beforeEach, describe, expect, test } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 import { resolvePaths } from '../../src/core/paths.ts'
 import { createJobHost, stopAllJobs } from '../../src/lib/jobs.ts'
 import { _resetWakesForTest, takeWakes } from '../../src/lib/wakes.ts'
 import {
+  CONTAINER_WORKSPACE,
   checkDockerImage,
   createDockerBashOperations,
   type DockerSandbox,
@@ -70,6 +71,27 @@ async function run(command: string, box = sandbox()) {
 }
 
 describe.skipIf(!dockerEnabled)('Docker bash integration', () => {
+  // The first container an engine starts takes seconds more than any later one: on GitHub's
+  // runners the first test here took 2 to 12 s, and once over its command's 20 s, where a later
+  // test's container starts in under 0.3 s. One container started first, under its own limit,
+  // keeps that cost out of the limits of the commands below.
+  beforeAll(async () => {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), 'bazilion-docker-first-')))
+    try {
+      const first = await createDockerBashOperations(() => ({
+        image,
+        workspace: dir,
+        workdir: CONTAINER_WORKSPACE,
+        readOnlyMounts: [],
+        containerPrefix: turnContainerPrefix(dir),
+      })).exec('true', CONTAINER_WORKSPACE, { timeout: 110, onData: () => {} })
+      expect(first.exitCode).toBe(0)
+    } finally {
+      await removeDockerContainers(homeContainerPrefix(dir))
+      rmSync(dir, { recursive: true, force: true })
+    }
+  }, 120_000)
+
   test('isolates filesystem, environment and network while keeping the Team writable', async () => {
     const sentinel = join(testDir, 'outside-sentinel')
     const inputs = join(testDir, 'inputs')

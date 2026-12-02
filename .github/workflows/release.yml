@@ -22,7 +22,7 @@ jobs:
     permissions:
       contents: write       # create the "Version Packages" PR commits + tags
       pull-requests: write  # open/update the version PR
-      id-token: write       # mint OIDC token so npm can attach provenance
+      id-token: write       # OIDC: npm's trusted publisher signs in with it, and provenance
     steps:
       - name: Checkout
         uses: actions/checkout@v6
@@ -68,7 +68,8 @@ jobs:
           createGithubReleases: false
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          # No npm token: npm takes the OIDC token above as this repository's trusted publisher
+          # (set on npmjs.com for `bazilion`), so no long-lived credential is stored here.
           # Tells npm to attach a provenance attestation built from the OIDC
           # token granted above — every published version gets a verifiable
           # "Built and signed on GitHub Actions" badge on npmjs.com.

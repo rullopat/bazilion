@@ -104,6 +104,30 @@ const FOCUSED = `(() => {
   return { key: path.join('/'), name: el.tagName.toLowerCase() + ' "' + name + '"', marked }
 })()`
 
+// Holds the page's timers that are due at once, as a busy page runs them: after what comes next.
+// `releaseTimers()` runs them in order and says how many there were. Run in the page.
+const HOLD_TIMERS = `(() => {
+  const setTimer = window.setTimeout
+  const clearTimer = window.clearTimeout
+  const held = new Map()
+  let next = -1
+  window.setTimeout = (run, delay, ...args) => {
+    if (delay) return setTimer(run, delay, ...args)
+    const id = next--
+    held.set(id, () => run(...args))
+    return id
+  }
+  window.clearTimeout = (id) => (held.delete(id) ? undefined : clearTimer(id))
+  window.releaseTimers = () => {
+    window.setTimeout = setTimer
+    window.clearTimeout = clearTimer
+    const due = [...held.values()]
+    held.clear()
+    for (const run of due) run()
+    return due.length
+  }
+})()`
+
 function pages(): string[] {
   return [
     '/',
@@ -292,6 +316,9 @@ test('dropdowns pick, and shortcuts open only outside fields and lists', async (
   // `?` inside an open list does not open the shortcuts.
   await page.keyboard.press('?')
   await pw(page.getByRole('dialog', { name: 'Keyboard shortcuts' })).toHaveCount(0)
+  // A busy page runs its timers late, after keys pressed since: the list and the shortcuts give
+  // the focus back with one, due once they close. Here those run only after ⌘K.
+  await page.evaluate(HOLD_TIMERS)
   await page.getByRole('option', { name: 'Errors', exact: true }).click()
   await pw(page.getByRole('combobox', { name: 'Severity' })).toContainText('Errors')
 
@@ -303,6 +330,7 @@ test('dropdowns pick, and shortcuts open only outside fields and lists', async (
   await pw(page.getByRole('dialog', { name: 'Keyboard shortcuts' })).toHaveCount(0)
 
   await page.keyboard.press('Control+k')
+  expect(await page.evaluate<number>('window.releaseTimers()')).toBeGreaterThan(0)
   // The field has the page's focus. (toBeFocused also wants the window to have the computer's,
   // which a Mac in use takes away; if the field does not have it, this says what does.)
   const focusedOn = `(() => {
@@ -826,7 +854,10 @@ test('Bazilion is opened from another device at the address saved on Setup → A
     await session.go('/config/access')
     const card = page.getByRole('region', { name: 'From other devices' })
     await pw(card).toContainText('This computer only')
-    await pw(card).toContainText(`tailscale serve --bg --https=443 ${instance.web}`)
+    // A Mac with Tailscale's app is told the command inside it, which a shell has no name for.
+    const app = '/Applications/Tailscale.app/Contents/MacOS/Tailscale'
+    const tailscale = process.platform === 'darwin' && existsSync(app) ? app : 'tailscale'
+    await pw(card).toContainText(`${tailscale} serve --bg --https=443 ${instance.web}`)
     const field = card.getByLabel('Address for other devices')
     // What is not an address of that kind is refused in words, under the field.
     await field.fill(instance.web)
@@ -1827,5 +1858,49 @@ test('making a Team asks whether it reads About you, and a template keeps the an
       await instance.api(`/api/teams/${team}`, { method: 'DELETE' }).catch(() => {})
     }
     await instance.api('/api/team-templates/for-clients', { method: 'DELETE' }).catch(() => {})
+  }
+})
+
+test('a schedule added quiet says so, and is told again from its menu', async () => {
+  const session = await open()
+  const path = `/api/agents/${ids.scout}/triggers`
+  const notifies = async () =>
+    (await instance.api<{ triggers: Array<{ notify: boolean }> }>(path)).triggers.map(
+      (trigger) => trigger.notify,
+    )
+  try {
+    await session.go(`/?agent=${ids.scout}&panel=agent&section=schedules`)
+    await session.page.getByRole('button', { name: 'Add a schedule' }).first().click()
+    const dialog = session.page.getByRole('dialog', { name: 'Add a schedule' })
+    const tell = dialog.getByRole('switch', { name: 'Notify my devices when it ends' })
+    await pw(tell).toHaveAttribute('aria-checked', 'true')
+    await dialog.getByLabel('Message').fill('Check the price and stock.')
+    await tell.click()
+    await pw(tell).toHaveAttribute('aria-checked', 'false')
+    await dialog.getByRole('button', { name: 'Add the schedule' }).click()
+    await pw(dialog).toBeHidden()
+
+    const schedules = session.page.getByRole('region', { name: 'Schedules' })
+    await pw(schedules.getByText('No notification')).toBeVisible()
+    expect(await notifies()).toEqual([false])
+
+    await schedules.getByRole('button', { name: /^More for / }).click()
+    await session.page.getByRole('menuitem', { name: 'Notify me when it ends' }).click()
+    await pw(schedules.getByText('No notification')).toBeHidden()
+    expect(await notifies()).toEqual([true])
+
+    // Changing it shows the switch as it is.
+    await schedules.getByRole('button', { name: /^More for / }).click()
+    await session.page.getByRole('menuitem', { name: 'Change…' }).click()
+    await pw(
+      session.page
+        .getByRole('dialog', { name: 'Change this schedule' })
+        .getByRole('switch', { name: 'Notify my devices when it ends' }),
+    ).toHaveAttribute('aria-checked', 'true')
+    expect(session.problems).toEqual([])
+  } finally {
+    const { triggers } = await instance.api<{ triggers: Array<{ id: string }> }>(path)
+    for (const trigger of triggers)
+      await instance.api(`/api/triggers/${trigger.id}`, { method: 'DELETE' })
   }
 })

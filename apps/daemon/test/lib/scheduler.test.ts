@@ -415,6 +415,35 @@ describe('scheduler', () => {
     ])
   })
 
+  test('an inbox or wake turn whose request was made again and then answered did not fail', async () => {
+    agentRepo.insert(env.db, {
+      id: 'a2',
+      profileId: 'p',
+      name: 'Sender',
+      modelOverride: null,
+      reasoningLevel: 'medium',
+      status: 'idle',
+      teamId: env.teamId,
+    })
+    messageRepo.send(env.db, { from: 'a2', to: 'a1', payload: JSON.stringify({ text: 'go' }) })
+    turnPlans.push({ frames: recovered() })
+    await scheduler._tickOnce()
+    const { queueWake, _resetWakesForTest } = await import('../../src/lib/wakes.ts')
+    _resetWakesForTest()
+    queueWake({
+      id: 'job:1',
+      agentId: 'a1',
+      conversationId: seedRegisteredConversation(env.db, env.paths, 'a1').id,
+      summary: 'Background job job-1 ended',
+      text: 'Background job job-1 ended with exit code 0.',
+      at: Date.now(),
+    })
+    turnPlans.push({ frames: recovered() })
+    await scheduler._tickOnce()
+    expect(turnCalls).toHaveLength(2)
+    expect(projectAttention(env.db, { state: 'open', kind: 'turn_failure' }).items).toEqual([])
+  })
+
   test('an inbox turn stopped by the operator is not a failure; one that throws after it starts is', async () => {
     agentRepo.insert(env.db, {
       id: 'a2',
@@ -570,6 +599,72 @@ describe('scheduler', () => {
     )
     expect(failureItem?.severity).toBe('error')
     expect(failureItem?.diagnostic).toBe('provider unavailable')
+  })
+
+  // Pi makes a refused request again by itself; the reply that follows is how the turn ended.
+  const recovered = (): ChatFrame[] => [
+    { kind: 'event', event: { type: 'error', error: '529 overloaded' } },
+    {
+      kind: 'done',
+      messages: [
+        { role: 'user', content: 'go', at: 1 },
+        { role: 'assistant', content: 'Done after all.', at: 2 },
+      ],
+    },
+  ]
+
+  test('a run whose request was refused and made again succeeded, and Attention is quiet', async () => {
+    turnPlans.push({ frames: recovered() })
+    const { dispatch } = materialize()
+    await scheduler._tickOnce()
+    expect(triggerDispatchRepo.get(env.db, dispatch.id)).toMatchObject({
+      status: 'succeeded',
+      error: null,
+    })
+    expect(projectAttention(env.db, { state: 'open', limit: 100 }).items).toEqual([])
+
+    // The last thing that went wrong is why a run failed, not the first.
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    turnPlans.push({
+      frames: [
+        { kind: 'event', event: { type: 'error', error: '529 overloaded' } },
+        { kind: 'event', event: { type: 'error', error: 'the provider gave up' } },
+        {
+          kind: 'done',
+          messages: [
+            { role: 'user', content: 'go', at: 1 },
+            { role: 'assistant', content: '', stopped: 'failed', at: 2 },
+          ],
+        },
+      ],
+    })
+    const second = materialize().dispatch
+    await scheduler._tickOnce()
+    expect(triggerDispatchRepo.get(env.db, second.id)).toMatchObject({
+      status: 'failed',
+      error: 'the provider gave up',
+    })
+  })
+
+  test("a schedule's runs are the owner's work, told to their devices, unless it is quiet", async () => {
+    materialize()
+    await scheduler._tickOnce()
+    const quiet = triggerRepo.insert(env.db, {
+      agentId: 'a1',
+      kind: 'interval',
+      intervalSec: 60,
+      message: 'quiet work',
+      notify: false,
+    })
+    triggerDispatchRepo.materialize(env.db, {
+      conversationId: seedRegisteredConversation(env.db, env.paths, 'a1').id,
+      triggerId: quiet.id,
+      agentId: 'a1',
+      scheduledAt: Date.now(),
+    })
+    await scheduler._tickOnce()
+    expect(turnCalls.map((call) => call.message)).toEqual(['scheduled work', 'quiet work'])
+    expect(ownerTurns).toEqual([true, false])
   })
 
   test('a busy Agent keeps the occurrence pending until it is free', async () => {

@@ -141,6 +141,22 @@ test('a stopped turn is cancelled; a turn without a reply fails; neither runs ag
   expect(mocks.run).toHaveBeenCalledTimes(2)
 })
 
+test('a follow-up whose request was refused and made again, then answered, is completed', async () => {
+  const item = await add('summarise the thread')
+  mocks.run.mockImplementationOnce(async function* () {
+    yield { kind: 'event', event: { type: 'error', error: '529 overloaded' } }
+    yield {
+      kind: 'done',
+      messages: [
+        { role: 'user', content: 'summarise the thread', at: 1 },
+        { role: 'assistant', content: 'Here it is.', at: 2 },
+      ],
+    }
+  })
+  await drainUserQueueHead(agentId)
+  expect(queue.get(env.db, agentId, item.id)).toMatchObject({ status: 'completed' })
+})
+
 test('Stop pauses the queue only when follow-ups are waiting', async () => {
   registerAgent(agentId, new AbortController())
   expect(stopAgentTurn(env.db, agentId)).toEqual({ cancelled: true, queuePaused: false })

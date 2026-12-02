@@ -16,6 +16,7 @@ interface RawTrigger {
   created_at: number
   conversation_id: string | null
   set_by: string
+  notify: number
 }
 
 function toTrigger(r: RawTrigger): AgentTrigger {
@@ -32,6 +33,7 @@ function toTrigger(r: RawTrigger): AgentTrigger {
     createdAt: r.created_at,
     conversationId: r.conversation_id,
     setBy: r.set_by as TriggerSetBy,
+    notify: r.notify === 1,
   }
 }
 
@@ -54,6 +56,8 @@ export type InsertTriggerInput = {
   /** The conversation it runs in; the Agent's selected one when omitted. */
   conversationId?: string | null
   setBy?: TriggerSetBy
+  /** Tell the owner's devices when each run ends; true when omitted. */
+  notify?: boolean
 } & TriggerTiming
 
 export function insert(db: BazilionDb, input: InsertTriggerInput): AgentTrigger {
@@ -61,8 +65,8 @@ export function insert(db: BazilionDb, input: InsertTriggerInput): AgentTrigger 
   db.raw.run(
     `INSERT INTO agent_triggers
        (id, agent_id, kind, interval_sec, cron_expr, run_at, message, enabled, last_fired_at,
-        created_at, conversation_id, set_by)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?)`,
+        created_at, conversation_id, set_by, notify)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?)`,
     [
       id,
       input.agentId,
@@ -72,6 +76,7 @@ export function insert(db: BazilionDb, input: InsertTriggerInput): AgentTrigger 
       Date.now(),
       input.conversationId ?? null,
       input.setBy ?? 'owner',
+      input.notify === false ? 0 : 1,
     ],
   )
   return get(db, id) as AgentTrigger
@@ -122,6 +127,10 @@ export function setEnabled(db: BazilionDb, id: string, enabled: boolean): void {
       )
     }
   })()
+}
+
+export function setNotify(db: BazilionDb, id: string, notify: boolean): void {
+  db.raw.run('UPDATE agent_triggers SET notify = ? WHERE id = ?', [notify ? 1 : 0, id])
 }
 
 export function setMessage(db: BazilionDb, id: string, message: string): void {

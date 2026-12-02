@@ -1,7 +1,7 @@
 // What an Agent asked a teammate while working for the owner. The teammate's reply starts a turn
 // of the asker in which it says what came back: that turn's end is news for the owner's devices
-// (lib/push/notifier.ts), as the end of the owner's own turn was. A message a schedule or another
-// Agent's request made it send is not.
+// (lib/push/notifier.ts), as the end of the owner's own turn was. A message a quiet schedule or
+// another Agent's request made it send is not.
 //
 // Kept in the daemon's memory, one id for each such message until the daemon stops: a reply
 // that comes after a restart tells no device.

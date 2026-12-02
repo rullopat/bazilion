@@ -17,7 +17,7 @@ import type { HelperHost } from '../runtime/worker/ipc-protocol.ts'
 import { prepareAgentTurn, runAgentTurn } from './agent-turn.ts'
 import { startConversation, titleFromMessage } from './conversation-target.ts'
 import { signalLiveChange } from './live-signal.ts'
-import { turnFailureReason, turnFrameFailure } from './turn-outcome.ts'
+import { followTurn, turnFailureReason } from './turn-outcome.ts'
 import { queueWake } from './wakes.ts'
 
 /** A helper with what only the daemon holds. */
@@ -108,6 +108,7 @@ function finish(entry: Running, update: Partial<Helper>): void {
 }
 
 async function run(entry: Running, prepared: Awaited<ReturnType<typeof prepareAgentTurn>>) {
+  const outcome = followTurn()
   let failure: string | null = null
   let answer = ''
   try {
@@ -117,9 +118,10 @@ async function run(entry: Running, prepared: Awaited<ReturnType<typeof prepareAg
         entry.helper.activity = activity
         changed()
       }
-      failure ??= turnFrameFailure(frame)
+      outcome.see(frame)
       if (frame.kind === 'done') answer = answerOf(frame)
     }
+    failure = outcome.failure
   } catch (error) {
     failure = turnFailureReason(error)
   }

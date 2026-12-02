@@ -78,13 +78,13 @@ interface Reference {
 
 type Ready = Extract<ImageRoute, { ready: true }>
 
-/** The base64 images the provider returned. */
-async function requestImages(
+/** The base64 images the provider returned. `pnpm check:real` calls it directly. */
+export async function requestImages(
   route: Ready,
   prompt: string,
   references: readonly Reference[],
   signal: AbortSignal,
-  opts: ImageHostOptions,
+  opts: Pick<ImageHostOptions, 'codex' | 'fetch'>,
 ): Promise<string[]> {
   const fetchImpl = opts.fetch ?? fetch
   if (route.provider === 'openai-codex') {

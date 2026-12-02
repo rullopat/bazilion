@@ -225,7 +225,9 @@ CREATE TABLE agent_triggers (
   -- The conversation it runs in; null means the Agent's selected one.
   conversation_id TEXT,
   -- Who set it: the owner, or the Agent itself (schedule_add).
-  set_by TEXT NOT NULL DEFAULT 'owner' CHECK (set_by IN ('owner','agent'))
+  set_by TEXT NOT NULL DEFAULT 'owner' CHECK (set_by IN ('owner','agent')),
+  -- The end of a run is told to the owner's devices, as the end of a turn of theirs is.
+  notify INTEGER NOT NULL DEFAULT 1 CHECK (notify IN (0, 1))
 );
 CREATE INDEX agent_triggers_agent ON agent_triggers(agent_id);
 CREATE INDEX agent_triggers_enabled ON agent_triggers(enabled) WHERE enabled = 1;

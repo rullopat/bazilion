@@ -128,22 +128,21 @@ interface FirecrawlResponse {
 }
 
 /**
- * Last-resort HTML rendering via Firecrawl's `/v1/scrape` endpoint. Used
- * when the primary Readability path returns near-empty content from a 2xx
- * HTML response (JS-only shells, anti-bot walls, login redirects). Returns
- * `null` when Firecrawl is not configured or the call fails so the caller
- * falls back to the primary extraction unchanged — Firecrawl is best-effort,
- * never an error source.
+ * One page rendered by Firecrawl's `/v1/scrape` endpoint; throws with Firecrawl's reason. web_fetch
+ * uses it as a last resort when the primary Readability path returns near-empty content from a
+ * 2xx HTML response (JS-only shells, anti-bot walls, login redirects), and falls back to the
+ * primary extraction unchanged when it fails: Firecrawl is best-effort there, never an error
+ * source. `pnpm check:real` calls it directly.
  */
-async function firecrawlScrape(
+export async function firecrawlScrape(
   url: string,
   mode: ExtractMode,
   env: NodeJS.ProcessEnv,
   fetchFn: typeof fetch,
   timeoutMs: number,
-): Promise<ExtractResult | null> {
+): Promise<ExtractResult> {
   const apiKey = env.FIRECRAWL_API_KEY
-  if (!apiKey) return null
+  if (!apiKey) throw new Error('Firecrawl needs FIRECRAWL_API_KEY')
   const base = (env.FIRECRAWL_URL ?? FIRECRAWL_DEFAULT_URL).replace(/\/$/, '')
   const ac = new AbortController()
   const t = setTimeout(() => ac.abort(new Error('firecrawl timeout')), timeoutMs)
@@ -162,15 +161,24 @@ async function firecrawlScrape(
       }),
       signal: ac.signal,
     })
-    if (!res.ok) return null
-    const body = (await res.json()) as FirecrawlResponse
-    if (!body.success || !body.data?.markdown) return null
+    const raw = await res.text()
+    let body: FirecrawlResponse = {}
+    try {
+      body = JSON.parse(raw) as FirecrawlResponse
+    } catch {}
+    if (!res.ok) {
+      const reason = typeof body.error === 'string' ? body.error : raw.trim().slice(0, 300)
+      throw new Error(`Firecrawl answered ${res.status}${reason ? `: ${reason}` : ''}`)
+    }
+    if (!body.success || !body.data?.markdown) {
+      throw new Error(
+        typeof body.error === 'string' ? `Firecrawl: ${body.error}` : 'Firecrawl returned no page',
+      )
+    }
     const md = body.data.markdown
     const title = body.data.metadata?.title
     const text = mode === 'text' ? markdownToPlain(md) : md
     return { text, ...(title ? { title } : {}) }
-  } catch {
-    return null
   } finally {
     clearTimeout(t)
   }
@@ -478,8 +486,18 @@ export function webFetchTool(opts?: WebFetchOpts): ToolHandler {
         // Firecrawl fallback: only meaningful for HTML pages where the
         // primary extractor collapsed. Skip JSON / plain-text bodies and
         // skip when extraction already produced something substantial.
-        if (isHtml && extracted.text.length < FIRECRAWL_FALLBACK_THRESHOLD) {
-          const rescued = await firecrawlScrape(result.finalUrl, mode, env, fetchFn, timeoutMs)
+        if (
+          isHtml &&
+          extracted.text.length < FIRECRAWL_FALLBACK_THRESHOLD &&
+          env.FIRECRAWL_API_KEY
+        ) {
+          const rescued = await firecrawlScrape(
+            result.finalUrl,
+            mode,
+            env,
+            fetchFn,
+            timeoutMs,
+          ).catch(() => null)
           if (rescued) {
             extracted = {
               ...rescued,

@@ -66,8 +66,9 @@ export type TurnRequest = {
       origin: 'trigger' | 'inbox' | 'wake'
       claim: TurnClaim
       /**
-       * The work a wake reports, or the request a teammate's message answers, was started in a
-       * turn of a conversation with the owner (`Wake.forOwner`, lib/owner-work.ts).
+       * The turn is the owner's work: a schedule that notifies them (`AgentTrigger.notify`), or a
+       * wake or a teammate's reply about work started in a turn of a conversation with the owner
+       * (`Wake.forOwner`, lib/owner-work.ts).
        */
       forOwner?: boolean
     }

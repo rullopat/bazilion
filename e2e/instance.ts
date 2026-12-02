@@ -1,6 +1,7 @@
 // A whole Bazilion on a scratch home, as the published package runs it: the built daemon and web
 // server (`pnpm build` first), with LM Studio pointed at a stand-in model server. For the browser
-// tests and the website's pictures; never the operator's own ~/.bazilion.
+// tests, the website's pictures and the check against the real services
+// (scripts/real-check.ts); never the operator's own ~/.bazilion.
 
 import { type ChildProcess, spawn } from 'node:child_process'
 import {
@@ -89,8 +90,15 @@ export interface Instance {
   token: string
   /** Call the daemon's API as the operator; throws on an error status. */
   api<T = unknown>(path: string, init?: { method?: string; body?: unknown }): Promise<T>
-  /** One chat turn, read to the end of its stream (or left running when not awaited). */
-  chat(agentId: string, message: string, options?: { questionMode?: 'web' }): Promise<string>
+  /**
+   * One chat turn, read to the end of its stream (or left running when not awaited). `signal`
+   * stops reading; the turn goes on in the daemon.
+   */
+  chat(
+    agentId: string,
+    message: string,
+    options?: { questionMode?: 'web'; signal?: AbortSignal },
+  ): Promise<string>
   /**
    * Stop the daemon and the web server and start them again on the same home and ports; with
    * `webDist`, the web server from that build of the web UI (`anotherWebBuild`), as after an
@@ -140,6 +148,22 @@ async function waitFor(
 }
 
 /** Each child leads its own process group: `bazilion serve` runs the daemon as its child. */
+/** Every process group an instance started that may still run: what `killInstancesNow` ends. */
+const groups = new Set<ChildProcess>()
+
+/**
+ * End every instance's processes at once, those still starting too, without waiting: for a
+ * process that is about to exit and cannot wait for `stop` (a second Ctrl-C).
+ */
+export function killInstancesNow(): void {
+  for (const child of groups) {
+    try {
+      if (child.pid && child.exitCode === null) process.kill(-child.pid, 'SIGKILL')
+    } catch {}
+  }
+  groups.clear()
+}
+
 function stopGroup(child: ChildProcess | undefined): Promise<void> {
   if (!child?.pid || child.exitCode !== null) return Promise.resolve()
   const closed = new Promise<void>((resolve) => child.once('close', () => resolve()))
@@ -160,13 +184,22 @@ export async function startInstance({
   modelUrl,
   home: given,
   env = {},
+  inherit = process.env,
+  web: withWeb = true,
   updater,
 }: {
-  /** The stand-in model server's base URL (…/v1), served as LM Studio. */
-  modelUrl: string
+  /**
+   * The stand-in model server's base URL (…/v1), served as LM Studio. Left out, LM Studio is
+   * where the environment says.
+   */
+  modelUrl?: string
   /** A home to use (kept afterwards); a new scratch home otherwise (removed by stop). */
   home?: string
   env?: Record<string, string>
+  /** The environment the daemon and the web server start from, before `env`. */
+  inherit?: NodeJS.ProcessEnv
+  /** Start the web server too (the default); without it, `web` is empty. */
+  web?: boolean
   /**
    * What the daemon is told about how it is updated, as `bazilion dashboard` tells it. With it
    * the daemon is started by itself rather than by `bazilion serve` (which says it cannot
@@ -180,7 +213,7 @@ export async function startInstance({
   const daemonPort = await freePort()
   const webPort = await freePort()
   const daemon = `http://127.0.0.1:${daemonPort}`
-  const web = `http://127.0.0.1:${webPort}`
+  const web = withWeb ? `http://127.0.0.1:${webPort}` : ''
   let output = ''
   const children: ChildProcess[] = []
   // The npm registry, as far as the daemon's look for a newer release goes.
@@ -202,7 +235,7 @@ export async function startInstance({
   // stand-in registry instead.
   // Nor does it take over where commands run from the shell that runs the tests: first run
   // asks.
-  const { BAZILION_UPDATE_CHECK: _off, BAZILION_BASH_SANDBOX: _place, ...inherited } = process.env
+  const { BAZILION_UPDATE_CHECK: _off, BAZILION_BASH_SANDBOX: _place, ...inherited } = inherit
   const start = (args: string[], extra: Record<string, string>) => {
     const child = spawn(process.execPath, args, {
       cwd: home,
@@ -211,7 +244,7 @@ export async function startInstance({
         BAZILION_HOME: home,
         BAZILION_SCHEDULER: 'off',
         PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1',
-        LMSTUDIO_URL: modelUrl,
+        ...(modelUrl ? { LMSTUDIO_URL: modelUrl } : {}),
         npm_config_registry: `http://127.0.0.1:${registryPort}`,
         ...env,
         ...extra,
@@ -226,6 +259,8 @@ export async function startInstance({
       output += chunk
     })
     children.push(child)
+    groups.add(child)
+    child.once('exit', () => groups.delete(child))
     return child
   }
 
@@ -239,6 +274,7 @@ export async function startInstance({
       'the daemon',
       () => output,
     )
+    if (!withWeb) return
     start([WEB_SERVER], {
       BAZILION_DAEMON: daemon,
       WEB_HOST: '127.0.0.1',
@@ -252,7 +288,15 @@ export async function startInstance({
       () => output,
     )
   }
-  await boot()
+  try {
+    await boot()
+  } catch (error) {
+    // Nothing that started is left running, nor a scratch home behind.
+    await Promise.all(children.splice(0).map(stopGroup))
+    await new Promise((resolve) => registry.close(resolve))
+    if (!given) rmSync(home, { recursive: true, force: true })
+    throw error
+  }
   const token = (JSON.parse(readFileSync(join(home, 'auth.json'), 'utf8')) as { token: string })
     .token
   const headers = { authorization: `Bearer ${token}` }
@@ -276,11 +320,12 @@ export async function startInstance({
         throw new Error(`${init.method ?? 'GET'} ${path}: ${response.status} ${text.slice(0, 300)}`)
       return (text ? JSON.parse(text) : undefined) as T
     },
-    async chat(agentId, message, options = {}) {
+    async chat(agentId, message, { signal, ...options } = {}) {
       const response = await fetch(`${daemon}/api/agents/${agentId}/chat`, {
         method: 'POST',
         headers: { ...headers, 'content-type': 'application/json' },
         body: JSON.stringify({ message, attachments: [], ...options }),
+        ...(signal ? { signal } : {}),
       })
       const text = await response.text()
       if (!response.ok) throw new Error(`chat ${agentId}: ${response.status} ${text.slice(0, 300)}`)

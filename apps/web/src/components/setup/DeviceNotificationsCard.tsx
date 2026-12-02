@@ -126,7 +126,7 @@ export function DeviceNotificationsCard({
       labelledBy="access-notifications"
       icon={<BellRing className="size-5" />}
       title="Notifications on your devices"
-      description="When an Agent waits for you, or ends a turn of a conversation with you, and no Bazilion page has the focus on any device. Each device is turned on from that device, and is reached through its browser’s push service, encrypted for that browser."
+      description="When an Agent waits for you, ends a turn of a conversation with you or ends a schedule's run, and no Bazilion page has the focus on any device. Each device is turned on from that device, and is reached through its browser’s push service, encrypted for that browser."
       action={<Chip tone={STATE[state].tone}>{STATE[state].label}</Chip>}
     >
       <CardRow className="flex flex-wrap items-center justify-between gap-3 py-4 text-sm">

@@ -4,10 +4,11 @@
 
 import { Check, ChevronDown } from 'lucide-react'
 import { Select } from 'radix-ui'
-import { type ReactNode, useId, useState } from 'react'
+import { type ReactNode, useId, useRef, useState } from 'react'
 import type { Tone } from '../../lib/model-facts'
 import { cn } from '../../lib/utils'
 import { Button } from '../Button'
+import { restoreDialogFocus } from '../Dialog'
 import { Switch } from './parts'
 
 const LABEL = 'm-0 text-sm font-semibold text-foreground'
@@ -277,6 +278,7 @@ export function SelectMenu<Value extends string>({
   className?: string
 }) {
   const valueId = useId()
+  const trigger = useRef<HTMLButtonElement>(null)
   const chosen = options.find((option) => option.value === value)
   return (
     <Select.Root
@@ -285,6 +287,7 @@ export function SelectMenu<Value extends string>({
       disabled={disabled}
     >
       <Select.Trigger
+        ref={trigger}
         id={id}
         aria-label={ariaLabel}
         aria-labelledby={labelledBy ? `${labelledBy} ${valueId}` : undefined}
@@ -310,6 +313,12 @@ export function SelectMenu<Value extends string>({
         <Select.Content
           position="popper"
           sideOffset={6}
+          // The list gives the focus back to its field a moment after it closes, when a key pressed
+          // meanwhile may have opened a dialog (⌘K straight after a pick): that one keeps it.
+          onCloseAutoFocus={(event) => {
+            event.preventDefault()
+            restoreDialogFocus(trigger.current, document)
+          }}
           className="z-50 max-h-[min(24rem,var(--radix-select-content-available-height))] min-w-[max(var(--radix-select-trigger-width),12rem)] max-w-[calc(100vw-1.5rem)] overflow-hidden rounded-xl border border-border bg-popover text-popover-foreground shadow-baziu-lg"
         >
           <Select.Viewport className="p-1.5">

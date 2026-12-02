@@ -193,4 +193,4 @@ Stop and reset are refused while the Agent has a turn running.
   hung page would.
 - Results are bounded: page URLs and titles are cut at 500 characters, console messages at 2,000,
   and any other text or error at about 28,000 (long snapshots come in pages instead).
-- Linux and macOS are supported. Linux is tested in CI; macOS is checked by hand.
+- Linux and macOS are supported, and both are tested in CI.
