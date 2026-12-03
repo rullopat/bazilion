@@ -1,5 +1,5 @@
 // Daemon entry point. Reads BAZILION_DAEMON_HOST/BAZILION_DAEMON_PORT env, boots the Hono app, and waits on
-// SIGINT/SIGTERM for shutdown.
+// SIGINT/SIGTERM/SIGHUP for shutdown.
 //
 // This process is the single owner of `~/.bazilion`. The web app, CLI, and
 // remote clients all talk to it over HTTP.
@@ -240,3 +240,5 @@ const shutdown = (reason: NodeJS.Signals | 'update'): void => {
 
 process.on('SIGINT', () => shutdown('SIGINT'))
 process.on('SIGTERM', () => shutdown('SIGTERM'))
+// The terminal that started it closed: stop as cleanly as for SIGTERM, pidfile included.
+process.on('SIGHUP', () => shutdown('SIGHUP'))

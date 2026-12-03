@@ -9,6 +9,7 @@ import type {
   ConversationTarget,
   ResolvedAgent,
 } from '@bazilion/api-types'
+import { DomainError } from '../core/errors.ts'
 import { mergeSecretsIntoEnv, resolveAgent } from '../core/index.ts'
 import { modelWindowSetting } from '../core/model-windows.ts'
 import { transcriptionRoute } from '../core/transcription-config.ts'
@@ -122,6 +123,14 @@ export async function prepareAgentTurn(request: TurnRequest): Promise<PreparedAg
     // A helper runs beside the Agent's own turn.
     if (!claim && !helper && isActiveAgent(agentId)) throw new AgentTurnActiveError(agentId)
     const resolved = resolveAgent(db, paths, agentId)
+    // An archived Agent runs no turns, whoever asks: restored, it does again.
+    if (resolved.agent.status === 'archived') {
+      throw new DomainError(
+        409,
+        'The Agent is archived: restore it to talk to it.',
+        'agent_archived',
+      )
+    }
     const agent = helper?.model
       ? {
           ...resolved,

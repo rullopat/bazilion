@@ -160,6 +160,8 @@ async function mirrorImages(
 ): Promise<void> {
   const caption = clip(payload.caption, CAPTION_BUDGET)
   for (const img of payload.images) {
+    // A turn's events carry the bytes; only history gives an address instead.
+    if (!img.data) continue
     const buf = Buffer.from(img.data, 'base64')
     const ext = img.mimeType.includes('jpeg') ? 'jpg' : 'png'
     // InputFile wraps a Buffer as a single-use stream — build a fresh one per

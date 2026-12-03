@@ -1,7 +1,8 @@
 # Upgrading Bazilion
 
 Bazilion says when a newer release is out, and updates itself when you say so. Running the
-installer again, or npm, works as before ([by hand](#by-hand)).
+installer again, or npm, works as before ([by hand](#by-hand)). What an upgrade within 1.x keeps
+working is in [compatibility](compatibility.md).
 
 ## From Bazilion itself
 

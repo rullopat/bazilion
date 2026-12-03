@@ -2,6 +2,7 @@
 
 import type { CreateTokenRequest, WebToken } from '@bazilion/api-types'
 import type { Tone } from './model-facts'
+import { useHydrated } from './use-resource'
 
 export interface TokenDraft {
   label: string
@@ -38,7 +39,18 @@ export function tokenState(token: WebToken, now: number): { label: string; tone:
   return { label: 'Active', tone: 'success' }
 }
 
-/** A moment as the daemon's clock has it, to the minute. */
+/**
+ * The Access page's moments, once the page runs in the browser, whose time zone the server does
+ * not know; nothing before that, so that the page the server drew is the one the browser takes.
+ */
+export function useWhen(): (timestamp: number) => string {
+  const hydrated = useHydrated()
+  return (timestamp) => (hydrated ? when(timestamp) : '')
+}
+
+/** A moment to the minute, in this browser's time zone, as the conversation's times are. */
 export function when(timestamp: number): string {
-  return new Date(timestamp).toISOString().slice(0, 16).replace('T', ' ')
+  const date = new Date(timestamp)
+  const two = (value: number) => String(value).padStart(2, '0')
+  return `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())} ${two(date.getHours())}:${two(date.getMinutes())}`
 }

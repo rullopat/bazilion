@@ -70,3 +70,4 @@ const shutdown = (signal: NodeJS.Signals): void => {
 
 process.on('SIGINT', () => shutdown('SIGINT'))
 process.on('SIGTERM', () => shutdown('SIGTERM'))
+process.on('SIGHUP', () => shutdown('SIGHUP'))

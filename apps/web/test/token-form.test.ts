@@ -51,6 +51,7 @@ test('a token is active until it is revoked or its time is up', () => {
   expect(tokenState(token({ revokedAt: now - 5, expiresAt: now - 10 }), now).label).toBe('Revoked')
 })
 
-test('a moment is written to the minute, the same on the server and in the browser', () => {
-  expect(when(Date.UTC(2026, 10, 21, 23, 13, 59))).toBe('2026-11-21 23:13')
+test("a moment is written to the minute, in the browser's time zone", () => {
+  expect(when(new Date(2026, 10, 21, 23, 13, 59).getTime())).toBe('2026-11-21 23:13')
+  expect(when(new Date(2026, 0, 2, 3, 4).getTime())).toBe('2026-01-02 03:04')
 })

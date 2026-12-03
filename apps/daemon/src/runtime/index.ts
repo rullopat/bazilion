@@ -8,7 +8,7 @@ export {
   saveLoginCredentials as saveOpenAICodexLoginCredentials,
 } from './auth/openai-codex.ts'
 export { qmdBackend } from './memory/qmd.ts'
-export { piMessagesToProviderView } from './pi/events.ts'
+export { conversationImageUrl, piMessagesToProviderView } from './pi/events.ts'
 export {
   conversationUsage,
   conversationWindow,
@@ -20,6 +20,7 @@ export {
   loadSessionMessages,
   openConversation,
 } from './pi/session.ts'
+export { readSessionImage } from './pi/session-file.ts'
 export type { CatalogEntry } from './providers/catalog.ts'
 export {
   catalogContextWindow,

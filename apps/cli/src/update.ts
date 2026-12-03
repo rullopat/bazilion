@@ -26,12 +26,12 @@ import {
   realpathSync,
   renameSync,
   rmSync,
-  writeFileSync,
 } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, delimiter, dirname, join, sep } from 'node:path'
 import { isUpdateFile, UPDATE_FILE, type UpdateFile, type Updater } from '@bazilion/api-types'
 import { runningDaemonPid } from '../../daemon/src/lib/daemon-liveness.ts'
+import { writeFileDurably } from '../../daemon/src/lib/durable-file.ts'
 
 const INSTALLER_COMMAND = 'curl -fsSL https://bazilion.com/install.sh | bash'
 const NPM_COMMAND = 'npm install -g bazilion@latest'
@@ -163,12 +163,9 @@ export function readUpdateFile(home: string): UpdateFile | null {
   }
 }
 
-/** Written beside its place and renamed, so the daemon never reads half a file. */
+/** Whole after a power cut too: what it says decides whether the previous release comes back. */
 export function writeUpdateFile(home: string, value: UpdateFile): void {
-  const file = join(home, UPDATE_FILE)
-  const partial = `${file}.${process.pid}.partial`
-  writeFileSync(partial, `${JSON.stringify(value, null, 2)}\n`, { mode: 0o600 })
-  renameSync(partial, file)
+  writeFileDurably(join(home, UPDATE_FILE), `${JSON.stringify(value, null, 2)}\n`)
 }
 
 // ─── The package ─────────────────────────────────────────────────────────
@@ -571,6 +568,13 @@ export function unfinishedUpdate(
   running: string,
 ): UpdateFile | null {
   const file = readUpdateFile(home)
+  // There, but not read: the previous release it kept stays, for what the file would have said.
+  if (!file && existsSync(join(home, UPDATE_FILE))) {
+    console.warn(
+      `${join(home, UPDATE_FILE)} cannot be read: the release from before the last update is kept`,
+    )
+    return null
+  }
   if (!file || file.state === 'done' || file.state === 'failed') {
     dropLeftovers(install)
     return null

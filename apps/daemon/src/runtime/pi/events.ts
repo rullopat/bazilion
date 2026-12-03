@@ -259,14 +259,24 @@ export function extractToolResultText(result: unknown): string {
 }
 
 /** Pull image blocks out of a tool result (browser screenshots, MCP images). */
-export function extractToolResultImages(result: unknown): ToolResultImage[] {
+export function extractToolResultImages(
+  result: unknown,
+  imageUrl?: (ref: string) => string,
+): ToolResultImage[] {
   const r = result as AgentToolResult<unknown> | undefined
   if (!r?.content) return []
   const out: ToolResultImage[] = []
   for (const block of r.content) {
     if (block.type === 'image') {
-      const b = block as { data?: string; mimeType?: string }
-      if (typeof b.data === 'string' && typeof b.mimeType === 'string') {
+      const b = block as { data?: string; mimeType?: string; ref?: string }
+      if (typeof b.mimeType !== 'string') continue
+      // From a conversation's history (`withImageRefs`): where it is, never its bytes.
+      if (typeof b.ref === 'string') {
+        // Without an address (recall, search) the picture is still there, as one.
+        out.push(
+          imageUrl ? { url: imageUrl(b.ref), mimeType: b.mimeType } : { mimeType: b.mimeType },
+        )
+      } else if (typeof b.data === 'string' && b.data) {
         out.push({ data: b.data, mimeType: b.mimeType })
       }
     }
@@ -316,6 +326,12 @@ function stringifyContent(content: unknown): string {
   return out
 }
 
+/** Where the daemon serves a picture of an Agent's conversation (`withImageRefs`). */
+export function conversationImageUrl(agentId: string, conversationId: string) {
+  return (ref: string) =>
+    `/api/agents/${encodeURIComponent(agentId)}/conversations/${encodeURIComponent(conversationId)}/images/${encodeURIComponent(ref)}`
+}
+
 /**
  * Convert pi's authoritative `session.state.messages` (AgentMessage[]) into
  * Bazilion's ProviderMessage[] shape, so the `done` ChatFrame stays
@@ -329,6 +345,8 @@ function stringifyContent(content: unknown): string {
 export function piMessagesToProviderView(
   messages: AgentMessage[],
   secrets: readonly string[] = [],
+  /** Where the daemon serves a picture of the conversation, by its `ref`. */
+  imageUrl?: (ref: string) => string,
 ): ProviderMessage[] {
   const out: ProviderMessage[] = []
   for (const m of messages) {
@@ -337,7 +355,7 @@ export function piMessagesToProviderView(
     switch (m.role) {
       case 'user': {
         const content = (m as { content: unknown }).content
-        const images = extractToolResultImages({ content })
+        const images = extractToolResultImages({ content }, imageUrl)
         out.push({
           role: 'user',
           content: stringifyContent(content),
@@ -364,7 +382,7 @@ export function piMessagesToProviderView(
           toolName?: string
           isError?: boolean
         }
-        const images = extractToolResultImages({ content: tr.content })
+        const images = extractToolResultImages({ content: tr.content }, imageUrl)
         const calls = scriptCalls(m)
         out.push({
           role: 'tool',

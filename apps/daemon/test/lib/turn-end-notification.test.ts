@@ -26,6 +26,8 @@ vi.mock('../../src/lib/push/notifier.ts', async (importOriginal) => ({
 }))
 // What each host of a turn is told about whose work the turn is.
 const given = vi.hoisted(() => ({}) as Record<string, boolean | undefined>)
+// The conversation the turn's messages are sent from, where replies to them are handled.
+const sentFrom = vi.hoisted(() => ({ conversation: undefined as string | undefined }))
 vi.mock('../../src/lib/jobs.ts', async (importOriginal) => {
   const real = await importOriginal<typeof import('../../src/lib/jobs.ts')>()
   return {
@@ -62,6 +64,7 @@ vi.mock('../../src/lib/messaging-host.ts', async (importOriginal) => {
     ...real,
     createDbMessagingHost: (...args: Parameters<typeof real.createDbMessagingHost>) => {
       given.messages = args[1]?.forOwner
+      sentFrom.conversation = args[1]?.conversationId
       return real.createDbMessagingHost(...args)
     },
   }
@@ -222,6 +225,24 @@ test("what a turn starts in the background, and whom it asks, is marked as the o
   })
   expect(await marks(helper(true))).toEqual({ jobs: true, media: true, messages: true })
   expect(await marks(helper(false))).toEqual({ jobs: false, media: false, messages: false })
+})
+
+test("what a turn sends is sent from its conversation; a helper's, from the one it was started from", async () => {
+  const conversations = await import('../../src/core/repos/conversations.ts')
+  const { startConversation } = await import('../../src/lib/conversation-target.ts')
+  worker([done('ok')])
+  await run(http)
+  const selected = conversations.selectedId(env.db, agentId)
+  expect(selected).toBeTruthy()
+  expect(sentFrom.conversation).toBe(selected)
+  // A conversation the owner is not reading started the helper: replies go back there.
+  const started = startConversation(env.db, env.paths, agentId, undefined, { select: false }).id
+  worker([done('ok')])
+  await run({
+    origin: 'helper',
+    helper: { controller: new AbortController(), parentConversationId: started },
+  })
+  expect(sentFrom.conversation).toBe(started)
 })
 
 test('a turn that failed says why, whether it said so in a frame or threw', async () => {

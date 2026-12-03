@@ -189,7 +189,10 @@ CREATE TABLE messages (
   causal_hop INTEGER NOT NULL DEFAULT 0 CHECK (causal_hop >= 0),
   payload TEXT NOT NULL,
   created_at INTEGER NOT NULL,
-  read_at INTEGER
+  read_at INTEGER,
+  -- The conversation of the sender's turn it was sent from (a helper's: the one it was started
+  -- from); null when no turn sent it. A reply to it is handled in that conversation.
+  conversation_id TEXT
 );
 CREATE INDEX messages_to_unread ON messages(to_agent_id) WHERE read_at IS NULL;
 CREATE TABLE agent_loop_break_events (

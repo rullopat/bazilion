@@ -82,7 +82,11 @@ function refuse(request: Request, config: PublicOriginConfig): Response | null {
 
 function withSecurityHeaders(response: Response, production: boolean): Response {
   const headers = new Headers(response.headers)
-  for (const [name, value] of Object.entries(SECURITY_HEADERS)) headers.set(name, value)
+  for (const [name, value] of Object.entries(SECURITY_HEADERS)) {
+    // A stricter policy the daemon set for what it serves (a file, a picture) is kept.
+    if (name === 'content-security-policy' && headers.has(name)) continue
+    headers.set(name, value)
+  }
   // Every response says which build answered: an open tab of an older one offers a reload.
   headers.set(BUILD_HEADER, PAGE_BUILD)
   if (production) headers.set('strict-transport-security', 'max-age=31536000; includeSubDomains')

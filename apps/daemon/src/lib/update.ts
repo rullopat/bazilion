@@ -10,7 +10,7 @@
 //
 // The daemon installs nothing itself: only a process that outlives it can put a release back.
 
-import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import {
   compareReleases,
@@ -31,6 +31,7 @@ import { DomainError } from '../core/errors.ts'
 import { findFieldByEnvVar, openConfig } from '../core/index.ts'
 import { activeTurnCount } from './agent-cancel.ts'
 import { getCtx } from './ctx.ts'
+import { writeFileDurably } from './durable-file.ts'
 import { runningHelpersTotal } from './helpers.ts'
 import { runningJobsTotal } from './jobs.ts'
 import { onLiveChange, signalLiveChange } from './live-signal.ts'
@@ -176,12 +177,9 @@ function readUpdateFile(): UpdateFile | null {
   }
 }
 
-/** Written beside its place and renamed, so a reader never sees half a file. */
+/** Whole after a power cut too, as the dashboard writes it (`writeFileDurably`). */
 function writeUpdateFile(value: UpdateFile): void {
-  const file = updateFile()
-  const partial = `${file}.${process.pid}.partial`
-  writeFileSync(partial, `${JSON.stringify(value, null, 2)}\n`, { mode: 0o600 })
-  renameSync(partial, file)
+  writeFileDurably(updateFile(), `${JSON.stringify(value, null, 2)}\n`)
 }
 
 function isOutcome(file: UpdateFile): boolean {

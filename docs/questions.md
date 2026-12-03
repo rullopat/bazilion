@@ -86,7 +86,11 @@ Bazilion's credentials, before the model or the transcript gets them: the exact 
 ends' whitespace, each long line of a key file, and its JSON-escaped form. A stored value loses
 the whitespace at its ends. The Agent's **Secrets** sheet
 and `bazilion agent secret list|set|rm` list, add, replace and remove them. A name that Bazilion or
-a command's process already uses (`PATH`, `OPENAI_API_KEY`, `BAZILION_*`) is refused.
+a command's process already uses (`PATH`, `OPENAI_API_KEY`, `BAZILION_*`) is refused, and so is
+one that would change whom a program trusts or goes through: `NODE_TLS_REJECT_UNAUTHORIZED`,
+`NODE_EXTRA_CA_CERTS`, `SSL_CERT_FILE`, `SSL_CERT_DIR`, the `HTTP_PROXY` family and `DOCKER_HOST`
+with its siblings. A secret stored under such a name before 0.76.0 stays listed, to be removed,
+and reaches no command.
 
 This keeps the value out of the conversation; it is not a sandbox. A command can still send it
 elsewhere or change it, and only the exact value is taken out of output. A Docker command has no

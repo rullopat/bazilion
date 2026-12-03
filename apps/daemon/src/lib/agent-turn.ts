@@ -5,7 +5,7 @@
 import { randomUUID } from 'node:crypto'
 import { join, posix } from 'node:path'
 import type { ChatFrame } from '@bazilion/api-types'
-import { agentSecretValues, listAgentSecrets } from '../core/agent-secrets.ts'
+import { agentSecretValues, listAgentSecrets, usableSecretName } from '../core/agent-secrets.ts'
 import { imageRoute } from '../core/image-generation-config.ts'
 import {
   commandRuleRepo,
@@ -93,7 +93,9 @@ export async function* runAgentTurn(turn: PreparedAgentTurn): AsyncGenerator<Cha
         )
       : undefined
     // The Agent's own secrets join the worker's environment, and so its commands', by name.
-    const secrets = agentSecretValues(db, authToken, agentId)
+    const secrets = agentSecretValues(db, authToken, agentId).filter((secret) =>
+      usableSecretName(secret.name),
+    )
     const secretEnv = Object.fromEntries(secrets.map((secret) => [secret.name, secret.value]))
     const { apiKey, refreshApiKey } = await resolveAgentApiKey(db, authToken, turn.agent)
     // A tool that sends or changes something outside waits for the operator, as a risky command
@@ -146,7 +148,8 @@ export async function* runAgentTurn(turn: PreparedAgentTurn): AsyncGenerator<Cha
         withOperator: withOperator(turn),
         // A helper's frames stay in its own record; other turns are mirrored to the topic.
         telegram: !helper && turn.agent.agent.telegramTopicId !== null && telegramLive() !== null,
-        unreadMessages: messageRepo.unreadCount(db, agentId),
+        // Mail that wakes the Agent gets a turn of its own, in its conversation.
+        unreadMessages: messageRepo.unreadQuietCount(db, agentId),
         secrets: secrets.map(({ name, hosts }) => ({ name, hosts })),
         ...(browser ? { browser } : {}),
       },
@@ -321,6 +324,7 @@ function turnHosts(
     messagingHost: createDbMessagingHost(db, {
       causalParentMessageId: turn.request.causalParentMessageId,
       forOwner,
+      conversationId: homeConversation,
     }),
     userMdHost: createTeamUserMdHost(db, paths, agent.team.id),
     resultHost: createResultHost(db, agent, homeConversation, signal),

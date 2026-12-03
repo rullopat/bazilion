@@ -10,7 +10,7 @@ import type {
 import { KeyRound, MonitorSmartphone, Plus } from 'lucide-react'
 import { useState } from 'react'
 import { api, errorMessage } from '../../lib/api'
-import { type TokenDraft, tokenForm, tokenState, when } from '../../lib/token-form'
+import { type TokenDraft, tokenForm, tokenState, useWhen } from '../../lib/token-form'
 import { Button } from '../Button'
 import { ConfirmDialog } from '../ConfirmDialog'
 import { TextField } from '../ui/form'
@@ -126,6 +126,7 @@ export function TokensCard({
    */
   onRevoked: (signedOut: boolean) => Promise<void>
 }) {
+  const when = useWhen()
   const [revoking, setRevoking] = useState<WebToken | null>(null)
   const [replacing, setReplacing] = useState(false)
   const [replaced, setReplaced] = useState<ReplaceBootstrapTokenResponse | null>(null)
@@ -292,6 +293,7 @@ export function SessionsCard({
   /** Called after a session is revoked; `signedOut` when it was this browser's. */
   onRevoked: (signedOut: boolean) => Promise<void>
 }) {
+  const when = useWhen()
   const [revoking, setRevoking] = useState<WebSession | null>(null)
   return (
     <SetupCard

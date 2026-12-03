@@ -198,6 +198,37 @@ test('browser login exchanges the bootstrap or a device token for session cookie
   ).toHaveProperty('status', 401)
 })
 
+test('a sign-in link opened in a browser signed in already replaces its session', async () => {
+  const signIn = async (cookie?: string) => {
+    const asked = await fetch(`${server.url}/api/auth/sign-in-link`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${server.token}` },
+    })
+    const { path } = (await asked.json()) as { path: string }
+    const opened = await fetch(`${server.url}${path}`, {
+      redirect: 'manual',
+      ...(cookie ? { headers: { cookie } } : {}),
+    })
+    const set = opened.headers.getSetCookie().join('\n')
+    return `bz_session_dev=${/bz_session_dev=([^;]+)/.exec(set)?.[1]}; bz_csrf_dev=${/bz_csrf_dev=([^;]+)/.exec(set)?.[1]}`
+  }
+  const sessions = async (cookie: string) => {
+    const listed = await fetch(`${server.url}/api/sessions`, { headers: { cookie } })
+    return ((await listed.json()) as { sessions: unknown[] }).sessions.length
+  }
+  const first = await signIn()
+  const before = await sessions(first)
+  // `bazilion dashboard` started again: the same browser opens a new link.
+  const second = await signIn(first)
+  expect(await sessions(second)).toBe(before)
+  expect(
+    (await fetch(`${server.url}/api/auth/whoami`, { headers: { cookie: first } })).status,
+  ).toBe(401)
+  // Another browser, without a session, gets one of its own.
+  const other = await signIn()
+  expect(await sessions(other)).toBe(before + 1)
+})
+
 test('a one-time sign-in link signs a browser in once, for a token that is still active', async () => {
   const ask = (token: string) =>
     fetch(`${server.url}/api/auth/sign-in-link`, {

@@ -43,6 +43,21 @@ const PROCESS_NAMES = new Set([
   'PS4',
   'SHELLOPTS',
   'PROMPT_COMMAND',
+  // Whom programs trust and talk through: a value there would turn off the checks of the
+  // provider calls a turn makes, or send every container command to another Docker.
+  'NODE_TLS_REJECT_UNAUTHORIZED',
+  'NODE_EXTRA_CA_CERTS',
+  'SSL_CERT_FILE',
+  'SSL_CERT_DIR',
+  'HTTP_PROXY',
+  'HTTPS_PROXY',
+  'ALL_PROXY',
+  'NO_PROXY',
+  'DOCKER_HOST',
+  'DOCKER_CONTEXT',
+  'DOCKER_CONFIG',
+  'DOCKER_CERT_PATH',
+  'DOCKER_TLS_VERIFY',
 ])
 
 export function isAgentSecretKey(key: string): boolean {
@@ -142,6 +157,19 @@ export function agentSecretValues(
     .map(([key, json]) => read(json, key.slice(prefix.length)))
     .filter((secret): secret is AgentSecretValue => secret !== null)
     .sort((a, b) => a.name.localeCompare(b.name))
+}
+
+/**
+ * Whether a secret's name may be in a turn's environment now: one stored before its name was
+ * refused (a proxy, trust or Docker setting) stays listed, to be removed, and reaches nothing.
+ */
+export function usableSecretName(name: string): boolean {
+  try {
+    checkSecretName(name)
+    return true
+  } catch {
+    return false
+  }
 }
 
 /** The Agent's secrets without their values. */

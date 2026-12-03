@@ -46,10 +46,12 @@ export const serveCommand = defineCommand({
     process.on('SIGINT', () => {
       signalled = true
     })
-    process.on('SIGTERM', () => {
-      signalled = true
-      proc.kill('SIGTERM')
-    })
+    for (const signal of ['SIGTERM', 'SIGHUP'] as const) {
+      process.on(signal, () => {
+        signalled = true
+        proc.kill('SIGTERM')
+      })
+    }
     await new Promise<void>((resolve, reject) => {
       proc.on('error', reject)
       proc.on('close', (code) => {

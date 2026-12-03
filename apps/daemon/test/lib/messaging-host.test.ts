@@ -38,3 +38,27 @@ test('a teammate addressed by an id prefix gets the message', async () => {
   await messages.sendMessage({ from: owner, to: peer.slice(0, 8), replyTo: null, payload: 'hi' })
   expect(await messages.listInbox(peer, { unreadOnly: false })).toHaveLength(1)
 })
+
+test('a message keeps the conversation of the turn that sent it, and only the host says which', async () => {
+  const conversationOf = (id: string) =>
+    env.db.raw
+      .query<{ conversation_id: string | null }, [string]>(
+        'SELECT conversation_id FROM messages WHERE id = ?',
+      )
+      .get(id)?.conversation_id
+  const inTurn = await createDbMessagingHost(env.db, { conversationId: 'conv-1' }).sendMessage({
+    from: owner,
+    to: peer,
+    replyTo: null,
+    payload: 'Review the cuts',
+  })
+  expect(conversationOf(inTurn.messageId)).toBe('conv-1')
+  // A host without a turn's conversation (an inspection) records none.
+  const outside = await createDbMessagingHost(env.db).sendMessage({
+    from: owner,
+    to: peer,
+    replyTo: null,
+    payload: 'hi',
+  })
+  expect(conversationOf(outside.messageId)).toBeNull()
+})

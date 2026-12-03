@@ -51,10 +51,15 @@ export interface ToolDef {
   parameters: object
 }
 
-/** An image produced by a tool result (e.g. a browser screenshot). */
+/**
+ * An image produced by a tool result (e.g. a browser screenshot) or attached to a message: its
+ * bytes while a turn runs, or, in a conversation's history, where the daemon serves them.
+ */
 export interface ToolResultImage {
-  /** base64-encoded image bytes (no data: prefix). */
-  data: string
+  /** base64-encoded image bytes (no data: prefix), as a turn's events carry them. */
+  data?: string
+  /** In a conversation's history: the address of the image's bytes on the daemon's API. */
+  url?: string
   /** e.g. "image/png". */
   mimeType: string
 }

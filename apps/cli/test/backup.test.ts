@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process'
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import {
   existsSync,
+  linkSync,
   lstatSync,
   mkdirSync,
   mkdtempSync,
@@ -121,7 +122,9 @@ function makeTarget(withData = true): { parent: string; home: string; cleanup():
   const parent = mkdtempSync(join(tmp, 'bz-restore-'))
   const home = join(parent, 'home')
   if (withData) {
+    // A Bazilion home with data of its own, which --force replaces.
     mkdirSync(home)
+    writeFileSync(join(home, 'bazilion.db'), '')
     writeFileSync(join(home, 'keep.txt'), 'original-data')
   }
   return { parent, home, cleanup: () => rmSync(parent, { recursive: true, force: true }) }
@@ -137,7 +140,7 @@ async function expectRefused(archive: string, message: RegExp, extraArgs = ['--f
     expect(restored.exitCode).not.toBe(0)
     expect(restored.stderr).toMatch(message)
     expect(readdirSync(target.parent)).toEqual(['home'])
-    expect(readdirSync(target.home)).toEqual(['keep.txt'])
+    expect(readdirSync(target.home)).toEqual(['bazilion.db', 'keep.txt'])
   } finally {
     target.cleanup()
   }
@@ -411,6 +414,30 @@ test('restore keeps relative symbolic links inside Team work product', async () 
   target.cleanup()
 })
 
+test('restore keeps links that point outside the home, and hard links, as they were', async () => {
+  // What a Python environment and a package manager leave in a Team's folder.
+  const work = join(server.home, 'teams', 'default', 'tool')
+  mkdirSync(join(work, '.venv', 'bin'), { recursive: true })
+  symlinkSync(process.execPath, join(work, '.venv', 'bin', 'python'))
+  symlinkSync('../../../outside', join(work, 'up'))
+  writeFileSync(join(work, 'a.py'), 'print(1)\n')
+  linkSync(join(work, 'a.py'), join(work, 'b.py'))
+  const archive = await createBackup()
+
+  const target = makeTarget(false)
+  const restored = await runCli(['backup', 'restore', archive, '--home', target.home], target.home)
+  expect(restored.exitCode, restored.stderr).toBe(0)
+  const back = join(target.home, 'teams', 'default', 'tool')
+  expect(readlinkSync(join(back, '.venv', 'bin', 'python'))).toBe(process.execPath)
+  expect(readlinkSync(join(back, 'up'))).toBe('../../../outside')
+  expect(readFileSync(join(back, 'b.py'), 'utf8')).toBe('print(1)\n')
+  expect(statSync(join(back, 'b.py')).ino).toBe(statSync(join(back, 'a.py')).ino)
+
+  rmSync(work, { recursive: true, force: true })
+  rmSync(archive, { force: true })
+  target.cleanup()
+})
+
 test('backup create refuses an output inside the home or over an existing file', async () => {
   const inside = join(server.home, 'local-backup.tar.gz')
   const nested = await server.cli(['backup', 'create', inside])
@@ -482,6 +509,20 @@ test('restore needs --force for a non-empty home and then replaces it', async ()
 
   rmSync(archive, { force: true })
   target.cleanup()
+})
+
+test('restore --force refuses a folder that is not a Bazilion home, and deletes nothing', async () => {
+  const archive = await createBackup()
+  const parent = mkdtempSync(join(tmp, 'bz-not-a-home-'))
+  const folder = join(parent, 'projects')
+  mkdirSync(join(folder, 'important'), { recursive: true })
+  writeFileSync(join(folder, 'important', 'notes.txt'), 'years of work')
+  const refused = await runCli(['backup', 'restore', archive, '--home', folder, '--force'], folder)
+  expect(refused.exitCode).not.toBe(0)
+  expect(refused.stderr).toContain('is not a Bazilion home')
+  expect(readFileSync(join(folder, 'important', 'notes.txt'), 'utf8')).toBe('years of work')
+  rmSync(parent, { recursive: true, force: true })
+  rmSync(archive, { force: true })
 })
 
 test('restore and a second daemon refuse a home whose daemon is running', async () => {
@@ -698,16 +739,44 @@ test('restore refuses a truncated archive and leaves the target untouched', asyn
 test.each([
   ['a path leaving the home', [{ path: '../escaped.txt', body: 'x' }], /unsafe path/],
   ['an absolute path', [{ path: '/tmp/bz-absolute.txt', body: 'x' }], /unsafe path/],
-  ['a hard link', [{ path: 'hard', type: 'Link', linkpath: 'auth.json' }], /unsupported Link/],
   [
-    'an absolute link outside a Team slot',
-    [{ path: 'notes/link', type: 'SymbolicLink', linkpath: tmp }],
-    /symbolic link leaving the home: notes\/link/,
+    'a hard link to a file it does not hold',
+    [{ path: 'hard', type: 'Link', linkpath: 'missing.txt' }],
+    /hard link to a file it does not hold: hard/,
   ],
   [
-    'a relative link leaving the home',
-    [{ path: 'teams/default/escape', type: 'SymbolicLink', linkpath: '../../../outside' }],
-    /symbolic link leaving the home: teams\/default\/escape/,
+    'a hard link to a file outside the home',
+    [{ path: 'hard', type: 'Link', linkpath: tmp }],
+    /hard link to a file it does not hold: hard/,
+  ],
+  [
+    'a path twice, the second a link',
+    [{ path: 'auth.json', type: 'SymbolicLink', linkpath: tmp }],
+    /backup contains auth\.json twice/,
+  ],
+  [
+    'an entry below a link leaving the home',
+    [
+      { path: 'notes/link', type: 'SymbolicLink', linkpath: tmp },
+      { path: 'notes/link/escaped.txt', body: 'must not follow the link' },
+    ],
+    /backup places notes\/link\/escaped\.txt below a symbolic link/,
+  ],
+  [
+    'an entry below a link, spelled in other letters',
+    [
+      { path: 'notes/link', type: 'SymbolicLink', linkpath: tmp },
+      { path: 'NOTES/LINK/escaped.txt', body: 'must not follow the link' },
+    ],
+    /backup places NOTES\/LINK\/escaped\.txt below a symbolic link/,
+  ],
+  [
+    'a link over a path spelled in other letters',
+    [
+      { path: 'notes/a.txt', body: 'checked as a file' },
+      { path: 'NOTES/A.TXT', type: 'SymbolicLink', linkpath: tmp },
+    ],
+    /backup contains NOTES\/A\.TXT twice/,
   ],
   [
     'an entry below a linked Team slot',

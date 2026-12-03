@@ -13,7 +13,8 @@ internet.
    the **Manage topics** permission.
 3. Save the bot token and the supergroup chat id (`-100…`) on the **Bot** card under
    **Setup → Telegram** (`/config/telegram`), or with
-   `bazilion telegram config set --token <token> --chat <id>`. The two are saved together; a
+   `bazilion telegram config set --chat <id>`, which asks for the token without showing it
+   (`--token <token>` gives it on the command line). The two are saved together; a
    stored token is shown as saved, never in full, so a new group needs the token again.
 4. Run the setup checks: **Run preflight** on the web page, or `bazilion telegram health`. The bot
    starts by itself, creates the service topic and pins an Agent directory there.
@@ -59,7 +60,8 @@ messages can run commands on the host as the daemon's user. Set it to `docker`, 
 ## In an Agent topic
 
 Plain messages, photos, voice notes and files go to the Agent's follow-up queue and run one turn
-at a time; a 👀 reaction shows the message was received. Photos reach the model as images; other
+at a time, in the Agent's active conversation ([below](#one-topic-many-conversations)); a 👀
+reaction shows the message was received. Photos reach the model as images; other
 files are saved for the Agent to read (up to 20 MB), a PDF with `pdf_read`. A voice note or audio
 file is transcribed before the turn when a model is chosen under **Transcription** on
 **Setup → Models**: the turn's message carries its words and the file's path
@@ -98,3 +100,18 @@ rather than the topic.
 
 Telegram can also post new Attention items to the service topic; see
 [attention notifications](attention-notifications.md).
+
+## One topic, many conversations
+
+An Agent has one topic, and [conversations](conversations.md) of its own. The topic follows the
+Agent's active conversation, the one last picked or started on the web or in the CLI:
+
+- What you write in the topic goes to the active conversation. Start or pick another one on the
+  web, and your next message in the topic goes there: the Agent answers from that conversation's
+  history, not from what was said in the topic before. Refer to it, and the Agent finds it with
+  `recall`.
+- The topic shows the Agent's replies from every conversation, one after the other, without
+  saying which one each comes from: the web chat, a schedule that runs in a conversation of its
+  own, a reply from another Agent handled where its question was asked.
+- Conversations cannot be started or picked from Telegram, and the topic's history stays as it
+  is when the active conversation changes.

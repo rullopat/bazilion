@@ -15,7 +15,7 @@ import {
   useNotificationsState,
 } from '../../lib/device-notifications'
 import type { Tone } from '../../lib/model-facts'
-import { when } from '../../lib/token-form'
+import { useWhen } from '../../lib/token-form'
 import { oneAfterAnother } from '../../lib/utils'
 import { Button } from '../Button'
 import { CardList, CardRow, Chip, ListRow, Notice, SetupCard } from '../ui/parts'
@@ -56,6 +56,7 @@ export function DeviceNotificationsCard({
   /** Called after a device was added, removed or tested; resolves once the page has the list. */
   onChanged: () => Promise<void>
 }) {
+  const when = useWhen()
   const state = useNotificationsState()
   const reach = useNotificationsReach()
   // One look at the list after another. A look asked for while another is on its way would be

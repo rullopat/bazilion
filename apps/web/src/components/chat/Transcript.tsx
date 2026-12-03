@@ -1,4 +1,9 @@
-import type { CommandApproval, CompactionMark, ProviderMessage } from '@bazilion/api-types'
+import type {
+  CommandApproval,
+  CompactionMark,
+  ProviderMessage,
+  ToolResultImage,
+} from '@bazilion/api-types'
 import { Link } from '@tanstack/react-router'
 import { FileText } from 'lucide-react'
 import { type ReactNode, useMemo, useState, useSyncExternalStore } from 'react'
@@ -197,8 +202,9 @@ export function Bubble({
                 <img
                   // biome-ignore lint/suspicious/noArrayIndexKey: a message's images never reorder.
                   key={index}
-                  src={`data:${image.mimeType};base64,${image.data}`}
+                  src={imageSource(image)}
                   alt="attachment"
+                  loading="lazy"
                   className="max-h-48 rounded-lg border border-sapphire-light"
                 />
               ))}
@@ -265,8 +271,9 @@ export function Bubble({
             <img
               // biome-ignore lint/suspicious/noArrayIndexKey: a result's images never reorder.
               key={index}
-              src={`data:${image.mimeType};base64,${image.data}`}
+              src={imageSource(image)}
               alt="screenshot"
+              loading="lazy"
               className="block max-w-full rounded-lg border border-fawn"
             />
           ))}
@@ -529,4 +536,12 @@ export function ReadOnlyTranscript({
       />
     </section>
   )
+}
+
+/**
+ * Where a picture of the conversation is shown from: its bytes while a turn runs, the daemon's
+ * address for it in the conversation's history.
+ */
+function imageSource(image: ToolResultImage): string {
+  return image.url ?? `data:${image.mimeType};base64,${image.data ?? ''}`
 }

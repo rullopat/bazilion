@@ -142,3 +142,21 @@ test('a call without a query or a number, or with a wrong count, is refused', as
   await expect(invoke(session, { query: 'a' })).rejects.toThrow('at least two characters')
   await expect(invoke(session, { from: 1, count: 30 })).rejects.toThrow('`count` is from 1 to 20')
 })
+
+test('a message with a picture is recalled with it, though its bytes stay out', async () => {
+  const c = conversation()
+  c.session.appendMessage({
+    role: 'user',
+    content: [
+      { type: 'text', text: 'Look at this mockup.' },
+      { type: 'image', data: Buffer.from('a mockup').toString('base64'), mimeType: 'image/png' },
+    ],
+    timestamp: AT,
+  })
+  const kept = c.assistant([{ type: 'text', text: 'Noted.' }])
+  c.session.appendCompaction('The user sent a mockup.', kept, 24_000)
+  c.user('What did I send?')
+  const read = await invoke(c.session, { from: 1, count: 1 })
+  expect(read).toContain('Look at this mockup.\n[an image]')
+  expect(read).not.toContain(Buffer.from('a mockup').toString('base64'))
+})

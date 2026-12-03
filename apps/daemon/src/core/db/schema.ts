@@ -22,12 +22,11 @@ import { join } from 'node:path'
 import { type BazilionDb, inTx, openInMemoryDb } from './client.ts'
 
 export const INCOMPATIBLE_DATABASE_MESSAGE =
-  'Bazilion cannot start because this home uses an incompatible database schema. ' +
-  'Preserve the entire Bazilion home directory as a filesystem backup first, keeping ' +
-  'bazilion.db and auth.json together. Then perform the reset with ' +
-  '`bazilion uninstall --yes` (from the repository root of a source checkout: ' +
-  '`pnpm tsx apps/cli/src/index.ts uninstall --yes`) and start Bazilion again. ' +
-  'Use `--all` only if you also want to remove installed skills.'
+  'Bazilion cannot start because this home uses a database schema that no release of Bazilion ' +
+  'wrote: it was not changed. Keep the whole Bazilion home as it is (bazilion.db and auth.json ' +
+  'together), and report this at https://github.com/rullopat/bazilion/issues with the release ' +
+  'that refused it. Restoring a backup (`bazilion backup restore`) puts back a home that ' +
+  'starts; resetting the home deletes your data and is never needed for an upgrade.'
 
 export class IncompatibleDatabaseError extends Error {
   /** `copies`: databases an earlier upgrade kept in upgrades/, which beat a reset. */
@@ -35,8 +34,8 @@ export class IncompatibleDatabaseError extends Error {
     super(
       copies.length > 0
         ? 'This home keeps copies of its database from before an upgrade in upgrades/ ' +
-            `(the latest: ${copies.at(-1)}). Putting the latest one back keeps your data and a ` +
-            `reset does not: see docs/upgrades.md. ${INCOMPATIBLE_DATABASE_MESSAGE}`
+            `(the latest: ${copies.at(-1)}). Putting the latest one back keeps your data: see ` +
+            `docs/upgrades.md. ${INCOMPATIBLE_DATABASE_MESSAGE}`
         : INCOMPATIBLE_DATABASE_MESSAGE,
     )
     this.name = 'IncompatibleDatabaseError'

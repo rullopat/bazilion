@@ -129,6 +129,11 @@ export function isAgentTurnActiveError(error: unknown, agentId: string): boolean
   return error instanceof AgentTurnActiveError && error.agentId === agentId
 }
 
+/** Whether the daemon has begun to stop: turns cut short now were not stopped by anyone. */
+export function isStopping(): boolean {
+  return registry().stopping === true
+}
+
 /** registerAgent's refusal once the daemon has begun to shut down. */
 export function isShuttingDownError(error: unknown): boolean {
   return error instanceof Error && error.message === SHUTTING_DOWN

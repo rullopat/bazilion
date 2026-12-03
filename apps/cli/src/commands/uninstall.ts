@@ -33,6 +33,24 @@ const RESET_ENTRIES = [
 ]
 const ALL_ENTRIES = [...RESET_ENTRIES, 'skills']
 
+/**
+ * Refuse to delete a folder that is not a Bazilion home: your home directory, or a folder given
+ * by mistake, which has no bazilion.db and holds what Bazilion never puts in a home.
+ */
+export function assertBazilionHome(home: string, doing: string): void {
+  if (home === canonicalPath(homedir())) {
+    throw new Error(
+      `refusing to ${doing} your home directory ${home}; delete Bazilion's files by hand`,
+    )
+  }
+  const unmanaged = readdirSync(home).filter((entry) => !ALL_ENTRIES.includes(entry))
+  if (!existsSync(join(home, 'bazilion.db')) && unmanaged.length > 0) {
+    throw new Error(
+      `${home} is not a Bazilion home: no bazilion.db, and it holds ${unmanaged.join(', ')}`,
+    )
+  }
+}
+
 export const uninstallCommand = defineCommand({
   meta: {
     name: 'uninstall',
@@ -50,18 +68,7 @@ export const uninstallCommand = defineCommand({
       console.log(`nothing to remove: ${home} does not exist`)
       return
     }
-    if (home === canonicalPath(homedir())) {
-      throw new Error(
-        `refusing to uninstall your home directory ${home}; delete Bazilion's files by hand`,
-      )
-    }
-    // A directory given by mistake is refused: a home has bazilion.db, or only Bazilion's entries.
-    const unmanaged = readdirSync(home).filter((entry) => !ALL_ENTRIES.includes(entry))
-    if (!existsSync(join(home, 'bazilion.db')) && unmanaged.length > 0) {
-      throw new Error(
-        `${home} is not a Bazilion home: no bazilion.db, and it holds ${unmanaged.join(', ')}`,
-      )
-    }
+    assertBazilionHome(home, 'uninstall')
     // The Bazilion app's service would start the daemon again: it goes first.
     if (process.platform === 'darwin' && existsSync(appLayout(home).plist)) {
       throw new Error(

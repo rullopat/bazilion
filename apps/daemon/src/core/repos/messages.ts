@@ -12,6 +12,7 @@ interface RawMessage {
   payload: string
   created_at: number
   read_at: number | null
+  conversation_id: string | null
 }
 
 function toMessage(r: RawMessage): Message {
@@ -37,6 +38,8 @@ export function send(
     replyTo?: string | null
     causalChainId?: string
     causalHop?: number
+    /** The conversation of the sender's turn: a reply to this message is handled there. */
+    conversationId?: string | null
   },
 ): Message {
   const id = randomUUID()
@@ -45,9 +48,20 @@ export function send(
   const causalHop = input.causalHop ?? 0
   db.raw.run(
     `INSERT INTO messages
-       (id, from_agent_id, to_agent_id, reply_to, causal_chain_id, causal_hop, payload, created_at, read_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL)`,
-    [id, input.from, input.to, input.replyTo ?? null, causalChainId, causalHop, input.payload, now],
+       (id, from_agent_id, to_agent_id, reply_to, causal_chain_id, causal_hop, payload, created_at,
+        read_at, conversation_id)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)`,
+    [
+      id,
+      input.from,
+      input.to,
+      input.replyTo ?? null,
+      causalChainId,
+      causalHop,
+      input.payload,
+      now,
+      input.conversationId ?? null,
+    ],
   )
   return {
     id,
@@ -152,12 +166,31 @@ export function releaseClaimed(db: BazilionDb, ids: readonly string[]): void {
  * delivery turns without walking every agent in the DB. Archived recipients
  * are skipped: their unread mail waits until they are unarchived.
  */
+/** Whether a message was sent with `wake: false`: it waits to be read, and starts no turn. */
+const QUIET = `coalesce(
+  CASE WHEN json_valid(m.payload) THEN json_extract(m.payload, '$.wake') = 0 END, 0)`
+
 /** How many messages addressed to the Agent are unread. */
 export function unreadCount(db: BazilionDb, agentId: string): number {
   return (
     db.raw
       .query<{ n: number }, [string]>(
         'SELECT COUNT(*) AS n FROM messages WHERE to_agent_id = ? AND read_at IS NULL',
+      )
+      .get(agentId)?.n ?? 0
+  )
+}
+
+/**
+ * How many unread messages to the Agent were sent with `wake: false`: what its prompt tells it to
+ * read when they bear on its work. The others start a turn of their own, in their conversation.
+ */
+export function unreadQuietCount(db: BazilionDb, agentId: string): number {
+  return (
+    db.raw
+      .query<{ n: number }, [string]>(
+        `SELECT COUNT(*) AS n FROM messages m
+         WHERE m.to_agent_id = ? AND m.read_at IS NULL AND ${QUIET}`,
       )
       .get(agentId)?.n ?? 0
   )
@@ -170,8 +203,7 @@ export function listRecipientsWithUnread(db: BazilionDb): string[] {
       `SELECT DISTINCT m.to_agent_id FROM messages m
        JOIN agents a ON a.id = m.to_agent_id
        WHERE m.read_at IS NULL AND a.status != 'archived'
-         AND NOT coalesce(
-           CASE WHEN json_valid(m.payload) THEN json_extract(m.payload, '$.wake') = 0 END, 0)
+         AND NOT ${QUIET}
        ORDER BY m.to_agent_id`,
     )
     .all()
@@ -179,28 +211,58 @@ export function listRecipientsWithUnread(db: BazilionDb): string[] {
 }
 
 /**
- * Atomically fetch + mark-read all unread messages addressed to `agentId`.
- * Runs inside a transaction so two concurrent schedulers / manual deliveries
- * can't double-dispatch the same message. Returns the fetched messages in
- * ascending `created_at` order — callers format them into the recipient's
- * wake-up prompt.
+ * The unread messages to `agentId`, oldest first, each with the conversation it is handled in: a
+ * reply's is the one the Agent sent the question from, while that conversation is still the
+ * Agent's and not the selected one; null for the rest, which go to the selected conversation.
  */
-export function drainUnreadForAgent(db: BazilionDb, agentId: string): Message[] {
+function unreadWithConversation(
+  db: BazilionDb,
+  agentId: string,
+): Array<RawMessage & { handled_in: string | null; quiet: number }> {
+  return db.raw
+    .query<RawMessage & { handled_in: string | null; quiet: number }, [string]>(
+      `SELECT m.*, ${QUIET} AS quiet,
+         CASE WHEN c.id = selected.conversation_id THEN NULL ELSE c.id END AS handled_in
+       FROM messages m
+       LEFT JOIN messages asked ON asked.id = m.reply_to AND asked.from_agent_id = m.to_agent_id
+       LEFT JOIN agent_conversations c
+         ON c.agent_id = m.to_agent_id AND c.id = asked.conversation_id
+       LEFT JOIN agent_conversation_selection selected ON selected.agent_id = m.to_agent_id
+       WHERE m.to_agent_id = ? AND m.read_at IS NULL
+       ORDER BY m.created_at ASC, m.rowid ASC`,
+    )
+    .all(agentId)
+}
+
+/**
+ * Where the Agent's oldest unread message that wakes it is handled: a conversation id, null for
+ * the selected one, undefined when no unread message wakes it.
+ */
+export function nextInboxConversation(db: BazilionDb, agentId: string): string | null | undefined {
+  const oldest = unreadWithConversation(db, agentId).find((row) => !row.quiet)
+  return oldest ? oldest.handled_in : undefined
+}
+
+/**
+ * Atomically fetch and mark read the unread messages to `agentId` that are handled in
+ * `conversationId` (null: the selected one), oldest first, for one wake-up prompt. In a
+ * transaction, so two consumers never take the same message; the others wait for a wake of
+ * their own.
+ */
+export function drainUnreadForAgent(
+  db: BazilionDb,
+  agentId: string,
+  conversationId: string | null,
+): Message[] {
   return db.raw.transaction(() => {
-    const rows = db.raw
-      .query<RawMessage, [string]>(
-        `SELECT * FROM messages
-         WHERE to_agent_id = ? AND read_at IS NULL
-         ORDER BY created_at ASC, rowid ASC`,
-      )
-      .all(agentId)
+    const rows = unreadWithConversation(db, agentId).filter(
+      (row) => row.handled_in === conversationId,
+    )
     if (rows.length === 0) return []
     const now = Date.now()
-    db.raw.run(
-      `UPDATE messages SET read_at = ?
-       WHERE to_agent_id = ? AND read_at IS NULL`,
-      [now, agentId],
-    )
-    return rows.map((r) => toMessage({ ...r, read_at: now }))
+    for (const row of rows) {
+      db.raw.run('UPDATE messages SET read_at = ? WHERE id = ? AND read_at IS NULL', [now, row.id])
+    }
+    return rows.map(({ handled_in: _, quiet: __, ...row }) => toMessage({ ...row, read_at: now }))
   })()
 }

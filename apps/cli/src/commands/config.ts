@@ -9,7 +9,7 @@ import type {
 } from '@bazilion/api-types'
 import { defineCommand } from 'citty'
 import { createClient } from '../client.ts'
-import { apiPath, positional, printRows } from '../command-helpers.ts'
+import { apiPath, askSecret, positional, printRows } from '../command-helpers.ts'
 
 function displayValue(f: ServiceFieldState): string {
   const source = f.environment ? ' (from the daemon’s environment)' : ''
@@ -92,16 +92,19 @@ const setCmd = defineCommand({
     value: {
       type: 'positional',
       required: false,
-      description: 'New value (an empty string clears the setting)',
+      description:
+        'New value (an empty string clears the setting); asked for without echo when left out',
     },
   },
   async run({ args }) {
     const client = createClient()
     if (!args.envVar.includes('=')) {
-      if (args.value === undefined) {
-        throw new Error(`give ${args.envVar} a value, or use NAME=value`)
-      }
-      const body: SetFieldRequest = { value: args.value }
+      // Left out, the value is asked for without echo: a key typed on the command line would be
+      // in the shell's history and in the list of processes.
+      const value = args.value ?? (await askSecret(`Value for ${args.envVar} (not shown): `)).trim()
+      // Nothing typed is no value: clearing a setting is `config rm`, or "" given on purpose.
+      if (args.value === undefined && !value) throw new Error('no value given; nothing was saved')
+      const body: SetFieldRequest = { value }
       const state = await client.put<ServiceFieldState>(
         apiPath('config', 'fields', args.envVar),
         body,

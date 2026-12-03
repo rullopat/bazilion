@@ -395,7 +395,10 @@ the running ones and waits for them before closing browsers, MCP connections and
   **Delete…**), with `bazilion schedule edit|notify|rm`, or `PATCH /api/triggers/:id`
   (`message`, `notify`, and a new timing as `kind` with its field).
 - **Inbox wakes.** An idle Agent with unread mail gets one turn whose prompt contains the
-  messages, marked read in the same transaction, in the Agent's current conversation. The
+  messages, marked read in the same transaction. A reply runs in the conversation its question
+  was sent from (a helper's: the one it was started from), which each message keeps
+  (`messages.conversation_id`); the rest, and a reply whose conversation is gone, in the Agent's
+  selected conversation. One conversation's mail per turn, oldest first. The
   Agent must answer a new message with `send_message`. A reply is not answered back: the Agent
   tells you what it brought back and delivers the files it names (`buildInboxPrompt` in
   `lib/scheduler.ts`). If that turn cannot start, the messages go back to

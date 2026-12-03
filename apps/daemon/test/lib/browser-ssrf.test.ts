@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { browserBlockReason } from '../../src/lib/browser/ssrf.ts'
+import { browserBlockReason, isBazilionAddress } from '../../src/lib/browser/ssrf.ts'
 
 test('blocks loopback IP literal', async () => {
   expect(await browserBlockReason('http://127.0.0.1/x', false)).toMatch(/private IP literal/)
@@ -38,4 +38,23 @@ test('allowPrivate still bypasses scheme checks (local dev)', async () => {
 
 test('malformed URLs are left for Playwright to reject', async () => {
   expect(await browserBlockReason('not a url', false)).toBeNull()
+})
+
+test("Bazilion's own pages are refused even with private addresses allowed", async () => {
+  const env = { BAZILION_PORT: '22945', BAZILION_DAEMON_PORT: '22946' }
+  for (const url of [
+    'http://127.0.0.1:22945/config/access',
+    'http://localhost:22946/api/tokens',
+    'http://bazilion.localhost:22945/',
+    'http://[::1]:22945/',
+  ]) {
+    expect(isBazilionAddress(new URL(url), env), url).toBe(true)
+  }
+  // A development server on another port, which is what allowing private addresses is for.
+  expect(isBazilionAddress(new URL('http://127.0.0.1:3000/'), env)).toBe(false)
+  expect(isBazilionAddress(new URL('https://example.com/'), env)).toBe(false)
+  // With the settings in effect here, the same rule decides a navigation.
+  const own = `http://127.0.0.1:${process.env.BAZILION_PORT ?? '22945'}/`
+  expect(await browserBlockReason(own, true)).toMatch(/is Bazilion itself/)
+  expect(await browserBlockReason('http://127.0.0.1:3000/', true)).toBeNull()
 })

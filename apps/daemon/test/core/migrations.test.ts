@@ -633,6 +633,9 @@ const SHIPPED_MIGRATIONS: Record<string, string> = {
   // 0.74.0: Bazilion's own settings under BAZILION_ names.
   '011-bazilion-setting-names.sql':
     'ce5297cf7529e8aafc49993e8e1872a841f814d3abe9392c508a2dd239c390e1',
+  // 0.76.0: a message keeps the conversation it was sent from.
+  '012-message-conversation.sql':
+    'afd7801e04d502b78fd4213bf2fc62caf673fbe0890445d23a78d4cd304f3ad7',
 }
 
 test('migrations that releases shipped are unchanged', () => {

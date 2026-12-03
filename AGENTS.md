@@ -271,9 +271,12 @@ Daemon paths are again relative to `apps/daemon/`.
 
 - Build features directly for one local user, without admission, lease, receipt, evidence or
   qualification ceremony.
-- No legacy paths, compatibility shims, feature flags for cutover or deprecation periods: change
-  the code directly. Database migrations are the exception: an upgrade keeps the owner's home
-  (asked for on 2026-11-27).
+- The compatibility promise (`docs/compatibility.md`, from 1.0): the home, CLI commands with
+  their flags, setting names and values, the files Agents read and write, backups, Linux and
+  macOS keep working through 1.x; a change that would break one waits for 2.0. Everything else,
+  the HTTP API and `--json` output included, changes directly: no legacy paths, compatibility
+  shims, feature flags for cutover or deprecation periods. Database migrations keep the owner's
+  home (asked for on 2026-11-27).
 - Every management feature ships in both the CLI and the web UI.
 - Linux first; macOS runs plain host execution, and CI runs the unit and browser suites and the
   installer on a Mac too (the Docker suite on Linux only); Windows is unsupported.
