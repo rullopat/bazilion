@@ -6,6 +6,7 @@
 
 import { writeSync } from 'node:fs'
 import type { Server } from 'node:http'
+import type { Socket } from 'node:net'
 import {
   DEFAULT_DAEMON_PORT,
   isLoopbackHost,
@@ -150,6 +151,14 @@ const server = serve({ fetch: app.fetch, hostname: host, port }, (info) => {
   startUpdates(() => shutdown('update'))
 })
 
+// Every connection the server holds, upgraded ones included: closing the server waits for each
+// to end, and `closeAllConnections` reaches only those still speaking HTTP.
+const connections = new Set<Socket>()
+;(server as Server).on('connection', (socket: Socket) => {
+  connections.add(socket)
+  socket.once('close', () => connections.delete(socket))
+})
+
 // The one upgrade the daemon answers: Bazilion's extension in the owner's Chrome. Its key is the
 // home's as it is at each connection.
 ;(server as Server).on(
@@ -212,8 +221,9 @@ const shutdown = (reason: NodeJS.Signals | 'update'): void => {
     Promise.all([botStop, resourcesStop]),
     new Promise((r) => setTimeout(r, 30_000)), // hard cap: don't wait forever
   ]).finally(() => {
-    // A request still open after the cap (a long compaction, say) must not keep the daemon up.
-    if ('closeAllConnections' in server) server.closeAllConnections()
+    // A request still open after the cap (a long compaction, say) must not keep the daemon up,
+    // nor may a connection that is no longer HTTP (the extension's): the server is closed to new
+    // ones first, then every one still open is ended.
     server.close((err) => {
       if (err) {
         console.error('shutdown error:', err)
@@ -235,6 +245,8 @@ const shutdown = (reason: NodeJS.Signals | 'update'): void => {
       releasePidFile()
       process.exit(reason === 'update' ? UPDATE_EXIT_CODE : 0)
     })
+    if ('closeAllConnections' in server) server.closeAllConnections()
+    for (const socket of connections) socket.destroy()
   })
 }
 
