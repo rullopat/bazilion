@@ -1,6 +1,9 @@
 {
   "extends": "./tsconfig.base.json",
+  // The one JavaScript file is Bazilion's extension for Chrome, which ships as it is.
+  "compilerOptions": { "allowJs": true },
   "include": [
+    "apps/daemon/src/lib/browser/chrome-extension/*.js",
     "apps/cli/src/**/*.ts",
     "apps/cli/test/**/*.ts",
     "apps/daemon/src/**/*.ts",

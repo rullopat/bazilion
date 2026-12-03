@@ -1,0 +1,9 @@
+{
+  "manifest_version": 3,
+  "name": "Bazilion",
+  "description": "Lets your Bazilion's Agents work in tabs of their own in this Chrome.",
+  "version": "1.0.0",
+  "minimum_chrome_version": "125",
+  "permissions": ["alarms", "debugger", "downloads", "tabGroups", "webNavigation"],
+  "background": { "service_worker": "background.js", "type": "module" }
+}

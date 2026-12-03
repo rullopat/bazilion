@@ -84,15 +84,17 @@ are under **More settings**, or with `bazilion config set <KEY> <value>`:
 | `BAZILION_BROWSER_ENABLED` | `true` | Give Agent turns the browser tools. |
 | `BAZILION_BROWSER_EXECUTABLE_PATH` | discovery | Browser binary to run. Without it: see [Which browser](#which-browser). |
 | `BAZILION_BROWSER_ATTACH` | `false` | `true` makes conversations start in [your running browser](#your-running-browser); a conversation can [switch](#its-own-or-yours-per-conversation). |
-| `BAZILION_BROWSER_ATTACH_URL` | found | DevTools address of the running browser, such as `http://127.0.0.1:9222`. Without it, Bazilion finds the running Chrome or Chromium. |
+| `BAZILION_BROWSER_ATTACH_URL` | extension | DevTools address of a browser started with a debugging port, such as `http://127.0.0.1:9222`, used instead of your Chrome. Without it, Agents work in your Chrome through [Bazilion's extension](#your-running-browser). |
+| `BAZILION_BROWSER_TAB_GROUPS` | `bazilion` | In your Chrome, Agents' tabs go into one tab group, "Bazilion"; `team` gives each Team a group of its own. |
 | `BAZILION_BROWSER_HEADLESS` | `true` | `false` opens a visible window on the desktop the daemon runs in. Not used with a running browser. |
 | `BAZILION_BROWSER_ALLOW_PRIVATE_NETWORK` | `false` | Let pages reach loopback and private addresses by turning the SSRF proxy off. Local development only. |
 | `BAZILION_BROWSER_IDLE_MS` | `900000` | Stop a browser after this much inactivity (15 minutes). |
 | `BAZILION_BROWSER_MAX_SESSIONS` | `4` | Browsers running at the same time. |
 
 Changes apply from the Agent's next turn. A new executable, `BAZILION_BROWSER_HEADLESS`,
-`BAZILION_BROWSER_ATTACH`, `BAZILION_BROWSER_ATTACH_URL` or `BAZILION_BROWSER_ALLOW_PRIVATE_NETWORK`
-value restarts a running browser at its next action; the other settings need no restart.
+`BAZILION_BROWSER_ATTACH`, `BAZILION_BROWSER_ATTACH_URL`, `BAZILION_BROWSER_TAB_GROUPS` or
+`BAZILION_BROWSER_ALLOW_PRIVATE_NETWORK` value restarts a running browser at its next action; the
+other settings need no restart.
 
 To sign an Agent in to a site in its own browser, set `BAZILION_BROWSER_HEADLESS=false`, let the
 Agent open the site, and sign in in the window that appears. The login stays in that Agent's
@@ -100,43 +102,65 @@ profile.
 
 ## Your running browser
 
-With `BAZILION_BROWSER_ATTACH=true`, or in a conversation you switched to it, Agents work in the
-Chrome or Chromium you have open, signed in wherever you are.
+With `BAZILION_BROWSER_ATTACH=true`, or in a conversation you switched to it, Agents work in your
+Chrome, signed in wherever you are, through Bazilion's extension. Once it is added, Chrome asks
+nothing: not after Bazilion updates or restarts, nor after Chrome or the computer does.
 
-1. In Chrome 144 or later, open `chrome://inspect/#remote-debugging` and allow remote debugging.
-2. Choose **My running Chrome** on the **Browser** card under **Setup → Tools**, or run
-   `bazilion config set BAZILION_BROWSER_ATTACH true`; or ask an Agent in a conversation to use your
-   Chrome.
-3. At an Agent's first browser action, Chrome asks whether to allow the connection. Allow it within
-   a minute. Chrome asks again only once it or Bazilion has restarted.
+1. Add the extension to Chrome, once. Bazilion keeps it in its home, in `chrome-extension/`:
+   the **Browser** card under **Setup → Tools** shows the folder with a button to copy it, and
+   so does `bazilion chrome-extension`. In Chrome, open `chrome://extensions`, turn on
+   **Developer mode**, choose **Load unpacked** and pick that folder (in that dialog, ⌘⇧G on a
+   Mac or Ctrl+L on Linux lets you paste the path).
+2. Choose **My running Chrome** on the **Browser** card, or run
+   `bazilion config set BAZILION_BROWSER_ATTACH true`; or ask an Agent in a conversation to use
+   your Chrome.
 
-Bazilion finds the browser through the `DevToolsActivePort` file in the default profile directory of
-Chrome (stable, beta, canary or dev) or Chromium. For any other Chromium-family browser, or a
-profile elsewhere, start it with `--remote-debugging-port=9222 --user-data-dir=<directory>` and set
-`BAZILION_BROWSER_ATTACH_URL=http://127.0.0.1:9222`. On macOS the system can deny the daemon access
-to Chrome's folder; the error says so, and System Settings > Privacy & Security > Files & Folders is
-where to allow the terminal that runs Bazilion.
+The card, `bazilion chrome-extension` and `bazilion doctor` say whether a Chrome is connected. The
+extension connects by itself whenever Bazilion and Chrome both run, to this Bazilion only: beside
+it Bazilion writes its address and a key that only your home holds (`connection.json`), and each
+side proves it holds that key before anything else is said. No other program on the computer can
+drive your Chrome through it, nor pass itself off as Bazilion while Bazilion is stopped. Chrome's
+remote-debugging switch (`chrome://inspect/#remote-debugging`) is not needed: leave it off.
+
+A release of Bazilion that changes the extension writes the new one into the folder, and Chrome
+takes it at its next start; until then the card says that the one running is from another
+release, which a reload at `chrome://extensions` also fixes. One Chrome is connected at a time:
+with the extension in two profiles or two browsers, the first to connect is used and the other
+waits for its turn.
+
+To take it away, choose **Remove** for Bazilion at `chrome://extensions`; Agents then work in
+their own browsers only.
+
+For another browser, or a profile you keep the extension out of, start the browser with
+`--remote-debugging-port=9222 --user-data-dir=<directory>` and set
+`BAZILION_BROWSER_ATTACH_URL=http://127.0.0.1:9222`: Bazilion connects to that port instead.
 
 What changes in this mode:
 
-- An Agent sees and drives only the tabs it opens and the tabs those open. Your own tabs are never
-  listed, read or closed. The Agent's tabs open in your window.
+- An Agent sees and drives only the tabs it opens and the tabs those open (a link to a new tab, a
+  pop-up). Your own tabs are never listed, read or closed: through the extension, Bazilion does
+  not even see them. The Agent's tabs open in the background, in a tab group named "Bazilion":
+  in the window that has it, or in the window you last used. With **A group per Team** under
+  **Agents' tabs in your Chrome** (`BAZILION_BROWSER_TAB_GROUPS=team`), each Team's Agents get a
+  group of their own, "Bazilion · " and the Team's name, in a colour of its own. A tab an Agent's
+  page opens joins its group; a tab you drag out of the group stays the Agent's.
 - On every site you are signed in to, the Agent acts as you. It is told to post, send, buy, delete
   or change settings only when you asked for exactly that. Use this mode with Agents and tasks you
   trust.
-- All Agents share one connection. Chrome asks you to allow every new connection and keeps no
-  answer, so Bazilion holds the one you allowed until Chrome quits, Bazilion stops (an update
-  restarts it) or `BAZILION_BROWSER_ATTACH_URL` names another browser. Chrome shows its "controlled
-  by automated test software" banner while it is open. When an Agent's session ends (idle timeout,
-  **Stop it**), its tabs close and your browser keeps running.
+- While an Agent works in your Chrome, Chrome shows its bar "Bazilion started debugging this
+  browser"; **Cancel** there takes the Agent's tabs from it. When an Agent's session ends (idle
+  timeout, **Stop it**), its tabs close. When Bazilion stops, the extension lets go of them and
+  they stay open, as yours.
 - There is no proxy between your browser and the network. Bazilion checks each request of an
   Agent's tab against the same rules and refuses loopback and private addresses, but a service
   worker's requests, the first request of a tab that a page opened, and a host name whose address
   changes after the check are not covered.
 - A download that starts in an Agent's tab is cancelled, and deleted if it finished first. Yours go
-  where your browser saves them, and your tabs keep their own settings, such as dark mode. A
-  download that a page starts in a tab it has just opened can get through before Bazilion knows the
-  tab is the Agent's.
+  where your browser saves them, and your tabs keep their own settings, such as dark mode. Chrome
+  does not say which tab started a download, so a download of yours from the same address, started
+  within moments of an Agent's, is taken for the Agent's. A download that a page starts in a tab
+  it has just opened can get through before Bazilion knows the tab is the Agent's.
+- Chrome lets no extension open a `data:` address as a page, so an Agent cannot open one there.
 - `BAZILION_BROWSER_HEADLESS` and `BAZILION_BROWSER_EXECUTABLE_PATH` are not used, and an Agent's
   saved profile is left as it is for when it works in its own browser again.
 

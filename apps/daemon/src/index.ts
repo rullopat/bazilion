@@ -5,6 +5,7 @@
 // remote clients all talk to it over HTTP.
 
 import { writeSync } from 'node:fs'
+import type { Server } from 'node:http'
 import {
   DEFAULT_DAEMON_PORT,
   isLoopbackHost,
@@ -23,6 +24,12 @@ import {
 import { stopAgentTurns } from './lib/agent-cancel.ts'
 import { removeBackupSnapshots, removeStaleBackupSnapshots } from './lib/backup.ts'
 import { isBrowserEnabled, resolveBrowserConfig } from './lib/browser/config.ts'
+import {
+  chromeExtensionKey,
+  extensionHost,
+  writeChromeExtension,
+} from './lib/browser/extension-files.ts'
+import { acceptChromeExtension, closeExtensionLink } from './lib/browser/extension-link.ts'
 import { prepareBrowser } from './lib/browser/install.ts'
 import { closeCtxForShutdown, getCtx, IncompatibleBootstrapIdentityError } from './lib/ctx.ts'
 import { claimDaemonPidFile } from './lib/daemon-liveness.ts'
@@ -111,6 +118,19 @@ const server = serve({ fetch: app.fetch, hostname: host, port }, (info) => {
   // Background bot boot. Errors are logged but never crash the daemon — the
   // user can fix credentials via the web UI even if the bot can't start.
   const { db, authToken } = getCtx()
+  // Bazilion's extension for Chrome, and where it finds this daemon (lib/browser/extension-files.ts).
+  try {
+    writeChromeExtension(resolvePaths().home, {
+      host: extensionHost(info.address),
+      port: info.port,
+      key: chromeExtensionKey(db, authToken),
+    })
+  } catch (error) {
+    console.error(
+      'chrome extension: could not write it into the home:',
+      error instanceof Error ? error.message : error,
+    )
+  }
   if (process.env.BAZILION_SCHEDULER !== 'off') startScheduler()
   queuePump = startUserQueuePump()
   notificationPump = startNotifications(db)
@@ -129,6 +149,16 @@ const server = serve({ fetch: app.fetch, hostname: host, port }, (info) => {
   // that has whoever started it install the release (lib/update.ts).
   startUpdates(() => shutdown('update'))
 })
+
+// The one upgrade the daemon answers: Bazilion's extension in the owner's Chrome. Its key is the
+// home's as it is at each connection.
+;(server as Server).on(
+  'upgrade',
+  acceptChromeExtension(() => {
+    const { db, authToken } = getCtx()
+    return chromeExtensionKey(db, authToken)
+  }),
+)
 
 const shutdown = (reason: NodeJS.Signals | 'update'): void => {
   if (shuttingDown) return
@@ -175,6 +205,8 @@ const shutdown = (reason: NodeJS.Signals | 'update'): void => {
     backupStop,
   ])
     .then(() => shutdownResources())
+    // Chrome lets go of the tabs it held for Agents; the extension finds the next start itself.
+    .then(() => closeExtensionLink())
     .catch((e) => console.error('resources: shutdown failed:', e instanceof Error ? e.message : e))
   Promise.race([
     Promise.all([botStop, resourcesStop]),

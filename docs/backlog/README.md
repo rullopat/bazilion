@@ -26,13 +26,13 @@ Agents write for themselves, which replace reviewed learning, and About you shar
 (BAZ-104 and BAZ-108, asked for on 2026-11-30 and shipped in 0.70.0), the phone part of BAZ-110,
 backups on a schedule and an Agent's browser without an open debugging port (BAZ-116 to BAZ-118,
 asked for on 2026-11-30 and shipped in 0.71.0), and items that get a story when picked. On
-2026-12-03 the rest of BAZ-110 left 1.0, and your Chrome allowed once (BAZ-119) joined it.
+2026-12-03 the rest of BAZ-110 left 1.0, and your Chrome allowed once (BAZ-119) joined it and
+shipped in 0.75.0.
 
 | ID | Story | Release |
 | --- | --- | --- |
 | [BAZ-112](draft/BAZ-112-bazilion-1-0.md) | Bazilion 1.0 (epic) | 1.0 |
 | [BAZ-109](draft/BAZ-109-more-than-one-person.md) | More than one person | later |
-| [BAZ-119](draft/BAZ-119-chrome-extension.md) | Your Chrome, allowed once: the Bazilion extension | 1.0 |
 | [BAZ-110](draft/BAZ-110-machines-phone-tablet.md) | Other machines; its phone and tablet part is BAZ-116 | later |
 | [BAZ-111](draft/BAZ-111-agents-own-apps.md) | Databases and apps Agents make | later |
 | [BAZ-093](draft/BAZ-093-later-tools.md) | The rest of OpenClaw's tool list | later |
@@ -114,3 +114,4 @@ asked for on 2026-11-30 and shipped in 0.71.0), and items that get a story when 
 | [BAZ-116](done/BAZ-116-phone-and-tablet.md) | Phone and tablet: on the home screen, notified while closed | 0.71.0 | [phone and tablet](../phone.md) |
 | [BAZ-117](done/BAZ-117-scheduled-backups.md) | Backups on a schedule | 0.71.0 | [backup](../backup.md#on-a-schedule) |
 | [BAZ-118](done/BAZ-118-browser-without-open-port.md) | An Agent's browser without an open debugging port | 0.71.0 | [security](../security.md#who-can-reach-bazilion) |
+| [BAZ-119](done/BAZ-119-chrome-extension.md) | Your Chrome, allowed once: the Bazilion extension | 0.75.0 | [browser](../browser-research.md#your-running-browser) |

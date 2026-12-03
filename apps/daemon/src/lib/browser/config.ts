@@ -1,6 +1,8 @@
 // Browser settings from the merged env (process.env + the config table). The
 // keys are the `browser` service in `core/services.ts`, editable on /config.
 
+import type { TabGroups } from './tab-groups.ts'
+
 export interface BrowserConfig {
   /** Default true; false opens a visible browser window on the desktop. */
   headless: boolean
@@ -10,8 +12,10 @@ export interface BrowserConfig {
   allowPrivate: boolean
   /** Work in a browser that is already running instead of starting one (`attach.ts`). */
   attach: boolean
-  /** The running browser's DevTools address; unset means the one found on this machine. */
+  /** A browser's own DevTools address; unset means the owner's Chrome, through the extension. */
   attachUrl?: string
+  /** BAZILION_BROWSER_TAB_GROUPS: the tab groups Agents' tabs go into in the owner's Chrome. */
+  tabGroups: TabGroups
   idleMs: number
   maxSessions: number
 }
@@ -42,6 +46,7 @@ export function resolveBrowserConfig(env: NodeJS.ProcessEnv): BrowserConfig {
     allowPrivate: envBool(env.BAZILION_BROWSER_ALLOW_PRIVATE_NETWORK, false),
     attach: envBool(env.BAZILION_BROWSER_ATTACH, false),
     ...(attachUrl ? { attachUrl } : {}),
+    tabGroups: env.BAZILION_BROWSER_TAB_GROUPS?.trim() === 'team' ? 'team' : 'bazilion',
     idleMs: envInt(env.BAZILION_BROWSER_IDLE_MS, 900_000),
     maxSessions: envInt(env.BAZILION_BROWSER_MAX_SESSIONS, 4),
   }

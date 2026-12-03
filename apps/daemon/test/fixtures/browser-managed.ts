@@ -27,6 +27,7 @@ navigator.serviceWorker.register('/sw.js', { scope: '/sw-scope/' }).then(
   (e) => { document.title = 'SW-REJECTED:' + e.name },
 )</script>`,
   '/download-page': `<!doctype html><title>download-probe</title><a id="dl" href="/file.bin" download>download</a>`,
+  '/popup-page': `<!doctype html><title>popup-probe</title><button id="open" onclick="window.open('/agent-popup')">open</button>`,
 }
 
 // The worker answers every request in its scope itself, after trying one fetch

@@ -27,10 +27,10 @@ where commands run, which a new installation is asked on its first-run page.
   drives it over a pipe, and the one address the daemon opens on this computer for that answers
   only to a secret that never leaves the daemon's memory. That browser's proxy does listen
   here without a credential: it fetches public addresses for whoever asks, as they could
-  themselves, and holds nothing of the browser. Your own running browser is yours to guard
-  ([browser](browser-research.md#your-running-browser)): Chrome asks you before anything
-  attaches to it, and Bazilion holds the connection you allowed until Chrome or Bazilion stops,
-  so Agents work in it from then on without Chrome asking again. A browser you started with
+  themselves, and holds nothing of the browser. Agents reach your own Chrome through Bazilion's
+  extension ([browser](browser-research.md#your-running-browser)), which obeys only a Bazilion
+  that proves it holds the key in your home, and Bazilion takes only an extension that proves
+  the same: Chrome's remote-debugging switch stays off. A browser you started with
   `--remote-debugging-port` answers every user of the computer, with your logins. Do not start
   one that way on a computer you share with people you do not trust.
 

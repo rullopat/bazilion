@@ -33,6 +33,13 @@ export default defineConfig({
     cpSync(join(process.cwd(), '../daemon/src/core/db/migrations'), join(distDir, 'migrations'), {
       recursive: true,
     })
+    // Bazilion's extension for Chrome, which the daemon writes into the home
+    // (lib/browser/extension-files.ts resolves it relative to `import.meta.url`).
+    cpSync(
+      join(process.cwd(), '../daemon/src/lib/browser/chrome-extension'),
+      join(distDir, 'chrome-extension'),
+      { recursive: true },
+    )
     // The published package ships the repository's licence text.
     copyFileSync(join(process.cwd(), '../../LICENSE'), join(distDir, 'LICENSE'))
     // The Bazilion app's icon on macOS (`bazilion app install`), made by scripts/app-icon.sh.

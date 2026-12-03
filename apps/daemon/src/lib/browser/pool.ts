@@ -32,6 +32,7 @@ import { type AgentBrowser, killOrphanBrowser, launchBrowser } from './launch.ts
 import { getSsrfProxy } from './proxy.ts'
 import { capText, clip, formatSnapshot, type Snapshot, splitPages } from './snapshot.ts'
 import { browserBlockReason } from './ssrf.ts'
+import { tabGroupFor } from './tab-groups.ts'
 
 const LOG_CAP = 100
 /** The longest console message kept. */
@@ -102,7 +103,7 @@ function errorMessage(error: unknown): string {
 
 function configKey(config: BrowserConfig): string {
   return config.attach
-    ? `attach|${config.attachUrl ?? ''}|${config.allowPrivate}`
+    ? `attach|${config.attachUrl ?? ''}|${config.allowPrivate}|${config.tabGroups}`
     : `${config.headless}|${config.executablePath ?? ''}|${config.allowPrivate}`
 }
 
@@ -280,6 +281,7 @@ async function claimSession(
       ? await attachBrowser({
           allowPrivate: config.allowPrivate,
           ...(config.attachUrl ? { url: config.attachUrl } : {}),
+          group: tabGroupFor(agentId, config.tabGroups),
         })
       : await launchBrowser({
           executablePath: (await ensureBrowserExecutable(config.executablePath)).path,
@@ -410,7 +412,7 @@ export function browserStatus(
   const attached = status.running && session ? session.key.startsWith('attach|') : config.attach
   if (attached) {
     status.browser = {
-      name: config.attachUrl ?? 'The running Chrome or Chromium',
+      name: config.attachUrl ?? 'Your Chrome, through Bazilion’s extension',
       mode: 'attached',
     }
     if (launchError) status.error = launchError

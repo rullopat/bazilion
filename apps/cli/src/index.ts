@@ -8,6 +8,7 @@ import { appCommand } from './commands/app.ts'
 import { approvalCommand } from './commands/approval.ts'
 import { attentionCommand } from './commands/attention.ts'
 import { backupCommand } from './commands/backup.ts'
+import { chromeExtensionCommand } from './commands/chrome-extension.ts'
 import { completionCommand } from './commands/completion.ts'
 import { configCommand } from './commands/config.ts'
 import { conversationCommand } from './commands/conversation.ts'
@@ -77,6 +78,7 @@ const main = defineCommand({
     open: openCommand,
     app: appCommand,
     service: serviceCommand,
+    'chrome-extension': chromeExtensionCommand,
     doctor: doctorCommand,
     update: updateCommand,
     backup: backupCommand,

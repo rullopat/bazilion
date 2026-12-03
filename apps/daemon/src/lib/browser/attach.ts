@@ -1,107 +1,40 @@
-// BAZILION_BROWSER_ATTACH: agents work in a browser that is already running (the operator's own Chrome or
-// Chromium, with its logins) instead of one Bazilion starts. Every agent shares one DevTools
-// connection. Chrome asks the operator to allow each new connection and keeps no answer, so the
-// one they allowed is held after the last agent's session closes: until the browser quits,
-// another browser is used, or the daemon stops. An agent sees and drives only the tabs it opened
-// itself and the tabs those opened; the operator's own tabs are never listed, read or closed.
+// BAZILION_BROWSER_ATTACH: agents work in a browser that is already running (the operator's own
+// Chrome, with its logins) instead of one Bazilion starts. Unless BAZILION_BROWSER_ATTACH_URL names
+// a browser started with a debugging port of its own, that is the Chrome where the operator added
+// Bazilion's extension (extension-link.ts, extension-relay.ts), which Chrome never asks about
+// again. Every agent shares one connection, held after the last agent's session closes: until the
+// browser goes away, another browser is used, or the daemon stops. An agent sees and drives only
+// the tabs it opened itself and the tabs those opened; the operator's own tabs are never listed,
+// read or closed.
 
-import { readFileSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
-import { connect } from 'node:net'
-import { homedir } from 'node:os'
-import { join } from 'node:path'
 import type { Browser, BrowserContext, Page } from 'playwright'
+import { connectedExtension, extensionState } from './extension-link.ts'
+import { type ExtensionRelay, startExtensionRelay } from './extension-relay.ts'
 import type { AgentBrowser } from './launch.ts'
 import { browserBlockReason } from './ssrf.ts'
+import type { TabGroup } from './tab-groups.ts'
 
-/** Long enough for the operator to answer Chrome's prompt to allow the connection. */
+/** Long enough for a browser to answer, and for one that asks to allow the connection. */
 const CONNECT_MS = 60_000
-const HOW_TO_ENABLE =
-  'In Chrome 144 or later, open chrome://inspect/#remote-debugging and allow remote debugging; ' +
-  'or start the browser with --remote-debugging-port and set BAZILION_BROWSER_ATTACH_URL.'
 
-export interface RunningBrowser {
-  name: string
-  /** The browser's DevTools WebSocket endpoint. */
-  endpoint: string
-}
-
-/** The default profile directories of Chrome and Chromium, where a running one publishes its port. */
-export function runningBrowserDirs(
-  platform: NodeJS.Platform = process.platform,
-  home = homedir(),
-): Array<{ name: string; dir: string }> {
-  if (platform === 'darwin') {
-    const root = join(home, 'Library', 'Application Support')
-    return [
-      { name: 'Google Chrome', dir: join(root, 'Google', 'Chrome') },
-      { name: 'Google Chrome Beta', dir: join(root, 'Google', 'Chrome Beta') },
-      { name: 'Google Chrome Canary', dir: join(root, 'Google', 'Chrome Canary') },
-      { name: 'Chromium', dir: join(root, 'Chromium') },
-    ]
-  }
-  const root = process.env.XDG_CONFIG_HOME || join(home, '.config')
-  return [
-    { name: 'Google Chrome', dir: join(root, 'google-chrome') },
-    { name: 'Google Chrome Beta', dir: join(root, 'google-chrome-beta') },
-    { name: 'Google Chrome Dev', dir: join(root, 'google-chrome-unstable') },
-    { name: 'Chromium', dir: join(root, 'chromium') },
-    { name: 'Chromium', dir: join(home, 'snap', 'chromium', 'common', 'chromium') },
-  ]
-}
-
-/** The endpoint in a `DevToolsActivePort` file (port, then path), or null when it holds none. */
-export function parseDevToolsActivePort(content: string): string | null {
-  const [port, path] = content
-    .split('\n')
-    .map((line) => line.trim())
-    .filter(Boolean)
-  if (!port || !/^\d{1,5}$/.test(port) || Number(port) < 1 || Number(port) > 65_535) return null
-  if (!path?.startsWith('/')) return null
-  return `ws://127.0.0.1:${port}${path}`
-}
-
-/** Whether something listens at the endpoint: a browser that quit leaves its port file behind. */
-function isListening(endpoint: string): Promise<boolean> {
-  return new Promise((resolve) => {
-    const socket = connect({ host: '127.0.0.1', port: Number(new URL(endpoint).port) })
-    const done = (listening: boolean) => {
-      socket.destroy()
-      resolve(listening)
-    }
-    socket.setTimeout(1_000, () => done(false))
-    socket.once('connect', () => done(true))
-    socket.once('error', () => done(false))
-  })
-}
-
-/** The running Chrome or Chromium that accepts remote debugging, or an error saying how to allow it. */
-export async function findRunningBrowser(dirs = runningBrowserDirs()): Promise<RunningBrowser> {
-  let denied: string | undefined
-  for (const { name, dir } of dirs) {
-    let content: string
-    try {
-      content = readFileSync(join(dir, 'DevToolsActivePort'), 'utf8')
-    } catch (error) {
-      const code = (error as NodeJS.ErrnoException).code
-      if (code === 'EPERM' || code === 'EACCES') denied = dir
-      continue
-    }
-    const endpoint = parseDevToolsActivePort(content)
-    if (endpoint && (await isListening(endpoint))) return { name, endpoint }
-  }
-  throw new Error(
-    denied
-      ? `Cannot read ${denied}: the system denies the daemon access to the browser's folder. On macOS, allow the terminal that runs Bazilion under System Settings > Privacy & Security > Files & Folders, or set BAZILION_BROWSER_ATTACH_URL.`
-      : `No running Chrome or Chromium accepts remote debugging. ${HOW_TO_ENABLE}`,
-  )
+/** Why Agents cannot work in the operator's Chrome now, and what makes them able to. */
+export function extensionMissing(): string {
+  return extensionState().otherRelease
+    ? "Bazilion's extension in Chrome is from another release of Bazilion: reload it at chrome://extensions, or restart Chrome."
+    : "Bazilion's extension is not connected to Chrome. Add it to Chrome once (Setup → Tools → Browser, or `bazilion chrome-extension`, says how), and keep Chrome open."
 }
 
 interface Connection {
   browser: Browser
   context: BrowserContext
-  /** The frames of every agent's tab on this connection: downloads they start are cancelled. */
-  agentFrames: Map<Page, Set<string>>
+  /**
+   * The frames of every agent's tab on a connection to a browser's own port: downloads they start
+   * are cancelled. Null through the extension, which refuses them itself.
+   */
+  agentFrames: Map<Page, Set<string>> | null
+  /** Through the extension: what puts a tab into a tab group. Null on a browser's own port. */
+  relay: ExtensionRelay | null
 }
 
 interface Shared {
@@ -110,11 +43,40 @@ interface Shared {
   users: number
 }
 
-// One connection per BAZILION_BROWSER_ATTACH_URL value ('' is the browser found on this machine).
+// One connection per BAZILION_BROWSER_ATTACH_URL value ('' is the Chrome with the extension).
 const connections = new Map<string, Shared>()
 
+/** The Chrome where the operator added Bazilion's extension, as a browser for Playwright. */
+async function openThroughExtension(): Promise<Connection> {
+  const link = await connectedExtension()
+  if (!link) throw new Error(extensionMissing())
+  const { chromium } = await import('playwright')
+  const relay = await startExtensionRelay(link)
+  let browser: Browser
+  try {
+    // noDefaults: Playwright's defaults would apply to every tab it sees, and it sees only the
+    // agents' here, but they get what they need one by one (setUpAgentTab). Not `isLocal`: an
+    // extension cannot hand Chrome a file by its path.
+    browser = await chromium.connectOverCDP(relay.endpoint, {
+      timeout: CONNECT_MS,
+      noDefaults: true,
+    })
+  } catch (error) {
+    await relay.close()
+    const detail = (error instanceof Error ? error.message : String(error)).split('\n')[0]
+    throw new Error(`Could not work in your Chrome through Bazilion's extension: ${detail}`)
+  }
+  browser.once('disconnected', () => void relay.close())
+  const context = browser.contexts()[0]
+  if (!context) {
+    await browser.close().catch(() => {})
+    throw new Error('Chrome has no browser window to work in')
+  }
+  return { browser, context, agentFrames: null, relay }
+}
+
 async function openConnection(url: string | undefined): Promise<Connection> {
-  const target = url ? { name: url, endpoint: url } : await findRunningBrowser()
+  if (!url) return openThroughExtension()
   const { chromium } = await import('playwright')
   let browser: Browser
   try {
@@ -122,21 +84,17 @@ async function openConnection(url: string | undefined): Promise<Connection> {
     // test settings to the whole browser, the operator's tabs included: their downloads go to a
     // temporary folder of its own, deleted when the connection closes, and focus and colour
     // scheme are emulated. Agents' tabs get what they need one by one (setUpAgentTab).
-    browser = await chromium.connectOverCDP(target.endpoint, {
-      timeout: CONNECT_MS,
-      noDefaults: true,
-      ...(url ? {} : { isLocal: true }),
-    })
+    browser = await chromium.connectOverCDP(url, { timeout: CONNECT_MS, noDefaults: true })
   } catch (error) {
     const detail = (error instanceof Error ? error.message : String(error)).split('\n')[0]
     throw new Error(
-      `Could not attach to ${target.name}: ${detail}. If the browser asks whether to allow remote debugging, allow it and try again.`,
+      `Could not attach to ${url}: ${detail}. If the browser asks whether to allow remote debugging, allow it and try again.`,
     )
   }
   const context = browser.contexts()[0]
   if (!context) {
     await browser.close().catch(() => {})
-    throw new Error(`${target.name} has no browser window to work in`)
+    throw new Error(`${url} has no browser window to work in`)
   }
   const agentFrames = new Map<Page, Set<string>>()
   try {
@@ -145,7 +103,7 @@ async function openConnection(url: string | undefined): Promise<Connection> {
     await browser.close().catch(() => {})
     throw error
   }
-  return { browser, context, agentFrames }
+  return { browser, context, agentFrames, relay: null }
 }
 
 /**
@@ -231,35 +189,39 @@ async function refusePrivateRequests(page: Page): Promise<void> {
 }
 
 /**
- * Settings for the agent's tab only; the operator's own tabs keep the browser's. Its frames are
- * listed so that downloads they start are cancelled (refuseAgentDownloads), and the tab acts as
+ * Settings for the agent's tab only; the operator's own tabs keep the browser's. The tab acts as
  * focused, as Playwright's default would make every tab: a tab in the background otherwise never
- * settles for a click.
+ * settles for a click. On a browser's own port its frames are listed too, so that downloads they
+ * start are cancelled (refuseAgentDownloads).
  */
 async function setUpAgentTab(
   context: BrowserContext,
   page: Page,
-  agentFrames: Map<Page, Set<string>>,
+  agentFrames: Map<Page, Set<string>> | null,
 ): Promise<void> {
-  const frames = new Set<string>()
-  agentFrames.set(page, frames)
-  page.once('close', () => agentFrames.delete(page))
   const cdp = await context.newCDPSession(page)
-  cdp.on('Page.frameAttached', ({ frameId }) => frames.add(frameId))
-  await cdp.send('Page.enable')
-  const add = (tree: { frame: { id: string }; childFrames?: (typeof tree)[] }) => {
-    frames.add(tree.frame.id)
-    for (const child of tree.childFrames ?? []) add(child)
+  if (agentFrames) {
+    const frames = new Set<string>()
+    agentFrames.set(page, frames)
+    page.once('close', () => agentFrames.delete(page))
+    cdp.on('Page.frameAttached', ({ frameId }) => frames.add(frameId))
+    await cdp.send('Page.enable')
+    const add = (tree: { frame: { id: string }; childFrames?: (typeof tree)[] }) => {
+      frames.add(tree.frame.id)
+      for (const child of tree.childFrames ?? []) add(child)
+    }
+    add((await cdp.send('Page.getFrameTree')).frameTree)
   }
-  add((await cdp.send('Page.getFrameTree')).frameTree)
   await cdp.send('Emulation.setFocusEmulationEnabled', { enabled: true })
 }
 
 export interface AttachOptions {
-  /** BAZILION_BROWSER_ATTACH_URL; unset means the Chrome or Chromium running on this machine. */
+  /** BAZILION_BROWSER_ATTACH_URL; unset means the Chrome where Bazilion's extension is. */
   url?: string
   /** BAZILION_BROWSER_ALLOW_PRIVATE_NETWORK: skip the per-request private-address check. */
   allowPrivate: boolean
+  /** The tab group the agent's tabs go into, through the extension. */
+  group?: TabGroup
 }
 
 /** One agent's session in the attached browser. */
@@ -272,7 +234,7 @@ export async function attachBrowser(opts: AttachOptions): Promise<AgentBrowser> 
     release(shared)
     throw error
   }
-  const { browser, context, agentFrames } = connection
+  const { browser, context, agentFrames, relay } = connection
   const owned = new Set<Page>()
 
   /** Take a tab as the agent's; `ready` resolves once its guards are in place. */
@@ -299,6 +261,8 @@ export async function attachBrowser(opts: AttachOptions): Promise<AgentBrowser> 
     async newPage() {
       const page = await context.newPage()
       await own(page)
+      // Into its group; the tabs its pages open join the same one by themselves.
+      if (relay && opts.group) await relay.group(page, opts.group).catch(() => {})
       return page
     },
     close() {

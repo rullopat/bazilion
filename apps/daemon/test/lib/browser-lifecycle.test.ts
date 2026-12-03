@@ -103,6 +103,7 @@ function config(overrides: Partial<BrowserConfig> = {}): BrowserConfig {
     headless: true,
     allowPrivate: true,
     attach: false,
+    tabGroups: 'bazilion',
     idleMs: 60_000,
     maxSessions: 4,
     ...overrides,

@@ -39,7 +39,8 @@ test('token replace asks first, replaces the token, and the CLI goes on with the
   const now = authToken()
   expect(now).not.toBe(old)
   expect(replaced.stdout).toContain(`the new one is in ${join(server.home, 'auth.json')}`)
-  expect(replaced.stdout).toContain('encrypted 1 saved secret again with it')
+  // The key set here, and the key of Bazilion's extension for Chrome, made at every start.
+  expect(replaced.stdout).toContain('encrypted 2 saved secrets again with it')
   expect(replaced.stdout).not.toContain('browser session')
   // Neither token is printed.
   expect(replaced.stdout).not.toContain(old)
