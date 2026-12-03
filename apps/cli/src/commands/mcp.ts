@@ -124,9 +124,10 @@ const addCmd = defineCommand({
         'stdio: one argument of the command, as it is, spaces included (repeatable, in order)',
     },
     url: { type: 'string', description: 'http: Streamable HTTP endpoint URL' },
-    token: {
-      type: 'string',
-      description: 'http: bearer token, stored encrypted; --token alone asks for it without echo',
+    token: { type: 'string', description: 'http: bearer token, stored encrypted' },
+    'ask-token': {
+      type: 'boolean',
+      description: 'http: ask for the bearer token without showing it, instead of --token',
     },
     env: {
       type: 'string',
@@ -137,21 +138,20 @@ const addCmd = defineCommand({
     disabled: { type: 'boolean', description: 'Create disabled' },
   },
   async run({ args, rawArgs }) {
-    const env = await envFlags(rawArgs, 'env')
-    // `--token` alone: asked for, so that it is not on the command line.
-    const token =
-      args.token === '' ? await askSecret('Bearer token (not shown): ') : (args.token ?? undefined)
+    if (args.token !== undefined && args['ask-token']) {
+      throw new UsageError('give --token or --ask-token, not both')
+    }
     let body: McpServerInput
     if (args.preset) {
       const preset = MCP_PRESETS.find((entry) => entry.id === args.preset)
       if (!preset)
-        throw new Error(`no common connection "${args.preset}"; see bazilion mcp presets`)
+        throw new UsageError(`no common connection "${args.preset}"; see bazilion mcp presets`)
       // A preset says how the server runs: these would be ignored.
-      const given = (['transport', 'command', 'arg', 'url', 'token'] as const).filter(
-        (flag) => args[flag] !== undefined,
+      const given = (['transport', 'command', 'arg', 'url', 'token', 'ask-token'] as const).filter(
+        (flag) => args[flag] !== undefined && args[flag] !== false,
       )
       if (given.length > 0)
-        throw new Error(
+        throw new UsageError(
           `--preset sets how it runs: leave out ${given.map((f) => `--${f}`).join(', ')}`,
         )
       const chosen = collectFlagValues(rawArgs, 'option')
@@ -162,6 +162,8 @@ const addCmd = defineCommand({
           `${preset.title} has no option ${unknown.join(', ')}${known ? `; its options: ${known}` : ''}`,
         )
       }
+      // Asked for only once the command is known to be right.
+      const env = await envFlags(rawArgs, 'env')
       const values = Object.fromEntries(
         Object.entries(env).filter((pair): pair is [string, string] => pair[1] !== null),
       )
@@ -185,6 +187,11 @@ const addCmd = defineCommand({
         enabled: !args.disabled,
       }
     } else {
+      const env = await envFlags(rawArgs, 'env')
+      // Asked for, so that it is not on the command line.
+      const token = args['ask-token']
+        ? await askSecret('Bearer token (not shown): ')
+        : (args.token ?? undefined)
       body = {
         name: args.name,
         transport: (args.transport ?? 'stdio') as McpTransport,

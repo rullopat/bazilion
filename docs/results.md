@@ -57,8 +57,8 @@ is not compressed.
 
 | Route | |
 | --- | --- |
-| `GET /api/results?teamId=…&agentId=…&sessionId=…&limit=…&offset=…` | List, newest first |
-| `GET /api/results/archive?teamId=…` (or `agentId`, `sessionId`) | The matching files as one zip (413 above 512 MiB together) |
+| `GET /api/results?teamId=…&agentId=…&conversationId=…&limit=…&offset=…` | List, newest first; `agentId` may be a prefix or a name, or the id of an Agent deleted since |
+| `GET /api/results/archive?teamId=…` (or `agentId`, `conversationId`) | The matching files as one zip (413 above 512 MiB together) |
 | `GET /api/results/:id` | Metadata |
 | `GET /api/results/:id/download` | The file, as an attachment |
 | `GET /api/results/:id/preview[?bytes=N]` | Text or image preview (415 when not previewable); `bytes` keeps the start of a text file, on a whole character |

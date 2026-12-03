@@ -40,7 +40,7 @@ import { uninstallCommand } from './commands/uninstall.ts'
 import { updateCommand } from './commands/update.ts'
 import { usageCommand } from './commands/usage.ts'
 import { exitCodeForError, printError, UsageError } from './errors.ts'
-import { unknownFlag } from './flags.ts'
+import { commandLineProblem } from './flags.ts'
 
 const VERSION = pkg.version
 
@@ -212,11 +212,9 @@ async function entry(): Promise<void> {
       console.log(VERSION)
       return
     }
-    const unknown = unknownFlag(main as never, rawArgs)
-    if (unknown) {
-      const command = `bazilion${unknown.command ? ` ${unknown.command}` : ''}`
-      throw new UsageError(`${command} has no ${unknown.flag} flag (see \`${command} --help\`)`)
-    }
+    // What the command would ignore or misread is refused before it runs.
+    const mistake = commandLineProblem(main as never, rawArgs)
+    if (mistake) throw new UsageError(mistake)
     await runCommand(main, { rawArgs })
   } catch (err) {
     printError(err)

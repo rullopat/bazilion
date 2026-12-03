@@ -173,7 +173,7 @@ bazilion approval rule rm <rule-id>
 
 With `review`, a flagged command first goes to the **Command review** model (Setup → Models, or
 `BAZILION_COMMAND_REVIEW_MODEL` as `provider:model`), which allows it, refuses it or passes it to
-you; the card shows what it said. What it passes on asks you as with `dangerous`, and is denied
+you; the card shows what it said. What it passes on asks you as with `ask`, and is denied
 when nobody can answer. A model that cannot be reached, or whose answer cannot be read, passes the
 command on. Without a review model chosen, `review` asks you.
 

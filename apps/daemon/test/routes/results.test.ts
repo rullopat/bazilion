@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { createApp } from '../../src/app.ts'
 import { spawnAgent } from '../../src/core/agent/spawn.ts'
 import { createProfile } from '../../src/core/profile/create.ts'
+import * as agentRepo from '../../src/core/repos/agents.ts'
 import * as providerModels from '../../src/core/repos/providerModels.ts'
 import * as providerState from '../../src/core/repos/providerState.ts'
 import * as results from '../../src/core/repos/results.ts'
@@ -185,4 +186,25 @@ test('an archive holds the saved files of a Team, an Agent or a conversation as 
   expect((await request('/archive')).status).toBe(400)
   expect((await request('/archive?teamId=nobody')).status).toBe(404)
   expect((await createApp().request(`/api/results/archive?teamId=${env.teamId}`)).status).toBe(401)
+})
+
+test("an Agent's saved files are found by its name, and by its id once it is deleted", async () => {
+  publish('kept')
+  const agent = agentRepo.get(env.db, agentId)
+  expect(
+    (await (await request(`?agentId=${agent?.name}`)).json()) as { total: number },
+  ).toMatchObject({ total: 1 })
+  // A saved file outlives its Agent: the id of one deleted since still names it.
+  const gone = '00000000-0000-4000-8000-000000000000'
+  results.publish(env.db, {
+    teamId: env.teamId,
+    agentId: gone,
+    conversationId: 'c',
+    toolCallId: 'gone',
+    name: 'left.txt',
+    mimeType: 'text/plain',
+    bytes: Buffer.from('still here'),
+  })
+  expect(await (await request(`?agentId=${gone}`)).json()).toMatchObject({ total: 1 })
+  expect((await request(`/archive?agentId=${gone}`)).status).toBe(200)
 })

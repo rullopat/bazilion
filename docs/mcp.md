@@ -62,7 +62,7 @@ On the web: `/config/mcp`. From the CLI:
 
 ```sh
 bazilion mcp add files --command npx --arg -y --arg @modelcontextprotocol/server-filesystem --arg /my/project
-bazilion mcp add docs --transport http --url https://mcp.example.com/mcp --token   # asks for it
+bazilion mcp add docs --transport http --url https://mcp.example.com/mcp --ask-token
 bazilion mcp add notes --command npx --arg -y --arg some-server --env SOME_TOKEN   # asks for its value
 bazilion mcp set notes --env SOME_TOKEN --unset-env OLD_NAME
 bazilion mcp list
@@ -73,8 +73,8 @@ bazilion mcp rm notes              # asks first (--yes to skip)
 ```
 
 Commands take a server's name or its id. `--arg` passes one argument as it is, spaces included,
-and is repeated in order. `--env NAME` and `--token` without a value ask for it without showing
-it, so that a key is not on the command line. The HTTP API is `/api/mcp-servers[/:id[/test]]`,
+and is repeated in order. `--env NAME` without a value and `--ask-token` ask for the value without
+showing it, so that a key is not on the command line. The HTTP API is `/api/mcp-servers[/:id[/test]]`,
 where `:id` may also be the name. A server name may use letters, digits and `_`.
 
 - **stdio** servers run as daemon child processes, each in its own process group. Their

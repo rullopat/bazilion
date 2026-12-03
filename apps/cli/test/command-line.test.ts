@@ -43,20 +43,45 @@ test('a flag the command does not take is refused, with exit status 2', async ()
   expect((await server.cli(['memory', 'show', 'default', 'n.md'])).stdout).toContain('-dash')
 })
 
-test('a delete asks first: a "y" answers it, --yes skips it, and no answer is refused', async () => {
+test('a delete asks a terminal only: without one it needs --yes, and reads no answer', async () => {
   await server.cli(['memory', 'write', 'default', 'a.md', 'one'])
-  const unanswered = await server.cli(['memory', 'rm', 'default', 'a.md'])
-  expect(unanswered.exitCode).toBe(2)
-  expect(unanswered.stderr).toContain('pass --yes')
-  const declined = await piped(['memory', 'rm', 'default', 'a.md'], 'n\n')
-  expect(declined.exitCode).toBe(0)
-  expect(declined.stdout).toContain('nothing was changed')
+  // A "y" on a pipe is not an answer: a pipe that never closes would leave it waiting.
+  for (const input of ['', 'y\n']) {
+    const refused = await piped(['memory', 'rm', 'default', 'a.md'], input)
+    expect(refused.exitCode).toBe(2)
+    expect(refused.stderr).toContain('pass --yes')
+  }
   expect((await server.cli(['memory', 'show', 'default', 'a.md'])).stdout).toContain('one')
-  const answered = await piped(['memory', 'rm', 'default', 'a.md'], 'y\n')
-  expect(answered.exitCode, answered.stderr).toBe(0)
+  expect((await server.cli(['memory', 'rm', 'default', 'a.md', '--yes'])).exitCode).toBe(0)
   expect((await server.cli(['memory', 'show', 'default', 'a.md'])).exitCode).not.toBe(0)
-  await server.cli(['memory', 'write', 'default', 'b.md', 'two'])
-  expect((await server.cli(['memory', 'rm', 'default', 'b.md', '--yes'])).exitCode).toBe(0)
+})
+
+test('words beyond the arguments, and a flag without its value, are refused', async () => {
+  const words = await server.cli(['memory', 'write', 'default', 'k.md', 'We', 'launch'])
+  expect(words.exitCode).toBe(2)
+  expect(words.stderr).toContain('put text with spaces in quotes')
+  expect((await server.cli(['memory', 'show', 'default', 'k.md'])).exitCode).not.toBe(0)
+  // `--token --disabled` once stored "--disabled" as the token.
+  const value = await server.cli([
+    'mcp',
+    'add',
+    'docs',
+    '--transport',
+    'http',
+    '--url',
+    'https://mcp.example.com/mcp',
+    '--token',
+    '--disabled',
+  ])
+  expect(value.exitCode).toBe(2)
+  expect(value.stderr).toContain('--token needs a value')
+  expect((await server.cli(['mcp', 'show', 'docs'])).exitCode).not.toBe(0)
+  expect((await server.cli(['agent', 'list', '--team'])).exitCode).toBe(2)
+  // A negative number is a word: after `--`, or as a flag's value.
+  const negative = await server.cli(['config', 'set', 'BAZILION_TELEGRAM_CHAT_ID', '-100123'])
+  expect(negative.stderr).toContain('put `--` before a word that starts with -')
+  // The commands that take a list take every word of it.
+  expect((await server.cli(['team', 'order', 'default'])).exitCode).toBe(0)
 })
 
 test("an Agent template's files are shown, set and set from a file", async () => {

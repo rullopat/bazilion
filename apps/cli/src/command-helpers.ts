@@ -132,20 +132,16 @@ export async function confirm(question: string): Promise<boolean> {
 export const yesFlag = { type: 'boolean', description: 'Do not ask first' } as const
 
 /**
- * Ask before what cannot be undone, unless `--yes` answered already. Piped, a "y" line answers;
- * no answer at all is refused, so that a script says `--yes` rather than getting a silent no.
- * False when the answer is no: the caller changes nothing.
+ * Ask before what cannot be undone, unless `--yes` answered already. Only a terminal is asked:
+ * without one (a script, a pipe that may never close) it is refused, so that a script says `--yes`
+ * and nothing waits forever. False when the answer is no: the caller changes nothing.
  */
 export async function askFirst(yes: boolean | undefined, question: string): Promise<boolean> {
   if (yes) return true
-  const answer = await ask(`${question} [y/N] `)
-  if (/^y(es)?$/i.test(answer)) return true
-  if (!answer && !process.stdin.isTTY) {
-    throw new UsageError(
-      'this asks first, and nothing answered: pass --yes to go on without being asked',
-    )
+  if (!process.stdin.isTTY) {
+    throw new UsageError('this asks first, and there is no terminal to ask: pass --yes')
   }
-  return false
+  return confirm(question)
 }
 
 /** Show control characters (escape sequences, carriage returns, ...) as `\xNN`. */

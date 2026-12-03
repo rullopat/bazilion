@@ -130,8 +130,9 @@ Most commands talk to the daemon over HTTP; `serve` and `dashboard` start it, an
 | Integrations | `telegram`, `notification` |
 | Remote | `login`, `logout`, `token`, `session` |
 
-A flag a command does not take is refused, as are a missing argument and an unknown command,
-with exit status 2. A command that deletes for good asks first on a terminal; `--yes` answers
+A flag a command does not take is refused, as are a flag without its value, words beyond a
+command's arguments (quote text with spaces), a missing argument and an unknown command, with
+exit status 2. A command that deletes for good asks first on a terminal; `--yes` answers
 for it, and without a terminal it needs `--yes`. `--force` overrides a safety check (a skill's
 scan findings, a restore over a home that is not empty). Exit status: 0 done, 1 failed, 2 the
 command line or the request was wrong, 3 a conflict (the Agent is busy), 4 not signed in.

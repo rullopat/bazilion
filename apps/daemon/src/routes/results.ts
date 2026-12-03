@@ -1,4 +1,5 @@
 import { isTextPreview } from '@bazilion/api-types'
+import { DomainError } from '../core/errors.ts'
 import * as results from '../core/repos/results.ts'
 import { getCtx } from '../lib/ctx.ts'
 import { zipStream } from '../lib/zip.ts'
@@ -38,9 +39,18 @@ resultsRouter.get('/', (c) => {
   )
 })
 
-/** An Agent named by id, prefix or unique name, as everywhere else; undefined when none is. */
+/**
+ * An Agent named by id, prefix or unique name, as everywhere else; undefined when none is. A saved
+ * file outlives its Agent, so the id of one deleted since still names its files.
+ */
 function agentFilter(ref: string | undefined): string | undefined {
-  return ref ? routeAgentRef(ref).id : undefined
+  if (!ref) return undefined
+  try {
+    return routeAgentRef(ref).id
+  } catch (error) {
+    if (error instanceof DomainError && error.message.startsWith('agent not found')) return ref
+    throw error
+  }
 }
 
 // Every saved file of a Team, an Agent or a conversation as one zip. Registered before `/:id`.
