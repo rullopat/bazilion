@@ -227,7 +227,7 @@ async function mirrorFile(
     const buf = results.read(live.db, ev.result.resultId)
     const file = new InputFile(buf, ev.name)
     const options = { message_thread_id: topicId, caption: ev.name }
-    const kind = telegramKind(saved?.mimeType ?? '', saved?.imageModel ?? null)
+    const kind = telegramKind(saved?.mimeType ?? '', saved?.model ?? null)
     await enqueueOutbound<unknown>(live.chatId, () =>
       kind === 'video'
         ? live.api.sendVideo(live.chatId, file, { ...options, supports_streaming: true })

@@ -46,7 +46,7 @@ export interface AuthFile {
 export function readAuthFile(authFile: string): AuthFile {
   if (!existsSync(authFile)) {
     throw new Error(
-      `${authFile} not found. Start the daemon (\`bazilion serve\`) — it auto-bootstraps on first run.`,
+      `${authFile} not found. Start Bazilion (\`bazilion dashboard\`): it makes the home on its first start.`,
     )
   }
   const raw = readFileSync(authFile, 'utf8')

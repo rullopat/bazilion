@@ -100,7 +100,7 @@ test('a video answers at once, is saved and wakes the Agent', async () => {
   expect(saved).toMatchObject({
     name: 'dawn.mp4',
     mimeType: 'video/mp4',
-    imageModel: 'Grok Imagine Video 1.5',
+    model: 'Grok Imagine Video 1.5',
     byteLength: big.length,
   })
   // A length the model does not take is refused while the Agent can still choose again.

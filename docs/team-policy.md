@@ -6,10 +6,10 @@ Telegram, Results, questions and notifications.
 
 ## Model
 
-- **Profiles** are reusable Agent templates.
+- **Agent templates** are what Agents are made from.
 - **Teams** own a workspace, their notes about you, shared memory, their members and their policy.
   Every Agent belongs to exactly one Team.
-- **Team templates** are reusable rosters: one slot (profile and Agent name) per Agent, plus allow
+- **Team templates** are reusable rosters: one slot (Agent template and Agent name) per Agent, plus allow
   edges between slots and a policy mode. Spawning a template creates the Agents and their edges.
 
 A Team's policy is a **mode** plus directed **allow edges**. An edge endpoint is a member Agent or
@@ -72,7 +72,7 @@ This is separate from policy, which says who may message whom.
 | Open or restrict a Team | `bazilion team policy mode <team> open\|restricted` | **Who can message whom** in the Connections view: Everyone or Connections only |
 | Add or remove an edge | `bazilion team policy allow\|deny <team> <from> <to>` | Connections view: the map or the table |
 | See what Agents said to each other | `bazilion team messages <team>` | Connections: recent messages |
-| See and stop the exchanges going on | `bazilion inbox exchanges <team>`, `bazilion inbox stop <exchange>` | Connections: **Going on now** |
+| See and stop the exchanges going on | `bazilion team exchange list <team>`, `bazilion team exchange stop <exchange>` | Connections: **Going on now** |
 | See the exchanges that stopped | `bazilion inbox stopped <agent>` | An Agent's mailbox: **Stopped exchanges** |
 | Manage templates | `bazilion team-template list\|show\|create\|export\|import\|rm` | Manage → Team templates |
 | Use a template for a Team | `bazilion team-template spawn <template> <team>` | **Use** on Team templates, or **Use this template** on its page |

@@ -120,16 +120,13 @@ test('login --server --token verifies and writes remote to auth.json', async () 
   expect(config.remote?.token).toBe(token)
 })
 
-test('login --clear removes the stored remote', async () => {
+test('logout removes the stored remote', async () => {
   const configPath = join(server.home, 'auth.json')
   const existing = JSON.parse(readFileSync(configPath, 'utf8')) as Record<string, unknown>
   existing.remote = { server: 'http://example.invalid', token: 'abc' }
   writeFileSync(configPath, `${JSON.stringify(existing, null, 2)}\n`)
 
-  const clear = await server.cli(
-    ['login', '--server', 'http://example.invalid', '--token', 'x', '--clear'],
-    { BAZILION_SERVER: '', BAZILION_TOKEN: '' },
-  )
+  const clear = await server.cli(['logout'], { BAZILION_SERVER: '', BAZILION_TOKEN: '' })
   expect(clear.exitCode).toBe(0)
 
   const after = JSON.parse(readFileSync(configPath, 'utf8')) as { remote?: unknown }

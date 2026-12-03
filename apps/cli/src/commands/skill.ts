@@ -14,6 +14,7 @@ import { createClient } from '../client.ts'
 import { columnize } from '../columnize.ts'
 import {
   apiPath,
+  askFirst,
   findingLines,
   givenText,
   positional,
@@ -22,6 +23,7 @@ import {
   rawFlag,
   terminalSafe,
   textFlags,
+  yesFlag,
 } from '../command-helpers.ts'
 import { explainScanBlock } from '../errors.ts'
 
@@ -199,8 +201,10 @@ const rmCmd = defineCommand({
     name: 'rm',
     description: 'Remove a skill from the library and from every Agent that has it',
   },
-  args: { name: positional('Skill name') },
+  args: { name: positional('Skill name'), yes: yesFlag },
   async run({ args }) {
+    const question = `Delete skill ${args.name}, for every Agent that has it?`
+    if (!(await askFirst(args.yes, question))) return console.log('nothing was changed')
     await createClient().del(apiPath('skills', args.name))
     console.log(`removed skill ${args.name}`)
   },

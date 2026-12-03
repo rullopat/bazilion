@@ -3,8 +3,8 @@ import { expect, test } from 'vitest'
 import { attentionNotificationMessage } from '../../src/lib/notification-message.ts'
 
 const item: AttentionItem = {
-  key: 'trigger_failure:fixture',
-  kind: 'trigger_failure',
+  key: 'schedule_failure:fixture',
+  kind: 'schedule_failure',
   sourceId: 'fixture',
   severity: 'error',
   occurredAt: 0,

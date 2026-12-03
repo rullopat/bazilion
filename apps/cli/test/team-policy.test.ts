@@ -87,11 +87,11 @@ test('team-template create, import, export, spawn, save and rm cover the templat
   const document = {
     id: 'pair',
     name: 'Pair',
-    userMd: '# Pair',
+    aboutYou: '# Pair',
     policyMode: 'restricted',
     slots: [
-      { profileId: 'worker', agentName: 'Lead' },
-      { profileId: 'worker', agentName: 'Peer' },
+      { agentTemplate: 'worker', agentName: 'Lead' },
+      { agentTemplate: 'worker', agentName: 'Peer' },
     ],
     edges: [
       { from: 0, to: 1 },
@@ -124,7 +124,7 @@ test('team-template create, import, export, spawn, save and rm cover the templat
   const copy = JSON.parse(await ok(['team-template', 'show', 'duo-copy', '--json'])) as TeamTemplate
   expect(copy).toMatchObject({ userMd: '# Pair', policyMode: 'restricted', edges: document.edges })
 
-  await ok(['team-template', 'rm', 'pair'])
+  await ok(['team-template', 'rm', 'pair', '--yes'])
   expect((await server.cli(['team-template', 'show', 'pair'])).exitCode).not.toBe(0)
   expect((await policy('duo')).members).toHaveLength(2)
 })
@@ -133,7 +133,11 @@ test('an invalid template document is refused without creating anything', async 
   const result = await server.cli([
     'team-template',
     'import',
-    file('bad.json', { id: 'bad', name: 'Bad', slots: [{ profileId: 'missing', agentName: 'x' }] }),
+    file('bad.json', {
+      id: 'bad',
+      name: 'Bad',
+      slots: [{ agentTemplate: 'missing', agentName: 'x' }],
+    }),
   ])
   expect(result.exitCode).not.toBe(0)
   expect(result.stderr + result.stdout).toMatch(/profile not found: missing/)
@@ -162,7 +166,7 @@ test('the About you switch is said when a Team or a template is made, and a temp
     'import',
     file('for-clients.json', {
       ...exported,
-      slots: [{ profileId: 'worker', agentName: 'Lead' }],
+      slots: [{ agentTemplate: 'worker', agentName: 'Lead' }],
     }),
   ])
   await ok(['team-template', 'spawn', 'for-clients', 'acme'])
@@ -180,7 +184,7 @@ test('the About you switch is said when a Team or a template is made, and a temp
     file('plain.json', {
       id: 'plain',
       name: 'Plain',
-      slots: [{ profileId: 'worker', agentName: 'Lead' }],
+      slots: [{ agentTemplate: 'worker', agentName: 'Lead' }],
     }),
   ])
   await ok(['team-template', 'spawn', 'plain', 'quiet', '--no-about-you'])

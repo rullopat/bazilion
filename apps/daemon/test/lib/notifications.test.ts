@@ -14,7 +14,7 @@ import { makeTestEnv, type TestEnv } from '../core/helpers.ts'
 let env: TestEnv
 let agentId: string
 const sendMessage = vi.fn()
-const all = ['trigger_failure', 'agent_loop_break', 'queue_interrupted'] as const
+const all = ['schedule_failure', 'exchange_stopped', 'queue_interrupted'] as const
 const CONVERSATION = '11111111-1111-4111-8111-111111111111'
 
 /** A schedule's run that failed at `at`. */
@@ -76,10 +76,10 @@ test('each new open item goes to the service topic once', async () => {
 test('items from before switching on, unselected kinds and resolved items are not sent', async () => {
   failSchedule('old', 500)
   failSchedule('acknowledged', 2_000)
-  acknowledgeAttention(env.db, 'trigger_failure:acknowledged', true)
+  acknowledgeAttention(env.db, 'schedule_failure:acknowledged', true)
   settings.save(env.db, {
     enabled: true,
-    kinds: ['agent_loop_break'],
+    kinds: ['exchange_stopped'],
     timezone: 'UTC',
     quietHours: null,
   })
@@ -111,9 +111,9 @@ test('quiet hours and a failed send defer the notice to a later tick', async () 
 test('an item that closes and opens again is sent again; nothing goes out while off or stopped', async () => {
   failSchedule('run', 2_000)
   await sendAttentionNotifications(env.db, 3_000)
-  acknowledgeAttention(env.db, 'trigger_failure:run', true)
+  acknowledgeAttention(env.db, 'schedule_failure:run', true)
   await sendAttentionNotifications(env.db, 4_000)
-  acknowledgeAttention(env.db, 'trigger_failure:run', false)
+  acknowledgeAttention(env.db, 'schedule_failure:run', false)
   await sendAttentionNotifications(env.db, 5_000)
   expect(sendMessage).toHaveBeenCalledTimes(2)
 

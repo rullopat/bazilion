@@ -41,8 +41,8 @@ export function printError(err: unknown): void {
   // node's fetch wraps the syscall error, so its code is on `cause`.
   const code = err instanceof Error ? (err as { cause?: { code?: string } }).cause?.code : undefined
   if (code === 'ECONNREFUSED' || /ECONNREFUSED/.test(msg)) {
-    console.error('  hint: the bazilion server is not running. Start it with "bazilion serve"')
-    console.error('        or point BAZILION_SERVER at a running instance.')
+    console.error('  hint: Bazilion is not running. Start it with `bazilion open` (or the Bazilion')
+    console.error('        app), or point BAZILION_SERVER at a running instance.')
   } else if (code === 'ENOTFOUND' || /ENOTFOUND/.test(msg)) {
     console.error('  hint: host not found. Check BAZILION_SERVER / ~/.bazilion/auth.json.')
   }
@@ -51,6 +51,8 @@ export function printError(err: unknown): void {
 /** 2: invalid (a usage error, or rejected by the daemon); 3: conflict; 4: not authorized; 1: the rest. */
 export function exitCodeForError(err: unknown): number {
   if (err instanceof UsageError) return 2
+  // citty's own: an unknown command, a required argument left out.
+  if (err instanceof Error && err.name === 'CLIError') return 2
   if (!(err instanceof ApiClientError)) return 1
   if (err.status === 401 || err.status === 403) return 4
   if (err.status === 409) return 3

@@ -29,6 +29,8 @@ Start with the [README](../README.md): install, first run and the CLI.
 - [Usage and cost](usage.md): tokens and money per day, Team, Agent, model and conversation
 - [Conversations](conversations.md), the [follow-up queue](follow-up-queue.md) and
   [questions](questions.md)
+- [Schedules, messages and memory](schedules-and-messages.md): what Agents do on their own, from
+  a terminal
 - [About you](about-you.md): what every Team's Agents are told about you, and a Team's own notes
 - [Skills](skills.md): imported ones, and those Agents write for themselves
 - [Team Policy and Team templates](team-policy.md)

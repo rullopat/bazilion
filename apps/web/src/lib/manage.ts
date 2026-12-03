@@ -332,8 +332,8 @@ export function matchesSkill(skill: SkillInfo, query: string): boolean {
 export const ATTENTION_KINDS: Record<AttentionItem['kind'], string> = {
   agent_question: 'Questions',
   command_approval: 'Commands to approve',
-  trigger_failure: 'Schedule failures',
-  agent_loop_break: 'Exchanges in circles',
+  schedule_failure: 'Schedule failures',
+  exchange_stopped: 'Exchanges stopped',
   queue_interrupted: 'Paused queues',
   turn_failure: 'Failed turns',
 }

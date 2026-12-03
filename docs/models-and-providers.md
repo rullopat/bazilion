@@ -71,7 +71,7 @@ are listed by id. A local server lists what it has loaded.
 
 ```sh
 bazilion provider models anthropic                         # in use, and offered
-bazilion provider models-set anthropic claude-fable-5-2,claude-haiku-5-5
+bazilion provider models anthropic claude-fable-5-2,claude-haiku-5-5
 ```
 
 ### Context windows

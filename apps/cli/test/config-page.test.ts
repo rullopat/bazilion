@@ -161,7 +161,7 @@ test('the Commands settings are the same from the CLI and the Tools page, and ar
   // A mistyped approval mode used to be stored, and then failed every turn.
   const typo = await server.cli(['config', 'set', 'BAZILION_BASH_APPROVAL', 'Dangerous'])
   expect(typo.exitCode).not.toBe(0)
-  expect(`${typo.stdout}${typo.stderr}`).toContain('must be one of: off, dangerous, review')
+  expect(`${typo.stdout}${typo.stderr}`).toContain('must be one of: off, ask, review')
   const set = await server.cli(['config', 'set', 'BAZILION_BASH_SANDBOX', 'docker'])
   expect(set.exitCode).toBe(0)
   expect(set.stdout).toMatch(/BAZILION_BASH_SANDBOX.*docker/)
@@ -221,9 +221,7 @@ test('several settings are saved together or not at all; yes and no are stored a
   expect(listed.stdout).toContain('Web search: Using SearXNG')
   expect(listed.stdout).toContain('Browser: On: a browser per Agent')
   expect(listed.stdout).toContain('BAZILION_BROWSER_ENABLED: true or false')
-  expect(listed.stdout).toMatch(
-    /BAZILION_WEB_SEARCH_ROUTE: auto \(Automatic\), brave \(Brave Search\)/,
-  )
+  expect(listed.stdout).toMatch(/BAZILION_WEB_SEARCH: auto \(Automatic\), brave \(Brave Search\)/)
   for (const name of [
     'BAZILION_BROWSER_MAX_SESSIONS',
     'BAZILION_BROWSER_HEADLESS',

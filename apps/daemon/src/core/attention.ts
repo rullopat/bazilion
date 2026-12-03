@@ -16,8 +16,8 @@ import { rememberedTurnFailures } from './turn-failures.ts'
 
 /** Kinds kept in the database until they are dealt with; Telegram can notify about these. */
 export const RECORDED_ATTENTION_KINDS = [
-  'trigger_failure',
-  'agent_loop_break',
+  'schedule_failure',
+  'exchange_stopped',
   'queue_interrupted',
   'turn_failure',
 ] as const satisfies readonly AttentionRecordedKind[]
@@ -212,7 +212,7 @@ function turnFailures(db: BazilionDb): RawItem[] {
 
 const sources: Source[] = [
   {
-    kind: 'trigger_failure',
+    kind: 'schedule_failure',
     query: (db) =>
       db.raw
         .query<DiagnosticSourceRow, []>(`SELECT d.id sourceId, d.scheduled_at occurredAt,
@@ -220,13 +220,13 @@ const sources: Source[] = [
         d.agent_id agentId, a.name agentName, a.team_id teamId, t.name teamName,
         d.error diagnostic, aa.acknowledged_at FROM trigger_dispatches d
         JOIN agents a ON a.id = d.agent_id JOIN teams t ON t.id = a.team_id
-        LEFT JOIN attention_acknowledgements aa ON aa.source_kind = 'trigger_failure' AND aa.source_id = d.id
+        LEFT JOIN attention_acknowledgements aa ON aa.source_kind = 'schedule_failure' AND aa.source_id = d.id
         WHERE d.status = 'failed'`)
         .all()
         .map(
           (r): RawItem => ({
             ...r,
-            kind: 'trigger_failure',
+            kind: 'schedule_failure',
             severity: 'error',
             title: 'Scheduled trigger failed',
             diagnostic: bounded(r.diagnostic, 'The scheduled Agent turn failed.'),
@@ -236,7 +236,7 @@ const sources: Source[] = [
         ),
   },
   {
-    kind: 'agent_loop_break',
+    kind: 'exchange_stopped',
     query: (db) =>
       db.raw
         .query<
@@ -247,14 +247,14 @@ const sources: Source[] = [
         e.attempted_hop, e.reason, b.name toName, aa.acknowledged_at FROM agent_loop_break_events e
         JOIN agents a ON a.id = e.from_agent_id JOIN agents b ON b.id = e.to_agent_id
         JOIN teams t ON t.id = e.source_team_id
-        LEFT JOIN attention_acknowledgements aa ON aa.source_kind = 'agent_loop_break' AND aa.source_id = e.id
+        LEFT JOIN attention_acknowledgements aa ON aa.source_kind = 'exchange_stopped' AND aa.source_id = e.id
         WHERE e.reason != 'stopped'`)
         .all()
         .map(
           // An exchange the user stopped needs no word from Attention: they did it.
           (r): RawItem => ({
             ...r,
-            kind: 'agent_loop_break',
+            kind: 'exchange_stopped',
             severity: 'warning',
             ...(r.reason === 'repeated_message'
               ? {

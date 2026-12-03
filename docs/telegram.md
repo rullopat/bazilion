@@ -15,7 +15,8 @@ internet.
    **Setup → Telegram** (`/config/telegram`), or with
    `bazilion telegram config set --chat <id>`, which asks for the token without showing it
    (`--token <token>` gives it on the command line). The two are saved together; a
-   stored token is shown as saved, never in full, so a new group needs the token again.
+   stored token is shown as saved, never in full, so a new group needs the token again. In the
+   daemon's environment they are `BAZILION_TELEGRAM_BOT_TOKEN` and `BAZILION_TELEGRAM_CHAT_ID`.
 4. Run the setup checks: **Run preflight** on the web page, or `bazilion telegram health`. The bot
    starts by itself, creates the service topic and pins an Agent directory there.
 5. Pair yourself as the owner: **Generate pairing code** on the web page or
@@ -44,14 +45,15 @@ trust. Messages from other bots and from anonymous admins are ignored.
 
 Everyone on the list drives Agents with your rights: with `BAZILION_BASH_SANDBOX=off` their
 messages can run commands on the host as the daemon's user. Set it to `docker`, and
-`BAZILION_BASH_APPROVAL=dangerous` so Telegram turns deny flagged commands nobody answers (with
+`BAZILION_BASH_APPROVAL=ask` so Telegram turns deny flagged commands nobody answers (with
 `review`, the review model may still allow one), before you allow anyone else
 ([coding environments](coding-environments.md), [security](security.md)).
 
 ## Service topic commands
 
 - `/talk <agent>` opens (or creates) an Agent's topic; use `<team>/<agent>` when names clash.
-- `/spawn` creates an Agent from a Profile (interactive, or `/spawn <profile> [name] [in <team>]`).
+- `/spawn` creates an Agent from an Agent template (interactive, or
+  `/spawn <template> [name] [in <team>]`).
 - `/spawn_team <template> [in <team>]` spawns a Team Template.
 - `/list`, `/teams`, `/health`, `/whoami`, `/help`.
 
@@ -95,7 +97,7 @@ owner can use them. Once the command is decided, here, on the web or by timing o
 says how.
 
 Topic names follow the Team (`bazilion team topic-format set <team> '<template>'`), and topic
-icons follow the Profile or the Agent's `--topic-icon`. On iOS, topic links open the topic list
+icons follow the Agent template or the Agent's `--topic-icon`. On iOS, topic links open the topic list
 rather than the topic.
 
 Telegram can also post new Attention items to the service topic; see

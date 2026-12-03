@@ -12,7 +12,7 @@ import { BackupCard, HealthCard, RuntimeCard } from '../src/components/setup/Sys
 const host = {
   ok: true,
   sandboxMode: 'off',
-  approvalMode: 'dangerous',
+  approvalMode: 'ask',
   sandboxImage: 'debian:bookworm-slim',
   hostCodingTools: true,
   network: 'host',

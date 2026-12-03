@@ -74,9 +74,9 @@ function save(
   const saved = results.publish(opts.db, {
     teamId: opts.teamId,
     agentId: opts.agentId,
-    sessionId: opts.conversationId,
+    conversationId: opts.conversationId,
     toolCallId: input.toolCallId,
-    imageModel: model,
+    model: model,
     name: `${base}.${made.extension}`,
     mimeType: made.mimeType,
     bytes: made.bytes,

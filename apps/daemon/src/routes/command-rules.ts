@@ -5,12 +5,13 @@
 import type { ListCommandRulesResponse } from '@bazilion/api-types'
 import { commandRuleRepo } from '../core/index.ts'
 import { getCtx } from '../lib/ctx.ts'
-import { newRouter } from './http.ts'
+import { newRouter, routeAgentRef } from './http.ts'
 
 export const commandRulesRouter = newRouter()
 
 commandRulesRouter.get('/', (c) => {
-  const agentId = c.req.query('agentId')?.trim() || undefined
+  const ref = c.req.query('agentId')?.trim()
+  const agentId = ref ? routeAgentRef(ref).id : undefined
   return c.json({
     rules: commandRuleRepo.list(getCtx().db, agentId),
   } satisfies ListCommandRulesResponse)

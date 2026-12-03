@@ -37,10 +37,10 @@ test('with shell security off, bash is still Bazilion’s own, which redacts its
 
 test('dangerous approval on the host replaces only bash with a sequential custom tool', () => {
   const result = createSessionShellTools('/tmp/team', {
-    BAZILION_BASH_APPROVAL: 'dangerous',
+    BAZILION_BASH_APPROVAL: 'ask',
   })
 
-  expect(result.config).toMatchObject({ sandboxMode: 'off', approvalMode: 'dangerous' })
+  expect(result.config).toMatchObject({ sandboxMode: 'off', approvalMode: 'ask' })
   expect(result.hostToolNames).toEqual(['read', 'edit', 'write', 'grep', 'find', 'ls'])
   expect(result.bash).toMatchObject({
     name: 'bash',
@@ -71,7 +71,7 @@ test('Docker mode exposes a custom bash and no host-backed coding tools', () => 
 test('Docker plus dangerous approval wraps the Docker bash without restoring host tools', () => {
   const result = createSessionShellTools(
     '/tmp/team',
-    { BAZILION_BASH_APPROVAL: 'dangerous', BAZILION_BASH_SANDBOX: 'docker' },
+    { BAZILION_BASH_APPROVAL: 'ask', BAZILION_BASH_SANDBOX: 'docker' },
     { containerPrefix },
   )
 

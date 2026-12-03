@@ -107,7 +107,7 @@ test('a message its sender already sent the same Agent in the exchange is refuse
   expect(JSON.stringify(raw)).not.toContain('send the file')
 
   const item = projectAttention(env.db, { state: 'open', limit: 100 }).items.find(
-    (i) => i.kind === 'agent_loop_break',
+    (i) => i.kind === 'exchange_stopped',
   )
   expect(item).toMatchObject({
     agentId: a.id,
@@ -161,7 +161,7 @@ test('a stopped exchange wakes no one and delivers nothing more; Attention stays
   expect(listAgentLoopBreaks(env.db, a.id).map((stop) => stop.reason)).toEqual(['stopped'])
   expect(
     projectAttention(env.db, { state: 'open', limit: 100 }).items.filter(
-      (i) => i.kind === 'agent_loop_break',
+      (i) => i.kind === 'exchange_stopped',
     ),
   ).toEqual([])
 })

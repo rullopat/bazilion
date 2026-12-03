@@ -23,7 +23,9 @@ test('a daemon stops cleanly while a connection on the extension path stays open
   const { hostname, port } = new URL(server.url)
   const socket = connect(Number(port), hostname)
   socket.on('error', () => {})
-  const upgraded = new Promise<string>((resolve) => socket.once('data', (data) => resolve(String(data))))
+  const upgraded = new Promise<string>((resolve) =>
+    socket.once('data', (data) => resolve(String(data))),
+  )
   socket.write(
     [
       'GET /chrome-extension HTTP/1.1',

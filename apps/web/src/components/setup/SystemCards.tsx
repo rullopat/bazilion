@@ -379,7 +379,7 @@ export function RuntimeCard({
           )}
           {shell.docker?.remediation && <Fact label="Remediation">{shell.docker.remediation}</Fact>}
           <Fact label="Dangerous-command approval">
-            {shell.approvalMode === 'dangerous'
+            {shell.approvalMode === 'ask'
               ? 'On — chat can allow once; unattended turns auto-deny'
               : shell.approvalMode === 'review'
                 ? 'On — a review model answers first, then you; unattended turns deny what it passes on'

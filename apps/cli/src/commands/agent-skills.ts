@@ -11,16 +11,16 @@ const addCmd = defineCommand({
   args: {
     agent: agentArg,
     skill: skillArg,
-    'allow-warnings': {
+    force: {
       type: 'boolean',
-      description: 'Attach even when the static skill scan reports findings',
+      description: 'Attach it although the skill scan reports findings',
     },
   },
   async run({ args }) {
-    const body: AttachSkillRequest = { skill: args.skill, allowFindings: args['allow-warnings'] }
+    const body: AttachSkillRequest = { skill: args.skill, allowFindings: args.force }
     await createClient()
       .post(apiPath('agents', args.agent, 'skills'), body)
-      .catch(explainScanBlock('--allow-warnings'))
+      .catch(explainScanBlock('--force'))
     console.log(`attached skill ${args.skill} to ${args.agent}`)
   },
 })

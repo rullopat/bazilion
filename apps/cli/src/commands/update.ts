@@ -4,7 +4,7 @@
 import type { UpdateStatus } from '@bazilion/api-types'
 import { defineCommand } from 'citty'
 import { ApiClientError, createClient } from '../client.ts'
-import { confirm, jsonFlag, printJson } from '../command-helpers.ts'
+import { confirm, jsonFlag, printJson, yesFlag } from '../command-helpers.ts'
 import { UsageError } from '../errors.ts'
 
 const POLL_MS = 1_000
@@ -43,7 +43,7 @@ export const updateCommand = defineCommand({
   },
   args: {
     check: { type: 'boolean', description: 'Only say whether a newer release is out' },
-    yes: { type: 'boolean', description: 'Do not ask for confirmation' },
+    yes: yesFlag,
     cancel: { type: 'boolean', description: 'Give up an update that waits for running turns' },
     json: jsonFlag,
   },
@@ -62,10 +62,9 @@ export const updateCommand = defineCommand({
 
     // Asked for by hand: the registry is asked now, whatever the setting says.
     const status = await client.post<UpdateStatus>('/api/update/check')
-    if (args.json) {
-      printJson(status)
-      if (args.check) return
-    }
+    // JSON says whether there is one; it never asks, nor updates.
+    if (args.json && !args.check) throw new UsageError('--json goes with --check')
+    if (args.json) return printJson(status)
     if (!status.available || status.latest === null) {
       if (status.checkError) {
         throw new Error(`the registry could not be asked: ${status.checkError}`)

@@ -7,7 +7,7 @@ import { useResource } from '../../lib/use-resource'
 export interface ResultFilter {
   agentId?: string
   /** The conversation the files were delivered in. */
-  sessionId?: string
+  conversationId?: string
 }
 
 export interface ResultPages {
@@ -31,7 +31,7 @@ const PAGE = 100
 export function useResults(teamId: string, filter: ResultFilter, pageSize = 24): ResultPages {
   const { turnsEnded } = useActivity()
   const [wanted, setWanted] = useState(pageSize)
-  const key = `${teamId}|${filter.agentId ?? ''}|${filter.sessionId ?? ''}`
+  const key = `${teamId}|${filter.agentId ?? ''}|${filter.conversationId ?? ''}`
   // A new filter starts from the first page.
   // biome-ignore lint/correctness/useExhaustiveDependencies: `key` stands for the filter.
   useEffect(() => setWanted(pageSize), [key, pageSize])
@@ -48,7 +48,7 @@ export function useResults(teamId: string, filter: ResultFilter, pageSize = 24):
         })
         if (teamId) query.set('teamId', teamId)
         if (filter.agentId) query.set('agentId', filter.agentId)
-        if (filter.sessionId) query.set('sessionId', filter.sessionId)
+        if (filter.conversationId) query.set('conversationId', filter.conversationId)
         const page = await api<ResultListResponse>(`/api/results?${query}`, { signal })
         results.push(...page.results)
         total = page.total

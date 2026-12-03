@@ -181,7 +181,7 @@ test("the scratch daemon gets the providers' credentials and none of Bazilion's 
     BRAVE_API_KEY: 'BSA-test',
     FIRECRAWL_API_KEY: 'fc-test',
     BAZILION_BACKUP_DIR: '/backups',
-    BAZILION_BROWSER_ATTACH: 'true',
+    BAZILION_BROWSER: 'chrome',
     BAZILION_DAEMON_HOST: '0.0.0.0',
     BAZILION_DAEMON_PORT: '22946',
   }

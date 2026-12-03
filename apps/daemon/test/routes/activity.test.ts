@@ -111,7 +111,7 @@ test('questions, a paused queue, results and the last conversation change are co
   results.publish(env.db, {
     teamId: env.teamId,
     agentId,
-    sessionId: conversation.id,
+    conversationId: conversation.id,
     toolCallId: 'call',
     name: 'cover.png',
     mimeType: 'image/png',

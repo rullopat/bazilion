@@ -148,7 +148,7 @@ Agents. HTTP: `GET /api/agents/:id/jobs`,
 
 ## Dangerous-command approval
 
-`BAZILION_BASH_APPROVAL` (**Dangerous commands** on the Commands card): `off` runs them, `dangerous`
+`BAZILION_BASH_APPROVAL` (**Dangerous commands** on the Commands card): `off` runs them, `ask`
 asks you, and `review` asks a review model first. Commands a classifier flags pause for a decision:
 credential paths, recursive deletes or permission changes outside the Team, piping a download into
 a shell, uploads to remote hosts, `sudo` and environment dumps. The web chat shows **Allow once** /
@@ -167,8 +167,8 @@ and lets you change it. A rule applies only to a single simple command: one join
 **Commands allowed without asking** on the Tools page, with **Remove**, and in the CLI:
 
 ```sh
-bazilion approval rules [--agent <id>]
-bazilion approval rm <rule-id>
+bazilion approval rule list [--agent <agent>]
+bazilion approval rule rm <rule-id>
 ```
 
 With `review`, a flagged command first goes to the **Command review** model (Setup → Models, or

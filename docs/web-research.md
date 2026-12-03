@@ -46,8 +46,8 @@ The managed browser is separate from search; see [managed browser](browser-resea
 
 ## Configure the search backend
 
-`BAZILION_WEB_SEARCH_ROUTE` picks the backend: the **Web search** card under **Setup → Tools**
-(`/config/tools`), or `bazilion config set BAZILION_WEB_SEARCH_ROUTE <value>`:
+`BAZILION_WEB_SEARCH` picks the backend: the **Web search** card under **Setup → Tools**
+(`/config/tools`), or `bazilion config set BAZILION_WEB_SEARCH <value>`:
 
 | Value | Backend |
 | --- | --- |

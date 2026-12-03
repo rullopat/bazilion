@@ -44,7 +44,7 @@ export const usageCommand = defineCommand({
   args: {
     days: { type: 'string', default: '30', description: 'Days counted, today included' },
     all: { type: 'boolean', description: 'Count everything saved' },
-    agent: { type: 'string', description: 'Only this Agent (id)' },
+    agent: { type: 'string', description: 'Only this Agent (id, prefix or name)' },
     team: { type: 'string', description: 'Only this Team (id)' },
     daily: { type: 'boolean', description: 'Also list every day' },
     json: jsonFlag,

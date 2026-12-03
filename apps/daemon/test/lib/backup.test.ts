@@ -35,7 +35,7 @@ test('the backup snapshot keeps result bytes as they were when it was taken', as
   const resultId = results.publish(env.db, {
     teamId: env.teamId,
     agentId: agent.id,
-    sessionId: 'session',
+    conversationId: 'session',
     toolCallId: 'call',
     name: 'report.txt',
     mimeType: 'text/plain',

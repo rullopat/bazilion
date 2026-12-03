@@ -1,11 +1,11 @@
 {
   "id": "content-preparation",
   "name": "Content preparation — manual Mastodon handoff",
-  "userMd": "# Content preparation\n\nThis Team prepares Mastodon content for human review and manual handoff only. The coordinator is the user's contact. Topic, purpose, audience and timing must be confirmed before work; no brief or usage grant is prefilled. Store project briefs in Team memory, not as invented user preferences. No social credentials, posting, recurring triggers or automatic approval are authorized by creating this Team. The operator must supply the current same-Team role UUIDs from the canonical roster before delegation. Peer and scheduled turns use the same web_search route as chat. If required discovery is disabled or unavailable, report the blocker, never silently switch posture or call supplied-URL retrieval a search.\n",
+  "aboutYou": "# Content preparation\n\nThis Team prepares Mastodon content for human review and manual handoff only. The coordinator is the user's contact. Topic, purpose, audience and timing must be confirmed before work; no brief or usage grant is prefilled. Store project briefs in Team memory, not as invented user preferences. No social credentials, posting, recurring triggers or automatic approval are authorized by creating this Team. The operator must supply the current same-Team role UUIDs from the canonical roster before delegation. Peer and scheduled turns use the same web_search route as chat. If required discovery is disabled or unavailable, report the blocker, never silently switch posture or call supplied-URL retrieval a search.\n",
   "policyMode": "restricted",
   "slots": [
     {
-      "profileId": "content-coordinator",
+      "agentTemplate": "content-coordinator",
       "agentName": "Content Coordinator",
       "layoutPosition": {
         "x": 0,
@@ -13,7 +13,7 @@
       }
     },
     {
-      "profileId": "content-researcher",
+      "agentTemplate": "content-researcher",
       "agentName": "Content Researcher",
       "layoutPosition": {
         "x": 240,
@@ -21,7 +21,7 @@
       }
     },
     {
-      "profileId": "content-writer",
+      "agentTemplate": "content-writer",
       "agentName": "Content Writer",
       "layoutPosition": {
         "x": 240,
@@ -29,7 +29,7 @@
       }
     },
     {
-      "profileId": "content-designer",
+      "agentTemplate": "content-designer",
       "agentName": "Content Designer",
       "layoutPosition": {
         "x": 240,

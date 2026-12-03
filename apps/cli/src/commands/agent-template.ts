@@ -16,7 +16,16 @@ import type {
 import { PROFILE_FILES } from '@bazilion/api-types'
 import { defineCommand } from 'citty'
 import { createClient } from '../client.ts'
-import { apiPath, positional, printRows } from '../command-helpers.ts'
+import {
+  apiPath,
+  askFirst,
+  givenText,
+  positional,
+  printRows,
+  textFlags,
+  yesFlag,
+} from '../command-helpers.ts'
+import { UsageError } from '../errors.ts'
 
 const templateArg = positional('Agent template id')
 
@@ -126,21 +135,58 @@ const showCmd = defineCommand({
   },
 })
 
-const editCmd = defineCommand({
-  meta: { name: 'edit', description: "Open an Agent template's file in $EDITOR" },
+const fileNameArg = {
+  type: 'positional',
+  required: false,
+  default: 'SOUL.md',
+  description: `${PROFILE_FILES.join(', ')} (default SOUL.md)`,
+} as const
+
+function templateFile(name: string): ProfileFileName {
+  if (!(PROFILE_FILES as readonly string[]).includes(name)) {
+    throw new UsageError(
+      `no such file of a template: ${name}. Its files: ${PROFILE_FILES.join(', ')}`,
+    )
+  }
+  return name as ProfileFileName
+}
+
+const fileShowCmd = defineCommand({
+  meta: { name: 'show', description: "Print one of an Agent template's files" },
+  args: { id: templateArg, name: fileNameArg },
+  async run({ args }) {
+    const file = templateFile(args.name)
+    const { content } = await createClient().get<FileContentResponse>(
+      apiPath('profiles', args.id, 'files', file),
+    )
+    process.stdout.write(content)
+  },
+})
+
+const fileSetCmd = defineCommand({
+  meta: {
+    name: 'set',
+    description:
+      "Replace one of an Agent template's files (from --file, --from-stdin, or inline text)",
+  },
   args: {
     id: templateArg,
-    file: {
-      type: 'string',
-      default: 'SOUL.md',
-      description: `File: ${PROFILE_FILES.join(', ')} (default SOUL.md)`,
-    },
+    name: { ...fileNameArg, required: true, default: undefined },
+    ...textFlags,
   },
   async run({ args }) {
-    if (!(PROFILE_FILES as readonly string[]).includes(args.file)) {
-      throw new Error(`unsupported file: ${args.file}. Allowed: ${PROFILE_FILES.join(', ')}`)
-    }
-    const file = args.file as ProfileFileName
+    const file = templateFile(args.name)
+    const body: PutFileRequest = { content: await givenText(args) }
+    await createClient().put(apiPath('profiles', args.id, 'files', file), body)
+    console.log(`saved ${file} of Agent template ${args.id}`)
+  },
+})
+
+const fileEditCmd = defineCommand({
+  meta: { name: 'edit', description: "Open one of an Agent template's files in $EDITOR" },
+  args: { id: templateArg, name: fileNameArg },
+  async run({ args }) {
+    const file = templateFile(args.name)
     const client = createClient()
     const path = apiPath('profiles', args.id, 'files', file)
     const { content } = await client.get<FileContentResponse>(path)
@@ -168,10 +214,18 @@ const editCmd = defineCommand({
   },
 })
 
-const updateCmd = defineCommand({
+const fileCmd = defineCommand({
   meta: {
-    name: 'update',
-    description: "Update an Agent template's settings (name, model, skills-mode, skills)",
+    name: 'file',
+    description: "An Agent template's files: SOUL.md, IDENTITY.md, BOOTSTRAP.md",
+  },
+  subCommands: { show: fileShowCmd, set: fileSetCmd, edit: fileEditCmd },
+})
+
+const editCmd = defineCommand({
+  meta: {
+    name: 'edit',
+    description: "Change an Agent template's settings (name, model, skills-mode, skills)",
   },
   args: {
     id: templateArg,
@@ -191,19 +245,21 @@ const updateCmd = defineCommand({
     if (mode !== undefined) body.skillsMode = mode
     if (args.skills !== undefined) body.defaultSkills = splitCsv(args.skills) ?? []
     if (Object.keys(body).length === 0) {
-      throw new Error(
-        'nothing to update — pass at least one of --name/--model/--skills-mode/--skills',
+      throw new UsageError(
+        'nothing to change: give at least one of --name, --model, --skills-mode, --skills',
       )
     }
     const profile = await createClient().patch<Profile>(apiPath('profiles', args.id), body)
-    console.log(`updated Agent template ${profile.id}`)
+    console.log(`changed Agent template ${profile.id}`)
   },
 })
 
-const deleteCmd = defineCommand({
-  meta: { name: 'delete', description: 'Permanently delete an Agent template and its files' },
-  args: { id: templateArg },
+const rmCmd = defineCommand({
+  meta: { name: 'rm', description: 'Delete an Agent template and its files, for good' },
+  args: { id: templateArg, yes: yesFlag },
   async run({ args }) {
+    const question = `Delete Agent template ${args.id} and its files, for good?`
+    if (!(await askFirst(args.yes, question))) return console.log('nothing was changed')
     await createClient().del(apiPath('profiles', args.id))
     console.log(`deleted Agent template ${args.id}`)
   },
@@ -216,7 +272,7 @@ export const agentTemplateCommand = defineCommand({
     list: listCmd,
     show: showCmd,
     edit: editCmd,
-    update: updateCmd,
-    delete: deleteCmd,
+    file: fileCmd,
+    rm: rmCmd,
   },
 })

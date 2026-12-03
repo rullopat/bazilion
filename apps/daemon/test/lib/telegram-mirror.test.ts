@@ -315,7 +315,7 @@ describe('mirrorAgentTurnFrame', () => {
     const saved = results.publish(env.db, {
       teamId: env.teamId,
       agentId: a.id,
-      sessionId: 'session',
+      conversationId: 'session',
       toolCallId: 'call',
       name: 'report.pdf',
       mimeType: 'application/pdf',
@@ -389,7 +389,7 @@ describe('mirrorAgentTurnFrame', () => {
     const saved = results.publish(env.db, {
       teamId: env.teamId,
       agentId: agent.id,
-      sessionId: 'session',
+      conversationId: 'session',
       toolCallId: 'call',
       name: 'report.txt',
       mimeType: 'text/plain',

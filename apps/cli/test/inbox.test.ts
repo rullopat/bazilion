@@ -84,7 +84,7 @@ test('inbox list --unread filters out read messages', async () => {
   const id1 = firstIdFromSend(s1.stdout)
   await server.cli(['send', a, b, 'two'])
 
-  await server.cli(['inbox', 'read', id1])
+  await server.cli(['inbox', 'mark-read', id1])
 
   const all = await server.cli(['inbox', 'list', b])
   expect(parseInboxIds(all.stdout).length).toBe(2)
@@ -107,7 +107,7 @@ test('inbox show prints message body', async () => {
   expect(r.stdout).toContain(`from:      ${a}`)
 })
 
-test('inbox read marks a message read', async () => {
+test('inbox mark-read marks a message read', async () => {
   const { a, b } = await spawnTwoAgents()
   const s = await server.cli(['send', a, b, 'mark me'])
   const id = firstIdFromSend(s.stdout)
@@ -115,7 +115,7 @@ test('inbox read marks a message read', async () => {
   const before = await server.cli(['inbox', 'show', id])
   expect(before.stdout).toContain('read:      (unread)')
 
-  const r = await server.cli(['inbox', 'read', id])
+  const r = await server.cli(['inbox', 'mark-read', id])
   expect(r.exitCode).toBe(0)
   expect(r.stdout).toContain(`marked read: ${id}`)
 
@@ -189,20 +189,22 @@ test('inbox lists the exchanges going on, stops one, and lists the stopped ones'
   // The same message to the same Agent in the exchange: not delivered.
   expect((await post(again)).status).toBe(409)
 
-  const exchanges = await server.cli(['inbox', 'exchanges', 'default'])
+  const exchanges = await server.cli(['team', 'exchange', 'list', 'default'])
   expect(exchanges.exitCode, exchanges.stderr).toBe(0)
   expect(exchanges.stdout).toContain(firstId)
   expect(exchanges.stdout).toContain('2 messages')
   expect(exchanges.stdout).toContain('waiting to be read')
 
-  const stop = await server.cli(['inbox', 'stop', firstId])
+  const stop = await server.cli(['team', 'exchange', 'stop', firstId])
   expect(stop.stdout).toContain(
     `stopped exchange ${firstId}: 0 turns stopped, 2 unread messages not delivered`,
   )
-  expect((await server.cli(['inbox', 'exchanges', 'default'])).stdout).toContain(
+  expect((await server.cli(['team', 'exchange', 'list', 'default'])).stdout).toContain(
     '(no exchange going on)',
   )
-  expect((await server.cli(['inbox', 'stop', firstId])).stdout).toContain('was stopped already')
+  expect((await server.cli(['team', 'exchange', 'stop', firstId])).stdout).toContain(
+    'was stopped already',
+  )
 
   const stopped = await server.cli(['inbox', 'stopped', a])
   expect(stopped.exitCode).toBe(0)

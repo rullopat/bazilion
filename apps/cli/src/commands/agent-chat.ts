@@ -15,7 +15,7 @@ import type {
 import { defineCommand } from 'citty'
 import { type BazilionClient, createClient } from '../client.ts'
 import { agentArg, apiPath, loadAttachments, terminalSafe } from '../command-helpers.ts'
-import { printError } from '../errors.ts'
+import { exitCodeForError, printError } from '../errors.ts'
 import { promptForQuestion, type QuestionPrompt } from '../question-prompt.ts'
 
 export interface PrintState {
@@ -362,6 +362,8 @@ export const chatCommand = defineCommand({
             await streamTurn(client, resolved.agent.id, buildChatRequest(message, undefined, mode))
           } catch (err) {
             printError(err)
+            // The other lines are still sent; the exit status says that one failed.
+            process.exitCode = exitCodeForError(err)
           }
         }
         // Piped input usually ends during the first turn; its remaining lines are still read.

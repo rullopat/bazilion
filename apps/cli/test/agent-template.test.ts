@@ -53,7 +53,7 @@ test('profile update switches model and skills-mode', async () => {
   ])
   const r = await server.cli([
     'agent-template',
-    'update',
+    'edit',
     'to-update',
     '--model',
     'anthropic:claude-opus-4-7',

@@ -37,7 +37,7 @@ function addDevice(label: string): string {
 }
 
 test('no device yet: the list says how one is added, and a test reaches none', async () => {
-  const listed = await server.cli(['notification', 'devices'])
+  const listed = await server.cli(['notification', 'device', 'list'])
   expect(listed.exitCode).toBe(0)
   expect(listed.stdout).toMatch(/no device is notified/)
   const tested = await server.cli(['notification', 'test'])
@@ -48,14 +48,14 @@ test('no device yet: the list says how one is added, and a test reaches none', a
 test('a device is listed with what its browser called it, tested and removed', async () => {
   // A label is a text from outside: what would drive the terminal is shown, not sent.
   const id = addDevice('Chrome on \u001b[31mAndroid')
-  const listed = await server.cli(['notification', 'devices'])
+  const listed = await server.cli(['notification', 'device', 'list'])
   expect(listed.exitCode).toBe(0)
   expect(listed.stdout).toContain(id)
   expect(listed.stdout).toMatch(/Chrome on .*Android/)
   expect(listed.stdout).not.toContain('\u001b')
   expect(listed.stdout).toMatch(/last notified never/)
 
-  const json = await server.cli(['notification', 'devices', '--json'])
+  const json = await server.cli(['notification', 'device', 'list', '--json'])
   expect(JSON.parse(json.stdout)).toMatchObject([{ id, current: false, lastSentAt: null }])
   // Nothing a device is sent with leaves the daemon.
   expect(json.stdout).not.toMatch(/127\.0\.0\.1|p256dh/)
@@ -64,12 +64,14 @@ test('a device is listed with what its browser called it, tested and removed', a
   const tested = await server.cli(['notification', 'test', '--device', id])
   expect(tested.exitCode).toBe(1)
   expect(tested.stdout).toMatch(/not reached: Chrome on .*Android/)
-  expect((await server.cli(['notification', 'devices'])).stdout).toMatch(/not reached: /)
+  expect((await server.cli(['notification', 'device', 'list'])).stdout).toMatch(/not reached: /)
 
-  const removed = await server.cli(['notification', 'remove-device', id])
+  const removed = await server.cli(['notification', 'device', 'rm', id])
   expect(removed.exitCode).toBe(0)
-  expect((await server.cli(['notification', 'devices'])).stdout).toMatch(/no device is notified/)
-  const again = await server.cli(['notification', 'remove-device', id])
+  expect((await server.cli(['notification', 'device', 'list'])).stdout).toMatch(
+    /no device is notified/,
+  )
+  const again = await server.cli(['notification', 'device', 'rm', id])
   expect(again.exitCode).not.toBe(0)
   expect(again.stderr).toMatch(/no such device/)
   const unknown = await server.cli(['notification', 'test', '--device', 'nope'])

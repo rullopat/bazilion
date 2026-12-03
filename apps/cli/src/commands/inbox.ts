@@ -63,7 +63,7 @@ const showCmd = defineCommand({
 })
 
 const readCmd = defineCommand({
-  meta: { name: 'read', description: 'Mark a message as read' },
+  meta: { name: 'mark-read', description: 'Mark a message as read' },
   args: { id: messageArg },
   async run({ args }) {
     await createClient().patch<Message>(apiPath('messages', args.id), { read: true })
@@ -112,9 +112,9 @@ const stoppedCmd = defineCommand({
   },
 })
 
-const exchangesCmd = defineCommand({
+export const exchangeListCmd = defineCommand({
   meta: {
-    name: 'exchanges',
+    name: 'list',
     description: "List the exchanges between a Team's Agents going on now, with what each used",
   },
   args: { team: teamArg },
@@ -140,12 +140,12 @@ const exchangesCmd = defineCommand({
   },
 })
 
-const stopCmd = defineCommand({
+export const exchangeStopCmd = defineCommand({
   meta: {
     name: 'stop',
     description: 'Stop an exchange between Agents: its turns stop and nothing in it is delivered',
   },
-  args: { exchange: positional('Exchange id (see: bazilion inbox exchanges <team>)') },
+  args: { exchange: positional('Exchange id (see: bazilion team exchange list <team>)') },
   async run({ args }) {
     const result = await createClient().post<StopExchangeResponse>(
       apiPath('exchanges', args.exchange, 'stop'),
@@ -163,13 +163,14 @@ const stopCmd = defineCommand({
 })
 
 export const inboxCommand = defineCommand({
-  meta: { name: 'inbox', description: 'Inspect agent inboxes and the exchanges between Agents' },
+  meta: {
+    name: 'inbox',
+    description: "An Agent's messages from other Agents, and the exchanges it was stopped in",
+  },
   subCommands: {
     list: listCmd,
     show: showCmd,
-    read: readCmd,
-    exchanges: exchangesCmd,
-    stop: stopCmd,
+    'mark-read': readCmd,
     stopped: stoppedCmd,
   },
 })

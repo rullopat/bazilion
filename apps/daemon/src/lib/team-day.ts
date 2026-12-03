@@ -74,7 +74,7 @@ export function teamDay(
       agentName: name.get(result.agentId) ?? result.agentId,
       text: result.name,
       resultId: result.id,
-      conversationId: result.sessionId,
+      conversationId: result.conversationId,
     })
   }
 

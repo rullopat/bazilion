@@ -120,12 +120,17 @@ describe('uninstall', () => {
   })
 
   it('asks once and deletes nothing unless the answer is yes', () => {
-    for (const input of ['n\n', '', 'later\n']) {
+    for (const input of ['n\n', 'later\n']) {
       const declined = runUninstall([], home, input)
       expect(declined.exitCode, declined.stderr).toBe(0)
-      expect(declined.stdout).toContain('aborted')
+      expect(declined.stdout).toContain('nothing was changed')
       expect(existsSync(join(home, 'auth.json'))).toBe(true)
     }
+    // No answer at all, as from a script: refused, so that the script says --yes.
+    const unanswered = runUninstall([], home, '')
+    expect(unanswered.exitCode).toBe(2)
+    expect(unanswered.stderr).toContain('pass --yes')
+    expect(existsSync(join(home, 'auth.json'))).toBe(true)
     const all = runUninstall(['--all'], home, 'n\n')
     expect(all.stdout).toContain(
       `delete all Bazilion data in ${home}, installed skills included? [y/N]`,

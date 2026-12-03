@@ -20,16 +20,16 @@ const browser: ServiceCard = {
   displayName: 'Browser',
   fields: [
     field('BAZILION_BROWSER_ENABLED', { input: yesNo, effective: 'true' }),
-    field('BAZILION_BROWSER_ATTACH', {
+    field('BAZILION_BROWSER', {
       input: {
         type: 'choice',
-        default: 'false',
+        default: 'own',
         options: [
-          { value: 'false', label: 'Its own' },
-          { value: 'true', label: 'Mine' },
+          { value: 'own', label: 'Its own' },
+          { value: 'chrome', label: 'Mine' },
         ],
       },
-      effective: 'false',
+      effective: 'own',
       when: [enabled],
     }),
     field('BAZILION_BROWSER_IDLE_MS', {
@@ -47,10 +47,10 @@ const browser: ServiceCard = {
     field('BAZILION_BROWSER_EXECUTABLE_PATH', {
       set: true,
       value: '/usr/bin/chromium',
-      when: [enabled, { envVar: 'BAZILION_BROWSER_ATTACH', is: ['false'] }],
+      when: [enabled, { envVar: 'BAZILION_BROWSER', is: ['own'] }],
     }),
     field('BAZILION_BROWSER_ATTACH_URL', {
-      when: [enabled, { envVar: 'BAZILION_BROWSER_ATTACH', is: ['true'] }],
+      when: [enabled, { envVar: 'BAZILION_BROWSER', is: ['chrome'] }],
     }),
   ],
 }
@@ -71,7 +71,7 @@ test('a card opens on what is in effect, numbers in the unit people read', () =>
   expect(initialDraft(browser)).toEqual({
     values: {
       BAZILION_BROWSER_ENABLED: 'true',
-      BAZILION_BROWSER_ATTACH: 'false',
+      BAZILION_BROWSER: 'own',
       BAZILION_BROWSER_IDLE_MS: '15',
       BAZILION_BROWSER_EXECUTABLE_PATH: '/usr/bin/chromium',
       BAZILION_BROWSER_ATTACH_URL: '',
@@ -91,12 +91,12 @@ test('only what changed is sent, as it is stored', () => {
     changedValues(
       browser,
       typed(browser, {
-        BAZILION_BROWSER_ATTACH: 'true',
+        BAZILION_BROWSER: 'chrome',
         BAZILION_BROWSER_ATTACH_URL: ' http://127.0.0.1:9222 ',
       }),
     ),
   ).toEqual({
-    BAZILION_BROWSER_ATTACH: 'true',
+    BAZILION_BROWSER: 'chrome',
     BAZILION_BROWSER_ATTACH_URL: 'http://127.0.0.1:9222',
   })
   // Clearing a text field removes the setting.
@@ -111,12 +111,12 @@ test('a setting that does not matter with the choices made is neither shown nor 
     browser.fields.filter((entry) => applies(entry, off)).map((entry) => entry.envVar),
   ).toEqual(['BAZILION_BROWSER_ENABLED'])
   expect(changedValues(browser, off)).toEqual({ BAZILION_BROWSER_ENABLED: 'false' })
-  const mine = typed(browser, { BAZILION_BROWSER_ATTACH: 'true' })
+  const mine = typed(browser, { BAZILION_BROWSER: 'chrome' })
   expect(
     browser.fields.filter((entry) => applies(entry, mine)).map((entry) => entry.envVar),
   ).toEqual([
     'BAZILION_BROWSER_ENABLED',
-    'BAZILION_BROWSER_ATTACH',
+    'BAZILION_BROWSER',
     'BAZILION_BROWSER_IDLE_MS',
     'BAZILION_BROWSER_ATTACH_URL',
   ])
@@ -153,7 +153,7 @@ test('a stored value the daemon cannot use is replaced by what the card shows', 
     displayName: 'Commands',
     fields: [
       field('BAZILION_BASH_APPROVAL', {
-        input: { type: 'switch', on: 'dangerous', off: 'off', default: false },
+        input: { type: 'switch', on: 'ask', off: 'off', default: false },
         set: true,
         value: 'Dangerous',
         effective: 'off',

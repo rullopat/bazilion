@@ -9,15 +9,15 @@ import { isToolCallId } from '../tool-call-id.ts'
 export const MAX_RESULT_BYTES = 25 * 1024 * 1024
 export const MAX_RETAINED_RESULT_BYTES = 1024 * 1024 * 1024
 
-const columns = `id, team_id AS teamId, agent_id AS agentId, session_id AS sessionId,
+const columns = `id, team_id AS teamId, agent_id AS agentId, session_id AS conversationId,
   tool_call_id AS toolCallId, source_index AS sourceIndex, name, mime_type AS mimeType,
-  byte_length AS byteLength, sha256, image_model AS imageModel, created_at AS createdAt`
+  byte_length AS byteLength, sha256, image_model AS model, created_at AS createdAt`
 
 export interface PublishResultInput {
   teamId: string
   agentId: string
   /** The conversation and tool call that produced the file. */
-  sessionId: string
+  conversationId: string
   toolCallId: string
   /** Position of an image among those one image_generate call returned; 0 otherwise. */
   sourceIndex?: number
@@ -25,7 +25,7 @@ export interface PublishResultInput {
   mimeType: string
   bytes: Uint8Array
   /** The model that made it: a picture, a video, a sound, speech. */
-  imageModel?: string
+  model?: string
 }
 
 export function get(db: BazilionDb, id: string): AgentResult | null {
@@ -59,7 +59,7 @@ export function publish(db: BazilionDb, input: PublishResultInput): AgentResult 
         `SELECT id FROM agent_results
          WHERE agent_id = ? AND session_id = ? AND tool_call_id = ? AND source_index = ?`,
       )
-      .get(input.agentId, input.sessionId, input.toolCallId, sourceIndex)
+      .get(input.agentId, input.conversationId, input.toolCallId, sourceIndex)
     if (existing) return get(db, existing.id) as AgentResult
     const retained =
       db.raw
@@ -81,14 +81,14 @@ export function publish(db: BazilionDb, input: PublishResultInput): AgentResult 
         id,
         input.teamId,
         input.agentId,
-        input.sessionId,
+        input.conversationId,
         input.toolCallId,
         sourceIndex,
         input.name,
         input.mimeType,
         bytes.byteLength,
         createHash('sha256').update(bytes).digest('hex'),
-        input.imageModel ?? null,
+        input.model ?? null,
         Date.now(),
         bytes,
       ],
@@ -116,7 +116,7 @@ export interface ResultFilter {
   teamId?: string
   agentId?: string
   /** The conversation the files were delivered in. */
-  sessionId?: string
+  conversationId?: string
 }
 
 function whereClause(filter: ResultFilter): { sql: string; params: string[] } {
@@ -125,7 +125,7 @@ function whereClause(filter: ResultFilter): { sql: string; params: string[] } {
   for (const [column, value] of [
     ['team_id', filter.teamId],
     ['agent_id', filter.agentId],
-    ['session_id', filter.sessionId],
+    ['session_id', filter.conversationId],
   ] as const) {
     if (value === undefined) continue
     where.push(`${column} = ?`)

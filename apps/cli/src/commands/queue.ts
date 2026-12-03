@@ -45,7 +45,7 @@ const edit = defineCommand({
 })
 
 const remove = defineCommand({
-  meta: { name: 'remove', description: 'Remove a follow-up that is not running' },
+  meta: { name: 'rm', description: 'Remove a follow-up that is not running' },
   args: { agent: agentArg, id: itemArg },
   async run({ args }) {
     printJson(await createClient().queue(args.agent).remove(args.id))
@@ -67,5 +67,5 @@ function control(paused: boolean) {
 
 export const queueCommand = defineCommand({
   meta: { name: 'queue', description: 'Follow-ups: input that waits for the Agent’s current turn' },
-  subCommands: { list, add, edit, remove, pause: control(true), resume: control(false) },
+  subCommands: { list, add, edit, rm: remove, pause: control(true), resume: control(false) },
 })

@@ -8,7 +8,7 @@ import type {
 } from '@bazilion/api-types'
 import { defineCommand } from 'citty'
 import { createClient } from '../client.ts'
-import { agentArg, apiPath, confirm, printJson } from '../command-helpers.ts'
+import { agentArg, apiPath, askFirst, printJson, yesFlag } from '../command-helpers.ts'
 
 function formatBytes(n: number): string {
   if (n < 1024) return `${n} B`
@@ -149,14 +149,14 @@ const chatCompactCmd = defineCommand({
       type: 'string',
       description: 'Optional extra guidance prepended to the summarizer prompt',
     },
-    force: { type: 'boolean', description: 'Skip the y/N prompt' },
+    yes: yesFlag,
   },
   async run({ args }) {
     const body: ChatCompactRequest = args.instructions
       ? { customInstructions: args.instructions }
       : {}
     const question = `compact chat history for ${args.id}? head turns become a summary; tail is preserved.`
-    if (!args.force && !(await confirm(question))) return console.log('aborted')
+    if (!(await askFirst(args.yes, question))) return console.log('nothing was changed')
     const res = await createClient().post<ChatCompactResponse>(
       apiPath('agents', args.id, 'chat', 'compact'),
       body,

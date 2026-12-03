@@ -421,7 +421,7 @@ export interface ModelsResponse {
     /** `provider:model`, or null for none. */
     selected: string | null
     /** BAZILION_BASH_APPROVAL: only `review` asks the model. */
-    approvalMode: 'off' | 'dangerous' | 'review'
+    approvalMode: 'off' | 'ask' | 'review'
   }
 }
 

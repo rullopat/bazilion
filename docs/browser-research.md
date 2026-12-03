@@ -13,7 +13,7 @@ Agent which one to use in a conversation: see
 
 ## Its own or yours, per conversation
 
-**Which browser, unless you say otherwise** on the **Browser** card (`BAZILION_BROWSER_ATTACH`) is
+**Which browser, unless you say otherwise** on the **Browser** card (`BAZILION_BROWSER`) is
 where every conversation starts: the Agent's own browser unless you change it. In a conversation,
 ask the Agent to "use my Chrome" or "use your own browser": it switches with `browser_use`, and its
 browser tools work there for the rest of that conversation, in later turns too. Other conversations
@@ -29,8 +29,8 @@ keep the default.
   browser.
 - A helper starts in the browser of the conversation that started it; it cannot move to your
   Chrome itself, since nobody can approve that in a helper's turn.
-- Your Chrome is reached when the Agent switches, so a Chrome that has not allowed remote debugging
-  says so then.
+- Your Chrome is reached when the Agent switches, so a Chrome without Bazilion's extension
+  connected says so then.
 - An Agent works in one browser at a time: switching closes the other one; its profile and logins
   stay. **Browser** in the Agent's side panel names the one it is using.
 
@@ -83,7 +83,7 @@ are under **More settings**, or with `bazilion config set <KEY> <value>`:
 | --- | --- | --- |
 | `BAZILION_BROWSER_ENABLED` | `true` | Give Agent turns the browser tools. |
 | `BAZILION_BROWSER_EXECUTABLE_PATH` | discovery | Browser binary to run. Without it: see [Which browser](#which-browser). |
-| `BAZILION_BROWSER_ATTACH` | `false` | `true` makes conversations start in [your running browser](#your-running-browser); a conversation can [switch](#its-own-or-yours-per-conversation). |
+| `BAZILION_BROWSER` | `own` | `chrome` makes conversations start in [your running browser](#your-running-browser); a conversation can [switch](#its-own-or-yours-per-conversation). |
 | `BAZILION_BROWSER_ATTACH_URL` | extension | DevTools address of a browser started with a debugging port, such as `http://127.0.0.1:9222`, used instead of your Chrome. Without it, Agents work in your Chrome through [Bazilion's extension](#your-running-browser). |
 | `BAZILION_BROWSER_TAB_GROUPS` | `bazilion` | In your Chrome, Agents' tabs go into one tab group, "Bazilion"; `team` gives each Team a group of its own. |
 | `BAZILION_BROWSER_HEADLESS` | `true` | `false` opens a visible window on the desktop the daemon runs in. Not used with a running browser. |
@@ -92,7 +92,7 @@ are under **More settings**, or with `bazilion config set <KEY> <value>`:
 | `BAZILION_BROWSER_MAX_SESSIONS` | `4` | Browsers running at the same time. |
 
 Changes apply from the Agent's next turn. A new executable, `BAZILION_BROWSER_HEADLESS`,
-`BAZILION_BROWSER_ATTACH`, `BAZILION_BROWSER_ATTACH_URL`, `BAZILION_BROWSER_TAB_GROUPS` or
+`BAZILION_BROWSER`, `BAZILION_BROWSER_ATTACH_URL`, `BAZILION_BROWSER_TAB_GROUPS` or
 `BAZILION_BROWSER_ALLOW_PRIVATE_NETWORK` value restarts a running browser at its next action; the
 other settings need no restart.
 
@@ -102,7 +102,7 @@ profile.
 
 ## Your running browser
 
-With `BAZILION_BROWSER_ATTACH=true`, or in a conversation you switched to it, Agents work in your
+With `BAZILION_BROWSER=chrome`, or in a conversation you switched to it, Agents work in your
 Chrome, signed in wherever you are, through Bazilion's extension. Once it is added, Chrome asks
 nothing: not after Bazilion updates or restarts, nor after Chrome or the computer does.
 
@@ -115,7 +115,7 @@ nothing: not after Bazilion updates or restarts, nor after Chrome or the compute
    **Developer mode** on: with it off, Chrome's Safety check lists the extension as one it cannot
    verify and suggests removing it.
 2. Choose **My running Chrome** on the **Browser** card, or run
-   `bazilion config set BAZILION_BROWSER_ATTACH true`; or ask an Agent in a conversation to use
+   `bazilion config set BAZILION_BROWSER chrome`; or ask an Agent in a conversation to use
    your Chrome.
 
 An Agent asked to use your Chrome while the extension is not connected asks you nothing: it

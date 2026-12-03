@@ -1,4 +1,4 @@
-// BAZILION_BROWSER_ATTACH: agents work in a browser that is already running (the operator's own
+// BAZILION_BROWSER=chrome: agents work in a browser that is already running (the operator's own
 // Chrome, with its logins) instead of one Bazilion starts. Unless BAZILION_BROWSER_ATTACH_URL names
 // a browser started with a debugging port of its own, that is the Chrome where the operator added
 // Bazilion's extension (extension-link.ts, extension-relay.ts), which Chrome never asks about

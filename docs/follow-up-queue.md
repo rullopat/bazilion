@@ -33,7 +33,7 @@ follow-up waits or another turn runs.
 bazilion queue list <agent>                     # waiting, running and failed, and turnActive
 bazilion queue add <agent> --message 'Review the next section' [--file ./report.txt] [--image ./chart.png]
 bazilion queue edit <agent> <item> --message 'Revised request'   # text only; attachments stay
-bazilion queue remove <agent> <item>
+bazilion queue rm <agent> <item>
 bazilion queue pause <agent>
 bazilion queue resume <agent>
 bazilion agent cancel <agent>                   # Stop: pauses the queue when follow-ups wait

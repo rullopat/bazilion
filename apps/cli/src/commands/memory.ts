@@ -1,7 +1,7 @@
 import type { MemoryEntry, MemoryHit } from '@bazilion/api-types'
 import { defineCommand } from 'citty'
 import { createClient } from '../client.ts'
-import { apiPath, positional, teamArg } from '../command-helpers.ts'
+import { apiPath, askFirst, positional, teamArg, yesFlag } from '../command-helpers.ts'
 
 const keyArg = positional('Memory key (path under memory/, ending in .md)')
 
@@ -20,7 +20,7 @@ const writeCmd = defineCommand({
 })
 
 const readCmd = defineCommand({
-  meta: { name: 'read', description: "Read an entry from a team's shared memory" },
+  meta: { name: 'show', description: "Print an entry of a team's shared memory" },
   args: { team: teamArg, key: keyArg },
   async run({ args }) {
     const entry = await createClient().get<MemoryEntry>(entryPath(args.team, args.key))
@@ -68,8 +68,10 @@ const listCmd = defineCommand({
 
 const rmCmd = defineCommand({
   meta: { name: 'rm', description: "Remove an entry from a team's shared memory" },
-  args: { team: teamArg, key: keyArg },
+  args: { team: teamArg, key: keyArg, yes: yesFlag },
   async run({ args }) {
+    const question = `Delete the note ${args.key} of Team ${args.team}?`
+    if (!(await askFirst(args.yes, question))) return console.log('nothing was changed')
     await createClient().del(entryPath(args.team, args.key))
     console.log(`removed ${args.key}`)
   },
@@ -82,7 +84,7 @@ export const memoryCommand = defineCommand({
   },
   subCommands: {
     write: writeCmd,
-    read: readCmd,
+    show: readCmd,
     search: searchCmd,
     list: listCmd,
     rm: rmCmd,

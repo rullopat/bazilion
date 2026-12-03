@@ -28,7 +28,7 @@ test('a common connection is added with its token kept secret, and its tools can
   ])
   expect(added.exitCode, added.stderr).toBe(0)
   const id = added.stdout.split('\t')[0] ?? ''
-  const shown = await server.cli(['mcp', 'show', id])
+  const shown = await server.cli(['mcp', 'show', id, '--json'])
   expect(shown.stdout).toContain('"NOTION_TOKEN"')
   expect(shown.stdout).toContain('"@notionhq/notion-mcp-server"')
   expect(shown.stdout).not.toContain('ntn_PRIVATE_VALUE')

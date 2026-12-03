@@ -10,10 +10,15 @@ It is the **Attention** page of the web UI, which says how much is open, filters
 and severity, links each item to where it is dealt with (**Answer** and **Decide** open the
 Agent's conversation) and keeps itself current; and `bazilion attention list|summary`. The top
 bar's **Attention** shows how many items are open and stays current on every page, and the
-browser tab counts the ones waiting for you. Failures and Agents going round in circles can be acknowledged
-(`bazilion attention acknowledge <key> --yes`, or `acknowledge-all`); questions, commands,
-proposals and paused queues leave the list when you act on them, and a question or a command also
-leaves it when it stops waiting.
+browser tab counts the ones waiting for you. Failures and stopped exchanges can be acknowledged
+(`bazilion attention acknowledge <key>`, or `acknowledge-all`, which asks first); questions,
+commands and interrupted follow-ups leave the list when you act on them, and a question or a
+command also leaves it when it stops waiting.
+
+The kinds, as `bazilion attention list --kind` and `telegram notices set --kinds` take them:
+`agent_question` and `command_approval` (an Agent waits for you), `turn_failure`,
+`schedule_failure`, `exchange_stopped` (an exchange between Agents stopped, because one repeated a
+message or because you stopped it) and `queue_interrupted`.
 
 Questions and commands live in the daemon's memory while their turn waits, so a daemon restart
 ends them; they are never acknowledged and never sent as Attention notifications. They reach you
@@ -54,12 +59,12 @@ On the web: **Attention notifications** under **Setup → Telegram** (`/config/t
 it on, pick the kinds, optionally set quiet hours, and save. From the CLI:
 
 ```sh
-bazilion notification settings
-bazilion notification configure --enable
-bazilion notification configure --kinds turn_failure,trigger_failure
-bazilion notification configure --quiet-start 22:00 --quiet-end 07:00 --timezone Europe/Warsaw
-bazilion notification configure --clear-quiet-hours
-bazilion notification configure --disable
+bazilion telegram notices show
+bazilion telegram notices set --enable
+bazilion telegram notices set --kinds turn_failure,schedule_failure
+bazilion telegram notices set --quiet-start 22:00 --quiet-end 07:00 --timezone Europe/Warsaw
+bazilion telegram notices set --clear-quiet-hours
+bazilion telegram notices set --disable
 ```
 
 ### How sending works

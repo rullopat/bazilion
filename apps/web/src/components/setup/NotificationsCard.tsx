@@ -15,8 +15,8 @@ import { CheckboxRow, Problem, SaveBar, SwitchRow, saveStatus, TextField } from 
 import { CardBody, CardForm, Chip, Notice, SetupCard, Waiting } from '../ui/parts'
 
 const KINDS: Record<AttentionRecordedKind, string> = {
-  trigger_failure: 'Scheduled trigger failures',
-  agent_loop_break: 'Agents going round in circles',
+  schedule_failure: 'Schedule failures',
+  exchange_stopped: 'Exchanges stopped',
   queue_interrupted: 'Queues paused after restart',
   turn_failure: 'Failed background turns',
 }

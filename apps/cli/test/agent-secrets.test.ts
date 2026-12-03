@@ -61,7 +61,7 @@ test('a stored secret is in the commands by name, and the model and transcript n
     'set',
     agent,
     'GITHUB_TOKEN',
-    '--from-file',
+    '--file',
     file,
     '--hosts',
     'api.github.com',
@@ -109,7 +109,7 @@ test('a stored secret is in the commands by name, and the model and transcript n
   expect(said[0]).toContain('The job printed [REDACTED]')
   expect(said[0]).not.toContain(VALUE)
 
-  const rm = await server.cli(['agent', 'secret', 'rm', agent, 'GITHUB_TOKEN'])
+  const rm = await server.cli(['agent', 'secret', 'rm', agent, 'GITHUB_TOKEN', '--yes'])
   expect(rm.exitCode, rm.stderr).toBe(0)
   expect((await server.cli(['agent', 'secret', 'list', agent])).stdout).toContain('(no secrets)')
 })
@@ -172,15 +172,7 @@ test('secret_request shows a card, and storing the secret answers it', async () 
 
   const file = join(server.home, '..', 'sentry.txt')
   writeFileSync(file, 'sntrys_value_abcdef')
-  const set = await server.cli([
-    'agent',
-    'secret',
-    'set',
-    agent,
-    'SENTRY_TOKEN',
-    '--from-file',
-    file,
-  ])
+  const set = await server.cli(['agent', 'secret', 'set', agent, 'SENTRY_TOKEN', '--file', file])
   expect(set.exitCode, set.stderr).toBe(0)
   // The card's reason comes with it; its hosts only when given here.
   expect(set.stdout).toContain(

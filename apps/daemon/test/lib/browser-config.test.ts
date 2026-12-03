@@ -54,14 +54,14 @@ test('invalid numeric limits fall back to the defaults', () => {
   expect(config.maxSessions).toBe(4)
 })
 
-test('BAZILION_BROWSER_ATTACH turns on the running browser, with an optional address', () => {
-  expect(resolveBrowserConfig({ BAZILION_BROWSER_ATTACH: 'true' }).attach).toBe(true)
-  expect(resolveBrowserConfig({ BAZILION_BROWSER_ATTACH: 'true' }).attachUrl).toBeUndefined()
+test('BAZILION_BROWSER turns on the running browser, with an optional address', () => {
+  expect(resolveBrowserConfig({ BAZILION_BROWSER: 'chrome' }).attach).toBe(true)
+  expect(resolveBrowserConfig({ BAZILION_BROWSER: 'chrome' }).attachUrl).toBeUndefined()
   expect(
     resolveBrowserConfig({
-      BAZILION_BROWSER_ATTACH: 'true',
+      BAZILION_BROWSER: 'chrome',
       BAZILION_BROWSER_ATTACH_URL: ' http://127.0.0.1:9222 ',
     }).attachUrl,
   ).toBe('http://127.0.0.1:9222')
-  expect(resolveBrowserConfig({ BAZILION_BROWSER_ATTACH: 'off' }).attach).toBe(false)
+  expect(resolveBrowserConfig({ BAZILION_BROWSER: 'off' }).attach).toBe(false)
 })

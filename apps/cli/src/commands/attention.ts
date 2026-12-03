@@ -2,7 +2,7 @@ import type { AttentionItem, AttentionListResponse, AttentionSummary } from '@ba
 import { defineCommand } from 'citty'
 import { createClient } from '../client.ts'
 import { columnize } from '../columnize.ts'
-import { apiPath, jsonFlag, positional, printJson } from '../command-helpers.ts'
+import { apiPath, askFirst, jsonFlag, positional, printJson, yesFlag } from '../command-helpers.ts'
 
 const list = defineCommand({
   meta: { name: 'list', description: 'List operator attention items' },
@@ -52,11 +52,9 @@ function mutation(name: 'acknowledge' | 'unacknowledge') {
     meta: { name, description: `${name} one informational attention item` },
     args: {
       key: positional('Attention item key'),
-      yes: { type: 'boolean', description: 'Required confirmation' },
       json: jsonFlag,
     },
     async run({ args }) {
-      if (!args.yes) throw new Error(`refusing mutation: pass --yes to ${name}`)
       const path = apiPath(
         'attention',
         args.key,
@@ -74,9 +72,10 @@ function mutation(name: 'acknowledge' | 'unacknowledge') {
 
 const acknowledgeAll = defineCommand({
   meta: { name: 'acknowledge-all', description: 'Acknowledge all open informational items' },
-  args: { yes: { type: 'boolean', description: 'Required confirmation' }, json: jsonFlag },
+  args: { yes: yesFlag, json: jsonFlag },
   async run({ args }) {
-    if (!args.yes) throw new Error('refusing mutation: pass --yes to acknowledge-all')
+    if (!(await askFirst(args.yes, 'Acknowledge every open informational item?')))
+      return console.log('nothing was changed')
     const body = await createClient().post<{ acknowledged: number }>(
       '/api/attention/acknowledge-all',
     )

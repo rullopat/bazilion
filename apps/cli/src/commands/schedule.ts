@@ -11,7 +11,7 @@ import type {
 } from '@bazilion/api-types'
 import { defineCommand } from 'citty'
 import { createClient } from '../client.ts'
-import { agentArg, apiPath, positional, printRows } from '../command-helpers.ts'
+import { agentArg, apiPath, askFirst, positional, printRows, yesFlag } from '../command-helpers.ts'
 import { UsageError } from '../errors.ts'
 
 const scheduleArg = positional('Schedule id')
@@ -167,8 +167,10 @@ const listCmd = defineCommand({
 
 const rmCmd = defineCommand({
   meta: { name: 'rm', description: 'Delete a schedule' },
-  args: { id: scheduleArg },
+  args: { id: scheduleArg, yes: yesFlag },
   async run({ args }) {
+    if (!(await askFirst(args.yes, `Delete schedule ${args.id}?`)))
+      return console.log('nothing was changed')
     await createClient().del(apiPath('triggers', args.id))
     console.log(`removed schedule ${args.id}`)
   },
@@ -207,8 +209,8 @@ const notifyCmd = defineCommand({
   async run({ args }) {
     const says = (trigger: AgentTrigger) =>
       trigger.notify
-        ? `trigger ${trigger.id} notifies your devices when each run ends`
-        : `trigger ${trigger.id} is quiet: its runs notify no device`
+        ? `schedule ${trigger.id} notifies your devices when each run ends`
+        : `schedule ${trigger.id} is quiet: its runs notify no device`
     if (args.notify === undefined) {
       const { trigger } = await createClient().get<GetTriggerResponse>(apiPath('triggers', args.id))
       console.log(says(trigger))
@@ -244,7 +246,7 @@ const historyCmd = defineCommand({
         dispatch.status,
         dispatch.error ?? '',
       ]),
-      '(no dispatches)',
+      '(no runs yet)',
     )
   },
 })

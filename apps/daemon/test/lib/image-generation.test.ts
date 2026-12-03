@@ -91,8 +91,8 @@ test('an OpenAI image is saved as a result of the turn; the tool returns referen
     {
       name: 'bird.png',
       mimeType: 'image/png',
-      imageModel: 'openai:gpt-image-2',
-      sessionId: conversationId,
+      model: 'openai:gpt-image-2',
+      conversationId: conversationId,
       toolCallId: 'call-1',
     },
   ])
@@ -381,7 +381,7 @@ test('deliver_file shows a saved result again, only the Agent’s own', async ()
   const saved = results.publish(env.db, {
     teamId: env.teamId,
     agentId,
-    sessionId: conversationId,
+    conversationId: conversationId,
     toolCallId: 'made',
     name: 'boat.png',
     mimeType: 'image/png',

@@ -6,6 +6,7 @@ import type {
 import { defineCommand } from 'citty'
 import { createClient } from '../client.ts'
 import { jsonFlag, positional, printJson, printRows, terminalSafe } from '../command-helpers.ts'
+import { UsageError } from '../errors.ts'
 
 function print(settings: NotificationSettingsResponse, json: boolean | undefined): void {
   if (json) {
@@ -22,18 +23,24 @@ function print(settings: NotificationSettingsResponse, json: boolean | undefined
     console.log('telegram:      not connected — notices go out once the bot runs')
 }
 
-const settings = defineCommand({
-  meta: { name: 'settings', description: 'Show the Telegram attention notification settings' },
+/** `bazilion telegram notices show`: new Attention items posted to Telegram. */
+export const noticesShowCmd = defineCommand({
+  meta: {
+    name: 'show',
+    description: 'Whether new Attention items are posted to Telegram, which, and when',
+  },
   args: { json: jsonFlag },
   async run({ args }) {
     print(await createClient().notifications.settings(), args.json)
   },
 })
 
-const configure = defineCommand({
+/** `bazilion telegram notices set`. */
+export const noticesSetCmd = defineCommand({
   meta: {
-    name: 'configure',
-    description: 'Change the settings; options left out keep their current value',
+    name: 'set',
+    description:
+      'Change which Attention items are posted to Telegram, and when; options left out stay',
   },
   args: {
     enable: { type: 'boolean', description: 'Send new Attention items to Telegram' },
@@ -46,11 +53,11 @@ const configure = defineCommand({
     json: jsonFlag,
   },
   async run({ args }) {
-    if (args.enable && args.disable) throw new Error('Choose --enable or --disable')
+    if (args.enable && args.disable) throw new UsageError('Choose --enable or --disable')
     if (Boolean(args['quiet-start']) !== Boolean(args['quiet-end']))
-      throw new Error('Provide both --quiet-start and --quiet-end')
+      throw new UsageError('Provide both --quiet-start and --quiet-end')
     if (args['clear-quiet-hours'] && args['quiet-start'])
-      throw new Error('Choose a quiet window or --clear-quiet-hours')
+      throw new UsageError('Choose a quiet window or --clear-quiet-hours')
     const api = createClient().notifications
     const current = await api.settings()
     const updated = await api.configure({
@@ -77,7 +84,7 @@ const named = (device: PushDevice) => terminalSafe(device.label)
 
 const devices = defineCommand({
   meta: {
-    name: 'devices',
+    name: 'list',
     description: 'List the devices notified while Bazilion is closed',
   },
   args: { json: jsonFlag },
@@ -102,11 +109,11 @@ const devices = defineCommand({
 
 const removeDevice = defineCommand({
   meta: {
-    name: 'remove-device',
+    name: 'rm',
     description:
       'Stop notifying a device; it asks again the next time Bazilion is opened on it with notifications on',
   },
-  args: { id: positional('Device id, from `notification devices`') },
+  args: { id: positional('Device id, from `notification device list`') },
   async run({ args }) {
     await createClient().push.removeDevice(args.id)
     console.log(`device ${args.id} is no longer notified`)
@@ -116,7 +123,7 @@ const removeDevice = defineCommand({
 const test = defineCommand({
   meta: { name: 'test', description: 'Send a test notification to every device, or to one' },
   args: {
-    device: { type: 'string', description: 'Device id, from `notification devices`' },
+    device: { type: 'string', description: 'Device id, from `notification device list`' },
     json: jsonFlag,
   },
   async run({ args }) {
@@ -133,11 +140,16 @@ const test = defineCommand({
   },
 })
 
+const device = defineCommand({
+  meta: { name: 'device', description: 'The devices notified while Bazilion is closed' },
+  subCommands: { list: devices, rm: removeDevice },
+})
+
 export const notificationCommand = defineCommand({
   meta: {
     name: 'notification',
     description:
-      'Telegram notices for new Attention items, and the devices notified while Bazilion is closed',
+      'The devices notified while Bazilion is closed (Telegram notices: `bazilion telegram notices`)',
   },
-  subCommands: { settings, configure, devices, 'remove-device': removeDevice, test },
+  subCommands: { device, test },
 })

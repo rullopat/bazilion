@@ -23,7 +23,7 @@ workspace file does not change it.
   bazilion result list --team my-team [--agent <agent-id>] [--conversation <id>] [--json]
   bazilion result show <result-id>
   bazilion result download <result-id> --output ./report.pdf   # never overwrites
-  bazilion result archive --team my-team --output ./files.zip  # or --agent, --conversation
+  bazilion result download --team my-team --output ./files.zip  # or --agent, --conversation
   bazilion result rm <result-id> --yes
   ```
 

@@ -249,7 +249,7 @@ export async function modelsOverview(ctx: SetupCtx): Promise<ModelsResponse> {
     chat: await Promise.all(chat),
     commandReview: {
       selected: snap.env.BAZILION_COMMAND_REVIEW_MODEL?.trim() || null,
-      approvalMode: approval === 'dangerous' || approval === 'review' ? approval : 'off',
+      approvalMode: approval === 'ask' || approval === 'review' ? approval : 'off',
     },
     transcription: {
       selected: snap.env.BAZILION_TRANSCRIPTION_MODEL?.trim() || 'off',

@@ -1,7 +1,7 @@
 /** What the daemon keeps a record of until it is dealt with. Telegram can notify about these. */
 export type AttentionRecordedKind =
-  | 'trigger_failure'
-  | 'agent_loop_break'
+  | 'schedule_failure'
+  | 'exchange_stopped'
   | 'queue_interrupted'
   | 'turn_failure'
 

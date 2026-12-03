@@ -5,10 +5,10 @@ import { apiPath, positional, printRows } from '../command-helpers.ts'
 
 const rulesCmd = defineCommand({
   meta: {
-    name: 'rules',
+    name: 'list',
     description: 'List the commands Agents may run without asking (kept with "always")',
   },
-  args: { agent: { type: 'string', description: 'Only this Agent’s rules (its id)' } },
+  args: { agent: { type: 'string', description: 'Only this Agent’s rules (id, prefix or name)' } },
   async run({ args }) {
     const query = args.agent ? `?agentId=${encodeURIComponent(args.agent)}` : ''
     const { rules } = await createClient().get<ListCommandRulesResponse>(
@@ -35,7 +35,18 @@ const rmCmd = defineCommand({
   },
 })
 
+const ruleCmd = defineCommand({
+  meta: {
+    name: 'rule',
+    description: 'The commands Agents may run without asking, kept with "always"',
+  },
+  subCommands: { list: rulesCmd, rm: rmCmd },
+})
+
 export const approvalCommand = defineCommand({
-  meta: { name: 'approval', description: 'Commands Agents may run without asking' },
-  subCommands: { rules: rulesCmd, rm: rmCmd },
+  meta: {
+    name: 'approval',
+    description: 'Dangerous commands: the rules that let Agents run them without asking',
+  },
+  subCommands: { rule: ruleCmd },
 })

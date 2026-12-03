@@ -47,13 +47,13 @@ test('a blocked skill scan becomes one error with its findings and the confirmin
     code: 'skill_scan_blocked',
     findings: [{ severity: 'warning', code: 'shell-download', line: 3, message: 'curl | sh' }],
   })
-  expect(() => explainScanBlock('--allow-warnings')(blocked)).toThrow(
+  expect(() => explainScanBlock('--force')(blocked)).toThrow(
     new Error(
       [
         'skill scan blocked attach: helper has findings',
         'scan findings:',
         '  warning: shell-download line 3 - curl | sh',
-        '  hint: inspect the skill, then rerun with --allow-warnings to confirm',
+        '  hint: inspect the skill, then rerun with --force to confirm',
       ].join('\n'),
     ),
   )

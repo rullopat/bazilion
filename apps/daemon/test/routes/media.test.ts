@@ -60,7 +60,7 @@ async function saveResult(name: string, mimeType: string, bytes: Buffer): Promis
   return results.publish(db, {
     teamId: 'team',
     agentId: 'agent',
-    sessionId: 'conversation',
+    conversationId: 'conversation',
     toolCallId: `call-${name.replace(/\W/g, '')}`,
     name,
     mimeType,

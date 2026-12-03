@@ -7,11 +7,21 @@ import type {
   TeamTemplate,
   TeamTemplateEndpoint,
   TeamTemplateInput,
+  TeamTemplateSlot,
 } from '@bazilion/api-types'
 import { defineCommand } from 'citty'
 import { ApiClientError, createClient } from '../client.ts'
 import { columnize } from '../columnize.ts'
-import { apiPath, jsonFlag, positional, printJson, teamArg } from '../command-helpers.ts'
+import {
+  apiPath,
+  askFirst,
+  jsonFlag,
+  positional,
+  printJson,
+  teamArg,
+  yesFlag,
+} from '../command-helpers.ts'
+import { UsageError } from '../errors.ts'
 import { leaveAboutYouOut } from '../team-about-you.ts'
 
 const templateArg = positional('Template id')
@@ -54,18 +64,60 @@ function printTemplate(template: TeamTemplate): void {
   }
 }
 
-/** The editable part of a template, as `export` prints and `import` reads it. */
-function document(template: TeamTemplate): TeamTemplateInput {
+/**
+ * The file `export` prints and `import` reads: the editable part of a template, in the words the
+ * CLI and the web UI use (an Agent template, About you), whatever the HTTP API calls them.
+ */
+interface TemplateFile {
+  id: string
+  name: string
+  aboutYou: string | null
+  policyMode: TeamTemplate['policyMode']
+  readsAboutYou?: boolean
+  slots: Array<Omit<TeamTemplateSlot, 'profileId'> & { agentTemplate: string }>
+  edges: TeamTemplate['edges']
+}
+
+function document(template: TeamTemplate): TemplateFile {
   return {
     id: template.id,
     name: template.name,
-    userMd: template.userMd,
+    aboutYou: template.userMd,
     policyMode: template.policyMode,
     ...(typeof template.readsAboutYou === 'boolean'
       ? { readsAboutYou: template.readsAboutYou }
       : {}),
-    slots: template.slots,
+    slots: template.slots.map(({ profileId, ...slot }) => ({ agentTemplate: profileId, ...slot })),
     edges: template.edges,
+  }
+}
+
+/** A file `export` printed, as the API takes it. */
+function fromDocument(
+  file: Partial<TemplateFile> & Record<string, unknown>,
+): TeamTemplateInput & { id: string } {
+  if (typeof file.id !== 'string' || !file.id) throw new UsageError('the JSON needs an "id"')
+  // Files exported before 0.77.0 used the API's names.
+  if ('userMd' in file || file.slots?.some((slot) => 'profileId' in slot)) {
+    throw new UsageError(
+      'this file was exported before 0.77.0: rename "userMd" to "aboutYou" and each slot\'s "profileId" to "agentTemplate"',
+    )
+  }
+  return {
+    id: file.id,
+    name: typeof file.name === 'string' ? file.name : file.id,
+    ...(file.aboutYou !== undefined ? { userMd: file.aboutYou } : {}),
+    ...(file.policyMode !== undefined ? { policyMode: file.policyMode } : {}),
+    ...(typeof file.readsAboutYou === 'boolean' ? { readsAboutYou: file.readsAboutYou } : {}),
+    ...(file.slots
+      ? {
+          slots: file.slots.map(({ agentTemplate, ...slot }) => ({
+            profileId: agentTemplate,
+            ...slot,
+          })),
+        }
+      : {}),
+    ...(file.edges ? { edges: file.edges } : {}),
   }
 }
 
@@ -139,8 +191,7 @@ const importCommand = defineCommand({
   },
   args: { file: positional('JSON from export') },
   async run({ args }) {
-    const body = JSON.parse(readFileSync(args.file, 'utf8')) as TeamTemplateInput
-    if (typeof body.id !== 'string' || !body.id) throw new Error('the JSON needs an "id"')
+    const body = fromDocument(JSON.parse(readFileSync(args.file, 'utf8')))
     const client = createClient()
     const exists = await client.get<TeamTemplate>(apiPath('team-templates', body.id)).then(
       () => true,
@@ -160,8 +211,10 @@ const importCommand = defineCommand({
 
 const rm = defineCommand({
   meta: { name: 'rm', description: 'Delete a Team template (spawned Teams are unaffected)' },
-  args: { id: templateArg },
+  args: { id: templateArg, yes: yesFlag },
   async run({ args }) {
+    if (!(await askFirst(args.yes, `Delete Team template ${args.id}?`)))
+      return console.log('nothing was changed')
     await createClient().del(apiPath('team-templates', args.id))
     console.log(`deleted Team template ${args.id}`)
   },
@@ -175,9 +228,9 @@ const spawn = defineCommand({
   args: {
     id: templateArg,
     team: positional('Target Team slug'),
-    'user-md-file': {
+    'about-you-file': {
       type: 'string',
-      description: 'Notes about you (its USER.md) for a newly created Team',
+      description: "A newly created Team's own notes about you, read from this file",
     },
     'about-you': {
       type: 'boolean',
@@ -188,7 +241,7 @@ const spawn = defineCommand({
   async run({ args }) {
     const body: SpawnTeamTemplateRequest = {
       teamId: args.team,
-      ...(args['user-md-file'] ? { userMd: readFileSync(args['user-md-file'], 'utf8') } : {}),
+      ...(args['about-you-file'] ? { userMd: readFileSync(args['about-you-file'], 'utf8') } : {}),
       ...(typeof args['about-you'] === 'boolean' ? { readsAboutYou: args['about-you'] } : {}),
     }
     const client = createClient()

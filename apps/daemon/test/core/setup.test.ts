@@ -135,7 +135,7 @@ test('a home from before the question has what it lived with stored, and is not 
 
 test('an empty variable does not replace the place that is stored', () => {
   openConfig(env.db).set(COMMANDS_SETTING, 'docker')
-  openConfig(env.db).set('BAZILION_BASH_APPROVAL', 'dangerous')
+  openConfig(env.db).set('BAZILION_BASH_APPROVAL', 'ask')
   // `BAZILION_BASH_SANDBOX=` in a shell or a unit file: empty would mean this computer.
   const merged = mergeSecretsIntoEnv(env.db, 'test-only', {
     [COMMANDS_SETTING]: '',

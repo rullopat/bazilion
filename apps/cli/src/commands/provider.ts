@@ -20,7 +20,7 @@ import type {
 } from '@bazilion/api-types'
 import { defineCommand } from 'citty'
 import { type BazilionClient, createClient } from '../client.ts'
-import { apiPath, askSecret, confirm, positional, printRows } from '../command-helpers.ts'
+import { apiPath, askFirst, askSecret, positional, printRows, yesFlag } from '../command-helpers.ts'
 import { collectFlagValues } from '../repeatable-args.ts'
 import { chatgptCommand } from './provider-chatgpt.ts'
 
@@ -215,18 +215,13 @@ const disconnectCmd = defineCommand({
   },
   args: {
     name: providerArg,
-    yes: { type: 'boolean', description: 'Do not ask for confirmation' },
+    yes: yesFlag,
   },
   async run({ args }) {
     const client = createClient()
     const provider = await loadProvider(client, args.name)
-    if (
-      !args.yes &&
-      !(await confirm(`Disconnect ${provider.displayName} and remove its stored credentials?`))
-    ) {
-      console.log('cancelled')
-      return
-    }
+    const question = `Disconnect ${provider.displayName} and remove its stored credentials?`
+    if (!(await askFirst(args.yes, question))) return console.log('nothing was changed')
     const result = await client.del<SetProviderModelsResponse>(
       apiPath('config', 'providers', provider.id),
     )
@@ -238,10 +233,20 @@ const disconnectCmd = defineCommand({
 const modelsCmd = defineCommand({
   meta: {
     name: 'models',
-    description: 'Show a provider’s chat models: the ones Agents may use, and what it offers',
+    description:
+      'Show a provider’s chat models (the ones Agents may use, and what it offers), or set the ones Agents may use',
   },
-  args: { name: providerArg },
+  args: {
+    name: providerArg,
+    models: {
+      type: 'positional',
+      required: false,
+      description:
+        'The chat models Agents may use, comma-separated ("" clears them); leave out to show',
+    },
+  },
   async run({ args }) {
+    if (args.models !== undefined) return saveModels(args.name, args.models)
     const client = createClient()
     const p = await loadProvider(client, args.name)
     const catalog = await client.get<ProviderCatalogResponse>(
@@ -253,7 +258,8 @@ const modelsCmd = defineCommand({
     if (!p.enabled) console.log(`  (connect with \`bazilion provider connect ${p.id}\`)`)
 
     console.log('\n## in use')
-    if (p.models.length === 0) console.log('  (none: `provider connect` or `provider models-set`)')
+    if (p.models.length === 0)
+      console.log('  (none: `provider connect`, or `provider models <name> <list>`)')
     else {
       const { chat } = await client.get<ModelsResponse>('/api/config/models')
       const windows = new Map(chat.map((entry) => [entry.value, entry.window]))
@@ -281,30 +287,20 @@ const modelsCmd = defineCommand({
   },
 })
 
-const modelsSetCmd = defineCommand({
-  meta: {
-    name: 'models-set',
-    description: 'Replace the chat models Agents may use from a provider (comma-separated)',
-  },
-  args: {
-    name: providerArg,
-    models: positional('Comma-separated model list (empty string clears the list)'),
-  },
-  async run({ args }) {
-    const models = args.models
-      .split(',')
-      .map((s) => s.trim())
-      .filter(Boolean)
-    const body: SetProviderModelsRequest = { models }
-    const saved = await createClient().put<SetProviderModelsResponse>(
-      apiPath('config', 'providers', args.name, 'models'),
-      body,
-    )
-    console.log(`saved ${saved.models.length} model(s) for ${args.name}`)
-    for (const m of saved.models) console.log(`  ${m}`)
-    for (const t of saved.movedTemplates) console.log(`template ${t.id} now uses ${t.model}`)
-  },
-})
+async function saveModels(provider: string, list: string): Promise<void> {
+  const models = list
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean)
+  const body: SetProviderModelsRequest = { models }
+  const saved = await createClient().put<SetProviderModelsResponse>(
+    apiPath('config', 'providers', provider, 'models'),
+    body,
+  )
+  console.log(`saved ${saved.models.length} model(s) for ${provider}`)
+  for (const m of saved.models) console.log(`  ${m}`)
+  for (const t of saved.movedTemplates) console.log(`template ${t.id} now uses ${t.model}`)
+}
 
 /** A chat model's window and what says it. */
 export function windowText(window: ModelWindow): string {
@@ -425,7 +421,6 @@ export const providerCommand = defineCommand({
     disconnect: disconnectCmd,
     test: testCmd,
     models: modelsCmd,
-    'models-set': modelsSetCmd,
     window: windowCmd,
     enable: enableCmd,
     disable: disableCmd,

@@ -12,6 +12,8 @@ import {
 import { isLoopbackHost } from '@bazilion/api-types'
 import { defineCommand } from 'citty'
 import type { AuthFile } from '../auth-file.ts'
+import { askSecret } from '../command-helpers.ts'
+import { UsageError } from '../errors.ts'
 import { resolveCliPaths } from '../paths.ts'
 
 function normalizeServer(raw: string): string {
@@ -73,53 +75,71 @@ function changeAuthFile(authFile: string, change: (auth: AuthFile) => boolean): 
   return true
 }
 
+function requireAuthFile(): string {
+  const paths = resolveCliPaths()
+  if (!existsSync(paths.authFile)) {
+    throw new Error(
+      `${paths.authFile} not found. Start Bazilion once first (\`bazilion dashboard\`): login stores the remote there.`,
+    )
+  }
+  return paths.authFile
+}
+
 export const loginCommand = defineCommand({
   meta: {
     name: 'login',
-    description: 'Save a remote bazilion server + token pair to auth.json',
+    description: 'Point this CLI at another Bazilion: save its address and a token of it',
   },
   args: {
-    server: { type: 'string', description: 'Remote server URL (http[s]://...)' },
-    token: { type: 'string', description: 'Token issued by `bazilion token create`' },
-    'skip-verify': { type: 'boolean', description: "Don't verify /api/auth/whoami before saving" },
-    clear: { type: 'boolean', description: 'Remove the stored remote instead of setting one' },
+    server: {
+      type: 'string',
+      required: true,
+      description: 'Its address (http[s]://...), as its private gateway serves it',
+    },
+    token: {
+      type: 'string',
+      description:
+        'A token of it (`bazilion token create` there); asked for, without echo, when left out',
+    },
+    'skip-verify': {
+      type: 'boolean',
+      description: 'Save without asking it whether the token works',
+    },
   },
   async run({ args }) {
-    const paths = resolveCliPaths()
-    if (!existsSync(paths.authFile)) {
-      throw new Error(
-        `${paths.authFile} not found. Start the daemon with "bazilion serve" first — login stores the remote there.`,
-      )
-    }
-    if (args.clear) {
-      const cleared = changeAuthFile(paths.authFile, (auth) => {
-        if (!auth.remote) return false
-        delete auth.remote
-        return true
-      })
-      console.log(
-        cleared
-          ? 'cleared stored remote; CLI will fall back to the local daemon'
-          : 'no remote stored — nothing to clear',
-      )
-      return
-    }
-
-    if (!args.server || !args.token) {
-      throw new Error(
-        '--server and --token are required (or pass --clear to remove the stored remote)',
-      )
-    }
+    const authFile = requireAuthFile()
     const server = normalizeServer(args.server)
-    if (!args['skip-verify']) {
-      await verifyToken(server, args.token)
-    }
-    const token = args.token
-    changeAuthFile(paths.authFile, (auth) => {
+    // Left out, the token is asked for without echo: on the command line it would be in the
+    // shell's history and in the list of processes.
+    const token = args.token || (await askSecret('Token (not shown): '))
+    if (!token) throw new UsageError('no token given; nothing was saved')
+    if (!args['skip-verify']) await verifyToken(server, token)
+    changeAuthFile(authFile, (auth) => {
       auth.remote = { server, token }
       return true
     })
     console.log(`saved remote: ${server}`)
-    console.log('CLI will now target this server unless BAZILION_SERVER is set in the env.')
+    console.log(
+      'This CLI now talks to it, unless BAZILION_SERVER says otherwise; `bazilion logout` goes back.',
+    )
+  },
+})
+
+export const logoutCommand = defineCommand({
+  meta: {
+    name: 'logout',
+    description: 'Forget the Bazilion `bazilion login` saved: this CLI talks to its own again',
+  },
+  run() {
+    const cleared = changeAuthFile(requireAuthFile(), (auth) => {
+      if (!auth.remote) return false
+      delete auth.remote
+      return true
+    })
+    console.log(
+      cleared
+        ? 'forgot the remote; this CLI talks to the Bazilion of its home again'
+        : 'no remote saved: nothing to forget',
+    )
   },
 })

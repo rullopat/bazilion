@@ -9,7 +9,7 @@ import type {
 import { defineCommand } from 'citty'
 import { readAuthFile } from '../auth-file.ts'
 import { createClient, loadClientConfig } from '../client.ts'
-import { apiPath, confirm, positional, printRows } from '../command-helpers.ts'
+import { apiPath, confirm, positional, printRows, yesFlag } from '../command-helpers.ts'
 import { UsageError } from '../errors.ts'
 import { resolveCliPaths } from '../paths.ts'
 
@@ -106,7 +106,7 @@ const replaceCmd = defineCommand({
       'Replace the bootstrap token in auth.json: the old one stops working at once (for one that leaked)',
   },
   args: {
-    yes: { type: 'boolean', description: 'Do not ask for confirmation' },
+    yes: yesFlag,
   },
   async run({ args }) {
     const client = createClient()

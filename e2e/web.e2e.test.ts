@@ -1499,7 +1499,7 @@ test('an exchange between Agents going on shows in Connections, with what it use
   const { items } = await instance.api<{ items: Array<{ kind: string }> }>(
     '/api/attention?state=open&limit=100',
   )
-  expect(items.filter((item) => item.kind === 'agent_loop_break')).toEqual([])
+  expect(items.filter((item) => item.kind === 'exchange_stopped')).toEqual([])
   expect(session.problems).toEqual([])
 })
 

@@ -26,7 +26,7 @@ test('team add + list + rm (slug-only, real dir under teams/)', async () => {
   expect(r.stdout).toContain('shared1')
   expect(r.stdout).toContain(slot)
 
-  r = await server.cli(['team', 'rm', 'shared1'])
+  r = await server.cli(['team', 'rm', 'shared1', '--yes'])
   expect(r.exitCode).toBe(0)
 
   r = await server.cli(['team', 'list'])

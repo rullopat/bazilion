@@ -292,10 +292,10 @@ async function generateAndSave(
       const saved = results.publish(opts.db, {
         teamId: opts.teamId,
         agentId: opts.agentId,
-        sessionId: opts.conversationId,
+        conversationId: opts.conversationId,
         toolCallId: input.toolCallId,
         sourceIndex: index,
-        imageModel: route.model,
+        model: route.model,
         name: `${stem}${decoded.length > 1 ? `-${index + 1}` : ''}.${image.extension}`,
         mimeType: image.mimeType,
         bytes: image.bytes,

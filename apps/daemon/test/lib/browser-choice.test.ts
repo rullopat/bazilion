@@ -148,7 +148,7 @@ test('without the extension in Chrome, nothing is asked: the Agent gets the step
 
 test('with your Chrome as the default, nothing is asked; a conversation keeps its own choice', async () => {
   const { asked, askYours } = gate('denied')
-  const host = createBrowserHost(resolveBrowserConfig({ BAZILION_BROWSER_ATTACH: 'true' }), {
+  const host = createBrowserHost(resolveBrowserConfig({ BAZILION_BROWSER: 'chrome' }), {
     agentId: 'agent-1',
     paths: paths(),
     askYours,
@@ -160,7 +160,7 @@ test('with your Chrome as the default, nothing is asked; a conversation keeps it
   expect(asked).toEqual([])
 
   // A conversation that switched earlier starts its next turn where it left off.
-  const chosen = createBrowserHost(resolveBrowserConfig({ BAZILION_BROWSER_ATTACH: 'true' }), {
+  const chosen = createBrowserHost(resolveBrowserConfig({ BAZILION_BROWSER: 'chrome' }), {
     agentId: 'agent-1',
     paths: paths(),
     chosen: 'own',

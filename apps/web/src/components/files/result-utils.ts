@@ -52,7 +52,7 @@ export const tileTextPath = (id: string) => `${resultPath(id, 'preview')}?bytes=
 export function archivePath(filter: {
   teamId?: string
   agentId?: string
-  sessionId?: string
+  conversationId?: string
 }): string {
   const params = new URLSearchParams()
   for (const [key, value] of Object.entries(filter)) if (value) params.set(key, value)

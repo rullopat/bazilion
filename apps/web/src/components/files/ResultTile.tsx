@@ -86,7 +86,7 @@ export function ResultTile({
   const meta = [
     formatBytes(result.byteLength),
     kindLabel(result.mimeType, result.name),
-    result.imageModel ? `made with ${result.imageModel}` : null,
+    result.model ? `made with ${result.model}` : null,
   ]
     .filter(Boolean)
     .join(' · ')

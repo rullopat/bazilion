@@ -13,7 +13,7 @@ import {
   responsesStream,
 } from './openai-responses.ts'
 
-// web_search runs in the daemon for every turn. BAZILION_WEB_SEARCH_ROUTE picks the backend:
+// web_search runs in the daemon for every turn. BAZILION_WEB_SEARCH picks the backend:
 // Brave, a SearXNG instance, Tavily, Exa, or the search hosted by the Agent's own OpenAI or
 // ChatGPT model. Each backend applies the filters it supports and says which it could not; a
 // search repeated within one turn is answered from the first one.
@@ -30,7 +30,7 @@ export function searchRoute(
   model: string,
   codexConnected: boolean,
 ): { backend: SearchBackend } | { backend: null; reason: string } {
-  const route = env.BAZILION_WEB_SEARCH_ROUTE || 'auto'
+  const route = env.BAZILION_WEB_SEARCH || 'auto'
   const provider = model.slice(0, model.indexOf(':'))
   const native = (): { backend: SearchBackend } | { backend: null; reason: string } =>
     provider === 'openai' && env.OPENAI_API_KEY?.trim()

@@ -62,8 +62,8 @@ signs a browser in again, and another device signs in with a token
 
 Until first run is done, every page leads to its screen: choose a provider, sign in with ChatGPT
 or paste an API key (or pick a model server running on this computer), and press
-**Connect and test**. Bazilion asks the model for a short reply, then creates a `default` Profile
-and a `default` Team. It then asks where your Agents run commands, on this computer or in a
+**Connect and test**. Bazilion asks the model for a short reply, then creates a `default` Agent
+template and a `default` Team. It then asks where your Agents run commands, on this computer or in a
 Docker container, and chooses neither for you ([security](docs/security.md) says what each
 leaves an Agent able to reach). **Start chatting** opens your first Agent. Below it, the same
 screen suggests [Bazilion's extension for Chrome](docs/browser-research.md#your-running-browser),
@@ -73,7 +73,8 @@ The same from a second terminal:
 
 ```sh
 bazilion provider connect anthropic       # asks for the key, tests it, switches it on
-bazilion provider chatgpt login && bazilion provider connect openai-codex    # or a ChatGPT plan
+bazilion provider chatgpt login           # or a ChatGPT plan: sign in,
+bazilion provider connect openai-codex    # then connect it (`openai-codex` is its id)
 bazilion config set BAZILION_BASH_SANDBOX docker    # or off: commands on this computer, as you
 
 bazilion agent spawn --template default --name first
@@ -87,9 +88,9 @@ macOS, except the Docker sandbox, which is tested on Linux only; Windows is not 
 
 ## Concepts
 
-- **Profile**: an Agent template: `SOUL.md` (who the Agent is and how it works), `IDENTITY.md`,
-  an optional first-run `BOOTSTRAP.md`, a default model and skills.
-- **Agent**: spawned from a Profile into a Team. Its own documents and its conversation
+- **Agent template**: `SOUL.md` (who the Agent is and how it works), `IDENTITY.md`, an optional
+  first-run `BOOTSTRAP.md`, a default model and skills.
+- **Agent**: spawned from an Agent template into a Team. Its own documents and its conversation
   transcripts (Pi session files) live in `~/.bazilion/agents/<id>/`.
 - **Team**: a workspace directory (or a link to an existing project), its own notes about you, a
   shared memory and a [policy](docs/team-policy.md) for who may message whom. Every Agent belongs
@@ -104,7 +105,8 @@ macOS, except the Docker sandbox, which is tested on Linux only; Windows is not 
 - **Mailbox**: Agents message each other (`send_message`, `read_inbox`, `wait_for_reply`); an
   idle Agent with unread mail wakes up. An exchange stops when its Agents repeat themselves, or
   when you stop it.
-- **Trigger**: an interval or cron schedule that wakes an Agent with a stored instruction.
+- **Schedule**: an interval, a cron expression or a moment that wakes an Agent with a stored
+  message ([schedules, messages and memory](docs/schedules-and-messages.md)).
 - **Coding**: Agents run `bash` and file tools in the Team directory, on the host or in a Docker
   sandbox, guided by the repository's `AGENTS.md` files. See [coding](docs/coding-environments.md)
   and [change review](docs/change-review.md).
@@ -122,11 +124,17 @@ Most commands talk to the daemon over HTTP; `serve` and `dashboard` start it, an
 
 | Area | Commands |
 | --- | --- |
-| Setup | `serve`, `dashboard`, `open`, `app`, `service`, `doctor`, `update`, `backup`, `uninstall`, `completion` |
-| Catalog | `agent-template`, `team`, `team-template`, `about-you`, `skill`, `provider`, `config`, `mcp` |
-| Agents | `agent`, `activity`, `usage`, `conversation`, `queue`, `question`, `result`, `memory`, `send`, `inbox`, `schedule`, `attention` |
+| Setup | `serve`, `dashboard`, `open`, `app`, `service`, `chrome-extension`, `doctor`, `update`, `backup`, `uninstall`, `completion` |
+| Catalog | `agent-template`, `team`, `team-template`, `about-you`, `skill`, `provider`, `config`, `speech`, `mcp` |
+| Agents | `agent`, `activity`, `attention`, `usage`, `conversation`, `queue`, `question`, `result`, `memory`, `send`, `inbox`, `schedule`, `job`, `approval` |
 | Integrations | `telegram`, `notification` |
-| Remote | `login`, `token`, `session` |
+| Remote | `login`, `logout`, `token`, `session` |
+
+A flag a command does not take is refused, as are a missing argument and an unknown command,
+with exit status 2. A command that deletes for good asks first on a terminal; `--yes` answers
+for it, and without a terminal it needs `--yes`. `--force` overrides a safety check (a skill's
+scan findings, a restore over a home that is not empty). Exit status: 0 done, 1 failed, 2 the
+command line or the request was wrong, 3 a conflict (the Agent is busy), 4 not signed in.
 
 `bazilion agent chat <id> --message "…"` runs one turn and streams it (also from piped stdin, with
 `--image` and `--file` attachments); the web UI is the conversational client.
@@ -166,8 +174,8 @@ are most likely to change:
 | Key | Default | |
 | --- | --- | --- |
 | `BAZILION_BASH_SANDBOX` | asked at first run | `docker` runs each `bash` command in a fresh network-less container, `off` on this computer as you ([coding](docs/coding-environments.md)) |
-| `BAZILION_BASH_APPROVAL` | `off` | `dangerous` pauses flagged shell commands for approval in chat |
-| `BAZILION_WEB_SEARCH_ROUTE` | `auto` | `brave`, `searxng`, `native` or `off` ([web research](docs/web-research.md)) |
+| `BAZILION_BASH_APPROVAL` | `off` | `ask` pauses flagged shell commands until you allow them; `review` asks a review model first |
+| `BAZILION_WEB_SEARCH` | `auto` | `brave`, `searxng`, `native` or `off` ([web research](docs/web-research.md)) |
 | `BAZILION_IMAGE_MODEL` | `off` | the image model and account ([image generation](docs/image-generation.md)) |
 | `BAZILION_BROWSER_ENABLED` | `true` | the managed browser ([browser](docs/browser-research.md)) |
 | `BAZILION_UPDATE_CHECK` | `true` | looks for a newer release when it starts and once a day ([upgrades](docs/upgrades.md)) |
