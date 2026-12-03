@@ -93,9 +93,10 @@ bazilion uninstall --yes --all    # also delete installed skills, then the empti
 ```
 
 The reset deletes `bazilion.db` (and its journals), `auth.json`, `profiles/`, `agents/`, `teams/`,
-`browsers/` and `upgrades/`, and keeps `skills/`; the next `bazilion serve` bootstraps a fresh
-home. `--all` also deletes `skills/` and then the home directory, unless it holds files Bazilion
-does not manage (they are listed and kept) or `BAZILION_HOME` is a symlink to it.
+`browsers/`, `upgrades/` and `chrome-extension/`, and keeps `skills/`; the next `bazilion serve`
+bootstraps a fresh home. `--all` also deletes `skills/` and then the home directory, unless it
+holds files Bazilion does not manage (they are listed and kept) or `BAZILION_HOME` is a symlink to
+it.
 
 Uninstall refuses while the daemon runs, refuses your home directory itself, and refuses a
 directory without `bazilion.db` that holds other files. Linked Team slots are unlinked; the
