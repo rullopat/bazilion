@@ -28,6 +28,7 @@ import type { AuthVariables } from '../lib/auth.ts'
 import { backupArchiveFailure, createBackupArchive, createBackupSnapshot } from '../lib/backup.ts'
 import { readBackupSettings } from '../lib/backup-settings.ts'
 import { replaceBootstrapToken, replacementRefusal } from '../lib/bootstrap-token.ts'
+import { chromeExtensionStatus } from '../lib/browser/extension-link.ts'
 import { getCtx } from '../lib/ctx.ts'
 import { isPublicHost } from '../lib/public-origin.ts'
 import { scheduledBackupFailure, scheduledBackupStatus } from '../lib/scheduled-backup.ts'
@@ -216,6 +217,7 @@ miscRouter.get('/health/details', async (c) => {
       tickMs: Number(process.env.BAZILION_SCHEDULER_TICK_MS ?? 5_000),
     },
     backup: { schedule: backupSchedule, failure: backupFailure },
+    chromeExtension: chromeExtensionStatus(paths.home),
     setup: (() => {
       try {
         return setupState(getCtx().db)

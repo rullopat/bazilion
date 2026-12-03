@@ -391,7 +391,29 @@ export const SERVICES: ServiceDef[] = [
             {
               value: 'true',
               label: 'My running Chrome',
-              hint: 'Agents work in your Chrome or Chromium, with your logins, in tabs of their own. Allow it first at chrome://inspect/#remote-debugging.',
+              hint: 'Agents work in your Chrome, with your logins, in tabs of their own. Add Bazilion’s extension to Chrome first (below).',
+            },
+          ],
+        },
+      },
+      {
+        envVar: 'BAZILION_BROWSER_TAB_GROUPS',
+        kind: 'config',
+        label: 'Agents’ tabs in your Chrome',
+        when: [BROWSER_ON],
+        input: {
+          type: 'choice',
+          default: 'bazilion',
+          options: [
+            {
+              value: 'bazilion',
+              label: 'One Bazilion group',
+              hint: 'Every Agent’s tabs go into one tab group, “Bazilion”.',
+            },
+            {
+              value: 'team',
+              label: 'A group per Team',
+              hint: 'The tabs of each Team’s Agents go into a group of their own, “Bazilion · ” and the Team’s name, in a colour of its own.',
             },
           ],
         },
@@ -456,7 +478,7 @@ export const SERVICES: ServiceDef[] = [
         label: 'Address of the running browser',
         placeholder: 'http://127.0.0.1:9222',
         description:
-          'For a browser started with --remote-debugging-port. Left empty, Bazilion finds the running Chrome or Chromium itself.',
+          'For a browser started with --remote-debugging-port, used instead of your Chrome. Left empty, Agents work in your Chrome through Bazilion’s extension.',
         input: { type: 'text', format: 'url' },
         advanced: true,
         when: [BROWSER_ON],

@@ -1,7 +1,7 @@
-// BAZILION_BROWSER_ATTACH: finding a running browser from its DevToolsActivePort file, and the pool
-// working in one. The live part runs against a real Chromium started here with remote
-// debugging on a scratch profile, standing in for the operator's own browser; it is skipped
-// when no browser is installed.
+// BAZILION_BROWSER_ATTACH_URL: the pool working in a browser started with a debugging port of its
+// own. It runs against a real Chromium started here with remote debugging on a scratch profile,
+// standing in for that browser; it is skipped when no browser is installed. The operator's Chrome
+// through Bazilion's extension is browser-extension.test.ts.
 
 import { type ChildProcess, spawn } from 'node:child_process'
 import {
@@ -18,12 +18,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
 import { resolvePaths } from '../../src/core/paths.ts'
-import {
-  disconnectRunningBrowsers,
-  findRunningBrowser,
-  parseDevToolsActivePort,
-  runningBrowserDirs,
-} from '../../src/lib/browser/attach.ts'
+import { disconnectRunningBrowsers } from '../../src/lib/browser/attach.ts'
 import type { BrowserConfig } from '../../src/lib/browser/config.ts'
 import { findBrowserExecutable } from '../../src/lib/browser/executable.ts'
 import {
@@ -39,67 +34,16 @@ const root = mkdtempSync(join(tmpdir(), 'baz-browser-attach-'))
 // Retries, because a browser's helper processes can still write while it is removed.
 afterAll(() => rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }))
 
-test('a DevToolsActivePort file gives the endpoint; anything else gives none', () => {
-  expect(parseDevToolsActivePort('9222\n/devtools/browser/abc-123\n')).toBe(
-    'ws://127.0.0.1:9222/devtools/browser/abc-123',
-  )
-  for (const bad of ['', '9222', '9222\ndevtools/browser/x', '0\n/x', '70000\n/x', 'port\n/x']) {
-    expect(parseDevToolsActivePort(bad)).toBeNull()
-  }
-})
-
-test('the default profiles of Chrome and Chromium are searched on both systems', () => {
-  expect(runningBrowserDirs('darwin', '/Users/me').map((entry) => entry.dir)).toEqual([
-    '/Users/me/Library/Application Support/Google/Chrome',
-    '/Users/me/Library/Application Support/Google/Chrome Beta',
-    '/Users/me/Library/Application Support/Google/Chrome Canary',
-    '/Users/me/Library/Application Support/Chromium',
-  ])
-  vi.stubEnv('XDG_CONFIG_HOME', '')
-  try {
-    const linux = runningBrowserDirs('linux', '/home/me').map((entry) => entry.dir)
-    expect(linux).toContain('/home/me/.config/google-chrome')
-    expect(linux).toContain('/home/me/.config/chromium')
-    expect(linux).toContain('/home/me/snap/chromium/common/chromium')
-  } finally {
-    vi.unstubAllEnvs()
-  }
-})
-
-test('a port file left by a browser that quit is passed over for one that listens', async () => {
-  const stale = join(root, 'stale')
-  const running = join(root, 'running')
-  mkdirSync(stale)
-  mkdirSync(running)
-  const server = createServer()
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
-  const address = server.address()
-  if (!address || typeof address === 'string') throw new Error('expected a TCP address')
-  // The listener's port once it is closed again: nothing answers there.
-  const closed = createServer()
-  await new Promise<void>((resolve) => closed.listen(0, '127.0.0.1', resolve))
-  const deadPort = (closed.address() as { port: number }).port
-  await new Promise((resolve) => closed.close(resolve))
-  writeFileSync(join(stale, 'DevToolsActivePort'), `${deadPort}\n/devtools/browser/old`)
-  writeFileSync(join(running, 'DevToolsActivePort'), `${address.port}\n/devtools/browser/new`)
-  try {
-    await expect(
-      findRunningBrowser([
-        { name: 'Stale', dir: stale },
-        { name: 'Missing', dir: join(root, 'missing') },
-        { name: 'Running', dir: running },
-      ]),
-    ).resolves.toEqual({
-      name: 'Running',
-      endpoint: `ws://127.0.0.1:${address.port}/devtools/browser/new`,
-    })
-    await expect(findRunningBrowser([{ name: 'Stale', dir: stale }])).rejects.toThrow(
-      /No running Chrome or Chromium accepts remote debugging.*chrome:\/\/inspect\/#remote-debugging/,
-    )
-  } finally {
-    await new Promise((resolve) => server.close(resolve))
-  }
-})
+/** The endpoint in a browser's `DevToolsActivePort` file (port, then path), once it is written. */
+function publishedEndpoint(content: string): string | null {
+  const [port, path] = content
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean)
+  return port && /^\d+$/.test(port) && path?.startsWith('/')
+    ? `ws://127.0.0.1:${port}${path}`
+    : null
+}
 
 const available = (() => {
   try {
@@ -166,7 +110,7 @@ describe.skipIf(!available)('agents in a running browser', () => {
     const endpoint = await vi.waitFor(
       () => {
         const published = existsSync(portFile)
-          ? parseDevToolsActivePort(readFileSync(portFile, 'utf8'))
+          ? publishedEndpoint(readFileSync(portFile, 'utf8'))
           : null
         if (!published) throw new Error('the browser published no endpoint')
         return published
@@ -178,6 +122,7 @@ describe.skipIf(!available)('agents in a running browser', () => {
       allowPrivate: true,
       attach: true,
       attachUrl: endpoint,
+      tabGroups: 'bazilion',
       idleMs: 60_000,
       maxSessions: 4,
     }
@@ -196,13 +141,6 @@ describe.skipIf(!available)('agents in a running browser', () => {
       await ended
       clearTimeout(timer)
     }
-  })
-
-  test('the running browser is found from its profile directory', async () => {
-    await expect(findRunningBrowser([{ name: 'Operator', dir: profile }])).resolves.toEqual({
-      name: 'Operator',
-      endpoint: config.attachUrl,
-    })
   })
 
   test("an agent works in tabs of its own and never sees the operator's", {

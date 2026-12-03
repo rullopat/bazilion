@@ -375,7 +375,7 @@ export function resolveShellSecurityConfig(
  * token also under its name before 0.74.0, which whoever set it then set for Bazilion.
  */
 const INTERNAL_SECRET_NAME =
-  /^(?:OPENAI_CODEX_OAUTH|(?:BAZILION_)?TELEGRAM_BOT_TOKEN|BAZILION_TOKEN|WEB_PUSH_VAPID_KEY|MCP_TOKEN_.*|MCP_ENV_.*|MCP_ASK_.*)$/
+  /^(?:OPENAI_CODEX_OAUTH|(?:BAZILION_)?TELEGRAM_BOT_TOKEN|BAZILION_TOKEN|WEB_PUSH_VAPID_KEY|BAZILION_CHROME_EXTENSION_KEY|MCP_TOKEN_.*|MCP_ENV_.*|MCP_ASK_.*)$/
 
 /**
  * What Bazilion's own processes tell each other about updates (apps/cli/src/commands/dashboard.ts):
@@ -387,7 +387,8 @@ const INTERNAL_NOTE_NAME = /^(?:BAZILION_SUPERVISED|BAZILION_UPDATER)$/
 /**
  * The environment for Agent tools (the turn worker, so its shell commands, and MCP stdio servers):
  * `env` without Bazilion's own credentials — the ChatGPT OAuth blob, MCP bearer tokens, the Telegram
- * bot token, the key that signs notifications to the owner's devices and the bootstrap token, under
+ * bot token, the key that signs notifications to the owner's devices, the key of Bazilion's
+ * extension in Chrome and the bootstrap token, under
  * whatever name it appears — and without what its own
  * processes tell each other. Provider API keys stay.
  */

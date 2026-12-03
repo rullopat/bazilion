@@ -1,4 +1,5 @@
 import type { BackupSchedule } from './backup.ts'
+import type { ChromeExtensionStatus } from './browser.ts'
 
 /** `GET /api/health`: unauthenticated liveness. */
 export interface PublicHealthResponse {
@@ -48,6 +49,8 @@ export interface HealthReport {
    * (null when it worked, or when none has run). A daemon before 0.71.0 says nothing of it.
    */
   backup: { schedule: BackupSchedule; failure: string | null }
+  /** Bazilion's extension in the owner's Chrome. A daemon before it says nothing of it. */
+  chromeExtension?: ChromeExtensionStatus
   /**
    * What first run settles before the first Agent: a model, and where commands run. Until it is
    * said where they run, `shellSecurity` shows the setting's default, which no turn has used.

@@ -1,5 +1,20 @@
 // Wire shape of an agent's managed browser status (GET /api/agents/:id/browser).
 
+/**
+ * `GET /api/config/chrome-extension`: Bazilion's extension for Chrome, through which Agents work
+ * in the owner's Chrome. The owner adds it once from `folder` with Load unpacked.
+ */
+export interface ChromeExtensionStatus {
+  /** The folder in the home that Chrome loads it from. */
+  folder: string
+  /** A Chrome with the extension is connected to this Bazilion now. */
+  connected: boolean
+  /** The connected browser: "Chrome 158". */
+  browser?: string
+  /** An extension from another release of Bazilion was turned away: reload it in Chrome. */
+  otherRelease?: boolean
+}
+
 /** `attached`: BAZILION_BROWSER_ATTACH, the Agent works in a browser that is already running. */
 export type BrowserMode = 'headed' | 'headless' | 'attached'
 

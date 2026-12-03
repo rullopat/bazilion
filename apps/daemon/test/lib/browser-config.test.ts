@@ -15,9 +15,18 @@ test('defaults: headless, discovery, SSRF proxy on, 15 min idle, 4 sessions', ()
     headless: true,
     allowPrivate: false,
     attach: false,
+    tabGroups: 'bazilion',
     idleMs: 900_000,
     maxSessions: 4,
   })
+})
+
+test('BAZILION_BROWSER_TAB_GROUPS: one Bazilion group unless it says a group per Team', () => {
+  expect(resolveBrowserConfig({ BAZILION_BROWSER_TAB_GROUPS: 'team' }).tabGroups).toBe('team')
+  expect(resolveBrowserConfig({ BAZILION_BROWSER_TAB_GROUPS: ' team ' }).tabGroups).toBe('team')
+  for (const other of ['', 'bazilion', 'Team', 'agent']) {
+    expect(resolveBrowserConfig({ BAZILION_BROWSER_TAB_GROUPS: other }).tabGroups).toBe('bazilion')
+  }
 })
 
 test('BAZILION_BROWSER_HEADLESS=false asks for a visible window', () => {

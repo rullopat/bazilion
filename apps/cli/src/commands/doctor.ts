@@ -102,6 +102,7 @@ export const doctorCommand = defineCommand({
       }`,
     )
     for (const line of backupDoctorLines(r)) console.log(line)
+    for (const line of chromeExtensionDoctorLines(r)) console.log(line)
 
     console.log()
     for (const line of runtimeDoctorLines(r)) console.log(line)
@@ -156,6 +157,31 @@ export function backupDoctorLines(report: Partial<Pick<HealthReport, 'backup'>>)
   return backup.schedule === 'off'
     ? ['  - scheduled backup (BAZILION_BACKUP_SCHEDULE=off): bazilion backup status']
     : [checkLine(`scheduled backup (${backup.schedule})`, true)]
+}
+
+/** Bazilion's extension in the owner's Chrome; a daemon from before it says nothing of it. */
+export function chromeExtensionDoctorLines(
+  report: Partial<Pick<HealthReport, 'chromeExtension'>>,
+): string[] {
+  const extension = report.chromeExtension
+  if (!extension) return []
+  if (extension.connected) {
+    return [
+      checkLine(
+        `Chrome extension connected (${terminalSafe(extension.browser ?? 'Chrome')})`,
+        true,
+      ),
+    ]
+  }
+  return [
+    extension.otherRelease
+      ? checkLine(
+          'Chrome extension',
+          false,
+          'from another release: reload it at chrome://extensions',
+        )
+      : '  - Chrome extension: not connected. Agents work in your Chrome only through it: bazilion chrome-extension',
+  ]
 }
 
 /** Sandbox and approval apply the same way to every turn: chat, Telegram, schedules and inbox. */

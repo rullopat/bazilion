@@ -179,6 +179,13 @@ try {
   const health = await (await fetch(`${daemonUrl}/api/health`)).json()
   if (health.ok !== true) throw new Error(`unhealthy daemon: ${JSON.stringify(health)}`)
 
+  step("the daemon writes Bazilion's extension for Chrome into the home")
+  for (const name of ['manifest.json', 'background.js', 'connection.json']) {
+    if (!existsSync(join(home, 'chrome-extension', name))) {
+      throw new Error(`chrome-extension/${name} is not in the home: is it in the package?`)
+    }
+  }
+
   step('configure a provider, spawn an Agent and chat through the bundled worker')
   const cli = (...args) => run(bin, args, { BAZILION_HOME: home, BAZILION_SERVER: daemonUrl })
   await cli('provider', 'enable', 'lmstudio')

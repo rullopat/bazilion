@@ -16,6 +16,7 @@ import type {
 import { type BazilionDb, findFieldByEnvVar, openConfig, teamRepo } from '../core/index.ts'
 import type { ServiceField } from '../core/services.ts'
 import { BACKUP_SETTINGS, backupSettingProblems } from '../lib/backup-settings.ts'
+import { chromeExtensionStatus } from '../lib/browser/extension-link.ts'
 import { getCtx } from '../lib/ctx.ts'
 import {
   connectProvider,
@@ -44,6 +45,9 @@ import { systemSettings, toolsOverview } from '../lib/tools-overview.ts'
 import { jsonBody, newRouter } from './http.ts'
 
 export const configRouter = newRouter()
+
+// Bazilion's extension for Chrome: where it is, and whether a Chrome with it is connected.
+configRouter.get('/chrome-extension', (c) => c.json(chromeExtensionStatus(getCtx().paths.home)))
 
 // ─── Providers ───────────────────────────────────────────────────────────
 

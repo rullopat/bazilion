@@ -6,6 +6,7 @@ import type {
   AgentQuestionListResponse,
   ApiError,
   BrowserStatus,
+  ChromeExtensionStatus,
   CodingEnvironmentStatus,
   EnqueueUserInput,
   NotificationSettings,
@@ -184,6 +185,7 @@ export function createClient(cfg: ClientConfig) {
      * Managed browser controls. Status never launches; stop keeps the
      * profile; reset deletes it (cookies, logins), so callers confirm first.
      */
+    getChromeExtension: () => request<ChromeExtensionStatus>('GET', '/api/config/chrome-extension'),
     getAgentBrowser: (agentId: string) =>
       request<BrowserStatus>('GET', `/api/agents/${encodeURIComponent(agentId)}/browser`),
     stopAgentBrowser: (agentId: string) =>

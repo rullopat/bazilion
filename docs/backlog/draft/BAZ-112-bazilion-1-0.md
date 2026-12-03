@@ -44,7 +44,7 @@ Stories exist where a number is given; the others get one when picked.
 11. **Closed to the other users of the computer:** an Agent's browser without an open debugging
     port ([BAZ-118](../done/BAZ-118-browser-without-open-port.md)) and a private way to report
     a vulnerability (`SECURITY.md`). Shipped in 0.71.0.
-12. **Your Chrome, allowed once,** through an extension ([BAZ-119](BAZ-119-chrome-extension.md)).
+12. **Your Chrome, allowed once** ([BAZ-119](../done/BAZ-119-chrome-extension.md)). In 0.75.0.
 13. **A release candidate:** features frozen, the owner's home runs it on real work, then 1.0.
 
 ## Not in 1.0

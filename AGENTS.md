@@ -171,6 +171,13 @@ Paths in this section are relative to `apps/daemon/`.
 - Agent fetches go through `src/runtime/tools/web-ssrf.ts`, browser traffic through
   `src/lib/browser/proxy.ts`. Bazilion's own credentials are removed from worker, shell and MCP
   environments (`toolEnvironment` in `src/runtime/shell/security.ts`).
+- The owner's Chrome is reached through Bazilion's extension (`src/lib/browser/chrome-extension/`,
+  plain JavaScript checked against `chrome-api.ts`), which the daemon writes into the home with
+  its address and a key kept with the secrets (`extension-files.ts`). It connects to
+  `/chrome-extension` on the daemon's port, and each side proves the key before anything else
+  (`extension-link.ts`); `extension-relay.ts` turns its tabs into a browser Playwright connects
+  to. It drives only the tabs it opened for an Agent and those they opened: keep it that way, and
+  keep the proof both ways, since whoever it obeys drives the owner's logins.
 - An Agent's own browser is driven over a pipe (`--remote-debugging-pipe`) and opens no
   debugging port. Playwright reaches the pipe through `src/lib/browser/cdp-bridge.ts`: a
   WebSocket server on loopback, one per browser, that lets in one client on a secret path. The
@@ -184,6 +191,7 @@ The home (`~/.bazilion`, or `BAZILION_HOME`):
 ```text
 bazilion.db  auth.json  daemon.pid  daemon.port
 agents/<id>/        SOUL.md IDENTITY.md [BOOTSTRAP.md] sessions/ uploads/
+chrome-extension/   Bazilion's extension for Chrome, and its connection.json
 teams/<slug>/       the Team workspace (or a symlink to a project), with memory/ (qmd notes)
 profiles/<id>/  skills/<name>/  browsers/<agent-id>/
 ```
