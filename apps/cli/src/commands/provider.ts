@@ -198,6 +198,12 @@ const connectCmd = defineCommand({
       console.log(
         'What Bazilion protects, and what it does not: https://bazilion.com/docs/security/',
       )
+      // Suggested, never asked: Agents have a browser of their own.
+      console.log('')
+      console.log(
+        "Optional: for Agents to work in your Chrome too, add Bazilion's extension to it once.",
+      )
+      console.log('  bazilion chrome-extension      says how, and whether Chrome is connected')
     }
   },
 })

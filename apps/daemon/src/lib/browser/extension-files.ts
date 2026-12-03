@@ -14,8 +14,19 @@ export const CHROME_EXTENSION_SECRET_KEY = 'BAZILION_CHROME_EXTENSION_KEY'
 
 /** The extension as it ships: next to this module in a checkout, next to the bundle in dist/. */
 const SOURCE = new URL('./chrome-extension/', import.meta.url)
-/** Its files, the ones Chrome loads; `connection.json` is written beside them. */
-const FILES = ['manifest.json', 'background.js'] as const
+
+/** Its files, the ones Chrome loads: the manifest and those it names. */
+function extensionFiles(): string[] {
+  const manifest = JSON.parse(readFileSync(new URL('manifest.json', SOURCE), 'utf8')) as {
+    background: { service_worker: string }
+    icons?: Record<string, string>
+  }
+  return [
+    'manifest.json',
+    manifest.background.service_worker,
+    ...new Set(Object.values(manifest.icons ?? {})),
+  ]
+}
 
 /** Where the extension is in a home. */
 export const chromeExtensionDir = (home: string) => join(home, 'chrome-extension')
@@ -39,9 +50,9 @@ export function extensionHost(listening: string): string {
 }
 
 /** Write `content` unless the file holds it already; whole, so Chrome never reads half of it. */
-function writeIfChanged(path: string, content: string): void {
+function writeIfChanged(path: string, content: Buffer): void {
   try {
-    if (readFileSync(path, 'utf8') === content) return
+    if (readFileSync(path).equals(content)) return
   } catch {
     // Not there yet.
   }
@@ -58,9 +69,12 @@ export function writeChromeExtension(
   const dir = chromeExtensionDir(home)
   mkdirSync(dir, { recursive: true, mode: 0o700 })
   chmodSync(dir, 0o700)
-  for (const name of FILES) {
-    writeIfChanged(join(dir, name), readFileSync(new URL(name, SOURCE), 'utf8'))
+  for (const name of extensionFiles()) {
+    writeIfChanged(join(dir, name), readFileSync(new URL(name, SOURCE)))
   }
-  writeIfChanged(join(dir, 'connection.json'), `${JSON.stringify(connection, null, 2)}\n`)
+  writeIfChanged(
+    join(dir, 'connection.json'),
+    Buffer.from(`${JSON.stringify(connection, null, 2)}\n`),
+  )
   return dir
 }

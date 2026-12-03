@@ -107,13 +107,19 @@ Chrome, signed in wherever you are, through Bazilion's extension. Once it is add
 nothing: not after Bazilion updates or restarts, nor after Chrome or the computer does.
 
 1. Add the extension to Chrome, once. Bazilion keeps it in its home, in `chrome-extension/`:
-   the **Browser** card under **Setup → Tools** shows the folder with a button to copy it, and
-   so does `bazilion chrome-extension`. In Chrome, open `chrome://extensions`, turn on
-   **Developer mode**, choose **Load unpacked** and pick that folder (in that dialog, ⌘⇧G on a
-   Mac or Ctrl+L on Linux lets you paste the path).
+   the **Browser** card under **Setup → Tools** shows the folder with a button to copy it, as
+   the end of first run does, and so does `bazilion chrome-extension`. In Chrome, open
+   `chrome://extensions`, turn on **Developer mode**, choose **Load unpacked** and pick that
+   folder (in that dialog, ⌘⇧G on a Mac or Ctrl+L on Linux lets you paste the path). It shows
+   there, and in Chrome's extensions menu, as Bazilion, with Baziu for its icon. Leave
+   **Developer mode** on: with it off, Chrome's Safety check lists the extension as one it cannot
+   verify and suggests removing it.
 2. Choose **My running Chrome** on the **Browser** card, or run
    `bazilion config set BAZILION_BROWSER_ATTACH true`; or ask an Agent in a conversation to use
    your Chrome.
+
+An Agent asked to use your Chrome while the extension is not connected asks you nothing: it
+tells you these steps in the conversation, with the folder. Once it is added, ask again.
 
 The card, `bazilion chrome-extension` and `bazilion doctor` say whether a Chrome is connected. The
 extension connects by itself whenever Bazilion and Chrome both run, to this Bazilion only: beside

@@ -24,7 +24,7 @@ export function chromeExtensionLines(
       '',
       'To add it to Chrome, once:',
       '  1. Open chrome://extensions',
-      '  2. Turn on Developer mode',
+      '  2. Turn on Developer mode, and leave it on',
       `  3. Choose Load unpacked, then the folder above (${platform === 'darwin' ? '⌘⇧G' : 'Ctrl+L'} in the dialog takes a path)`,
       'Chrome keeps it from then on. It connects by itself whenever Bazilion and Chrome both run.',
     )

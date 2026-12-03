@@ -1,7 +1,8 @@
-// Bazilion's extension for Chrome, under the Browser card: where it is, how to add it once, and
-// whether a Chrome with it is connected. `bazilion chrome-extension` says the same.
+// Bazilion's extension for Chrome, under the Browser card and at the end of first run: where it
+// is, how to add it once, and whether a Chrome with it is connected. `bazilion chrome-extension`
+// says the same.
 
-import type { ChromeExtensionStatus } from '@bazilion/api-types'
+import type { ChromeExtensionStatus, ServiceCard } from '@bazilion/api-types'
 import { Puzzle } from 'lucide-react'
 import { useEffect } from 'react'
 import { api } from '../../lib/api'
@@ -11,6 +12,15 @@ import { CardBody, Chip, Fact, Facts, Notice, SetupCard } from '../ui/parts'
 
 /** How often an open page looks again while no Chrome is connected, so that adding it shows. */
 const LOOK_AGAIN_MS = 3_000
+
+/** Agents have a browser, and reach the owner's Chrome through the extension (the Browser card). */
+export function usesChromeExtension(browser: ServiceCard): boolean {
+  const effective = (envVar: string) =>
+    browser.fields.find((field) => field.envVar === envVar)?.effective ?? ''
+  return (
+    effective('BAZILION_BROWSER_ENABLED') !== 'false' && !effective('BAZILION_BROWSER_ATTACH_URL')
+  )
+}
 
 export function ChromeExtensionCard() {
   const data = useResource(
@@ -78,7 +88,7 @@ export function ChromeExtensionCard() {
               In Chrome, open <code className="font-mono text-[0.92em]">chrome://extensions</code>.
             </li>
             <li>
-              Turn on <strong>Developer mode</strong>, at the top right.
+              Turn on <strong>Developer mode</strong>, at the top right, and leave it on.
             </li>
             <li>
               Choose <strong>Load unpacked</strong> and pick the folder above. In that dialog, ⌘⇧G

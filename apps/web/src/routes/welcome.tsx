@@ -13,6 +13,7 @@ import { type ReactNode, useState } from 'react'
 import { Button } from '../components/Button'
 import { PageShell } from '../components/Page'
 import { ConnectedSummary, hostOf, ProviderChooser } from '../components/setup/AddProviderDialog'
+import { ChromeExtensionCard, usesChromeExtension } from '../components/setup/ChromeExtensionCard'
 import { type Connected, ProviderConnect } from '../components/setup/ProviderConnect'
 import { ProviderAvatar } from '../components/setup/provider-parts'
 import { type Choice, ChoiceCards } from '../components/ui/form'
@@ -273,7 +274,30 @@ function WelcomePage() {
           </div>
         </section>
       )}
+
+      {step.at === 'done' && <YourChrome />}
     </PageShell>
+  )
+}
+
+/**
+ * Suggested once first run is settled, and never in the way of starting: Agents have a browser
+ * of their own, and work in the owner's Chrome only through Bazilion's extension, which only the
+ * owner can add to it. The same card as on Setup → Tools, which keeps it for later.
+ */
+function YourChrome() {
+  const tools = useResource((signal) => api<ToolsResponse>('/api/config/tools', { signal }), [])
+  const browser = tools.data?.tools.find((tool) => tool.id === 'browser')
+  if (!browser || !usesChromeExtension(browser)) return null
+  return (
+    <div className="grid gap-3">
+      <p className="m-0 max-w-2xl text-sm leading-6 text-muted-foreground">
+        <strong className="font-semibold text-foreground">Optional:</strong> each Agent has a
+        browser of its own. For Agents to work in your Chrome too, signed in as you and after asking
+        you, add Bazilion’s extension to it once, now or later under Setup, Tools.
+      </p>
+      <ChromeExtensionCard />
+    </div>
   )
 }
 

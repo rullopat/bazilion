@@ -28,7 +28,8 @@ because a local server is off or lists none, nothing is saved either. **Save wit
 (`--no-test`) skips the request and leaves the provider "not tested".
 
 On a first run, `/welcome` is the same step on one screen: choose, connect, say where commands
-run ([coding](coding-environments.md#host-or-docker)), **Start chatting**.
+run ([coding](coding-environments.md#host-or-docker)), **Start chatting**, with Bazilion's
+extension for Chrome suggested below it ([browser](browser-research.md#your-running-browser)).
 **On this computer** looks for LM Studio, Ollama and llama.cpp at their usual addresses.
 
 `--set NAME=value` sets any other field of a provider (`bazilion provider models <id>` lists

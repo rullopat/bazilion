@@ -17,6 +17,7 @@ import type {
   BrowserHost,
 } from '../../runtime/worker/ipc-protocol.ts'
 import type { BrowserConfig } from './config.ts'
+import { connectedExtension, extensionMissing } from './extension-link.ts'
 import { invokeBrowserAction } from './pool.ts'
 
 /** Asks the operator to let the Agent work in their Chrome; settles allowed or not. */
@@ -76,6 +77,11 @@ export function createBrowserHost(
       const asks = browser === 'yours' && byDefault !== 'yours'
       if (asks) {
         if (!turn.askYours) throw new Error("Working in the user's Chrome needs their approval")
+        // Nothing to allow while Chrome cannot be reached: the Agent is told how it can be, and
+        // passes that on, instead of asking the user for a move that would then fail.
+        if (!config.attachUrl && !(await connectedExtension())) {
+          throw new Error(extensionMissing(turn.paths.home))
+        }
         const handle = turn.askYours({
           toolCallId: options?.toolCallId ?? 'browser_use',
           ...(options?.signal ? { signal: options.signal } : {}),

@@ -1,9 +1,12 @@
-import type { ServiceCard, ToolsResponse } from '@bazilion/api-types'
+import type { ToolsResponse } from '@bazilion/api-types'
 import { createFileRoute, useRouter } from '@tanstack/react-router'
 import { createServerFn } from '@tanstack/react-start'
 import { Fragment, useState } from 'react'
 import { ConfigPage } from '../../components/ConfigPage'
-import { ChromeExtensionCard } from '../../components/setup/ChromeExtensionCard'
+import {
+  ChromeExtensionCard,
+  usesChromeExtension,
+} from '../../components/setup/ChromeExtensionCard'
 import { CommandRulesCard } from '../../components/setup/CommandRulesCard'
 import { ToolCard } from '../../components/setup/ToolCard'
 import { daemonClient } from '../../lib/daemon-client'
@@ -16,15 +19,6 @@ export const Route = createFileRoute('/config/tools')({
   loader: () => fetchTools(),
   component: ToolsPage,
 })
-
-/** Agents have a browser, and reach the owner's Chrome through the extension. */
-function usesExtension(card: ServiceCard): boolean {
-  const effective = (envVar: string) =>
-    card.fields.find((field) => field.envVar === envVar)?.effective ?? ''
-  return (
-    effective('BAZILION_BROWSER_ENABLED') !== 'false' && !effective('BAZILION_BROWSER_ATTACH_URL')
-  )
-}
 
 function ToolsPage() {
   const { tools } = Route.useLoaderData()
@@ -53,7 +47,7 @@ function ToolsPage() {
           {/* The rules belong with the commands they let run. */}
           {card.id === 'commands' && <CommandRulesCard />}
           {/* How Agents reach the owner's Chrome, unless a browser's own address is given. */}
-          {card.id === 'browser' && usesExtension(card) && <ChromeExtensionCard />}
+          {card.id === 'browser' && usesChromeExtension(card) && <ChromeExtensionCard />}
         </Fragment>
       ))}
     </ConfigPage>

@@ -74,11 +74,22 @@ const closeServer = (server: Server) =>
     server.close(() => resolve())
   })
 
+/** What a home's extension folder holds: the extension's files and the connection. */
+const WRITTEN = [
+  'background.js',
+  'connection.json',
+  'icon-128.png',
+  'icon-16.png',
+  'icon-32.png',
+  'icon-48.png',
+  'manifest.json',
+]
+
 test('the extension and its connection are written into the home, and again only when changed', () => {
   const home = join(root, 'files-home')
   const dir = writeChromeExtension(home, { host: '127.0.0.1', port: 4321, key: 'k1' })
   expect(dir).toBe(chromeExtensionDir(home))
-  expect(readdirSync(dir).sort()).toEqual(['background.js', 'connection.json', 'manifest.json'])
+  expect(readdirSync(dir).sort()).toEqual(WRITTEN)
   expect(JSON.parse(readFileSync(join(dir, 'connection.json'), 'utf8'))).toEqual({
     host: '127.0.0.1',
     port: 4321,
@@ -92,7 +103,7 @@ test('the extension and its connection are written into the home, and again only
   writeChromeExtension(home, { host: '127.0.0.1', port: 4322, key: 'k1' })
   expect(statSync(join(dir, 'background.js')).ino).toBe(code)
   expect(JSON.parse(readFileSync(join(dir, 'connection.json'), 'utf8')).port).toBe(4322)
-  expect(readdirSync(dir).sort()).toEqual(['background.js', 'connection.json', 'manifest.json'])
+  expect(readdirSync(dir).sort()).toEqual(WRITTEN)
 
   // A daemon that listens on every address is reached on this computer's own.
   expect(extensionHost('0.0.0.0')).toBe('127.0.0.1')
@@ -112,6 +123,13 @@ test('the extension speaks what the daemon speaks, and asks Chrome for what it u
     'webNavigation',
   ])
   expect(manifest.host_permissions).toBeUndefined()
+  // Baziu, at each size Chrome asks for: a PNG of that size (its header says, from byte 16).
+  expect(Object.keys(manifest.icons).sort()).toEqual(['128', '16', '32', '48'])
+  for (const [size, name] of Object.entries<string>(manifest.icons)) {
+    const png = readFileSync(new URL(name, source))
+    expect(png.subarray(1, 4).toString('latin1')).toBe('PNG')
+    expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([Number(size), Number(size)])
+  }
   const background = readFileSync(new URL('background.js', source), 'utf8')
   expect(background).toContain(`const PROTOCOL = ${EXTENSION_PROTOCOL}\n`)
   expect(background).toContain(`/chrome-extension\``)
