@@ -4,6 +4,12 @@
   "description": "Lets your Bazilion's Agents work in tabs of their own in this Chrome.",
   "version": "1.0.0",
   "minimum_chrome_version": "125",
+  "icons": {
+    "16": "icon-16.png",
+    "32": "icon-32.png",
+    "48": "icon-48.png",
+    "128": "icon-128.png"
+  },
   "permissions": ["alarms", "debugger", "downloads", "tabGroups", "webNavigation"],
   "background": { "service_worker": "background.js", "type": "module" }
 }

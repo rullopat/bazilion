@@ -8,7 +8,7 @@
 // 2880 px `-2x` file; the others one file at most 1440 px wide. Names limit the run to those.
 
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import type { Browser, Page } from 'playwright'
@@ -99,6 +99,33 @@ async function cancel(instance: Instance, ids: string[]) {
 
 async function session(browser: Browser, instance: Instance, options: SessionOptions = {}) {
   return signIn(browser, instance, { scale: 2, ...options })
+}
+
+/** Where a home usually is, on the page, instead of the scratch home the pictures use. */
+async function showUsualHome(page: Page, home: string): Promise<void> {
+  // The longer first: on a Mac the real path is the given one under /private.
+  const scratch = JSON.stringify(
+    [...new Set([home, realpathSync(home)])].sort((a, b) => b.length - a.length),
+  )
+  await page.evaluate(`{
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT)
+    for (let node = walker.nextNode(); node; node = walker.nextNode())
+      for (const path of ${scratch})
+        node.textContent = node.textContent.replaceAll(path, '/Users/you/.bazilion')
+  }`)
+}
+
+/** Cut a picture to one Setup card, with some of the page around it. */
+async function shootCard(page: Page, name: string, labelledBy: string): Promise<void> {
+  const card = await page.locator(`section[aria-labelledby=${labelledBy}]`).boundingBox()
+  if (!card) throw new Error(`${name}: no ${labelledBy} card`)
+  const pad = 24
+  await shoot(page, name, {
+    x: card.x - pad,
+    y: card.y - pad,
+    width: card.width + 2 * pad,
+    height: card.height + 2 * pad,
+  })
 }
 
 /** The workspace and Manage, on the Paperboat demo. */
@@ -346,7 +373,10 @@ function seedSignIn(home: string): void {
   }
 }
 
-/** Setup: the first run, the connect form, Models, Tools and the model menu. */
+/**
+ * Setup: the first run, the connect form and its end, Models, Tools with the extension's card,
+ * Access and the model menu.
+ */
 async function setupPictures(browser: Browser): Promise<void> {
   const model = await startModelServer([], {
     model: 'qwen3-coder-30b',
@@ -369,6 +399,26 @@ async function setupPictures(browser: Browser): Promise<void> {
       .first()
       .fill('sk-ant-api03-not-a-real-key-000000000000')
     await shoot(first.page, 'connect')
+    // The end of first run, through the page: the stand-in as LM Studio, commands on this
+    // computer, and Bazilion's extension for Chrome suggested below Start chatting.
+    if (wanted('first-run-done')) {
+      await first.page.getByRole('button', { name: 'Choose another' }).click()
+      await first.page.getByRole('button', { name: /On this computer/ }).click()
+      await first.page.getByRole('button', { name: 'Use LM Studio' }).click()
+      await first.page.getByRole('button', { name: 'Connect and test' }).click()
+      const question = first.page.getByRole('region', { name: 'Where commands run' })
+      await question.waitFor({ timeout: 30_000 })
+      await question.getByRole('radio', { name: 'On this computer' }).check()
+      await question.getByRole('button', { name: 'Continue' }).click()
+      await first.page
+        .getByRole('region', { name: 'Bazilion’s extension for Chrome' })
+        .getByRole('button', { name: 'Copy the folder' })
+        .waitFor()
+      await showUsualHome(first.page, home)
+      await first.page.setViewportSize({ width: 1440, height: 1080 })
+      await first.page.waitForTimeout(800)
+      await shoot(first.page, 'first-run-done')
+    }
     await first.close()
 
     await instance.api('/api/config/providers/lmstudio/connect', {
@@ -446,6 +496,18 @@ async function setupPictures(browser: Browser): Promise<void> {
     }
     await tall('/config', 'models', 1620)
     await tall('/config/tools', 'tools', 1710)
+    // Bazilion's extension for Chrome, under the Browser card: not connected yet, with its steps.
+    if (wanted('chrome-extension')) {
+      const tools = await session(browser, instance, { height: 3600 })
+      await tools.go('/config/tools', 1200)
+      await tools.page
+        .locator('section[aria-labelledby=chrome-extension]')
+        .getByRole('button', { name: 'Copy the folder' })
+        .waitFor()
+      await showUsualHome(tools.page, home)
+      await shootCard(tools.page, 'chrome-extension', 'chrome-extension')
+      await tools.close()
+    }
 
     // Setup → Access once a phone reaches this computer, cut to the card with the address
     // Tailscale Serve printed (made up); then, on the phone, the menu that turns notifications on.
@@ -464,17 +526,7 @@ async function setupPictures(browser: Browser): Promise<void> {
         for (let node = walker.nextNode(); node; node = walker.nextNode())
           node.textContent = node.textContent.replaceAll(${scratch}, '127.0.0.1:22945')
       }`)
-      const card = await access.page
-        .locator('section[aria-labelledby=access-other-devices]')
-        .boundingBox()
-      if (!card) throw new Error('access: no From other devices card')
-      const pad = 24
-      await shoot(access.page, 'access', {
-        x: card.x - pad,
-        y: card.y - pad,
-        width: card.width + 2 * pad,
-        height: card.height + 2 * pad,
-      })
+      await shootCard(access.page, 'access', 'access-other-devices')
       await access.close()
       // On the phone, the person menu turns them on: cut to the top bar and the open menu.
       const phone = await session(browser, instance, { width: 390, height: 844 })
@@ -549,7 +601,17 @@ try {
     'phone-waiting',
     'phone-chat',
   ]
-  const setup = ['first-run', 'connect', 'models', 'tools', 'access', 'phone-notify', 'model-menu']
+  const setup = [
+    'first-run',
+    'connect',
+    'first-run-done',
+    'models',
+    'tools',
+    'chrome-extension',
+    'access',
+    'phone-notify',
+    'model-menu',
+  ]
   if (demo.some(wanted)) await demoPictures(browser)
   if (setup.some(wanted)) await setupPictures(browser)
   for (const name of [...demo, ...setup].filter(wanted)) toWebp(name)

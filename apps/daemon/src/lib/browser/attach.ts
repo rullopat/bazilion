@@ -9,7 +9,8 @@
 
 import { rm } from 'node:fs/promises'
 import type { Browser, BrowserContext, Page } from 'playwright'
-import { connectedExtension, extensionState } from './extension-link.ts'
+import { getCtx } from '../ctx.ts'
+import { connectedExtension, extensionMissing } from './extension-link.ts'
 import { type ExtensionRelay, startExtensionRelay } from './extension-relay.ts'
 import type { AgentBrowser } from './launch.ts'
 import { browserBlockReason } from './ssrf.ts'
@@ -17,13 +18,6 @@ import type { TabGroup } from './tab-groups.ts'
 
 /** Long enough for a browser to answer, and for one that asks to allow the connection. */
 const CONNECT_MS = 60_000
-
-/** Why Agents cannot work in the operator's Chrome now, and what makes them able to. */
-export function extensionMissing(): string {
-  return extensionState().otherRelease
-    ? "Bazilion's extension in Chrome is from another release of Bazilion: reload it at chrome://extensions, or restart Chrome."
-    : "Bazilion's extension is not connected to Chrome. Add it to Chrome once (Setup → Tools → Browser, or `bazilion chrome-extension`, says how), and keep Chrome open."
-}
 
 interface Connection {
   browser: Browser
@@ -49,7 +43,7 @@ const connections = new Map<string, Shared>()
 /** The Chrome where the operator added Bazilion's extension, as a browser for Playwright. */
 async function openThroughExtension(): Promise<Connection> {
   const link = await connectedExtension()
-  if (!link) throw new Error(extensionMissing())
+  if (!link) throw new Error(extensionMissing(getCtx().paths.home))
   const { chromium } = await import('playwright')
   const relay = await startExtensionRelay(link)
   let browser: Browser

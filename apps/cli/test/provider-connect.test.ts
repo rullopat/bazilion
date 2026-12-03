@@ -69,6 +69,8 @@ test('connect tests before it saves, switches the provider on and finishes first
 
   // One thing is left, and nobody answers it for the owner: where commands run (BAZ-114).
   expect(connected.stdout).toContain('One thing is left before the first Agent')
+  // Suggested on the way, as at the end of first run in the web UI.
+  expect(connected.stdout).toContain('bazilion chrome-extension')
   expect(connected.stdout).toContain('bazilion config set BAZILION_BASH_SANDBOX docker')
   expect(connected.stdout).toContain('bazilion config set BAZILION_BASH_SANDBOX off')
   const early = await server.cli(['agent', 'spawn', '--template', 'default'])

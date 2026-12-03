@@ -60,6 +60,10 @@ test('a daemon writes the extension into its home, with where to find it', async
   expect(readdirSync(status.folder).sort()).toEqual([
     'background.js',
     'connection.json',
+    'icon-128.png',
+    'icon-16.png',
+    'icon-32.png',
+    'icon-48.png',
     'manifest.json',
   ])
   const connection = JSON.parse(readFileSync(join(status.folder, 'connection.json'), 'utf8'))

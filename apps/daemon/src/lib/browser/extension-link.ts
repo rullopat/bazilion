@@ -103,6 +103,23 @@ export function extensionState(): ExtensionState {
     : { connected: false, ...(otherRelease ? { otherRelease } : {}) }
 }
 
+/**
+ * Why Agents cannot work in the operator's Chrome now, and what makes them able to: told to the
+ * Agent, which passes it on, so the operator gets the steps in the conversation.
+ */
+export function extensionMissing(home: string): string {
+  if (otherRelease) {
+    return "Bazilion's extension in Chrome is from another release of Bazilion: reload it at chrome://extensions, or restart Chrome."
+  }
+  return [
+    "Bazilion's extension is not connected to Chrome, so you cannot work in the user's Chrome yet. Tell the user how to add it to Chrome, once:",
+    '1. In Chrome, open chrome://extensions.',
+    '2. Turn on Developer mode, at the top right, and leave it on.',
+    `3. Choose Load unpacked and pick the folder ${chromeExtensionDir(home)}.`,
+    'Setup → Tools in Bazilion shows the same steps, with a button to copy the folder, and so does `bazilion chrome-extension`. Once added, it connects by itself whenever Chrome is open: then try again.',
+  ].join('\n')
+}
+
 /** What the Setup page, `bazilion chrome-extension` and `bazilion doctor` say of it. */
 export function chromeExtensionStatus(home: string): ChromeExtensionStatus {
   return { folder: chromeExtensionDir(home), ...extensionState() }

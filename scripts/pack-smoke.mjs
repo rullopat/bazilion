@@ -180,7 +180,9 @@ try {
   if (health.ok !== true) throw new Error(`unhealthy daemon: ${JSON.stringify(health)}`)
 
   step("the daemon writes Bazilion's extension for Chrome into the home")
-  for (const name of ['manifest.json', 'background.js', 'connection.json']) {
+  const manifest = JSON.parse(readFileSync(join(home, 'chrome-extension', 'manifest.json'), 'utf8'))
+  const named = [manifest.background.service_worker, ...Object.values(manifest.icons)]
+  for (const name of ['manifest.json', 'connection.json', ...named]) {
     if (!existsSync(join(home, 'chrome-extension', name))) {
       throw new Error(`chrome-extension/${name} is not in the home: is it in the package?`)
     }

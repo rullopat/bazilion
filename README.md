@@ -65,7 +65,9 @@ or paste an API key (or pick a model server running on this computer), and press
 **Connect and test**. Bazilion asks the model for a short reply, then creates a `default` Profile
 and a `default` Team. It then asks where your Agents run commands, on this computer or in a
 Docker container, and chooses neither for you ([security](docs/security.md) says what each
-leaves an Agent able to reach). **Start chatting** opens your first Agent.
+leaves an Agent able to reach). **Start chatting** opens your first Agent. Below it, the same
+screen suggests [Bazilion's extension for Chrome](docs/browser-research.md#your-running-browser),
+for Agents to work in your Chrome too: optional, and kept under **Setup → Tools**.
 
 The same from a second terminal:
 

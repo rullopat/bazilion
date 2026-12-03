@@ -27,9 +27,17 @@ vi.mock('../../src/lib/browser/pool.ts', () => ({
   },
 }))
 
+// Whether Bazilion's extension is connected to Chrome; the rest of the module is the real one.
+const extension = vi.hoisted(() => ({ connected: true }))
+vi.mock('../../src/lib/browser/extension-link.ts', async (original) => ({
+  ...(await original<typeof import('../../src/lib/browser/extension-link.ts')>()),
+  connectedExtension: async () => (extension.connected ? {} : null),
+}))
+
 const roots: string[] = []
 beforeEach(() => {
   calls.length = 0
+  extension.connected = true
 })
 afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true })
@@ -99,6 +107,43 @@ test('denied, or nobody to ask, it keeps its own browser', async () => {
 
   const unattended = createBrowserHost(resolveBrowserConfig({}), { agentId: 'a', paths: paths() })
   await expect(unattended.use?.('yours')).rejects.toThrow(/approval/)
+})
+
+test('without the extension in Chrome, nothing is asked: the Agent gets the steps to pass on', async () => {
+  extension.connected = false
+  const { asked, askYours } = gate('allowed')
+  const home = paths()
+  const host = createBrowserHost(resolveBrowserConfig({}), {
+    agentId: 'agent-1',
+    paths: home,
+    askYours,
+  })
+  const failure = await host.use?.('yours').then(
+    () => 'moved',
+    (error: Error) => error.message,
+  )
+  expect(asked).toEqual([])
+  expect(failure).toContain('not connected to Chrome')
+  expect(failure).toContain('chrome://extensions')
+  expect(failure).toContain('Developer mode')
+  expect(failure).toContain(
+    `Load unpacked and pick the folder ${join(home.home, 'chrome-extension')}`,
+  )
+  expect(calls).toEqual([])
+  await host.invoke('agent-1', 'snapshot', {})
+  expect(calls).toEqual([{ action: 'snapshot', attach: false }])
+
+  // A browser at an address of its own needs no extension: asked as before.
+  const started = gate('allowed')
+  const atItsAddress = createBrowserHost(
+    resolveBrowserConfig({ BAZILION_BROWSER_ATTACH_URL: 'http://127.0.0.1:9222' }),
+    { agentId: 'agent-1', paths: paths(), askYours: started.askYours },
+  )
+  expect(await atItsAddress.use?.('yours', { toolCallId: 'call-2' })).toMatchObject({
+    switched: true,
+    approved: true,
+  })
+  expect(started.asked).toEqual(['call-2'])
 })
 
 test('with your Chrome as the default, nothing is asked; a conversation keeps its own choice', async () => {

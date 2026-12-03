@@ -1267,6 +1267,14 @@ test('first run connects a model, asks where commands run, and only then makes t
 
     await pw(steps.locator('[aria-current=step]')).toContainText('Start chatting')
     await pw(page.getByText('Commands run on this computer.')).toBeVisible()
+    // Working in the owner's Chrome is suggested, never asked: the extension's steps and folder,
+    // and that no Chrome is connected yet, as on Setup → Tools.
+    const extension = page.getByRole('region', { name: 'Bazilion’s extension for Chrome' })
+    await pw(extension).toContainText('Not connected')
+    await pw(extension).toContainText('chrome://extensions')
+    await pw(extension).toContainText(join(own.home, 'chrome-extension'))
+    await pw(extension.getByRole('button', { name: 'Copy the folder' })).toBeVisible()
+    await pw(page.getByText(/^Optional:/)).toBeVisible()
     expect(await accessibilityProblems(page, 'first run, done')).toEqual([])
     await page.getByRole('button', { name: 'Start chatting' }).click()
     await pw(page).toHaveURL(/\/\?agent=/, { timeout: 30_000 })
