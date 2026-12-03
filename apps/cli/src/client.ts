@@ -1,4 +1,3 @@
-import { DEFAULT_DAEMON_PORT } from '@bazilion/api-types'
 import { type BazilionClient, createClient as createPackageClient } from '@bazilion/client'
 import { runningDaemonPort } from '../../daemon/src/lib/daemon-liveness.ts'
 import { readAuthFile } from './auth-file.ts'
@@ -28,12 +27,19 @@ export function loadClientConfig(): ClientConfig {
       token: auth.remote.token,
     }
   }
-  // The daemon of this home on the port it was started on, which its pidfile says.
-  const port = runningDaemonPort(paths.home) ?? DEFAULT_DAEMON_PORT
-  return {
-    serverUrl: envUrl ?? `http://127.0.0.1:${port}`,
-    token: auth.token,
-  }
+  if (envUrl) return { serverUrl: envUrl, token: auth.token }
+  // The daemon of this home, on the port it said it listens on, and nothing else: whatever else
+  // answers on a port (another program, while Bazilion is stopped) never gets the token.
+  const port = runningDaemonPort(paths.home)
+  if (port === null) throw new Error(notRunning(paths.home))
+  return { serverUrl: `http://127.0.0.1:${port}`, token: auth.token }
+}
+
+/** What to say when no daemon of the home runs. */
+export function notRunning(home: string): string {
+  return `Bazilion is not running on ${home}. Start it with \`bazilion dashboard\`${
+    process.platform === 'darwin' ? ' or the Bazilion app' : ''
+  }, or name a running one with BAZILION_SERVER.`
 }
 
 export function createClient(): BazilionClient {

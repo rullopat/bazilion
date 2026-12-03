@@ -9,6 +9,7 @@ import {
   type FileEntry,
   type SessionEntry,
 } from '@earendil-works/pi-coding-agent'
+import { withImageRefs } from './session-file.ts'
 
 export interface ConversationHistory {
   /** The branch's messages, oldest first; Pi's system-prompt entries are not among them. */
@@ -38,7 +39,9 @@ export function conversationHistory(branch: readonly SessionEntry[]): Conversati
   const messages: AgentMessage[] = []
   const position = new Map<string, number>()
   const compactions: CompactionMark[] = []
-  for (const entry of branch) {
+  for (const read of branch) {
+    // What a conversation shows carries no picture's bytes: each says where it is.
+    const entry = withImageRefs(read)
     position.set(entry.id, messages.length)
     if (entry.type === 'message' && entry.message.role !== 'system') {
       const message = entry.message

@@ -3,7 +3,7 @@
 import type { McpServer, WebSession, WebToken } from '@bazilion/api-types'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { expect, test } from 'vitest'
+import { afterAll, expect, test, vi } from 'vitest'
 import {
   MintTokenCard,
   replacedSummary,
@@ -11,6 +11,19 @@ import {
   TokensCard,
 } from '../src/components/setup/AccessCards.tsx'
 import { AddServerCard, ServersCard } from '../src/components/setup/McpCards.tsx'
+
+// The cards as the browser draws them once the page runs there: moments in its time zone, here
+// UTC, where the server draws none.
+const zone = process.env.TZ
+process.env.TZ = 'UTC'
+afterAll(() => {
+  if (zone === undefined) delete process.env.TZ
+  else process.env.TZ = zone
+})
+vi.mock('../src/lib/use-resource', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../src/lib/use-resource')>()),
+  useHydrated: () => true,
+}))
 
 const done = async () => {}
 /** The rows of a card's list, each as its text. */

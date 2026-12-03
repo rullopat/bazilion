@@ -171,10 +171,11 @@ export async function disconnectRunningBrowsers(): Promise<void> {
  * is checked here instead. Weaker than the proxy: a service worker's requests, the first request
  * of a tab a page opened and a DNS answer that changes after the check are not covered.
  */
-async function refusePrivateRequests(page: Page): Promise<void> {
+async function refusePrivateRequests(page: Page, allowPrivate: boolean): Promise<void> {
   await page.route('**/*', async (route) => {
     try {
-      const reason = await browserBlockReason(route.request().url(), false)
+      // With private addresses allowed, Bazilion's own are still refused (browserBlockReason).
+      const reason = await browserBlockReason(route.request().url(), allowPrivate)
       await (reason ? route.abort('blockedbyclient') : route.continue())
     } catch {
       // The tab closed while the request was being checked.
@@ -239,7 +240,7 @@ export async function attachBrowser(opts: AttachOptions): Promise<AgentBrowser> 
     page.setDefaultNavigationTimeout(30_000)
     page.setDefaultTimeout(10_000)
     return Promise.all([
-      opts.allowPrivate ? undefined : refusePrivateRequests(page),
+      refusePrivateRequests(page, opts.allowPrivate),
       setUpAgentTab(context, page, agentFrames),
     ]).catch(() => {}) // the tab closed first
   }

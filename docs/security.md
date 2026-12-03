@@ -17,11 +17,14 @@ where commands run, which a new installation is asked on its first-run page.
 - **Everything needs a token**, except signing in, a bare `/api/health`, and the question
   whether a host is the address for other devices (yes or no). A token is 24 random
   bytes, stored as a hash. A browser trades it for a session cookie (HttpOnly, SameSite=Strict)
-  with a CSRF token; a session ends after 30 days without use, or with its token. A sign-in link
-  (`bazilion open`) works once, for two minutes.
+  with a CSRF token; a session ends after 30 days without use, or with its token, and a browser
+  that signs in again ends the one it had. A sign-in link (`bazilion open`) works once, for two
+  minutes.
 - **Every token has full access.** There are no partial rights: whoever signs in can do what you
   can, running commands through an Agent included. Give each other device a token of its own, so
-  that it can be revoked alone.
+  that it can be revoked alone. The CLI, `bazilion open` and `bazilion dashboard` send the token
+  of a home only to the daemon of that home, on the port it says it listens on
+  (`daemon.port`), never to whatever answers on Bazilion's usual port while it is stopped.
 - **Other users of this computer** can connect to those ports but need a token, and cannot read
   the home. Nor can they drive an Agent's own browser: it opens no debugging port, the daemon
   drives it over a pipe, and the one address the daemon opens on this computer for that answers
@@ -32,7 +35,13 @@ where commands run, which a new installation is asked on its first-run page.
   that proves it holds the key in your home, and Bazilion takes only an extension that proves
   the same: Chrome's remote-debugging switch stays off. A browser you started with
   `--remote-debugging-port` answers every user of the computer, with your logins. Do not start
-  one that way on a computer you share with people you do not trust.
+  one that way on a computer you share with people you do not trust. An Agent's tabs, in its own
+  browser or in yours, never open Bazilion's own pages, even with private addresses allowed: in
+  your Chrome they are signed in as you.
+- **Cookies on 127.0.0.1 are not tied to a port.** Your browser sends Bazilion's session cookie
+  to any server on 127.0.0.1 it visits, whatever its port. A program of another user on this
+  computer that serves a page there, and that you open, could take it: on a computer you share,
+  open no page on 127.0.0.1 you do not know.
 
 Not there: a limit on sign-in attempts (the tokens are too long to guess), rights per token, more
 than one person.

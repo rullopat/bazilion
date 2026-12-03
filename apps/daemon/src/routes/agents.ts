@@ -132,8 +132,11 @@ agentsRouter.patch('/:id', async (c) => {
 agentsRouter.delete('/:id', async (c) => {
   const { db, paths } = getCtx()
   const { id } = routeAgent(c)
-  await stopAgentHelpers(id)
-  await runAgentLifecycleMutation(id, () => deleteAgent(db, id))
+  // Its helpers stop only once the Agent is free: a busy Agent is refused with them untouched.
+  await runAgentLifecycleMutation(id, async () => {
+    await stopAgentHelpers(id)
+    deleteAgent(db, id)
+  })
   notifyDirectoryDirty()
   // The agent's browser and profile go with it.
   await removeBrowserProfile(id, paths).catch((error) =>
@@ -145,8 +148,10 @@ agentsRouter.delete('/:id', async (c) => {
 agentsRouter.post('/:id/archive', async (c) => {
   const { db } = getCtx()
   const { id } = routeAgent(c)
-  await stopAgentHelpers(id)
-  await runAgentLifecycleMutation(id, () => archiveAgent(db, id))
+  await runAgentLifecycleMutation(id, async () => {
+    await stopAgentHelpers(id)
+    archiveAgent(db, id)
+  })
   notifyDirectoryDirty()
   // An archived agent runs no turns: its browser stops, the profile stays.
   await closeBrowserSession(id)
@@ -169,8 +174,10 @@ agentsRouter.patch('/:id/team', async (c) => {
   }
   const { db, paths } = getCtx()
   const { id } = routeAgent(c)
-  await stopAgentHelpers(id)
-  await runAgentLifecycleMutation(id, () => moveAgent(db, paths, id, teamId))
+  await runAgentLifecycleMutation(id, async () => {
+    await stopAgentHelpers(id)
+    moveAgent(db, paths, id, teamId)
+  })
   notifyDirectoryDirty()
   return c.json({ agent: resolveAgent(db, paths, id) })
 })

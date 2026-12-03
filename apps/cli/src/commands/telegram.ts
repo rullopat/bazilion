@@ -12,7 +12,7 @@ import type {
 } from '@bazilion/api-types'
 import { defineCommand } from 'citty'
 import { createClient } from '../client.ts'
-import { agentArg, apiPath, positional } from '../command-helpers.ts'
+import { agentArg, apiPath, askSecret, positional } from '../command-helpers.ts'
 
 const telegramUserArg = positional('Numeric Telegram user id')
 
@@ -22,13 +22,16 @@ const setCmd = defineCommand({
     description: 'Save bot token + supergroup chat ID (paired write)',
   },
   args: {
-    token: { type: 'string', required: true, description: 'Bot token from @BotFather' },
+    token: {
+      type: 'string',
+      description: 'Bot token from @BotFather (asked for, without echo, when left out)',
+    },
     chat: { type: 'string', required: true, description: 'Numeric supergroup chat ID' },
   },
   async run({ args }) {
     const client = createClient()
     const state = await client.put<TelegramConfigState>('/api/config/telegram', {
-      botToken: args.token,
+      botToken: args.token ?? (await askSecret('Bot token from @BotFather (not shown): ')).trim(),
       chatId: args.chat,
     })
     console.log(`saved · token ${state.botTokenPreview} · chat ${state.chatId}`)

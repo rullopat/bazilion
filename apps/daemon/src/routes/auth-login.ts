@@ -11,7 +11,7 @@ import type {
   SignInLinkResponse,
 } from '@bazilion/api-types'
 import type { Context } from 'hono'
-import { deleteCookie, setCookie } from 'hono/cookie'
+import { deleteCookie, getCookie, setCookie } from 'hono/cookie'
 import {
   ensureSetupSeeded,
   isSetupComplete,
@@ -229,8 +229,14 @@ authRouter.post('/login', async (c) => {
  * the address the browser came by.
  */
 function startSession(c: Context, tokenId: string): void {
-  const created = webSessionRepo.create(getCtx().db, tokenId)
+  const { db } = getCtx()
   const origin = requestAddress(c)
+  // A browser that is signed in already gives up the session it had: its cookie is replaced
+  // below, so nothing could use it again, and the list keeps one session per browser.
+  const had = getCookie(c, origin.sessionCookie)
+  const replaced = had ? webSessionRepo.authenticate(db, had) : null
+  if (replaced) webSessionRepo.revoke(db, replaced.id)
+  const created = webSessionRepo.create(db, tokenId)
   const cookie = {
     path: '/',
     secure: origin.production,

@@ -16,6 +16,8 @@ export interface SendAgentMessageInput {
   payload: string
   replyTo?: string | null
   causalParentMessageId?: string | null
+  /** The conversation of the sender's turn, where a reply to the message is handled. */
+  conversationId?: string | null
   origin: string
 }
 

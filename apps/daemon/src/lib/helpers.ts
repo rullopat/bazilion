@@ -284,6 +284,13 @@ export function listHelpers(agentId: string): Helper[] {
     )
 }
 
+/** Whether a helper of the Agent still writes to this conversation, its own. */
+export function helperWritesTo(agentId: string, conversationId: string): boolean {
+  return listHelpers(agentId).some(
+    (helper) => helper.status === 'running' && helper.conversationId === conversationId,
+  )
+}
+
 export function runningHelperCount(agentId: string): number {
   return listHelpers(agentId).filter((helper) => helper.status === 'running').length
 }

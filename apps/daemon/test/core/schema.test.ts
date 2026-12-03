@@ -72,7 +72,7 @@ test('a fresh database gets the whole schema and restarts on the same home uncha
   })
 })
 
-test('a home whose schema differs is refused untouched, with reset guidance', () => {
+test('a home whose schema differs is refused untouched, with what to do instead of a reset', () => {
   withHome((dbPath) => {
     const db = openDb(dbPath)
     initSchema(db)
@@ -101,10 +101,11 @@ test('a home whose schema differs is refused untouched, with reset guidance', ()
   } finally {
     older.close()
   }
-  expect(INCOMPATIBLE_DATABASE_MESSAGE).toContain('entire Bazilion home directory')
+  // The home is kept and reported, never reset: an upgrade never needs one.
+  expect(INCOMPATIBLE_DATABASE_MESSAGE).toContain('Keep the whole Bazilion home as it is')
   expect(INCOMPATIBLE_DATABASE_MESSAGE).toContain('bazilion.db and auth.json together')
-  expect(INCOMPATIBLE_DATABASE_MESSAGE).toContain('bazilion uninstall --yes')
-  expect(INCOMPATIBLE_DATABASE_MESSAGE).toContain('pnpm tsx apps/cli/src/index.ts uninstall --yes')
+  expect(INCOMPATIBLE_DATABASE_MESSAGE).toContain('bazilion backup restore')
+  expect(INCOMPATIBLE_DATABASE_MESSAGE).not.toContain('uninstall')
 })
 
 test('a foreign database is refused without gaining schema objects', () => {

@@ -106,8 +106,8 @@ test('daemon entry reports the recovery action and exits before binding HTTP', a
 
   expect(result).toEqual({ code: 1, signal: null })
   expect(stderr).toContain('bazilion daemon failed to start:')
-  expect(stderr).toContain('entire Bazilion home directory')
-  expect(stderr).toContain('bazilion uninstall --yes')
+  expect(stderr).toContain('Keep the whole Bazilion home as it is')
+  expect(stderr).not.toContain('uninstall')
   expect(stderr).not.toContain(home)
   expect(stderr).not.toContain('ERR_SQLITE_ERROR')
   expect(stderr).not.toContain('[scheduler]')

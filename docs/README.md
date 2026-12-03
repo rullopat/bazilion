@@ -19,6 +19,7 @@ Start with the [README](../README.md): install, first run and the CLI.
 - [Phone and tablet](phone.md): Bazilion on a home screen, and notifications while it is closed
 - [Backup, restore and reset](backup.md)
 - [Installing](install.md) and [upgrades](upgrades.md)
+- [Compatibility](compatibility.md): what every 1.x release keeps working, and what may change
 - [What grows in a home](growth-and-retention.md)
 
 ## Working with Agents

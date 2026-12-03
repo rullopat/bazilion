@@ -4,6 +4,7 @@ import { connect } from 'node:net'
 import { join } from 'node:path'
 import { DEFAULT_DAEMON_PORT, DEFAULT_WEB_PORT, UPDATE_EXIT_CODE } from '@bazilion/api-types'
 import { defineCommand } from 'citty'
+import { runningDaemonPort } from '../../../daemon/src/lib/daemon-liveness.ts'
 import pkg from '../../package.json' with { type: 'json' }
 import { resolveCliPaths } from '../paths.ts'
 import { openBrowser, signInUrl } from '../sign-in.ts'
@@ -68,14 +69,22 @@ function isTcpPortOpen(host: string, port: string): Promise<boolean> {
   })
 }
 
-async function bazilionDaemonRunning(url: string, port: string): Promise<boolean> {
+async function bazilionDaemonRunning(url: string, port: string, home: string): Promise<boolean> {
   try {
     const res = await fetch(`${url}/api/health`)
     if (res.ok) {
       const body = (await res.json().catch(() => null)) as { ok?: unknown } | null
-      if (body?.ok === true) return true
+      // Only the daemon of this home, on the port it says it listens on, is used and given the
+      // token: anything else that answers on the port could be another program.
+      if (body?.ok === true && runningDaemonPort(home) === Number(port)) return true
+      if (body?.ok === true) {
+        throw new Error(
+          `port ${port} answers as a Bazilion, but not the one of ${home}. Re-run with --daemon-port <free-port>.`,
+        )
+      }
     }
-  } catch {
+  } catch (error) {
+    if (error instanceof Error && error.message.startsWith(`port ${port} answers`)) throw error
     return false
   }
 
@@ -370,6 +379,8 @@ export const dashboardCommand = defineCommand({
     // started so far.
     process.on('SIGINT', onSignal)
     process.on('SIGTERM', onSignal)
+    // The terminal closed: stop Bazilion cleanly rather than leave it to die with it.
+    process.on('SIGHUP', onSignal)
     const stillWanted = (): void => {
       if (signalled) throw new Stopped()
     }
@@ -398,7 +409,7 @@ export const dashboardCommand = defineCommand({
     }
 
     try {
-      const daemonRunning = await bazilionDaemonRunning(daemonUrl, daemonPort)
+      const daemonRunning = await bazilionDaemonRunning(daemonUrl, daemonPort, home)
       if (daemonRunning) {
         console.log(`using existing bazilion daemon at ${daemonUrl}`)
       } else {
@@ -412,6 +423,8 @@ export const dashboardCommand = defineCommand({
           ...process.env,
           BAZILION_DAEMON_HOST: daemonHost,
           BAZILION_DAEMON_PORT: daemonPort,
+          // Where the web UI is, so that no Agent's tab is let into it (browser/ssrf.ts).
+          BAZILION_PORT: webPort,
           BAZILION_UPDATER: updater,
         })
         await waitFor(`${daemonUrl}/api/health`, 'bazilion daemon', START_MS, daemon)
@@ -489,6 +502,7 @@ export const dashboardCommand = defineCommand({
     }
     process.removeListener('SIGINT', onSignal)
     process.removeListener('SIGTERM', onSignal)
+    process.removeListener('SIGHUP', onSignal)
     await keepRunning(carryOutUpdate)
   },
 })

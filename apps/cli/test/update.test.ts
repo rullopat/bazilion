@@ -17,7 +17,7 @@ import {
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { UpdateFile } from '@bazilion/api-types'
-import { afterAll, beforeEach, expect, test } from 'vitest'
+import { afterAll, beforeEach, expect, test, vi } from 'vitest'
 import {
   carryOutUpdate,
   databaseCopies,
@@ -510,6 +510,18 @@ test('an update cut short is settled by which release is installed when nothing 
   // An outcome is left as it is, and so is a home without an update.
   expect(unfinishedUpdate(home, install, '1.2.0')).toBeNull()
   expect(readUpdateFile(home)?.state).toBe('failed')
+
+  // A file there but unreadable (emptied by a power cut) keeps what an update kept beside.
+  mkdirSync(join(dir, '.bazilion-previous'))
+  writeFileSync(join(home, 'update.json'), '')
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+  try {
+    expect(unfinishedUpdate(home, install, '1.1.0')).toBeNull()
+    expect(warn.mock.calls.join(' ')).toContain('cannot be read')
+  } finally {
+    warn.mockRestore()
+  }
+  expect(modules(install)).toEqual(['.bazilion-previous', 'bazilion'])
 })
 
 test('a second `bazilion dashboard` refuses while the first still carries the update out', async () => {

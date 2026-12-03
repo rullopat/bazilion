@@ -158,8 +158,9 @@ the home screen and notifies you while it is closed ([phone and tablet](docs/pho
 ## Configuration
 
 Settings are environment-variable-shaped keys. Set them under **Setup** or with
-`bazilion config set <KEY> <value>` (secrets are stored encrypted, other values in plain text), or
-in the daemon's own environment, which wins. A value is checked before it is stored. The ones you
+`bazilion config set <KEY> <value>` (secrets are stored encrypted, other values in plain text;
+leave the value out to type it without it being shown, or pipe it in), or in the daemon's own
+environment, which wins. A value is checked before it is stored. The ones you
 are most likely to change:
 
 | Key | Default | |

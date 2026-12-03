@@ -17,6 +17,8 @@ export function runCli(
   args: string[],
   home: string,
   extraEnv: NodeJS.ProcessEnv = {},
+  /** What the CLI reads on its standard input; nothing, and it is closed at once. */
+  input = '',
 ): Promise<CliResult> {
   // The CLI saves delivered files into its working directory, so each run gets a
   // scratch one instead of the repository checkout.
@@ -27,6 +29,7 @@ export function runCli(
       cwd,
       env: { ...process.env, BAZILION_HOME: home, ...extraEnv },
     })
+    proc.stdin.end(input)
     const stdoutChunks: Buffer[] = []
     const stderrChunks: Buffer[] = []
     proc.stdout.on('data', (c: Buffer) => stdoutChunks.push(c))

@@ -170,7 +170,7 @@ test('a message sent with wake: false waits unread without waking its recipient'
   expect(messageRepo.listRecipientsWithUnread(env.db)).toEqual([b.agent.id])
   expect(
     messageRepo
-      .drainUnreadForAgent(env.db, b.agent.id)
+      .drainUnreadForAgent(env.db, b.agent.id, null)
       .map((m) => messageRepo.messageText(m.payload)),
   ).toEqual(['FYI: the API moved', 'please review'])
 })

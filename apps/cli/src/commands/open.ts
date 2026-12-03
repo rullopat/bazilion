@@ -1,5 +1,6 @@
 import { existsSync } from 'node:fs'
 import { defineCommand } from 'citty'
+import { runningDaemonPort } from '../../../daemon/src/lib/daemon-liveness.ts'
 import { ensureUnitStarted, serviceLayout, unitPorts } from '../linux-service.ts'
 import { appLayout, DEFAULT_PORTS, installedPorts, servicePorts, startService } from '../mac-app.ts'
 import { requestedHome } from '../paths.ts'
@@ -76,6 +77,12 @@ export const openCommand = defineCommand({
       }
     }
 
+    // The token asks for the link: only the daemon of this home, on the port it says, gets it.
+    if (runningDaemonPort(requestedHome()) !== Number(new URL(daemonUrl).port)) {
+      throw new Error(
+        `${daemonUrl} answers, but it is not the Bazilion of ${requestedHome()}: pass the ports it was started with (--port, --daemon-port).`,
+      )
+    }
     const url = await signInUrl(webUrl, daemonUrl)
     if (args.print) {
       console.log(url)

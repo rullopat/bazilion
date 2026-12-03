@@ -40,6 +40,7 @@ import { searchRoute } from '../lib/web-search.ts'
 import { xSearchReady } from '../lib/x-search.ts'
 import { hasCredentials } from '../runtime/auth/openai-codex.ts'
 import {
+  conversationImageUrl,
   conversationUsage,
   conversationWindow,
   createBazilionSession,
@@ -120,6 +121,7 @@ agentChatRouter.get('/:id/sessions/messages', (c) => {
       messages: piMessagesToProviderView(
         messages,
         envSecretValues(mergeSecretsIntoEnv(db, authToken)),
+        conversationId ? conversationImageUrl(resolved.agent.id, conversationId) : undefined,
       ),
       compactions,
       context,

@@ -36,11 +36,23 @@
 // `msg-wake:<agentId>`. last_fired_at is the occurrence watermark and
 // read_at owns inbox-delivery state.
 
-import type { AgentTrigger, Message, TriggerDispatch } from '@bazilion/api-types'
-import { agentRepo, messageRepo, triggerDispatchRepo, triggerRepo } from '../core/index.ts'
+import type {
+  AgentTrigger,
+  ConversationTarget,
+  Message,
+  TriggerDispatch,
+} from '@bazilion/api-types'
+import {
+  agentRepo,
+  type BazilionDb,
+  messageRepo,
+  type Paths,
+  triggerDispatchRepo,
+  triggerRepo,
+} from '../core/index.ts'
 import * as conversations from '../core/repos/conversations.ts'
 import { forgetTurnFailure, rememberTurnFailure } from '../core/turn-failures.ts'
-import { isActiveAgent, registerAgent, unregisterAgent } from './agent-cancel.ts'
+import { isActiveAgent, isStopping, registerAgent, unregisterAgent } from './agent-cancel.ts'
 import { selectCausalParent } from './agent-loop-guard.ts'
 import { prepareAgentTurn, runAgentTurn } from './agent-turn.ts'
 import { resolveConversationTarget } from './conversation-target.ts'
@@ -301,6 +313,27 @@ function buildInboxPrompt(
   return lines.join('\n')
 }
 
+/**
+ * The conversation a schedule's run, a wake or an inbox wake runs in: the one it belongs to while
+ * its history can be read, else the selected one, so that one conversation lost never holds up or
+ * drops the Agent's work.
+ */
+function readableConversation(
+  db: BazilionDb,
+  paths: Paths,
+  agentId: string,
+  wanted: string | null | undefined,
+): ConversationTarget {
+  if (wanted) {
+    try {
+      return resolveConversationTarget(db, paths, agentId, wanted)
+    } catch {
+      // Its history is gone or cannot be read: the selected conversation.
+    }
+  }
+  return resolveConversationTarget(db, paths, agentId)
+}
+
 async function fireInboxWake(agentId: string): Promise<void> {
   const s = state()
   const key = `msg-wake:${agentId}`
@@ -317,12 +350,16 @@ async function fireInboxWake(agentId: string): Promise<void> {
   let handoffStarted = false
   let turnStarted = false
   try {
-    const conversation = resolveConversationTarget(ctx.db, ctx.paths, agentId)
+    // A reply is handled in the conversation its question was sent from; the rest in the
+    // selected one. One conversation's mail per wake: the rest waits for the next.
+    const handledIn = messageRepo.nextInboxConversation(ctx.db, agentId)
+    if (handledIn === undefined) return
+    const conversation = readableConversation(ctx.db, ctx.paths, agentId, handledIn)
     // Registering inside the drain transaction puts the messages back if it fails.
     // An Agent archived since the tick listed it keeps its mail unread until unarchived.
     const msgs = ctx.db.raw.transaction(() => {
       if (agentRepo.get(ctx.db, agentId)?.status === 'archived') return []
-      const drained = messageRepo.drainUnreadForAgent(ctx.db, agentId)
+      const drained = messageRepo.drainUnreadForAgent(ctx.db, agentId, handledIn)
       if (drained.length > 0) {
         registerAgent(agentId, controller)
         registered = true
@@ -385,6 +422,15 @@ async function fireInboxWake(agentId: string): Promise<void> {
       failure = turnFailureReason(outcome.failure ?? error)
     } finally {
       endExchangeTurn(agentId)
+    }
+    // Cut short by the daemon stopping, not by anyone: the mail is unread again, and the next
+    // start delivers it, rather than a teammate's question going unanswered.
+    if (controller.signal.aborted && isStopping()) {
+      messageRepo.releaseClaimed(
+        ctx.db,
+        msgs.map((message) => message.id),
+      )
+      return
     }
     // Stopped by the operator (or the Agent archived): cancelled, not failed.
     if (failure && !controller.signal.aborted) {
@@ -458,12 +504,15 @@ async function fireWake(agentId: string): Promise<void> {
   registerAgent(agentId, controller)
   const attemptId = `wake:${first.id}`
   let turnStarted = false
+  let preparing = false
   try {
+    const conversationId = readableConversation(ctx.db, ctx.paths, agentId, first.conversationId).id
+    preparing = true
     const preparedTurn = await prepareAgentTurn({
       origin: 'wake',
       attemptId,
       agentId,
-      conversationId: first.conversationId,
+      conversationId,
       message: wakeMessage(wakes),
       attachments: [],
       claim: { controller },
@@ -494,7 +543,9 @@ async function fireWake(agentId: string): Promise<void> {
     }
   } catch (error) {
     if (!turnStarted) {
-      // Preparation released the registration. The wakes wait, and are tried after a pause.
+      // Preparation releases the registration it was handed; before it, nothing has.
+      if (!preparing) unregisterAgent(agentId)
+      // The wakes wait, and are tried after a pause.
       returnWakes(wakes)
       const delayMs = backoff
         ? Math.min(backoff.delayMs * 2, INBOX_RETRY_MAX_MS)
@@ -561,7 +612,7 @@ async function runTick(): Promise<void> {
             t.conversationId && conversations.get(ctx.db, t.agentId, t.conversationId)
               ? t.conversationId
               : undefined
-          const conversation = resolveConversationTarget(ctx.db, ctx.paths, t.agentId, pinned)
+          const conversation = readableConversation(ctx.db, ctx.paths, t.agentId, pinned)
           ctx.db.raw.transaction(() => {
             triggerDispatchRepo.materialize(ctx.db, {
               triggerId: t.id,

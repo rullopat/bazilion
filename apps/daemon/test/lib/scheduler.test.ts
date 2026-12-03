@@ -1,3 +1,4 @@
+import { rmSync } from 'node:fs'
 import { join } from 'node:path'
 import type { ChatFrame } from '@bazilion/api-types'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
@@ -180,6 +181,138 @@ describe('scheduler', () => {
     expect(messageRepo.get(env.db, message.id)?.readAt).not.toBeNull()
   })
 
+  test('a reply is handled in the conversation its question was sent from, the rest in the selected one', async () => {
+    agentRepo.insert(env.db, {
+      id: 'a2',
+      profileId: 'p',
+      name: 'Producer',
+      modelOverride: null,
+      reasoningLevel: 'medium',
+      status: 'idle',
+      teamId: env.teamId,
+    })
+    const asking = seedRegisteredConversation(env.db, env.paths, 'a1').id
+    const ask = (text: string, conversationId: string | null) => {
+      const asked = messageRepo.send(env.db, {
+        from: 'a1',
+        to: 'a2',
+        payload: JSON.stringify({ text }),
+        conversationId,
+      })
+      messageRepo.markRead(env.db, asked.id)
+      return asked.id
+    }
+    const cuts = ask('Review the cuts.', asking)
+    // The owner moves on to another conversation before the answer comes.
+    const later = seedConversationTarget(join(env.paths.agentDir('a1'), 'sessions'), env.paths.home)
+    conversations.create(env.db, 'a1', later.id)
+    expect(conversations.selectedId(env.db, 'a1')).toBe(later.id)
+    const request = messageRepo.send(env.db, {
+      from: 'a2',
+      to: 'a1',
+      payload: JSON.stringify({ text: 'Can you check the logo?' }),
+    })
+    const reply = messageRepo.send(env.db, {
+      from: 'a2',
+      to: 'a1',
+      replyTo: cuts,
+      payload: JSON.stringify({ text: 'Cuts reviewed.' }),
+    })
+    // Oldest first, one conversation's mail per turn: the request in the selected conversation...
+    await scheduler._tickOnce()
+    expect(targets).toEqual([later.id])
+    expect(turnCalls[0]?.message).toContain('Can you check the logo?')
+    expect(turnCalls[0]?.message).not.toContain('Cuts reviewed.')
+    expect(messageRepo.get(env.db, reply.id)?.readAt).toBeNull()
+    // ...then the reply, where the question was asked; what the owner has open stays open.
+    await scheduler._tickOnce()
+    expect(targets).toEqual([later.id, asking])
+    expect(turnCalls[1]?.message).toContain('Cuts reviewed.')
+    expect(messageRepo.get(env.db, request.id)?.readAt).not.toBeNull()
+    expect(conversations.selectedId(env.db, 'a1')).toBe(later.id)
+
+    // A question asked outside a turn, or from a conversation whose history is gone: the
+    // reply goes to the selected conversation.
+    const outside = ask('Any news?', null)
+    messageRepo.send(env.db, {
+      from: 'a2',
+      to: 'a1',
+      replyTo: outside,
+      payload: JSON.stringify({ text: 'None.' }),
+    })
+    await scheduler._tickOnce()
+    expect(targets.at(-1)).toBe(later.id)
+    const lost = ask('And the music?', asking)
+    rmSync(join(env.paths.agentDir('a1'), 'sessions', `${asking}.jsonl`))
+    messageRepo.send(env.db, {
+      from: 'a2',
+      to: 'a1',
+      replyTo: lost,
+      payload: JSON.stringify({ text: 'Chosen.' }),
+    })
+    await scheduler._tickOnce()
+    expect(targets.at(-1)).toBe(later.id)
+    expect(turnCalls.at(-1)?.message).toContain('Chosen.')
+  })
+
+  test('mail that does not wake the Agent chooses no conversation; a reply asked from the open one joins it', async () => {
+    agentRepo.insert(env.db, {
+      id: 'a2',
+      profileId: 'p',
+      name: 'Producer',
+      modelOverride: null,
+      reasoningLevel: 'medium',
+      status: 'idle',
+      teamId: env.teamId,
+    })
+    const open = seedRegisteredConversation(env.db, env.paths, 'a1').id
+    const asked = messageRepo.send(env.db, {
+      from: 'a1',
+      to: 'a2',
+      payload: JSON.stringify({ text: 'Review the cuts.' }),
+      conversationId: open,
+    })
+    messageRepo.markRead(env.db, asked.id)
+    const quiet = messageRepo.send(env.db, {
+      from: 'a2',
+      to: 'a1',
+      payload: JSON.stringify({ text: 'FYI: the API moved', wake: false }),
+    })
+    const request = messageRepo.send(env.db, {
+      from: 'a2',
+      to: 'a1',
+      payload: JSON.stringify({ text: 'Can you check the logo?' }),
+    })
+    const reply = messageRepo.send(env.db, {
+      from: 'a2',
+      to: 'a1',
+      replyTo: asked.id,
+      payload: JSON.stringify({ text: 'Cuts reviewed.' }),
+    })
+    expect(messageRepo.unreadQuietCount(env.db, 'a1')).toBe(1)
+    // Asked from the conversation that is open: the reply, the request and the quiet message
+    // that came before them are one turn there.
+    await scheduler._tickOnce()
+    expect(targets).toEqual([open])
+    expect(turnCalls).toHaveLength(1)
+    expect(turnCalls[0]?.message).toContain('Can you check the logo?')
+    expect(turnCalls[0]?.message).toContain('Cuts reviewed.')
+    for (const message of [quiet, request, reply]) {
+      expect(messageRepo.get(env.db, message.id)?.readAt).not.toBeNull()
+    }
+
+    // Alone, a quiet message starts nothing; it waits to be read.
+    const alone = messageRepo.send(env.db, {
+      from: 'a2',
+      to: 'a1',
+      payload: JSON.stringify({ text: 'FYI: lunch moved', wake: false }),
+    })
+    await scheduler._tickOnce()
+    expect(turnCalls).toHaveLength(1)
+    expect(messageRepo.get(env.db, alone.id)?.readAt).toBeNull()
+    expect(messageRepo.nextInboxConversation(env.db, 'a1')).toBeUndefined()
+  })
+
   test('a reply to what the Agent asked while working for the owner starts a turn that is theirs', async () => {
     const { noteAskedForOwner, _resetOwnerWorkForTest } = await import(
       '../../src/lib/owner-work.ts'
@@ -315,6 +448,47 @@ describe('scheduler', () => {
     )
     // It comes after the messages and what to do with them.
     expect(wake.indexOf('Done: demo.mp4')).toBeLessThan(wake.indexOf('These messages continue'))
+  })
+
+  test('mail an inbox turn had when the daemon stopped is unread again for the next start', async () => {
+    agentRepo.insert(env.db, {
+      id: 'a2',
+      profileId: 'p',
+      name: 'Sender',
+      modelOverride: null,
+      reasoningLevel: 'medium',
+      status: 'idle',
+      teamId: env.teamId,
+    })
+    const message = messageRepo.send(env.db, {
+      from: 'a2',
+      to: 'a1',
+      payload: JSON.stringify({ text: 'Can you check the logo?' }),
+    })
+    const registry = () =>
+      (globalThis as unknown as Record<symbol, { stopping?: boolean } | undefined>)[
+        Symbol.for('bazilion.agent-cancel.registry')
+      ]
+    // The daemon begins to stop while the turn runs, and the turn is cut short.
+    turnPlans.push({
+      abort: true,
+      during: () => {
+        const state = registry()
+        if (state) state.stopping = true
+      },
+    })
+    try {
+      await scheduler._tickOnce()
+      expect(turnCalls).toHaveLength(1)
+      expect(messageRepo.get(env.db, message.id)?.readAt).toBeNull()
+    } finally {
+      const state = registry()
+      if (state) state.stopping = false
+    }
+    // Stopped by the owner instead, the mail was read.
+    turnPlans.push({ abort: true })
+    await scheduler._tickOnce()
+    expect(messageRepo.get(env.db, message.id)?.readAt).not.toBeNull()
   })
 
   test('a failed inbox turn preparation leaves the messages unread and retries with backoff', async () => {
@@ -883,6 +1057,25 @@ describe('scheduler', () => {
     expect(triggerDispatchRepo.listForTrigger(env.db, gone.id)).toEqual([
       expect.objectContaining({ conversationId: selected }),
     ])
+
+    // Its conversation listed but its history unreadable: the selected one too, not never.
+    const lost = seedConversationTarget(join(env.paths.agentDir('a1'), 'sessions'), env.paths.home)
+    conversations.create(env.db, 'a1', lost.id)
+    conversations.select(env.db, 'a1', selected)
+    rmSync(join(env.paths.agentDir('a1'), 'sessions', `${lost.id}.jsonl`))
+    const unreadable = triggerRepo.insert(env.db, {
+      agentId: 'a1',
+      kind: 'once',
+      runAt: Date.now() + 1000,
+      message: 'and again',
+      conversationId: lost.id,
+      setBy: 'agent',
+    })
+    vi.setSystemTime(Date.now() + 2000)
+    await scheduler._tickOnce()
+    expect(triggerDispatchRepo.listForTrigger(env.db, unreadable.id)).toEqual([
+      expect.objectContaining({ conversationId: selected }),
+    ])
   })
 
   describe('wakes', () => {
@@ -997,6 +1190,25 @@ describe('scheduler', () => {
       await scheduler._tickOnce()
       expect(turnCalls).toHaveLength(1)
       expect(turnCalls[0]?.message).toContain('A picture is ready')
+    })
+
+    test('a wake with no conversation left to read waits, and leaves the Agent free', async () => {
+      const { queueWake } = await wakes()
+      const { isActiveAgent } = await import('../../src/lib/agent-cancel.ts')
+      const conversation = seedRegisteredConversation(env.db, env.paths, 'a1').id
+      queueWake({
+        id: 'job:1',
+        agentId: 'a1',
+        conversationId: conversation,
+        summary: 'The job ended',
+        text: 'It is done.',
+        at: Date.now(),
+      })
+      // Neither its conversation nor the selected one (the same) can be read.
+      rmSync(join(env.paths.agentDir('a1'), 'sessions', `${conversation}.jsonl`))
+      await scheduler._tickOnce()
+      expect(turnCalls).toHaveLength(0)
+      expect(isActiveAgent('a1')).toBe(false)
     })
   })
 })

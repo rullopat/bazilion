@@ -45,7 +45,7 @@ helpers (pidfile, schema), and CLI tests reach into the daemon for setup.
   bazilion.db                 # every record, settings, encrypted secrets, tokens, saved results
   auth.json                   # bootstrap token; the CLI's remote target after `bazilion login`
   daemon.pid                  # PID of the running daemon
-  daemon.port                 # the port it listens on, which the CLI finds it at
+  daemon.port                 # its port: the CLI sends its token there, and nowhere else
   agents/<id>/                # SOUL.md IDENTITY.md [BOOTSTRAP.md], sessions/, uploads/
   teams/<slug>/               # Team workspace (a directory, or a symlink to a project); memory/
   profiles/<id>/              # Agent templates
@@ -97,7 +97,8 @@ bootstrap token cannot be revoked; it can be replaced (below).
   a device token expires only when created with an expiry.
 - The browser logs in with any active token and receives a session cookie and a session-bound
   CSRF cookie; the token itself is not stored. A session ends after 30 days without use, or when
-  its token is revoked.
+  its token is revoked. A browser that signs in again, with a token or a link, ends the session
+  its cookie held: **Browser sessions** on Setup → Access lists one per browser.
 - A token (not a session) can ask `POST /api/auth/sign-in-link` for a one-time link,
   `GET /api/login/link?code=…`, that gives a browser such a session. The code is random, works
   once, for two minutes, while its token is active, and lives only in the daemon's memory
@@ -170,7 +171,8 @@ token over IPC.
 
 ## Not built
 
-- A2A federation or any other remote-agent protocol: the HTTP API is the integration point.
+- A2A federation or any other remote-agent protocol. The HTTP API changes with each release
+  ([compatibility](compatibility.md)); the CLI is what scripts rely on.
 - Native mobile apps: phones use the web UI through the private gateway, on the home screen and
   with notifications ([phone and tablet](phone.md)).
 - Windows. Bazilion is developed on Linux and tested on Linux and macOS (the Docker sandbox on

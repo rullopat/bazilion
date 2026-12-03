@@ -1,5 +1,13 @@
 import { spawn, spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  utimesSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, test } from 'vitest'
@@ -50,6 +58,33 @@ test('a pidfile naming another live process refuses a second daemon, restore and
   } finally {
     other.kill('SIGKILL')
     await exited
+  }
+})
+
+test('a pidfile left before a restart, its number now another program, is stale', async () => {
+  // What a reboot leaves: the pidfile is older than the process that now has its number.
+  const started = async (...args: string[]) => {
+    const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)', ...args], {
+      stdio: 'ignore',
+    })
+    await new Promise((resolve) => child.once('spawn', resolve))
+    return child
+  }
+  const other = await started()
+  const daemon = await started('bazilion-daemon')
+  try {
+    mkdirSync(home)
+    const anHourAgo = new Date(Date.now() - 3_600_000)
+    writeFileSync(pidfile, `${other.pid}\n`)
+    utimesSync(pidfile, anHourAgo, anHourAgo)
+    expect(runningDaemonPid(home)).toBeNull()
+    expect(() => assertDaemonStopped(home)).not.toThrow()
+    // A Bazilion is never taken for another program, whatever the clock said.
+    writeFileSync(pidfile, `${daemon.pid}\n`)
+    utimesSync(pidfile, anHourAgo, anHourAgo)
+    expect(runningDaemonPid(home)).toBe(daemon.pid)
+  } finally {
+    for (const child of [other, daemon]) child.kill('SIGKILL')
   }
 })
 

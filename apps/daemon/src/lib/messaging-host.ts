@@ -59,6 +59,8 @@ export function createDbMessagingHost(
     causalParentMessageId?: string | null
     /** The turn works for the owner: a reply to what it sends is news for them (owner-work.ts). */
     forOwner?: boolean
+    /** The turn's conversation (a helper's: the one it was started from): replies come back there. */
+    conversationId?: string
   } = {},
 ): MessagingHost {
   return {
@@ -68,6 +70,7 @@ export function createDbMessagingHost(
         ...input,
         to,
         causalParentMessageId: opts.causalParentMessageId,
+        conversationId: opts.conversationId ?? null,
         origin: 'agent_tool',
       })
       if (opts.forOwner) noteAskedForOwner(m.id)

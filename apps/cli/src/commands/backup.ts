@@ -34,6 +34,7 @@ import { readAuthFile } from '../auth-file.ts'
 import { ApiClientError, createClient, loadClientConfig } from '../client.ts'
 import { jsonFlag, printJson, terminalSafe } from '../command-helpers.ts'
 import { canonicalPath, resolveCliPaths } from '../paths.ts'
+import { assertBazilionHome } from './uninstall.ts'
 
 const createCmd = defineCommand({
   meta: { name: 'create', description: 'Download a backup of the Bazilion home' },
@@ -119,9 +120,11 @@ async function decrypt(file: string, output: string, identityFile: string): Prom
 }
 
 /**
- * Refuse what restore must not write: paths leaving the home, special files, entries below a
- * symbolic link, and links leaving the home other than a linked Team (`teams/<slug>`, absolute).
- * The rest of the archive, its database included, is trusted: restore only backups you trust.
+ * Refuse what restore must not write: paths leaving the home, special files, a path twice, an
+ * entry below a symbolic link, and a hard link to anything but a file before it in the archive.
+ * A symbolic link is restored as the link it was, wherever it points (a Python environment's
+ * interpreter, a linked Team): restore never writes through one. The rest of the archive, its
+ * database included, is trusted: restore only backups you trust.
  */
 async function checkArchive(file: string): Promise<void> {
   // Collect first: an error thrown while tar is still reading would escape as a crash.
@@ -133,30 +136,49 @@ async function checkArchive(file: string): Promise<void> {
       raw.push({ path: entry.path, type: entry.type, linkpath: entry.linkpath ?? '' }),
   })
   const entries: Array<{ path: string; type: string }> = []
+  const seen = new Set<string>()
+  const files = new Set<string>()
+  // A Mac's disk takes `TEAMS/A` for `teams/a`, and so does another's unicode normalization: a
+  // link is compared as the disk would find it, so nothing can be placed through it by spelling.
+  const fold = (path: string) => path.normalize('NFC').toLowerCase()
   const links = new Set<string>()
-  for (const entry of raw) {
-    const segments = entry.path.split('/').filter((segment) => segment && segment !== '.')
-    const path = segments.join('/')
-    if (entry.path.startsWith('/') || segments.includes('..')) {
-      throw new Error(`backup contains an unsafe path: ${entry.path}`)
+  const folded = new Map<string, string>()
+  const pathOf = (raw: string) => {
+    const segments = raw.split('/').filter((segment) => segment && segment !== '.')
+    if (raw.startsWith('/') || segments.includes('..')) {
+      throw new Error(`backup contains an unsafe path: ${raw}`)
     }
-    if (!['File', 'Directory', 'SymbolicLink'].includes(entry.type)) {
+    return segments.join('/')
+  }
+  for (const entry of raw) {
+    const path = pathOf(entry.path)
+    if (!['File', 'Directory', 'SymbolicLink', 'Link'].includes(entry.type)) {
       throw new Error(`backup contains an unsupported ${entry.type} entry: ${path}`)
     }
-    if (entry.type === 'SymbolicLink') {
-      const resolved = posix.normalize(posix.join(posix.dirname(path), entry.linkpath))
-      const leaves = posix.isAbsolute(entry.linkpath)
-        ? !/^teams\/[^/]+$/.test(path)
-        : resolved === '..' || resolved.startsWith('../')
-      if (leaves) throw new Error(`backup contains a symbolic link leaving the home: ${path}`)
-      links.add(path)
+    // A second entry at a path could put a link where a file was checked, or the other way.
+    if (seen.has(path)) throw new Error(`backup contains ${path} twice`)
+    seen.add(path)
+    // The same, spelled otherwise, where a link is one of them.
+    const same = folded.get(fold(path))
+    if (same !== undefined && (entry.type === 'SymbolicLink' || links.has(fold(same)))) {
+      throw new Error(`backup contains ${path} twice`)
+    }
+    folded.set(fold(path), path)
+    if (entry.type === 'SymbolicLink') links.add(fold(path))
+    if (entry.type === 'File') files.add(path)
+    // A hard link names a file of the archive, extracted before it, and nothing outside.
+    if (entry.type === 'Link') {
+      const target = posix.isAbsolute(entry.linkpath) ? null : pathOf(entry.linkpath)
+      if (target === null || !files.has(target)) {
+        throw new Error(`backup contains a hard link to a file it does not hold: ${path}`)
+      }
     }
     entries.push({ path, type: entry.type })
   }
   for (const { path } of entries) {
     const segments = path.split('/')
     for (let i = 1; i < segments.length; i++) {
-      if (links.has(segments.slice(0, i).join('/'))) {
+      if (links.has(fold(segments.slice(0, i).join('/')))) {
         throw new Error(`backup places ${path} below a symbolic link`)
       }
     }
@@ -244,8 +266,12 @@ const restoreCmd = defineCommand({
     const home = resolveCliPaths(args.home).home
     if (home === parse(home).root) throw new Error('refusing to restore over the filesystem root')
     assertDaemonStopped(home)
-    if (existsSync(home) && readdirSync(home).length > 0 && !args.force) {
-      throw new Error(`${home} is not empty; pass --force to replace it (its data is deleted)`)
+    if (existsSync(home) && readdirSync(home).length > 0) {
+      if (!args.force) {
+        throw new Error(`${home} is not empty; pass --force to replace it (its data is deleted)`)
+      }
+      // --force replaces a Bazilion home, never a folder named by mistake.
+      assertBazilionHome(canonicalPath(home), 'restore over')
     }
 
     mkdirSync(dirname(home), { recursive: true })

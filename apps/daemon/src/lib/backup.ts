@@ -1,5 +1,13 @@
 import { createHash } from 'node:crypto'
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  existsSync,
+  lstatSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -53,7 +61,15 @@ export function removeStaleBackupSnapshots(home: string): void {
   for (const name of names) {
     if (!name.startsWith(prefix)) continue
     const directory = join(tmpdir(), name)
-    if (!snapshotDirs.has(directory)) rmSync(directory, { recursive: true, force: true })
+    if (snapshotDirs.has(directory)) continue
+    try {
+      // Only folders of this user: another user of the computer can make one with this name,
+      // which must neither be removed nor stop the daemon from starting.
+      if (lstatSync(directory).uid !== process.getuid?.()) continue
+      rmSync(directory, { recursive: true, force: true })
+    } catch {
+      // What cannot be removed stays; the next start tries again.
+    }
   }
 }
 

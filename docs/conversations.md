@@ -21,9 +21,21 @@ it (the first line, 60 characters at most), unless you named it yourself.
   bazilion conversation select <agent> <conversation-id>      # continue an earlier one
   ```
 
+What reaches an Agent goes to its active conversation: a message in the chat, the CLI or its
+Telegram topic ([one topic, many conversations](telegram.md#one-topic-many-conversations)), and
+a new message from another Agent. Three things go to a conversation of their own: a schedule
+runs where it was set, a follow-up where it was sent, and a reply from another Agent where the
+question was sent from, also when you have moved on to another conversation since.
+
 Starting or switching a conversation is refused while the Agent is running a turn; try again
-when it finishes. Follow-ups that are already queued keep the conversation they were sent to. A
-conversation whose history file is missing or unreadable cannot be continued.
+when it finishes. A helper's conversation cannot be continued while the helper still works in
+it: two writers of one conversation would each lose what the other wrote.
+
+A conversation's pictures (screenshots, photos you send, what an Agent looks at) are kept in it
+whole, however many there are: the page loads each one when it comes into view, so a long
+conversation full of them opens as quickly as one without. Follow-ups that are already queued
+keep the conversation they were sent to. A conversation whose history file is missing or
+unreadable cannot be continued.
 
 If the active conversation's history file is missing or unreadable, the chat says so; start a new
 conversation to continue. Nothing recreates or replaces a missing history.

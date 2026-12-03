@@ -7,6 +7,7 @@ import {
   listAgentSecrets,
   removeAgentSecret,
   setAgentSecret,
+  usableSecretName,
 } from '../../src/core/agent-secrets.ts'
 import * as agentRepo from '../../src/core/repos/agents.ts'
 import * as profileRepo from '../../src/core/repos/profiles.ts'
@@ -41,7 +42,16 @@ test("a secret's name is an environment variable Bazilion and commands do not al
   expect(checkSecretName(' GITHUB_TOKEN ')).toBe('GITHUB_TOKEN')
   for (const bad of ['github_token', '1TOKEN', 'MY-TOKEN', '', 'A'.repeat(65)])
     expect(() => checkSecretName(bad)).toThrow(/environment variable name/)
-  for (const taken of ['PATH', 'LD_PRELOAD', 'BAZILION_TOKEN', 'OPENAI_API_KEY', 'MCP_TOKEN_X'])
+  for (const taken of [
+    'PATH',
+    'LD_PRELOAD',
+    'BAZILION_TOKEN',
+    'OPENAI_API_KEY',
+    'MCP_TOKEN_X',
+    'NODE_TLS_REJECT_UNAUTHORIZED',
+    'HTTPS_PROXY',
+    'DOCKER_HOST',
+  ])
     expect(() => checkSecretName(taken)).toThrow(/already use/)
   expect(checkSecretHosts([' API.GitHub.com. ', 'api.github.com'])).toEqual(['api.github.com'])
   expect(() => checkSecretHosts(['https://api.github.com'])).toThrow(/not a host name/)
@@ -83,4 +93,11 @@ test("each Agent has its own secrets, kept out of every turn's settings", () => 
   deleteAgent(env.db, 'a2')
   expect(listAgentSecrets(env.db, PASSWORD, 'a2')).toEqual([])
   expect(openSecrets(env.db, PASSWORD).get('BRAVE_API_KEY')).toBe('brave')
+})
+
+test('a secret stored under a name refused since reaches no turn, and stays listed to remove', () => {
+  for (const refused of ['HTTPS_PROXY', 'NODE_TLS_REJECT_UNAUTHORIZED', 'DOCKER_HOST', 'PATH']) {
+    expect(usableSecretName(refused), refused).toBe(false)
+  }
+  expect(usableSecretName('GITHUB_TOKEN')).toBe(true)
 })

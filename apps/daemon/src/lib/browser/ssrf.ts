@@ -4,7 +4,9 @@
 // bare proxy refusal. `allowPrivate` (BAZILION_BROWSER_ALLOW_PRIVATE_NETWORK) skips it.
 
 import { lookup as dnsLookup } from 'node:dns/promises'
+import { DEFAULT_DAEMON_PORT, DEFAULT_WEB_PORT } from '@bazilion/api-types'
 import { isBlockedHostname, isPrivateIpAddress } from '../../runtime/tools/web-ssrf.ts'
+import { publicOrigin } from '../public-origin.ts'
 
 /**
  * Schemes that stay inside the browser and never touch the disk or network.
@@ -23,13 +25,16 @@ export async function browserBlockReason(
   rawUrl: string,
   allowPrivate: boolean,
 ): Promise<string | null> {
-  if (allowPrivate) return null
   let url: URL
   try {
     url = new URL(rawUrl)
   } catch {
     return null // let Playwright reject malformed URLs itself
   }
+  // Bazilion's own pages, whatever is allowed: in the owner's Chrome they are signed in as the
+  // owner, and would let an Agent allow its own commands or change where they run.
+  if (isBazilionAddress(url)) return `blocked: ${url.host} is Bazilion itself`
+  if (allowPrivate) return null
   if (url.protocol !== 'http:' && url.protocol !== 'https:') {
     return SAFE_NON_HTTP_SCHEMES.has(url.protocol) ? null : `blocked URL scheme: ${url.protocol}`
   }
@@ -52,4 +57,32 @@ export async function browserBlockReason(
     return null
   }
   return null
+}
+
+const LOOPBACK_NAMES = new Set(['localhost', '127.0.0.1', '[::1]', '::1', '0.0.0.0'])
+
+/**
+ * Whether a URL is Bazilion's own web UI or daemon: a loopback address on one of their ports, or
+ * the address other devices reach Bazilion at.
+ */
+export function isBazilionAddress(url: URL, env: NodeJS.ProcessEnv = process.env): boolean {
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') return false
+  const host = url.hostname.toLowerCase()
+  const loopback =
+    LOOPBACK_NAMES.has(host) || host.endsWith('.localhost') || /^127\.\d+\.\d+\.\d+$/.test(host)
+  if (loopback) {
+    const port = url.port || (url.protocol === 'https:' ? '443' : '80')
+    const own = [
+      env.BAZILION_PORT ?? String(DEFAULT_WEB_PORT),
+      env.BAZILION_DAEMON_PORT ?? String(DEFAULT_DAEMON_PORT),
+    ]
+    if (own.includes(port)) return true
+  }
+  let origin: string | null = null
+  try {
+    origin = publicOrigin(env)
+  } catch {
+    // No database to read the stored address from (a test): there is none.
+  }
+  return origin !== null && new URL(origin).origin === url.origin
 }

@@ -19,18 +19,19 @@ says it runs, and updating takes one click.
 
 Stories exist where a number is given; the others get one when picked.
 
-1. **A compatibility promise:** what does not break without a 2.0 (the home, CLI commands,
-   setting names, the HTTP API) and how a removal is announced. `AGENTS.md` says "no
-   deprecation periods". **Needs your word:** it changes that standing decision. The names
-   were settled first, in 0.74.0 (`agent-template`, `schedule`, `BAZILION_` settings).
+1. **A compatibility promise** ([compatibility](../../compatibility.md)), accepted on
+   2026-12-03: the home, CLI commands and flags, setting names, the files Agents use, backups,
+   Linux and macOS keep working through 1.x; the HTTP API and `--json` output may change. A break
+   waits for 2.0, so no deprecation periods. Names settled in 0.74.0, the rest before the freeze.
 2. **Safe to start** ([BAZ-114](../done/BAZ-114-safe-to-start.md)): first run asks where
    commands run, and a security page says what is protected and what is not. Shipped in 0.69.0.
 3. **A bootstrap token that can be replaced** when it has leaked
    ([BAZ-115](../done/BAZ-115-replaceable-bootstrap-token.md)). Shipped in 0.69.0.
-4. **macOS, supported or not:** its unit and browser suites and the installer run in CI since
-   0.72.0 (Docker on Linux only). Open: whether the promise covers it.
-5. **Checked against the real services:** `pnpm check:real` (0.72.0) calls each provider and
-   paid tool once with the keys in the environment. Open: its first run with real keys.
+4. **macOS, supported:** its unit and browser suites and the installer run in CI since
+   0.72.0 (Docker on Linux only), and the promise covers it.
+5. **Checked against the real services the owner uses:** on 2026-12-03 every provider of their
+   home answered **Test again** on Setup → Models, and llama.cpp ran at work. The rest is tested
+   with stand-ins; `pnpm check:real` (0.72.0) calls any with a key in the environment.
 6. **Skills Agents write** ([BAZ-104](../done/BAZ-104-skills-agents-write.md)). In 0.70.0.
 7. **About you for every Team** ([BAZ-108](../done/BAZ-108-about-you-shared.md)). In 0.70.0.
 8. **Other machines, phone and tablet** ([BAZ-110](BAZ-110-machines-phone-tablet.md)). The
@@ -45,7 +46,7 @@ Stories exist where a number is given; the others get one when picked.
     port ([BAZ-118](../done/BAZ-118-browser-without-open-port.md)) and a private way to report
     a vulnerability (`SECURITY.md`). Shipped in 0.71.0.
 12. **Your Chrome, allowed once** ([BAZ-119](../done/BAZ-119-chrome-extension.md)). In 0.75.0.
-13. **A release candidate:** features frozen, the owner's home runs it on real work, then 1.0.
+13. **A release candidate:** frozen, on the owner's home; then the same code as 1.0.0. Not yet.
 
 ## Not in 1.0
 
@@ -56,5 +57,4 @@ skill shared with every Agent (BAZ-104 keeps the sketch), nor the rest of BAZ-11
 
 ## To decide
 
-- What the promise covers (the HTTP API too?), how long ahead a removal is announced, macOS.
 - How long the release candidate runs, and what counts as passing.

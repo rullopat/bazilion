@@ -7,7 +7,12 @@ import type { ChatFrame } from '@bazilion/api-types'
 import type { AgentSession } from '@earendil-works/pi-coding-agent'
 import { resolvePaths } from '../../core/index.ts'
 import { qmdBackend } from '../memory/qmd.ts'
-import { paceToolProgress, piMessagesToProviderView, translatePiEvent } from '../pi/events.ts'
+import {
+  conversationImageUrl,
+  paceToolProgress,
+  piMessagesToProviderView,
+  translatePiEvent,
+} from '../pi/events.ts'
 import { conversationHistory } from '../pi/history.ts'
 import { type BazilionSessionHandle, createBazilionSession } from '../pi/session.ts'
 import type { BashApprovalHost } from '../shell/approval.ts'
@@ -299,7 +304,13 @@ async function main(): Promise<void> {
     const { text, images } = promptOf(input, handle.redactionSecrets)
     await session.prompt(text, images ? { images } : undefined)
     await session.agent.waitForIdle()
-    emit(finishedFrame(session, handle.redactionSecrets))
+    emit(
+      finishedFrame(
+        session,
+        handle.redactionSecrets,
+        conversationImageUrl(input.agent.agent.id, input.conversation.id),
+      ),
+    )
   } catch (error) {
     const message = workerFailureMessage(
       error instanceof Error ? error.message : String(error),
@@ -334,12 +345,17 @@ main().catch(async (error) => {
  * The end of a turn: the whole conversation as people read it (a compaction during the turn
  * leaves its earlier messages there, with a mark), and how full the window now is.
  */
-function finishedFrame(session: AgentSession, secrets: readonly string[]): ChatFrame {
+function finishedFrame(
+  session: AgentSession,
+  secrets: readonly string[],
+  imageUrl: (ref: string) => string,
+): ChatFrame {
+  // Pictures by where they are: a conversation's would not fit one frame.
   const { messages, compactions } = conversationHistory(session.sessionManager.getBranch())
   const usage = session.getContextUsage()
   return {
     kind: 'done',
-    messages: piMessagesToProviderView(messages, secrets),
+    messages: piMessagesToProviderView(messages, secrets, imageUrl),
     compactions,
     context: {
       tokens: usage?.tokens ?? null,

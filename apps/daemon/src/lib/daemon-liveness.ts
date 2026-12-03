@@ -1,4 +1,5 @@
-import { readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { makeHome } from '../core/paths.ts'
 
@@ -27,11 +28,51 @@ export function runningDaemonPid(home: string): number | null {
   if (!Number.isSafeInteger(pid) || pid <= 0 || pid === process.pid) return null
   try {
     process.kill(pid, 0)
-    return pid
   } catch (error) {
     // EPERM: the process exists but belongs to another user.
-    return (error as NodeJS.ErrnoException).code === 'EPERM' ? pid : null
+    if ((error as NodeJS.ErrnoException).code !== 'EPERM') return null
   }
+  return reusedPid(pid, join(home, DAEMON_PID_FILE)) ? null : pid
+}
+
+/** `ps` says how long a process has run in whole seconds, so its start is known to within one. */
+const ELAPSED_RESOLUTION_MS = 1_000
+
+/**
+ * Whether the live process `pid` is not the daemon that wrote the pidfile but one that took its
+ * number since: a daemon cut off by a power cut or a kill leaves its pidfile, and after a restart
+ * of the computer its number belongs to anything. Only when both say so: the process started
+ * after the pidfile was written, and it is no Bazilion. A clock moved forward could pass the
+ * first test for a daemon that runs, never the second; when `ps` cannot tell, it is the daemon.
+ */
+function reusedPid(pid: number, pidFile: string): boolean {
+  let written: number
+  let elapsed: string
+  let command: string
+  // Before `ps` answers: the process's start is counted back from when it was asked.
+  const now = Date.now()
+  try {
+    written = statSync(pidFile).mtimeMs
+    // `-ww`: the whole command, never cut to a terminal's width.
+    const shown = execFileSync('ps', ['-ww', '-o', 'etime=', '-o', 'command=', '-p', String(pid)], {
+      encoding: 'utf8',
+      env: { ...process.env, LC_ALL: 'C' },
+      stdio: ['ignore', 'pipe', 'ignore'],
+    }).trim()
+    const parts = /^(\S+)\s+(.*)$/s.exec(shown)
+    if (!parts) return false
+    ;[, elapsed = '', command = ''] = parts
+  } catch {
+    return false
+  }
+  if (/bazilion/i.test(command)) return false
+  // `[[dd-]hh:]mm:ss`
+  const time = /^(?:(\d+)-)?(?:(\d+):)?(\d+):(\d+)$/.exec(elapsed)
+  if (!time) return false
+  const [, days = '0', hours = '0', minutes = '0', seconds = '0'] = time
+  const ranMs =
+    (((Number(days) * 24 + Number(hours)) * 60 + Number(minutes)) * 60 + Number(seconds)) * 1000
+  return now - ranMs > written + ELAPSED_RESOLUTION_MS
 }
 
 /** Offline commands (backup restore, uninstall) and a second daemon refuse a home in use. */

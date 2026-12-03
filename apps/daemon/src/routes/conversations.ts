@@ -1,3 +1,4 @@
+import { join } from 'node:path'
 import type {
   ConversationListResponse,
   ConversationSearchResponse,
@@ -11,8 +12,14 @@ import { runAgentLifecycleMutation } from '../lib/agent-cancel.ts'
 import { searchConversations } from '../lib/conversation-search.ts'
 import { selectConversation, startConversation } from '../lib/conversation-target.ts'
 import { getCtx } from '../lib/ctx.ts'
+import { helperWritesTo } from '../lib/helpers.ts'
 import { conversationUsage, planProviders } from '../lib/usage.ts'
-import { loadConversation, piMessagesToProviderView } from '../runtime/index.ts'
+import {
+  conversationImageUrl,
+  loadConversation,
+  piMessagesToProviderView,
+  readSessionImage,
+} from '../runtime/index.ts'
 import { envSecretValues } from '../runtime/worker/runtime.ts'
 import { jsonBody, newRouter, routeAgent, routeAgentRef } from './http.ts'
 
@@ -76,6 +83,32 @@ conversationsRouter.post('/:agentId/conversations', async (c) => {
   )
 })
 
+/**
+ * A picture of a conversation, by the `ref` its history gives it: the history carries where each
+ * is, never its bytes. A picture in a transcript never changes, so the browser keeps it.
+ */
+conversationsRouter.get('/:agentId/conversations/:id/images/:ref', (c) => {
+  const { db, paths } = getCtx()
+  const agentId = c.get('agentId')
+  const id = c.req.param('id')
+  if (!conversations.get(db, agentId, id)) return c.json({ error: 'Conversation not found' }, 404)
+  let image: ReturnType<typeof readSessionImage>
+  try {
+    image = readSessionImage(join(paths.agentDir(agentId), 'sessions'), id, c.req.param('ref'))
+  } catch {
+    image = null
+  }
+  if (!image) return c.json({ error: 'Picture not found' }, 404)
+  // Only a raster picture is shown as one; anything else is bytes to download.
+  const shown = /^image\/(png|jpeg|gif|webp)$/.test(image.mimeType)
+  return c.body(new Uint8Array(image.bytes), 200, {
+    'content-type': shown ? image.mimeType : 'application/octet-stream',
+    'cache-control': 'private, max-age=31536000, immutable',
+    'x-content-type-options': 'nosniff',
+    'content-security-policy': "default-src 'none'; sandbox",
+  })
+})
+
 conversationsRouter.get('/:agentId/conversations/:id', (c) => {
   const { db, paths, authToken } = getCtx()
   const agentId = c.get('agentId')
@@ -87,6 +120,7 @@ conversationsRouter.get('/:agentId/conversations/:id', (c) => {
     const messages = piMessagesToProviderView(
       history.messages,
       envSecretValues(mergeSecretsIntoEnv(db, authToken)),
+      conversationImageUrl(agentId, id),
     )
     const usage =
       conversationUsage(paths, agentId, planProviders(mergeSecretsIntoEnv(db, authToken))).get(
@@ -109,6 +143,15 @@ conversationsRouter.post('/:agentId/conversations/:id/select', async (c) => {
   const agentId = c.get('agentId')
   const id = c.req.param('id')
   const { db, paths } = getCtx()
+  // Two writers of one transcript would each lose what the other wrote.
+  if (helperWritesTo(agentId, id)) {
+    return c.json(
+      {
+        error: 'A helper is still working in that conversation: continue it once it has finished.',
+      },
+      409,
+    )
+  }
   return c.json({
     conversation: await runAgentLifecycleMutation(agentId, () =>
       selectConversation(db, paths, agentId, id),

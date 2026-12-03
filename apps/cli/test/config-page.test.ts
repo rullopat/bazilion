@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, beforeEach, expect, test } from 'vitest'
+import { runCli } from './helpers.ts'
 import { startTestServer, type TestServer } from './server-fixture.ts'
 
 // End-to-end coverage for Setup's HTTP surface: the provider on/off switch and
@@ -209,8 +210,10 @@ test('several settings are saved together or not at all; yes and no are stored a
   expect(saved.exitCode).toBe(0)
   expect(saved.stdout).toMatch(/BAZILION_BROWSER_MAX_SESSIONS \(config\): 2/)
   expect(saved.stdout).toMatch(/BAZILION_BROWSER_HEADLESS \(config\): false/)
+  // A value left out is asked for; none given saves nothing.
   const one = await server.cli(['config', 'set', 'BAZILION_BROWSER_MAX_SESSIONS'])
   expect(one.exitCode).not.toBe(0)
+  expect(one.stderr).toContain('no value given; nothing was saved')
 
   const listed = await server.cli(['config', 'list'])
   expect(listed.stdout).toMatch(/browser\s+BAZILION_BROWSER_MAX_SESSIONS\s+config\s+2\b/)
@@ -268,3 +271,18 @@ test('bazilion config set rejects unknown envVars', async () => {
 // boots only the daemon (the canonical /api/* surface). The SSR page now
 // renders exclusively from the same `/api/config/providers` response we
 // already exercise above — those API checks are the load-bearing assertions.
+
+test('config set asks for a value left out, so a key need not be on the command line', async () => {
+  const set = await runCli(
+    ['config', 'set', 'BRAVE_API_KEY'],
+    server.home,
+    { BAZILION_SERVER: server.url, BAZILION_TOKEN: server.token },
+    'BSA-piped-key-0000\n',
+  )
+  expect(set.exitCode, set.stderr).toBe(0)
+  expect(set.stdout).toContain('BRAVE_API_KEY')
+  expect(set.stdout).not.toContain('BSA-piped-key-0000')
+  const listed = await server.cli(['config', 'list'])
+  expect(listed.stdout).toMatch(/BRAVE_API_KEY\s+secret\s+BSA-/)
+  await server.cli(['config', 'rm', 'BRAVE_API_KEY'])
+})

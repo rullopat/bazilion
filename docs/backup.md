@@ -70,10 +70,14 @@ bazilion backup restore home.tar.gz --home /srv/bazilion --force
 ```
 
 Stop the daemon first: restore refuses while a daemon runs on the target home. It decrypts the
-archive if needed, refuses paths that leave the home, special files and links that leave the
-home (other than linked Teams), checks the database (integrity, a schema this release can open,
-the `auth.json` pair) and only then swaps the restored home in. A non-empty target needs
-`--force`, which deletes its current data. A backup from an earlier release, back to 0.26.0, is
+archive if needed, refuses paths that leave the home, special files, a path twice, anything
+below a symbolic link and a hard link to a file the archive does not hold, checks the database
+(integrity, a schema this release can open, the `auth.json` pair) and only then swaps the
+restored home in. Symbolic links come back as the links they were, wherever they point (a
+Python environment's interpreter, a linked Team), and hard links as hard links: restore never
+writes through a link. A non-empty target needs `--force`, which deletes its current data, and
+is refused when it is not a Bazilion home (your home directory, or a folder with no
+`bazilion.db` that holds other files). A backup from an earlier release, back to 0.26.0, is
 restored as it is, and the daemon upgrades it when it next starts ([upgrades](upgrades.md)). A
 backup from a later release is refused: restore it with that release.
 

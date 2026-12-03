@@ -1,7 +1,7 @@
 // A conversation after a compaction, as people read it: every message stays, the compaction marks
 // where its summary starts, and editing the last message counts the same messages the page shows.
 
-import { appendFileSync } from 'node:fs'
+import { appendFileSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type {
   ChatContextResponse,
@@ -180,4 +180,93 @@ test('the window is the one a turn gives Pi: its catalog, or one set for a local
   expect(turnContextWindow('lmstudio:test', 32_768)).toBe(32_768)
   expect(turnContextWindow('lmstudio:test', null)).toBeNull()
   expect(turnContextWindow('not a model', null)).toBeNull()
+})
+
+test("a conversation's pictures are where the daemon serves them, never inside its history", async () => {
+  const response = await request('/conversations', 'POST', {})
+  const conversation = (await response.json()) as Conversation
+  const file = join(env.paths.agentDir(agentId), 'sessions', `${conversation.id}.jsonl`)
+  // A screenshot larger than a read of the transcript, so its line spans several.
+  const screenshot = Buffer.alloc(1_500_000, 7)
+  const photo = Buffer.from('a photo the owner sent')
+  const line = (id: string, parentId: string | null, message: Record<string, unknown>) =>
+    `${JSON.stringify({ type: 'message', id, parentId, timestamp: new Date(AT).toISOString(), message })}\n`
+  appendFileSync(
+    file,
+    line('u1', null, {
+      role: 'user',
+      content: [
+        { type: 'text', text: 'What is on this page?' },
+        { type: 'image', data: photo.toString('base64'), mimeType: 'image/jpeg' },
+      ],
+      timestamp: AT,
+    }) +
+      line('t1', 'u1', {
+        role: 'toolResult',
+        toolCallId: 'c1',
+        toolName: 'browser_screenshot',
+        content: [
+          { type: 'text', text: 'Took a screenshot.' },
+          { type: 'image', data: screenshot.toString('base64'), mimeType: 'image/png' },
+        ],
+        isError: false,
+        timestamp: AT,
+      }),
+  )
+  const body = (await (await request('/sessions/messages')).json()) as SessionMessagesResponse
+  const images = body.messages.flatMap((message) => message.images ?? [])
+  expect(images).toHaveLength(2)
+  for (const image of images) expect(image.data).toBeUndefined()
+  expect(JSON.stringify(body).length).toBeLessThan(10_000)
+
+  const fetchImage = async (url: string) => {
+    const got = await createApp().request(url, { headers: { authorization: `Bearer ${token}` } })
+    return {
+      status: got.status,
+      type: got.headers.get('content-type'),
+      bytes: Buffer.from(await got.arrayBuffer()),
+    }
+  }
+  const [shownPhoto, shownScreenshot] = images
+  expect(await fetchImage(shownPhoto?.url ?? '')).toMatchObject({
+    status: 200,
+    type: 'image/jpeg',
+    bytes: photo,
+  })
+  const served = await fetchImage(shownScreenshot?.url ?? '')
+  expect(served.status).toBe(200)
+  expect(served.type).toBe('image/png')
+  expect(served.bytes.equals(screenshot)).toBe(true)
+
+  // A picture appended since is found too; one that is not there is not.
+  const later = Buffer.from('a later screenshot')
+  appendFileSync(
+    file,
+    line('t2', 't1', {
+      role: 'toolResult',
+      toolCallId: 'c2',
+      toolName: 'browser_screenshot',
+      content: [{ type: 'image', data: later.toString('base64'), mimeType: 'image/png' }],
+      isError: false,
+      timestamp: AT,
+    }),
+  )
+  const again = (await (await request(`/conversations/${conversation.id}`)).json()) as {
+    messages: SessionMessagesResponse['messages']
+  }
+  const newest = again.messages.at(-1)?.images?.[0]?.url ?? ''
+  expect((await fetchImage(newest)).bytes.equals(later)).toBe(true)
+  expect((await fetchImage(newest.replace(/\.0$/, '.5'))).status).toBe(404)
+
+  // Pi rewrites a transcript into a new file now and then: the pictures move, and are found.
+  const lines = readFileSync(file, 'utf8').split('\n').filter(Boolean)
+  const padded = [
+    lines[0],
+    line('n1', null, { role: 'user', content: 'x'.repeat(5_000), timestamp: AT }).trim(),
+    ...lines.slice(1),
+  ]
+  writeFileSync(`${file}.next`, `${padded.join('\n')}\n`)
+  renameSync(`${file}.next`, file)
+  expect((await fetchImage(newest)).bytes.equals(later)).toBe(true)
+  expect((await fetchImage(shownPhoto?.url ?? '')).bytes.equals(photo)).toBe(true)
 })
