@@ -102,4 +102,5 @@ rm -rf ~/.local/share/bazilion ~/.local/bin/bazilion
 ```
 
 `bazilion uninstall` refuses while the Bazilion app's service, or the Linux service, is
-installed, since the service would start Bazilion again.
+installed, since the service would start Bazilion again. If you added Bazilion's extension to
+Chrome, choose **Remove** for it at `chrome://extensions`: its folder goes with your data.

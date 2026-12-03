@@ -20,6 +20,8 @@ const RESET_ENTRIES = [
   'teams',
   'browsers',
   'upgrades',
+  // Bazilion's extension for Chrome: written again at the next start, with the home's new key.
+  'chrome-extension',
   UPDATE_FILE,
   DAEMON_PID_FILE,
   DAEMON_PORT_FILE,
