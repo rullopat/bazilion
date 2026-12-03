@@ -3,7 +3,7 @@ id: BAZ-110
 title: "Other machines, phone and tablet"
 status: draft
 created: 2026-11-29
-release: v1.0.0
+release: later
 ---
 
 # BAZ-110 — Other machines, phone and tablet
