@@ -1,5 +1,11 @@
 # bazilion
 
+## 0.75.0
+
+### Minor Changes
+
+- [#168](https://github.com/rullopat/bazilion/pull/168) [`f461492`](https://github.com/rullopat/bazilion/commit/f4614929a0e79cfca6b1d7221fae925434488392) Thanks [@rullopat](https://github.com/rullopat)! - **Agents work in your Chrome through Bazilion's own extension: Chrome asks you once, when you add it, and never again.** Chrome asked to allow every new connection made through its remote-debugging switch, so you allowed Bazilion again after every update of Bazilion and every restart of Chrome. Bazilion now writes an extension into its home (`chrome-extension/`); add it once at `chrome://extensions` with **Developer mode** and **Load unpacked**, and it connects by itself whenever Bazilion and Chrome both run. The new card under **Browser** on **Setup → Tools** shows the folder, the steps and whether Chrome is connected, as do `bazilion chrome-extension` and `bazilion doctor`. Beside the extension Bazilion writes a key that only your home holds, and each side proves it holds that key before anything else is said: no other program on the computer can drive your Chrome through it. Agents see only the tabs they open, and the tabs those open; your own tabs are not even visible to Bazilion any more. Their tabs go into a tab group, "Bazilion", or one per Team with **A group per Team** (`BAZILION_BROWSER_TAB_GROUPS=team`). Bazilion no longer finds a Chrome through its remote-debugging switch, which you can turn off again; a browser you start with its own debugging port is still reached through `BAZILION_BROWSER_ATTACH_URL`.
+
 ## 0.74.0
 
 ### Minor Changes
