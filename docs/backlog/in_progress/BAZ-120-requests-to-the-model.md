@@ -18,10 +18,9 @@ in details how the prompt is sent to the inference engine."
 
 ## Scope
 
-- **The cause of #178.** The time leaves the tools: each message from the owner, a schedule or
-  another Agent carries the time it was sent, which never changes afterwards, so a turn's request
-  starts as the previous one did. Nothing else in the tools or the system prompt changes between
-  two turns of a conversation unless the owner changed something; a test holds that.
+The fix for #178 itself (the time moves from the tools to each message) is in 0.78.0, as
+asked on 2026-12-04.
+
 - **Developer tools**, a card on Setup → System and `BAZILION_RECORD_REQUESTS`: off by default.
   While on, the worker records each request it hands the provider's client (Pi's `onPayload`),
   the answer's status, usage and timing, beside the conversation, each part kept once.
