@@ -14,8 +14,9 @@ releases** on that card switches this off (the `BAZILION_UPDATE_CHECK` setting);
 
 **Update now** on that card, or `bazilion update` in a terminal, updates Bazilion:
 
-1. After you confirm, it waits for the turns that are running to finish, and for what a helper
-   or a background job that just ended has to tell its Agent; **Do not update**, or
+1. After you confirm, it waits for the turns that are running to finish, for the videos and
+   sounds being made (the provider bills them whether or not they are saved), and for what a
+   helper or a background job that just ended has to tell its Agent; **Do not update**, or
    `bazilion update --cancel`, gives it up meanwhile. Background jobs still running are stopped
    and their Agents told, as at any restart.
 2. Bazilion stops, and npm installs the release beside the one that was running; then the two

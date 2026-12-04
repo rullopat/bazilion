@@ -2,12 +2,13 @@
 // installation is in order, how Agents run commands, and a backup of everything, by hand and on
 // a schedule.
 
-import type {
-  BackupStatus,
-  HealthReport,
-  ServiceCard,
-  ServiceState,
-  UpdateStatus,
+import {
+  type BackupStatus,
+  type HealthReport,
+  type ServiceCard,
+  type ServiceState,
+  type UpdateStatus,
+  updateWaitsFor,
 } from '@bazilion/api-types'
 import {
   Archive,
@@ -183,11 +184,7 @@ export function VersionCard({ version, update }: { version: string; update: Upda
           {available && status.phase === 'waiting' && (
             <Notice
               tone="neutral"
-              title={`Bazilion updates to ${status.target} once ${running(
-                status.running.turns,
-                'the turn that is running has',
-                'the # turns that are running have',
-              )} finished.`}
+              title={`Bazilion updates to ${status.target} once ${updateWaitsFor(status.running)} finished.`}
               actions={
                 <Button variant="ghost" disabled={busy} onClick={() => void run(cancelUpdate)}>
                   Do not update
@@ -265,15 +262,9 @@ export function VersionCard({ version, update }: { version: string; update: Upda
                 Bazilion {version} restarts as {latest}, which takes about a minute. If {latest}{' '}
                 does not start, {version} comes back by itself.
               </p>
-              {status.running.turns > 0 && (
+              {status.running.turns + status.running.media > 0 && (
                 <p className="m-0 mt-2">
-                  It waits until{' '}
-                  {running(
-                    status.running.turns,
-                    'the turn that is running has',
-                    'the # turns that are running have',
-                  )}{' '}
-                  finished.
+                  It waits until {updateWaitsFor(status.running)} finished.
                 </p>
               )}
               {status.running.jobs > 0 && (

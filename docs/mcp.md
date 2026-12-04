@@ -49,9 +49,15 @@ after the turn or its worker has ended sends nothing. This is separate from
 
 By default a tool asks when its name says it sends, posts, replies, shares, creates, updates,
 modifies, moves, renames, deletes, uploads, writes, adds or marks something (`send-mail`,
-`conversations_add_message`, `API-patch-page`, `modify_sheet_values`); a search sent as a POST
-(`API-post-search`) does not. The rule reads names only: a tool that changes something under a
-name like `get-…` or `run-…` is not caught, so look at the list after **Test**. There, tick or
+`conversations_add_message`, `API-patch-page`, `modify_sheet_values`), or that it runs,
+executes, deploys, pushes, commits, applies, drops, submits, pays, buys, orders, books, charges,
+refunds, approves, closes, comments, clicks, types, fills, starts, stops, kills, restarts,
+revokes, follows, likes or tweets (`execute_sql`, `push_files`, `close_issue`, `browser_click`,
+`place_order`). A search sent as a POST (`API-post-search`) does not ask, and neither do those
+second words where they name a thing rather than say what the tool does: after a word that reads
+(`get_type`, `get_run_logs`, `list_order_items`) or before one that ends the name (`order_get`).
+The rule reads names only: a tool that changes something under a name like `get-…` is not
+caught, so look at the list after **Test**. There, tick or
 untick single tools: your choices are kept, and every other tool, one the server adds later too,
 still follows the rule. **Back to the default** forgets your choices. From the CLI:
 `bazilion mcp set <server-id> --ask run-query --skip mark_as_read`, or `--ask default`.

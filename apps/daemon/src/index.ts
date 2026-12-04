@@ -27,15 +27,17 @@ import { removeBackupSnapshots, removeStaleBackupSnapshots } from './lib/backup.
 import { isBrowserEnabled, resolveBrowserConfig } from './lib/browser/config.ts'
 import {
   chromeExtensionKey,
+  chromeExtensionMemory,
   extensionHost,
   writeChromeExtension,
 } from './lib/browser/extension-files.ts'
-import { acceptChromeExtension, closeExtensionLink } from './lib/browser/extension-link.ts'
+import { acceptChromeExtension } from './lib/browser/extension-link.ts'
 import { prepareBrowser } from './lib/browser/install.ts'
 import { closeCtxForShutdown, getCtx, IncompatibleBootstrapIdentityError } from './lib/ctx.ts'
 import { claimDaemonPidFile } from './lib/daemon-liveness.ts'
 import { stopAllHelpers } from './lib/helpers.ts'
 import { recoverJobs, stopAllJobs } from './lib/jobs.ts'
+import { recoverMedia, stopAllMedia } from './lib/media/background.ts'
 import { startNotifications } from './lib/notifications.ts'
 import { startPushNotifier } from './lib/push/notifier.ts'
 import { shutdownResources } from './lib/resources.ts'
@@ -97,6 +99,9 @@ try {
 // Jobs a previous daemon left (their containers were removed above): stopped, and their Agents
 // told when the scheduler next runs.
 recoverJobs(resolvePaths())
+// Videos and sounds a previous daemon was making, or had made but not told of: their Agents are
+// told when the scheduler next runs.
+recoverMedia(resolvePaths())
 // What a daemon killed during a backup left in the temporary folder: the database and its token.
 removeStaleBackupSnapshots(resolvePaths().home)
 
@@ -163,10 +168,13 @@ const connections = new Set<Socket>()
 // home's as it is at each connection.
 ;(server as Server).on(
   'upgrade',
-  acceptChromeExtension(() => {
-    const { db, authToken } = getCtx()
-    return chromeExtensionKey(db, authToken)
-  }),
+  acceptChromeExtension(
+    () => {
+      const { db, authToken } = getCtx()
+      return chromeExtensionKey(db, authToken)
+    },
+    chromeExtensionMemory(() => getCtx().db),
+  ),
 )
 
 const shutdown = (reason: NodeJS.Signals | 'update'): void => {
@@ -185,6 +193,8 @@ const shutdown = (reason: NodeJS.Signals | 'update'): void => {
   const jobsStop = stopAllJobs(resolvePaths()).catch((e) =>
     console.error('jobs: stop on shutdown failed:', e instanceof Error ? e.message : e),
   )
+  // Videos and sounds being made are given up; the next start tells their Agents.
+  stopAllMedia()
   const queueStop = queuePump?.stop() ?? Promise.resolve()
   // A scheduled backup being written ends here, with no unfinished file left; the next start
   // makes it.
@@ -213,9 +223,8 @@ const shutdown = (reason: NodeJS.Signals | 'update'): void => {
     helpersStop,
     backupStop,
   ])
+    // Browsers, the connection to the owner's Chrome (whose Agent tabs stay open), MCP servers.
     .then(() => shutdownResources())
-    // Chrome lets go of the tabs it held for Agents; the extension finds the next start itself.
-    .then(() => closeExtensionLink())
     .catch((e) => console.error('resources: shutdown failed:', e instanceof Error ? e.message : e))
   Promise.race([
     Promise.all([botStop, resourcesStop]),

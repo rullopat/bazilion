@@ -1,7 +1,7 @@
 // `bazilion update`: whether a newer release is out, and updating to it. It asks the running
 // Bazilion to do what **Update now** on Setup → System does, then waits and says how it went.
 
-import type { UpdateStatus } from '@bazilion/api-types'
+import { type UpdateStatus, updateWaitsFor } from '@bazilion/api-types'
 import { defineCommand } from 'citty'
 import { ApiClientError, createClient } from '../client.ts'
 import { confirm, jsonFlag, printJson, yesFlag } from '../command-helpers.ts'
@@ -85,8 +85,8 @@ export const updateCommand = defineCommand({
       throw new Error(['This install cannot update itself.', ...byHand(status)].join('\n'))
     }
 
-    const { turns, jobs } = status.running
-    if (turns > 0) console.log(`It waits for ${count(turns, 'running turn')} to finish first.`)
+    const { turns, media, jobs } = status.running
+    if (turns + media > 0) console.log(`It waits until ${updateWaitsFor(status.running)} finished.`)
     if (jobs > 0) console.log(`${count(jobs, 'background job')} will be stopped.`)
     if (!args.yes) {
       if (!process.stdin.isTTY) throw new UsageError('pass --yes to update without being asked')
@@ -116,7 +116,7 @@ export const updateCommand = defineCommand({
       }
       if (now.phase === 'waiting') {
         say(
-          `waiting for ${count(now.running.turns, 'running turn')} to finish (bazilion update --cancel gives it up)…`,
+          `waiting until ${updateWaitsFor(now.running)} finished (bazilion update --cancel gives it up)…`,
         )
       } else if (now.phase === 'restarting') {
         say(`installing Bazilion ${target} and starting it (Ctrl+C stops waiting, not the update)…`)

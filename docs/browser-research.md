@@ -32,7 +32,9 @@ keep the default.
 - Your Chrome is reached when the Agent switches, so a Chrome without Bazilion's extension
   connected says so then.
 - An Agent works in one browser at a time: switching closes the other one; its profile and logins
-  stay. **Browser** in the Agent's side panel names the one it is using.
+  stay. While a helper has a call running in one, a call of another turn in the other is refused,
+  and the Agent tries again once it is done. **Browser** in the Agent's side panel names the one
+  it is using.
 
 ## Which browser
 
@@ -69,10 +71,17 @@ names them, and `npx playwright install-deps chromium` installs them.
 - `browser_pdf` saves the page as a PDF, and a file a page downloads is saved: both with the
   Agent's uploads (`uploads/browser/` in its folder, `/inputs/browser/` in Docker), and the result
   says where.
+- [Helpers](agent-engine.md#helpers) browse at the same time as their Agent, in its one browser,
+  each in tabs of its own: a helper lists, reads and acts only on the tabs it opened and those
+  their pages opened, with its own snapshot, console, requests, errors and downloads, and never on
+  another's. One's long `browser_wait` holds up no other. A helper's tabs close when it ends; the
+  Agent's own turns share theirs from turn to turn.
 - A browser idle for `BAZILION_BROWSER_IDLE_MS` is stopped. At most `BAZILION_BROWSER_MAX_SESSIONS`
   browsers run at once; when another Agent needs one, the least recently used idle browser is
-  stopped. A browser that leaves a call unanswered for two minutes (a hung page) is stopped too, and
-  so is one whose turn is cancelled while an action runs; the next call starts it again.
+  stopped. A call left unanswered for two minutes (a hung page) closes the tabs of the turn or
+  helper that made it, and so does stopping that turn while an action runs; the next call opens a
+  tab again, and the others go on. A browser that does not even close them in as long again is
+  stopped, and the next call starts it again.
 
 ## Settings
 
@@ -119,7 +128,10 @@ nothing: not after Bazilion updates or restarts, nor after Chrome or the compute
    your Chrome.
 
 An Agent asked to use your Chrome while the extension is not connected asks you nothing: it
-tells you these steps in the conversation, with the folder. Once it is added, ask again.
+tells you these steps in the conversation, with the folder. Once it is added, ask again. Once an
+extension has connected to this Bazilion, it is taken as added: when Chrome cannot be reached
+then, the Agent says that Chrome is not open or the extension is reconnecting (it comes back by
+itself within half a minute), and so does **Browser** in its side panel, instead of the steps.
 
 The card, `bazilion chrome-extension` and `bazilion doctor` say whether a Chrome is connected. The
 extension connects by itself whenever Bazilion and Chrome both run, to this Bazilion only: beside
@@ -149,7 +161,8 @@ What changes in this mode:
   in the window that has it, or in the window you last used. With **A group per Team** under
   **Agents' tabs in your Chrome** (`BAZILION_BROWSER_TAB_GROUPS=team`), each Team's Agents get a
   group of their own, "Bazilion · " and the Team's name, in a colour of its own. A tab an Agent's
-  page opens joins its group; a tab you drag out of the group stays the Agent's.
+  page opens joins its group; a tab you drag out of the group stays the Agent's. A helper's tabs
+  are its Agent's too, in the same group, and close when the helper ends.
 - On every site you are signed in to, the Agent acts as you. It is told to post, send, buy, delete
   or change settings only when you asked for exactly that. Use this mode with Agents and tasks you
   trust.
@@ -221,7 +234,7 @@ Stop and reset are refused while the Agent has a turn running.
 - Screenshots larger than 4 MB are refused; take one of the visible area instead of `full_page`.
 - `browser_pdf` needs the Agent's own browser running headless: a visible window
   (`BAZILION_BROWSER_HEADLESS=false`) and your running browser cannot print to PDF.
-- A call that waits longer than `browser_wait` was asked to, by two minutes, stops the browser as a
+- A call that waits longer than `browser_wait` was asked to, by two minutes, closes its tabs as a
   hung page would.
 - Results are bounded: page URLs and titles are cut at 500 characters, console messages at 2,000,
   and any other text or error at about 28,000 (long snapshots come in pages instead).

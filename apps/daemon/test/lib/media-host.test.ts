@@ -6,6 +6,7 @@ import { spawnAgent } from '../../src/core/agent/spawn.ts'
 import { createProfile } from '../../src/core/profile/create.ts'
 import * as results from '../../src/core/repos/results.ts'
 import { resolveConversationTarget } from '../../src/lib/conversation-target.ts'
+import { recoverMedia, runningMediaTotal, stopAllMedia } from '../../src/lib/media/background.ts'
 import {
   createAudioHost,
   createSpeechHost,
@@ -40,6 +41,7 @@ afterEach(() => env.cleanup())
 function options() {
   return {
     db: env.db,
+    paths: env.paths,
     agentId,
     teamId: env.teamId,
     conversationId,
@@ -52,7 +54,11 @@ function options() {
       return bytes
     },
     fetch: fetcher,
-    pause: async () => {},
+    // No wait between looks at a job, but a turn of the event loop, and a stop ends it.
+    pause: (_ms: number, signal?: AbortSignal) =>
+      new Promise<void>((resolve, reject) =>
+        setImmediate(() => (signal?.aborted ? reject(signal.reason) : resolve())),
+      ),
   }
 }
 
@@ -112,6 +118,112 @@ test('a video answers at once, is saved and wakes the Agent', async () => {
       shape: 'landscape',
     }),
   ).rejects.toThrow('1 to 15 whole seconds')
+})
+
+test('a video goes on through a network that drops, and only the provider ends it', async () => {
+  config = { BAZILION_VIDEO_MODEL: 'xai:grok-imagine-video-1.5', XAI_API_KEY: 'xk' }
+  fetcher
+    .mockResolvedValueOnce(Response.json({ request_id: 'r1' }))
+    // The computer slept: the first looks after it fail on the network, then one is cut short.
+    .mockRejectedValueOnce(new TypeError('fetch failed'))
+    .mockRejectedValueOnce(new TypeError('fetch failed'))
+    .mockResolvedValueOnce(Response.json({ status: 'pending' }))
+    .mockResolvedValueOnce(
+      Response.json({ status: 'done', video: { url: 'https://vidgen.x.ai/a' } }),
+    )
+    .mockRejectedValueOnce(new TypeError('fetch failed'))
+    .mockResolvedValueOnce(new Response(new Uint8Array(MP4)))
+  await createVideoHost(options()).generate({
+    toolCallId: 'call_slept',
+    prompt: 'Waves',
+    seconds: 4,
+    shape: 'landscape',
+  })
+  let woke: ReturnType<typeof takeWakes> = []
+  await vi.waitFor(() => {
+    woke = takeWakes(agentId)
+    expect(woke).toHaveLength(1)
+  })
+  expect(woke[0]?.text).toMatch(/^The video is saved: "video.mp4"/)
+  expect(fetcher).toHaveBeenCalledTimes(7)
+
+  // An unknown job is the provider's answer: that ends it, with its reason.
+  fetcher
+    .mockResolvedValueOnce(Response.json({ request_id: 'r2' }))
+    .mockResolvedValueOnce(Response.json({ error: 'no such request' }, { status: 404 }))
+  await createVideoHost(options()).generate({
+    toolCallId: 'call_gone',
+    prompt: 'Waves',
+    seconds: 4,
+    shape: 'landscape',
+  })
+  await vi.waitFor(() => {
+    woke = takeWakes(agentId)
+    expect(woke).toHaveLength(1)
+  })
+  expect(woke[0]?.summary).toBe('The video you asked for could not be made')
+  expect(woke[0]?.text).toContain('answered 404: no such request')
+  expect(runningMediaTotal()).toBe(0)
+})
+
+test('the daemon stopping ends a video being made, and the next start tells the Agent', async () => {
+  config = { BAZILION_VIDEO_MODEL: 'xai:grok-imagine-video-1.5', XAI_API_KEY: 'xk' }
+  // The job stays pending for as long as it is asked about.
+  fetcher.mockImplementation(async (input) =>
+    String(input).endsWith('/generations')
+      ? Response.json({ request_id: 'r1' })
+      : Response.json({ status: 'pending' }),
+  )
+  await createVideoHost({ ...options(), forOwner: true }).generate({
+    toolCallId: 'call_long',
+    prompt: 'Waves',
+    seconds: 4,
+    shape: 'landscape',
+  })
+  await vi.waitFor(() => expect(fetcher.mock.calls.length).toBeGreaterThan(3))
+  expect(runningMediaTotal()).toBe(1)
+  stopAllMedia()
+  await vi.waitFor(() => expect(runningMediaTotal()).toBe(0))
+  const asked = fetcher.mock.calls.length
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  // No more looks, and no wake from this daemon: it is stopping.
+  expect(fetcher.mock.calls.length).toBe(asked)
+  expect(takeWakes(agentId)).toEqual([])
+
+  // The next start.
+  _resetWakesForTest()
+  recoverMedia(env.paths)
+  const [told] = takeWakes(agentId)
+  expect(told).toMatchObject({
+    id: 'video:call_long',
+    conversationId,
+    forOwner: true,
+    summary: 'The video you asked for was not made',
+  })
+  expect(told?.text).toContain('Bazilion stopped while Grok Imagine Video 1.5 was still making')
+  // Its turn has started: the record is gone, and a later start says nothing more.
+  told?.onFired?.()
+  recoverMedia(env.paths)
+  expect(takeWakes(agentId)).toEqual([])
+})
+
+test('a sound saved just before a stop is still told at the next start', async () => {
+  config = { BAZILION_AUDIO_MODEL: 'elevenlabs:music_v2_5', ELEVENLABS_API_KEY: 'el' }
+  fetcher.mockImplementation(async () => new Response(new Uint8Array(MP3)))
+  const output = await createAudioHost(options()).generate({
+    toolCallId: 'call_jingle',
+    kind: 'music',
+    prompt: 'A jingle',
+    background: true,
+  })
+  expect(output).toMatchObject({ files: [], pending: true })
+  await vi.waitFor(() => expect(runningMediaTotal()).toBe(0))
+  // The daemon stopped before the wake's turn started: it is in memory only, and lost.
+  _resetWakesForTest()
+  recoverMedia(env.paths)
+  const [told] = takeWakes(agentId)
+  expect(told?.id).toBe('audio:call_jingle')
+  expect(told?.text).toMatch(/^The music is saved: "music.mp3" as result /)
 })
 
 test('music is saved and shown at once; speech in the voice chosen under Setup', async () => {

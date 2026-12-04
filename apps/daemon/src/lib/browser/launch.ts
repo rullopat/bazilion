@@ -42,9 +42,10 @@ export interface AgentBrowser {
   owns(page: Page | null): boolean
   /**
    * Quit a browser started here and kill its process group if anything lingers; in an attached
-   * browser, close the agent's tabs and leave the browser running. Never throws.
+   * browser, close the agent's tabs and leave the browser running, or with `leaveTabs` (the
+   * daemon is stopping) let go of them, open, as the owner's. Never throws.
    */
-  close(): Promise<void>
+  close(options?: { leaveTabs?: boolean }): Promise<void>
 }
 
 /** Removes WebRTC from every page: its UDP traffic could not go through the proxy. */
