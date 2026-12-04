@@ -28,7 +28,12 @@ import {
 import { resolveShellSecurityConfig, toolEnvironment } from '../runtime/shell/security.ts'
 import { buildDockerSandbox, SANDBOX_INPUTS_DIR } from '../runtime/shell/tooling.ts'
 import { MAX_PICTURE_BYTES } from '../runtime/tools/pictures.ts'
-import type { BrowserChoice, WorkerHosts } from '../runtime/worker/ipc-protocol.ts'
+import type {
+  BrowserChoice,
+  QuestionHost,
+  TeamHost,
+  WorkerHosts,
+} from '../runtime/worker/ipc-protocol.ts'
 import { envSecretValues, secretForms } from '../runtime/worker/runtime.ts'
 import { noteTurnEnd, noteTurnFrame } from './activity.ts'
 import { requestAgentSecret } from './agent-secrets.ts'
@@ -275,6 +280,28 @@ function withOperator(turn: PreparedAgentTurn): boolean {
   return turn.request.origin === 'http' || turn.request.origin === 'telegram'
 }
 
+const NOBODY_ANSWERS =
+  'Nobody can answer in this turn: the user did not start it from a chat they are in (it is a schedule, a message from another Agent, a follow-up they queued or the end of something you started). Go on with what you know, and say in your reply what you need from them.'
+
+/** ask_user and secret_request in a turn nobody is there to answer. */
+const nobodyToAsk: QuestionHost = {
+  ask: () => {
+    throw new Error(NOBODY_ANSWERS)
+  },
+  askSecret: () => {
+    throw new Error(NOBODY_ANSWERS)
+  },
+}
+
+/** agent_create in a turn the operator did not start. */
+const notAskedForTeammates: TeamHost = {
+  createAgent: () => {
+    throw new Error(
+      'agent_create: Agents are added only in a turn the user started, in a chat or on Telegram, when they ask for them.',
+    )
+  },
+}
+
 /** The daemon side of the turn's tools, each bound to this turn's Agent, conversation and signal. */
 function turnHosts(
   turn: PreparedAgentTurn,
@@ -340,24 +367,28 @@ function turnHosts(
       rule: (agentId, command) => commandRuleRepo.matching(db, agentId, command)?.prefix ?? null,
       review: reviewer(turn, secretsEnv()),
     }),
-    // ask_user waits for the owner, so only turns the owner can answer get it.
-    questionHost: turn.questions
-      ? {
-          ask: (question, askSignal) =>
-            questionRegistry.ask(
-              { agentId: agent.agent.id, conversationId: conversation.id },
-              question,
-              askSignal,
-            ),
-          askSecret: (secret, replace) =>
-            requestAgentSecret(db, authToken, {
-              agentId: agent.agent.id,
-              conversationId: conversation.id,
-              secret,
-              replace,
-            }),
-        }
-      : undefined,
+    // Every turn of the Agent's own has ask_user and secret_request, and only one the owner can
+    // answer asks: what a turn is given does not change with who started it, so a provider's
+    // cache of the request's start holds from one turn to the next (#178). A helper has neither.
+    questionHost: helperOf
+      ? undefined
+      : turn.questions
+        ? {
+            ask: (question, askSignal) =>
+              questionRegistry.ask(
+                { agentId: agent.agent.id, conversationId: conversation.id },
+                question,
+                askSignal,
+              ),
+            askSecret: (secret, replace) =>
+              requestAgentSecret(db, authToken, {
+                agentId: agent.agent.id,
+                conversationId: conversation.id,
+                secret,
+                replace,
+              }),
+          }
+        : nobodyToAsk,
     secretHost: { list: async () => listAgentSecrets(db, authToken, agent.agent.id) },
     imageGenerationHost: imageRoute(env, codexConnected).ready
       ? createImageGenerationHost({
@@ -385,8 +416,13 @@ function turnHosts(
         })
       : undefined,
     xSearchHost: xSearchReady(env) ? createXSearchHost({ env: secretsEnv, signal }) : undefined,
-    // Agents add teammates when the operator asks, never from a schedule or a teammate's message.
-    teamHost: withOperator(turn) ? createDbTeamHost(db, paths, agent.agent.id) : undefined,
+    // Agents add teammates when the operator asks, never from a schedule or a teammate's message:
+    // agent_create is in every turn of the Agent's own (#178) and refuses in those.
+    teamHost: helperOf
+      ? undefined
+      : withOperator(turn)
+        ? createDbTeamHost(db, paths, agent.agent.id)
+        : notAskedForTeammates,
     // Bound to this turn's Agent: the worker cannot drive another Agent's browser. Its browser is
     // the one this conversation switched to, or the default; moving to the operator's Chrome waits
     // for them, as a risky command does, and is refused when nobody can answer. A helper works in

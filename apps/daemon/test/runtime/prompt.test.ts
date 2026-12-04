@@ -1,6 +1,6 @@
 import { mkdirSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, test } from 'vitest'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { resolveAgent } from '../../src/core/agent/resolve.ts'
 import { spawnAgent } from '../../src/core/agent/spawn.ts'
 import { agentRepo } from '../../src/core/index.ts'
@@ -193,12 +193,25 @@ describe('browser guide', () => {
   })
 })
 
-test('messages waiting unread are mentioned, so the Agent reads them', () => {
+test('the prompt says how each message tells the time, in the zone of this computer, and never the time itself', () => {
   createProfile(env.db, env.paths, { id: 'profile', defaultModel: 'm' })
   const agent = spawnAgent(env.db, env.paths, { profileId: 'profile', teamId: env.teamId })
   const resolved = resolveAgent(env.db, env.paths, agent.id)
-  expect(buildSystemPrompt(resolved)).not.toContain('waiting in your inbox')
-  expect(buildSystemPrompt(resolved, { unreadMessages: 2 })).toContain(
-    '2 messages from other Agents are waiting in your inbox',
-  )
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone
+  vi.useFakeTimers({ toFake: ['Date'] })
+  try {
+    vi.setSystemTime(new Date(2026, 11, 4, 9, 0))
+    const morning = buildSystemPrompt(resolved)
+    vi.setSystemTime(new Date(2026, 11, 5, 17, 31))
+    expect(buildSystemPrompt(resolved)).toBe(morning)
+    const time = buildSystemPromptSections(resolved).find((section) => section.id === 'time')
+    expect(time?.text).toContain(
+      `on this computer's clock (${zone}): [Sent weekday YYYY-MM-DD HH:MM]`,
+    )
+    expect(time?.text).toContain('Do not start your replies with a time.')
+    // Messages waiting unread are said with the turn's message, not here (message-notes.ts).
+    expect(morning).not.toContain('waiting in your inbox')
+  } finally {
+    vi.useRealTimers()
+  }
 })

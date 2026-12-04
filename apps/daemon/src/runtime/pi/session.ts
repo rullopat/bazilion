@@ -83,6 +83,7 @@ import {
 import { branchOf, type ConversationHistory, contextUse, conversationHistory } from './history.ts'
 import { recordModelRequests } from './request-recorder.ts'
 import { requestsDir } from './request-store.ts'
+import { noteMessages, noteTurnMessage, unreadNote } from './message-notes.ts'
 import { readSessionFile, readSessionHeader } from './session-file.ts'
 import {
   CODEMODE,
@@ -158,7 +159,7 @@ export interface CreateBazilionSessionOptions {
   withOperator?: boolean
   /** The turn's replies go to the Agent's Telegram topic too. */
   telegram?: boolean
-  /** Messages from other Agents waiting unread, said in the system prompt. */
+  /** Messages from other Agents waiting unread, said with the turn's message (message-notes.ts). */
   unreadMessages?: number
   /** The browser this conversation works in; absent, the default (BAZ-102). */
   browser?: 'own' | 'yours'
@@ -209,6 +210,8 @@ interface PiSessionSpec {
   refreshApiKey?: (providerName: string) => Promise<string>
   /** The folder each request to the model is kept in, while Developer tools record them. */
   recordRequests?: string
+  /** Kept with the turn's message and told the model with it (message-notes.ts). */
+  turnNote?: string
 }
 
 /**
@@ -290,9 +293,14 @@ async function openPiSession(spec: PiSessionSpec): Promise<BazilionSessionHandle
     noContextFiles: true,
     ...(spec.appendSystemPrompt ? { appendSystemPrompt: [spec.appendSystemPrompt] } : {}),
     agentsFilesOverride: () => ({ agentsFiles: spec.agentsFiles ?? [] }),
-    ...(spec.toolReach
+    ...(spec.toolReach || spec.turnNote
       ? {
-          extensionFactories: [...toolReachExtensions(), redactNestedCalls(spec.redactionSecrets)],
+          extensionFactories: [
+            ...(spec.toolReach
+              ? [...toolReachExtensions(), redactNestedCalls(spec.redactionSecrets)]
+              : []),
+            ...(spec.turnNote ? [noteTurnMessage(spec.turnNote)] : []),
+          ],
         }
       : {}),
   })
@@ -317,6 +325,8 @@ async function openPiSession(spec: PiSessionSpec): Promise<BazilionSessionHandle
 
   const { refreshApiKey, redactionSecrets } = spec
   redactToolResults(session, redactionSecrets)
+  // Each message is given with when it was sent: the time is in no tool or prompt (#178).
+  noteMessages(session)
   const stopRecording = spec.recordRequests
     ? recordModelRequests(session, {
         dir: spec.recordRequests,
@@ -425,7 +435,6 @@ function turnSurface(opts: TurnOptions, recall: RecallSource) {
     canCreateAgents: opts.teamHost !== undefined,
     withOperator: opts.withOperator ?? true,
     ...(opts.telegram ? { telegram: true } : {}),
-    ...(opts.unreadMessages ? { unreadMessages: opts.unreadMessages } : {}),
     secrets: secrets.map(({ name, hosts }) => ({ name, hosts })),
   }
   return {
@@ -517,6 +526,7 @@ export async function createBazilionSession(
     ...(opts.recordRequests
       ? { recordRequests: requestsDir(paths.agentDir(agent.agent.id), opts.conversation.id) }
       : {}),
+    turnNote: unreadNote(opts.unreadMessages ?? 0),
   })
 }
 

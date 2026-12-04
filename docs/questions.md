@@ -22,8 +22,11 @@ An answer is information only: it grants no shell or communication permission. D
 question with credentials: an Agent asks for those with `secret_request`
 ([below](#secrets-an-agent-asks-for)), and Bazilion's own keys go in the configuration.
 
-Turns nobody is watching (scheduled triggers, inbox wake-ups, queued web messages, piped CLI
-chats, reviews) do not get `ask_user` or `secret_request`. `secret_list`, which shows an Agent its
+In turns nobody is watching (scheduled triggers, inbox wake-ups, queued web messages, piped CLI
+chats, reviews) `ask_user` and `secret_request` ask nothing: they tell the Agent that nobody can
+answer, so it goes on with what it knows and says in its reply what it needs. The tools are there
+all the same, so that a turn is given the same tools whoever started it and the model provider's
+cache of the conversation holds. A helper has neither. `secret_list`, which shows an Agent its
 secrets' names, is in every turn.
 
 ## Answering
