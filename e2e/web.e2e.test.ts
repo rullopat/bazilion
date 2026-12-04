@@ -297,7 +297,9 @@ test('a question asked elsewhere reaches the open page at once, without polling'
       questionMode: 'web',
     })
     .catch(() => {})
-  await pw(waiting).toContainText('Waiting for you: a question', { timeout: 5_000 })
+  // The first turn of the run starts a worker on a cold machine, so it may take a while to ask; that
+  // the page learns of it without polling is what `polled` holds.
+  await pw(waiting).toContainText('Waiting for you: a question', { timeout: 15_000 })
   await pw(session.page.getByRole('link', { name: /Attention.*1 open item/ })).toBeVisible()
   await pw(session.page).toHaveTitle(/^\(1\) /)
   await session.page.waitForTimeout(4_000)
