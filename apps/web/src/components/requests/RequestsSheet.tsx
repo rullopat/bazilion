@@ -227,8 +227,10 @@ export function RequestsBoard({
         onOpenChange={setDeleting}
         onConfirm={async () => {
           await api(path, { method: 'DELETE' })
-          setPicked(null)
+          // The list first: picked anew before it is read again, the newest would be asked for,
+          // and it is gone.
           await onChanged()
+          setPicked(null)
         }}
       />
     </div>
