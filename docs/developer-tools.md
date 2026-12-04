@@ -9,7 +9,7 @@ top is processed whole again, at the full price and, on a local server, at full 
 Turn them on under **Setup → System → Developer tools**, or with
 `bazilion config set BAZILION_RECORD_REQUESTS true`. They are off by default: the record takes
 about as much room again as the conversations themselves. Turning them off keeps what was
-recorded.
+recorded, which stays to read and to delete in the web UI and the CLI.
 
 ## What is recorded
 

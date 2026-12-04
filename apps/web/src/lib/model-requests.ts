@@ -260,8 +260,12 @@ export function prettyBody(payload: unknown): string {
 }
 
 // Image parts as each provider's API writes them: Anthropic's `image`, OpenAI's `image_url` and
-// `input_image`, Google's inline data.
+// `input_image`, Google's inline data, Bedrock's `image` with its bytes.
 const IMAGE_TYPES = new Set(['image', 'image_url', 'input_image'])
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
 
 /** How many images a body carries: their data is left out of what the sheet is sent. */
 export function imageCount(payload: unknown): number {
@@ -271,17 +275,22 @@ export function imageCount(payload: unknown): number {
       for (const entry of value) walk(entry)
       return
     }
-    if (!value || typeof value !== 'object') return
-    const record = value as Record<string, unknown>
-    if (typeof record.type === 'string' && IMAGE_TYPES.has(record.type)) {
+    if (!isRecord(value)) return
+    if (typeof value.type === 'string' && IMAGE_TYPES.has(value.type)) {
       count += 1
       return
     }
-    if ('inlineData' in record || 'inline_data' in record) {
+    if ('inlineData' in value || 'inline_data' in value) {
       count += 1
       return
     }
-    for (const entry of Object.values(record)) walk(entry)
+    // Bedrock: `{ image: { format, source: { bytes } } }`.
+    const image = value.image
+    if (isRecord(image) && isRecord(image.source) && 'bytes' in image.source) {
+      count += 1
+      return
+    }
+    for (const entry of Object.values(value)) walk(entry)
   }
   walk(payload)
   return count
@@ -298,140 +307,29 @@ export function words(text: string): string[] {
 }
 
 /**
- * What changed from `before` to `after`, word by word: the parts both share, what went and what
- * came, in order. White space alone between two changes is part of the change, so that a
- * sentence rewritten reads as one sentence out and one in, not word by word around its spaces.
+ * What changed from `before` to `after`: the words both share at their start and at their end,
+ * and what lies between them, as what went and what came. The view shows where a request's start
+ * first changed, which is one stretch (a time in a tool's description, a message rewritten), and
+ * this finds it in one pass over both, however long they are.
  */
 export function wordDiff(before: string, after: string): DiffPart[] {
-  const raw = diffTokens(words(before), words(after))
-  const parts: DiffPart[] = []
-  let removed = ''
-  let added = ''
-  const flush = () => {
-    if (removed) parts.push({ kind: 'removed', text: removed })
-    if (added) parts.push({ kind: 'added', text: added })
-    removed = ''
-    added = ''
+  const a = words(before)
+  const b = words(after)
+  let start = 0
+  while (start < a.length && start < b.length && a[start] === b[start]) start += 1
+  let end = 0
+  while (
+    start + end < a.length &&
+    start + end < b.length &&
+    a[a.length - 1 - end] === b[b.length - 1 - end]
+  ) {
+    end += 1
   }
-  raw.forEach((part, index) => {
-    const between =
-      part.kind === 'same' &&
-      /^\s+$/.test(part.text) &&
-      index > 0 &&
-      index < raw.length - 1 &&
-      raw[index + 1]?.kind !== 'same'
-    if (part.kind === 'removed' || between) removed += part.text
-    if (part.kind === 'added' || between) added += part.text
-    if (part.kind === 'same' && !between) {
-      flush()
-      parts.push(part)
-    }
-  })
-  flush()
-  return parts
-}
-
-/**
- * The shortest way from one list of words to another: the runs both share, what went and what
- * came. Myers' diff in linear space, so a long text with a small change is quick and a long text
- * that changed everywhere still fits in memory.
- */
-export function diffTokens(a: readonly string[], b: readonly string[]): DiffPart[] {
-  const parts: DiffPart[] = []
-  const push = (kind: DiffPart['kind'], text: string) => {
-    const last = parts.at(-1)
-    if (last?.kind === kind) last.text += text
-    else parts.push({ kind, text })
-  }
-  const walk = (aStart: number, aEnd: number, bStart: number, bEnd: number): void => {
-    let a0 = aStart
-    let b0 = bStart
-    while (a0 < aEnd && b0 < bEnd && a[a0] === b[b0]) {
-      push('same', a[a0] as string)
-      a0 += 1
-      b0 += 1
-    }
-    let a1 = aEnd
-    let b1 = bEnd
-    while (a1 > a0 && b1 > b0 && a[a1 - 1] === b[b1 - 1]) {
-      a1 -= 1
-      b1 -= 1
-    }
-    if (a0 === a1) for (let index = b0; index < b1; index++) push('added', b[index] as string)
-    else if (b0 === b1)
-      for (let index = a0; index < a1; index++) push('removed', a[index] as string)
-    else {
-      const snake = middleSnake(a, a0, a1, b, b0, b1)
-      walk(a0, snake.x, b0, snake.y)
-      for (let index = snake.x; index < snake.u; index++) push('same', a[index] as string)
-      walk(snake.u, a1, snake.v, b1)
-    }
-    for (let index = a1; index < aEnd; index++) push('same', a[index] as string)
-  }
-  walk(0, a.length, 0, b.length)
-  return parts
-}
-
-/**
- * The middle snake of Myers' "An O(ND) difference algorithm and its variations" (1986), §4b:
- * the stretch of equal words, from (x, y) to (u, v), that a shortest edit script of the two
- * ranges goes through about halfway. Both ranges are not empty and differ at both ends.
- */
-function middleSnake(
-  a: readonly string[],
-  aStart: number,
-  aEnd: number,
-  b: readonly string[],
-  bStart: number,
-  bEnd: number,
-): { x: number; y: number; u: number; v: number } {
-  const n = aEnd - aStart
-  const m = bEnd - bStart
-  const delta = n - m
-  const odd = (delta & 1) !== 0
-  const offset = n + m + 1
-  // How far along each diagonal the forward and the backward paths have come.
-  const forward = new Int32Array(2 * offset + 1)
-  const backward = new Int32Array(2 * offset + 1)
-  for (let d = 0; d <= Math.ceil((n + m) / 2); d++) {
-    for (let k = -d; k <= d; k += 2) {
-      let x =
-        k === -d || (k !== d && (forward[offset + k - 1] ?? 0) < (forward[offset + k + 1] ?? 0))
-          ? (forward[offset + k + 1] ?? 0)
-          : (forward[offset + k - 1] ?? 0) + 1
-      let y = x - k
-      const startX = x
-      const startY = y
-      while (x < n && y < m && a[aStart + x] === b[bStart + y]) {
-        x += 1
-        y += 1
-      }
-      forward[offset + k] = x
-      // The backward paths of the step before reach the diagonals delta - (d - 1) … delta + (d - 1).
-      const back = delta - k
-      if (odd && back >= -(d - 1) && back <= d - 1 && x + (backward[offset + back] ?? 0) >= n) {
-        return { x: aStart + startX, y: bStart + startY, u: aStart + x, v: bStart + y }
-      }
-    }
-    for (let k = -d; k <= d; k += 2) {
-      let x =
-        k === -d || (k !== d && (backward[offset + k - 1] ?? 0) < (backward[offset + k + 1] ?? 0))
-          ? (backward[offset + k + 1] ?? 0)
-          : (backward[offset + k - 1] ?? 0) + 1
-      let y = x - k
-      const startX = x
-      const startY = y
-      while (x < n && y < m && a[aEnd - 1 - x] === b[bEnd - 1 - y]) {
-        x += 1
-        y += 1
-      }
-      backward[offset + k] = x
-      const ahead = delta - k
-      if (!odd && ahead >= -d && ahead <= d && x + (forward[offset + ahead] ?? 0) >= n) {
-        return { x: aEnd - x, y: bEnd - y, u: aEnd - startX, v: bEnd - startY }
-      }
-    }
-  }
-  // Two ranges always meet by then; this is never reached.
-  return { x: aStart, y: bStart, u: aStart, v: bStart }
+  const parts: DiffPart[] = [
+    { kind: 'same', text: a.slice(0, start).join('') },
+    { kind: 'removed', text: a.slice(start, a.length - end).join('') },
+    { kind: 'added', text: b.slice(start, b.length - end).join('') },
+    { kind: 'same', text: a.slice(a.length - end).join('') },
+  ]
+  return parts.filter((part) => part.text !== '')
 }

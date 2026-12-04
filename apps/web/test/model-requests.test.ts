@@ -9,7 +9,6 @@ import { expect, test } from 'vitest'
 import {
   cacheLine,
   characters,
-  diffTokens,
   duration,
   groupItems,
   imageCount,
@@ -215,44 +214,60 @@ test('images are counted as each provider writes them', () => {
         { role: 'user', content: [{ type: 'image_url', image_url: { url: '[image/png, 2 MB]' } }] },
         { role: 'user', content: [{ type: 'input_image', image_url: '[image]' }] },
         { role: 'user', parts: [{ inlineData: { mimeType: 'image/png', data: '…' } }] },
+        // Bedrock, as the sheet is sent it: its bytes are a note.
+        {
+          role: 'user',
+          content: [
+            { text: 'look' },
+            { image: { format: 'png', source: { bytes: '[png, 2,048 bytes, left out]' } } },
+          ],
+        },
       ],
     }),
-  ).toBe(4)
+  ).toBe(5)
   expect(imageCount({ messages: [{ role: 'user', content: 'no images' }] })).toBe(0)
+  // A file that is not a picture is not one of them.
+  expect(
+    imageCount({
+      messages: [{ content: [{ document: { format: 'pdf', name: 'a', source: { bytes: '…' } } }] }],
+    }),
+  ).toBe(0)
 })
 
-/** The longest common subsequence of two word lists, the plain way, to check the diff against. */
-function lcs(a: readonly string[], b: readonly string[]): number {
-  const row = new Array<number>(b.length + 1).fill(0)
-  for (const word of a) {
-    let diagonal = 0
-    for (let j = 1; j <= b.length; j++) {
-      const above = row[j] ?? 0
-      row[j] = word === b[j - 1] ? diagonal + 1 : Math.max(above, row[j - 1] ?? 0)
-      diagonal = above
-    }
-  }
-  return row[b.length] ?? 0
-}
-
-test('the word-level diff gives back both texts, and keeps as much as can be kept', () => {
-  const parts = wordDiff(
-    'Create a schedule. The time now is 14:03 UTC.',
-    'Create a schedule. Times are in UTC.',
-  )
-  // The spaces both sentences have do not cut the change into words.
-  expect(parts).toEqual([
+test('a change is what two values share at their start and at their end, and what lies between', () => {
+  expect(
+    wordDiff(
+      'Create a schedule. The time now is 14:03 UTC.',
+      'Create a schedule. Times are in UTC.',
+    ),
+  ).toEqual([
     { kind: 'same', text: 'Create a schedule. ' },
     { kind: 'removed', text: 'The time now is 14:03' },
     { kind: 'added', text: 'Times are in' },
     { kind: 'same', text: ' UTC.' },
   ])
+  // A time in a tool's description (issue #178): the word that changed, and no more.
+  expect(wordDiff('It is now 2026-12-04 12:00.', 'It is now 2026-12-04 12:05.')).toEqual([
+    { kind: 'same', text: 'It is now 2026-12-04 12:' },
+    { kind: 'removed', text: '00' },
+    { kind: 'added', text: '05' },
+    { kind: 'same', text: '.' },
+  ])
   expect(wordDiff('', 'new')).toEqual([{ kind: 'added', text: 'new' }])
   expect(wordDiff('old', '')).toEqual([{ kind: 'removed', text: 'old' }])
   expect(wordDiff('same', 'same')).toEqual([{ kind: 'same', text: 'same' }])
+  // What both share is said once, at the start or at the end, never twice.
+  expect(wordDiff('a a', 'a')).toEqual([
+    { kind: 'same', text: 'a' },
+    { kind: 'removed', text: ' a' },
+  ])
+  expect(wordDiff('a b', 'a b b')).toEqual([
+    { kind: 'same', text: 'a b' },
+    { kind: 'added', text: ' b' },
+  ])
 
-  // Random texts over a few words: both come back whole, and the words kept before the spaces
-  // between changes are folded in are a longest common subsequence.
+  // Random texts over a few words: both come back whole, with at most one stretch out and one
+  // in, which differ at their first word and at their last.
   let seed = 7
   const random = (below: number) => {
     seed = (seed * 1_103_515_245 + 12_345) % 2_147_483_648
@@ -265,32 +280,46 @@ test('the word-level diff gives back both texts, and keeps as much as can be kep
     const before = text()
     const after = text()
     const diff = wordDiff(before, after)
-    const kept = diffTokens(words(before), words(after)).filter((part) => part.kind === 'same')
-    expect(
+    const without = (kind: 'removed' | 'added') =>
       diff
-        .filter((part) => part.kind !== 'added')
+        .filter((part) => part.kind !== kind)
         .map((part) => part.text)
-        .join(''),
-    ).toBe(before)
-    expect(
-      diff
-        .filter((part) => part.kind !== 'removed')
-        .map((part) => part.text)
-        .join(''),
-    ).toBe(after)
-    expect(kept.reduce((sum, part) => sum + words(part.text).length, 0)).toBe(
-      lcs(words(before), words(after)),
-    )
+        .join('')
+    expect(without('added')).toBe(before)
+    expect(without('removed')).toBe(after)
+    expect(diff.filter((part) => part.kind === 'removed').length).toBeLessThanOrEqual(1)
+    expect(diff.filter((part) => part.kind === 'added').length).toBeLessThanOrEqual(1)
+    const out = words(diff.find((part) => part.kind === 'removed')?.text ?? '')
+    const into = words(diff.find((part) => part.kind === 'added')?.text ?? '')
+    if (out.length > 0 && into.length > 0) {
+      expect(out[0]).not.toBe(into[0])
+      expect(out.at(-1)).not.toBe(into.at(-1))
+    }
   }
 })
 
-test('a long text with one word changed is compared quickly', () => {
-  const long = Array.from({ length: 20_000 }, (_, index) => `word${index % 97}`).join(' ')
+test('long values are compared in one pass, however much of them changed', () => {
+  const long = (count: number, word: string) =>
+    Array.from({ length: count }, (_, index) => `${word}${index % 97}`).join(' ')
+  const text = long(20_000, 'word')
+  const other = long(30_000, 'other')
   const started = performance.now()
-  const parts = wordDiff(long, long.replace('word50 ', 'changed '))
-  expect(parts.filter((part) => part.kind !== 'same')).toEqual([
+  // One word changed in a long text.
+  expect(
+    wordDiff(text, text.replace('word50 ', 'changed ')).filter((part) => part.kind !== 'same'),
+  ).toEqual([
     { kind: 'removed', text: 'word50' },
     { kind: 'added', text: 'changed' },
+  ])
+  // A long text that became a short one, and two long ones that differ everywhere: the cases
+  // that took seconds to compare word by word.
+  expect(wordDiff(text, 'five words of it now').map((part) => part.kind)).toEqual([
+    'removed',
+    'added',
+  ])
+  expect(wordDiff(long(30_000, 'word'), other)).toEqual([
+    { kind: 'removed', text: long(30_000, 'word') },
+    { kind: 'added', text: other },
   ])
   expect(performance.now() - started).toBeLessThan(1_000)
 })

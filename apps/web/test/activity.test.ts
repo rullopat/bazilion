@@ -1,7 +1,13 @@
 import type { AgentActivity } from '@bazilion/api-types'
 import { expect, test } from 'vitest'
 import { filterDestinations } from '../src/components/JumpPalette.tsx'
-import { agentState, shortTime, teamLine, teamSummary, turnEnded } from '../src/lib/activity.tsx'
+import {
+  agentState,
+  shortTime,
+  teamLine,
+  teamSummary,
+  turnsEndedBetween,
+} from '../src/lib/activity.tsx'
 
 const idle: AgentActivity = {
   agentId: 'a1',
@@ -80,16 +86,21 @@ test("a Team's line in the list never says a bare number, shown or read aloud", 
   })
 })
 
-test('a turn that ended between two readings of the feed is noticed', () => {
-  expect(turnEnded([{ ...idle, working: true }], [idle])).toBe(true)
+test('a turn that ended between two readings of the feed is noticed, for its Agent', () => {
+  expect(turnsEndedBetween([{ ...idle, working: true }], [idle])).toEqual(['a1'])
   // A turn shorter than the time between readings: the conversation moved on.
-  expect(turnEnded([idle], [{ ...idle, lastActivityAt: 2_000 }])).toBe(true)
-  expect(turnEnded([idle], [{ ...idle, results: 3 }])).toBe(true)
-  expect(turnEnded([idle], [idle])).toBe(false)
+  expect(turnsEndedBetween([idle], [{ ...idle, lastActivityAt: 2_000 }])).toEqual(['a1'])
+  expect(turnsEndedBetween([idle], [{ ...idle, results: 3 }])).toEqual(['a1'])
+  expect(turnsEndedBetween([idle], [idle])).toEqual([])
   // Still working: not yet.
-  expect(turnEnded([idle], [{ ...idle, working: true, lastActivityAt: 2_000 }])).toBe(false)
+  expect(turnsEndedBetween([idle], [{ ...idle, working: true, lastActivityAt: 2_000 }])).toEqual([])
   // An Agent met for the first time ended nothing.
-  expect(turnEnded([], [idle])).toBe(false)
+  expect(turnsEndedBetween([], [idle])).toEqual([])
+  // Only the Agents whose turn ended are named.
+  const other = { ...idle, agentId: 'a2' }
+  expect(
+    turnsEndedBetween([{ ...idle, working: true }, other], [idle, { ...other, working: true }]),
+  ).toEqual(['a1'])
 })
 
 test('a time reads as a clock today and as a date before', () => {

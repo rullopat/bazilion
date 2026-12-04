@@ -56,15 +56,15 @@ Teams have no pages of their own: what used to be the Agent and Team pages is he
   full the model's window is (`41k / 272k`, amber past 80%; just the window until the first reply
   after a summary); its figures are never cut, on a phone too.
 - **The bar above it** names the Agent, its Team and its model, and holds the conversation menu:
-  read an earlier conversation, continue it, start a new one, rename one, and, while Developer
-  tools are on, **Requests to the model**. It lists the newest
+  read an earlier conversation, continue it, start a new one, rename one, and **Requests to the
+  model** while Developer tools are on or the conversation has some recorded. It lists the newest
   conversations; **Show older** adds the next ones. An Agent that gave
   itself another name in its IDENTITY.md shows it too (`Sally · Sales Director`);
   the Agent tab offers to make it its name. Within a Team every Agent has its own name.
 - **The side panel** has five tabs. **Agent**: model and reasoning, saved as soon as you pick
   them with an **Undo**; the Team it belongs to; the ways into its schedules, mailbox,
-  background jobs, helpers, skills, secrets, Telegram topic and browser, and while Developer
-  tools are on its requests to the model. **Team**: members (left out beside a Team's own overview),
+  background jobs, helpers, skills, secrets, Telegram topic and browser, and its requests to the
+  model as the conversation menu has them. **Team**: members (left out beside a Team's own overview),
   About you in this Team (its own notes; [About you](about-you.md)), shared memory, settings,
   and the Team folder behind **Show the folder**.
   **Connections**: who may message whom and what they said lately. **Changes**: what the Team's
@@ -100,9 +100,12 @@ model, prompt with its share from the cache, output, how long it took and to the
 and how it started (`Same start`, `Changed at tools › schedule_add › description`). The request
 opened shows **Contents** (its tools, system prompt, messages and settings with their sizes,
 each opening to its value, and what changed since the request before), **Change** (where its
-start first differs, before and now, word by word) and **Body** (as sent, with **Copy** and
-**Download**). **Delete these requests** removes them; the conversation stays. The sheet loads
-again when a turn starts or ends.
+start first differs from the request it was compared with, and the value there: the words both
+share at its start and at its end, and between them what it was, struck through, and what it is
+now, underlined) and **Body** (as sent, with **Copy** and **Download**). **Delete these
+requests** removes them; the conversation stays. The sheet loads again when the Agent's turn
+starts or ends. With Developer tools turned off, a conversation keeps what was recorded, and the
+menu and the Agent tab still lead to it, to read and to delete, until it is deleted.
 
 ## Live
 

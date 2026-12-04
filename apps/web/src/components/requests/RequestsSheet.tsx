@@ -1,7 +1,7 @@
 // The requests Bazilion sent the model for the conversation on screen (BAZ-120), recorded while
 // Developer tools are on: one bar per request with what the provider's cache gave and what it
-// processed again, the list, and one request in detail. It loads again when a turn starts or
-// ends, keeping what is on screen meanwhile.
+// processed again, the list, and one request in detail. It loads again when a turn of its Agent
+// starts or ends, keeping what is on screen meanwhile.
 
 import type {
   ModelRequestListResponse,
@@ -39,6 +39,42 @@ import { type DetailView, RequestDetail } from './RequestDetail'
 /** Where Developer tools are turned on. */
 export const DEVELOPER_TOOLS_HREF = '/config/system#system-developer'
 
+/**
+ * Whether the ways into the sheet show: while Developer tools record requests, and after they
+ * are turned off for as long as the conversation on screen keeps requests recorded before, so
+ * that they can still be read and deleted. Only then is that conversation's list asked for, and
+ * again when a sheet closes, since a delete there may have emptied it.
+ */
+export function useRequestsShown({
+  recording,
+  agentId,
+  conversationId,
+  section,
+}: {
+  /** Developer tools record requests now. */
+  recording: boolean
+  agentId: string | null
+  /** The conversation on screen; null while the Agent has none. */
+  conversationId: string | null
+  /** The sheet open over the workspace. */
+  section: string | undefined
+}): boolean {
+  const path =
+    !recording && agentId && conversationId ? requestsPath(agentId, conversationId) : null
+  // The address of a list that has requests: what another conversation kept says nothing here.
+  const kept = useResource(
+    (signal) =>
+      path
+        ? api<ModelRequestListResponse>(path, { signal }).then((list) =>
+            list.requests.length > 0 ? path : null,
+          )
+        : Promise.resolve(null),
+    [path],
+    { refreshOn: section },
+  )
+  return recording || (path !== null && kept.data === path)
+}
+
 export function RequestsSheet({
   agentId,
   conversationId,
@@ -65,11 +101,12 @@ function ConversationRequests({
   conversationId: string
 }) {
   const activity = useActivity()
-  const working = activity.stateOf(agentId).kind === 'working'
+  const working = activity.byAgent.get(agentId)?.working ?? false
   const path = requestsPath(agentId, conversationId)
-  // Again when a turn starts (its first request waits for its reply) and when one ends.
+  // Again when a turn of this Agent starts (its first request waits for its reply) and when one
+  // ends; other Agents' turns change nothing here.
   const list = useResource((signal) => api<ModelRequestListResponse>(path, { signal }), [path], {
-    refreshOn: `${activity.turnsEnded}:${working}`,
+    refreshOn: `${activity.turnsEndedOf(agentId)}:${working}`,
   })
   if (!list.data) {
     return list.error ? (
@@ -205,6 +242,7 @@ export function RequestsBoard({
         {selected && detailPath && (
           <RequestDetail
             summary={selected}
+            previous={requests[requests.indexOf(selected) - 1]?.n ?? null}
             detail={detail.data && detail.data.request.n === selected.n ? detail.data : null}
             error={detail.error}
             waiting={waiting(selected)}

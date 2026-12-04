@@ -156,6 +156,8 @@ test('requests recorded before Developer tools were turned off stay, and the she
   const shown = text(board({ recording: false, requests: [request(1)] }))
   expect(shown).toContain('Developer tools are off.')
   expect(shown).toContain('These were recorded while they were on; new requests are not.')
+  // They can still be deleted.
+  expect(shown).toContain('Delete these requests')
 })
 
 test('the bars of many requests all show, at the width of a bar each', () => {
@@ -214,10 +216,15 @@ const detail: ModelRequestResponse = {
   },
 }
 
-function detailView(view: DetailView, loaded: ModelRequestResponse | null = detail): string {
+function detailView(
+  view: DetailView,
+  loaded: ModelRequestResponse | null = detail,
+  previous: number | null = 2,
+): string {
   return html(
     createElement(RequestDetail, {
       summary: changed,
+      previous,
       detail: loaded,
       error: null,
       waiting: false,
@@ -271,15 +278,27 @@ test('Change says where the start first differs and the value there, word by wor
   )
   expect(markup).toContain('aria-label="The value there, before and now, word by word"')
   expect(markup).toContain('tabindex="0"')
+})
 
-  const kept = text(detailView('change', { ...detail, request: request(2), change: null }))
+test('Change names the request it compared with, which is not always the number before', () => {
+  // Request 2 could not be read: request 3 was compared with request 1, as the change says.
+  const skipped = { ...detail, change: detail.change && { ...detail.change, previous: 1 } }
+  expect(text(detailView('change', skipped, 1))).toContain(
+    'Request 1 started the same way up to there, 61% of the prompt.',
+  )
+  // A start that did not change has no change to say it: the one before it in the list.
+  const kept = text(detailView('change', { ...detail, request: request(3), change: null }, 1))
   expect(kept).toContain('It starts as request 1 did')
   const other = text(
-    detailView('change', {
-      ...detail,
-      request: request(2, { start: { kind: 'model', previous: 'openai:gpt-5' } }),
-      change: null,
-    }),
+    detailView(
+      'change',
+      {
+        ...detail,
+        request: request(3, { start: { kind: 'model', previous: 'openai:gpt-5' } }),
+        change: null,
+      },
+      1,
+    ),
   )
   expect(other).toContain('Request 1 went to openai:gpt-5.')
 })

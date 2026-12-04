@@ -69,7 +69,7 @@ function render(inWorkspace: boolean): string {
         conversationId: 'c1',
         search: { agent: 'dev' },
         speech: { speech: false, transcription: false },
-        developerTools: false,
+        requestsShown: false,
       },
       // biome-ignore lint/correctness/noChildrenProp: createElement types want it in the props.
       children: blocks,

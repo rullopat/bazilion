@@ -39,6 +39,7 @@ import { getDialogFocusRestoreTarget, restoreDialogFocus } from '../components/D
 import { FilesView } from '../components/files/FilesView'
 import { StatusBadge } from '../components/Page'
 import { SidePanel } from '../components/panel/SidePanel'
+import { useRequestsShown } from '../components/requests/RequestsSheet'
 import { LiveNotice } from '../components/ui/parts'
 import { useAgentScreen } from '../components/workspace/agent-screen'
 import { ConversationHeader } from '../components/workspace/ConversationHeader'
@@ -117,7 +118,7 @@ const fetchWorkspace = createServerFn({ method: 'GET' })
         client
           .get<SpeechStatusResponse>('/api/speech/status')
           .catch((): SpeechStatusResponse => ({ speech: false, transcription: false })),
-        // The ways into the requests sent to the model show while Developer tools record them.
+        // Whether Developer tools record the requests sent to the model (useRequestsShown).
         client
           .get<SystemSettingsResponse>('/api/config/system')
           .then(({ system }) => recordsRequests(system))
@@ -328,6 +329,12 @@ function WorkspacePage() {
       : null,
     search,
   )
+  const requestsShown = useRequestsShown({
+    recording: data.developerTools,
+    agentId: open?.agent.id ?? null,
+    conversationId,
+    section: search.section,
+  })
 
   const workspace = useMemo(
     () => ({
@@ -340,7 +347,7 @@ function WorkspacePage() {
       conversationId,
       search,
       speech: data.speech,
-      developerTools: data.developerTools,
+      requestsShown,
     }),
     [
       agents,
@@ -352,7 +359,7 @@ function WorkspacePage() {
       conversationId,
       search,
       data.speech,
-      data.developerTools,
+      requestsShown,
     ],
   )
 

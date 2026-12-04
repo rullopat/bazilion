@@ -25,8 +25,11 @@ export interface WorkspaceValue {
   search: WorkspaceSearch
   /** Read aloud and dictation are offered (their models are chosen and ready). */
   speech: SpeechStatusResponse
-  /** Developer tools record the requests sent to the model: the ways into them are shown. */
-  developerTools: boolean
+  /**
+   * The ways into the requests sent to the model are shown: Developer tools record them, or the
+   * conversation on screen keeps some recorded before they were turned off.
+   */
+  requestsShown: boolean
   agentById: (id: string) => Agent | undefined
   /** The address with some of its parts changed; `undefined` drops a part. */
   to: (patch: Partial<WorkspaceSearch>) => WorkspaceSearch

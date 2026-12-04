@@ -142,7 +142,7 @@ const shownCount = new Map<string, number>()
 /** The Agent's conversations: read an earlier one, continue it, start a new one, rename. */
 function ConversationMenu({ agentId, chat }: { agentId: string; chat?: ChatControls }) {
   const focus = useMenuFocus()
-  const { search, to, developerTools } = useWorkspace()
+  const { search, to, requestsShown } = useWorkspace()
   const { turnsEnded } = useActivity()
   const router = useRouter()
   const hydrated = useHydrated()
@@ -343,7 +343,7 @@ function ConversationMenu({ agentId, chat }: { agentId: string; chat?: ChatContr
                 This Agent's usage
               </Link>
             </DropdownMenu.Item>
-            {developerTools && (
+            {requestsShown && (
               <DropdownMenu.Item asChild className={MENU_ITEM}>
                 <Link to="/" search={to({ section: 'requests' })}>
                   <ScanSearch className="size-3.5" aria-hidden="true" />

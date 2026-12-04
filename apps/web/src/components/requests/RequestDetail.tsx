@@ -90,6 +90,7 @@ function CodeBox({
 
 export function RequestDetail({
   summary,
+  previous,
   detail,
   error,
   waiting,
@@ -99,6 +100,8 @@ export function RequestDetail({
 }: {
   /** The request as the list has it now: its reply may have come since the detail loaded. */
   summary: ModelRequestSummary
+  /** The number of the request before it in the list; null for the first. */
+  previous: number | null
   /** Null while it loads. */
   detail: ModelRequestResponse | null
   error: string | null
@@ -189,7 +192,7 @@ export function RequestDetail({
         view === 'contents' ? (
           <Contents detail={detail} />
         ) : view === 'change' ? (
-          <Change detail={detail} />
+          <Change detail={detail} previous={previous} />
         ) : (
           <Body detail={detail} path={path} />
         )
@@ -301,10 +304,17 @@ function Item({ item, payload }: { item: ModelRequestItem; payload: unknown }) {
   )
 }
 
-/** Where the start first differs from the request before, and the value there, before and now. */
-function Change({ detail }: { detail: ModelRequestResponse }) {
+/**
+ * Where the start first differs from the request it was compared with, and the value there,
+ * before and now. A change names that request (`previous`); for a start that did not change it is
+ * the one before in the list, which leaves out a request that cannot be read, as the comparison
+ * does.
+ */
+function Change({ detail, previous }: { detail: ModelRequestResponse; previous: number | null }) {
   const start = detail.request.start
-  const before = detail.request.n - 1
+  const change = detail.change
+  const compared = change?.previous ?? previous
+  const before = compared === null ? 'The request before it' : `Request ${compared}`
   let said: ReactNode
   if (start.kind === 'first') {
     said = (
@@ -316,26 +326,25 @@ function Change({ detail }: { detail: ModelRequestResponse }) {
   } else if (start.kind === 'kept') {
     said = (
       <Notice tone="success">
-        It starts as request {before} did: its tools, system prompt and earlier messages could all
-        be read from the provider’s cache.
+        It starts as {before.toLowerCase()} did: its tools, system prompt and earlier messages could
+        all be read from the provider’s cache.
       </Notice>
     )
   } else if (start.kind === 'model') {
     said = (
       <Notice tone="warning">
-        Request {before} went to {start.previous}. A provider keeps its cache for each model, so
-        none of it could be read.
+        {before} went to {start.previous}. A provider keeps its cache for each model, so none of it
+        could be read.
       </Notice>
     )
   } else {
     said = (
       <Notice tone="warning" title={`Changed at ${pathLabel(start.part, start.path)}`}>
-        Request {before} started the same way up to there, {percent(start.keptShare)} of the prompt.
+        {before} started the same way up to there, {percent(start.keptShare)} of the prompt.
         Everything after it had to be processed again.
       </Notice>
     )
   }
-  const change = detail.change
   return (
     <CardBody>
       {said}

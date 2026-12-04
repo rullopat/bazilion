@@ -10,8 +10,9 @@ it (the first line, 60 characters at most), unless you named it yourself.
 - **Web:** the menu at the top right of the chat lists the Agent's conversations, the newest
   first; **Show older** at its end adds the next ones. Pick an earlier one to read it; **Continue
   this conversation** makes it the active one. The menu also starts a **New conversation**,
-  renames the one on screen, and while Developer tools are on shows its
-  [requests to the model](workspace.md#requests-to-the-model). `/new` in the composer starts a new conversation as that item does;
+  renames the one on screen, and shows its
+  [requests to the model](workspace.md#requests-to-the-model) while Developer tools are on or
+  it has some recorded. `/new` in the composer starts a new conversation as that item does;
   what you type after it (`/new Plan the launch`) waits in the field for the new conversation.
   A saved file in **Files** links to the conversation it came from.
 - **CLI:**

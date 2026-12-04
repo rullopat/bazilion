@@ -2356,14 +2356,37 @@ test('Developer tools record the requests sent to the model, and the conversatio
     expect(await accessibilityProblems(dark.page, 'dark the Requests sheet')).toEqual([])
     expect(dark.problems).toEqual([])
 
-    // Deleted after a confirmation: the conversation stays, and so does recording.
+    // Turned off, what was recorded stays: the Agent tab and the conversation's menu still lead
+    // to it, to read and to delete.
+    await page.keyboard.press('Escape')
+    await pw(sheet).toBeHidden()
+    await session.go('/config/system')
+    await record.click()
+    await pw(record).toHaveAttribute('aria-checked', 'false')
+    await pw(card).toContainText('Off')
+    await session.go(`/?agent=${agent.id}&panel=agent`, 1500)
+    const fromAgentTab = page.getByRole('link', { name: /Requests to the model/ })
+    await pw(fromAgentTab).toBeVisible()
+    await page.getByRole('button', { name: /conversations$/ }).click()
+    await page.getByRole('menuitem', { name: 'Requests to the model' }).click()
+    await pw(sheet).toContainText('These were recorded while they were on; new requests are not.')
+    await pw(bars.getByRole('button')).toHaveCount(2)
+    await page.evaluate(ANIMATIONS_OVER)
+    expect(await accessibilityProblems(page, 'the Requests sheet, recording off')).toEqual([])
+
+    // Deleted after a confirmation: the conversation stays, and the ways in go with them.
     await sheet.getByRole('button', { name: 'Delete these requests' }).click()
     const confirm = page.getByRole('dialog', { name: 'Delete these requests?' })
     await confirm.getByRole('button', { name: 'Delete requests' }).click()
-    await pw(sheet).toContainText('Requests show here from the next message.')
+    await pw(sheet).toContainText('to record each request Bazilion sends the model')
     await page.keyboard.press('Escape')
     await pw(sheet).toBeHidden()
     await pw(log.getByText('Hello, Probe.')).toBeVisible()
+    await pw(fromAgentTab).toBeHidden()
+    await page.getByRole('button', { name: /conversations$/ }).click()
+    await pw(page.getByRole('menuitem', { name: 'New conversation' })).toBeVisible()
+    await pw(page.getByRole('menuitem', { name: 'Requests to the model' })).toHaveCount(0)
+    await page.keyboard.press('Escape')
     expect(session.problems).toEqual([])
   } finally {
     await instance.api('/api/config/fields', {
