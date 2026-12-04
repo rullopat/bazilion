@@ -1776,6 +1776,18 @@ test('a compacted conversation keeps its earlier messages under a divider, the A
       expect(buttonBox.x + buttonBox.width, `width ${width}`).toBeLessThanOrEqual(
         barBox.x + barBox.width,
       )
+      // A short name takes no more room than it needs: the Team follows its last letter after the
+      // bar's gap, not after a wider box.
+      const nameEnd = await page
+        .getByRole('heading', { name: 'Dev', level: 1 })
+        .evaluate((element) => {
+          const range = element.ownerDocument.createRange()
+          range.selectNodeContents(element)
+          return range.getBoundingClientRect().right
+        })
+      const teamBox = await bar.getByRole('link', { name: 'Launch', exact: true }).boundingBox()
+      if (!teamBox) throw new Error(`no Team at ${width}`)
+      expect(teamBox.x - nameEnd, `the gap after the name at ${width}`).toBeLessThanOrEqual(11)
     }
   }
   expect(session.problems).toEqual([])

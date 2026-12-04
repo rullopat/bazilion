@@ -60,7 +60,10 @@ Teams have no pages of their own: what used to be the Agent and Team pages is he
   model** while Developer tools are on or the conversation has some recorded. It lists the newest
   conversations; **Show older** adds the next ones. An Agent that gave
   itself another name in its IDENTITY.md shows it too (`Sally · Sales Director`);
-  the Agent tab offers to make it its name. Within a Team every Agent has its own name.
+  the Agent tab offers to make it its name. Within a Team every Agent has its own name. In a
+  narrow column (beside the list and the side panel, or on a phone) what does not fit on the
+  bar's line goes to the next, in this order: the Agent and its Team, the model, then the
+  conversation menu with the panel button; none of them is cut.
 - **The side panel** has five tabs. **Agent**: model and reasoning, saved as soon as you pick
   them with an **Undo**; the Team it belongs to; the ways into its schedules, mailbox,
   background jobs, helpers, skills, secrets, Telegram topic and browser, and its requests to the

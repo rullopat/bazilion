@@ -80,7 +80,7 @@ export function ConversationHeader({
       style={{ '--menu-least': MENU_LEAST } as CSSProperties}
     >
       {/* Who: never wider than it needs. On a line of its own that is too narrow for it, a long
-          Team name gives way first, then the Agent's name. */}
+          Team name gives way four times as fast as the Agent's name, down to its few letters. */}
       <div className="flex min-w-0 max-w-full flex-[0_1_auto] items-center gap-2.5">
         <Link
           to="/"
@@ -93,7 +93,7 @@ export function ConversationHeader({
         <AgentAvatar identity={agent.agent.identity} size={32} />
         <h1
           title={agent.agent.name}
-          className="m-0 min-w-[5rem] max-w-[14rem] shrink truncate font-display text-xl leading-tight text-charcoal"
+          className="m-0 min-w-0 max-w-[14rem] shrink truncate font-display text-xl leading-tight text-charcoal"
         >
           {agent.agent.name}
           {chosenName(agent.agent) && (
