@@ -5,6 +5,7 @@
 | `bazilion.db` | Agents, messages, saved results, settings, encrypted secrets | Use |
 | `agents/<id>/sessions/*.jsonl` | Conversation transcripts, tool output included | Turns |
 | `agents/<id>/uploads/` | Files attached to chats | Attachments |
+| `agents/<id>/requests/<conversation>/` | The requests sent to the model, each message and tool kept once | Turns, while [Developer tools](developer-tools.md) are on |
 | `teams/<slug>/` | Team work tree and shared memory notes | The Agents' work |
 | `profiles/`, `skills/` | Agent templates and installed skills | You |
 | `browsers/<agent-id>/` | Managed browser profiles (cookies, logins) | Browsing |
@@ -21,6 +22,7 @@ Inspect sizes with `du -sh ~/.bazilion/* ~/.bazilion/agents/*`, and the database
 
 To reclaim space: delete an Agent you no longer need (`bazilion agent rm`, which removes its
 directory and sessions), reset its browser (`bazilion agent browser reset`), or delete results.
+A conversation's recorded requests go with `bazilion conversation requests <agent> <id> --delete`.
 A Team's `memory/.qmd-index.sqlite` can be deleted at any time; it is rebuilt from the Markdown
 notes. Do not delete session files by hand: the database still lists those conversations, and the
 active one's next turn continues from its file.

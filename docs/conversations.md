@@ -89,6 +89,9 @@ taken out of what a result shows.
 | `GET /api/agents/:id/conversations/:conversationId` | Its messages (409 when its history is unreadable) |
 | `PATCH /api/agents/:id/conversations/:conversationId` | `{title}`: 1–200 characters |
 | `POST /api/agents/:id/conversations/:conversationId/select` | Make it the active one (409 while a turn runs or when its history is unreadable) |
+| `GET`, `DELETE /api/agents/:id/conversations/:conversationId/requests` | The requests sent to the model, while [Developer tools](developer-tools.md) record them |
 
 The transcript of each conversation is Pi's session file `agents/<id>/sessions/<conversation-id>.jsonl`;
-the database keeps titles and which conversation is active. Backups include both.
+the database keeps titles and which conversation is active. Backups include both. The requests
+[Developer tools](developer-tools.md) record are in `agents/<id>/requests/<conversation-id>/`,
+which backups leave out.

@@ -3,6 +3,9 @@ import type {
   ConversationListResponse,
   ConversationSearchResponse,
   ConversationUsage,
+  ModelRequestDeleteResponse,
+  ModelRequestListResponse,
+  ModelRequestResponse,
   NewConversationInput,
 } from '@bazilion/api-types'
 import { resolveAgent } from '../core/agent/resolve.ts'
@@ -13,6 +16,12 @@ import { searchConversations } from '../lib/conversation-search.ts'
 import { selectConversation, startConversation } from '../lib/conversation-target.ts'
 import { getCtx } from '../lib/ctx.ts'
 import { helperWritesTo } from '../lib/helpers.ts'
+import {
+  deleteModelRequests,
+  listModelRequests,
+  readModelRequest,
+  recordingRequests,
+} from '../lib/model-requests/index.ts'
 import { conversationUsage, planProviders } from '../lib/usage.ts'
 import {
   conversationImageUrl,
@@ -136,6 +145,46 @@ conversationsRouter.get('/:agentId/conversations/:id', (c) => {
       409,
     )
   }
+})
+
+// Requests to the model (BAZ-120): what each turn of the conversation handed the provider, kept
+// while Developer tools record them (`BAZILION_RECORD_REQUESTS`).
+
+conversationsRouter.get('/:agentId/conversations/:id/requests', (c) => {
+  const { db, paths, authToken } = getCtx()
+  const agentId = c.get('agentId')
+  const id = c.req.param('id')
+  if (!conversations.get(db, agentId, id)) return c.json({ error: 'Conversation not found' }, 404)
+  return c.json({
+    recording: recordingRequests(mergeSecretsIntoEnv(db, authToken)),
+    requests: listModelRequests(paths.agentDir(agentId), id),
+  } satisfies ModelRequestListResponse)
+})
+
+/** One request whole; `?images=true` keeps the pictures in its body instead of a note of each. */
+conversationsRouter.get('/:agentId/conversations/:id/requests/:n', (c) => {
+  const { db, paths } = getCtx()
+  const agentId = c.get('agentId')
+  const id = c.req.param('id')
+  if (!conversations.get(db, agentId, id)) return c.json({ error: 'Conversation not found' }, 404)
+  const n = c.req.param('n')
+  const request = /^[1-9][0-9]*$/.test(n)
+    ? readModelRequest(paths.agentDir(agentId), id, Number(n), {
+        images: c.req.query('images') === 'true',
+      })
+    : null
+  if (!request) return c.json({ error: 'Request not found' }, 404)
+  return c.json(request satisfies ModelRequestResponse)
+})
+
+conversationsRouter.delete('/:agentId/conversations/:id/requests', (c) => {
+  const { db, paths } = getCtx()
+  const agentId = c.get('agentId')
+  const id = c.req.param('id')
+  if (!conversations.get(db, agentId, id)) return c.json({ error: 'Conversation not found' }, 404)
+  return c.json({
+    deleted: deleteModelRequests(paths.agentDir(agentId), id),
+  } satisfies ModelRequestDeleteResponse)
 })
 
 /** Switch to an earlier conversation: new turns write to it. Refused while a turn runs. */
