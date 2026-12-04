@@ -2162,6 +2162,7 @@ test('a Team template is exported to its file and imported back from one', async
     const dialog = page.getByRole('dialog', { name: 'Import a Team template' })
     await dialog.locator('input[type=file]').setInputFiles(copy)
     await pw(dialog).toContainText('Review copy')
+    await page.evaluate(ANIMATIONS_OVER)
     expect(await accessibilityProblems(page, 'importing a Team template')).toEqual([])
     await dialog.getByRole('button', { name: 'Import', exact: true }).click()
     await pw(dialog).toBeHidden()
