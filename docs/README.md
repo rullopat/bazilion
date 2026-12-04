@@ -21,6 +21,8 @@ Start with the [README](../README.md): install, first run and the CLI.
 - [Installing](install.md) and [upgrades](upgrades.md)
 - [Compatibility](compatibility.md): what every 1.x release keeps working, and what may change
 - [What grows in a home](growth-and-retention.md)
+- [Developer tools](developer-tools.md): the requests sent to the model, and where each starts
+  differently from the one before
 
 ## Working with Agents
 

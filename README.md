@@ -182,6 +182,7 @@ are most likely to change:
 | `BAZILION_UPDATE_CHECK` | `true` | looks for a newer release when it starts and once a day ([upgrades](docs/upgrades.md)) |
 | `BAZILION_BACKUP_SCHEDULE` | `off` | `daily` or `weekly`: Bazilion backs itself up into `BAZILION_BACKUP_DIR` ([backup](docs/backup.md#on-a-schedule)) |
 | `BAZILION_PUBLIC_ORIGIN` | none | the HTTPS address other devices open Bazilion at, through Tailscale Serve ([private gateway](docs/private-gateway.md)) |
+| `BAZILION_RECORD_REQUESTS` | `false` | Developer tools: each request sent to the model is kept with its conversation ([developer tools](docs/developer-tools.md)) |
 
 Read only from the process environment: `BAZILION_HOME` (the home directory),
 `BAZILION_DAEMON_HOST` and `BAZILION_DAEMON_PORT` (the daemon, `127.0.0.1:22946`), `BAZILION_HOST`

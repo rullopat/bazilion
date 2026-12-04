@@ -19,7 +19,8 @@ The backup works while the daemon runs: the archive is a tar.gz of the home arou
 integrity-checked SQLite snapshot, with the `auth.json` that snapshot goes with (the bootstrap
 token may be replaced while the archive is still being read). Left out: browser profiles (they hold site logins), the qmd
 search indexes (rebuilt from the memory notes), the databases kept from before upgrades
-(`upgrades/`) and the pidfile. A Team registered with `--link`
+(`upgrades/`), the requests to the model [Developer tools](developer-tools.md) recorded
+(`agents/<id>/requests/`) and the pidfile. A Team registered with `--link`
 is archived as the link only, not the project it points to: back that up yourself.
 
 Without `--recipient` the archive is plaintext and holds every stored credential, together with

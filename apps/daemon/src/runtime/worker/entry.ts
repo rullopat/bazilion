@@ -234,6 +234,7 @@ async function openAgentTurn(
     ...(input.telegram ? { telegram: true } : {}),
     ...(input.browser ? { browser: input.browser } : {}),
     ...(input.unreadMessages ? { unreadMessages: input.unreadMessages } : {}),
+    ...(input.recordRequests ? { recordRequests: true } : {}),
   })
 }
 

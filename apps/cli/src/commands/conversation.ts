@@ -12,11 +12,15 @@ import { columnize } from '../columnize.ts'
 import {
   agentArg,
   apiPath,
+  askFirst,
   jsonFlag,
   positional,
   printJson,
   terminalSafe,
+  yesFlag,
 } from '../command-helpers.ts'
+import { UsageError } from '../errors.ts'
+import { requestDetailLines, requestListLines } from '../model-requests.ts'
 
 const conversationArg = positional('Conversation id')
 
@@ -160,10 +164,65 @@ const select = defineCommand({
   },
 })
 
+const requests = defineCommand({
+  meta: {
+    name: 'requests',
+    description:
+      'The requests sent to the model in a conversation, recorded while Developer tools are on',
+  },
+  args: {
+    agent: agentArg,
+    id: conversationArg,
+    delete: { type: 'boolean', description: "Delete the conversation's recorded requests" },
+    yes: yesFlag,
+    json: jsonFlag,
+  },
+  async run({ args }) {
+    const recorded = createClient().modelRequests(args.agent, args.id)
+    if (args.delete) {
+      const question = `Delete the requests recorded in conversation ${args.id}?`
+      if (!(await askFirst(args.yes, question))) return console.log('nothing was changed')
+      const body = await recorded.remove()
+      if (args.json) return printJson(body)
+      return console.log(
+        `Deleted ${body.deleted} recorded request${body.deleted === 1 ? '' : 's'}.`,
+      )
+    }
+    const body = await recorded.list()
+    if (args.json) return printJson(body)
+    for (const line of requestListLines(body)) console.log(line)
+  },
+})
+
+const request = defineCommand({
+  meta: {
+    name: 'request',
+    description:
+      'One request sent to the model: its tools, system prompt, messages and settings, and what changed',
+  },
+  args: {
+    agent: agentArg,
+    id: conversationArg,
+    n: positional('Request number, as `conversation requests` lists it'),
+    body: { type: 'boolean', description: 'Print the body alone, as sent, pictures included' },
+    json: jsonFlag,
+  },
+  async run({ args }) {
+    if (!/^[1-9][0-9]*$/.test(args.n)) throw new UsageError(`not a request number: ${args.n}`)
+    const body = await createClient()
+      .modelRequests(args.agent, args.id)
+      .get(Number(args.n), { images: Boolean(args.body) })
+    if (args.body) return printJson(body.payload)
+    if (args.json) return printJson(body)
+    for (const line of requestDetailLines(body)) console.log(line)
+  },
+})
+
 export const conversationCommand = defineCommand({
   meta: {
     name: 'conversation',
-    description: 'List, read, start, rename and switch Agent conversations',
+    description:
+      'List, read, start, rename and switch Agent conversations, and read their requests to the model',
   },
-  subCommands: { list, show, new: newConversation, rename, select, search },
+  subCommands: { list, show, new: newConversation, rename, select, search, requests, request },
 })
