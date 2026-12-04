@@ -13,6 +13,7 @@ import { AgentJobs } from '../agent/AgentJobs'
 import { AgentMailbox } from '../agent/AgentMailbox'
 import { AgentSchedules } from '../agent/AgentSchedules'
 import { AgentSecrets } from '../agent/AgentSecrets'
+import { RequestsSheet } from '../requests/RequestsSheet'
 import { TeamMemory } from '../team/TeamMemory'
 import { TeamSettings } from '../team/TeamSettings'
 import { TeamUserMd } from '../team/TeamUserMd'
@@ -20,7 +21,7 @@ import { useWorkspace } from './context'
 import { Sheet } from './Sheet'
 
 export function Sheets() {
-  const { agent, team, agents, search, to } = useWorkspace()
+  const { agent, team, agents, search, conversationId, to } = useWorkspace()
   const router = useRouter()
   const section = search.section
   if (!section) return null
@@ -65,6 +66,16 @@ export function Sheets() {
         title = `${name}’s browser`
         body = <AgentBrowserCard key={id} agentId={id} agentName={name} />
         break
+      case 'requests':
+        title = `${name}’s requests to the model`
+        body = (
+          <RequestsSheet
+            key={`${id}:${conversationId}`}
+            agentId={id}
+            conversationId={conversationId}
+          />
+        )
+        break
     }
   } else if (isTeamSection(section)) {
     if (!team) return null
@@ -93,7 +104,7 @@ export function Sheets() {
   }
 
   return (
-    <Sheet title={title} onClose={close}>
+    <Sheet title={title} onClose={close} wide={section === 'requests'}>
       {body}
     </Sheet>
   )

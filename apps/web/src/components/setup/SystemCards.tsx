@@ -5,6 +5,7 @@
 import {
   type BackupStatus,
   type HealthReport,
+  RECORD_REQUESTS_SETTING,
   type ServiceCard,
   type ServiceState,
   type UpdateStatus,
@@ -17,14 +18,16 @@ import {
   HeartPulse,
   Lock,
   RefreshCw,
+  ScanSearch,
   SquareTerminal,
   Tag,
 } from 'lucide-react'
 import { useState } from 'react'
-import { errorMessage } from '../../lib/api'
+import { api, errorMessage } from '../../lib/api'
 import { keptLabel, lastBackupLabel, nextBackupLabel, useBackupStatus } from '../../lib/backup'
 import { dayLabel, timeOfDay } from '../../lib/message-time'
 import type { Tone } from '../../lib/model-facts'
+import { recordsRequests } from '../../lib/model-requests'
 import {
   cancelUpdate,
   checkForUpdate,
@@ -530,6 +533,80 @@ export function BackupCard({
           <SettingsForm card={settings} justSaved={justSaved} onSaved={onSaved} />
         </>
       )}
+    </SetupCard>
+  )
+}
+
+/**
+ * Developer tools (BAZ-120): while on, each request Bazilion hands the model is recorded beside
+ * its conversation, with what the provider read from its cache, to read under Requests to the
+ * model. Saved as soon as it is switched.
+ */
+export function DeveloperCard({
+  settings,
+  onSaved,
+}: {
+  /** The card's settings, as the daemon lists them with the tools. */
+  settings: ServiceCard
+  /** Called after a save; resolves once the page has the new state. */
+  onSaved: () => Promise<void>
+}) {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const field = settings.fields.find((entry) => entry.envVar === RECORD_REQUESTS_SETTING)
+  if (field?.input.type !== 'switch') return null
+  const { on, off } = field.input
+  const recording = recordsRequests([settings])
+
+  async function turn(next: boolean) {
+    setBusy(true)
+    setError(null)
+    try {
+      await api(`/api/config/fields/${RECORD_REQUESTS_SETTING}`, {
+        method: 'PUT',
+        body: { value: next ? on : off },
+      })
+      await onSaved()
+    } catch (cause) {
+      setError(errorMessage(cause))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <SetupCard
+      labelledBy="system-developer"
+      icon={<ScanSearch className="size-5" />}
+      title="Developer tools"
+      description="How each conversation is sent to the model: to see why a turn was slow, or cost more than it should."
+      action={
+        <Chip tone={recording ? 'success' : 'neutral'}>{recording ? 'Recording' : 'Off'}</Chip>
+      }
+    >
+      {error && (
+        <CardBody>
+          <Problem>{error}</Problem>
+        </CardBody>
+      )}
+      <CardRow className="py-4">
+        <div className="min-w-0 flex-1">
+          <SwitchRow
+            label={field.label}
+            description="Keeps every request Bazilion sends the model beside its conversation, to read under Requests to the model in the conversation’s menu. It takes about as much room again as the conversations."
+            notes={
+              field.environment && (
+                <div className="text-sm text-muted-foreground">
+                  Set by <code>{RECORD_REQUESTS_SETTING}</code> in the daemon’s environment.
+                </div>
+              )
+            }
+            checked={recording}
+            disabled={busy || field.environment === true}
+            onChange={(next) => void turn(next)}
+          />
+        </div>
+      </CardRow>
     </SetupCard>
   )
 }

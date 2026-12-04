@@ -54,6 +54,8 @@ export const AGENT_SECTIONS = [
   'secrets',
   'telegram',
   'browser',
+  // The requests sent to the model for the conversation on screen (BAZ-120).
+  'requests',
 ] as const
 export type AgentSection = (typeof AGENT_SECTIONS)[number]
 

@@ -20,6 +20,7 @@ import {
   PanelRight,
   Pencil,
   Plus,
+  ScanSearch,
 } from 'lucide-react'
 import { DropdownMenu } from 'radix-ui'
 import { useEffect, useRef, useState } from 'react'
@@ -141,7 +142,7 @@ const shownCount = new Map<string, number>()
 /** The Agent's conversations: read an earlier one, continue it, start a new one, rename. */
 function ConversationMenu({ agentId, chat }: { agentId: string; chat?: ChatControls }) {
   const focus = useMenuFocus()
-  const { search, to } = useWorkspace()
+  const { search, to, developerTools } = useWorkspace()
   const { turnsEnded } = useActivity()
   const router = useRouter()
   const hydrated = useHydrated()
@@ -342,6 +343,14 @@ function ConversationMenu({ agentId, chat }: { agentId: string; chat?: ChatContr
                 This Agent's usage
               </Link>
             </DropdownMenu.Item>
+            {developerTools && (
+              <DropdownMenu.Item asChild className={MENU_ITEM}>
+                <Link to="/" search={to({ section: 'requests' })}>
+                  <ScanSearch className="size-3.5" aria-hidden="true" />
+                  Requests to the model
+                </Link>
+              </DropdownMenu.Item>
+            )}
           </DropdownMenu.Content>
         </DropdownMenu.Portal>
       </DropdownMenu.Root>

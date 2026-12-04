@@ -150,6 +150,8 @@ function pages(): string[] {
     `/?agent=${ids.quill}&panel=files`,
     `/?agent=${ids.mira}&panel=agent&section=schedules`,
     `/?agent=${ids.mira}&panel=agent&section=jobs`,
+    // With Developer tools off and nothing recorded: where to turn them on.
+    `/?agent=${ids.mira}&section=requests`,
     `/?agent=${ids.dev}&view=changes`,
     `/?agent=${ids.mira}&view=connections`,
     '/?team=launch',
@@ -2251,5 +2253,123 @@ test('a schedule added quiet says so, and is told again from its menu', async ()
     const { triggers } = await instance.api<{ triggers: Array<{ id: string }> }>(path)
     for (const trigger of triggers)
       await instance.api(`/api/triggers/${trigger.id}`, { method: 'DELETE' })
+  }
+})
+
+test('Developer tools record the requests sent to the model, and the conversation’s Requests sheet shows them', async () => {
+  const { agent } = await instance.api<{ agent: { id: string } }>('/api/agents', {
+    body: { profileId: 'default', name: 'Probe', teamId: 'research' },
+  })
+  const session = await open()
+  const page = session.page
+  try {
+    // Off by default: switched on under Setup → System.
+    await session.go('/config/system')
+    const card = page.getByRole('region', { name: 'Developer tools' })
+    const record = card.getByRole('switch', { name: 'Record requests to the model' })
+    await pw(record).toHaveAttribute('aria-checked', 'false')
+    await record.click()
+    await pw(record).toHaveAttribute('aria-checked', 'true')
+    await pw(card).toContainText('Recording')
+
+    // The Agent tab has a way in now, beside the Agent's other sheets.
+    await session.go(`/?agent=${agent.id}&panel=agent`, 1500)
+    await pw(page.getByRole('link', { name: /Requests to the model/ })).toBeVisible()
+
+    const log = page.getByRole('log', { name: 'Conversation with Probe' })
+    const composer = page.getByPlaceholder('Message Probe')
+    await composer.fill('Hello, Probe.')
+    await composer.press('Enter')
+    await pw(log.getByText('Noted. Tell me what you would like me to do next.')).toBeVisible({
+      timeout: 20_000,
+    })
+
+    // From the conversation's menu.
+    await page.getByRole('button', { name: /conversations$/ }).click()
+    await page.getByRole('menuitem', { name: 'Requests to the model' }).click()
+    const sheet = page.getByRole('dialog', { name: 'Probe’s requests to the model' })
+    const bars = sheet.getByRole('toolbar', { name: 'Prompt tokens of each request, oldest first' })
+    await pw(bars.getByRole('button')).toHaveCount(1)
+    await pw(
+      bars.getByRole('button', { name: /^Request 1: .* prompt tokens.*First request\.$/ }),
+    ).toBeVisible()
+    const list = sheet.getByRole('list', { name: 'Requests, oldest first' })
+    await pw(list.getByRole('listitem')).toHaveCount(1)
+    await pw(list).toContainText('First request')
+
+    // The newest in detail: its parts, each opening to its value, and the body as sent.
+    const detail = sheet.getByRole('region', { name: 'Request 1', exact: true })
+    await pw(detail).toContainText('paper-coder-32b')
+    for (const part of [/^Tools \(\d+\)$/, 'System prompt', /^Messages \(\d+\)$/, 'Settings'])
+      await pw(detail.getByRole('region', { name: part })).toBeVisible()
+    const tools = detail.getByRole('region', { name: /^Tools \(/ })
+    await tools.getByRole('button').first().click()
+    await pw(tools.getByRole('region', { name: /, as sent$/ })).toContainText('"name"')
+    await detail.getByRole('button', { name: 'Body', exact: true }).click()
+    const body = detail.getByRole('region', { name: 'The body as sent' })
+    await pw(body).toContainText('"messages"')
+    await pw(body).toContainText('Hello, Probe.')
+    const [download] = await Promise.all([
+      page.waitForEvent('download'),
+      detail.getByRole('button', { name: 'Download request-1.json' }).click(),
+    ])
+    expect(download.suggestedFilename()).toBe('request-1.json')
+    await page.evaluate(ANIMATIONS_OVER)
+    expect(await accessibilityProblems(page, 'the Requests sheet')).toEqual([])
+
+    // A turn while the sheet is open: its request comes in when it ends, and starts as the one
+    // before did, so the provider could read all of that from its cache (issue #178).
+    await instance.chat(agent.id, 'And once more.')
+    await pw(bars.getByRole('button')).toHaveCount(2, { timeout: 15_000 })
+    await pw(list.getByRole('listitem').nth(1)).toContainText('Same start')
+
+    // The keyboard: every control of the sheet shows it has the focus, the bars are one stop
+    // that the arrow keys move along, and Enter shows the one they are on.
+    await bars.getByRole('button', { name: /^Request 2:/ }).focus()
+    await page.keyboard.press('ArrowLeft')
+    expect(await page.evaluate(FOCUSED_ON)).toMatch(/^Request 1:/)
+    await page.keyboard.press('Enter')
+    await pw(detail).toBeVisible()
+    const seen = new Set<string>()
+    const unmarked: string[] = []
+    for (let step = 0; step < 80; step++) {
+      await page.keyboard.press('Tab')
+      const focused = (await page.evaluate(FOCUSED)) as {
+        key: string
+        name: string
+        marked: boolean
+      } | null
+      if (!focused || seen.has(focused.key)) break
+      seen.add(focused.key)
+      if (!focused.marked) unmarked.push(focused.name)
+    }
+    expect(seen.size).toBeGreaterThan(5)
+    expect(unmarked).toEqual([])
+
+    // Dark.
+    const dark = await open({ dark: true })
+    await dark.go(`/?agent=${agent.id}&section=requests`, 1500)
+    await pw(
+      dark.page.getByRole('toolbar', { name: /^Prompt tokens/ }).getByRole('button'),
+    ).toHaveCount(2)
+    await dark.page.evaluate(ANIMATIONS_OVER)
+    expect(await accessibilityProblems(dark.page, 'dark the Requests sheet')).toEqual([])
+    expect(dark.problems).toEqual([])
+
+    // Deleted after a confirmation: the conversation stays, and so does recording.
+    await sheet.getByRole('button', { name: 'Delete these requests' }).click()
+    const confirm = page.getByRole('dialog', { name: 'Delete these requests?' })
+    await confirm.getByRole('button', { name: 'Delete requests' }).click()
+    await pw(sheet).toContainText('Requests show here from the next message.')
+    await page.keyboard.press('Escape')
+    await pw(sheet).toBeHidden()
+    await pw(log.getByText('Hello, Probe.')).toBeVisible()
+    expect(session.problems).toEqual([])
+  } finally {
+    await instance.api('/api/config/fields', {
+      method: 'PUT',
+      body: { values: { BAZILION_RECORD_REQUESTS: '' } },
+    })
+    await instance.api(`/api/agents/${agent.id}`, { method: 'DELETE' })
   }
 })

@@ -5,11 +5,13 @@ import { useState } from 'react'
 import { ConfigPage } from '../../components/ConfigPage'
 import {
   BackupCard,
+  DeveloperCard,
   HealthCard,
   RuntimeCard,
   VersionCard,
 } from '../../components/setup/SystemCards'
 import { daemonClient } from '../../lib/daemon-client'
+import { DEVELOPER_CARD } from '../../lib/model-requests'
 
 const fetchSystem = createServerFn({ method: 'GET' }).handler(async () => {
   const daemon = daemonClient()
@@ -32,6 +34,8 @@ const fetchSystem = createServerFn({ method: 'GET' }).handler(async () => {
     backup,
     // The schedule's settings, with the other settings of the installation itself.
     backupSettings: system.find((card) => card.id === 'backup') ?? null,
+    // Recording the requests sent to the model (BAZ-120).
+    developerSettings: system.find((card) => card.id === DEVELOPER_CARD) ?? null,
   }
 })
 
@@ -41,15 +45,24 @@ export const Route = createFileRoute('/config/system')({
 })
 
 function SystemPage() {
-  const { version, update, ok, problems, runtime, commands, backup, backupSettings } =
-    Route.useLoaderData()
+  const {
+    version,
+    update,
+    ok,
+    problems,
+    runtime,
+    commands,
+    backup,
+    backupSettings,
+    developerSettings,
+  } = Route.useLoaderData()
   const router = useRouter()
   // A saved schedule starts again from what is stored now.
   const [saves, setSaves] = useState(0)
   return (
     <ConfigPage
       title="System"
-      description="The installation itself: its version and updates, its health, how Agents run commands, and a backup of everything."
+      description="The installation itself: its version and updates, its health, how Agents run commands, a backup of everything, and what is sent to the model."
     >
       <VersionCard version={version} update={update} />
       <HealthCard ok={ok} problems={problems} />
@@ -66,6 +79,12 @@ function SystemPage() {
         // The Health card says when a scheduled backup failed, and no longer when one worked.
         onWritten={() => void router.invalidate()}
       />
+      {developerSettings && (
+        <DeveloperCard
+          settings={developerSettings}
+          onSaved={() => router.invalidate({ sync: true })}
+        />
+      )}
     </ConfigPage>
   )
 }
