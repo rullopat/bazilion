@@ -25,6 +25,35 @@ describe('renderTopicNameFormat', () => {
     })
     expect(out).toBe('a-a')
   })
+
+  test('puts names in as they are written, $ patterns and token-like text included', () => {
+    // String replacements read `$&`, `$$` and `$'` as patterns: names must not.
+    for (const name of ['Pay $& me', 'Cash $$ Bot', "Tip $' top", 'Dollar $` sign', 'A $1 bot']) {
+      expect(topicNameFor({ name }, { id: 'sales', name: 'Sales' })).toBe(`sales › ${name}`)
+      expect(topicNameFor({ name }, { id: DEFAULT_TEAM_ID, name: 'Default' })).toBe(name)
+      expect(
+        topicNameFor(
+          { name },
+          { id: 'sales', name: 'Sales', telegramTopicNameFormat: '{team.name} / {agent.name}' },
+        ),
+      ).toBe(`Sales / ${name}`)
+    }
+    expect(
+      renderTopicNameFormat('{team.name} [{team.slug}] {agent.name}', {
+        agentName: 'Mira',
+        teamName: 'Cash $& Co $$',
+        teamSlug: "pay-$'-$&",
+      }),
+    ).toBe("Cash $& Co $$ [pay-$'-$&] Mira")
+    // A name that reads like a token is a name: it is not filled in again.
+    expect(
+      renderTopicNameFormat('{agent.name} of {team.name}', {
+        agentName: '{team.name}',
+        teamName: 'Launch',
+        teamSlug: 'launch',
+      }),
+    ).toBe('{team.name} of Launch')
+  })
 })
 
 describe('validateTopicNameFormat', () => {

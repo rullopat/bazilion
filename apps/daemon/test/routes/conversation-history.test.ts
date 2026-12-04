@@ -1,7 +1,7 @@
 // A conversation after a compaction, as people read it: every message stays, the compaction marks
 // where its summary starts, and editing the last message counts the same messages the page shows.
 
-import { appendFileSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { appendFileSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type {
   ChatContextResponse,
@@ -13,6 +13,7 @@ import { createApp } from '../../src/app.ts'
 import { spawnAgent } from '../../src/core/agent/spawn.ts'
 import { writeModelWindow } from '../../src/core/model-windows.ts'
 import { createProfile } from '../../src/core/profile/create.ts'
+import * as agentRepo from '../../src/core/repos/agents.ts'
 import * as providerModels from '../../src/core/repos/providerModels.ts'
 import * as providerState from '../../src/core/repos/providerState.ts'
 import * as webTokens from '../../src/core/repos/webTokens.ts'
@@ -148,6 +149,33 @@ test('a compacted conversation keeps every message and marks where its summary s
 
   const context = (await (await request('/chat/context')).json()) as ChatContextResponse
   expect(context.window).toEqual({ tokens: 1_300, window: 32_768 })
+})
+
+test('the context report counts of a skill what the next turn carries, not its whole file', async () => {
+  const skill = join(env.paths.skillsDir, 'brand-voice')
+  mkdirSync(skill, { recursive: true })
+  // A long frontmatter the prompt leaves out: it must not count.
+  const frontmatter = `---\nname: brand-voice\ndescription: How we write.\nnotes: ${'x'.repeat(4_000)}\n---\n`
+  writeFileSync(join(skill, 'SKILL.md'), `${frontmatter}\nWrite short sentences.\n`)
+  agentRepo.attachSkill(env.db, agentId, 'brand-voice')
+  agentRepo.attachSkill(env.db, agentId, 'gone-skill')
+  await request('/conversations', 'POST', {})
+
+  const answer = await request('/chat/context')
+  const context = (await answer.json()) as ChatContextResponse
+  expect(answer.status, JSON.stringify(context)).toBe(200)
+  const sizes = Object.fromEntries(
+    context.skills.entries.map((entry) => [entry.name, entry.blockChars]),
+  )
+  expect(context.skills.count).toBe(2)
+  // Its heading, description, runtime directory line and body: the prompt's own block.
+  const prompt = (await (await request('/chat/context?detail=1')).json()) as ChatContextResponse
+  expect(prompt.skills.entries).toEqual(context.skills.entries)
+  expect(sizes['brand-voice']).toBeGreaterThan('Write short sentences.'.length)
+  expect(sizes['brand-voice']).toBeLessThan(1_000)
+  expect(sizes['brand-voice']).toBeLessThanOrEqual(context.systemPrompt.skillsListChars)
+  // One that cannot be loaded is only named.
+  expect(sizes['gone-skill']).toBe('gone-skill'.length + 2)
 })
 
 test('editing the message after a compaction keeps the compaction', async () => {

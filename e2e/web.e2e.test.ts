@@ -673,6 +673,8 @@ test('a link to an Agent or a template that no longer exists says so, and the ad
   await session.go('/?agent=0b9d6c1e-2f43-4c55-9d1a-6f2c1f3e8a70&panel=agent&section=schedules')
   const gone = page.getByRole('status').filter({ hasText: 'That Agent no longer exists.' })
   await pw(gone).toBeVisible()
+  // Said by a screen reader: it came into a live region that was on the page before it.
+  await pw(gone).toHaveAttribute('aria-live', 'polite')
   await pw(page).not.toHaveURL(/agent=|section=/)
   expect(await accessibilityProblems(page, 'a link to an Agent that is gone')).toEqual([])
   await gone.getByRole('button', { name: 'Dismiss' }).click()
@@ -687,10 +689,11 @@ test('a link to an Agent or a template that no longer exists says so, and the ad
     ['/templates/teams/gone-crew', '/templates/teams', 'That Team template no longer exists.'],
   ] as const) {
     await session.go(path)
-    await pw(page.getByRole('status').filter({ hasText: what })).toContainText(
-      path.split('/')[3] ?? '',
-    )
+    const notice = page.getByRole('status').filter({ hasText: what })
+    await pw(notice).toContainText(path.split('/')[3] ?? '')
+    await pw(notice).toHaveAttribute('aria-live', 'polite')
     await pw(page).toHaveURL(new RegExp(`${list}$`))
+    expect(await accessibilityProblems(page, `a link to a gone ${list}`)).toEqual([])
   }
   expect(session.problems).toEqual([])
 })
@@ -711,10 +714,13 @@ test('/new in the composer starts a new conversation in place; /help says what e
     await composer.press('Enter')
     await pw(log).toContainText('/new: start a new conversation')
     await page.evaluate('window.keptAcrossNew = true')
-    await composer.fill('/new')
+    await composer.fill('/new Plan the launch')
     await composer.press('Enter')
     await pw.poll(async () => (await listed()).selectedId, { timeout: 5_000 }).not.toBe(before)
     await pw(page.getByRole('button', { name: /^Conversation \d+/ })).toBeVisible()
+    // What was typed after /new waits in the field for the new conversation, not sent.
+    await pw(composer).toHaveValue('Plan the launch')
+    await pw(log).not.toContainText('Plan the launch')
     // Started, not offered: the conversation menu stays shut.
     await pw(page.getByRole('menu')).toHaveCount(0)
     // The page was not loaded again, and what was said about the conversation before went with it.

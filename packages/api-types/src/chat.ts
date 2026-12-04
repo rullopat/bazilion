@@ -117,7 +117,11 @@ export interface ContextToolEntry {
 
 export interface ContextSkillEntry {
   name: string
-  /** Char count of the skill's SKILL.md, which the system prompt carries. */
+  /**
+   * Char count of what the system prompt carries of the skill: its name, description, runtime
+   * directory line and SKILL.md body, without the frontmatter. Only its name when it could not be
+   * loaded.
+   */
   blockChars: number
 }
 

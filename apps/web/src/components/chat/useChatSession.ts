@@ -184,9 +184,9 @@ export function useChatSession({
    */
   async function send(draft: Draft): Promise<Draft | null> {
     const slash = parseSlashCommand(draft.text)
-    if (
+    const ran =
       slash &&
-      (await runSlashCommand(slash.command, {
+      (await runSlashCommand(slash.command, slash.rest, {
         base,
         agentName,
         messageCount: messages.length,
@@ -201,9 +201,11 @@ export function useChatSession({
         },
         reload: () => sync.refreshHistory(),
       }))
-    ) {
-      // Commands are text-only: attachments stay in the composer.
-      return draft.attachments.length > 0 ? { text: '', attachments: draft.attachments } : null
+    if (ran) {
+      // Commands are text-only: attachments stay in the composer, with what /new keeps there.
+      return ran.keep || draft.attachments.length > 0
+        ? { text: ran.keep, attachments: draft.attachments }
+        : null
     }
     if (turnBusy) {
       if (!editing) return sync.enqueue(draft)

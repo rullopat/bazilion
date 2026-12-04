@@ -66,6 +66,26 @@ const MAX_LISTED_TEAMMATES = 40
 const MAX_LISTED_OUTSIDE = 20
 
 /** One titled block of the appended system prompt, kept apart so it can be measured. */
+/**
+ * What the system prompt carries for one attached skill: its name, its description, where it runs
+ * from and the body of its SKILL.md (not the frontmatter). The context report counts the same.
+ */
+export function skillBlock(skill: PromptSkill, sandboxMode: BashSandboxMode | undefined): string {
+  const runtimeDir = sandboxMode === 'docker' ? skill.sandboxDir : skill.hostDir
+  return [
+    `## ${skill.name}`,
+    '',
+    skill.description,
+    '',
+    `Runtime directory: \`${runtimeDir}\`. Resolve any relative scripts or assets mentioned by this skill from that directory.`,
+    '',
+    skill.body,
+  ]
+    .filter((line, index, lines) => line !== '' || lines[index - 1] !== '')
+    .join('\n')
+    .trimEnd()
+}
+
 export interface PromptSection {
   id:
     | 'agent-instructions'
@@ -289,21 +309,7 @@ export function buildSystemPromptSections(
     const loaded = options.skills ?? []
     const loadedNames = new Set(loaded.map((skill) => skill.name))
     const unavailable = agent.skills.filter((name) => !loadedNames.has(name))
-    const skillBlocks = loaded.map((skill) => {
-      const runtimeDir = options.sandboxMode === 'docker' ? skill.sandboxDir : skill.hostDir
-      return [
-        `## ${skill.name}`,
-        '',
-        skill.description,
-        '',
-        `Runtime directory: \`${runtimeDir}\`. Resolve any relative scripts or assets mentioned by this skill from that directory.`,
-        '',
-        skill.body,
-      ]
-        .filter((line, index, lines) => line !== '' || lines[index - 1] !== '')
-        .join('\n')
-        .trimEnd()
-    })
+    const skillBlocks = loaded.map((skill) => skillBlock(skill, options.sandboxMode))
     const unavailableNote =
       unavailable.length > 0
         ? `Attached but unavailable or invalid: ${unavailable.join(', ')}.`
