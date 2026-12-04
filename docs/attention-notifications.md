@@ -3,8 +3,9 @@
 **Attention** lists what needs you. First what an Agent is waiting on right now: a
 [question](questions.md) it asked (`agent_question`) and a command or an
 [MCP tool call](mcp.md#tools-that-ask-first) it wants approved (`command_approval`), soonest to expire first, each with the time it stops waiting. Then
-scheduled triggers that failed, Agent message loops that were stopped, Agent queues paused after
-a daemon restart, and background turns that failed (`turn_failure`).
+schedule failures, exchanges between Agents that stopped, queues paused by a daemon restart, and
+failed background turns (`turn_failure`): the page and Setup → Telegram call each kind by these
+names.
 
 It is the **Attention** page of the web UI, which says how much is open, filters by state, kind
 and severity, links each item to where it is dealt with (**Answer** and **Decide** open the
@@ -41,7 +42,7 @@ it aside; a later failure of the same cause opens it again, counting only what c
 wake-up that cannot start and is tried again is the same failure). Retrying or removing the failed follow-ups takes them off. A follow-up a daemon
 restart interrupted is the paused queue's item instead. Turns for new mail are kept in the
 daemon's memory: a restart forgets them, and one that could not start at all leaves once it
-starts. Scheduled triggers keep their own kind.
+starts. A schedule's failed run is a schedule failure instead.
 
 ## Telegram notifications
 

@@ -39,6 +39,11 @@ test('without an address the card says this computer only, and what to run', () 
   expect(html).toContain('This computer only')
   expect(html).toContain('tailscale serve --bg --https=443 http://127.0.0.1:22945')
   expect(html).not.toContain('Not in use')
+  // The command comes before what to do with the address it prints, which is the field below.
+  expect(html.indexOf('with this command:')).toBeLessThan(html.indexOf('tailscale serve'))
+  expect(html.indexOf('tailscale serve')).toBeLessThan(
+    html.indexOf('save the address it prints in the field below'),
+  )
 })
 
 test("with Tailscale's Mac app the command is the one inside it, which a shell has no name for", () => {
@@ -50,6 +55,14 @@ test("with Tailscale's Mac app the command is the one inside it, which a shell h
 test('an address Bazilion answers at reads On', () => {
   const html = card('https://bazilion.example.ts.net', true)
   expect(html).toContain('>On<')
+  // Each sentence is about what follows it: the command, then the address in the field below.
+  expect(html.indexOf('on your tailnet with this command:')).toBeLessThan(
+    html.indexOf('tailscale serve'),
+  )
+  expect(html.indexOf('tailscale serve')).toBeLessThan(
+    html.indexOf('open Bazilion at the address saved below'),
+  )
+  expect(html).not.toContain('address below, which')
   expect(html).toContain('https://bazilion.example.ts.net')
   expect(html).not.toContain('Not in use')
   expect(html).not.toContain('This computer only')

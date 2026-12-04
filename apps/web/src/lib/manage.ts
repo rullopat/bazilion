@@ -4,6 +4,7 @@
 import type {
   Agent,
   AttentionItem,
+  AttentionRecordedKind,
   AttentionSummary,
   ChatModelEntry,
   ProfileSummary,
@@ -329,14 +330,23 @@ export function matchesSkill(skill: SkillInfo, query: string): boolean {
 // ---------------------------------------------------------------------------------------------
 // Attention
 
+/** What each kind of Attention item is called: the Attention page and Setup → Telegram say it. */
 export const ATTENTION_KINDS: Record<AttentionItem['kind'], string> = {
   agent_question: 'Questions',
   command_approval: 'Commands to approve',
   schedule_failure: 'Schedule failures',
   exchange_stopped: 'Exchanges stopped',
-  queue_interrupted: 'Paused queues',
-  turn_failure: 'Failed turns',
+  queue_interrupted: 'Queues paused by a restart',
+  turn_failure: 'Failed background turns',
 }
+
+/** The kinds the daemon keeps until they are dealt with, which Telegram can be told about. */
+export const RECORDED_ATTENTION_KINDS = [
+  'schedule_failure',
+  'exchange_stopped',
+  'queue_interrupted',
+  'turn_failure',
+] as const satisfies readonly AttentionRecordedKind[]
 
 export function severityLabel(severity: AttentionItem['severity']): Label {
   switch (severity) {

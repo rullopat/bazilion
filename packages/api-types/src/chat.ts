@@ -181,7 +181,7 @@ export interface ChatContextResponse {
 export interface ChatCompactRequest {
   /**
    * Ignored: Pi decides how much recent history stays verbatim. Kept only until
-   * `bazilion agent compact --keep-tail` and the web `/compact N` stop sending it.
+   * `bazilion agent compact --keep-tail` stops sending it.
    */
   keepTail?: number
   /** Optional freeform guidance prepended to the summarizer system prompt. */

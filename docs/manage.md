@@ -59,14 +59,16 @@ A template is what a new Agent starts with. Its page has two cards, each saved w
   without a BOOTSTRAP.md can add one, starting from the built-in text.
 
 Agents already spawned keep their own copies. A template cannot be deleted while an Agent was
-spawned from it or a Team template uses it.
+spawned from it or a Team template uses it. A link to a template that no longer exists, Agent or
+Team template, opens the list of them, which says so.
 
 ## Team templates
 
 A Team template is a roster: one Agent per slot, each from an Agent template, and the
-connections between them. On its page, drag from one Agent to another to connect them, or use
-the **Matrix** view; **Save** keeps the roster. **Use this template** adds the Agents and
-connections to a new Team or to one that exists ([team policy](team-policy.md)).
+connections between them. Its page draws them as a Team's Connections map does: drag from one
+Agent to another to connect them, select a line to switch each direction, or choose **Table**;
+**Save** keeps the roster and where you placed each Agent. **Use this template** adds the Agents
+and connections to a new Team or to one that exists ([team policy](team-policy.md)).
 
 ## Skills
 

@@ -36,7 +36,7 @@ const fetchTemplate = createServerFn({ method: 'GET' })
 export const Route = createFileRoute('/templates/teams/$id/')({
   loader: async ({ params }) => {
     const data = await fetchTemplate({ data: { id: params.id } })
-    if (!data) throw redirect({ to: '/templates/teams' })
+    if (!data) throw redirect({ to: '/templates/teams', search: { gone: params.id } })
     return data
   },
   component: TeamTemplatePage,

@@ -3,14 +3,14 @@
 
 import type { Message, Team, TeamPolicy, TeamPolicyMode } from '@bazilion/api-types'
 import { Link, useRouter } from '@tanstack/react-router'
-import { ArrowRight, MessageSquare, Save } from 'lucide-react'
+import { MessageSquare, Save } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { useActivity } from '../../lib/activity'
 import { api, errorMessage } from '../../lib/api'
 import {
   connectionNeedsSwitch,
   endpointLabel,
-  hasEdge,
+  isolated,
   liveDocument,
   liveEdges,
   MODE_NAME,
@@ -18,6 +18,7 @@ import {
   OUTSIDE,
   type PolicyDocument,
   type PolicyPosition,
+  ringPosition,
   SWITCH_QUESTION,
   sameDocument,
   setEdge,
@@ -34,22 +35,12 @@ import { useWorkspace } from '../workspace/context'
 import { FocusFrame } from '../workspace/FocusFrame'
 import { STATE_DOT } from '../workspace/state-style'
 import { ConnectionsMap, type MapMember, pairId, pairOf } from './ConnectionsMap'
+import { Direction, PairInspector } from './PairInspector'
 import { TeamThread, useTeamMessages } from './TeamThread'
 
 const MODE_HELP: Record<TeamPolicyMode, string> = {
   open: 'Every member can message every other member, with no connections needed. Connections here only matter for other Teams, or if you switch the Team to Connections only.',
   restricted: 'A member can message a teammate only along a connection.',
-}
-
-/** Members on an ellipse, the first at the top: every pair gets a line of its own. */
-function ringPosition(index: number, count: number): PolicyPosition {
-  if (count === 1) return { x: 220, y: 140 }
-  const radius = Math.max(135, count * 38)
-  const angle = (index / count) * 2 * Math.PI - Math.PI / 2
-  return {
-    x: Math.round(40 + radius * 1.3 * (1 + Math.cos(angle))),
-    y: Math.round(40 + radius * (1 + Math.sin(angle))),
-  }
 }
 
 const actorOf = (members: ReadonlySet<string>, agentId: string) =>
@@ -99,7 +90,7 @@ function Editor({ team, policy }: { team: Team; policy: TeamPolicy }) {
   const messages = useTeamMessages(team.id, 300)
   const [server, setServer] = useState(() => liveDocument(policy))
   const [draft, setDraft] = useState(server)
-  const [view, setView] = useState<'map' | 'matrix'>('map')
+  const [view, setView] = useState<'map' | 'table'>('map')
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [layout, setLayout] = useState<Record<string, PolicyPosition>>({})
   const [saving, setSaving] = useState(false)
@@ -132,9 +123,7 @@ function Editor({ team, policy }: { team: Team; policy: TeamPolicy }) {
     name: member.name,
     identity: agentById(member.key)?.identity,
     state: activity.stateOf(member.key),
-    isolated:
-      draft.mode === 'restricted' &&
-      !draft.edges.some((edge) => edge.from === member.key || edge.to === member.key),
+    problem: isolated(draft, member.key) ? 'No connections' : undefined,
     position: layout[member.key] ?? ringPosition(index, active.length),
   }))
 
@@ -220,7 +209,7 @@ function Editor({ team, policy }: { team: Team; policy: TeamPolicy }) {
             value={view}
             options={[
               { id: 'map', label: 'Map' },
-              { id: 'matrix', label: 'Table' },
+              { id: 'table', label: 'Table' },
             ]}
             onChange={setView}
           />
@@ -378,95 +367,6 @@ function Editor({ team, policy }: { team: Team; policy: TeamPolicy }) {
         onOpenChange={setConfirmDiscard}
       />
     </FocusFrame>
-  )
-}
-
-/** One direction between two actors, as a switch. */
-function Direction({
-  document,
-  from,
-  to,
-  onToggle,
-}: {
-  document: PolicyDocument
-  from: string
-  to: string
-  onToggle: (from: string, to: string, allowed: boolean) => void
-}) {
-  const allowed = hasEdge(document, from, to)
-  // In an open Team teammates need no connection to message each other.
-  const implied = document.mode === 'open' && from !== OUTSIDE && to !== OUTSIDE
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={allowed}
-      onClick={() => onToggle(from, to, !allowed)}
-      className={`unstyled flex min-h-10 w-full items-center gap-2 rounded-[10px] border px-2.5 py-1.5 text-left text-sm ${
-        allowed ? 'border-primary/30 bg-accent/60' : 'border-border bg-card hover:bg-muted'
-      }`}
-    >
-      <span className="flex min-w-0 flex-1 items-center gap-1.5">
-        <span className="min-w-0 truncate font-semibold text-foreground">
-          {endpointLabel(document, from)}
-        </span>
-        <ArrowRight className="size-3.5 shrink-0 text-mocha" aria-hidden="true" />
-        <span className="min-w-0 truncate font-semibold text-foreground">
-          {endpointLabel(document, to)}
-        </span>
-      </span>
-      <span
-        className={`shrink-0 text-xs font-semibold ${allowed ? 'text-accent-foreground' : 'text-muted-foreground'}`}
-      >
-        {allowed ? 'Connected' : implied ? 'No connection needed' : 'Not connected'}
-      </span>
-    </button>
-  )
-}
-
-function PairInspector({
-  document,
-  pair: [a, b],
-  onToggle,
-  onClear,
-}: {
-  document: PolicyDocument
-  pair: [string, string]
-  onToggle: (from: string, to: string, allowed: boolean) => void
-  onClear: () => void
-}) {
-  const connected = hasEdge(document, a, b) || hasEdge(document, b, a)
-  return (
-    <div>
-      <h2 className="m-0 font-body text-sm font-semibold text-foreground">
-        {endpointLabel(document, a)} and {endpointLabel(document, b)}
-      </h2>
-      <p className="m-0 mt-1 text-xs leading-relaxed text-mocha">
-        Each direction is its own connection.
-        {a === OUTSIDE || b === OUTSIDE
-          ? ' Reaching another Team also needs that Team to connect its Agent to “Other teams”.'
-          : ''}
-      </p>
-      <div className="mt-3 space-y-1.5">
-        <Direction document={document} from={a} to={b} onToggle={onToggle} />
-        <Direction document={document} from={b} to={a} onToggle={onToggle} />
-      </div>
-      {connected && (
-        <div className="mt-2.5">
-          <Button
-            variant="danger"
-            className="min-h-8 px-3 py-1 text-xs"
-            onClick={() => {
-              onToggle(a, b, false)
-              onToggle(b, a, false)
-              onClear()
-            }}
-          >
-            Disconnect both ways
-          </Button>
-        </div>
-      )}
-    </div>
   )
 }
 

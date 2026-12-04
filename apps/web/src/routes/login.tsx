@@ -41,11 +41,11 @@ function LoginPage() {
             <span className="font-display text-3xl tracking-[-0.03em] text-charcoal">bazilion</span>
           </div>
           <h1 className="max-w-xl text-[3.4rem] leading-[0.98] tracking-[-0.035em]">
-            Your agents, working as one thoughtful team.
+            Your Agents, working together in Teams.
           </h1>
           <p className="mt-6 max-w-lg text-base leading-7 text-mocha">
-            A private workspace for long-lived agents, shared context, and communication policies
-            you can actually see and control.
+            A private workspace for long-lived Agents, the context each Team shares, and connections
+            you can see and change for who may message whom.
           </p>
           <div className="mt-8 grid max-w-lg gap-3 sm:grid-cols-2">
             <LoginFeature

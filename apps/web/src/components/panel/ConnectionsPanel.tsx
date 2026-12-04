@@ -90,7 +90,7 @@ export function ConnectionsPanel({ team }: { team: Team }) {
                 // In an open Team teammates need no connection: only other Teams are listed.
                 if (mode === 'open' && other) return []
                 if (!out && !back) return []
-                return [{ id, name: other?.name ?? 'Other teams', out, back }]
+                return [{ id, name: other?.name ?? 'Other Teams', out, back }]
               },
             )
             const sent = members.reduce((sum, other) => {

@@ -48,7 +48,7 @@ export function TeamHome({ team }: { team: Team }) {
           className="mb-4 inline-flex items-center gap-1.5 text-sm font-semibold lg:hidden"
         >
           <ArrowLeft className="size-3.5" aria-hidden="true" />
-          All teams
+          All Teams
         </Link>
         <h1 className="m-0 font-display text-[1.9rem] leading-tight text-charcoal">{team.name}</h1>
         <p className="m-0 mt-1 text-sm text-mocha">

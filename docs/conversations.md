@@ -9,7 +9,8 @@ it (the first line, 60 characters at most), unless you named it yourself.
 
 - **Web:** the menu at the top right of the chat lists the Agent's conversations. Pick an earlier
   one to read it; **Continue this conversation** makes it the active one. The menu also starts a
-  **New conversation** and renames the one on screen. `/new` in the composer opens the same menu.
+  **New conversation** and renames the one on screen. `/new` in the composer starts a new
+  conversation as that item does.
   A saved file in **Files** links to the conversation it came from.
 - **CLI:**
 

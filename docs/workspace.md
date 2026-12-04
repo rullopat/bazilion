@@ -20,7 +20,8 @@ Teams have no pages of their own: what used to be the Agent and Team pages is he
 - **The list on the left** shows every Team with its Agents. Each Agent has one line that says
   what it is doing: `Waiting for you: a question`, `Waiting for you: a command to approve`,
   `Working: writing theme.js`, `Follow-ups paused`, `2 new files`, `New activity` or `Idle`. A
-  Team's header sums its Agents up (`1 waiting · 2 working`). **New** spawns an Agent or a Team
+  Team's header sums its Agents up (`1 waiting · 2 working`), or says how many there are
+  (`4 Agents`) while none waits, works or has news. **New** spawns an Agent or a Team
   template, or registers a Team; the menu beside an Agent renames or archives it.
   Teams and their Agents are in your order: drag a Team by its header, or an Agent within its
   Team, or use **Move up** and **Move down** in the Team's and the Agent's menus. A new Team goes
@@ -173,7 +174,9 @@ Everything on screen is in the query string of `/`, so a link lands on the same 
 | `section` | The open sheet: `schedules`, `mailbox`, `jobs`, `helpers`, `skills`, `secrets`, `telegram`, `browser`, `user-md`, `memory`, `settings` |
 
 [Attention](attention-notifications.md) items link here, for example
-`/?agent=<id>&section=schedules`.
+`/?agent=<id>&section=schedules`. A link to an Agent that no longer exists says so above the
+list and leaves the Agent out of the address, with what was about it (its conversation, tab and
+sheet).
 
 ## What "new" means
 

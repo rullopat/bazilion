@@ -64,7 +64,7 @@ export function RenameAgentDialog({
               Cancel
             </Button>
             <Button variant="primary" type="submit" disabled={busy || unchanged}>
-              {busy ? 'Renaming…' : 'Rename agent'}
+              {busy ? 'Renaming…' : 'Rename Agent'}
             </Button>
           </DialogActions>
         </div>

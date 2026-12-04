@@ -96,7 +96,9 @@ simple command **Always**, which also keeps a rule for its beginning (`git push`
 owner can use them. Once the command is decided, here, on the web or by timing out, the message
 says how.
 
-Topic names follow the Team (`bazilion team topic-format set <team> '<template>'`), and topic
+Topic names follow the Team (`bazilion team topic-format set <team> '<template>'`, or the Team
+tab's Settings): without a template of its own, a topic is the Agent's name in the Default Team
+and `<team id> › <Agent name>` in any other, which the empty field shows. Topic
 icons follow the Agent template or the Agent's `--topic-icon`. On iOS, topic links open the topic list
 rather than the topic.
 
