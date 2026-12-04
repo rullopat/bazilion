@@ -96,8 +96,18 @@ export interface ModelRequestResponse {
    */
   payload: unknown
   items: ModelRequestItem[]
-  /** Where the start first differs from the previous request: the value there, before and now. */
-  change: { part: RequestPart; path: string[]; before: unknown; after: unknown } | null
+  /**
+   * Where the start first differs from the request it was compared with (`previous`, the latest
+   * earlier one that could be read): the path as it is in the bodies sent, and the value there,
+   * before and now.
+   */
+  change: {
+    previous: number
+    part: RequestPart
+    path: string[]
+    before: unknown
+    after: unknown
+  } | null
 }
 
 export interface ModelRequestDeleteResponse {

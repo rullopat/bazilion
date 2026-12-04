@@ -121,6 +121,7 @@ test('Anthropic: the cache markers that move with each request are not a change;
 
   const detail = readModelRequest(agentDir, 'conversation-1', 3)
   expect(detail?.change).toEqual({
+    previous: 2,
     part: 'tools',
     path: ['tools', 'schedule_add', 'description'],
     before: 'Add a schedule.',
@@ -362,6 +363,7 @@ test('another model starts afresh; a shorter conversation (after a compaction) c
     },
   ])
   expect(readModelRequest(agentDir, 'conversation-1', 3)?.change).toEqual({
+    previous: 2,
     part: 'messages',
     path: ['messages', '1 · user', 'content', '0', 'text'],
     before: 'a',

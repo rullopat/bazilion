@@ -206,6 +206,7 @@ const detail: ModelRequestResponse = {
     { part: 'settings', label: 'max_tokens', pointer: '/max_tokens', chars: 4, status: 'same' },
   ],
   change: {
+    previous: changed.n - 1,
     part: 'tools',
     path: ['schedule_add', 'description'],
     before: 'Add a schedule. The time now is 14:02 UTC.',

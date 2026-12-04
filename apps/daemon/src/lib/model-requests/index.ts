@@ -156,7 +156,13 @@ export function readModelRequest(
         status: statuses[at] ?? 'added',
       }),
     ),
-    change: change && { ...change, before: served(change.before), after: served(change.after) },
+    change: change &&
+      previous && {
+        ...change,
+        previous: previous.sent.n,
+        before: served(change.before),
+        after: served(change.after),
+      },
   }
 }
 
