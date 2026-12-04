@@ -10,6 +10,7 @@ import type {
 } from '@bazilion/api-types'
 import { expect, test } from 'vitest'
 import { teamRequest } from '../src/components/TeamForm.tsx'
+import { renameProblem } from '../src/components/team/TeamName.tsx'
 import {
   agentCounts,
   agentModel,
@@ -120,7 +121,7 @@ test('an id is made from a name the way the daemon accepts it', () => {
   }
 })
 
-test('Agents are grouped by Team in the Teams’ order, by name, and found by what they are', () => {
+test('Agents are grouped by Team in the owner’s order, and found by what they are', () => {
   const teams = [team('default', 'Default'), team('launch', 'Launch'), team('empty', 'Empty')]
   const agents = [
     agent('Quill', 'launch'),
@@ -132,16 +133,17 @@ test('Agents are grouped by Team in the Teams’ order, by name, and found by wh
   const shape = (groups: ReturnType<typeof groupAgents>) =>
     groups.map((group) => [group.team.name, group.agents.map((entry) => entry.name)])
 
+  // The order the daemon gives them, the workspace list's: Quill before Mira, as the owner put them.
   expect(shape(groupAgents(agents, teams, 'current', ''))).toEqual([
     ['Default', ['Baziu']],
-    ['Launch', ['Mira', 'Quill']],
+    ['Launch', ['Quill', 'Mira']],
     // A Team the list does not know is not lost: it is shown under its id.
     ['gone', ['Stray']],
   ])
   expect(shape(groupAgents(agents, teams, 'archived', ''))).toEqual([['Launch', ['Atlas']]])
   expect(shape(groupAgents(agents, teams, 'all', ''))).toEqual([
     ['Default', ['Baziu']],
-    ['Launch', ['Atlas', 'Mira', 'Quill']],
+    ['Launch', ['Quill', 'Mira', 'Atlas']],
     ['gone', ['Stray']],
   ])
   expect(shape(groupAgents(agents, teams, 'current', 'OWL calm'))).toEqual([['Launch', ['Mira']]])
@@ -383,9 +385,15 @@ test('creating a Team sends its id, its name and, for a project folder, the fold
   expect(teamRequest({ ...base, folder: '/home/pat/design' }).body).not.toHaveProperty('link')
   expect(teamRequest({ ...base, id: '' }).body).toBeNull()
   // An id another Team has, or a name with nothing to make one from, says so before sending.
-  expect(teamRequest(base, ['design-studio']).problems.id).toBe(
+  expect(teamRequest(base, [{ id: 'design-studio', name: 'Studio' }]).problems.id).toBe(
     'A Team already has this ID: choose another.',
   )
+  // A name another Team has, whatever its case, or one on two lines, is refused before sending.
+  expect(teamRequest(base, [{ id: 'other', name: 'DESIGN STUDIO' }])).toEqual({
+    body: null,
+    problems: { name: 'Another Team has this name: choose another.' },
+  })
+  expect(teamRequest({ ...base, name: 'Design\nstudio' }).problems.name).toMatch(/one line/)
   expect(teamRequest({ ...base, name: '!!!', id: '' }).problems.id).toMatch(/type one/)
   // Whether it reads About you is said only when it does not: a Team reads it unless made not to.
   expect(teamRequest({ ...base, readsAboutYou: true }).body).not.toHaveProperty('readsAboutYou')
@@ -394,4 +402,22 @@ test('creating a Team sends its id, its name and, for a project folder, the fold
     name: 'Design studio',
     readsAboutYou: false,
   })
+})
+
+test('a Team is renamed to one line no other Team has, whatever its case', () => {
+  const launch = { id: 'launch', name: 'Launch' }
+  const teams = [launch, { id: 'default', name: 'Default' }]
+  // Unchanged, or the same name with spaces around it: nothing to say.
+  expect(renameProblem(launch, 'Launch', teams)).toBeUndefined()
+  expect(renameProblem(launch, ' Launch ', teams)).toBeUndefined()
+  // Its own name in another case is its own.
+  expect(renameProblem(launch, 'LAUNCH', teams)).toBeUndefined()
+  expect(renameProblem(launch, 'Launch crew', teams)).toBeUndefined()
+  expect(renameProblem(launch, 'default', teams)).toBe(
+    'Another Team has this name: choose another.',
+  )
+  expect(renameProblem(launch, '   ', teams)).toBe('A name cannot be empty.')
+  expect(renameProblem(launch, 'Launch\ncrew', teams)).toBe(
+    'A name is one line of text, without control characters.',
+  )
 })

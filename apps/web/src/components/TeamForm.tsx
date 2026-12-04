@@ -1,4 +1,4 @@
-import type { Team } from '@bazilion/api-types'
+import { type Team, teamNameProblem, teamNameTaken } from '@bazilion/api-types'
 import { type ReactNode, useState } from 'react'
 import { api, errorMessage } from '../lib/api'
 import { slugify, slugProblem } from '../lib/manage'
@@ -12,26 +12,35 @@ type Place = 'new' | 'link'
 /** What creating a Team sends, or what is still wrong with the form. */
 export function teamRequest(
   draft: { name: string; id: string; place: Place; folder: string; readsAboutYou?: boolean },
-  /** The ids of the Teams there are: a new one cannot take one. */
-  taken: readonly string[] = [],
+  /** The Teams there are: a new one takes none of their IDs or names. */
+  taken: readonly Pick<Team, 'id' | 'name'>[] = [],
 ): {
   body: { id: string; name?: string; link?: string; readsAboutYou?: false } | null
-  problems: { id?: string; folder?: string }
+  problems: { name?: string; id?: string; folder?: string }
 } {
   const id = draft.id.trim()
   const folder = draft.folder.trim()
-  const problems: { id?: string; folder?: string } = {}
+  const problems: { name?: string; id?: string; folder?: string } = {}
+  // A name left blank is the ID.
+  if (draft.name.trim()) {
+    const nameProblem = teamNameProblem(draft.name)
+    if (nameProblem) problems.name = nameProblem
+    else if (teamNameTaken(taken, draft.name)) {
+      problems.name = 'Another Team has this name: choose another.'
+    }
+  }
   const idProblem = slugProblem(id)
   if (idProblem) problems.id = idProblem
-  else if (taken.includes(id)) problems.id = 'A Team already has this ID: choose another.'
-  else if (!id && draft.name.trim()) {
+  else if (taken.some((team) => team.id === id)) {
+    problems.id = 'A Team already has this ID: choose another.'
+  } else if (!id && draft.name.trim()) {
     problems.id = 'The name has no letters or digits to make an ID from: type one.'
   }
   if (draft.place === 'link' && folder && !folder.startsWith('/')) {
     problems.folder = 'The full path of the folder, starting with /.'
   }
   const complete = id !== '' && (draft.place === 'new' || folder !== '')
-  if (!complete || problems.id || problems.folder) return { body: null, problems }
+  if (!complete || problems.name || problems.id || problems.folder) return { body: null, problems }
   return {
     body: {
       id,
@@ -55,8 +64,8 @@ export function TeamForm({
   extraActions,
   taken = [],
 }: {
-  /** The ids of the Teams there are. */
-  taken?: readonly string[]
+  /** The Teams there are. */
+  taken?: readonly Pick<Team, 'id' | 'name'>[]
   onCreated: (team: Team) => void | Promise<void>
   onBusyChange?: (busy: boolean) => void
   extraActions?: (busy: boolean) => ReactNode
@@ -102,6 +111,7 @@ export function TeamForm({
           disabled={busy}
           placeholder="My project"
           className="max-w-none"
+          problem={request.problems.name}
           onChange={(value) => {
             setName(value)
             setError(null)

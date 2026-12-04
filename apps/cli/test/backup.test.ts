@@ -326,6 +326,66 @@ test('an encrypted backup round-trips through its age identity', async () => {
   target.cleanup()
 })
 
+test('a download from the web UI is encrypted to the saved recipient, which restore opens', async () => {
+  const marker = `web-download-marker-${randomUUID()}`
+  writeFileSync(join(server.home, 'web-download-proof.txt'), marker)
+  const download = (query: string) =>
+    fetch(`${server.url}/api/backup${query}`, {
+      headers: { authorization: `Bearer ${server.token}`, origin: server.url },
+    })
+
+  // Nothing saved to encrypt to: refused, never a plain archive in its place.
+  const none = await download('?encrypted=true')
+  expect(none.status).toBe(409)
+  expect(((await none.json()) as { error: string }).error).toContain('No age recipient is saved')
+  expect((await download('?encrypted=yes')).status).toBe(400)
+
+  const identity = await generateIdentity()
+  const saved = await server.cli([
+    'config',
+    'set',
+    'BAZILION_BACKUP_RECIPIENT',
+    await identityToRecipient(identity),
+  ])
+  expect(saved.exitCode, saved.stderr).toBe(0)
+  const response = await download('?encrypted=true')
+  expect(response.status).toBe(200)
+  expect(response.headers.get('content-disposition')).toMatch(/\.tar\.gz\.age"$/)
+  const ciphertext = Buffer.from(await response.arrayBuffer())
+  expect(ciphertext.subarray(0, 22).toString('ascii')).toBe('age-encryption.org/v1\n')
+  expect(ciphertext.includes(Buffer.from(marker))).toBe(false)
+  // An encrypted download cut short releases its snapshot, as a plain one does.
+  const before = tempEntries('bazilion-backup-')
+  const cut = await download('?encrypted=true')
+  const reader = cut.body?.getReader()
+  await reader?.read()
+  await reader?.cancel('test cancellation')
+  const leaked = () => [...tempEntries('bazilion-backup-')].filter((entry) => !before.has(entry))
+  for (let attempt = 0; attempt < 20 && leaked().length > 0; attempt++) await delay(25)
+  expect(leaked()).toEqual([])
+  // The CLI's own download stays the plain archive it encrypts by itself.
+  const plain = await download('')
+  expect(plain.headers.get('content-disposition')).toMatch(/\.tar\.gz"$/)
+  await plain.body?.cancel()
+
+  const encrypted = join(tmp, `bz-web-backup-${randomUUID()}.tar.gz.age`)
+  const identityFile = join(tmp, `bz-identity-${randomUUID()}.txt`)
+  writeFileSync(encrypted, ciphertext)
+  writeFileSync(identityFile, `${identity}\n`, { mode: 0o600 })
+  const target = makeTarget(false)
+  const restored = await runCli(
+    ['backup', 'restore', encrypted, '--identity', identityFile, '--home', target.home],
+    target.home,
+  )
+  expect(restored.exitCode, restored.stderr).toBe(0)
+  expect(readFileSync(join(target.home, 'web-download-proof.txt'), 'utf8')).toBe(marker)
+
+  await server.cli(['config', 'rm', 'BAZILION_BACKUP_RECIPIENT'])
+  rmSync(join(server.home, 'web-download-proof.txt'), { force: true })
+  for (const file of [encrypted, identityFile]) rmSync(file, { force: true })
+  target.cleanup()
+})
+
 test('a wrong identity or modified ciphertext leaves the target home untouched', async () => {
   const identity = await generateIdentity()
   const encrypted = join(tmp, `bz-backup-${randomUUID()}.tar.gz.age`)

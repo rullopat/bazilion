@@ -78,8 +78,8 @@ test('sizes and prices are written the way people say them', () => {
   expect(formatContext(1_000_000)).toBe('1M')
   expect(formatContext(1_048_576)).toBe('1M')
   expect(formatContext(1_500_000)).toBe('1.5M')
-  expect(formatContext(272_000)).toBe('272K')
-  expect(formatContext(8_192)).toBe('8K')
+  expect(formatContext(272_000)).toBe('272k')
+  expect(formatContext(8_192)).toBe('8.2k')
   expect(formatContext(0)).toBeNull()
   expect(formatContext(undefined)).toBeNull()
 
@@ -94,7 +94,7 @@ test('a model says what it can do and what it costs; one the catalog does not kn
   expect(factsLine(fable, 'fields')).toBe('1M context · sees images · reasoning')
   expect(
     factsLine(model('codestral', { name: 'Codestral', contextWindow: 256_000 }), 'fields'),
-  ).toBe('256K context · text only')
+  ).toBe('256k context · text only')
   expect(factsLine(model('qwen3:30b'), 'local')).toBe('Loaded on the server')
   expect(factsLine(model('brand-new'), 'fields')).toBe('Not in the bundled catalog')
 
@@ -249,7 +249,7 @@ test('a model menu names models by provider, with the two facts that matter when
   })
   const unknown = entry('mistral:new-model', 'Mistral', { providerState: 'incomplete' })
   expect(menuFacts(claude)).toBe('1M · sees images')
-  expect(menuFacts(textOnly)).toBe('272K · text only')
+  expect(menuFacts(textOnly)).toBe('272k · text only')
   expect(menuFacts(local)).toBe('on this computer')
   // Nothing is known about it: better no facts than made-up ones.
   expect(menuFacts(unknown)).toBe('')
@@ -278,11 +278,11 @@ test('a model the catalog does not know says where its window comes from, or tha
   })
   expect(windowLine(window({ tokens: 200_000, source: 'catalog', settable: false }))).toBeNull()
   expect(windowLine(window({ tokens: 40_960, source: 'server' }))).toEqual({
-    text: '41K context, from the server',
+    text: '41k context, from the server',
     missing: false,
   })
   expect(windowLine(window({ tokens: 32_768, source: 'set', set: 32_768 }))).toEqual({
-    text: '33K context, set by you',
+    text: '33k context, set by you',
     missing: false,
   })
   expect(windowLine(window({}))).toEqual({ text: 'Context window not known', missing: true })
@@ -294,5 +294,5 @@ test('a model the catalog does not know says where its window comes from, or tha
       providerConnect: 'local',
       window: window({ tokens: 40_960, source: 'server' }),
     }),
-  ).toBe('41K · text only')
+  ).toBe('41k · text only')
 })

@@ -1,4 +1,4 @@
-import type { Team, TeamTemplate } from '@bazilion/api-types'
+import { type Team, type TeamTemplate, teamNameProblem, teamNameTaken } from '@bazilion/api-types'
 import { useState } from 'react'
 import { api, errorMessage } from '../lib/api'
 import { count, slugify, slugProblem } from '../lib/manage'
@@ -28,20 +28,32 @@ export function SpawnTeamModal({
   const known = teams.some((team) => team.id === initialTeamId)
   const [target, setTarget] = useState<Target>(known ? 'existing' : 'new')
   const [existing, setExisting] = useState(known ? initialTeamId : (teams[0]?.id ?? ''))
-  const [newId, setNewId] = useState(known ? '' : initialTeamId || slugify(template.name))
+  // The new Team is named as Create a Team names one: its name, and the ID made from it until the
+  // ID is typed in itself.
+  const [newName, setNewName] = useState(template.name)
+  const [newId, setNewId] = useState(known ? '' : initialTeamId)
+  const [idTouched, setIdTouched] = useState(!known && initialTeamId !== '')
   const [userMd, setUserMd] = useState(template.userMd ?? '')
   const [readsAboutYou, setReadsAboutYou] = useState(template.readsAboutYou)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
-  const teamId = target === 'existing' ? existing : newId.trim()
+  const shownId = idTouched ? newId : slugify(newName)
+  const teamId = target === 'existing' ? existing : shownId.trim()
   const idProblem =
     target === 'new'
       ? (slugProblem(teamId) ??
         (teams.some((team) => team.id === teamId)
           ? 'A Team with this ID exists: choose it under “A Team that exists”.'
-          : undefined))
+          : !teamId && newName.trim()
+            ? 'The name has no letters or digits to make an ID from: type one.'
+            : undefined))
       : undefined
-  const ready = teamId !== '' && !idProblem && template.slots.length > 0
+  const nameProblem =
+    target === 'new' && newName.trim()
+      ? (teamNameProblem(newName) ??
+        (teamNameTaken(teams, newName) ? 'Another Team has this name: choose another.' : undefined))
+      : undefined
+  const ready = teamId !== '' && !idProblem && !nameProblem && template.slots.length > 0
 
   async function spawn(event: React.FormEvent) {
     event.preventDefault()
@@ -53,6 +65,8 @@ export function SpawnTeamModal({
         // Left out when unchanged, so the daemon starts from the template's own.
         body: {
           teamId,
+          // A name left blank is the ID, as when a Team is created.
+          ...(target === 'new' && newName.trim() ? { teamName: newName.trim() } : {}),
           ...(target === 'new' && userMd !== (template.userMd ?? '') ? { userMd } : {}),
           // Always said for a new Team: what the dialog shows, not what the template says now.
           ...(target === 'new' ? { readsAboutYou } : {}),
@@ -95,16 +109,31 @@ export function SpawnTeamModal({
         />
         {target === 'new' ? (
           <>
-            <TextField
-              label="ID of the new Team"
-              value={newId}
-              disabled={busy}
-              placeholder="launch"
-              mono
-              className="max-w-none"
-              problem={idProblem}
-              onChange={setNewId}
-            />
+            <div className="grid items-start gap-x-3 gap-y-4 sm:grid-cols-2">
+              <TextField
+                label="Name"
+                value={newName}
+                disabled={busy}
+                placeholder="Launch"
+                className="max-w-none"
+                problem={nameProblem}
+                onChange={setNewName}
+              />
+              <TextField
+                label="ID"
+                value={shownId}
+                disabled={busy}
+                placeholder="launch"
+                mono
+                className="max-w-none"
+                hint="Used in commands and addresses; it cannot change later."
+                problem={idProblem}
+                onChange={(value) => {
+                  setIdTouched(true)
+                  setNewId(value)
+                }}
+              />
+            </div>
             <div>
               <label
                 htmlFor="spawn-team-user-md"

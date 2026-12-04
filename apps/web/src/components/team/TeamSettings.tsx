@@ -1,5 +1,6 @@
-// A Team's settings that are set once and left: where its files are and how its commands run in
-// Docker, the names of its Telegram topics, and a copy of the Team as a reusable template.
+// A Team's settings that are set once and left: its name, where its files are and how its
+// commands run in Docker, the names of its Telegram topics, and a copy of the Team as a reusable
+// template.
 
 import type { Team, TeamTemplate } from '@bazilion/api-types'
 import { useRouter } from '@tanstack/react-router'
@@ -13,10 +14,12 @@ import { CopyButton } from '../CopyButton'
 import { UnsavedChangesGuard } from '../UnsavedChangesGuard'
 import { SaveBar, saveStatus, TextField } from '../ui/form'
 import { CardForm, Fact, Facts, SetupCard } from '../ui/parts'
+import { TeamName } from './TeamName'
 
 export function TeamSettings({ team, sampleAgent }: { team: Team; sampleAgent: string }) {
   return (
     <div className="grid gap-5">
+      <TeamName team={team} />
       <SetupCard
         labelledBy="team-workspace"
         icon={<FolderOpen className="size-5" />}

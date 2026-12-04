@@ -88,6 +88,64 @@ export function TextField({
   )
 }
 
+/** A file chosen from the computer, or dropped on the field: a ZIP of skills, a template. */
+export function FileDrop({
+  label,
+  accept,
+  file,
+  disabled,
+  onChoose,
+}: {
+  /** What to choose: "Choose a ZIP file". */
+  label: string
+  /** What the browser offers: `.zip,application/zip`. */
+  accept: string
+  /** The file chosen; its name is shown in the place of the label. */
+  file: File | null
+  disabled?: boolean
+  onChoose: (file: File | undefined) => void
+}) {
+  const [dragOver, setDragOver] = useState(false)
+  return (
+    <label
+      onDragOver={(event) => {
+        event.preventDefault()
+        setDragOver(true)
+      }}
+      onDragLeave={() => setDragOver(false)}
+      onDrop={(event) => {
+        event.preventDefault()
+        setDragOver(false)
+        if (!disabled) onChoose(event.dataTransfer.files[0])
+      }}
+      className={cn(
+        'relative m-0 block cursor-pointer rounded-xl border-2 border-dashed px-6 py-7 text-center text-sm transition-colors',
+        dragOver
+          ? 'border-primary bg-accent text-accent-foreground'
+          : file
+            ? 'border-solid border-primary/40 bg-card text-foreground'
+            : 'border-border bg-muted/30 text-muted-foreground hover:border-primary hover:bg-accent/60',
+      )}
+    >
+      <input
+        type="file"
+        accept={accept}
+        disabled={disabled}
+        onChange={(event) => onChoose(event.target.files?.[0])}
+        className="absolute h-px w-px overflow-hidden opacity-0"
+      />
+      {file ? (
+        <span className="block break-all font-mono text-foreground">{file.name}</span>
+      ) : (
+        <>
+          <span className="block font-semibold text-foreground">{label}</span>
+          <span className="text-xs">or drop it here</span>
+        </>
+      )}
+    </label>
+  )
+}
+
 /** Several lines of text: a message, a note. */
 export function TextAreaField({
   label,

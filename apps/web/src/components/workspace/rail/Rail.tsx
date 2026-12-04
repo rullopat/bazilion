@@ -185,7 +185,7 @@ export function Rail({ initialOpenGroups }: { initialOpenGroups: Record<string, 
           }}
         >
           <TeamForm
-            taken={teams.map((team) => team.id)}
+            taken={teams}
             onBusyChange={setCreateTeamBusy}
             onCreated={async (team) => {
               setCreateTeamOpen(false)
@@ -211,14 +211,14 @@ export function Rail({ initialOpenGroups }: { initialOpenGroups: Record<string, 
         onOpenChange={(next) => {
           if (!next) setArchiveTarget(null)
         }}
-        title={`Archive ${archiveTarget?.name ?? 'agent'}?`}
+        title={`Archive ${archiveTarget?.name ?? 'the Agent'}?`}
         description={
           <p>
             The Agent leaves this list and receives no work. Restore it later under Manage → Agents,
             in Archived.
           </p>
         }
-        confirmLabel="Archive agent"
+        confirmLabel="Archive Agent"
         confirmVariant="primary"
         onConfirm={async () => {
           if (!archiveTarget) return

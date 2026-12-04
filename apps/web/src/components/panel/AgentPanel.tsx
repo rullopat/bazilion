@@ -312,12 +312,12 @@ export function AgentPanel({ agent: resolved }: { agent: ResolvedAgent }) {
             </p>
           ) : (
             <p>
-              The Agent leaves the list and receives no work. Restore it later under Manage, Agents,
-              with “Show archived”.
+              The Agent leaves the list and receives no work. Restore it later under Manage →
+              Agents, in Archived.
             </p>
           )
         }
-        confirmLabel={confirm === 'delete' ? 'Delete permanently' : 'Archive agent'}
+        confirmLabel={confirm === 'delete' ? 'Delete permanently' : 'Archive Agent'}
         confirmVariant={confirm === 'delete' ? 'danger' : 'primary'}
         onConfirm={async () => {
           if (confirm === 'delete') await deleteAgent(agent.id)

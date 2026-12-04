@@ -1,13 +1,14 @@
 import { readFileSync } from 'node:fs'
-import type {
-  SaveTeamAsTemplateRequest,
-  SpawnTeamTemplateRequest,
-  SpawnTeamTemplateResponse,
-  Team,
-  TeamTemplate,
-  TeamTemplateEndpoint,
-  TeamTemplateInput,
-  TeamTemplateSlot,
+import {
+  type SaveTeamAsTemplateRequest,
+  type SpawnTeamTemplateRequest,
+  type SpawnTeamTemplateResponse,
+  type Team,
+  type TeamTemplate,
+  type TeamTemplateEndpoint,
+  type TeamTemplateInput,
+  teamTemplateFile,
+  teamTemplateFromFile,
 } from '@bazilion/api-types'
 import { defineCommand } from 'citty'
 import { ApiClientError, createClient } from '../client.ts'
@@ -65,60 +66,13 @@ function printTemplate(template: TeamTemplate): void {
 }
 
 /**
- * The file `export` prints and `import` reads: the editable part of a template, in the words the
- * CLI and the web UI use (an Agent template, About you), whatever the HTTP API calls them.
+ * A file `export` printed, as the API takes it (`teamTemplateFromFile`, which the web UI's Import
+ * uses too).
  */
-interface TemplateFile {
-  id: string
-  name: string
-  aboutYou: string | null
-  policyMode: TeamTemplate['policyMode']
-  readsAboutYou?: boolean
-  slots: Array<Omit<TeamTemplateSlot, 'profileId'> & { agentTemplate: string }>
-  edges: TeamTemplate['edges']
-}
-
-function document(template: TeamTemplate): TemplateFile {
-  return {
-    id: template.id,
-    name: template.name,
-    aboutYou: template.userMd,
-    policyMode: template.policyMode,
-    ...(typeof template.readsAboutYou === 'boolean'
-      ? { readsAboutYou: template.readsAboutYou }
-      : {}),
-    slots: template.slots.map(({ profileId, ...slot }) => ({ agentTemplate: profileId, ...slot })),
-    edges: template.edges,
-  }
-}
-
-/** A file `export` printed, as the API takes it. */
-function fromDocument(
-  file: Partial<TemplateFile> & Record<string, unknown>,
-): TeamTemplateInput & { id: string } {
-  if (typeof file.id !== 'string' || !file.id) throw new UsageError('the JSON needs an "id"')
-  // Files exported before 0.77.0 used the API's names.
-  if ('userMd' in file || file.slots?.some((slot) => 'profileId' in slot)) {
-    throw new UsageError(
-      'this file was exported before 0.77.0: rename "userMd" to "aboutYou" and each slot\'s "profileId" to "agentTemplate"',
-    )
-  }
-  return {
-    id: file.id,
-    name: typeof file.name === 'string' ? file.name : file.id,
-    ...(file.aboutYou !== undefined ? { userMd: file.aboutYou } : {}),
-    ...(file.policyMode !== undefined ? { policyMode: file.policyMode } : {}),
-    ...(typeof file.readsAboutYou === 'boolean' ? { readsAboutYou: file.readsAboutYou } : {}),
-    ...(file.slots
-      ? {
-          slots: file.slots.map(({ agentTemplate, ...slot }) => ({
-            profileId: agentTemplate,
-            ...slot,
-          })),
-        }
-      : {}),
-    ...(file.edges ? { edges: file.edges } : {}),
-  }
+function fromDocument(file: unknown): TeamTemplateInput & { id: string } {
+  const read = teamTemplateFromFile(file)
+  if ('problem' in read) throw new UsageError(read.problem)
+  return read.input
 }
 
 const list = defineCommand({
@@ -180,7 +134,7 @@ const exportCommand = defineCommand({
   args: { id: templateArg },
   async run({ args }) {
     const template = await createClient().get<TeamTemplate>(apiPath('team-templates', args.id))
-    printJson(document(template))
+    printJson(teamTemplateFile(template))
   },
 })
 
@@ -228,6 +182,11 @@ const spawn = defineCommand({
   args: {
     id: templateArg,
     team: positional('Target Team slug'),
+    name: {
+      type: 'string',
+      description:
+        'The name of the Team this creates (defaults to its slug); refused for a Team that exists',
+    },
     'about-you-file': {
       type: 'string',
       description: "A newly created Team's own notes about you, read from this file",
@@ -241,6 +200,7 @@ const spawn = defineCommand({
   async run({ args }) {
     const body: SpawnTeamTemplateRequest = {
       teamId: args.team,
+      ...(args.name !== undefined ? { teamName: args.name } : {}),
       ...(args['about-you-file'] ? { userMd: readFileSync(args['about-you-file'], 'utf8') } : {}),
       ...(typeof args['about-you'] === 'boolean' ? { readsAboutYou: args['about-you'] } : {}),
     }

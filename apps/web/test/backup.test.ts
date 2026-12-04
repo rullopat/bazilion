@@ -13,6 +13,7 @@ const status: BackupStatus = {
   dir: '/mnt/backups/bazilion',
   keep: 7,
   encrypted: false,
+  recipient: null,
   running: false,
   archives: [],
   nextAt: NOW,

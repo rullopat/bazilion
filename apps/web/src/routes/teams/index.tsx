@@ -159,7 +159,7 @@ function TeamsPage() {
           onClose={() => setCreating(false)}
         >
           <TeamForm
-            taken={teams.map((team) => team.id)}
+            taken={teams}
             onBusyChange={setCreatingBusy}
             onCreated={async () => {
               setCreating(false)
