@@ -62,15 +62,47 @@ export function answer(
   return script.steps()[step] ?? { text: 'Done.' }
 }
 
+/**
+ * Usage as a server with a prompt cache reports it: the prompt as llama.cpp renders it (the system
+ * message, the tools, then the other messages), about four characters a token, and the part it
+ * shares with the request before read from the cache.
+ */
+function cachedUsage(
+  body: { tools?: unknown[]; messages?: { role: string }[] },
+  previous: { prompt: string },
+): Record<string, unknown> {
+  const messages = body.messages ?? []
+  const system = messages[0]?.role === 'system' ? [messages[0]] : []
+  const prompt = JSON.stringify([...system, body.tools ?? [], ...messages.slice(system.length)])
+  let same = 0
+  while (same < prompt.length && prompt[same] === previous.prompt[same]) same++
+  previous.prompt = prompt
+  const tokens = Math.ceil(prompt.length / 4)
+  return {
+    prompt_tokens: tokens,
+    completion_tokens: 180,
+    total_tokens: tokens + 180,
+    prompt_tokens_details: { cached_tokens: Math.floor(same / 4) },
+  }
+}
+
 export async function startModelServer(
   scripts: readonly Script[],
   {
     port = 0,
     model = 'paper-coder-32b',
     models = [model],
-  }: { port?: number; model?: string; models?: string[] } = {},
+    cache = false,
+  }: {
+    port?: number
+    model?: string
+    models?: string[]
+    /** Report a prompt cache's reads (`cachedUsage`) instead of the same usage every time. */
+    cache?: boolean
+  } = {},
 ): Promise<ModelServer> {
   const wakes = { count: 0 }
+  const previous = { prompt: '' }
   const held = new Set<NodeJS.Timeout>()
   const server = createServer((request, response) => {
     let raw = ''
@@ -97,7 +129,11 @@ export async function startModelServer(
         )
         return
       }
-      const body = JSON.parse(raw) as { model: string; messages?: { role: string }[] }
+      const body = JSON.parse(raw) as {
+        model: string
+        tools?: unknown[]
+        messages?: { role: string }[]
+      }
       const reply = answer(scripts, body.messages ?? [], wakes)
       const chunk = (delta: unknown, finishReason: string | null = null) =>
         `data: ${JSON.stringify({ id: 'stand-in', object: 'chat.completion.chunk', model: body.model, choices: [{ index: 0, delta, finish_reason: finishReason }] })}\n\n`
@@ -116,7 +152,10 @@ export async function startModelServer(
         })
       })
       out += chunk({}, tools.length > 0 ? 'tool_calls' : 'stop')
-      out += `data: ${JSON.stringify({ id: 'stand-in', object: 'chat.completion.chunk', model: body.model, choices: [], usage: { prompt_tokens: 1200, completion_tokens: 180, total_tokens: 1380 } })}\n\n`
+      const usage = cache
+        ? cachedUsage(body, previous)
+        : { prompt_tokens: 1200, completion_tokens: 180, total_tokens: 1380 }
+      out += `data: ${JSON.stringify({ id: 'stand-in', object: 'chat.completion.chunk', model: body.model, choices: [], usage })}\n\n`
       const send = () => {
         if (response.destroyed) return
         response.writeHead(200, { 'content-type': 'text/event-stream' })
