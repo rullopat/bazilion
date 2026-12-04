@@ -55,8 +55,6 @@ export interface BuildSystemPromptOptions {
   withOperator?: boolean
   /** The turn's replies go to the Agent's Telegram topic too (it has one, and the bot runs). */
   telegram?: boolean
-  /** Messages from other Agents waiting unread: the prompt says so, so the Agent reads them. */
-  unreadMessages?: number
   /** The Agent's secrets, by name and the hosts web_fetch may send each to. */
   secrets?: readonly { name: string; hosts: readonly string[] }[]
 }
@@ -100,6 +98,7 @@ export interface PromptSection {
     | 'user'
     | 'secrets'
     | 'memory'
+    | 'time'
   text: string
 }
 
@@ -294,6 +293,8 @@ export function buildSystemPromptSections(
     ].join('\n'),
   })
 
+  parts.push({ id: 'time', text: timeSection() })
+
   if (options.telegram) {
     parts.push({
       id: 'telegram',
@@ -391,6 +392,20 @@ export function buildSystemPromptSections(
   return parts
 }
 
+/**
+ * How the Agent knows the date and time: from the note each message starts with
+ * (runtime/pi/message-notes.ts). The prompt names the zone, never the time: a provider caches the
+ * start of a request, and the prompt is part of it (issue #178).
+ */
+function timeSection(): string {
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone
+  return [
+    '# Time',
+    '',
+    `Each message you get starts with when it was sent, on this computer's clock (${zone}): [Sent weekday YYYY-MM-DD HH:MM]. The latest one tells you the date and about the time now; count "today", "tomorrow" or "in two hours" from it. A note after a message's text says what waited for you when it came, such as messages in your inbox. Do not start your replies with a time.`,
+  ].join('\n')
+}
+
 /** Who the Agent can message, by name and id, so it never needs the operator to look them up. */
 function teammateLines(agent: ResolvedAgent, options: BuildSystemPromptOptions): string[] {
   const contacts = options.contacts ?? []
@@ -431,13 +446,6 @@ function teammateLines(agent: ResolvedAgent, options: BuildSystemPromptOptions):
       '',
       'Team Policy also lets you message these Agents of other Teams:',
       ...listed(outside, MAX_LISTED_OUTSIDE, false),
-    )
-  }
-  const unread = options.unreadMessages ?? 0
-  if (unread > 0) {
-    lines.push(
-      '',
-      `${unread === 1 ? 'A message from another Agent is' : `${unread} messages from other Agents are`} waiting in your inbox, sent for you to know rather than to act on at once: read them with \`read_inbox\` when they bear on what you are doing.`,
     )
   }
   return lines

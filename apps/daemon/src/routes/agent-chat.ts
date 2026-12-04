@@ -315,8 +315,8 @@ agentChatRouter.get('/:id/chat/context', (c) =>
       files.push({ name: file, chars, tokens: estimateTokens(chars) })
     }
 
-    // The hosts the Agent's current configuration admits (MCP tools and ask_user depend on the
-    // turn itself and are not counted).
+    // The hosts the Agent's current configuration admits (MCP tools depend on the turn itself and
+    // are not counted).
     const reportOnly = async (): Promise<never> => {
       throw new Error('context report only')
     }
@@ -331,6 +331,7 @@ agentChatRouter.get('/:id/chat/context', (c) =>
       skillHost: { write: reportOnly },
       // As in a chat turn: the operator is there, and its replies go to the topic if it has one.
       teamHost: { createAgent: reportOnly },
+      askUser: reportOnly,
       telegram: resolved.agent.telegramTopicId !== null && telegramLive() !== null,
       contacts: agentContacts(db, resolved.agent.id),
       fileSink: reportOnly,

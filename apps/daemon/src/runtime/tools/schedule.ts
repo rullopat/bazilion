@@ -20,12 +20,6 @@ function clock(ms: number): string {
   })
 }
 
-/** Now as the Agent writes a time back: "2026-11-27 14:05". */
-function localNow(date: Date): string {
-  const pad = (n: number) => String(n).padStart(2, '0')
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`
-}
-
 function timing(trigger: AgentTrigger): string {
   if (trigger.kind === 'once') return `once, ${trigger.runAt === null ? '?' : clock(trigger.runAt)}`
   if (trigger.kind === 'cron') return `cron "${trigger.cronExpr}"`
@@ -58,11 +52,11 @@ function describe(entry: ScheduleEntry): string {
 
 const ID = { type: 'string', description: 'The schedule id, from schedule_list.' }
 
-export function scheduleTools(
-  host: ScheduleHost,
-  now: () => Date = () => new Date(),
-): ToolHandler[] {
-  const date = now()
+/**
+ * The tools say nothing that changes from turn to turn: a provider caches the start of a request,
+ * tools included, so the time is not here but in the note each message starts with (`sentNote`).
+ */
+export function scheduleTools(host: ScheduleHost): ToolHandler[] {
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone
   return [
     {
@@ -72,7 +66,7 @@ export function scheduleTools(
           'Set a schedule for yourself: when its time comes you get its message in a new turn, in this conversation, and the user sees your reply as they see any of your turns (on Telegram too, when you are there). Their phone and other devices are notified when the run ends, unless notify is false.',
           'Use it when the user asks for a reminder, a later check or something that repeats ("remind me Friday at nine", "check the deploy again in two hours", "every morning summarise the inbox"), or when you must come back to something yourself.',
           'Give exactly one of at, in_minutes, every_minutes and cron.',
-          `Times are on this computer's clock: it is now ${localNow(date)}, ${clock(date.getTime())} (${zone}).`,
+          `Times are on this computer's clock (${zone}), the clock of the [Sent …] note each message starts with.`,
           'The user sees every schedule under Schedules and can change or remove it.',
         ].join(' '),
         parameters: {

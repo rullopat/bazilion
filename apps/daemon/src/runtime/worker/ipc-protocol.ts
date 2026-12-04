@@ -524,7 +524,7 @@ export interface HelperHost {
 /** The turn's Agent's secrets, without their values: secret_list. */
 export interface SecretHost {
   list(): Promise<AgentSecret[]>
-  /** Only where the owner can answer (the question host is served). */
+  /** Where the question host is served; it asks only where the owner can answer. */
   request?(secret: unknown, replace: boolean): Promise<SecretRequestResult>
 }
 
@@ -608,13 +608,17 @@ export interface WorkerHosts {
   userMdHost?: UserMdHost
   resultHost?: ResultHost
   bashApprovalHost?: BashApprovalHost
+  /** Not in a helper's turn; it asks only in a turn the owner can answer. */
   questionHost?: QuestionHost
   imageGenerationHost?: ImageGenerationHost
   webSearchHost?: WebSearchHost
   xSearchHost?: XSearchHost
   browserHost?: BrowserHost
   mcpHost?: McpHost
-  /** Only in a turn the operator started: Agents add teammates when asked, not on their own. */
+  /**
+   * Not in a helper's turn. It adds teammates only in a turn the operator started: Agents add them
+   * when asked, not on their own.
+   */
   teamHost?: TeamHost
   jobHost?: JobHost
   recallHost?: RecallHost
