@@ -22,7 +22,7 @@ const idle: UpdateStatus = {
   updater: { inPlace: true, command: 'curl -fsSL https://bazilion.com/install.sh | bash' },
   phase: 'idle',
   target: null,
-  running: { turns: 0, jobs: 0 },
+  running: { turns: 0, media: 0, jobs: 0 },
   last: null,
   whatsNew: 'https://bazilion.com/docs/whats-new/',
 }
@@ -119,11 +119,20 @@ test('an update that waits says for what, and the last one how it went', () => {
     ...newer,
     phase: 'waiting',
     target: '0.69.0',
-    running: { turns: 2, jobs: 0 },
+    running: { turns: 2, media: 0, jobs: 0 },
   })
   expect(waiting).toContain('once the 2 turns that are running have finished')
   expect(waiting).toContain('Do not update')
   expect(waiting).not.toContain('Update now')
+  // A video or a sound being made is waited for too: the provider bills it either way.
+  expect(
+    card({
+      ...newer,
+      phase: 'waiting',
+      target: '0.69.0',
+      running: { turns: 1, media: 1, jobs: 0 },
+    }),
+  ).toContain('once the turn that is running and the video or sound being made have finished')
 
   const failed = card({
     ...newer,

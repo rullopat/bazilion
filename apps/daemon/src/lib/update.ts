@@ -3,8 +3,8 @@
 // - The check. Once the daemon listens, and once a day after, it asks the npm registry for the
 //   latest `bazilion` release; the BAZILION_UPDATE_CHECK setting stops that. The registry is
 //   npm's own unless `npm_config_registry` names another, which npm then installs from too.
-// - The update. `startUpdate` waits until no turn runs or is about to, writes `update.json` in the home and has
-//   the daemon end with UPDATE_EXIT_CODE. The process that started the daemon (`bazilion
+// - The update. `startUpdate` waits until no turn runs or is about to and no video or sound is
+//   being made, writes `update.json` in the home and has the daemon end with UPDATE_EXIT_CODE. The process that started the daemon (`bazilion
 //   dashboard`) installs the release, starts Bazilion again and puts the previous release back
 //   when the new one does not start; the daemon that then runs reads how it went from that file.
 //
@@ -35,6 +35,7 @@ import { writeFileDurably } from './durable-file.ts'
 import { runningHelpersTotal } from './helpers.ts'
 import { runningJobsTotal } from './jobs.ts'
 import { onLiveChange, signalLiveChange } from './live-signal.ts'
+import { runningMediaTotal } from './media/background.ts'
 import { wakesDue } from './scheduler.ts'
 import { effectiveValue } from './setting-fields.ts'
 import { BAZILION_VERSION } from './version.ts'
@@ -104,6 +105,11 @@ function registry(): string {
  */
 function turnsToWaitFor(): number {
   return activeTurnCount() + runningHelpersTotal() + wakesDue()
+}
+
+/** Whether the update still waits: for turns, or for videos and sounds being made. */
+function busy(): boolean {
+  return turnsToWaitFor() + runningMediaTotal() > 0
 }
 
 /** How this install is updated: what the process that started the daemon said, if one did. */
@@ -251,7 +257,7 @@ export function updateStatus(): UpdateStatus {
     updater: how,
     phase: onItsWay ? 'restarting' : current.phase,
     target: onItsWay ?? current.target,
-    running: { turns: turnsToWaitFor(), jobs: runningJobsTotal() },
+    running: { turns: turnsToWaitFor(), media: runningMediaTotal(), jobs: runningJobsTotal() },
     last: outcomeOf(file),
     whatsNew: WHATS_NEW_URL,
   }
@@ -263,7 +269,8 @@ export function readLiveUpdate(): LiveUpdateEvent {
 
 /**
  * Update to `version`, which must be the release the last check found. It waits for the running
- * turns; background jobs stop with the daemon, as at any restart.
+ * turns and for the videos and sounds being made, which a provider bills whether or not they are
+ * saved; background jobs stop with the daemon, as at any restart.
  */
 export function startUpdate(version: string): UpdateStatus {
   const current = state()
@@ -315,7 +322,7 @@ export function proceedWhenIdle(): void {
   const whenIdle = () => {
     const version = current.target
     if (current.phase !== 'waiting' || version === null) return
-    if (turnsToWaitFor() > 0) return
+    if (busy()) return
     current.stopWaiting?.()
     current.stopWaiting = null
     try {

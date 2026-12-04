@@ -1,7 +1,9 @@
 // What every page says about an update (BAZ-113): that Bazilion is updating, while it is away;
-// that it waits for running turns; and how the last update went, until that is dismissed. The
-// newer release itself is announced in the header and on Setup → System.
+// that it waits for running turns and for videos and sounds being made; and how the last update
+// went, until that is dismissed. The newer release itself is announced in the header and on
+// Setup → System.
 
+import { updateWaitsFor } from '@bazilion/api-types'
 import { ArrowUpCircle, TriangleAlert } from 'lucide-react'
 import { useState } from 'react'
 import { errorMessage } from '../lib/api'
@@ -10,10 +12,6 @@ import { cancelUpdate, dismissUpdateOutcome, useUpdateStore } from '../lib/updat
 import { Button } from './Button'
 import { Dialog } from './Dialog'
 import { Waiting } from './ui/parts'
-
-function turns(count: number): string {
-  return count === 1 ? 'the turn that is running has' : `the ${count} turns that are running have`
-}
 
 export function UpdateNotices() {
   const { status, following, away } = useUpdateStore()
@@ -56,7 +54,7 @@ export function UpdateNotices() {
           <>
             <ArrowUpCircle className="size-4 shrink-0 text-sapphire" aria-hidden="true" />
             <span className="min-w-0 flex-1 basis-56">
-              Bazilion updates to {status.target} once {turns(status.running.turns)} finished.
+              Bazilion updates to {status.target} once {updateWaitsFor(status.running)} finished.
             </span>
             <Button variant="ghost" onClick={() => run(cancelUpdate)}>
               Do not update

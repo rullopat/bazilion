@@ -4,6 +4,7 @@
 
 import type { BazilionDb } from '../core/db/client.ts'
 import { audioRoute, speechRoute, videoRoute } from '../core/media-routes.ts'
+import type { Paths } from '../core/paths.ts'
 import * as results from '../core/repos/results.ts'
 import { transcriptionRoute } from '../core/transcription-config.ts'
 import { ContainedFileError } from '../runtime/safe-files.ts'
@@ -17,17 +18,19 @@ import type {
   WorkerHosts,
 } from '../runtime/worker/ipc-protocol.ts'
 import { checkAudioRequest, generateAudio } from './media/audio.ts'
+import { makeInBackground } from './media/background.ts'
 import { type Fetch, mediaType } from './media/http.ts'
 import { synthesize } from './media/speech.ts'
 import { checkVideoRequest, generateVideo } from './media/video.ts'
 import { timedText, transcribeAudio } from './transcription.ts'
-import { queueWake } from './wakes.ts'
 
 const SAFE_NAME = /^[A-Za-z0-9][A-Za-z0-9 _.-]{0,119}$/
 const MAX_PROMPT_BYTES = 8192
 
 export interface MediaHostOptions {
   db: BazilionDb
+  /** The home: what is made in the background is recorded in the Agent's folder until told. */
+  paths: Paths
   agentId: string
   teamId: string
   /** The turn's conversation; what is saved is delivered in it. */
@@ -84,38 +87,33 @@ function save(
   return { name: saved.name, mimeType: saved.mimeType, result: { resultId: saved.id } }
 }
 
-/** Tell the Agent, in the conversation, that what it asked for in the background is there. */
-function wakeWith(
+/** Make `what` past the end of the turn; the Agent is woken in the conversation when it ends. */
+function inBackground(
   opts: MediaHostOptions,
-  id: string,
-  what: string,
-  outcome: { files: MediaOutput['files'] } | { error: unknown; model: string },
+  input: { toolCallId: string; what: string; model: string },
+  make: (signal: AbortSignal) => Promise<{ files: MediaOutput['files'] }>,
 ): void {
-  if ('files' in outcome) {
-    const ids = outcome.files.map((file) => file.result.resultId)
-    queueWake({
-      id,
-      agentId: opts.agentId,
-      conversationId: opts.conversationId,
-      forOwner: opts.forOwner === true,
-      summary: `The ${what} you asked for is ready`,
-      text: [
-        `The ${what} is saved: ${outcome.files.map((file) => `"${file.name}" as result ${file.result.resultId}`).join(', ')}.`,
-        `Show it to the user with deliver_file and result set to ${ids.join(', then ')}, and say what it is.`,
-      ].join('\n\n'),
-      at: Date.now(),
-    })
-    return
-  }
-  const reason = outcome.error instanceof Error ? outcome.error.message : String(outcome.error)
-  queueWake({
-    id,
+  const { what, model } = input
+  makeInBackground({
+    paths: opts.paths,
+    wake: `${what === 'video' ? 'video' : 'audio'}:${input.toolCallId}`,
     agentId: opts.agentId,
     conversationId: opts.conversationId,
     forOwner: opts.forOwner === true,
-    summary: `The ${what} you asked for could not be made`,
-    text: `${outcome.model} failed: ${reason}. Tell the user, and try again only if it is worth it.`,
-    at: Date.now(),
+    what,
+    model,
+    make,
+    done: ({ files }) => ({
+      summary: `The ${what} you asked for is ready`,
+      text: [
+        `The ${what} is saved: ${files.map((file) => `"${file.name}" as result ${file.result.resultId}`).join(', ')}.`,
+        `Show it to the user with deliver_file and result set to ${files.map((file) => file.result.resultId).join(', then ')}, and say what it is.`,
+      ].join('\n\n'),
+    }),
+    failed: (error) => ({
+      summary: `The ${what} you asked for could not be made`,
+      text: `${model} failed: ${error instanceof Error ? error.message : String(error)}. Tell the user, and try again only if it is worth it.`,
+    }),
   })
 }
 
@@ -145,24 +143,17 @@ export function createVideoHost(opts: MediaHostOptions): VideoHost {
       // is still there to choose again.
       checkVideoRequest(chosen.route, request)
       // A video takes minutes: always in the background, past the end of the turn.
-      void generateVideo(chosen, request, {
-        ...(opts.fetch ? { fetch: opts.fetch } : {}),
-        ...(opts.pause ? { pause: opts.pause } : {}),
-      })
-        .then((video) => ({
-          files: [
-            save(opts, video, { toolCallId: input.toolCallId, name }, chosen.route.model, 'video'),
-          ],
-        }))
-        .then(
-          (saved) => wakeWith(opts, `video:${input.toolCallId}`, 'video', saved),
-          (error: unknown) =>
-            wakeWith(opts, `video:${input.toolCallId}`, 'video', {
-              error,
-              model: chosen.route.model,
-            }),
-        )
-      return { model: chosen.route.model, files: [], pending: true }
+      const model = chosen.route.model
+      inBackground(opts, { toolCallId: input.toolCallId, what: 'video', model }, (signal) =>
+        generateVideo(chosen, request, {
+          signal,
+          ...(opts.fetch ? { fetch: opts.fetch } : {}),
+          ...(opts.pause ? { pause: opts.pause } : {}),
+        }).then((video) => ({
+          files: [save(opts, video, { toolCallId: input.toolCallId, name }, model, 'video')],
+        })),
+      )
+      return { model, files: [], pending: true }
     },
   }
 }
@@ -199,11 +190,7 @@ export function createAudioHost(opts: MediaHostOptions): AudioHost {
         return { model: chosen.route.model, ...made }
       }
       // In the background: the turn goes on, and the end of the turn does not stop it.
-      void make().then(
-        (saved) => wakeWith(opts, `audio:${input.toolCallId}`, what, saved),
-        (error: unknown) =>
-          wakeWith(opts, `audio:${input.toolCallId}`, what, { error, model: chosen.route.model }),
-      )
+      inBackground(opts, { toolCallId: input.toolCallId, what, model: chosen.route.model }, make)
       return { model: chosen.route.model, files: [], pending: true }
     },
   }

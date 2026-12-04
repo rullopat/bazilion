@@ -52,5 +52,6 @@ several at once. Taken from OpenClaw's `sessions_spawn`, `agents_wait` and `suba
 ## Limits
 
 - A helper's answer is trusted like the Agent's own work, and nothing checks it.
-- Helpers share the Agent's browser, so two of them browsing at once take turns on it.
+- Helpers share the Agent's browser, each in tabs of its own (since 0.78.0): they browse at once,
+  and none sees or acts on another's pages.
 - A restart stops running helpers; their conversations stay in the library.

@@ -21,6 +21,7 @@ import { dirname } from 'node:path'
 import { isAgentSecretKey } from './agent-secrets.ts'
 import type { BazilionDb } from './db/client.ts'
 import {
+  CHROME_EXTENSION_CONNECTED_KEY,
   HOME_CLOSED_KEY,
   MODEL_WINDOWS_KEY,
   openConfig,
@@ -126,6 +127,7 @@ export function mergeSecretsIntoEnv(
     [PROVIDER_CHECKS_KEY]: _checks,
     [MODEL_WINDOWS_KEY]: _windows,
     [HOME_CLOSED_KEY]: _closed,
+    [CHROME_EXTENSION_CONNECTED_KEY]: _extension,
     ...config
   } = openConfig(db).getAll()
   // An Agent's own secrets reach only that Agent's turns (`agent-secrets.ts`).

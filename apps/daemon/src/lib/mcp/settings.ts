@@ -142,9 +142,112 @@ const OUTWARD = new Set([
   'decline',
 ])
 
+// Verbs that send, run, pay for or change something, and that also name things: `run_command` and
+// `get_run`, `place_order` and `list_order_items`, `browser_type` and `get_type`. One counts where
+// it stands as the verb: not after a word that reads (`get_run_logs`), nor right before one that
+// ends the name (`order_get`, `type_list`).
+const OUTWARD_VERB = new Set([
+  'push',
+  'deploy',
+  'execute',
+  'exec',
+  'run',
+  'rerun',
+  'apply',
+  'drop',
+  'submit',
+  'pay',
+  'purchase',
+  'order',
+  'buy',
+  'sell',
+  'book',
+  'reserve',
+  'checkout',
+  'charge',
+  'refund',
+  'withdraw',
+  'approve',
+  'reject',
+  'close',
+  'reopen',
+  'comment',
+  'commit',
+  'click',
+  'type',
+  'fill',
+  'press',
+  'sign',
+  'start',
+  'stop',
+  'restart',
+  'reboot',
+  'terminate',
+  'kill',
+  'destroy',
+  'purge',
+  'reset',
+  'revert',
+  'rollback',
+  'restore',
+  'replace',
+  'save',
+  'install',
+  'uninstall',
+  'enable',
+  'disable',
+  'trigger',
+  'invoke',
+  'dispatch',
+  'notify',
+  'grant',
+  'revoke',
+  'lock',
+  'unlock',
+  'block',
+  'unblock',
+  'ban',
+  'mute',
+  'follow',
+  'unfollow',
+  'subscribe',
+  'unsubscribe',
+  'like',
+  'unlike',
+  'react',
+  'vote',
+  'tweet',
+  'retweet',
+])
+
 // HTTP methods some servers put in tool names (`API-post-search` reads; `API-patch-page` writes).
 const METHOD = new Set(['post', 'put', 'patch'])
-const READ = new Set(['search', 'query', 'get', 'list', 'read', 'fetch', 'find', 'retrieve'])
+const READ = new Set([
+  'search',
+  'query',
+  'get',
+  'list',
+  'read',
+  'fetch',
+  'find',
+  'retrieve',
+  'describe',
+  'show',
+  'view',
+  'inspect',
+  'lookup',
+  'count',
+])
+// What ends a name the noun comes first in (`order_get`); a search or a query there is what the
+// verb before it does (`run_query`).
+const TRAILING_READ = new Set([...READ].filter((word) => word !== 'search' && word !== 'query'))
+
+/** Whether `words[index]`, one of OUTWARD_VERB, stands as the name's verb. */
+function standsAsVerb(words: string[], index: number): boolean {
+  if (words.slice(0, index).some((word) => READ.has(word))) return false
+  const last = words.length - 1
+  return !(index === last - 1 && TRAILING_READ.has(words[last] ?? ''))
+}
 
 /** Whether a tool's name says it sends or changes something outside. */
 export function looksOutward(toolName: string): boolean {
@@ -152,6 +255,8 @@ export function looksOutward(toolName: string): boolean {
     .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
     .toLowerCase()
     .split(/[-_.\s]+/)
+    .filter(Boolean)
+  if (words.some((word, index) => OUTWARD_VERB.has(word) && standsAsVerb(words, index))) return true
   const outward = words.filter((word) => OUTWARD.has(word))
   if (outward.length === 0) return false
   // A search or a query sent as a POST changes nothing.

@@ -67,9 +67,19 @@ export interface ExtensionState {
   otherRelease?: boolean
 }
 
+/** What the home remembers of the extension: whether one has ever proved itself to it. */
+export interface ExtensionMemory {
+  seen(): boolean
+  remember(): void
+}
+
 let current: ExtensionLink | null = null
 let otherRelease = false
-const startedAt = Date.now()
+/** When this daemon started, or its last link to Chrome ended: the extension comes back after. */
+let lostAt = Date.now()
+/** An extension proved itself to this daemon. */
+let provedHere = false
+let memory: ExtensionMemory = { seen: () => false, remember: () => {} }
 const waiting = new Set<(link: ExtensionLink) => void>()
 
 /** Proof that the sender holds `key`, for this pair of nonces and this side. */
@@ -103,6 +113,16 @@ export function extensionState(): ExtensionState {
     : { connected: false, ...(otherRelease ? { otherRelease } : {}) }
 }
 
+/** Whether an extension has connected to this home before: then it is added, and comes back. */
+function seenBefore(): boolean {
+  if (provedHere) return true
+  try {
+    return memory.seen()
+  } catch {
+    return false
+  }
+}
+
 /**
  * Why Agents cannot work in the operator's Chrome now, and what makes them able to: told to the
  * Agent, which passes it on, so the operator gets the steps in the conversation.
@@ -110,6 +130,9 @@ export function extensionState(): ExtensionState {
 export function extensionMissing(home: string): string {
   if (otherRelease) {
     return "Bazilion's extension in Chrome is from another release of Bazilion: reload it at chrome://extensions, or restart Chrome."
+  }
+  if (seenBefore()) {
+    return "Bazilion's extension in the user's Chrome is not connected right now: Chrome is not open, or the extension is reconnecting. Ask the user to open Chrome, then try again in a moment. If they removed the extension, Setup → Tools in Bazilion shows how to add it again."
   }
   return [
     "Bazilion's extension is not connected to Chrome, so you cannot work in the user's Chrome yet. Tell the user how to add it to Chrome, once:",
@@ -120,18 +143,36 @@ export function extensionMissing(home: string): string {
   ].join('\n')
 }
 
+/** The same, said to the owner: in the browser status of the web UI and the CLI. */
+export function extensionMissingForOwner(): string {
+  if (otherRelease) {
+    return "Bazilion's extension in Chrome is from another release of Bazilion: reload it at chrome://extensions, or restart Chrome."
+  }
+  if (seenBefore()) return "Chrome is not open, or Bazilion's extension in it is reconnecting."
+  return "Bazilion's extension is not in Chrome yet: add it once, as the Browser card under Setup → Tools shows (or `bazilion chrome-extension`)."
+}
+
+/** Agents cannot work in the owner's Chrome: no extension is connected. */
+export class ExtensionMissingError extends Error {
+  constructor(home: string) {
+    super(extensionMissing(home))
+    this.name = 'ExtensionMissingError'
+  }
+}
+
 /** What the Setup page, `bazilion chrome-extension` and `bazilion doctor` say of it. */
 export function chromeExtensionStatus(home: string): ChromeExtensionStatus {
   return { folder: chromeExtensionDir(home), ...extensionState() }
 }
 
 /**
- * The connected extension. While the daemon has just started, the extension may still be on its
- * way (it tries again on its own), so a call then waits for it until it would have come.
+ * The connected extension. While the daemon has just started, or its link to Chrome has just
+ * ended, the extension may still be on its way (it tries again on its own), so a call then waits
+ * for it until it would have come.
  */
 export async function connectedExtension(now = Date.now()): Promise<ExtensionLink | null> {
   if (current) return current
-  const left = startedAt + EXTENSION_RETRY_LIMIT_MS + HANDSHAKE_MS - now
+  const left = lostAt + EXTENSION_RETRY_LIMIT_MS + HANDSHAKE_MS - now
   if (left <= 0) return current
   return new Promise((resolve) => {
     const done = (link: ExtensionLink | null) => {
@@ -214,7 +255,10 @@ function startLink(socket: WebSocket, userAgent: string): ExtensionLink {
     const gone = new Error('Bazilion’s extension in Chrome went away (Chrome closed or restarted).')
     for (const call of pending.values()) call.reject(gone)
     pending.clear()
-    if (current === link) current = null
+    if (current === link) {
+      current = null
+      lostAt = Date.now()
+    }
     settleClosed()
   })
 
@@ -289,6 +333,12 @@ function handshake(socket: WebSocket, key: string): void {
     }
     if (current) return socket.close(ANOTHER_CHROME, 'another Chrome is connected')
     otherRelease = false
+    provedHere = true
+    try {
+      memory.remember()
+    } catch {
+      // Remembered for as long as this daemon runs all the same.
+    }
     const link = startLink(socket, hello.agent)
     current = link
     socket.send(JSON.stringify({ type: 'ready' }))
@@ -299,11 +349,14 @@ function handshake(socket: WebSocket, key: string): void {
 
 /**
  * The daemon server's handler of upgrades: the extension's connection, and nothing else.
- * `key` is read at each connection, so that it is the home's as it is then.
+ * `key` is read at each connection, so that it is the home's as it is then. `remembered` is
+ * where the home keeps that an extension has connected to it (`chromeExtensionMemory`).
  */
 export function acceptChromeExtension(
   key: () => string,
+  remembered?: ExtensionMemory,
 ): (req: IncomingMessage, socket: Duplex, head: Buffer) => void {
+  if (remembered) memory = remembered
   const upgrades = new WebSocketServer({
     noServer: true,
     maxPayload: MAX_MESSAGE_BYTES,

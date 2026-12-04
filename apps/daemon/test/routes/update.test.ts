@@ -17,6 +17,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { createProfile, openConfig, spawnAgent } from '../../src/core/index.ts'
 import { registerAgent, unregisterAgent } from '../../src/lib/agent-cancel.ts'
 import { signalLiveChange } from '../../src/lib/live-signal.ts'
+import { makeInBackground } from '../../src/lib/media/background.ts'
 import { _resetSchedulerForTest, startScheduler } from '../../src/lib/scheduler.ts'
 import { _resetUpdatesForTest, startUpdates } from '../../src/lib/update.ts'
 import { BAZILION_VERSION } from '../../src/lib/version.ts'
@@ -229,7 +230,7 @@ test('an update waits for the running turns, then leaves its request and ends th
   expect(await accepted.json()).toMatchObject({
     phase: 'waiting',
     target: NEWER,
-    running: { turns: 1, jobs: 0 },
+    running: { turns: 1, media: 0, jobs: 0 },
   })
   await answered()
   expect(restart).not.toHaveBeenCalled()
@@ -243,6 +244,41 @@ test('an update waits for the running turns, then leaves its request and ends th
   expect(await status()).toMatchObject({ phase: 'restarting', target: NEWER })
   // It cannot be given up any more.
   expect((await updateRouter.request('/', { method: 'DELETE' })).status).toBe(409)
+})
+
+test('an update waits for a video being made, which the provider bills whether or not it is saved', async () => {
+  vi.stubEnv('BAZILION_UPDATER', IN_PLACE)
+  startUpdates(restart)
+  await check()
+  let finish = () => {}
+  makeInBackground({
+    paths: env.paths,
+    wake: 'video:call_1',
+    agentId: 'maker',
+    conversationId: 'main',
+    forOwner: false,
+    what: 'video',
+    model: 'Grok Imagine Video 1.5',
+    make: () =>
+      new Promise<void>((resolve) => {
+        finish = resolve
+      }),
+    done: () => ({ summary: 'The video you asked for is ready', text: 'Saved.' }),
+    failed: () => ({ summary: 'failed', text: 'failed' }),
+  })
+
+  expect(await (await start(NEWER)).json()).toMatchObject({
+    phase: 'waiting',
+    running: { turns: 0, media: 1, jobs: 0 },
+  })
+  await answered()
+  expect(restart).not.toHaveBeenCalled()
+
+  // Made and saved: what it has to tell its Agent is a wake, which the update waits for in turn
+  // while a scheduler would make a turn of it (none runs here).
+  finish()
+  await vi.waitFor(() => expect(restart).toHaveBeenCalledTimes(1))
+  expect((await status()).running.media).toBe(0)
 })
 
 test('an update waits for what a helper has to tell its Agent, which would not outlive the daemon', async () => {

@@ -1,10 +1,12 @@
 // Videos (BAZ-095): one short clip with sound from a prompt, or from a picture as its first frame,
-// through the chosen route. xAI and MiniMax run a job and are asked about it until it is done;
-// Gemini Omni answers the request itself when the video is made. Endpoints and fields as each
-// provider documented them on 2026-11-27.
+// through the chosen route. xAI and MiniMax run a job and are asked about it until they say it is
+// done or failed: a look that gets no answer (the network, a provider busy for a moment) is asked
+// again, since the job, already paid for, goes on at the provider. Gemini Omni answers the request
+// itself when the video is made. Endpoints and fields as each provider documented them on
+// 2026-11-27.
 
 import type { ChosenRoute, VideoRouteDef } from '../../core/media-routes.ts'
-import { type Fetch, mediaType, okBytes, okJson, pause } from './http.ts'
+import { type Fetch, mediaType, okBytes, okJson, pause, requireOk } from './http.ts'
 
 export type VideoShape = 'landscape' | 'portrait' | 'square'
 
@@ -69,15 +71,54 @@ const dataUrl = (image: { bytes: Buffer; mimeType: string }) =>
   `data:${image.mimeType};base64,${image.bytes.toString('base64')}`
 
 /**
- * A look at a running job: its JSON, or null when the provider is busy for a moment (429, 5xx)
- * and the job should be asked about again rather than given up.
+ * The provider's answer to `ask`, read by `read`; null when none came: the request failed on the
+ * network (a computer that slept, a connection that dropped, a body cut short) or the provider was
+ * busy for a moment (429, 5xx). The job is still there at the provider then, so it is asked about
+ * again. Only the provider's own answer ends it (a refusal throws with its reason), or `signal`.
  */
-async function look<T>(response: Response, model: string): Promise<T | null> {
+async function answer<T>(
+  ask: () => Promise<Response>,
+  read: (response: Response) => Promise<T>,
+  model: string,
+  signal: AbortSignal | undefined,
+): Promise<T | null> {
+  let response: Response
+  try {
+    response = await ask()
+  } catch (error) {
+    if (signal?.aborted) throw error
+    return null
+  }
   if (response.status === 429 || response.status >= 500) {
     await response.body?.cancel().catch(() => {})
     return null
   }
-  return okJson<T>(response, model)
+  await requireOk(response, model)
+  try {
+    return await read(response)
+  } catch (error) {
+    if (signal?.aborted) throw error
+    return null
+  }
+}
+
+/** A look at a running job: its JSON, or null to ask again (`answer`). */
+function look<T>(ask: () => Promise<Response>, model: string, signal?: AbortSignal) {
+  return answer(ask, (response) => response.json() as Promise<T>, model, signal)
+}
+
+/** The bytes of what a finished job made, fetched until they come (`answer`). */
+async function madeBytes(
+  ask: () => Promise<Response>,
+  every: number,
+  options: { wait: NonNullable<VideoOptions['pause']>; model: string; signal?: AbortSignal },
+): Promise<Buffer> {
+  for (;;) {
+    const read = (response: Response) => response.arrayBuffer()
+    const bytes = await answer(ask, read, options.model, options.signal)
+    if (bytes) return Buffer.from(bytes)
+    await options.wait(every, options.signal)
+  }
 }
 
 /** The finished video's address: only https, from the provider's answer. */
@@ -123,20 +164,15 @@ export async function generateVideo(
         model,
       )
       if (!started.request_id) throw new Error(`${model} started no job`)
+      const jobUrl = `https://api.x.ai/v1/videos/${encodeURIComponent(started.request_id)}`
       for (;;) {
         await wait(LOOK_EVERY_MS.xai, signal)
         const job = await look<{
           status?: string
           video?: { url?: string }
           error?: { message?: string }
-        }>(
-          await fetchImpl(`https://api.x.ai/v1/videos/${encodeURIComponent(started.request_id)}`, {
-            headers: auth,
-            ...(signal ? { signal } : {}),
-          }),
-          model,
-        )
-        // Busy for a moment, or still making it: ask again.
+        }>(() => fetchImpl(jobUrl, { headers: auth, ...(signal ? { signal } : {}) }), model, signal)
+        // No answer this time, or still making it: ask again.
         if (!job || job.status === 'pending') continue
         if (job.status !== 'done')
           throw new Error(
@@ -144,11 +180,13 @@ export async function generateVideo(
           )
         if (!job.video?.url) throw new Error(`${model} held the video back (moderation)`)
         // A temporary address on xAI's own host: fetched without the key.
+        const address = videoAddress(job.video.url, model)
         return asVideo(
-          await okBytes(
-            await fetchImpl(videoAddress(job.video.url, model), signal ? { signal } : {}),
+          await madeBytes(() => fetchImpl(address, signal ? { signal } : {}), LOOK_EVERY_MS.xai, {
+            wait,
             model,
-          ),
+            ...(signal ? { signal } : {}),
+          }),
           model,
         )
       }
@@ -243,18 +281,17 @@ export async function generateVideo(
         model,
       )
       if (!started.task_id) throw new Error(`${model} started no job`)
+      const taskUrl = `https://api.minimax.io/v2/query/video_generation/${encodeURIComponent(started.task_id)}`
       for (;;) {
         await wait(LOOK_EVERY_MS.minimax, signal)
         const looked = await look<{
           task?: { status?: string; content?: { url?: string }; error?: { message?: string } }
         }>(
-          await fetchImpl(
-            `https://api.minimax.io/v2/query/video_generation/${encodeURIComponent(started.task_id)}`,
-            { headers: auth, ...(signal ? { signal } : {}) },
-          ),
+          () => fetchImpl(taskUrl, { headers: auth, ...(signal ? { signal } : {}) }),
           model,
+          signal,
         )
-        // Busy for a moment, or still making it: ask again.
+        // No answer this time, or still making it: ask again.
         const task = looked?.task
         if (!looked || task?.status === 'queued' || task?.status === 'running') continue
         if (task?.status !== 'succeeded')
@@ -262,10 +299,12 @@ export async function generateVideo(
             task?.error?.message || `${model} ended the job: ${task?.status ?? 'no status'}`,
           )
         if (!task.content?.url) throw new Error(`${model} returned no video`)
+        const address = videoAddress(task.content.url, model)
         return asVideo(
-          await okBytes(
-            await fetchImpl(videoAddress(task.content.url, model), signal ? { signal } : {}),
-            model,
+          await madeBytes(
+            () => fetchImpl(address, signal ? { signal } : {}),
+            LOOK_EVERY_MS.minimax,
+            { wait, model, ...(signal ? { signal } : {}) },
           ),
           model,
         )

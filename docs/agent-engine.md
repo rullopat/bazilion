@@ -272,7 +272,9 @@ or schedules belongs to the conversation that started it. Its last message is it
 current step as live output; `helper_stop` ends one. Several run at once, each a worker, with no
 cap. An answer that comes after the starting turn ended wakes the Agent there, unless a later
 `helper_wait` took it; stopping that turn stops its helpers, and so does deleting, archiving or
-moving the Agent or closing or resetting its browser. A helper's background jobs and pictures
+moving the Agent or closing or resetting its browser. In the Agent's browser a helper works in
+tabs of its own, beside the Agent and the other helpers, and they close when it ends
+([managed browser](browser-research.md#how-it-works)). A helper's background jobs and pictures
 wake the conversation that started it. The Agent's **Helpers** sheet and `bazilion agent helpers <agent> [--stop
 <id>|all]` list them (`GET /api/agents/:id/helpers`, `POST …/helpers/:helperId/stop`), and the
 panel counts the ones working. Helpers live in memory: a restart stops them, and their

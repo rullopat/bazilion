@@ -74,8 +74,11 @@ export interface UpdateStatus {
   phase: UpdatePhase
   /** The release being installed, while `phase` is not `idle`. */
   target: string | null
-  /** What runs now: the update waits for the turns, and stops the jobs. */
-  running: { turns: number; jobs: number }
+  /**
+   * What runs now: the update waits for the turns and for the videos and sounds being made
+   * (`media`), and stops the jobs.
+   */
+  running: { turns: number; media: number; jobs: number }
   /** The last update's outcome, until it is dismissed. */
   last: UpdateOutcome | null
   whatsNew: string
@@ -84,6 +87,28 @@ export interface UpdateStatus {
 /** `POST /api/update`: the release the person was shown, so a newer one is not installed unseen. */
 export interface StartUpdateRequest {
   version: string
+}
+
+/**
+ * What an update waits for, to be followed by "finished": "the turn that is running has", "the 2
+ * turns that are running and the video or sound being made have". The web UI and the CLI say it.
+ */
+export function updateWaitsFor(running: UpdateStatus['running']): string {
+  const { turns, media } = running
+  const parts = [
+    turns === 1
+      ? 'the turn that is running'
+      : turns > 1
+        ? `the ${turns} turns that are running`
+        : '',
+    media === 1
+      ? 'the video or sound being made'
+      : media > 1
+        ? `the ${media} videos and sounds being made`
+        : '',
+  ].filter(Boolean)
+  if (parts.length === 0) return 'what is running has'
+  return `${parts.join(' and ')} ${turns + media === 1 ? 'has' : 'have'}`
 }
 
 /**

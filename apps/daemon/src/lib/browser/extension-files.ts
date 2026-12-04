@@ -7,7 +7,9 @@
 import { randomBytes } from 'node:crypto'
 import { chmodSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { type BazilionDb, openSecrets } from '../../core/index.ts'
+import { type BazilionDb, openConfig, openSecrets } from '../../core/index.ts'
+import { CHROME_EXTENSION_CONNECTED_KEY } from '../../core/repos/config.ts'
+import type { ExtensionMemory } from './extension-link.ts'
 
 /** Among Bazilion's own credentials: never handed to Agent tools (runtime/shell/security.ts). */
 export const CHROME_EXTENSION_SECRET_KEY = 'BAZILION_CHROME_EXTENSION_KEY'
@@ -30,6 +32,17 @@ function extensionFiles(): string[] {
 
 /** Where the extension is in a home. */
 export const chromeExtensionDir = (home: string) => join(home, 'chrome-extension')
+
+/**
+ * That an extension has connected to this home: from then on, one that is not connected is in a
+ * Chrome that is closed or reconnecting, not one to add (extension-link.ts).
+ */
+export function chromeExtensionMemory(db: () => BazilionDb): ExtensionMemory {
+  return {
+    seen: () => openConfig(db()).get(CHROME_EXTENSION_CONNECTED_KEY) !== undefined,
+    remember: () => openConfig(db()).set(CHROME_EXTENSION_CONNECTED_KEY, String(Date.now())),
+  }
+}
 
 /** The key of this home, made the first time it is asked for. */
 export function chromeExtensionKey(db: BazilionDb, authToken: string): string {

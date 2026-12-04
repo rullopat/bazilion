@@ -16,6 +16,7 @@ import { findBrowserExecutable } from '../../src/lib/browser/executable.ts'
 import { type AgentBrowser, launchBrowser } from '../../src/lib/browser/launch.ts'
 import {
   browserStatus,
+  closeBrowserLane,
   closeBrowserSession,
   invokeBrowserAction,
   removeBrowserProfile,
@@ -284,6 +285,60 @@ live(
       'Closed tab-2.',
     )
     expect(textOf(await run('live-a', 'tabs', { op: 'list' }))).not.toContain('tab-2')
+  },
+  120_000,
+)
+
+live(
+  'helpers browse at once in one browser, each in tabs of its own, and none waits for another',
+  async () => {
+    const as = (lane: string | undefined, action: string, args: Record<string, unknown> = {}) =>
+      invokeBrowserAction('live-lanes', action, args, CONFIG, paths, lane ? { lane } : {})
+    // The Agent's own turn and two helpers, each on a page of its own, all at once.
+    const [own, first, second] = await Promise.all([
+      as(undefined, 'navigate', { url: `${origin}/hello` }),
+      as('helper-1', 'navigate', { url: `${origin}/app` }),
+      as('helper-2', 'navigate', { url: `${origin}/ticker` }),
+    ])
+    expect(textOf(own)).toContain('Hello Bazilion')
+    expect(textOf(first)).toContain('heading "App"')
+    expect(textOf(second)).toContain('button "Press"')
+    // One browser.
+    expect(resources().browsers.get('live-lanes')?.browser.pages()).toHaveLength(3)
+
+    // Each reads and acts on its own page, whatever the others did since.
+    expect(textOf(await as('helper-1', 'text'))).toContain('Readable article text')
+    expect(textOf(await as(undefined, 'text'))).toContain('Hello Bazilion')
+    const press = refOf(textOf(await as('helper-2', 'snapshot')), /button "Press" \[ref=(e\d+)\]/)
+    await as(undefined, 'navigate', { url: `${origin}/long` })
+    expect(textOf(await as('helper-2', 'click', { ref: press }))).toContain('clicked')
+
+    // Its tabs, its errors and its requests are its own.
+    expect(textOf(await as('helper-2', 'tabs', { op: 'list' }))).toMatch(
+      /^\* tab-\d+ {2}\S+\/ticker$/,
+    )
+    expect(textOf(await as(undefined, 'tabs', { op: 'list' }))).not.toMatch(/ticker|\/app/)
+    await vi.waitFor(async () =>
+      expect(textOf(await as('helper-1', 'errors'))).toContain('[uncaught] uncaught boom'),
+    )
+    expect(textOf(await as(undefined, 'errors'))).not.toContain('boom')
+    expect(textOf(await as('helper-2', 'network'))).not.toContain('/app')
+
+    // A long wait in one holds up nobody else.
+    const waiting = as('helper-1', 'wait', { seconds: 30, text: 'Never there' })
+    const started = Date.now()
+    expect(textOf(await as('helper-2', 'text'))).toContain('clicked')
+    expect(textOf(await as(undefined, 'snapshot'))).toContain('paragraph number 0')
+    expect(Date.now() - started).toBeLessThan(10_000)
+
+    // That helper's turn ends mid-wait: its tab closes, which ends the wait at once; the browser
+    // the others use goes on.
+    await closeBrowserLane('live-lanes', 'helper-1')
+    expect(textOf(await waiting)).toMatch(/"Never there" to show, and it did not happen/)
+    expect(Date.now() - started).toBeLessThan(20_000)
+    expect(resources().browsers.get('live-lanes')?.browser.pages()).toHaveLength(2)
+    expect(textOf(await as('helper-2', 'text'))).toContain('clicked')
+    await closeBrowserSession('live-lanes')
   },
   120_000,
 )

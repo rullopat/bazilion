@@ -10,7 +10,7 @@
 import { rm } from 'node:fs/promises'
 import type { Browser, BrowserContext, Page } from 'playwright'
 import { getCtx } from '../ctx.ts'
-import { connectedExtension, extensionMissing } from './extension-link.ts'
+import { connectedExtension, ExtensionMissingError } from './extension-link.ts'
 import { type ExtensionRelay, startExtensionRelay } from './extension-relay.ts'
 import type { AgentBrowser } from './launch.ts'
 import { browserBlockReason } from './ssrf.ts'
@@ -43,7 +43,7 @@ const connections = new Map<string, Shared>()
 /** The Chrome where the operator added Bazilion's extension, as a browser for Playwright. */
 async function openThroughExtension(): Promise<Connection> {
   const link = await connectedExtension()
-  if (!link) throw new Error(extensionMissing(getCtx().paths.home))
+  if (!link) throw new ExtensionMissingError(getCtx().paths.home)
   const { chromium } = await import('playwright')
   const relay = await startExtensionRelay(link)
   let browser: Browser
@@ -260,9 +260,13 @@ export async function attachBrowser(opts: AttachOptions): Promise<AgentBrowser> 
       if (relay && opts.group) await relay.group(page, opts.group).catch(() => {})
       return page
     },
-    close() {
+    close(options) {
       closed ??= (async () => {
-        await Promise.all([...owned].map((page) => page.close().catch(() => {})))
+        // At shutdown the tabs stay open: once the connection goes, the extension lets go of
+        // them, and they are the owner's.
+        if (!options?.leaveTabs) {
+          await Promise.all([...owned].map((page) => page.close().catch(() => {})))
+        }
         release(shared)
       })()
       return closed

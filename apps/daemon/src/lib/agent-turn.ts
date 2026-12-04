@@ -36,6 +36,7 @@ import { resolveAgentApiKey } from './api-key.ts'
 import { commandApprovalRegistry, createTurnApprovalHost } from './bash-approval.ts'
 import { isBrowserEnabled, resolveBrowserConfig } from './browser/config.ts'
 import { conversationBrowserChoice, createBrowserHost } from './browser/host.ts'
+import { closeBrowserLane } from './browser/pool.ts'
 import { reviewCommand } from './command-review.ts'
 import { getCtx } from './ctx.ts'
 import { createHelperHost, turnClosed, turnOpened } from './helpers.ts'
@@ -199,6 +200,9 @@ export async function* runAgentTurn(turn: PreparedAgentTurn): AsyncGenerator<Cha
       noteTurnEnd(agentId)
       mirrorTypingStop(agentId)
       turnClosed(turn.request.attemptId)
+    } else {
+      // Nobody works in a helper's tabs once it has ended.
+      void closeBrowserLane(agentId, turn.conversation.id)
     }
     // A turn of a conversation with the owner that ran to its end, not one they stopped.
     if (ended && tellsTheOwner(turn) && !turn.controller.signal.aborted)
@@ -382,7 +386,8 @@ function turnHosts(
     teamHost: withOperator(turn) ? createDbTeamHost(db, paths, agent.agent.id) : undefined,
     // Bound to this turn's Agent: the worker cannot drive another Agent's browser. Its browser is
     // the one this conversation switched to, or the default; moving to the operator's Chrome waits
-    // for them, as a risky command does, and is refused when nobody can answer.
+    // for them, as a risky command does, and is refused when nobody can answer. A helper works in
+    // tabs of its own there, named by its conversation, and closed when its turn ends.
     browserHost: isBrowserEnabled(env)
       ? createBrowserHost(resolveBrowserConfig(env), {
           paths,
@@ -390,6 +395,7 @@ function turnHosts(
           signal,
           uploadsShown: turn.docker ? SANDBOX_INPUTS_DIR : join(agent.agent.dir, 'uploads'),
           ...(browser ? { chosen: browser } : {}),
+          ...(helperOf ? { lane: conversation.id } : {}),
           askYours: (request) =>
             commandApprovalRegistry.begin(
               {
@@ -427,6 +433,7 @@ function turnHosts(
     // Videos, music and sound, speech, transcripts: each while its model is chosen and ready.
     ...mediaHosts({
       db,
+      paths,
       agentId: agent.agent.id,
       teamId: agent.team.id,
       conversationId: homeConversation,

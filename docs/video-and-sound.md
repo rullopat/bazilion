@@ -49,8 +49,13 @@ Left out on purpose: OpenAI's Sora (shut down on 2026-09-24), Google's Veo on th
 
 - What is made is saved like any result: at most 25 MiB a file, 1 GiB in all. A short video at
   720p and an MP3 song are well under it; a larger one fails with that reason.
-- A video, or a sound made in the background, lives in the daemon until it is saved: a restart
-  before then loses it.
+- A video is asked about until its provider says it is done or failed (or the job is unknown to
+  it); a look that gets no answer, because the computer slept or the network dropped, is asked
+  again, since the job goes on at the provider. Bazilion sets no time limit of its own.
+- A video, or a sound made in the background, is made by the daemon until it is saved. An update
+  waits for it. Stopping Bazilion ends it, and its Agent is told at the next start that it was
+  not made; the provider may bill it all the same. A video saved just before a stop is still
+  told of at the next start.
 - Telegram bots send at most 50 MB a file.
 - Making is not a turn, so [Usage](usage.md) does not count it. Set spending limits in the
   provider's own account.

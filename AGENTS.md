@@ -178,6 +178,10 @@ Paths in this section are relative to `apps/daemon/`.
   (`extension-link.ts`); `extension-relay.ts` turns its tabs into a browser Playwright connects
   to. It drives only the tabs it opened for an Agent and those they opened: keep it that way, and
   keep the proof both ways, since whoever it obeys drives the owner's logins.
+- Inside an Agent's one browser, its own turns and each helper work in tabs of their own, a lane
+  each (`src/lib/browser/pool.ts`), with their own snapshot, logs and downloads; calls queue per
+  lane, and a hung or stopped call closes its lane's tabs, not the browser. A turn never lists,
+  reads or acts on another lane's tabs: keep it that way.
 - An Agent's own browser is driven over a pipe (`--remote-debugging-pipe`) and opens no
   debugging port. Playwright reaches the pipe through `src/lib/browser/cdp-bridge.ts`: a
   WebSocket server on loopback, one per browser, that lets in one client on a secret path. The
