@@ -156,7 +156,7 @@ test('the requests together add up their prompts and count the starts that chang
   expect(sum.broken).toBe(1)
 })
 
-test('items are grouped by part in the order a provider reads them, with their sizes', () => {
+test('items are grouped by part (tools, system prompt, messages, settings), with their sizes', () => {
   const item = (
     part: ModelRequestItem['part'],
     label: string,

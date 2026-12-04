@@ -249,7 +249,7 @@ test('a request in detail says its model, prompt, output, time and start', () =>
   expect(detailView('contents')).toMatch(/aria-pressed="true"[^>]*>Contents</)
 })
 
-test('Contents lists the parts in the order a provider reads them, with sizes and what changed', () => {
+test('Contents lists the parts (tools, system prompt, messages, settings), with sizes and what changed', () => {
   const markup = detailView('contents')
   const groups = [...markup.matchAll(/<section aria-label="([^"]+)"/g)].map((match) => match[1])
   expect(groups).toEqual(['Tools (2)', 'System prompt', 'Messages (1)', 'Settings'])

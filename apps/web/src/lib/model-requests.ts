@@ -207,7 +207,7 @@ export interface PartGroup {
   changed: number
 }
 
-/** A request's items by part, in the order a provider reads (and caches) them. */
+/** A request's items by part: the tools, the system prompt, the messages, the settings. */
 export function groupItems(items: readonly ModelRequestItem[]): PartGroup[] {
   return REQUEST_PARTS.flatMap((part) => {
     const own = items.filter((item) => item.part === part)

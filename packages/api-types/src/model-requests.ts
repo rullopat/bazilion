@@ -6,8 +6,10 @@
 export const RECORD_REQUESTS_SETTING = 'BAZILION_RECORD_REQUESTS'
 
 /**
- * The parts of a request, in the order providers read a prompt and so cache it: the tools, then
- * the system prompt, then the messages. `settings` is the rest (model, limits, reasoning…).
+ * The parts of a request, in the order they are shown: the tools, the system prompt, the
+ * messages, and `settings`, the rest (model, limits, reasoning…). The order a start is compared
+ * in is the provider's (the daemon's `compare.ts`): Anthropic and Bedrock read the tools first,
+ * other APIs the system prompt.
  */
 export const REQUEST_PARTS = ['tools', 'system', 'messages', 'settings'] as const
 export type RequestPart = (typeof REQUEST_PARTS)[number]
