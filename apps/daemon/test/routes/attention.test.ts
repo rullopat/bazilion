@@ -97,19 +97,19 @@ test('attention routes require auth and validate list filters', async () => {
     expect(await response.json()).toEqual({ error })
   }
 
-  const response = await app.request('/api/attention?state=open&kind=trigger_failure', {
+  const response = await app.request('/api/attention?state=open&kind=schedule_failure', {
     headers: auth,
   })
   expect(response.status).toBe(200)
   expect(await response.json()).toMatchObject({
-    items: [{ key: 'trigger_failure:failed-run', acknowledgeable: true }],
+    items: [{ key: 'schedule_failure:failed-run', acknowledgeable: true }],
     degraded: [],
   })
 })
 
 test('acknowledgement lifecycle is idempotent and action-required work stays source-owned', async () => {
   const { app, auth } = await fixture()
-  const runKey = encodeURIComponent('trigger_failure:failed-run')
+  const runKey = encodeURIComponent('schedule_failure:failed-run')
   const queueKey = encodeURIComponent('queue_interrupted:queue:agent')
 
   for (let attempt = 0; attempt < 2; attempt++) {
@@ -122,7 +122,7 @@ test('acknowledgement lifecycle is idempotent and action-required work stays sou
   }
 
   const history = await app.request('/api/attention?state=acknowledged', { headers: auth })
-  expect(await history.json()).toMatchObject({ items: [{ key: 'trigger_failure:failed-run' }] })
+  expect(await history.json()).toMatchObject({ items: [{ key: 'schedule_failure:failed-run' }] })
 
   for (let attempt = 0; attempt < 2; attempt++) {
     const response = await app.request(`/api/attention/${runKey}/acknowledgement`, {
@@ -142,7 +142,7 @@ test('acknowledgement lifecycle is idempotent and action-required work stays sou
     error: 'action-required items must be resolved at their source',
   })
 
-  const stale = await app.request('/api/attention/trigger_failure%3Amissing/acknowledge', {
+  const stale = await app.request('/api/attention/schedule_failure%3Amissing/acknowledge', {
     method: 'POST',
     headers: auth,
   })

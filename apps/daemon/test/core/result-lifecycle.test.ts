@@ -22,7 +22,7 @@ test('transfer and Agent deletion retain original Team results; Team deletion le
     const result = results.publish(env.db, {
       teamId: 'linked',
       agentId: agent.id,
-      sessionId: 'original-session',
+      conversationId: 'original-session',
       toolCallId: 'call',
       name: 'report.txt',
       mimeType: 'text/plain',

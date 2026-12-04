@@ -21,7 +21,7 @@ export function createResultHost(
       const saved = results.publish(db, {
         teamId: agent.team.id,
         agentId: agent.agent.id,
-        sessionId: conversationId,
+        conversationId: conversationId,
         toolCallId: input.toolCallId,
         name: input.name,
         mimeType: input.mimeType,

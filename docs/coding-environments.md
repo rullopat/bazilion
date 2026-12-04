@@ -148,7 +148,7 @@ Agents. HTTP: `GET /api/agents/:id/jobs`,
 
 ## Dangerous-command approval
 
-`BAZILION_BASH_APPROVAL` (**Dangerous commands** on the Commands card): `off` runs them, `dangerous`
+`BAZILION_BASH_APPROVAL` (**Dangerous commands** on the Commands card): `off` runs them, `ask`
 asks you, and `review` asks a review model first. Commands a classifier flags pause for a decision:
 credential paths, recursive deletes or permission changes outside the Team, piping a download into
 a shell, uploads to remote hosts, `sudo` and environment dumps. The web chat shows **Allow once** /
@@ -167,13 +167,13 @@ and lets you change it. A rule applies only to a single simple command: one join
 **Commands allowed without asking** on the Tools page, with **Remove**, and in the CLI:
 
 ```sh
-bazilion approval rules [--agent <id>]
-bazilion approval rm <rule-id>
+bazilion approval rule list [--agent <agent>]
+bazilion approval rule rm <rule-id>
 ```
 
 With `review`, a flagged command first goes to the **Command review** model (Setup → Models, or
 `BAZILION_COMMAND_REVIEW_MODEL` as `provider:model`), which allows it, refuses it or passes it to
-you; the card shows what it said. What it passes on asks you as with `dangerous`, and is denied
+you; the card shows what it said. What it passes on asks you as with `ask`, and is denied
 when nobody can answer. A model that cannot be reached, or whose answer cannot be read, passes the
 command on. Without a review model chosen, `review` asks you.
 

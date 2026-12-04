@@ -110,10 +110,10 @@ test('a value is checked before it is stored', async () => {
     'BAZILION_BROWSER_ENABLED must be true or false',
   )
   expect(await refused('BAZILION_BASH_APPROVAL', 'true')).toBe(
-    'BAZILION_BASH_APPROVAL must be one of: off, dangerous, review',
+    'BAZILION_BASH_APPROVAL must be one of: off, ask, review',
   )
-  expect(await refused('BAZILION_WEB_SEARCH_ROUTE', 'google')).toBe(
-    'BAZILION_WEB_SEARCH_ROUTE must be one of: auto, brave, searxng, tavily, exa, native, off',
+  expect(await refused('BAZILION_WEB_SEARCH', 'google')).toBe(
+    'BAZILION_WEB_SEARCH must be one of: auto, brave, searxng, tavily, exa, native, off',
   )
   expect(await refused('BAZILION_BROWSER_IDLE_MS', '15 minutes')).toBe(
     'BAZILION_BROWSER_IDLE_MS must be a whole number',
@@ -136,13 +136,15 @@ test('a value is checked before it is stored', async () => {
     ((await (await set('BAZILION_BROWSER_ENABLED', 'No')).json()) as ServiceFieldState).value,
   ).toBe('false')
   expect(
-    ((await (await set('BAZILION_BROWSER_ATTACH', 'yes')).json()) as ServiceFieldState).value,
-  ).toBe('true')
+    ((await (await set('BAZILION_BROWSER', 'chrome')).json()) as ServiceFieldState).value,
+  ).toBe('chrome')
+  // A choice takes its own values, not a yes.
+  expect((await set('BAZILION_BROWSER', 'yes')).status).toBe(400)
   expect((await set('BAZILION_BROWSER_MAX_SESSIONS', '8')).status).toBe(200)
   expect((await set('SEARXNG_URL', ' https://searx.example.com ')).status).toBe(200)
   expect(openConfig(env.db).getAll()).toEqual({
     BAZILION_BROWSER_ENABLED: 'false',
-    BAZILION_BROWSER_ATTACH: 'true',
+    BAZILION_BROWSER: 'chrome',
     BAZILION_BROWSER_MAX_SESSIONS: '8',
     SEARXNG_URL: 'https://searx.example.com',
   })
@@ -156,7 +158,7 @@ test('a value is checked before it is stored', async () => {
 
 test('a card is saved whole or not at all', async () => {
   const mixed = await save({
-    BAZILION_WEB_SEARCH_ROUTE: 'brave',
+    BAZILION_WEB_SEARCH: 'brave',
     BRAVE_API_KEY: 'BSA-private-key-123',
     SEARXNG_URL: 'not an address',
     NOT_A_SETTING: 'x',
@@ -171,7 +173,7 @@ test('a card is saved whole or not at all', async () => {
   expect((await configRouter.request('/fields', json('PUT', { values: ['x'] }))).status).toBe(400)
 
   const saved = await save({
-    BAZILION_WEB_SEARCH_ROUTE: 'brave',
+    BAZILION_WEB_SEARCH: 'brave',
     BRAVE_API_KEY: ' BSA-private-key-123 ',
   })
   expect(saved.status).toBe(200)
@@ -185,39 +187,39 @@ test('a card is saved whole or not at all', async () => {
 
 test('web search says what is in effect and what each choice would meet', async () => {
   let search = await tool('web-search')
-  expect(optionNote(search, 'BAZILION_WEB_SEARCH_ROUTE', 'auto')).toMatchObject({
+  expect(optionNote(search, 'BAZILION_WEB_SEARCH', 'auto')).toMatchObject({
     tone: 'warning',
     text: expect.stringContaining('save a Brave, Tavily or Exa key or a SearXNG address'),
   })
-  expect(optionNote(search, 'BAZILION_WEB_SEARCH_ROUTE', 'brave')).toEqual({
+  expect(optionNote(search, 'BAZILION_WEB_SEARCH', 'brave')).toEqual({
     text: 'No Brave API key is saved yet.',
     tone: 'warning',
   })
-  expect(optionNote(search, 'BAZILION_WEB_SEARCH_ROUTE', 'off')).toBeUndefined()
+  expect(optionNote(search, 'BAZILION_WEB_SEARCH', 'off')).toBeUndefined()
 
-  await save({ BAZILION_WEB_SEARCH_ROUTE: 'searxng' })
+  await save({ BAZILION_WEB_SEARCH: 'searxng' })
   expect((await tool('web-search')).state).toEqual({ label: 'Needs an address', tone: 'warning' })
   await save({ SEARXNG_URL: 'https://searx.example.com' })
   search = await tool('web-search')
   expect(search.state).toEqual({ label: 'Using SearXNG', tone: 'on' })
-  expect(optionNote(search, 'BAZILION_WEB_SEARCH_ROUTE', 'searxng')).toBeUndefined()
-  expect(optionNote(search, 'BAZILION_WEB_SEARCH_ROUTE', 'auto')).toEqual({
+  expect(optionNote(search, 'BAZILION_WEB_SEARCH', 'searxng')).toBeUndefined()
+  expect(optionNote(search, 'BAZILION_WEB_SEARCH', 'auto')).toEqual({
     text: 'Now: SearXNG.',
     tone: 'ok',
   })
 
-  await save({ BAZILION_WEB_SEARCH_ROUTE: 'tavily' })
+  await save({ BAZILION_WEB_SEARCH: 'tavily' })
   expect((await tool('web-search')).state).toEqual({ label: 'Needs a Tavily key', tone: 'warning' })
   await save({ TAVILY_API_KEY: 'tvly-test' })
   expect((await tool('web-search')).state).toEqual({ label: 'Using Tavily', tone: 'on' })
-  await save({ BAZILION_WEB_SEARCH_ROUTE: 'exa', EXA_API_KEY: 'exa-test' })
+  await save({ BAZILION_WEB_SEARCH: 'exa', EXA_API_KEY: 'exa-test' })
   expect((await tool('web-search')).state).toEqual({ label: 'Using Exa', tone: 'on' })
 
-  await save({ BAZILION_WEB_SEARCH_ROUTE: 'off' })
+  await save({ BAZILION_WEB_SEARCH: 'off' })
   expect((await tool('web-search')).state).toEqual({ label: 'Off', tone: 'off' })
 
   // An OpenAI model in Chat brings its own search.
-  await save({ BAZILION_WEB_SEARCH_ROUTE: 'native' })
+  await save({ BAZILION_WEB_SEARCH: 'native' })
   expect((await tool('web-search')).state?.tone).toBe('warning')
   openSecrets(env.db, 'test-only').set('OPENAI_API_KEY', 'sk-test')
   providerStateRepo.setEnabled(env.db, 'openai', true)
@@ -263,7 +265,7 @@ test('commands say where they run, and whether Docker is ready before it is chos
   ).toBe('Docker is installed but not running. Start it, then open this page again.')
   expect(await meets('permission denied')).toBe('Docker could not be used: permission denied')
 
-  await save({ BAZILION_BASH_SANDBOX: 'docker', BAZILION_BASH_APPROVAL: 'dangerous' })
+  await save({ BAZILION_BASH_SANDBOX: 'docker', BAZILION_BASH_APPROVAL: 'ask' })
   commands = await tool('commands')
   expect(commands.state).toEqual({ label: 'Docker is not ready', tone: 'warning' })
   expect(commands.note).toBe('Agents cannot run commands until this is put right.')
@@ -281,7 +283,7 @@ test('commands say where they run, and whether Docker is ready before it is chos
 
 test('the browser and page reader follow their settings', async () => {
   await save({
-    BAZILION_BROWSER_ATTACH: 'true',
+    BAZILION_BROWSER: 'chrome',
     BAZILION_BROWSER_IDLE_MS: '300000',
     FIRECRAWL_API_KEY: 'fc-key-12345',
   })
@@ -297,9 +299,9 @@ test('the browser and page reader follow their settings', async () => {
 })
 
 test('the daemon’s environment wins over what is stored, and the page says so', async () => {
-  await save({ BAZILION_BROWSER_HEADLESS: 'true', BAZILION_WEB_SEARCH_ROUTE: 'off' })
+  await save({ BAZILION_BROWSER_HEADLESS: 'true', BAZILION_WEB_SEARCH: 'off' })
   vi.stubEnv('BAZILION_BROWSER_HEADLESS', 'no')
-  vi.stubEnv('BAZILION_WEB_SEARCH_ROUTE', 'brave')
+  vi.stubEnv('BAZILION_WEB_SEARCH', 'brave')
   vi.stubEnv('BRAVE_API_KEY', 'BSA-from-the-environment')
   const browser = await tool('browser')
   expect(field(browser, 'BAZILION_BROWSER_HEADLESS')).toMatchObject({
@@ -352,9 +354,9 @@ test('a stored value is read the way the daemon reads it', () => {
   expect(effectiveValue(yesNo, '')).toBe('true')
   expect(effectiveValue(yesNo, 'OFF')).toBe('false')
   expect(effectiveValue(yesNo, 'anything else')).toBe('true')
-  const approval = { type: 'switch', on: 'dangerous', off: 'off', default: false } as const
+  const approval = { type: 'switch', on: 'ask', off: 'off', default: false } as const
   expect(effectiveValue(approval, '')).toBe('off')
-  expect(effectiveValue(approval, 'dangerous')).toBe('dangerous')
+  expect(effectiveValue(approval, 'ask')).toBe('ask')
   const minutes = { type: 'number', default: 900_000, min: 60_000, max: 86_400_000 } as const
   expect(effectiveValue(minutes, 'soon')).toBe('900000')
   expect(effectiveValue(minutes, '0')).toBe('900000')

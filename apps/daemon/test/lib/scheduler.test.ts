@@ -769,7 +769,7 @@ describe('scheduler', () => {
       finishedAt: expect.any(Number),
     })
     const failureItem = projectAttention(env.db, { state: 'open', limit: 100 }).items.find(
-      (item) => item.kind === 'trigger_failure' && item.sourceId === dispatch.id,
+      (item) => item.kind === 'schedule_failure' && item.sourceId === dispatch.id,
     )
     expect(failureItem?.severity).toBe('error')
     expect(failureItem?.diagnostic).toBe('provider unavailable')

@@ -368,6 +368,80 @@ test("Bazilion's own settings keep their values under their BAZILION_ names", ()
   }
 })
 
+test('the names 1.0 keeps: Attention kinds, the browser choice, approval and web search', () => {
+  const path = join(home, 'bazilion.db')
+  writeUnversionedHome(path)
+  const seed = openDb(path)
+  seed.raw.exec(`
+    INSERT INTO config (key, value, updated_at) VALUES
+      ('BROWSER_ATTACH', 'true', 1), ('BAZILION_BASH_APPROVAL', 'dangerous', 1),
+      ('BAZILION_WEB_SEARCH_ROUTE', 'brave', 1);
+    INSERT INTO attention_acknowledgements (source_kind, source_id, acknowledged_at) VALUES
+      ('trigger_failure', 'run-1', 5), ('agent_loop_break', 'stop-1', 6), ('turn_failure', 't', 7);
+    INSERT INTO attention_notified (source_kind, source_id, notified_at) VALUES
+      ('agent_loop_break', 'stop-2', 8);
+    INSERT INTO notification_settings (singleton, enabled, kinds_json, timezone)
+      VALUES (1, 1, '["turn_failure","trigger_failure","agent_loop_break"]', 'UTC');
+  `)
+  seed.close()
+  const db = openDb(path)
+  try {
+    initSchema(db, { copyDir: join(home, 'upgrades') })
+    const config = Object.fromEntries(
+      openConfig(db)
+        .list()
+        .map((row) => [row.key, row.value]),
+    )
+    expect(config).toMatchObject({
+      BAZILION_BROWSER: 'chrome',
+      BAZILION_BASH_APPROVAL: 'ask',
+      BAZILION_WEB_SEARCH: 'brave',
+    })
+    expect(config).not.toHaveProperty('BAZILION_BROWSER_ATTACH')
+    expect(config).not.toHaveProperty('BAZILION_WEB_SEARCH_ROUTE')
+    expect(
+      db.raw
+        .query<{ k: string }, []>(
+          "SELECT source_kind || ':' || source_id k FROM attention_acknowledgements ORDER BY k",
+        )
+        .all()
+        .map((row) => row.k),
+    ).toEqual(['exchange_stopped:stop-1', 'schedule_failure:run-1', 'turn_failure:t'])
+    expect(
+      db.raw.query<{ source_kind: string }, []>('SELECT source_kind FROM attention_notified').get()
+        ?.source_kind,
+    ).toBe('exchange_stopped')
+    expect(
+      db.raw.query<{ kinds_json: string }, []>('SELECT kinds_json FROM notification_settings').get()
+        ?.kinds_json,
+    ).toBe('["turn_failure","schedule_failure","exchange_stopped"]')
+  } finally {
+    db.close()
+  }
+})
+
+test.each([
+  ['false', 'own'],
+  ['', 'own'],
+  ['off', 'own'],
+  ['yes', 'chrome'],
+])('a browser choice stored as "%s" becomes %s', (stored, now) => {
+  const path = join(home, 'bazilion.db')
+  writeUnversionedHome(path)
+  const seed = openDb(path)
+  seed.raw
+    .query("INSERT INTO config (key, value, updated_at) VALUES ('BROWSER_ATTACH', ?, 1)")
+    .run(stored)
+  seed.close()
+  const db = openDb(path)
+  try {
+    initSchema(db, { copyDir: join(home, 'upgrades') })
+    expect(openConfig(db).get('BAZILION_BROWSER')).toBe(now)
+  } finally {
+    db.close()
+  }
+})
+
 test('a home without a Default Team, or with an empty one, starts with no About you', () => {
   for (const [name, defaultTeam] of [
     ['none', ''],
@@ -636,6 +710,8 @@ const SHIPPED_MIGRATIONS: Record<string, string> = {
   // 0.76.0: a message keeps the conversation it was sent from.
   '012-message-conversation.sql':
     'afd7801e04d502b78fd4213bf2fc62caf673fbe0890445d23a78d4cd304f3ad7',
+  // 0.77.0: the names 1.0 keeps (Attention kinds, the browser choice, approval, web search).
+  '013-names-before-1-0.sql': '89c398743da0eb2fa494621704774030098d7f072821e2516c40f7e060972313',
 }
 
 test('migrations that releases shipped are unchanged', () => {

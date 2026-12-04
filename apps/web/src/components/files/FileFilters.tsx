@@ -70,7 +70,7 @@ export function useFileFilters(team: Team): FileFilterState {
   const filter: ResultFilter = who.startsWith('agent:')
     ? { agentId: who.slice('agent:'.length) }
     : who === 'conversation' && conversationId
-      ? { sessionId: conversationId }
+      ? { conversationId: conversationId }
       : {}
   return {
     kind,

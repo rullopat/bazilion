@@ -70,7 +70,7 @@ function describeSearch(db: BazilionDb, env: NodeJS.ProcessEnv, authToken: strin
             ? 'Now: the model’s own search, for Agents on OpenAI or ChatGPT models.'
             : 'Now: nothing. Only OpenAI and ChatGPT models search by themselves, and none is in Chat: save a Brave, Tavily or Exa key or a SearXNG address.'
   const options: Described['options'] = {
-    BAZILION_WEB_SEARCH_ROUTE: {
+    BAZILION_WEB_SEARCH: {
       auto: {
         text: automatic,
         tone: brave || searxng || tavily || exa || own ? 'ok' : 'warning',
@@ -91,7 +91,7 @@ function describeSearch(db: BazilionDb, env: NodeJS.ProcessEnv, authToken: strin
           }),
     },
   }
-  const route = env.BAZILION_WEB_SEARCH_ROUTE?.trim() || 'auto'
+  const route = env.BAZILION_WEB_SEARCH?.trim() || 'auto'
   const described = ((): Described => {
     switch (route) {
       case 'off':
@@ -164,7 +164,7 @@ async function describeCommands(env: NodeJS.ProcessEnv, said: boolean): Promise<
     ? { text: `Docker is running and has the image ${image}.`, tone: 'ok' }
     : { text: dockerProblem(docker.error, image), tone: 'warning' }
   const asks =
-    config.approvalMode === 'dangerous'
+    config.approvalMode === 'ask'
       ? ', asks first'
       : config.approvalMode === 'review'
         ? ', reviewed first'

@@ -1,8 +1,9 @@
 import { isTextPreview } from '@bazilion/api-types'
+import { DomainError } from '../core/errors.ts'
 import * as results from '../core/repos/results.ts'
 import { getCtx } from '../lib/ctx.ts'
 import { zipStream } from '../lib/zip.ts'
-import { newRouter } from './http.ts'
+import { newRouter, routeAgentRef } from './http.ts'
 
 /** Saved results: list, metadata, download, archive, preview, delete. Agents save them during turns. */
 export const resultsRouter = newRouter()
@@ -30,24 +31,38 @@ resultsRouter.get('/', (c) => {
   return c.json(
     results.list(getCtx().db, {
       teamId: c.req.query('teamId'),
-      agentId: c.req.query('agentId'),
-      sessionId: c.req.query('sessionId'),
+      agentId: agentFilter(c.req.query('agentId')),
+      conversationId: c.req.query('conversationId'),
       limit,
       offset,
     }),
   )
 })
 
+/**
+ * An Agent named by id, prefix or unique name, as everywhere else; undefined when none is. A saved
+ * file outlives its Agent, so the id of one deleted since still names its files.
+ */
+function agentFilter(ref: string | undefined): string | undefined {
+  if (!ref) return undefined
+  try {
+    return routeAgentRef(ref).id
+  } catch (error) {
+    if (error instanceof DomainError && error.message.startsWith('agent not found')) return ref
+    throw error
+  }
+}
+
 // Every saved file of a Team, an Agent or a conversation as one zip. Registered before `/:id`.
 resultsRouter.get('/archive', (c) => {
   const db = getCtx().db
   const filter = {
     teamId: c.req.query('teamId'),
-    agentId: c.req.query('agentId'),
-    sessionId: c.req.query('sessionId'),
+    agentId: agentFilter(c.req.query('agentId')),
+    conversationId: c.req.query('conversationId'),
   }
-  if (!filter.teamId && !filter.agentId && !filter.sessionId) {
-    return c.json({ error: 'teamId, agentId or sessionId is required' }, 400)
+  if (!filter.teamId && !filter.agentId && !filter.conversationId) {
+    return c.json({ error: 'teamId, agentId or conversationId is required' }, 400)
   }
   const selected = results.listForArchive(db, filter, MAX_ARCHIVE_BYTES)
   if (selected.truncated) {

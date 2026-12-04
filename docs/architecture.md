@@ -55,8 +55,8 @@ helpers (pidfile, schema), and CLI tests reach into the daemon for setup.
 
 | Data | Lives in | Written by |
 | --- | --- | --- |
-| Agent documents | `agents/<id>/` | Copied from the Profile at spawn; the Agent edits them with `home_write` and `home_edit`. `BOOTSTRAP.md` is read-only to it and removed by `bootstrap_done` |
-| Profile documents | `profiles/<id>/` | You; existing Agents keep their own copies |
+| Agent documents | `agents/<id>/` | Copied from the Agent template at spawn; the Agent edits them with `home_write` and `home_edit`. `BOOTSTRAP.md` is read-only to it and removed by `bootstrap_done` |
+| Agent template documents | `profiles/<id>/` | You; existing Agents keep their own copies |
 | About you | `about_you` | You (Setup → About you, `bazilion about-you`); Agents through `user_md_get` / `user_md_write` with an etag ([About you](about-you.md)) |
 | A Team's notes about you | `teams.user_md` | You (the Team's sheet, `bazilion team about-you`); its Agents through the same tools, part `team` |
 | Skills | `skills/<name>/`; who wrote one in `skill_meta` | Imports; an Agent's `skill_write` for a skill of its own; your edits under Manage → Skills ([skills](skills.md)) |
@@ -109,7 +109,7 @@ bootstrap token cannot be revoked; it can be replaced (below).
   enabled provider has a saved model and it has been said where commands run
   (`BAZILION_BASH_SANDBOX`, which a new home is asked and never assumes), the API answers 409
   except for configuration, auth, token, session and provider-test routes, and the web UI shows
-  `/welcome`. The first working provider creates the `default` Profile and the `default` Team.
+  `/welcome`. The first working provider creates the `default` Agent template and the `default` Team.
   A home that already has Agents is past that question (`core/setup.ts`).
 - The web gateway checks Host and Origin, drops forwarding headers it does not expect, caps
   request bodies (64 KiB without a credential, 64 MiB with one) and requires the CSRF header for
@@ -128,7 +128,7 @@ what all of this protects.
 
 ## Turns
 
-Every turn, whatever started it (web or CLI chat, a follow-up, Telegram, a trigger or an inbox
+Every turn, whatever started it (web or CLI chat, a follow-up, Telegram, a schedule or an inbox
 wake), is prepared and run the same way: the daemon resolves the Agent and its conversation,
 starts a worker, hands it the turn on stdin and streams its NDJSON frames back. The worker has no
 database handle; messaging, results, questions, search, image generation, browser and MCP calls go
@@ -153,7 +153,7 @@ token over IPC.
   policy. Agents message each other through the mailbox; [Team Policy](team-policy.md) limits who
   may message whom; an exchange whose Agents repeat themselves stops, and you can stop one.
 - **Scheduling.** An in-process scheduler (5 s tick) fires interval and cron triggers and wakes
-  Agents that have unread mail. Each trigger occurrence runs at most once and is never retried.
+  Agents that have unread mail. Each run of a schedule happens at most once and is never retried.
 - **Long-lived resources.** Browsers and MCP connections live in the daemon across turns and are
   reached from workers through IPC proxies. See [managed browser](browser-research.md) and
   [MCP](mcp.md).

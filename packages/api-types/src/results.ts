@@ -4,7 +4,7 @@ export interface AgentResult {
   teamId: string
   agentId: string
   /** The conversation it was delivered in. */
-  sessionId: string
+  conversationId: string
   toolCallId: string
   /** Position among the images of one image_generate call; 0 otherwise. */
   sourceIndex: number
@@ -13,7 +13,7 @@ export interface AgentResult {
   byteLength: number
   sha256: string
   /** The model that made it (a picture, a video, a sound, speech); null for delivered files. */
-  imageModel: string | null
+  model: string | null
   createdAt: number
 }
 

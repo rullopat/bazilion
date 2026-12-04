@@ -17,14 +17,14 @@ test('auto picks Brave, then SearXNG, then the hosted search of an OpenAI or Cha
   })
   expect(searchRoute({}, 'openai-codex:gpt-6-astra', true)).toEqual({ backend: 'openai-codex' })
   expect(searchRoute({}, 'lmstudio:m', true).backend).toBeNull()
-  expect(searchRoute({ ...brave, BAZILION_WEB_SEARCH_ROUTE: 'off' }, 'lmstudio:m', false)).toEqual({
+  expect(searchRoute({ ...brave, BAZILION_WEB_SEARCH: 'off' }, 'lmstudio:m', false)).toEqual({
     backend: null,
     reason: 'Web search is off.',
   })
-  expect(searchRoute({ BAZILION_WEB_SEARCH_ROUTE: 'searxng' }, 'm:m', false).backend).toBeNull()
+  expect(searchRoute({ BAZILION_WEB_SEARCH: 'searxng' }, 'm:m', false).backend).toBeNull()
   expect(
     searchRoute(
-      { ...brave, OPENAI_API_KEY: 'sk', BAZILION_WEB_SEARCH_ROUTE: 'native' },
+      { ...brave, OPENAI_API_KEY: 'sk', BAZILION_WEB_SEARCH: 'native' },
       'openai:x',
       false,
     ),
@@ -217,7 +217,7 @@ test('auto takes Tavily, then Exa, after Brave and SearXNG', () => {
     backend: 'tavily',
   })
   expect(searchRoute({ EXA_API_KEY: 'e' }, 'lmstudio:m', false)).toEqual({ backend: 'exa' })
-  expect(searchRoute({ BAZILION_WEB_SEARCH_ROUTE: 'exa' }, 'lmstudio:m', false)).toEqual({
+  expect(searchRoute({ BAZILION_WEB_SEARCH: 'exa' }, 'lmstudio:m', false)).toEqual({
     backend: null,
     reason: 'Exa search needs EXA_API_KEY.',
   })

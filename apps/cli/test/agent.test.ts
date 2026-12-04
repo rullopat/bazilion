@@ -131,13 +131,13 @@ test('agent lifecycle: spawn -> archive -> unarchive -> delete', async () => {
   expect(r.stderr + r.stdout).toContain('not archived')
 
   // delete -> gone completely
-  r = await server.cli(['agent', 'delete', id])
+  r = await server.cli(['agent', 'rm', id, '--yes'])
   expect(r.exitCode).toBe(0)
   r = await server.cli(['agent', 'list', '--all'])
   expect(r.stdout).not.toContain('lifecycle')
 
   // second delete fails
-  r = await server.cli(['agent', 'delete', id])
+  r = await server.cli(['agent', 'rm', id, '--yes'])
   expect(r.exitCode).not.toBe(0)
 })
 
@@ -152,7 +152,7 @@ test('deleting an agent with a mailbox history succeeds', async () => {
   await server.cli(['send', b, a, 'hi back'])
 
   // Delete the receiver — would fail before the FK-aware delete fix
-  r = await server.cli(['agent', 'delete', b])
+  r = await server.cli(['agent', 'rm', b, '--yes'])
   expect(r.exitCode).toBe(0)
 
   // Sender still exists; their inbox is now empty (message from b was purged)

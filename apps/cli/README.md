@@ -36,7 +36,7 @@ bazilion provider chatgpt login                         # use your ChatGPT accou
 bazilion config set ANTHROPIC_API_KEY sk-ant-…     # (encrypted; /config keeps it out of history)
 
 bazilion provider enable anthropic
-bazilion provider models-set anthropic claude-opus-5
+bazilion provider models anthropic claude-opus-5
 bazilion config set BAZILION_BASH_SANDBOX docker    # or off: commands on this computer, as you
 
 bazilion agent spawn --template default --name first
@@ -52,7 +52,7 @@ bazilion agent chat <agent-id> --message "say hi"   # one turn; the web UI is th
 bazilion team add my-app --link ~/code/my-app   # a Team working in an existing project
 bazilion agent move <agent-id> my-app
 bazilion schedule add <agent-id> --cron "0 9 * * 1-5" --message "Plan the day"
-bazilion mcp add files --command npx --args "-y @modelcontextprotocol/server-filesystem /tmp"
+bazilion mcp add files --command npx --arg -y --arg @modelcontextprotocol/server-filesystem --arg /tmp
 bazilion backup create --recipient age1…         # encrypted online backup
 bazilion uninstall                               # reset the home (keeps skills)
 ```

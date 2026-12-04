@@ -1,5 +1,5 @@
 // The commands each Agent may run without asking: kept from an approval with "Always for this
-// Agent", until they are removed here or with `bazilion approval rm`.
+// Agent", until they are removed here or with `bazilion approval rule rm`.
 
 import type { Agent, CommandRule, ListCommandRulesResponse } from '@bazilion/api-types'
 import { ShieldCheck } from 'lucide-react'

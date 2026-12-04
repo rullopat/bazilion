@@ -103,7 +103,7 @@ describe('a Telegram send failure stays visible', () => {
     )
     notificationSettings.save(
       env.db,
-      { enabled: true, kinds: ['trigger_failure'], timezone: 'UTC', quietHours: null },
+      { enabled: true, kinds: ['schedule_failure'], timezone: 'UTC', quietHours: null },
       1,
     )
     openConfig(env.db).set('TELEGRAM_SERVICE_TOPIC_ID', '7')
@@ -131,6 +131,6 @@ describe('a Telegram send failure stays visible', () => {
     expect(sendMessage).toHaveBeenCalledTimes(2)
     expect(notificationSettings.notifiedKeys(env.db).size).toBe(0)
     const stillOpen = projectAttention(env.db, { state: 'open', limit: 100 }).items
-    expect(stillOpen.some((i) => i.kind === 'trigger_failure' && i.sourceId === 'run')).toBe(true)
+    expect(stillOpen.some((i) => i.kind === 'schedule_failure' && i.sourceId === 'run')).toBe(true)
   })
 })

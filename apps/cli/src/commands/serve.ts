@@ -19,13 +19,17 @@ export function nodeArgs(entry: string): string[] {
 export const serveCommand = defineCommand({
   meta: {
     name: 'serve',
-    description: 'Start the bazilion daemon (HTTP API)',
+    description: 'Start the daemon alone (the HTTP API), without the web UI',
   },
   args: {
-    port: { type: 'string', description: `Port (default ${DEFAULT_DAEMON_PORT})` },
-    host: {
+    'daemon-port': {
       type: 'string',
-      description: 'Host (default 127.0.0.1). Put a TLS proxy in front before binding 0.0.0.0',
+      description: `Daemon port (default ${DEFAULT_DAEMON_PORT}), as for \`bazilion dashboard\``,
+    },
+    'daemon-host': {
+      type: 'string',
+      description:
+        'Daemon host (default 127.0.0.1). Put a TLS proxy in front before binding 0.0.0.0',
     },
   },
   async run({ args }) {
@@ -35,8 +39,8 @@ export const serveCommand = defineCommand({
       ...process.env,
       BAZILION_UPDATER: JSON.stringify(updaterFor(describeInstall(), false)),
     }
-    if (args.port) env.BAZILION_DAEMON_PORT = args.port
-    if (args.host) env.BAZILION_DAEMON_HOST = args.host
+    if (args['daemon-port']) env.BAZILION_DAEMON_PORT = args['daemon-port']
+    if (args['daemon-host']) env.BAZILION_DAEMON_HOST = args['daemon-host']
     console.log("web UI: run 'bazilion dashboard' (it reuses this daemon)")
 
     // The daemon prints its own startup log and handles SIGINT/SIGTERM; Ctrl+C reaches it

@@ -1,4 +1,4 @@
-// One persistent browser per agent (or, with BAZILION_BROWSER_ATTACH, one set of tabs per agent in a
+// One persistent browser per agent (or, with BAZILION_BROWSER=chrome, one set of tabs per agent in a
 // browser that is already running), held in the daemon's resource registry so
 // cookies, logins and open tabs survive across turns. The worker's `browser_*`
 // tools reach it over IPC (`host.ts`); every call runs here, one at a time per

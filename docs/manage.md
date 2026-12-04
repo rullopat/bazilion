@@ -10,9 +10,9 @@ with the reason.
 
 | Page | Address | What you do there | CLI |
 | --- | --- | --- | --- |
-| Agents | `/agents` | Find an Agent, add one, archive, restore, move to another Team, delete | `bazilion agent list\|spawn\|archive\|unarchive\|move\|delete` |
+| Agents | `/agents` | Find an Agent, add one, archive, restore, move to another Team, delete | `bazilion agent list\|spawn\|archive\|unarchive\|move\|rm` |
 | Teams | `/teams` | Create a Team in a new folder or on a project folder; remove an empty one | `bazilion team add\|list\|rm` |
-| Agent templates | `/templates/agents` | Create a template; edit its settings and files; add an Agent from it; delete an unused one | `bazilion agent-template create\|list\|show\|edit\|update\|delete` |
+| Agent templates | `/templates/agents` | Create a template; edit its settings and files; add an Agent from it; delete an unused one | `bazilion agent-template create\|list\|show\|edit\|file\|rm` |
 | Team templates | `/templates/teams` | Create a roster; arrange its Agents and connections; use it for a Team | `bazilion team-template list\|create\|show\|spawn\|rm` |
 | Skills | `/skills` | Import from OpenClaw, a folder or a ZIP file; see what Agents wrote for themselves; read and edit a skill; read the scan's findings; remove ([skills](skills.md)) | `bazilion skill list\|show\|set\|import\|rm` |
 | Usage | `/usage` | Tokens and money per day, Team, Agent and model ([usage](usage.md)) | `bazilion usage` |

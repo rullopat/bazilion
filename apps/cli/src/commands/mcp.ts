@@ -8,10 +8,20 @@ import {
 } from '@bazilion/api-types'
 import { defineCommand } from 'citty'
 import { createClient } from '../client.ts'
-import { apiPath, positional, printJson, printRows } from '../command-helpers.ts'
+import {
+  apiPath,
+  askFirst,
+  askSecret,
+  jsonFlag,
+  positional,
+  printJson,
+  printRows,
+  yesFlag,
+} from '../command-helpers.ts'
+import { UsageError } from '../errors.ts'
 import { collectFlagValues } from '../repeatable-args.ts'
 
-const serverArg = positional('MCP server id')
+const serverArg = positional('MCP server name or id')
 
 function serverRow(s: McpServer): string[] {
   const where = s.transport === 'stdio' ? `${s.command} ${s.args.join(' ')}`.trim() : (s.url ?? '')
@@ -25,12 +35,15 @@ function serverRow(s: McpServer): string[] {
   ]
 }
 
-/** `NAME=value` flags as an object; a bare `NAME` (for --unset-env) maps to null. */
-function envFlags(
+/**
+ * `NAME=value` flags as an object; a bare `NAME` (for --unset-env) maps to null. A bare `NAME` for
+ * --env is asked for without echo: a key on the command line would be in the shell's history.
+ */
+async function envFlags(
   raw: readonly string[],
   name: string,
   unset = false,
-): Record<string, string | null> {
+): Promise<Record<string, string | null>> {
   const env: Record<string, string | null> = {}
   for (const value of collectFlagValues(raw, name)) {
     if (unset) {
@@ -38,8 +51,9 @@ function envFlags(
       continue
     }
     const at = value.indexOf('=')
-    if (at <= 0) throw new Error(`--${name} takes NAME=value, not ${value}`)
-    env[value.slice(0, at)] = value.slice(at + 1)
+    if (at === 0) throw new UsageError(`--${name} takes NAME=value or NAME, not ${value}`)
+    if (at < 0) env[value] = await askSecret(`Value of ${value} (not shown): `)
+    else env[value.slice(0, at)] = value.slice(at + 1)
   }
   return env
 }
@@ -104,29 +118,40 @@ const addCmd = defineCommand({
     option: { type: 'string', description: "A preset's option, e.g. org or post (repeatable)" },
     transport: { type: 'string', description: 'stdio | http (default stdio)' },
     command: { type: 'string', description: 'stdio: executable to run (e.g. npx)' },
-    args: { type: 'string', description: 'stdio: space-separated args (quote the whole string)' },
+    arg: {
+      type: 'string',
+      description:
+        'stdio: one argument of the command, as it is, spaces included (repeatable, in order)',
+    },
     url: { type: 'string', description: 'http: Streamable HTTP endpoint URL' },
-    token: { type: 'string', description: 'http: bearer token (stored encrypted)' },
+    token: { type: 'string', description: 'http: bearer token, stored encrypted' },
+    'ask-token': {
+      type: 'boolean',
+      description: 'http: ask for the bearer token without showing it, instead of --token',
+    },
     env: {
       type: 'string',
-      description: 'stdio: a variable of its own as NAME=value, stored encrypted (repeatable)',
+      description:
+        'stdio: a variable of its own as NAME=value, or NAME to be asked for its value without echo; stored encrypted (repeatable)',
     },
     ...ASK_ARGS,
     disabled: { type: 'boolean', description: 'Create disabled' },
   },
   async run({ args, rawArgs }) {
-    const env = envFlags(rawArgs, 'env')
+    if (args.token !== undefined && args['ask-token']) {
+      throw new UsageError('give --token or --ask-token, not both')
+    }
     let body: McpServerInput
     if (args.preset) {
       const preset = MCP_PRESETS.find((entry) => entry.id === args.preset)
       if (!preset)
-        throw new Error(`no common connection "${args.preset}"; see bazilion mcp presets`)
+        throw new UsageError(`no common connection "${args.preset}"; see bazilion mcp presets`)
       // A preset says how the server runs: these would be ignored.
-      const given = (['transport', 'command', 'args', 'url', 'token'] as const).filter(
-        (flag) => args[flag] !== undefined,
+      const given = (['transport', 'command', 'arg', 'url', 'token', 'ask-token'] as const).filter(
+        (flag) => args[flag] !== undefined && args[flag] !== false,
       )
       if (given.length > 0)
-        throw new Error(
+        throw new UsageError(
           `--preset sets how it runs: leave out ${given.map((f) => `--${f}`).join(', ')}`,
         )
       const chosen = collectFlagValues(rawArgs, 'option')
@@ -137,6 +162,8 @@ const addCmd = defineCommand({
           `${preset.title} has no option ${unknown.join(', ')}${known ? `; its options: ${known}` : ''}`,
         )
       }
+      // Asked for only once the command is known to be right.
+      const env = await envFlags(rawArgs, 'env')
       const values = Object.fromEntries(
         Object.entries(env).filter((pair): pair is [string, string] => pair[1] !== null),
       )
@@ -160,13 +187,18 @@ const addCmd = defineCommand({
         enabled: !args.disabled,
       }
     } else {
+      const env = await envFlags(rawArgs, 'env')
+      // Asked for, so that it is not on the command line.
+      const token = args['ask-token']
+        ? await askSecret('Bearer token (not shown): ')
+        : (args.token ?? undefined)
       body = {
         name: args.name,
         transport: (args.transport ?? 'stdio') as McpTransport,
         command: args.command ?? null,
-        args: args.args ? args.args.split(' ').filter(Boolean) : [],
+        args: collectFlagValues(rawArgs, 'arg'),
         url: args.url ?? null,
-        authToken: args.token ?? undefined,
+        authToken: token,
         ...(Object.keys(env).length > 0 ? { env } : {}),
         enabled: !args.disabled,
       }
@@ -198,12 +230,19 @@ const setCmd = defineCommand({
   meta: { name: 'set', description: "Change a server's own variables or which tools ask first" },
   args: {
     id: serverArg,
-    env: { type: 'string', description: 'Set a variable as NAME=value (repeatable)' },
+    env: {
+      type: 'string',
+      description:
+        'Set a variable as NAME=value, or NAME to be asked for its value without echo (repeatable)',
+    },
     'unset-env': { type: 'string', description: 'Remove a variable by name (repeatable)' },
     ...ASK_ARGS,
   },
   async run({ args, rawArgs }) {
-    const env = { ...envFlags(rawArgs, 'env'), ...envFlags(rawArgs, 'unset-env', true) }
+    const env = {
+      ...(await envFlags(rawArgs, 'env')),
+      ...(await envFlags(rawArgs, 'unset-env', true)),
+    }
     const body: Partial<McpServerInput> = {}
     if (Object.keys(env).length > 0) body.env = env
     const ask = askFlags(args)
@@ -230,19 +269,32 @@ const listCmd = defineCommand({
 
 const showCmd = defineCommand({
   meta: { name: 'show', description: 'Show one MCP server' },
-  args: { id: serverArg },
+  args: { id: serverArg, json: jsonFlag },
   async run({ args }) {
     const { server } = await createClient().get<{ server: McpServer }>(
       apiPath('mcp-servers', args.id),
     )
-    printJson(server)
+    if (args.json) return printJson(server)
+    console.log(`# ${server.name} (${server.id})`)
+    console.log(`state:      ${server.enabled ? 'enabled' : 'disabled'}`)
+    console.log(`transport:  ${server.transport}`)
+    if (server.transport === 'stdio') {
+      console.log(`command:    ${[server.command, ...server.args].filter(Boolean).join(' ')}`)
+    } else {
+      console.log(`url:        ${server.url ?? ''}`)
+      console.log(`token:      ${server.hasAuthToken ? 'stored' : 'none'}`)
+    }
+    console.log(`variables:  ${server.envNames?.join(', ') || '(none)'}`)
+    console.log(`asks first: ${asksLine(server)}`)
   },
 })
 
 const rmCmd = defineCommand({
   meta: { name: 'rm', description: 'Delete an MCP server' },
-  args: { id: serverArg },
+  args: { id: serverArg, yes: yesFlag },
   async run({ args }) {
+    const question = `Delete MCP server ${args.id}, with the keys stored for it?`
+    if (!(await askFirst(args.yes, question))) return console.log('nothing was changed')
     await createClient().del(apiPath('mcp-servers', args.id))
     console.log(`removed MCP server ${args.id}`)
   },

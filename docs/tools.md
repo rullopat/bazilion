@@ -6,7 +6,7 @@ from the next turn on.
 
 | Card | Sets | Guide |
 | --- | --- | --- |
-| Web search | Where searches go: Brave, SearXNG, the model's own search, or off | [web research](web-research.md) |
+| Web search | Where searches go: Brave, SearXNG, Tavily, Exa, the model's own search, or off | [web research](web-research.md) |
 | Web pages | The optional Firecrawl fallback of the page reader | [web research](web-research.md) |
 | Browser | Whether Agents get a browser, and whose | [managed browser](browser-research.md) |
 | Commands | Where shell commands run, and whether dangerous ones ask you, a review model, or nobody | [coding](coding-environments.md) |
@@ -27,8 +27,8 @@ From a terminal, one setting or several together:
 
 ```sh
 bazilion config list                                # every setting, and what is in effect
-bazilion config set BAZILION_WEB_SEARCH_ROUTE brave
-bazilion config set BAZILION_BROWSER_ATTACH=true BAZILION_BROWSER_ATTACH_URL=http://127.0.0.1:9222
+bazilion config set BAZILION_WEB_SEARCH brave
+bazilion config set BAZILION_BROWSER=chrome BAZILION_BROWSER_ATTACH_URL=http://127.0.0.1:9222
 bazilion config rm BAZILION_BROWSER_ATTACH_URL               # back to its default
 ```
 

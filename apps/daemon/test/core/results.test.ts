@@ -16,7 +16,7 @@ beforeEach(() => {
   input = {
     teamId: env.teamId,
     agentId: agent.id,
-    sessionId: 'session-1',
+    conversationId: 'session-1',
     toolCallId: 'call-1',
     name: 'report.txt',
     mimeType: 'text/plain',
@@ -37,7 +37,7 @@ describe('saved results', () => {
     expect(results.get(env.db, saved.id)).toMatchObject({
       sha256: createHash('sha256').update('Original report').digest('hex'),
       sourceIndex: 0,
-      imageModel: null,
+      model: null,
     })
     expect(results.publish(env.db, input).id).toBe(saved.id)
     const second = results.publish(env.db, { ...input, toolCallId: 'call_fixture|fc_fixture' })

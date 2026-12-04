@@ -483,7 +483,7 @@ async function setupPictures(browser: Browser): Promise<void> {
       body: {
         values: {
           BRAVE_API_KEY: 'BSA-not-a-real-key-000000',
-          BAZILION_BASH_APPROVAL: 'dangerous',
+          BAZILION_BASH_APPROVAL: 'ask',
         },
       },
     })

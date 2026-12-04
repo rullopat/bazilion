@@ -6,6 +6,7 @@
 // closes the live connection so the next use reconnects with the new configuration.
 
 import type { McpServer, McpServerInput, McpToolInfo, McpTransport } from '@bazilion/api-types'
+import type { BazilionDb } from '../core/db/client.ts'
 import { mcpServerRepo, openSecrets } from '../core/index.ts'
 import { getCtx } from '../lib/ctx.ts'
 import { closeMcpConnection, listMcpTools } from '../lib/mcp/pool.ts'
@@ -123,20 +124,25 @@ mcpRouter.post('/', async (c) => {
   return c.json({ server: shown(server) }, 201)
 })
 
+/** A server by its id or its name, which is unique: `bazilion mcp test github`. */
+function serverByRef(db: BazilionDb, ref: string): McpServer | null {
+  return mcpServerRepo.get(db, ref) ?? mcpServerRepo.getByName(db, ref)
+}
+
 mcpRouter.get('/:id', (c) => {
   const { db } = getCtx()
-  const server = mcpServerRepo.get(db, c.req.param('id'))
+  const server = serverByRef(db, c.req.param('id'))
   if (!server) return c.json({ error: 'MCP server not found' }, 404)
   return c.json({ server: shown(server) })
 })
 
 mcpRouter.patch('/:id', async (c) => {
-  const id = c.req.param('id')
   const body = await jsonBody<McpServerInput>(c)
   if (!body) return c.json({ error: 'invalid JSON body' }, 400)
   const { db, authToken } = getCtx()
-  const existing = mcpServerRepo.get(db, id)
+  const existing = serverByRef(db, c.req.param('id'))
   if (!existing) return c.json({ error: 'MCP server not found' }, 404)
+  const id = existing.id
 
   // Name/transport changes still need to satisfy the same invariants.
   const merged: McpServerInput = {
@@ -179,9 +185,10 @@ mcpRouter.patch('/:id', async (c) => {
 })
 
 mcpRouter.delete('/:id', async (c) => {
-  const id = c.req.param('id')
   const { db, authToken } = getCtx()
-  if (!mcpServerRepo.get(db, id)) return c.json({ error: 'MCP server not found' }, 404)
+  const found = serverByRef(db, c.req.param('id'))
+  if (!found) return c.json({ error: 'MCP server not found' }, 404)
+  const id = found.id
   await closeMcpConnection(id)
   openSecrets(db, authToken).remove(mcpTokenSecretKey(id))
   removeServerSettings(db, authToken, id)
@@ -190,10 +197,10 @@ mcpRouter.delete('/:id', async (c) => {
 })
 
 mcpRouter.post('/:id/test', async (c) => {
-  const id = c.req.param('id')
   const { db, authToken } = getCtx()
-  const server = mcpServerRepo.get(db, id)
+  const server = serverByRef(db, c.req.param('id'))
   if (!server) return c.json({ error: 'MCP server not found' }, 404)
+  const id = server.id
   // Force a fresh connection so the test reflects the current configuration.
   await closeMcpConnection(id)
   try {

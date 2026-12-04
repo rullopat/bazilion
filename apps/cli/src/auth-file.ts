@@ -7,7 +7,9 @@ export interface AuthFile {
 
 export function readAuthFile(authFile: string): AuthFile {
   if (!existsSync(authFile)) {
-    throw new Error(`${authFile} not found. Start the daemon with \`bazilion serve\` first.`)
+    throw new Error(
+      `${authFile} not found. Start Bazilion once first (\`bazilion dashboard\`, or the Bazilion app).`,
+    )
   }
   const raw = readFileSync(authFile, 'utf8')
   const parsed = JSON.parse(raw) as Partial<AuthFile>

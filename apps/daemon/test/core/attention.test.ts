@@ -61,9 +61,9 @@ test('projects source-owned action items and acknowledgeable terminal signals', 
   const list = projectAttention(db, { state: 'open', limit: 100 })
   expect(list.degraded).toEqual([])
   expect(list.items.map((item) => item.kind)).toEqual([
-    'trigger_failure',
+    'schedule_failure',
     'queue_interrupted',
-    'agent_loop_break',
+    'exchange_stopped',
   ])
   expect(list.items.find((item) => item.kind === 'queue_interrupted')).toMatchObject({
     acknowledgeable: false,
@@ -73,11 +73,11 @@ test('projects source-owned action items and acknowledgeable terminal signals', 
   expect(() => acknowledgeAttention(db, 'queue_interrupted:queue:paused', true)).toThrow(
     'action-required items must be resolved at their source',
   )
-  expect(acknowledgeAttention(db, 'trigger_failure:dispatch', true).acknowledgedAt).not.toBeNull()
+  expect(acknowledgeAttention(db, 'schedule_failure:dispatch', true).acknowledgedAt).not.toBeNull()
   expect(
     projectAttention(db, { state: 'open', limit: 100 }).items.map((item) => item.key),
-  ).not.toContain('trigger_failure:dispatch')
-  expect(acknowledgeAttention(db, 'trigger_failure:dispatch', false).acknowledgedAt).toBeNull()
+  ).not.toContain('schedule_failure:dispatch')
+  expect(acknowledgeAttention(db, 'schedule_failure:dispatch', false).acknowledgedAt).toBeNull()
 })
 
 test('summary matches the open projection and acknowledge-all excludes decisions', () => {
@@ -96,7 +96,7 @@ test('a failed source degrades independently', () => {
   const db = fixture()
   db.raw.run('DROP TABLE trigger_dispatches')
   const list = projectAttention(db, { state: 'open', limit: 100 })
-  expect(list.degraded).toEqual([expect.objectContaining({ kind: 'trigger_failure' })])
+  expect(list.degraded).toEqual([expect.objectContaining({ kind: 'schedule_failure' })])
   expect(list.items.some((item) => item.kind === 'queue_interrupted')).toBe(true)
 })
 

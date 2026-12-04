@@ -114,7 +114,7 @@ function renderProfilePicker(ctx: CommandCtx): CommandResult {
   const replyMarkup: InlineKeyboardMarkup = { inline_keyboard: rows }
 
   return {
-    text: 'Pick a profile for the new agent:',
+    text: 'Pick an Agent template for the new Agent:',
     parseMode: 'HTML',
     replyMarkup,
   }
@@ -123,7 +123,7 @@ function renderProfilePicker(ctx: CommandCtx): CommandResult {
 /** Prompt text rendered after a profile is chosen (typed or tapped). */
 export function namePrompt(profile: Profile): string {
   return (
-    `Profile selected: <code>${htmlEscape(profile.id)}</code> · ${htmlEscape(profile.name)}\n` +
+    `Agent template: <code>${htmlEscape(profile.id)}</code> · ${htmlEscape(profile.name)}\n` +
     'Reply with a name for the new agent, or <code>-</code> to auto-name.'
   )
 }
@@ -183,7 +183,7 @@ export async function spawnAndBind(
   }
 
   return {
-    text: `Spawned <code>${htmlEscape(agent.name)}</code> from profile <code>${htmlEscape(profile.id)}</code>.`,
+    text: `Spawned <code>${htmlEscape(agent.name)}</code> from Agent template <code>${htmlEscape(profile.id)}</code>.`,
     parseMode: 'HTML',
     disableWebPagePreview: true,
     replyMarkup: {

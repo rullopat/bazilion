@@ -38,7 +38,7 @@ export class Daemons {
           // Commands could never run on this computer, a turn searches nothing, and no browser
           // starts: an Agent asked for one word costs one model call.
           BAZILION_BASH_SANDBOX: 'docker',
-          BAZILION_WEB_SEARCH_ROUTE: 'off',
+          BAZILION_WEB_SEARCH: 'off',
           BAZILION_X_SEARCH: 'false',
           BAZILION_BROWSER_ENABLED: 'false',
         },

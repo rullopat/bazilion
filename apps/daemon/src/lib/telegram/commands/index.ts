@@ -24,7 +24,7 @@ import { handle as handleWhoami } from './whoami.ts'
 export const ALL_COMMANDS: readonly CommandDescriptor[] = [
   // Service-chat surface — registered in the slash menu.
   { name: 'talk', description: 'Open or create the topic for an agent', handle: handleTalk },
-  { name: 'spawn', description: 'Create a new agent from a profile', handle: handleSpawn },
+  { name: 'spawn', description: 'Create a new Agent from an Agent template', handle: handleSpawn },
   {
     // Telegram command names allow only [a-z0-9_] — hence the underscore.
     // `spawn-team` is accepted as a typed alias (our parser is lenient).

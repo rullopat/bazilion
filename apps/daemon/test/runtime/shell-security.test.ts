@@ -122,20 +122,20 @@ describe('resolveShellSecurityConfig', () => {
   test('parses dangerous approval, Docker mode and a custom image', () => {
     expect(
       resolveShellSecurityConfig({
-        BAZILION_BASH_APPROVAL: 'dangerous',
+        BAZILION_BASH_APPROVAL: 'ask',
         BAZILION_BASH_SANDBOX: 'docker',
         BAZILION_BASH_SANDBOX_IMAGE: 'registry.example.com:5000/bazilion/bash@sha256:abc123',
       }),
     ).toEqual({
       sandboxMode: 'docker',
-      approvalMode: 'dangerous',
+      approvalMode: 'ask',
       sandboxImage: 'registry.example.com:5000/bazilion/bash@sha256:abc123',
     })
   })
 
   test.each([
-    [{ BAZILION_BASH_APPROVAL: 'true' }, /must be "off", "dangerous" or "review"/],
-    [{ BAZILION_BASH_APPROVAL: 'Dangerous' }, /must be "off", "dangerous" or "review"/],
+    [{ BAZILION_BASH_APPROVAL: 'true' }, /must be "off", "ask" or "review"/],
+    [{ BAZILION_BASH_APPROVAL: 'Dangerous' }, /must be "off", "ask" or "review"/],
     [{ BAZILION_BASH_SANDBOX: 'true' }, /must be "off" or "docker"/],
     [{ BAZILION_BASH_SANDBOX: 'Docker' }, /must be "off" or "docker"/],
     [

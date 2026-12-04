@@ -119,23 +119,16 @@ describe('uninstall', () => {
     expect(result.stdout).toContain(`emptied ${home}`)
   })
 
-  it('asks once and deletes nothing unless the answer is yes', () => {
-    for (const input of ['n\n', '', 'later\n']) {
-      const declined = runUninstall([], home, input)
-      expect(declined.exitCode, declined.stderr).toBe(0)
-      expect(declined.stdout).toContain('aborted')
+  it('asks a terminal only: without one it needs --yes, and deletes nothing', () => {
+    // Scripts and pipes are not asked: a "y" on a pipe is not an answer.
+    for (const input of ['n\n', 'y\n', '']) {
+      const refused = runUninstall([], home, input)
+      expect(refused.exitCode).toBe(2)
+      expect(refused.stderr).toContain('pass --yes')
       expect(existsSync(join(home, 'auth.json'))).toBe(true)
     }
-    const all = runUninstall(['--all'], home, 'n\n')
-    expect(all.stdout).toContain(
-      `delete all Bazilion data in ${home}, installed skills included? [y/N]`,
-    )
-
-    const confirmed = runUninstall([], home, 'y\n')
+    const confirmed = runUninstall(['--yes'], home)
     expect(confirmed.exitCode, confirmed.stderr).toBe(0)
-    expect(confirmed.stdout).toContain(
-      `delete the database, auth.json, profiles, Agents, Teams and browser profiles in ${home}? [y/N]`,
-    )
     expect(readdirSync(home)).toEqual(['skills'])
   })
 

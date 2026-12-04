@@ -61,7 +61,7 @@ export interface HealthReport {
     | {
         ok: true
         sandboxMode: 'off' | 'docker'
-        approvalMode: 'off' | 'dangerous' | 'review'
+        approvalMode: 'off' | 'ask' | 'review'
         sandboxImage: string | null
         hostCodingTools: boolean
         network: 'host' | 'none'

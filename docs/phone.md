@@ -65,9 +65,9 @@ notification is kept for a device that is off for a day, a question no longer th
 test** and **Remove** for each. From a terminal:
 
 ```sh
-bazilion notification devices
+bazilion notification device list
 bazilion notification test                  # to every device; --device <id> for one
-bazilion notification remove-device <id>
+bazilion notification device rm <id>
 ```
 
 A device belongs to the browser session that turned it on. Logging out there, revoking that

@@ -7,7 +7,7 @@ import type {
 } from '@bazilion/api-types'
 import { defineCommand } from 'citty'
 import { createClient } from '../client.ts'
-import { agentArg, apiPath, printRows, teamArg } from '../command-helpers.ts'
+import { agentArg, apiPath, askFirst, printRows, teamArg, yesFlag } from '../command-helpers.ts'
 import { UsageError } from '../errors.ts'
 import { browserCommand } from './agent-browser.ts'
 import { chatCommand } from './agent-chat.ts'
@@ -95,7 +95,11 @@ const listCmd = defineCommand({
   meta: { name: 'list', description: 'List agents' },
   args: {
     all: { type: 'boolean', description: 'Include archived agents' },
-    long: { type: 'boolean', alias: 'l', description: 'Show profile + full UUID columns' },
+    long: {
+      type: 'boolean',
+      alias: 'l',
+      description: 'Also show the Agent template and the full id',
+    },
   },
   async run({ args }) {
     const list = await createClient().get<Agent[]>(
@@ -119,7 +123,7 @@ const showCmd = defineCommand({
     console.log(`# ${r.agent.id}`)
     console.log(`name:    ${r.agent.name}`)
     console.log(`status:  ${r.agent.status}`)
-    console.log(`profile: ${r.profile.id}`)
+    console.log(`template: ${r.profile.id}`)
     console.log(`model:   ${r.model}`)
     console.log(`dir:     ${r.agent.dir}`)
     console.log(`team:   ${r.team.id} ${r.team.path}`)
@@ -147,10 +151,12 @@ const unarchiveCmd = defineCommand({
   },
 })
 
-const deleteCmd = defineCommand({
-  meta: { name: 'delete', description: 'Permanently delete an agent and its data' },
-  args: { id: agentArg },
+const rmCmd = defineCommand({
+  meta: { name: 'rm', description: 'Delete an Agent with its conversations and files, for good' },
+  args: { id: agentArg, yes: yesFlag },
   async run({ args }) {
+    const question = `Delete Agent ${args.id} with its conversations and files, for good?`
+    if (!(await askFirst(args.yes, question))) return console.log('nothing was changed')
     await createClient().del(apiPath('agents', args.id))
     console.log(`deleted agent ${args.id}`)
   },
@@ -218,7 +224,7 @@ export const agentCommand = defineCommand({
     edit: editCmd,
     archive: archiveCmd,
     unarchive: unarchiveCmd,
-    delete: deleteCmd,
+    rm: rmCmd,
     chat: chatCommand,
     ...contextCommands,
     cancel: cancelCmd,

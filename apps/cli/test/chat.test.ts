@@ -191,7 +191,7 @@ async function runInteractiveBashDecision(decision: 'allow' | 'deny'): Promise<{
   approval: CommandApproval
   proofPath: string
 }> {
-  await server.cli(['config', 'set', 'BAZILION_BASH_APPROVAL', 'dangerous'])
+  await server.cli(['config', 'set', 'BAZILION_BASH_APPROVAL', 'ask'])
   const agentId = await spawnLmStudioAgent()
   const agent = resolvedAgent(agentId)
   const proofName = `approval-${decision}-proof.txt`
@@ -404,7 +404,7 @@ test('interactive HTTP denial is streamed to the turn and never executes the com
 })
 
 test('cancelling a turn releases its pending approval and never executes the command', async () => {
-  await server.cli(['config', 'set', 'BAZILION_BASH_APPROVAL', 'dangerous'])
+  await server.cli(['config', 'set', 'BAZILION_BASH_APPROVAL', 'ask'])
   const agentId = await spawnLmStudioAgent()
   const agent = resolvedAgent(agentId)
   const proofPath = join(agent.team.path, 'cancelled-approval-proof.txt')
@@ -474,7 +474,7 @@ test('cancelling a turn releases its pending approval and never executes the com
 })
 
 test('non-TTY CLI turns auto-deny risky bash without waiting for stdin or executing it', async () => {
-  await server.cli(['config', 'set', 'BAZILION_BASH_APPROVAL', 'dangerous'])
+  await server.cli(['config', 'set', 'BAZILION_BASH_APPROVAL', 'ask'])
   const agentId = await spawnLmStudioAgent()
   const agent = resolvedAgent(agentId)
   const proofPath = join(agent.team.path, 'auto-deny-proof.txt')
@@ -889,7 +889,7 @@ test('agent chat-compact summarizes the old head and keeps the recent tail', asy
   const agentId = await spawnLmStudioAgent()
   // A short history fits in what compaction keeps verbatim: nothing to summarize, no model call.
   seedChatHistory(server.home, agentId, 4)
-  const small = await server.cli(['agent', 'chat-compact', agentId, '--force'])
+  const small = await server.cli(['agent', 'chat-compact', agentId, '--yes'])
   expect(small.exitCode).toBe(1)
   expect(small.stderr).toContain('Nothing to compact')
   expect(mock.callCount()).toBe(0)
@@ -899,7 +899,7 @@ test('agent chat-compact summarizes the old head and keeps the recent tail', asy
   mock.setFallback({
     choices: [{ message: { role: 'assistant', content: 'SUMMARY OF EARLIER TURNS' } }],
   })
-  const r = await server.cli(['agent', 'chat-compact', agentId, '--force'])
+  const r = await server.cli(['agent', 'chat-compact', agentId, '--yes'])
   expect(r.exitCode, r.stderr).toBe(0)
   expect(r.stdout).toMatch(/compacted: \d+ → \d+ entries/)
   expect(r.stdout).toContain('SUMMARY OF EARLIER TURNS')
@@ -908,7 +908,7 @@ test('agent chat-compact summarizes the old head and keeps the recent tail', asy
 
 test('agent chat-compact refuses an Agent with no conversation yet', async () => {
   const agentId = await spawnLmStudioAgent()
-  const r = await server.cli(['agent', 'chat-compact', agentId, '--force'])
+  const r = await server.cli(['agent', 'chat-compact', agentId, '--yes'])
   expect(r.exitCode).toBe(3)
   expect(r.stderr).toContain('error: Start a conversation before using this action.')
 })

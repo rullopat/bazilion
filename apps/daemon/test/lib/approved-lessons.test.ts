@@ -61,7 +61,7 @@ function writeHome065(): void {
     INSERT INTO notification_settings (singleton, enabled, kinds_json, timezone)
       VALUES (1, 1, '["lesson_proposal","trigger_failure","review_failure"]', 'UTC');
     INSERT INTO attention_acknowledgements (source_kind, source_id, acknowledged_at) VALUES
-      ('review_failure', 'review', 1), ('trigger_failure', 'run', 1);
+      ('review_failure', 'review', 1), ('schedule_failure', 'run', 1);
   `)
   db.close()
   writeFileSync(join(home, 'auth.json'), `${JSON.stringify({ token })}\n`, { mode: 0o600 })
@@ -123,12 +123,12 @@ test('the upgrade keeps approved lessons for one Agent in its SOUL.md and drops 
   expect(
     db.raw.query<{ kinds_json: string }, []>('SELECT kinds_json FROM notification_settings').get()
       ?.kinds_json,
-  ).toBe('["trigger_failure"]')
+  ).toBe('["schedule_failure"]')
   expect(
     db.raw
       .query<{ source_kind: string }, []>('SELECT source_kind FROM attention_acknowledgements')
       .all(),
-  ).toEqual([{ source_kind: 'trigger_failure' }])
+  ).toEqual([{ source_kind: 'schedule_failure' }])
 
   // Carried again (an upgrade retried after a failure), nothing is added twice.
   keepApprovedLessons(paths, [{ agentId: 'agent', lessons: ['Deploys go through staging first.'] }])

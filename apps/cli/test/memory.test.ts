@@ -16,7 +16,7 @@ test('memory write + read round-trip', async () => {
   expect(r.exitCode).toBe(0)
   expect(r.stdout).toContain('wrote colors.md')
 
-  r = await server.cli(['memory', 'read', GROUP, 'colors.md'])
+  r = await server.cli(['memory', 'show', GROUP, 'colors.md'])
   expect(r.exitCode).toBe(0)
   expect(r.stdout).toContain('My favorite color is blue')
 })
@@ -43,8 +43,8 @@ test('memory list shows all entries', async () => {
 
 test('memory rm deletes the entry', async () => {
   await server.cli(['memory', 'write', GROUP, 'tmp.md', 'temporary'])
-  await server.cli(['memory', 'rm', GROUP, 'tmp.md'])
-  const r = await server.cli(['memory', 'read', GROUP, 'tmp.md'])
+  await server.cli(['memory', 'rm', GROUP, 'tmp.md', '--yes'])
+  const r = await server.cli(['memory', 'show', GROUP, 'tmp.md'])
   expect(r.exitCode).not.toBe(0)
   expect(r.stderr + r.stdout).toContain('not found')
 })
@@ -52,7 +52,7 @@ test('memory rm deletes the entry', async () => {
 test('memory persists across CLI invocations under the team dir', async () => {
   await server.cli(['memory', 'write', GROUP, 'persist.md', 'survives restart'])
   // New CLI invocation = new subprocess; state lives server-side.
-  const r = await server.cli(['memory', 'read', GROUP, 'persist.md'])
+  const r = await server.cli(['memory', 'show', GROUP, 'persist.md'])
   expect(r.stdout).toContain('survives restart')
 })
 
@@ -64,6 +64,6 @@ test('memory is shared across every agent in the team', async () => {
   await server.cli(['agent', 'spawn', '--template', 'p'])
 
   await server.cli(['memory', 'write', GROUP, 'shared.md', 'visible to all'])
-  const r = await server.cli(['memory', 'read', GROUP, 'shared.md'])
+  const r = await server.cli(['memory', 'show', GROUP, 'shared.md'])
   expect(r.stdout).toContain('visible to all')
 })

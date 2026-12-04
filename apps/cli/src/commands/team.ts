@@ -10,15 +10,18 @@ import { defineCommand } from 'citty'
 import { createClient } from '../client.ts'
 import {
   apiPath,
+  askFirst,
   givenText,
   printRows,
   printText,
   rawFlag,
   teamArg,
   textFlags,
+  yesFlag,
 } from '../command-helpers.ts'
 import { UsageError } from '../errors.ts'
 import { leaveAboutYouOut } from '../team-about-you.ts'
+import { exchangeListCmd, exchangeStopCmd } from './inbox.ts'
 import { teamEnvironmentCommand } from './team-environment.ts'
 import { teamMessagesCommand } from './team-messages.ts'
 import { teamPolicyCommand } from './team-policy.ts'
@@ -97,8 +100,10 @@ const rmCmd = defineCommand({
     name: 'rm',
     description: 'Delete an empty team and its workspace directory (a --link target is kept)',
   },
-  args: { id: teamArg },
+  args: { id: teamArg, yes: yesFlag },
   async run({ args }) {
+    const question = `Delete Team ${args.id} and its folder (a project it links to is kept)?`
+    if (!(await askFirst(args.yes, question))) return console.log('nothing was changed')
     await createClient().del(apiPath('teams', args.id))
     console.log(`removed team ${args.id}`)
   },
@@ -235,12 +240,18 @@ const topicFormatCmd = defineCommand({
   },
 })
 
+const exchangeCmd = defineCommand({
+  meta: { name: 'exchange', description: "The exchanges between a Team's Agents going on now" },
+  subCommands: { list: exchangeListCmd, stop: exchangeStopCmd },
+})
+
 export const teamCommand = defineCommand({
   meta: { name: 'team', description: 'Manage teams (collaboration contexts)' },
   subCommands: {
     environment: teamEnvironmentCommand,
     review: teamReviewCommand,
     messages: teamMessagesCommand,
+    exchange: exchangeCmd,
     today: teamTodayCommand,
     add: addCmd,
     list: listCmd,

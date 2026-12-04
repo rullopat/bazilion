@@ -12,7 +12,8 @@ import type {
 } from '@bazilion/api-types'
 import { defineCommand } from 'citty'
 import { createClient } from '../client.ts'
-import { agentArg, apiPath, askSecret, positional } from '../command-helpers.ts'
+import { agentArg, apiPath, askFirst, askSecret, positional, yesFlag } from '../command-helpers.ts'
+import { noticesSetCmd, noticesShowCmd } from './notification.ts'
 
 const telegramUserArg = positional('Numeric Telegram user id')
 
@@ -322,11 +323,10 @@ const pairingCancelCmd = defineCommand({
 
 const pairingResetCmd = defineCommand({
   meta: { name: 'reset', description: 'Revoke the Telegram owner and require re-pairing' },
-  args: {
-    yes: { type: 'boolean', description: 'Confirm destructive owner reset', required: true },
-  },
+  args: { yes: yesFlag },
   async run({ args }) {
-    if (!args.yes) throw new Error('--yes is required')
+    const question = 'Forget the Telegram owner? Nobody can use the bot until you pair again.'
+    if (!(await askFirst(args.yes, question))) return console.log('nothing was changed')
     await createClient().post('/api/config/telegram/pairing/reset', { confirm: true })
     console.log('Telegram owner reset; ingress is closed until re-paired')
   },
@@ -342,10 +342,15 @@ const pairingCmd = defineCommand({
   },
 })
 
+const noticesCmd = defineCommand({
+  meta: { name: 'notices', description: 'New Attention items posted to the service topic' },
+  subCommands: { show: noticesShowCmd, set: noticesSetCmd },
+})
+
 export const telegramCommand = defineCommand({
   meta: {
     name: 'telegram',
-    description: 'Telegram integration: credentials, health, bot lifecycle, bindings, access',
+    description: 'Telegram: credentials, health, the bot, topics, who may use it, notices',
   },
   subCommands: {
     config: configCmd,
@@ -359,5 +364,6 @@ export const telegramCommand = defineCommand({
     deny: denyCmd,
     allowed: allowedCmd,
     pairing: pairingCmd,
+    notices: noticesCmd,
   },
 })

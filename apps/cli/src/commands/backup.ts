@@ -305,7 +305,7 @@ const restoreCmd = defineCommand({
     console.log(`restored ${file} to ${home}`)
     if (older)
       console.log('the backup comes from an older release: the daemon upgrades it on start')
-    console.log('start the daemon with: bazilion serve')
+    console.log('start Bazilion with: bazilion dashboard (or the Bazilion app)')
   },
 })
 

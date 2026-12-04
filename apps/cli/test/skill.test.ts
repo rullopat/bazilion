@@ -54,7 +54,7 @@ test('skill import + list + rm round-trip', async () => {
   expect(r.stdout).toContain('beta')
   expect(r.stdout).toContain('Test skill')
 
-  r = await server.cli(['skill', 'rm', 'alpha'])
+  r = await server.cli(['skill', 'rm', 'alpha', '--yes'])
   expect(r.exitCode).toBe(0)
 
   r = await server.cli(['skill', 'list'])
@@ -70,7 +70,7 @@ test('skill import skips existing without --force', async () => {
   expect(r.stdout).toContain('skipped dup')
 })
 
-test('a skill with scan findings needs --force to import and --allow-warnings to attach', async () => {
+test('a skill with scan findings needs --force to import and --force to attach', async () => {
   const source = mkdtempSync(join(tmpdir(), 'bazilion-skill-fixture-'))
   mkdirSync(join(source, 'risky'))
   writeFileSync(
@@ -93,10 +93,8 @@ test('a skill with scan findings needs --force to import and --allow-warnings to
   expect(refused.stderr).toContain(
     'error: skill scan blocked attach: risky has findings\nscan findings:\n',
   )
-  expect(refused.stderr).toContain(
-    '  hint: inspect the skill, then rerun with --allow-warnings to confirm',
-  )
-  const attached = await server.cli(['agent', 'skill', 'add', id, 'risky', '--allow-warnings'])
+  expect(refused.stderr).toContain('  hint: inspect the skill, then rerun with --force to confirm')
+  const attached = await server.cli(['agent', 'skill', 'add', id, 'risky', '--force'])
   expect(attached.exitCode, attached.stderr).toBe(0)
   expect(attached.stdout).toContain(`attached skill risky to ${id}`)
 })
@@ -217,7 +215,7 @@ test('a skill an Agent wrote says who wrote it, in every list, and rm detaches i
   r = await server.cli(['skill', 'show', 'deploy'])
   expect(r.stderr).toMatch(/# deploy: written by Rosa \(Default\) on \d{4}-\d{2}-\d{2}/)
 
-  r = await server.cli(['skill', 'rm', 'deploy'])
+  r = await server.cli(['skill', 'rm', 'deploy', '--yes'])
   expect(r.exitCode).toBe(0)
   r = await server.cli(['skill', 'list', '--agent', id])
   expect(r.stdout).toContain('other')

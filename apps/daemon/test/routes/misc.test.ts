@@ -113,14 +113,14 @@ test('health reports the opt-in Docker posture with the image check and remediat
 
 test('health reports dangerous-command approval independently from sandboxing', async () => {
   process.env.BAZILION_BASH_SANDBOX = 'off'
-  process.env.BAZILION_BASH_APPROVAL = 'dangerous'
+  process.env.BAZILION_BASH_APPROVAL = 'ask'
   const response = await miscRouter.request('/health/details')
   const report = (await response.json()) as { shellSecurity: unknown }
 
   expect(report.shellSecurity).toMatchObject({
     ok: true,
     sandboxMode: 'off',
-    approvalMode: 'dangerous',
+    approvalMode: 'ask',
     hostCodingTools: true,
     network: 'host',
   })
@@ -152,7 +152,7 @@ test('health fails closed on an invalid dangerous-command approval policy', asyn
   expect(report.ok).toBe(false)
   expect(report.shellSecurity.ok).toBe(false)
   expect(report.shellSecurity.error).toBe(
-    'Dangerous-command approval must be "off", "dangerous" or "review".',
+    'Dangerous-command approval must be "off", "ask" or "review".',
   )
   expect(JSON.stringify(report)).not.toContain('raw-approval-sentinel')
 })

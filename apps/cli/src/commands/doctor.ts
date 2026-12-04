@@ -15,8 +15,8 @@ export const doctorCommand = defineCommand({
     console.log()
     console.log('paths')
     check('home dir exists', r.paths.home)
-    check('database exists', r.paths.db, 'run: bazilion serve (auto-bootstraps on first run)')
-    check('auth.json exists', r.paths.auth, 'run: bazilion serve (auto-bootstraps on first run)')
+    check('database exists', r.paths.db, 'start Bazilion once: bazilion dashboard')
+    check('auth.json exists', r.paths.auth, 'start Bazilion once: bazilion dashboard')
     check('profiles dir exists', r.paths.profiles)
     check('agents dir exists', r.paths.agents)
     check('skills dir exists', r.paths.skills)
@@ -82,7 +82,7 @@ export const doctorCommand = defineCommand({
     }
     if (!r.webSearch.braveConfigured && !r.webSearch.searxngConfigured) {
       console.log('  - no Brave/SearXNG: Agents on OpenAI/ChatGPT models use hosted search')
-      console.log('    backend (BAZILION_WEB_SEARCH_ROUTE) and status: bazilion config list')
+      console.log('    backend (BAZILION_WEB_SEARCH) and status: bazilion config list')
     }
 
     console.log()
@@ -222,11 +222,11 @@ export function runtimeDoctorLines(
     )
   }
   lines.push(
-    shell.approvalMode === 'dangerous'
+    shell.approvalMode === 'ask'
       ? '  - dangerous-command approval: on — chat can allow once; unattended turns auto-deny'
       : shell.approvalMode === 'review'
         ? '  - dangerous-command approval: review — a review model first, then you; unattended turns deny what it passes on'
-        : '  - dangerous-command approval: off — set BAZILION_BASH_APPROVAL=dangerous to opt in',
+        : '  - dangerous-command approval: off — set BAZILION_BASH_APPROVAL=ask to opt in',
   )
   return lines
 }

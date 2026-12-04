@@ -48,9 +48,9 @@ test('a token replaced while login checks the remote is not put back', async () 
     })
     expect(readdirSync(h.home)).toEqual(['auth.json'])
 
-    expect((await cli(['login', '--clear'])).stdout).toContain('cleared stored remote')
+    expect((await cli(['logout'])).stdout).toContain('forgot the remote')
     expect(readAuth()).toEqual({ token: 'the-new-token' })
-    expect((await cli(['login', '--clear'])).stdout).toContain('nothing to clear')
+    expect((await cli(['logout'])).stdout).toContain('nothing to forget')
   } finally {
     await new Promise((resolve) => remote.close(resolve))
   }

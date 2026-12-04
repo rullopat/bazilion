@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { createApp } from '../../src/app.ts'
 import { spawnAgent } from '../../src/core/agent/spawn.ts'
 import { createProfile } from '../../src/core/profile/create.ts'
+import * as agentRepo from '../../src/core/repos/agents.ts'
 import * as providerModels from '../../src/core/repos/providerModels.ts'
 import * as providerState from '../../src/core/repos/providerState.ts'
 import * as results from '../../src/core/repos/results.ts'
@@ -28,7 +29,7 @@ function publish(toolCallId = 'call') {
   return results.publish(env.db, {
     teamId: env.teamId,
     agentId,
-    sessionId: 'session',
+    conversationId: 'session',
     toolCallId,
     name: 'report.html',
     mimeType: 'text/html',
@@ -84,7 +85,7 @@ test('previews allow bounded plain text and verified raster signatures, never ac
     const result = results.publish(env.db, {
       teamId: env.teamId,
       agentId,
-      sessionId: 'session',
+      conversationId: 'session',
       toolCallId,
       name,
       mimeType,
@@ -120,7 +121,7 @@ test('text of any kind is previewed, by its type or its name, and a tile gets it
     results.publish(env.db, {
       teamId: env.teamId,
       agentId,
-      sessionId: 'session',
+      conversationId: 'session',
       toolCallId,
       name,
       mimeType,
@@ -158,13 +159,13 @@ test('an archive holds the saved files of a Team, an Agent or a conversation as 
   results.publish(env.db, {
     teamId: env.teamId,
     agentId,
-    sessionId: 'other-session',
+    conversationId: 'other-session',
     toolCallId: 'second',
     name: 'report.html',
     mimeType: 'text/html',
     bytes: Buffer.from('<p>later</p>'),
   })
-  const listed = await request('?sessionId=other-session')
+  const listed = await request('?conversationId=other-session')
   expect(await listed.json()).toMatchObject({ total: 1 })
 
   const whole = await request(`/archive?teamId=${env.teamId}`)
@@ -180,9 +181,30 @@ test('an archive holds the saved files of a Team, an Agent or a conversation as 
     ['report (2).html', '<p>later</p>'],
   ])
 
-  const one = await request(`/archive?agentId=${agentId}&sessionId=other-session`)
+  const one = await request(`/archive?agentId=${agentId}&conversationId=other-session`)
   expect(readStoredZip(Buffer.from(await one.arrayBuffer()))).toHaveLength(1)
   expect((await request('/archive')).status).toBe(400)
   expect((await request('/archive?teamId=nobody')).status).toBe(404)
   expect((await createApp().request(`/api/results/archive?teamId=${env.teamId}`)).status).toBe(401)
+})
+
+test("an Agent's saved files are found by its name, and by its id once it is deleted", async () => {
+  publish('kept')
+  const agent = agentRepo.get(env.db, agentId)
+  expect(
+    (await (await request(`?agentId=${agent?.name}`)).json()) as { total: number },
+  ).toMatchObject({ total: 1 })
+  // A saved file outlives its Agent: the id of one deleted since still names it.
+  const gone = '00000000-0000-4000-8000-000000000000'
+  results.publish(env.db, {
+    teamId: env.teamId,
+    agentId: gone,
+    conversationId: 'c',
+    toolCallId: 'gone',
+    name: 'left.txt',
+    mimeType: 'text/plain',
+    bytes: Buffer.from('still here'),
+  })
+  expect(await (await request(`?agentId=${gone}`)).json()).toMatchObject({ total: 1 })
+  expect((await request(`/archive?agentId=${gone}`)).status).toBe(200)
 })

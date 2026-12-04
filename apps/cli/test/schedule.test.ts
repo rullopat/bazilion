@@ -105,10 +105,10 @@ test('schedule notify says whether a run is told to your devices, and changes it
   const [quietId] = quiet.stdout.trim().split('\t') as [string]
 
   expect((await server.cli(['schedule', 'notify', id])).stdout).toContain(
-    `trigger ${id} notifies your devices when each run ends`,
+    `schedule ${id} notifies your devices when each run ends`,
   )
   expect((await server.cli(['schedule', 'notify', quietId])).stdout).toContain(
-    `trigger ${quietId} is quiet`,
+    `schedule ${quietId} is quiet`,
   )
   const list = await server.cli(['schedule', 'list', agentId])
   expect(list.stdout).toMatch(new RegExp(`${id}.*notifies`))
@@ -134,7 +134,7 @@ test('schedule rm deletes the schedule', async () => {
     '--disabled',
   ])
   const [id] = add.stdout.trim().split('\t') as [string]
-  await server.cli(['schedule', 'rm', id])
+  await server.cli(['schedule', 'rm', id, '--yes'])
   const list = await server.cli(['schedule', 'list', agentId])
   expect(list.stdout).toContain('(no schedules)')
 })

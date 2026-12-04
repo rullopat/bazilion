@@ -16,7 +16,7 @@ import { dashboardCommand } from './commands/dashboard.ts'
 import { doctorCommand } from './commands/doctor.ts'
 import { inboxCommand } from './commands/inbox.ts'
 import { jobCommand } from './commands/job.ts'
-import { loginCommand } from './commands/login.ts'
+import { loginCommand, logoutCommand } from './commands/login.ts'
 import { mcpCommand } from './commands/mcp.ts'
 import { memoryCommand } from './commands/memory.ts'
 import { notificationCommand } from './commands/notification.ts'
@@ -39,7 +39,8 @@ import { tokenCommand } from './commands/token.ts'
 import { uninstallCommand } from './commands/uninstall.ts'
 import { updateCommand } from './commands/update.ts'
 import { usageCommand } from './commands/usage.ts'
-import { exitCodeForError, printError } from './errors.ts'
+import { exitCodeForError, printError, UsageError } from './errors.ts'
+import { commandLineProblem } from './flags.ts'
 
 const VERSION = pkg.version
 
@@ -51,6 +52,7 @@ const main = defineCommand({
   },
   subCommands: {
     login: loginCommand,
+    logout: logoutCommand,
     'agent-template': agentTemplateCommand,
     team: teamCommand,
     'about-you': aboutYouCommand,
@@ -126,6 +128,7 @@ const HELP_GROUPS: Record<string, string[]> = {
     'open',
     'app',
     'service',
+    'chrome-extension',
     'doctor',
     'update',
     'backup',
@@ -143,6 +146,7 @@ const HELP_GROUPS: Record<string, string[]> = {
     'mcp',
   ],
   agents: [
+    'activity',
     'attention',
     'usage',
     'agent',
@@ -158,7 +162,7 @@ const HELP_GROUPS: Record<string, string[]> = {
     'approval',
   ],
   integrations: ['telegram', 'notification'],
-  remote: ['login', 'token', 'session'],
+  remote: ['login', 'logout', 'token', 'session'],
   shell: ['completion'],
 }
 
@@ -166,6 +170,7 @@ function printTopLevelHelp(): void {
   const commands = main.subCommands as Record<string, { meta?: { description?: string } }>
   const grouped = new Set(Object.values(HELP_GROUPS).flat())
   const other = Object.keys(commands).filter((name) => !grouped.has(name))
+  const width = Math.max(...Object.keys(commands).map((name) => name.length)) + 2
   console.log(`Multi-agent runtime (bazilion v${VERSION})`)
   console.log('')
   console.log('USAGE bazilion <command> [args]')
@@ -175,7 +180,7 @@ function printTopLevelHelp(): void {
     if (listed.length === 0) continue
     console.log(`  ${title}`)
     for (const name of listed) {
-      console.log(`    ${name.padEnd(15)}${commands[name]?.meta?.description ?? ''}`)
+      console.log(`    ${name.padEnd(width)}${commands[name]?.meta?.description ?? ''}`)
     }
     console.log('')
   }
@@ -207,6 +212,9 @@ async function entry(): Promise<void> {
       console.log(VERSION)
       return
     }
+    // What the command would ignore or misread is refused before it runs.
+    const mistake = commandLineProblem(main as never, rawArgs)
+    if (mistake) throw new UsageError(mistake)
     await runCommand(main, { rawArgs })
   } catch (err) {
     printError(err)

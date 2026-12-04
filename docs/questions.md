@@ -69,7 +69,7 @@ does not hold the turn. You answer when it suits you:
   value goes to the daemon and is not shown again, here or to the Agent.
 - **Telegram:** a message is not masked, so it says where to type the secret (a link to the chat
   when the web is published, else the command) and has **Decline**.
-- **Terminal:** `bazilion agent secret set <agent> <NAME>` reads it without echo (`--from-file` for
+- **Terminal:** `bazilion agent secret set <agent> <NAME>` reads it without echo (`--file` for
   a key file); `bazilion question answer <agent> <id> --decline [--note …]` declines.
 
 Storing it, from the card, the Agent's **Secrets** sheet or the CLI, answers the request: the

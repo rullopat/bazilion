@@ -226,7 +226,7 @@ The coding tools depend on `BAZILION_BASH_SANDBOX` and `BAZILION_BASH_APPROVAL`
 - **jobs**: `bash` takes `background: true`, and `job_list`, `job_output`, `job_input` and
   `job_stop` act on the Agent's jobs, which the daemon runs past the turn (`lib/jobs.ts`); see
   [coding environments](coding-environments.md#background-jobs).
-- **approval**: with `BAZILION_BASH_APPROVAL=dangerous` or `review`, `bash` (host or Docker) first
+- **approval**: with `BAZILION_BASH_APPROVAL=ask` or `review`, `bash` (host or Docker) first
   classifies the command (`runtime/shell/security.ts`). A flagged command asks the daemon
   (`lib/bash-approval.ts:createTurnApprovalHost`): an Agent's rule allows it at once; with
   `review`, the review model answers next (`lib/command-review.ts`); otherwise the daemon streams a
@@ -323,7 +323,7 @@ The daemon and the packed CLI pin `@earendil-works/pi-ai`, `pi-agent-core`, `pi-
   short reply and only then saves the fields and models and switches the provider on. Turns,
   compaction and the provider test refuse a provider that is switched off, and one cannot be
   switched on without credentials. See [models and providers](models-and-providers.md).
-- **Model list.** Each provider's chat models (`bazilion provider models-set <id> <models>`)
+- **Model list.** Each provider's chat models (`bazilion provider models <id> <models>`)
   feed the model pickers. `PUT /api/config/models/window` (`bazilion provider window`) sets the
   context window of one whose window neither the catalog nor its server says; taking a model out
   of the list forgets it. Saving it without a model that an Agent template defaults to moves the

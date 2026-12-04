@@ -166,7 +166,7 @@ try {
   await new Promise((done) => provider.listen(0, '127.0.0.1', done))
   const daemonUrl = await startListening(
     bin,
-    ['serve', '--port', '0'],
+    ['serve', '--daemon-port', '0'],
     {
       BAZILION_HOME: home,
       LMSTUDIO_URL: `http://127.0.0.1:${provider.address().port}/v1`,
@@ -191,7 +191,7 @@ try {
   step('configure a provider, spawn an Agent and chat through the bundled worker')
   const cli = (...args) => run(bin, args, { BAZILION_HOME: home, BAZILION_SERVER: daemonUrl })
   await cli('provider', 'enable', 'lmstudio')
-  await cli('provider', 'models-set', 'lmstudio', 'smoke-model')
+  await cli('provider', 'models', 'lmstudio', 'smoke-model')
   // A new home is asked where commands run, and no Agent is made before the answer.
   const early = await cli('agent', 'spawn', '--template', 'default').then(
     () => 'made',

@@ -1,6 +1,6 @@
 import { defineCommand } from 'citty'
 import { createClient } from '../client.ts'
-import { agentArg, ask, printJson } from '../command-helpers.ts'
+import { agentArg, ask, printJson, yesFlag } from '../command-helpers.ts'
 
 const statusCmd = defineCommand({
   meta: { name: 'status', description: "Show the agent's browser status (never starts it)" },
@@ -26,7 +26,7 @@ const resetCmd = defineCommand({
   },
   args: {
     id: agentArg,
-    yes: { type: 'boolean', description: 'Skip the confirmation prompt' },
+    yes: yesFlag,
   },
   async run({ args }) {
     if (!args.yes) {

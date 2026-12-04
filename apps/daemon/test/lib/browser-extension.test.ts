@@ -289,6 +289,41 @@ describe('the handshake', () => {
     current.ws.close()
     await vi.waitFor(() => expect(extensionState().connected).toBe(false))
   })
+
+  // Last: it closes this server to the extension. The extension tries again within a second, and
+  // a connection taken while the daemon stops would hold it open.
+  test('a daemon that stops ends every connection to Chrome and takes no other', async () => {
+    const chrome = extension({ origin: 'chrome-extension://abcdefghijklmnop' })
+    expect(await chrome.outcome).toBe('ready')
+    // A second one that has not said hello yet.
+    const quiet = new WebSocket(`ws://127.0.0.1:${portOf(server)}${EXTENSION_PATH}`, {
+      headers: { origin: 'chrome-extension://abcdefghijklmnop' },
+    })
+    const quietClosed = new Promise<number>((resolve) => quiet.on('close', resolve))
+    await new Promise((resolve) => quiet.on('open', resolve))
+    const linkClosed = new Promise<number>((resolve) => chrome.ws.on('close', resolve))
+
+    closeExtensionLink()
+    expect(await linkClosed).toBe(1000)
+    expect(await quietClosed).toBe(1000)
+    expect(await extension({ origin: 'chrome-extension://abcdefghijklmnop' }).outcome).toEqual({
+      status: 503,
+    })
+
+    // A daemon started again takes it.
+    const next = await daemonServer(() => key)
+    try {
+      const ws = new WebSocket(`ws://127.0.0.1:${portOf(next)}${EXTENSION_PATH}`, {
+        headers: { origin: 'chrome-extension://abcdefghijklmnop' },
+      })
+      ws.on('error', () => {})
+      await new Promise((resolve) => ws.on('open', resolve))
+      ws.close()
+    } finally {
+      closeExtensionLink()
+      await closeServer(next)
+    }
+  })
 })
 
 const available = (() => {

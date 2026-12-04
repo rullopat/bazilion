@@ -144,9 +144,20 @@ export async function connectedExtension(now = Date.now()): Promise<ExtensionLin
   })
 }
 
-/** End the connection to Chrome; at shutdown. */
+/** Every connection to the extension's path, linked or still proving itself. */
+const sockets = new Set<WebSocket>()
+/** The upgrade handlers that still take connections. */
+const acceptors = new Set<{ open: boolean }>()
+
+/**
+ * End every connection to Chrome, at shutdown, and take no other. The extension tries again
+ * within a second, while the daemon may still be listening (Telegram can hold it for half a
+ * minute): a connection taken then would stay open, and keep the daemon from ending.
+ */
 export function closeExtensionLink(): void {
-  current?.close()
+  for (const acceptor of acceptors) acceptor.open = false
+  acceptors.clear()
+  for (const socket of sockets) socket.close(1000, 'Bazilion stopped')
 }
 
 const rawLength = (data: RawData): number =>
@@ -298,6 +309,8 @@ export function acceptChromeExtension(
     maxPayload: MAX_MESSAGE_BYTES,
     perMessageDeflate: false,
   })
+  const acceptor = { open: true }
+  acceptors.add(acceptor)
   return (req, socket, head) => {
     socket.on('error', () => {}) // a reset peer must not crash the daemon
     const refuse = (status: string) =>
@@ -307,6 +320,8 @@ export function acceptChromeExtension(
     // Whatever anyone sends here, before anything is known of them: nothing may throw out of it,
     // since an upgrade listener that throws ends the daemon.
     try {
+      // The daemon is stopping (closeExtensionLink).
+      if (!acceptor.open) return refuse('503 Service Unavailable')
       // The path as sent, without parsing it as an address: a request may name any target.
       if ((req.url ?? '').split('?', 1)[0] !== EXTENSION_PATH) return refuse('404 Not Found')
       // An extension's connection carries its own origin; a web page's carries the page's.
@@ -314,6 +329,8 @@ export function acceptChromeExtension(
       const secret = key()
       upgrades.handleUpgrade(req, socket, head, (ws) => {
         ws.on('error', () => {})
+        sockets.add(ws)
+        ws.once('close', () => sockets.delete(ws))
         handshake(ws, secret)
       })
     } catch {

@@ -6,7 +6,7 @@ export type { CommandRisk, CommandRiskCode } from '@bazilion/api-types'
 export type BashSandboxMode = 'off' | 'docker'
 
 /** off: never asks; dangerous: asks you; review: a review model first, then you. */
-export type BashApprovalPolicy = 'off' | 'dangerous' | 'review'
+export type BashApprovalPolicy = 'off' | 'ask' | 'review'
 
 export interface ShellSecurityConfig {
   sandboxMode: BashSandboxMode
@@ -348,11 +348,11 @@ export function resolveShellSecurityConfig(
   if (
     rawApproval !== '' &&
     rawApproval !== 'off' &&
-    rawApproval !== 'dangerous' &&
+    rawApproval !== 'ask' &&
     rawApproval !== 'review'
   ) {
     throw new Error(
-      `BAZILION_BASH_APPROVAL must be "off", "dangerous" or "review", received: ${rawApproval}`,
+      `BAZILION_BASH_APPROVAL must be "off", "ask" or "review", received: ${rawApproval}`,
     )
   }
 
@@ -365,7 +365,7 @@ export function resolveShellSecurityConfig(
 
   return {
     sandboxMode: rawMode === 'docker' ? 'docker' : 'off',
-    approvalMode: rawApproval === 'dangerous' || rawApproval === 'review' ? rawApproval : 'off',
+    approvalMode: rawApproval === 'ask' || rawApproval === 'review' ? rawApproval : 'off',
     sandboxImage: rawImage || DEFAULT_BASH_SANDBOX_IMAGE,
   }
 }

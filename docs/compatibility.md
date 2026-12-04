@@ -8,7 +8,10 @@ that would break any of it waits for 2.0, whose notes list each break and how to
 - **Your home.** A release opens the home of any earlier release, from 0.26.0 on, and upgrades it
   in place when it starts: your Agents, Teams, conversations, files, settings, keys and schedules
   stay. It never asks for a reset ([upgrades](upgrades.md)).
-- **The CLI.** Commands and their flags keep their names and meaning.
+- **The CLI.** Commands and their flags keep their names and meaning, and so do the exit statuses:
+  0 done, 1 failed, 2 a mistake in the command line or a request refused as invalid, 3 a conflict
+  (the Agent is busy), 4 not signed in. A flag a command does not take is refused; a command that
+  deletes for good asks first, or takes `--yes`.
 - **Settings.** Every setting `bazilion config list` shows, under its name, with the values it
   takes, whether stored or in the environment; and the environment variables the guides tell you
   to set: `BAZILION_HOME`, `BAZILION_SERVER`, `BAZILION_TOKEN`, `BAZILION_HOST`, `BAZILION_PORT`,

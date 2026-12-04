@@ -3,13 +3,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'no
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import type {
-  Agent,
-  ResolvedSkillsResponse,
-  Team,
-  TeamPolicy,
-  TeamTemplateInput,
-} from '@bazilion/api-types'
+import type { Agent, ResolvedSkillsResponse, Team, TeamPolicy } from '@bazilion/api-types'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { startTestServer, type TestServer } from './server-fixture.ts'
 
@@ -18,7 +12,12 @@ import { startTestServer, type TestServer } from './server-fixture.ts'
 const recipe = join(import.meta.dirname, '../../../examples/content-team')
 const templatePath = join(recipe, 'team-template.json')
 const roles = ['coordinator', 'researcher', 'writer', 'designer'] as const
-const document = JSON.parse(readFileSync(templatePath, 'utf8')) as TeamTemplateInput
+// The file `team-template export` writes, in the CLI's words.
+const document = JSON.parse(readFileSync(templatePath, 'utf8')) as {
+  aboutYou: string
+  slots: Array<{ agentTemplate: string; agentName: string }>
+  edges: unknown[]
+}
 /** A role's SOUL.md, as the README's install loop puts it together: role, operating rules, tools. */
 const soulOf = (role: (typeof roles)[number]) =>
   [
@@ -122,7 +121,7 @@ afterAll(async () => {
 })
 
 test('the recipe spawns a restricted Team with exact role documents and selected skill', async () => {
-  expect(document.slots?.map((slot) => slot.profileId)).toEqual(
+  expect(document.slots.map((slot) => slot.agentTemplate)).toEqual(
     roles.map((role) => `content-${role}`),
   )
   expect(document.edges).toHaveLength(6)
@@ -174,7 +173,7 @@ test('the same template creates disjoint Teams without embedding a topic', async
   expect(second.members.every((agent) => !originalIds.has(agent.id))).toBe(true)
   for (const teamId of ['content-first', 'content-second']) {
     const team = await api<Team>(`/api/teams/${teamId}`)
-    expect(team.userMd).toBe(document.userMd)
+    expect(team.userMd).toBe(document.aboutYou)
     expect(team.userMd).toContain('no brief or usage grant is prefilled')
   }
   expect(providerRequests).toBe(0)

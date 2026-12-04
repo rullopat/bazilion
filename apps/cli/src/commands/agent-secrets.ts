@@ -10,7 +10,15 @@ import type {
 } from '@bazilion/api-types'
 import { defineCommand } from 'citty'
 import { createClient } from '../client.ts'
-import { agentArg, apiPath, askSecret, positional, printRows } from '../command-helpers.ts'
+import {
+  agentArg,
+  apiPath,
+  askFirst,
+  askSecret,
+  positional,
+  printRows,
+  yesFlag,
+} from '../command-helpers.ts'
 
 const nameArg = positional('Secret name, such as GITHUB_TOKEN')
 
@@ -36,7 +44,7 @@ const listCmd = defineCommand({
 const setCmd = defineCommand({
   meta: {
     name: 'set',
-    description: 'Store or replace a secret; the value is read without echo (or from --from-file)',
+    description: 'Store or replace a secret; the value is read without echo (or from --file)',
   },
   args: {
     agent: agentArg,
@@ -46,7 +54,7 @@ const setCmd = defineCommand({
       description: 'Hosts web_fetch may send it to, comma-separated (api.github.com)',
     },
     reason: { type: 'string', description: 'What it is for' },
-    'from-file': { type: 'string', description: 'Read the value from this file (a key file)' },
+    file: { type: 'string', description: 'Read the value from this file (a key file)' },
   },
   async run({ args }) {
     const client = createClient()
@@ -60,7 +68,7 @@ const setCmd = defineCommand({
       console.log(
         `The Agent asked that web_fetch may send ${args.name} to ${asked.hosts.join(', ')}. That is not given unless you pass --hosts ${asked.hosts.join(',')}.`,
       )
-    const file = args['from-file']
+    const file = args.file
     const value =
       file !== undefined
         ? readFileSync(file, 'utf8')
@@ -90,8 +98,10 @@ const setCmd = defineCommand({
 
 const rmCmd = defineCommand({
   meta: { name: 'rm', description: 'Remove a secret' },
-  args: { agent: agentArg, name: nameArg },
+  args: { agent: agentArg, name: nameArg, yes: yesFlag },
   async run({ args }) {
+    const question = `Delete the secret ${args.name} of Agent ${args.agent}?`
+    if (!(await askFirst(args.yes, question))) return console.log('nothing was changed')
     await createClient().del(apiPath('agents', args.agent, 'secrets', args.name))
     console.log(`removed ${args.name}`)
   },

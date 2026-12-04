@@ -270,7 +270,7 @@ export async function startInstance({
           BAZILION_DAEMON_PORT: String(daemonPort),
           BAZILION_UPDATER: JSON.stringify(updater),
         })
-      : start([CLI, 'serve', '--port', String(daemonPort)], {
+      : start([CLI, 'serve', '--daemon-port', String(daemonPort)], {
           BAZILION_DAEMON_PORT: String(daemonPort),
         })
     await waitFor(

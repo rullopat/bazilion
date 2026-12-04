@@ -46,12 +46,12 @@ test('CLI adds, edits, lists and removes follow-ups, and pauses and resumes the 
     turnActive: false,
     items: [{ id: item.id, text: 'edited text' }],
   })
-  expect((await run(['queue', 'remove', agentId, item.id])).id).toBe(item.id)
+  expect((await run(['queue', 'rm', agentId, item.id])).id).toBe(item.id)
   expect(await run(['queue', 'list', agentId])).toEqual({
     paused: true,
     turnActive: false,
     items: [],
   })
-  expect((await server.cli(['queue', 'remove', agentId, item.id])).exitCode).not.toBe(0)
+  expect((await server.cli(['queue', 'rm', agentId, item.id])).exitCode).not.toBe(0)
   expect(await run(['queue', 'resume', agentId])).toEqual({ paused: false })
 })

@@ -61,17 +61,21 @@ still follows the rule. **Back to the default** forgets your choices. From the C
 On the web: `/config/mcp`. From the CLI:
 
 ```sh
-bazilion mcp add files --command npx --args "-y @modelcontextprotocol/server-filesystem /my/project"
-bazilion mcp add docs --transport http --url https://mcp.example.com/mcp --token <bearer>
-bazilion mcp add notes --command npx --args "-y some-server" --env SOME_TOKEN=…   # its own variable
-bazilion mcp set <server-id> --env SOME_TOKEN=… --unset-env OLD_NAME
+bazilion mcp add files --command npx --arg -y --arg @modelcontextprotocol/server-filesystem --arg /my/project
+bazilion mcp add docs --transport http --url https://mcp.example.com/mcp --ask-token
+bazilion mcp add notes --command npx --arg -y --arg some-server --env SOME_TOKEN   # asks for its value
+bazilion mcp set notes --env SOME_TOKEN --unset-env OLD_NAME
 bazilion mcp list
-bazilion mcp test <server-id>      # connect afresh and list the tools
-bazilion mcp disable <server-id>   # or enable
-bazilion mcp rm <server-id>
+bazilion mcp show notes            # --json for everything
+bazilion mcp test notes            # connect afresh and list the tools
+bazilion mcp disable notes         # or enable
+bazilion mcp rm notes              # asks first (--yes to skip)
 ```
 
-The HTTP API is `/api/mcp-servers[/:id[/test]]`. A server name may use letters, digits and `_`.
+Commands take a server's name or its id. `--arg` passes one argument as it is, spaces included,
+and is repeated in order. `--env NAME` without a value and `--ask-token` ask for the value without
+showing it, so that a key is not on the command line. The HTTP API is `/api/mcp-servers[/:id[/test]]`,
+where `:id` may also be the name. A server name may use letters, digits and `_`.
 
 - **stdio** servers run as daemon child processes, each in its own process group. Their
   environment is the daemon's, with the provider keys and secrets configured on `/config`, but

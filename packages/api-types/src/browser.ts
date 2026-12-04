@@ -15,7 +15,7 @@ export interface ChromeExtensionStatus {
   otherRelease?: boolean
 }
 
-/** `attached`: BAZILION_BROWSER_ATTACH, the Agent works in a browser that is already running. */
+/** `attached`: BAZILION_BROWSER=chrome, the Agent works in a browser that is already running. */
 export type BrowserMode = 'headed' | 'headless' | 'attached'
 
 export interface BrowserStatus {

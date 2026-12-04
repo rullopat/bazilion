@@ -436,7 +436,7 @@ async function resumePendingSpawn(
   if (!profile) {
     await deps.api.sendMessage(
       deps.chatId,
-      `Profile <code>${htmlEscape(profileId)}</code> was removed while waiting for the name — start over with /spawn.`,
+      `Agent template <code>${htmlEscape(profileId)}</code> was removed while waiting for the name — start over with /spawn.`,
       { message_thread_id: m.message_thread_id ?? undefined, parse_mode: 'HTML' },
     )
     return { kind: 'spawn_name_input', profileId, spawned: false }
@@ -511,7 +511,7 @@ async function routeCallback(deps: RouterDeps, q: CallbackQuery): Promise<RouteO
   if (!profile) {
     await deps.api
       .answerCallbackQuery(q.id, {
-        text: `Profile ${profileId} no longer exists.`,
+        text: `Agent template ${profileId} no longer exists.`,
         show_alert: true,
       })
       .catch(() => undefined)

@@ -44,7 +44,7 @@ export function resolveBrowserConfig(env: NodeJS.ProcessEnv): BrowserConfig {
     headless: envBool(env.BAZILION_BROWSER_HEADLESS, true),
     ...(executablePath ? { executablePath } : {}),
     allowPrivate: envBool(env.BAZILION_BROWSER_ALLOW_PRIVATE_NETWORK, false),
-    attach: envBool(env.BAZILION_BROWSER_ATTACH, false),
+    attach: env.BAZILION_BROWSER?.trim() === 'chrome',
     ...(attachUrl ? { attachUrl } : {}),
     tabGroups: env.BAZILION_BROWSER_TAB_GROUPS?.trim() === 'team' ? 'team' : 'bazilion',
     idleMs: envInt(env.BAZILION_BROWSER_IDLE_MS, 900_000),

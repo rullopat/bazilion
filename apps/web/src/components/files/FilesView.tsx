@@ -265,10 +265,10 @@ export function FilesView({ team }: { team: Team }) {
               <dd className="m-0">
                 {kindLabel(selected.mimeType, selected.name)} · {formatBytes(selected.byteLength)}
               </dd>
-              {selected.imageModel && (
+              {selected.model && (
                 <>
                   <dt className="text-muted-foreground">Made with</dt>
-                  <dd className="m-0 break-all font-mono text-xs">{selected.imageModel}</dd>
+                  <dd className="m-0 break-all font-mono text-xs">{selected.model}</dd>
                 </>
               )}
               <dt className="text-muted-foreground">SHA-256</dt>
@@ -285,7 +285,7 @@ export function FilesView({ team }: { team: Team }) {
                 to="/"
                 search={{
                   agent: selected.agentId,
-                  conversation: selected.sessionId,
+                  conversation: selected.conversationId,
                   panel: 'files',
                 }}
                 className="ghost-btn mt-4 min-h-9 w-full text-sm"

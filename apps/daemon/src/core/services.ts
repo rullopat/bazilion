@@ -264,7 +264,7 @@ export const SERVICES: ServiceDef[] = [
     footnote: 'Applies to every Agent, in every kind of turn.',
     fields: [
       {
-        envVar: 'BAZILION_WEB_SEARCH_ROUTE',
+        envVar: 'BAZILION_WEB_SEARCH',
         kind: 'config',
         label: 'Search with',
         input: {
@@ -373,7 +373,7 @@ export const SERVICES: ServiceDef[] = [
         input: yesNo(true),
       },
       {
-        envVar: 'BAZILION_BROWSER_ATTACH',
+        envVar: 'BAZILION_BROWSER',
         kind: 'config',
         label: 'Which browser, unless you say otherwise',
         description:
@@ -381,15 +381,15 @@ export const SERVICES: ServiceDef[] = [
         when: [BROWSER_ON],
         input: {
           type: 'choice',
-          default: 'false',
+          default: 'own',
           options: [
             {
-              value: 'false',
+              value: 'own',
               label: 'A browser of its own for each Agent',
               hint: 'Its logins are kept apart from yours and from other Agents.',
             },
             {
-              value: 'true',
+              value: 'chrome',
               label: 'My running Chrome',
               hint: 'Agents work in your Chrome, with your logins, in tabs of their own. Add Bazilion’s extension to Chrome first (below).',
             },
@@ -526,7 +526,7 @@ export const SERVICES: ServiceDef[] = [
           options: [
             { value: 'off', label: 'Run them', hint: 'No command asks first.' },
             {
-              value: 'dangerous',
+              value: 'ask',
               label: 'Ask me first',
               hint: 'You allow or deny each one in the chat, on Telegram or in Attention.',
             },

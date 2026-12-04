@@ -82,14 +82,15 @@ bazilion session list
 
 A remote CLI talks to the same HTTPS origin. Set `BAZILION_SERVER=https://bazilion.example.ts.net`
 and `BAZILION_TOKEN=<device token>` in its environment, or save the pair with
-`bazilion login --server https://bazilion.example.ts.net --token <device token>`
-(`bazilion login --clear` goes back to the local daemon). `login` stores the remote in the local
-`auth.json`, so it needs a machine that has run `bazilion serve` once; elsewhere use the two
-environment variables.
+`bazilion login --server https://bazilion.example.ts.net`, which asks for the token without
+showing it (`bazilion logout` goes back to the local daemon). `login` stores the remote in the
+local `auth.json`, so it needs a machine where Bazilion has started once; elsewhere use the two
+environment variables. Keep the CLI at the release of the Bazilion it talks to: the HTTP API
+changes between releases ([compatibility](compatibility.md)).
 
 ## Lost device
 
-Revoke its token (`bazilion token revoke <id>` or the Tokens page); every browser session opened
+Revoke its token (`bazilion token revoke <id>`, or the Tokens card under **Setup → Access**); every browser session opened
 with it ends at once. A single session can be revoked with `bazilion session revoke <id>`. The
 bootstrap token cannot be revoked, but it can be replaced: **Replace** on its row under
 **Setup → Access**, or `bazilion token replace` on the server. The old one stops signing in at

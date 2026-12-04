@@ -43,7 +43,7 @@ test('a delivered file is saved for the turn’s Agent, Team and conversation, o
   expect(results.get(env.db, result.resultId)).toMatchObject({
     agentId,
     teamId: env.teamId,
-    sessionId: conversationId,
+    conversationId: conversationId,
     toolCallId: 'call',
     name: 'report.txt',
   })

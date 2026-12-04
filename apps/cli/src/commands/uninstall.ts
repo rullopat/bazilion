@@ -8,7 +8,7 @@ import {
   DAEMON_PID_FILE,
   DAEMON_PORT_FILE,
 } from '../../../daemon/src/lib/daemon-liveness.ts'
-import { confirm } from '../command-helpers.ts'
+import { askFirst, yesFlag } from '../command-helpers.ts'
 import { serviceLayout } from '../linux-service.ts'
 import { appLayout } from '../mac-app.ts'
 import { canonicalPath, requestedHome } from '../paths.ts'
@@ -58,7 +58,7 @@ export const uninstallCommand = defineCommand({
   },
   args: {
     home: { type: 'string', description: 'Uninstall this home instead of BAZILION_HOME' },
-    yes: { type: 'boolean', description: 'Do not ask for confirmation' },
+    yes: yesFlag,
     all: { type: 'boolean', description: 'Also delete installed skills, then the emptied home' },
   },
   async run({ args }) {
@@ -85,10 +85,7 @@ export const uninstallCommand = defineCommand({
     const scope = args.all
       ? `all Bazilion data in ${home}, installed skills included`
       : `the database, auth.json, profiles, Agents, Teams and browser profiles in ${home}`
-    if (!args.yes && !(await confirm(`delete ${scope}?`))) {
-      console.log('aborted')
-      return
-    }
+    if (!(await askFirst(args.yes, `delete ${scope}?`))) return console.log('nothing was changed')
     // Again: a daemon may have started while the question was open.
     assertDaemonStopped(home)
     // Linked Team slots are symlinks: rmSync unlinks them and never touches their targets.
@@ -97,7 +94,7 @@ export const uninstallCommand = defineCommand({
     }
     if (!args.all) {
       console.log(`reset ${home}; installed skills are kept`)
-      console.log("run 'bazilion serve' to start again with a fresh database and auth.json")
+      console.log('run `bazilion dashboard` to start again with a fresh database and auth.json')
       return
     }
     const left = readdirSync(home).sort()
