@@ -28,10 +28,14 @@ asked on 2026-12-04.
   cache, processed, and where the start changed), the list, and one request in detail: its tools,
   system prompt, messages and settings with their sizes, what changed since the request before
   and where, and the body as sent, to copy or download.
-- `bazilion conversation requests` and `bazilion conversation request` show the same.
+- `bazilion conversation requests list`, `show` and `rm` show and delete the same.
 
 ## Decided (not asked)
 
 - The name: **Developer tools**, as Chrome and macOS call such views; "debug" suggests something
   broken and "advanced" says nothing about what is inside.
 - Recording is off by default: it keeps about as much again as the conversations themselves.
+- The order a start is compared in depends on the API: tools, system prompt, messages for
+  Anthropic and Bedrock (Anthropic's documented cache order); system prompt, tools, messages for
+  the rest, as the usual chat templates of OpenAI-compatible servers render them.
+- The commands are `conversation requests list`, `show` and `rm`, as the CLI's other lists are.

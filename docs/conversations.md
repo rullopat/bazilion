@@ -22,7 +22,10 @@ it (the first line, 60 characters at most), unless you named it yourself.
   bazilion conversation new <agent> [--title "Next task"]
   bazilion conversation rename <agent> <conversation-id> "Weekly report"
   bazilion conversation select <agent> <conversation-id>      # continue an earlier one
+  bazilion conversation requests list <agent> <conversation-id> # its requests to the model
   ```
+
+  `conversation requests` also has `show` and `rm` ([Developer tools](developer-tools.md)).
 
 What reaches an Agent goes to its active conversation: a message in the chat, the CLI or its
 Telegram topic ([one topic, many conversations](telegram.md#one-topic-many-conversations)), and

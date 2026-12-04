@@ -1,4 +1,5 @@
-// How `bazilion conversation requests` and `request` say a recorded request to the model (BAZ-120).
+// How `bazilion conversation requests list` and `show` say the recorded requests to the model
+// (BAZ-120).
 
 import type {
   ModelRequestListResponse,
@@ -52,7 +53,7 @@ function timeOf(at: number): string {
   return new Date(at).toISOString().slice(0, 19).replace('T', ' ')
 }
 
-/** The lines of `bazilion conversation requests`. */
+/** The lines of `bazilion conversation requests list`. */
 export function requestListLines(body: ModelRequestListResponse): string[] {
   if (body.requests.length === 0) {
     return body.recording
@@ -81,7 +82,7 @@ function valueText(value: unknown): string {
   return terminalSafe(JSON.stringify(value, null, 2) ?? 'null', true)
 }
 
-/** The lines of `bazilion conversation request`. */
+/** The lines of `bazilion conversation requests show`. */
 export function requestDetailLines(body: ModelRequestResponse): string[] {
   const { request, items, change } = body
   const reply = request.reply

@@ -2,23 +2,34 @@
 // the provider's client, without the turn's credentials, each part kept once; then its answer.
 // Recording never fails a turn.
 
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { ResolvedAgent } from '@bazilion/api-types'
 import type { AgentSession, AgentSessionEvent } from '@earendil-works/pi-coding-agent'
 import { afterEach, expect, test } from 'vitest'
 import { resolvePaths } from '../../src/core/paths.ts'
-import { listModelRequests } from '../../src/lib/model-requests/index.ts'
+import { deleteModelRequests, listModelRequests } from '../../src/lib/model-requests/index.ts'
 import type { MemoryBackend } from '../../src/runtime/memory/types.ts'
 import { recordModelRequests } from '../../src/runtime/pi/request-recorder.ts'
 import {
+  appendRequestLine,
   lastRequestNumber,
   PARTS_DIR,
   plainJson,
   type RequestLine,
   readRequestLines,
   rebuildBody,
+  requestsDir,
   type SentLine,
 } from '../../src/runtime/pi/request-store.ts'
 import { createBazilionSession } from '../../src/runtime/pi/session.ts'
@@ -342,6 +353,143 @@ test('a turn records what it sends a real provider, and the next turn starts as 
     messages: 3,
     reply: { usage: { input: 100, cacheRead: 1100 } },
   })
+})
+
+test('an answer that comes after its request was deleted goes with it, and makes no folder again', async () => {
+  const agentDir = scratch()
+  const dir = requestsDir(agentDir, 'conversation-1')
+  const { session, emit } = fakeSession()
+  const warnings: string[] = []
+  recordModelRequests(session, { dir, secrets: () => [], warn: (text) => warnings.push(text) })
+  await session.agent.onPayload?.(body(['one']), MODEL)
+  expect(deleteModelRequests(agentDir, 'conversation-1')).toBe(1)
+  emit({ type: 'message_end', message: assistant({ input: 1, output: 1 }) })
+  expect(existsSync(dir)).toBe(false)
+  // Nor does the answer of one sent again before its answer came.
+  await session.agent.onPayload?.(body(['one', 'two']), MODEL)
+  expect(deleteModelRequests(agentDir, 'conversation-1')).toBe(1)
+  await session.agent.onPayload?.(body(['one', 'two', 'three']), MODEL)
+  expect(readRequestLines(dir).map((line) => [line.event, line.n])).toEqual([['sent', 1]])
+  rmSync(dir, { recursive: true })
+  emit({ type: 'message_end', message: assistant({ input: 1, output: 1 }) })
+  expect(existsSync(dir)).toBe(false)
+  expect(warnings).toEqual([])
+})
+
+test('a request kept while its folder is deleted goes with it; the next starts a new folder whole', async () => {
+  const agentDir = scratch()
+  const dir = requestsDir(agentDir, 'conversation-1')
+  const { session, emit } = fakeSession()
+  const warnings: string[] = []
+  let deleteNow = false
+  recordModelRequests(session, {
+    dir,
+    // Asked for while the request is being kept, after its folder was found.
+    secrets: () => {
+      if (deleteNow) deleteModelRequests(agentDir, 'conversation-1')
+      deleteNow = false
+      return []
+    },
+    warn: (text) => warnings.push(text),
+  })
+  await session.agent.onPayload?.(body(['one']), MODEL)
+  emit({ type: 'message_end', message: assistant({ input: 1, output: 1 }) })
+  deleteNow = true
+  await session.agent.onPayload?.(body(['one', 'two']), MODEL)
+  emit({ type: 'message_end', message: assistant({ input: 1, output: 1 }) })
+  expect(existsSync(dir)).toBe(false)
+  await session.agent.onPayload?.(body(['one', 'two', 'three']), MODEL)
+  emit({ type: 'message_end', message: assistant({ input: 1, output: 1 }) })
+  expect(warnings).toEqual([])
+  const lines = readRequestLines(dir)
+  expect(lines.map((line) => [line.event, line.n])).toEqual([
+    ['sent', 1],
+    ['answered', 1],
+  ])
+  // Every part of it is in the new folder: none is taken for kept because the old one had it.
+  expect(rebuildBody(dir, (lines[0] as SentLine).body, new Map())).toEqual(
+    body(['one', 'two', 'three']),
+  )
+})
+
+test('a folder made again by someone else is noticed: nothing written before is taken for kept', async () => {
+  const root = scratch()
+  const dir = join(root, 'requests', 'conversation-1')
+  const { session, emit } = fakeSession()
+  recordModelRequests(session, { dir, secrets: () => [] })
+  await session.agent.onPayload?.(body(['one']), MODEL)
+  emit({ type: 'message_end', message: assistant({ input: 1, output: 1 }) })
+  await session.agent.onPayload?.(body(['one', 'two']), MODEL)
+  // Replaced while the answer to request 2 was coming: another folder, under the same name.
+  renameSync(dir, join(root, 'requests', 'elsewhere'))
+  mkdirSync(dir)
+  emit({ type: 'message_end', message: assistant({ input: 1, output: 1 }) })
+  await session.agent.onPayload?.(body(['one', 'two', 'three']), MODEL)
+  const lines = readRequestLines(dir)
+  expect(lines.map((line) => [line.event, line.n])).toEqual([['sent', 1]])
+  expect(rebuildBody(dir, (lines[0] as SentLine).body, new Map())).toEqual(
+    body(['one', 'two', 'three']),
+  )
+})
+
+test('a failure status from an attempt the client retried is not the status of an answer that came', async () => {
+  const dir = join(scratch(), 'requests', 'conversation-1')
+  const { session, emit } = fakeSession()
+  recordModelRequests(session, { dir, secrets: () => [] })
+  const attempt = async (statuses: number[], end: Record<string, unknown>, streamed: boolean) => {
+    await session.agent.onPayload?.(body(['one']), MODEL)
+    for (const status of statuses) await session.agent.onResponse?.({ status, headers: {} }, MODEL)
+    if (streamed) emit({ type: 'message_update', message: { role: 'assistant' } })
+    emit({ type: 'message_end', message: assistant({ input: 1, output: 1 }, end) })
+  }
+  // Google's client: the failed attempts are reported, the one that answered is not.
+  await attempt([429, 503], {}, true)
+  // Anthropic's and OpenAI's: the one that answered is reported last.
+  await attempt([429, 200], {}, true)
+  // It failed: the status is the answer's.
+  await attempt([400], { stopReason: 'error', errorMessage: 'Bad request' }, false)
+  // Stopped while waiting to try again: the failure is the last that was heard of it.
+  await attempt([429], { stopReason: 'aborted', errorMessage: 'Request was aborted' }, false)
+  // Stopped after it began to stream: an attempt had answered.
+  await attempt([429], { stopReason: 'aborted', errorMessage: 'Request was aborted' }, true)
+  const answers = readRequestLines(dir).filter((line) => line.event === 'answered')
+  expect(answers.map((line) => line.status)).toEqual([null, 200, 400, 429, null])
+})
+
+test('a line a stopped worker cut short does not swallow the next', () => {
+  const dir = join(scratch(), 'requests', 'conversation-1')
+  mkdirSync(dir, { recursive: true })
+  const sent = (n: number): SentLine => ({
+    event: 'sent',
+    n,
+    at: n,
+    provider: 'p',
+    model: 'm',
+    api: 'a',
+    body: [],
+  })
+  writeFileSync(
+    join(dir, 'requests.jsonl'),
+    `${JSON.stringify(sent(1))}\n${JSON.stringify(sent(2)).slice(0, 30)}`,
+  )
+  expect(lastRequestNumber(dir)).toBe(1)
+  appendRequestLine(dir, sent(2))
+  appendRequestLine(dir, {
+    event: 'answered',
+    n: 2,
+    at: 4,
+    firstTokenMs: null,
+    usage: null,
+    stopReason: 'stop',
+    error: null,
+    status: 200,
+  })
+  expect(readRequestLines(dir).map((line) => `${line.event}:${line.n}`)).toEqual([
+    'sent:1',
+    'sent:2',
+    'answered:2',
+  ])
+  expect(lastRequestNumber(dir)).toBe(2)
 })
 
 function localAgent(agentDir: string, teamDir: string): ResolvedAgent {

@@ -1,5 +1,5 @@
-// `bazilion conversation requests` and `bazilion conversation request` (BAZ-120): the requests to
-// the model of a conversation, as Developer tools recorded them.
+// `bazilion conversation requests list`, `show` and `rm` (BAZ-120): the requests to the model of a
+// conversation, as Developer tools recorded them.
 
 import { existsSync } from 'node:fs'
 import { afterAll, beforeAll, expect, test } from 'vitest'
@@ -9,6 +9,7 @@ import { resolvePaths } from '../../daemon/src/core/paths.ts'
 import { createProfile } from '../../daemon/src/core/profile/create.ts'
 import {
   appendRequestLine,
+  makePrivateDir,
   requestsDir,
   storeBody,
 } from '../../daemon/src/runtime/pi/request-store.ts'
@@ -30,6 +31,7 @@ const tool = (description: string) => ({
 
 /** Three requests: the first, one that adds to it, one whose tool changed. */
 function record(dir: string): void {
+  makePrivateDir(dir)
   const known = new Set<string>()
   const bodies = [
     { description: 'Add a schedule.', messages: ['hello'] },
@@ -101,14 +103,14 @@ test('the CLI lists, reads and deletes the requests of a conversation', async ()
   const conversationId = (JSON.parse(created.stdout) as { id: string }).id
 
   // Nothing yet, and recording is off: the command says how to turn it on.
-  const empty = await server.cli(['conversation', 'requests', agentId, conversationId])
+  const empty = await server.cli(['conversation', 'requests', 'list', agentId, conversationId])
   expect(empty.exitCode, empty.stderr).toBe(0)
   expect(empty.stdout).toContain('Developer tools are off')
   expect(empty.stdout).toContain('bazilion config set BAZILION_RECORD_REQUESTS true')
 
   const dir = requestsDir(paths.agentDir(agentId), conversationId)
   record(dir)
-  const listed = await server.cli(['conversation', 'requests', agentId, conversationId])
+  const listed = await server.cli(['conversation', 'requests', 'list', agentId, conversationId])
   expect(listed.exitCode, listed.stderr).toBe(0)
   const lines = listed.stdout.trimEnd().split('\n')
   expect(lines[0]).toMatch(/^n\s+time\s+model\s+prompt\s+output\s+duration\s+start$/)
@@ -119,13 +121,22 @@ test('the CLI lists, reads and deletes the requests of a conversation', async ()
   expect(lines[3]).toMatch(/no answer\s+changed at tools › schedule_add › description$/)
   expect(lines[4]).toBe('Developer tools are off: no new requests are recorded.')
 
-  const json = await server.cli(['conversation', 'requests', agentId, conversationId, '--json'])
+  const json = await server.cli([
+    'conversation',
+    'requests',
+    'list',
+    agentId,
+    conversationId,
+    '--json',
+  ])
   expect(JSON.parse(json.stdout)).toMatchObject({
     recording: false,
     requests: [{ n: 1 }, { n: 2 }, { n: 3, reply: null }],
   })
 
-  const one = await server.cli(['conversation', 'request', agentId, conversationId, '3'])
+  const show = (...rest: string[]) =>
+    server.cli(['conversation', 'requests', 'show', agentId, conversationId, ...rest])
+  const one = await show('3')
   expect(one.exitCode, one.stderr).toBe(0)
   expect(one.stdout).toContain('Request 3')
   expect(one.stdout).toContain('none: the turn ended before it came')
@@ -138,48 +149,39 @@ test('the CLI lists, reads and deletes the requests of a conversation', async ()
   expect(one.stdout).toContain(
     'Before, at tools › schedule_add › description:\n"Add a schedule."\n\nNow:\n"Add a schedule. It is 10:02."',
   )
-  const answered = await server.cli(['conversation', 'request', agentId, conversationId, '2'])
+  const answered = await show('2')
   expect(answered.stdout).toMatch(
     /answer\s+200 · stop · first token after 0\.8 s · ended after 2\.5 s/,
   )
   expect(answered.stdout).toContain('1,000 in the prompt, 900 read from the cache')
 
-  const whole = await server.cli([
-    'conversation',
-    'request',
-    agentId,
-    conversationId,
-    '1',
-    '--json',
-  ])
+  const whole = await show('1', '--json')
   expect(JSON.parse(whole.stdout).payload.messages[0].content[0].source.data).toBe(
     '[image/png, 9 bytes, left out]',
   )
-  const body = await server.cli(['conversation', 'request', agentId, conversationId, '1', '--body'])
+  const body = await show('1', '--body')
   expect(JSON.parse(body.stdout).messages[0].content[0].source.data).toBe(picture)
+  // The body is JSON already: asking for both is a mistake, said as one.
+  const both = await show('1', '--body', '--json')
+  expect(both.exitCode).toBe(2)
+  expect(both.stderr).toContain('--body prints JSON already')
 
-  const missing = await server.cli(['conversation', 'request', agentId, conversationId, '9'])
+  const missing = await show('9')
   expect(missing.exitCode).toBe(1)
   expect(missing.stderr).toContain('Request not found')
-  const invalid = await server.cli(['conversation', 'request', agentId, conversationId, 'one'])
+  const invalid = await show('one')
   expect(invalid.exitCode).toBe(2)
 
   // Deleting asks first: without a terminal to ask, it wants --yes.
-  const unasked = await server.cli([
-    'conversation',
-    'requests',
-    agentId,
-    conversationId,
-    '--delete',
-  ])
+  const unasked = await server.cli(['conversation', 'requests', 'rm', agentId, conversationId])
   expect(unasked.exitCode).toBe(2)
   expect(existsSync(dir)).toBe(true)
   const deleted = await server.cli([
     'conversation',
     'requests',
+    'rm',
     agentId,
     conversationId,
-    '--delete',
     '--yes',
   ])
   expect(deleted.exitCode, deleted.stderr).toBe(0)
@@ -188,6 +190,6 @@ test('the CLI lists, reads and deletes the requests of a conversation', async ()
 
   const on = await server.cli(['config', 'set', 'BAZILION_RECORD_REQUESTS', 'true'])
   expect(on.exitCode, on.stderr).toBe(0)
-  const waiting = await server.cli(['conversation', 'requests', agentId, conversationId])
+  const waiting = await server.cli(['conversation', 'requests', 'list', agentId, conversationId])
   expect(waiting.stdout).toContain('No requests are recorded for this conversation yet')
 })

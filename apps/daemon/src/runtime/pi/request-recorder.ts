@@ -4,12 +4,12 @@
 // never fails or holds up a turn: whatever goes wrong is said once on stderr, which the daemon
 // logs, and the turn goes on. Worker code: erasable TypeScript only.
 
-import { existsSync } from 'node:fs'
 import type { AssistantMessage } from '@earendil-works/pi-ai'
 import type { AgentSession } from '@earendil-works/pi-coding-agent'
 import {
   type AnsweredLine,
   appendRequestLine,
+  identityOf,
   lastRequestNumber,
   makePrivateDir,
   plainJson,
@@ -28,12 +28,38 @@ export interface RequestRecording {
   now?: () => number
 }
 
+/**
+ * The conversation's folder as this recorder found or made it. Another object for each: one the
+ * owner deleted and this recorder made again is another folder, whatever the file system says.
+ */
+interface Folder {
+  identity: string
+}
+
 /** A request handed to the provider whose answer has not ended yet. */
 interface Pending {
   n: number
   sentAt: number
   status: number | null
   firstTokenAt: number | null
+  /** Where it was kept: its answer goes there or nowhere. */
+  folder: Folder
+}
+
+/**
+ * The HTTP status a request's answer came with. A provider's client that retries reports each
+ * failed attempt's status, then the status of the attempt that answered, except Google's, which
+ * reports nothing then. So a failure status is the answer's only when the answer failed with
+ * nothing of it streamed; on one that came, it was an earlier attempt's, and the answer's own is
+ * not known.
+ */
+function answerStatus(request: Pending, message: AssistantMessage): number | null {
+  if (request.status === null || request.status < 400) return request.status
+  const failed =
+    Boolean(message.errorMessage) ||
+    message.stopReason === 'error' ||
+    message.stopReason === 'aborted'
+  return failed && request.firstTokenAt === null ? request.status : null
 }
 
 /** Every string with the values in it replaced, longest first, as `redactExactValues` does. */
@@ -63,9 +89,11 @@ export function recordModelRequests(
   const agent = session.agent
   const piPayload = agent.onPayload
   const piResponse = agent.onResponse
+  // The parts kept in `folder` and its last request's number, as this recorder wrote them.
   const known = new Set<string>()
-  const pending: Pending[] = []
+  let folder: Folder | null = null
   let last: number | null = null
+  const pending: Pending[] = []
   let warned = false
   let stopped = false
 
@@ -85,40 +113,66 @@ export function recordModelRequests(
     }
   }
 
+  /** Whether `kept` is the folder at `dir` now: not deleted, nor made again, since. */
+  const stillThere = (kept: Folder | null): kept is Folder =>
+    kept !== null && kept === folder && identityOf(dir) === kept.identity
+
   const answer = (request: Pending, ended: Omit<AnsweredLine, 'event' | 'n' | 'firstTokenMs'>) =>
     attempt(() => {
-      // The owner deleted the request meanwhile: its answer goes with it.
-      if (!existsSync(dir)) return
-      appendRequestLine(dir, {
-        event: 'answered',
-        n: request.n,
-        ...ended,
-        firstTokenMs: request.firstTokenAt === null ? null : request.firstTokenAt - request.sentAt,
-      })
+      // The owner deleted the request meanwhile: its answer goes with it, and makes nothing again.
+      if (!stillThere(request.folder)) return
+      try {
+        appendRequestLine(dir, {
+          event: 'answered',
+          n: request.n,
+          ...ended,
+          firstTokenMs:
+            request.firstTokenAt === null ? null : request.firstTokenAt - request.sentAt,
+        })
+      } catch (error) {
+        if (stillThere(request.folder)) throw error
+      }
     })
 
+  /** The folder to keep the next request in, made when there is none. */
+  const currentFolder = (): Folder => {
+    const identity = identityOf(dir)
+    if (identity !== null && folder?.identity === identity) return folder
+    // Not made yet, deleted by the owner (its requests start again from 1), or another folder
+    // than the one this recorder wrote in: nothing written before is in it.
+    if (identity === null) makePrivateDir(dir)
+    const made = identityOf(dir)
+    if (made === null) throw new Error(`${dir} could not be made`)
+    known.clear()
+    last = null
+    folder = { identity: made }
+    return folder
+  }
+
   const sent = (payload: unknown, model: { provider: string; id: string; api: string }) =>
-    attempt(() => {
-      // The owner deleted this conversation's requests meanwhile: they start again from 1.
-      if (last !== null && !existsSync(dir)) {
-        known.clear()
-        last = null
-      }
-      makePrivateDir(dir)
+    attempt((): Pending | null => {
+      const into = currentFolder()
       const n = (last ?? lastRequestNumber(dir)) + 1
-      last = n
       const at = now()
       const body = plainJson(payload, redactor(recording.secrets()))
-      appendRequestLine(dir, {
-        event: 'sent',
-        n,
-        at,
-        provider: model.provider,
-        model: model.id,
-        api: model.api,
-        body: storeBody(dir, body, known),
-      })
-      return { n, sentAt: at, status: null, firstTokenAt: null }
+      try {
+        appendRequestLine(dir, {
+          event: 'sent',
+          n,
+          at,
+          provider: model.provider,
+          model: model.id,
+          api: model.api,
+          body: storeBody(dir, body, known),
+        })
+      } catch (error) {
+        // Deleted while it was being kept: it goes with the rest, and the next one starts anew.
+        if (stillThere(into)) throw error
+        folder = null
+        return null
+      }
+      last = n
+      return { n, sentAt: at, status: null, firstTokenAt: null, folder: into }
     })
 
   agent.onPayload = async (payload, model) => {
@@ -172,7 +226,7 @@ export function recordModelRequests(
           : null,
       stopReason: message.stopReason ?? null,
       error: message.errorMessage ? redactor(recording.secrets())(message.errorMessage) : null,
-      status: request.status,
+      status: answerStatus(request, message),
     })
   })
 

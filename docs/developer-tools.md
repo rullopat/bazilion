@@ -14,7 +14,8 @@ recorded.
 ## What is recorded
 
 For each request: the body as Bazilion finally hands it to the provider's client, after Pi's own
-changes, then the answer's HTTP status (when the client reports one), its tokens (processed, read
+changes, then the answer's HTTP status (when the client reports one; the status of a failed
+attempt the client tried again is not kept on an answer that came), its tokens (processed, read
 from the cache, written to it, out), how it stopped or its error, the time to the first streamed
 token and the time it ended. A request the provider's client sends again before an answer comes
 is a request of its own, ended with "Sent again before an answer came"; one whose turn was
@@ -43,13 +44,21 @@ list, and one request in detail: its tools, system prompt, messages and settings
 sizes, each marked the same as in the request before, added at the end, or changed; where the
 start first differs, with the value before and now; and the body as sent, to copy or download.
 
-A request's start is compared with the previous request of the conversation in the order
-providers read a prompt: tools, then the system prompt, then the messages.
+A request's start is compared with the previous request of the conversation in the order its
+provider reads the prompt. Anthropic documents its cache as tools, then the system prompt, then
+the messages, and Bedrock follows it for Claude; every other API is taken in the order the usual
+chat templates of OpenAI-compatible servers (llama.cpp, vLLM, Ollama) render it: the system
+prompt, then the tools, then the messages. Where a server's template renders another order, the
+place found is a guess. The share kept is an estimate in any case: it counts characters of JSON,
+not the provider's tokens.
 
 - **first**: nothing earlier is recorded in this conversation.
 - **same start**: the previous request is this one's start, unchanged; this one adds to it.
 - **changed at tools › schedule_add › description**: the first place that differs, and the share
   of the prompt before it, which a cache can still reuse. What follows cannot come from the cache.
+  An item gone from the end of the tools, the system prompt or the messages is a change at that
+  item; only messages added at the end keep the start the same. The place and the values before
+  and now are as they were sent.
 - **another model**: another provider or model than the request before.
 
 Cache markers that move with every request without changing the prompt (Anthropic's
@@ -59,16 +68,17 @@ reasoning) are not part of the start; a setting that changed is marked so.
 From a terminal:
 
 ```sh
-bazilion conversation requests <agent> <conversation-id> [--json]
-bazilion conversation requests <agent> <conversation-id> --delete [--yes]
-bazilion conversation request <agent> <conversation-id> <n> [--json | --body]
+bazilion conversation requests list <agent> <conversation-id> [--json]
+bazilion conversation requests show <agent> <conversation-id> <n> [--json | --body]
+bazilion conversation requests rm <agent> <conversation-id> [--yes]
 ```
 
-`requests` lists them: number, time (UTC), model, prompt tokens with the share read from the
-cache, output tokens, duration and start. `request` shows one: its answer, its start, its items
-with their sizes and status, and the value before and now where the start changed. `--body`
-prints the body alone, as JSON, pictures whole; elsewhere a picture's data is a note of its type
-and size. `--delete` removes the conversation's recorded requests and asks first.
+`list` lists them: number, time (UTC), model, prompt tokens with the share read from the cache,
+output tokens, duration and start. `show` shows one: its answer, its start, its items with their
+sizes and status, and the value before and now where the start changed. `--body` prints the body
+alone, as JSON, pictures whole; elsewhere a picture's data is a note of its type and size. `rm`
+removes the conversation's recorded requests, and asks first; a turn recording meanwhile goes on
+in a new folder, its requests numbered from 1.
 
 ## API
 
