@@ -105,9 +105,14 @@ export function usageSummary(
   return tokens
 }
 
-/** A token count in a few characters: `950`, `12.5k`, `3.4M`. */
+/**
+ * A token count in a few characters, the one way every page and the CLI write it: `950`, `1.3k`,
+ * `41k`, `272k`, `1M`, `1.5M` (a lowercase k, the SI prefix).
+ */
 export function formatTokens(tokens: number): string {
-  if (tokens < 1000) return String(Math.round(tokens))
-  if (tokens < 1_000_000) return `${(tokens / 1000).toFixed(tokens < 10_000 ? 1 : 0)}k`
-  return `${(tokens / 1_000_000).toFixed(tokens < 10_000_000 ? 1 : 0)}M`
+  const count = Math.round(tokens)
+  if (count < 1000) return String(count)
+  // 999,600 reads as 1M, not 1000k.
+  const [value, unit] = count < 999_500 ? [count / 1000, 'k'] : [count / 1_000_000, 'M']
+  return `${value.toFixed(value < 10 ? 1 : 0).replace(/\.0$/, '')}${unit}`
 }

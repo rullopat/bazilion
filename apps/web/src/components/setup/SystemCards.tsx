@@ -14,6 +14,7 @@ import {
   ArrowUpCircle,
   Download,
   HeartPulse,
+  Lock,
   RefreshCw,
   SquareTerminal,
   Tag,
@@ -412,9 +413,16 @@ const SCHEDULE: Record<BackupStatus['schedule'], string> = {
   weekly: 'Every week',
 }
 
+/** An age recipient short enough for a line: its start and its end. */
+export function shortRecipient(recipient: string): string {
+  return recipient.length > 20 ? `${recipient.slice(0, 10)}…${recipient.slice(-6)}` : recipient
+}
+
 /**
  * A backup of everything: the archive `bazilion backup create` writes, saved by the browser
- * straight from the daemon, and the ones Bazilion makes by itself on a schedule (BAZ-117).
+ * straight from the daemon, and the ones Bazilion makes by itself on a schedule (BAZ-117). Once an
+ * age recipient is saved (Encrypt to), the download is encrypted to it by the daemon, as the
+ * scheduled ones are.
  */
 export function BackupCard({
   status: rendered,
@@ -438,6 +446,7 @@ export function BackupCard({
   const hydrated = useHydrated()
   const [last] = status?.archives ?? []
   const next = status && hydrated ? nextBackupLabel(status) : null
+  const recipient = status?.recipient ?? null
   return (
     <SetupCard
       labelledBy="system-backup"
@@ -445,20 +454,49 @@ export function BackupCard({
       title="Backup"
       description="One archive of the Bazilion home: Agents, conversations, settings and credentials."
       action={
-        <a href="/api/backup" download className="btn-primary no-underline">
-          <Download className="size-4" aria-hidden="true" />
-          Download backup
+        <a
+          href={recipient ? '/api/backup?encrypted=true' : '/api/backup'}
+          download
+          className="btn-primary no-underline"
+        >
+          {recipient ? (
+            <Lock className="size-4" aria-hidden="true" />
+          ) : (
+            <Download className="size-4" aria-hidden="true" />
+          )}
+          {recipient ? 'Download encrypted backup' : 'Download backup'}
         </a>
       }
     >
       <CardBody>
-        <Notice tone="warning">
-          The archive is not encrypted and holds every stored credential. For an encrypted copy run{' '}
-          <code>bazilion backup create --recipient &lt;age1…&gt;</code>.
-        </Notice>
+        {recipient ? (
+          <Notice tone="success">
+            The download is encrypted to <code title={recipient}>{shortRecipient(recipient)}</code>,
+            the age recipient saved in Encrypt to{settings ? ' below' : ''}. Only its identity opens
+            it.
+          </Notice>
+        ) : (
+          <Notice tone="warning">
+            The archive is not encrypted and holds every stored credential.{' '}
+            {settings
+              ? 'To encrypt it, save an age recipient in Encrypt to below, or run'
+              : 'For an encrypted copy run'}{' '}
+            <code>bazilion backup create --recipient &lt;age1…&gt;</code>.
+          </Notice>
+        )}
         <p className="m-0 text-sm text-muted-foreground">
-          It is a tar.gz. Restore it with <code>bazilion backup restore</code> while the daemon is
-          stopped.
+          {recipient ? (
+            <>
+              It is a tar.gz encrypted with age. Restore it with{' '}
+              <code>bazilion backup restore --identity &lt;file&gt;</code> while the daemon is
+              stopped.
+            </>
+          ) : (
+            <>
+              It is a tar.gz. Restore it with <code>bazilion backup restore</code> while the daemon
+              is stopped.
+            </>
+          )}
         </p>
       </CardBody>
       {status && settings && (

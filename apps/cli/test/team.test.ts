@@ -1,4 +1,4 @@
-import { existsSync, lstatSync, mkdtempSync } from 'node:fs'
+import { existsSync, lstatSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, beforeEach, expect, test } from 'vitest'
@@ -33,6 +33,57 @@ test('team add + list + rm (slug-only, real dir under teams/)', async () => {
   // Auto-seeded 'default' team from the fixture stays; only the removed one is gone.
   expect(r.stdout).not.toContain('shared1')
   expect(r.stdout).toContain('default')
+})
+
+test('team edit renames a Team; its slug stays, and a name another Team has is refused', async () => {
+  expect((await server.cli(['team', 'add', 'launch', '--name', 'Launch'])).exitCode).toBe(0)
+  let r = await server.cli(['team', 'edit', 'launch', '--name', 'Launch crew'])
+  expect(r.exitCode, r.stderr).toBe(0)
+  expect(r.stdout).toContain('updated team launch (Launch crew)')
+  // The list says each Team's name beside its slug.
+  r = await server.cli(['team', 'list'])
+  expect(r.stdout).toMatch(/launch\s+Launch crew\s/)
+
+  r = await server.cli(['team', 'edit', 'launch', '--name', 'DEFAULT'])
+  expect(r.exitCode).not.toBe(0)
+  expect(r.stderr).toContain('A Team is already named DEFAULT')
+  r = await server.cli(['team', 'edit', 'launch'])
+  expect(r.exitCode).not.toBe(0)
+  expect(r.stderr).toContain('specify --name')
+  r = await server.cli(['team', 'edit', 'launch', '--slug', 'other'])
+  expect(r.exitCode).not.toBe(0)
+  // A new Team cannot take a name another has either.
+  r = await server.cli(['team', 'add', 'second', '--name', 'launch crew'])
+  expect(r.exitCode).not.toBe(0)
+  expect(r.stderr).toContain('A Team is already named launch crew')
+})
+
+test('team-template spawn --name names the Team it makes, and only one it makes', async () => {
+  await server.cli(['agent-template', 'create', 'lead', '--model', 'lmstudio:test-model'])
+  const file = join(mkdtempSync(join(tmpdir(), 'bazilion-cli-template-')), 'crew.json')
+  writeFileSync(
+    file,
+    JSON.stringify({
+      id: 'crew',
+      name: 'Crew',
+      slots: [{ agentTemplate: 'lead', agentName: 'Lead' }],
+      edges: [],
+    }),
+  )
+  expect((await server.cli(['team-template', 'import', file])).exitCode).toBe(0)
+  let r = await server.cli([
+    'team-template',
+    'spawn',
+    'crew',
+    'night-shift',
+    '--name',
+    'Night shift',
+  ])
+  expect(r.exitCode, r.stderr).toBe(0)
+  expect((await server.cli(['team', 'list'])).stdout).toMatch(/night-shift\s+Night shift\s/)
+  r = await server.cli(['team-template', 'spawn', 'crew', 'night-shift', '--name', 'Other'])
+  expect(r.exitCode).not.toBe(0)
+  expect(r.stderr).toContain('a name is given only to a Team this makes')
 })
 
 test('team add --link materializes the slot as a symlink', async () => {

@@ -32,6 +32,14 @@ test('money and tokens read short', () => {
   expect(formatTokens(12_499)).toBe('12k')
   expect(formatTokens(1_250)).toBe('1.3k')
   expect(formatTokens(3_400_000)).toBe('3.4M')
+  // One unit everywhere: a lowercase k, and no ".0".
+  expect(formatTokens(1_000)).toBe('1k')
+  expect(formatTokens(8_192)).toBe('8.2k')
+  expect(formatTokens(9_960)).toBe('10k')
+  expect(formatTokens(272_000)).toBe('272k')
+  expect(formatTokens(999_600)).toBe('1M')
+  expect(formatTokens(1_048_576)).toBe('1M')
+  expect(formatTokens(1_500_000)).toBe('1.5M')
   expect(usageSummary(totals({ cost: 0.42, totalTokens: 12_000 }))).toBe('$0.42 · 12k tokens')
   expect(usageSummary(totals({ totalTokens: 15_000, planTokens: 15_000 }))).toBe(
     '15k tokens, on a plan',
@@ -58,7 +66,7 @@ test('the CLI says which period it counted and how the tokens were paid for', ()
     ),
   ).toEqual([
     'Spent       $1.50 (estimated from catalog prices)',
-    'Tokens      9.0k in 3 model calls',
-    'On a plan   2.0k tokens',
+    'Tokens      9k in 3 model calls',
+    'On a plan   2k tokens',
   ])
 })

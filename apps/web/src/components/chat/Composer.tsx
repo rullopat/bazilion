@@ -1,9 +1,10 @@
-import type { Attachment } from '@bazilion/api-types'
+import type { Attachment, ContextUse } from '@bazilion/api-types'
 import { FileText, Paperclip } from 'lucide-react'
 import { type RefObject, useLayoutEffect, useRef, useState } from 'react'
 import { Button } from '../Button'
 import { DictationButton } from './Dictation'
 import { isImageMime } from './entries'
+import { WindowMeter, windowLabel } from './WindowMeter'
 
 const MAX_INPUT_HEIGHT = 200
 export const MAX_ATTACHMENTS = 16
@@ -29,7 +30,7 @@ export function encodeFiles(files: FileList | File[]): Promise<Attachment[]> {
   return Promise.all(Array.from(files).map(fileToAttachment))
 }
 
-/** The message box: text, attachments, the edit banner, Send and Stop. */
+/** The message box: text, attachments, the edit banner, Send and Stop, and the window meter. */
 export function Composer({
   agentName,
   value,
@@ -44,6 +45,7 @@ export function Composer({
   onStop,
   inputRef,
   dictation = false,
+  context = null,
 }: {
   agentName: string
   value: string
@@ -60,6 +62,8 @@ export function Composer({
   inputRef: RefObject<HTMLTextAreaElement | null>
   /** A transcription model is ready: the microphone is offered (BAZ-096). */
   dictation?: boolean
+  /** How full the model's window is; null before the daemon has said. */
+  context?: ContextUse | null
 }) {
   const fileInput = useRef<HTMLInputElement | null>(null)
   const [dictationError, setDictationError] = useState<string | null>(null)
@@ -223,9 +227,18 @@ export function Composer({
             {dictationError}
           </p>
         )}
-        <p className="col-span-full m-0 hidden text-xs text-mocha-light sm:block">
-          Enter sends · Shift+Enter adds a line · /help lists commands
-        </p>
+        {/* The keys on the left, the window meter on the right; the meter moves to a line of its
+            own rather than being cut. On a phone, only the meter. */}
+        <div
+          className={`col-span-full flex-wrap items-center gap-x-4 gap-y-1 text-xs text-mocha-light ${
+            windowLabel(context) ? 'flex' : 'hidden sm:flex'
+          }`}
+        >
+          <p className="m-0 hidden min-w-0 sm:block">
+            Enter sends · Shift+Enter adds a line · /help lists commands
+          </p>
+          <WindowMeter context={context} className="ml-auto" />
+        </div>
       </form>
     </>
   )

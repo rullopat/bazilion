@@ -76,8 +76,9 @@ export function matchesAgent(agent: Agent, query: string): boolean {
 }
 
 /**
- * The Agents to show, one group per Team in the order the Teams come, each group's Agents by
- * name. A Team with none to show is left out; an Agent whose Team is unknown is not lost.
+ * The Agents to show, one group per Team in the order the Teams come, each group's Agents in the
+ * order they come: the daemon lists both in the owner's order, the workspace list's. A Team with
+ * none to show is left out; an Agent whose Team is unknown is not lost.
  */
 export function groupAgents(
   agents: readonly Agent[],
@@ -104,9 +105,6 @@ export function groupAgents(
       groups.push(group)
     }
     group.agents.push(agent)
-  }
-  for (const group of groups) {
-    group.agents.sort((a, b) => a.name.localeCompare(b.name))
   }
   return groups.filter((group) => group.agents.length > 0)
 }

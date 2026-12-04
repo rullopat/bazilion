@@ -1,5 +1,5 @@
-// /api/teams: the Team registry, each Team's own notes about the human (its USER.md) and
-// whether it reads About you. Every other /api/teams/:id/* feature has
+// /api/teams: the Team registry and its names, each Team's own notes about the human (its
+// USER.md) and whether it reads About you. Every other /api/teams/:id/* feature has
 // its own router (team-memory, team-policy, team-review, team-coding-environment, telegram).
 
 import type {
@@ -9,10 +9,12 @@ import type {
   SetTeamReadsAboutYouRequest,
   SetTeamUserMdRequest,
   TeamDayResponse,
+  UpdateTeamRequest,
 } from '@bazilion/api-types'
-import { agentRepo, deleteTeam, registerTeam, teamRepo } from '../core/index.ts'
+import { agentRepo, deleteTeam, registerTeam, renameTeam, teamRepo } from '../core/index.ts'
 import { getCtx } from '../lib/ctx.ts'
 import { startOfToday, teamDay } from '../lib/team-day.ts'
+import { syncTeamTopicNames } from '../lib/telegram/topic-rename.ts'
 import { USER_MD_MAX_BYTES } from '../lib/user-md-host.ts'
 import { jsonBody, newRouter, routeTeam } from './http.ts'
 
@@ -26,6 +28,9 @@ teamsRouter.get('/', (c) => {
 teamsRouter.post('/', async (c) => {
   const body = await jsonBody<RegisterTeamRequest>(c)
   if (typeof body?.id !== 'string') return c.json({ error: 'id is required' }, 400)
+  if (body.name !== undefined && typeof body.name !== 'string') {
+    return c.json({ error: 'name must be a string' }, 400)
+  }
   if (body.readsAboutYou !== undefined && typeof body.readsAboutYou !== 'boolean') {
     return c.json({ error: 'readsAboutYou must be true or false' }, 400)
   }
@@ -87,6 +92,22 @@ teamsRouter.get('/:id/today', (c) => {
   if (!Number.isSafeInteger(since) || since < 0) return c.json({ error: 'Invalid since' }, 400)
   const { db, paths } = getCtx()
   return c.json(teamDay(db, paths, routeTeam(c).id, since) satisfies TeamDayResponse)
+})
+
+// A new name. The ID stays: commands, addresses and the Team's folder use it.
+teamsRouter.patch('/:id', async (c) => {
+  const body = await jsonBody<UpdateTeamRequest>(c)
+  if (typeof body?.name !== 'string') return c.json({ error: 'name (string) is required' }, 400)
+  const { db, paths } = getCtx()
+  const team = routeTeam(c)
+  renameTeam(db, team.id, body.name)
+  // Topic names made from {team.name} follow; nothing happens while the bot is not running.
+  if (team.telegramTopicNameFormat?.includes('{team.name}')) {
+    void syncTeamTopicNames(db, paths, team.id).catch((error) =>
+      console.warn('telegram: topic-name sync after a Team rename failed:', error),
+    )
+  }
+  return c.json(teamRepo.get(db, team.id, paths))
 })
 
 teamsRouter.delete('/:id', (c) => {

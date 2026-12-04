@@ -11,12 +11,11 @@ import type {
 import { useEffect, useState } from 'react'
 import { ApiError, api, errorMessage } from '../../lib/api'
 import { count } from '../../lib/manage'
-import { cn } from '../../lib/utils'
 import { Button } from '../Button'
 import { ConfirmDialog } from '../ConfirmDialog'
 import { Dialog, DialogActions } from '../Dialog'
 import { UnsavedChangesGuard } from '../UnsavedChangesGuard'
-import { CheckboxRow, ChoiceCards, TextAreaField, TextField } from '../ui/form'
+import { CheckboxRow, ChoiceCards, FileDrop, TextAreaField, TextField } from '../ui/form'
 import { Notice } from '../ui/parts'
 
 /** A scan's findings, one to a line: what it found, and where. */
@@ -96,7 +95,6 @@ export function ImportSkillsDialog({
   const [source, setSource] = useState<Source>('openclaw')
   const [path, setPath] = useState('')
   const [zip, setZip] = useState<File | null>(null)
-  const [dragOver, setDragOver] = useState(false)
   const [force, setForce] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -182,42 +180,13 @@ export function ImportSkillsDialog({
           />
         )}
         {source === 'zip' && (
-          <label
-            onDragOver={(event) => {
-              event.preventDefault()
-              setDragOver(true)
-            }}
-            onDragLeave={() => setDragOver(false)}
-            onDrop={(event) => {
-              event.preventDefault()
-              setDragOver(false)
-              chooseZip(event.dataTransfer.files[0])
-            }}
-            className={cn(
-              'relative m-0 block cursor-pointer rounded-xl border-2 border-dashed px-6 py-7 text-center text-sm transition-colors',
-              dragOver
-                ? 'border-primary bg-accent text-accent-foreground'
-                : zip
-                  ? 'border-solid border-primary/40 bg-card text-foreground'
-                  : 'border-border bg-muted/30 text-muted-foreground hover:border-primary hover:bg-accent/60',
-            )}
-          >
-            <input
-              type="file"
-              accept=".zip,application/zip"
-              disabled={busy}
-              onChange={(event) => chooseZip(event.target.files?.[0])}
-              className="absolute h-px w-px overflow-hidden opacity-0"
-            />
-            {zip ? (
-              <span className="block break-all font-mono text-foreground">{zip.name}</span>
-            ) : (
-              <>
-                <span className="block font-semibold text-foreground">Choose a ZIP file</span>
-                <span className="text-xs">or drop it here</span>
-              </>
-            )}
-          </label>
+          <FileDrop
+            label="Choose a ZIP file"
+            accept=".zip,application/zip"
+            file={zip}
+            disabled={busy}
+            onChoose={chooseZip}
+          />
         )}
         <CheckboxRow
           checked={force}

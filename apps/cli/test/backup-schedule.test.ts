@@ -194,6 +194,7 @@ test('what status prints', () => {
     dir: '/mnt/backups/bazilion',
     keep: 7,
     encrypted: false,
+    recipient: null,
     running: false,
     archives: [
       {
@@ -296,6 +297,7 @@ test('a failure that names a file an Agent named cannot drive the terminal', () 
         dir: '/mnt/backups',
         keep: 7,
         encrypted: false,
+        recipient: null,
         running: false,
         archives: [],
         nextAt: 0,

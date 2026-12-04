@@ -428,6 +428,7 @@ export function scheduledBackupStatus(now: number = Date.now()): BackupStatus {
     dir: settings.dir === '' ? null : settings.dir,
     keep: settings.keep,
     encrypted: settings.recipient !== '',
+    recipient: settings.recipient === '' ? null : settings.recipient,
     running: current.running !== null,
     archives,
     nextAt: settings.schedule === 'off' ? null : nextBackupAt(archives, settings.schedule, now),

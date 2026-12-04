@@ -78,6 +78,7 @@ export {
   writeSkillFile,
 } from './skills/write.ts'
 export { deleteTeam } from './team/delete.ts'
+export { renameTeam } from './team/name.ts'
 export { registerTeam } from './team/register.ts'
 export { mayMessage } from './team-policy/authorization.ts'
 export { saveTeamAsTemplate, spawnTeamTemplate } from './team-policy/templates.ts'

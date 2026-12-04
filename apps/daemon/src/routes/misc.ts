@@ -12,6 +12,7 @@ import type {
   PublicAddressResponse,
   PublicHealthResponse,
 } from '@bazilion/api-types'
+import { Encrypter } from 'age-encryption'
 import {
   agentRepo,
   discoverSkills,
@@ -246,11 +247,34 @@ function publicShellSecurityError(error: unknown): string {
 }
 
 // /api/backup — streams a tar.gz containing a consistent live SQLite snapshot
-// plus the non-transient contents of $BAZILION_HOME.
+// plus the non-transient contents of $BAZILION_HOME. With `?encrypted=true` it is encrypted on the
+// way out to the age recipient the scheduled backups use (BAZILION_BACKUP_RECIPIENT), so a
+// download from the web UI never holds the credentials in the clear once one is saved.
 miscRouter.get('/backup', async (c) => {
   const { db, paths, authToken } = getCtx()
   if (!existsSync(paths.home)) {
     return c.json({ error: `bazilion home not found at ${paths.home}` }, 404)
+  }
+  const encrypted = c.req.query('encrypted')
+  if (encrypted !== undefined && encrypted !== 'true') {
+    return c.json({ error: 'encrypted must be true when given' }, 400)
+  }
+  let encrypter: Encrypter | null = null
+  if (encrypted === 'true') {
+    const { recipient } = readBackupSettings(db)
+    if (!recipient) {
+      return c.json(
+        { error: 'No age recipient is saved: set Encrypt to under Setup → System first.' },
+        409,
+      )
+    }
+    // A recipient from the daemon's environment was never checked: refuse before anything is read.
+    encrypter = new Encrypter()
+    try {
+      encrypter.addRecipient(recipient)
+    } catch {
+      return c.json({ error: 'BAZILION_BACKUP_RECIPIENT is not an age recipient (age1…)' }, 400)
+    }
   }
 
   let snapshot: Awaited<ReturnType<typeof createBackupSnapshot>>
@@ -299,6 +323,16 @@ miscRouter.get('/backup', async (c) => {
   })
 
   const date = new Date().toISOString().slice(0, 10)
+  if (encrypter) {
+    // An archive that breaks off breaks the encrypted stream off too: no partial file looks whole.
+    return new Response(await encrypter.encrypt(stream), {
+      headers: {
+        'content-type': 'application/octet-stream',
+        'content-disposition': `attachment; filename="bazilion-backup-${date}.tar.gz.age"`,
+        'cache-control': 'no-store',
+      },
+    })
+  }
   return new Response(stream, {
     headers: {
       'content-type': 'application/gzip',

@@ -28,8 +28,6 @@ export interface ChatControls {
   agentBusy: boolean
   /** Load the selected conversation again, e.g. after switching to another one. */
   reload: () => Promise<void>
-  /** How full the model's window is; null before the daemon has said. */
-  context: ContextUse | null
   /** `/new` asks for the list of conversations. */
   conversationsOpen: boolean
   setConversationsOpen: (open: boolean) => void
@@ -252,7 +250,6 @@ function AgentChat({
       {header ? (
         header({
           agentBusy: chat.agentBusy,
-          context: chat.context,
           reload: chat.refreshHistory,
           conversationsOpen,
           setConversationsOpen,
@@ -363,6 +360,7 @@ function AgentChat({
         onStop={() => void chat.stop()}
         inputRef={inputRef}
         dictation={workspace?.speech.transcription ?? false}
+        context={chat.context}
       />
     </section>
   )

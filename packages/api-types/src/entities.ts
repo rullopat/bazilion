@@ -54,6 +54,29 @@ export function agentNameProblem(name: string): string | null {
   }
   return null
 }
+
+/**
+ * Why a name cannot be a Team's, or null. It is one line of visible text, as an Agent's is: its
+ * Agents' instructions name their Team. No two Teams have the same name, whatever its case (the
+ * daemon checks that, on making a Team and on renaming one).
+ */
+export function teamNameProblem(name: string): string | null {
+  if (!name.trim()) return 'A name cannot be empty.'
+  if (/[\p{Cc}\p{Cf}\u2028\u2029]/u.test(name)) {
+    return 'A name is one line of text, without control characters.'
+  }
+  return null
+}
+
+/** Whether `name` is the name of one of `teams` (other than `exceptId`), whatever its case. */
+export function teamNameTaken(
+  teams: readonly { id: string; name: string }[],
+  name: string,
+  exceptId?: string,
+): boolean {
+  const wanted = name.trim().toLowerCase()
+  return teams.some((team) => team.id !== exceptId && team.name.trim().toLowerCase() === wanted)
+}
 export const DEFAULT_PROFILE_ID = 'default'
 
 export type SkillsMode = 'all' | 'selected'

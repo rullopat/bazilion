@@ -7,6 +7,10 @@ import { Button } from '../../../components/Button'
 import { ConfirmDialog } from '../../../components/ConfirmDialog'
 import { Dialog, DialogActions } from '../../../components/Dialog'
 import { ManagePage } from '../../../components/ManagePage'
+import {
+  exportTeamTemplate,
+  ImportTeamTemplateDialog,
+} from '../../../components/manage/TeamTemplateFile'
 import { SpawnTeamModal } from '../../../components/SpawnTeamModal'
 import { TextField } from '../../../components/ui/form'
 import {
@@ -49,6 +53,7 @@ function TeamTemplatesPage() {
   const [creating, setCreating] = useState(search.new === 1)
   const [spawning, setSpawning] = useState<TeamTemplate | null>(null)
   const [deleting, setDeleting] = useState<TeamTemplate | null>(null)
+  const [importing, setImporting] = useState(false)
   const closeCreate = () => {
     setCreating(false)
     if (search.new) void navigate({ to: '/templates/teams', search: {}, replace: true })
@@ -59,9 +64,14 @@ function TeamTemplatesPage() {
       title="Team templates"
       description="Reusable rosters: one Agent per slot, from an Agent template, and who may message whom. Using one adds its Agents and their connections to a new Team or one that exists."
       actions={
-        <Button variant="primary" onClick={() => setCreating(true)}>
-          New Team template
-        </Button>
+        <>
+          <Button variant="ghost" onClick={() => setImporting(true)}>
+            Import…
+          </Button>
+          <Button variant="primary" onClick={() => setCreating(true)}>
+            New Team template
+          </Button>
+        </>
       }
     >
       <SetupCard
@@ -129,6 +139,10 @@ function TeamTemplatesPage() {
                             },
                           },
                           {
+                            label: 'Export',
+                            onSelect: () => exportTeamTemplate(template),
+                          },
+                          {
                             label: 'Delete…',
                             danger: true,
                             onSelect: () => setDeleting(template),
@@ -145,6 +159,13 @@ function TeamTemplatesPage() {
       </SetupCard>
 
       {creating && <CreateTeamTemplateDialog onClose={closeCreate} />}
+      {importing && (
+        <ImportTeamTemplateDialog
+          templates={templates}
+          onClose={() => setImporting(false)}
+          onImported={() => router.invalidate({ sync: true })}
+        />
+      )}
       {spawning && (
         <SpawnTeamModal
           template={spawning}

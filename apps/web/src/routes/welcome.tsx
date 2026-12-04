@@ -17,6 +17,7 @@ import { ChromeExtensionCard, usesChromeExtension } from '../components/setup/Ch
 import { type Connected, ProviderConnect } from '../components/setup/ProviderConnect'
 import { ProviderAvatar } from '../components/setup/provider-parts'
 import { type Choice, ChoiceCards } from '../components/ui/form'
+import { Notice } from '../components/ui/parts'
 import { api, errorMessage } from '../lib/api'
 import { fetchAuthState } from '../lib/auth'
 import { daemonClient } from '../lib/daemon-client'
@@ -74,6 +75,8 @@ function WelcomePage() {
     setup.model && !setup.commands ? { at: 'commands', result: null } : { at: 'choose' },
   )
   const [starting, setStarting] = useState(false)
+  // Why the first Agent was not made: said here, where Start chatting tries again.
+  const [startError, setStartError] = useState<string | null>(null)
   // The four most used get a tile of their own; the rest are a search away.
   const featured = providers.filter((provider) => provider.group === 'popular').slice(0, 4)
   const others = providers.filter(
@@ -85,16 +88,19 @@ function WelcomePage() {
 
   async function startChatting() {
     setStarting(true)
+    setStartError(null)
+    let agent: Agent
     try {
       // The first Agent comes from the Default template that the connect just made.
-      const { agent } = await api<{ agent: Agent }>('/api/agents', {
-        body: { profileId: DEFAULT_PROFILE_ID },
-      })
-      await navigate({ to: '/', search: { agent: agent.id } })
-    } catch {
-      // The workspace offers "Add the first Agent" and says what is wrong.
-      await navigate({ to: '/' })
+      agent = (
+        await api<{ agent: Agent }>('/api/agents', { body: { profileId: DEFAULT_PROFILE_ID } })
+      ).agent
+    } catch (cause) {
+      setStartError(errorMessage(cause))
+      setStarting(false)
+      return
     }
+    await navigate({ to: '/', search: { agent: agent.id } })
   }
 
   return (
@@ -250,7 +256,7 @@ function WelcomePage() {
           <p
             className={`m-0 mt-3 text-sm text-muted-foreground ${step.result ? 'pl-[3.75rem]' : ''}`}
           >
-            Bazilion made a Default team and a Default Agent template
+            Bazilion made a Default Team and a Default Agent template
             {step.result?.provider.models[0] ? ` on ${step.result.provider.models[0]}` : ''}.
             {step.commands === 'docker' && ' Commands run in a Docker container.'}
             {step.commands === 'off' && ' Commands run on this computer.'}
@@ -262,16 +268,26 @@ function WelcomePage() {
               onClick={() => void startChatting()}
               className="min-h-12 px-6 text-base"
             >
-              {starting ? 'Opening…' : 'Start chatting'}
+              {starting ? 'Opening…' : startError ? 'Try again' : 'Start chatting'}
               <ArrowRight className="size-4" aria-hidden="true" />
             </Button>
             <a href="/config?add=new" className="text-sm font-semibold">
               Add another provider
             </a>
             <span className="min-w-0 flex-1 basis-56 text-sm text-muted-foreground sm:text-right">
-              Web search, the browser and Telegram: later, under Manage, Setup.
+              Web search, the browser and Telegram: later, under Setup.
             </span>
           </div>
+          {startError && (
+            <Notice
+              tone="warning"
+              role="alert"
+              title="Bazilion could not make your first Agent."
+              className="mt-4"
+            >
+              {startError}
+            </Notice>
+          )}
         </section>
       )}
 
@@ -294,7 +310,7 @@ function YourChrome() {
       <p className="m-0 max-w-2xl text-sm leading-6 text-muted-foreground">
         <strong className="font-semibold text-foreground">Optional:</strong> each Agent has a
         browser of its own. For Agents to work in your Chrome too, signed in as you and after asking
-        you, add Bazilion’s extension to it once, now or later under Setup, Tools.
+        you, add Bazilion’s extension to it once, now or later under Setup → Tools.
       </p>
       <ChromeExtensionCard />
     </div>
@@ -368,7 +384,7 @@ function CommandsStep({
       </h2>
       <p className="mt-2 mb-4 max-w-2xl text-sm leading-6 text-muted-foreground">
         Agents work by running commands: they read and write files, run scripts and install what
-        they need. You can change this later under Setup, Tools.
+        they need. You can change this later under Setup → Tools.
       </p>
       <ChoiceCards
         legend="Commands run"
