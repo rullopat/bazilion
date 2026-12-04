@@ -1,22 +1,27 @@
 // The commands typed in the composer: `/context`, `/compact`, `/new` and `/help`. What each says
 // back is a note in the conversation, in the words the rest of the page uses.
 
-import type { ChatCompactResponse, ChatContextResponse } from '@bazilion/api-types'
+import type {
+  ChatCompactRequest,
+  ChatCompactResponse,
+  ChatContextResponse,
+} from '@bazilion/api-types'
 import { api, errorMessage } from '../../lib/api'
 
 export const SLASH_HELP = [
   'Commands you can type here:',
   '/context: what the Agent’s next turn carries, its instructions, tools, skills and this conversation',
-  '/compact: summarize the older messages now, as happens on its own when the model’s window fills',
-  '/new: start a new conversation; this one stays in the conversation menu',
+  '/compact: summarize the older messages now, as happens on its own when the model’s window fills; words after it say what the summary is to keep (/compact keep the budget figures)',
+  '/new: start a new conversation; this one stays in the conversation menu, and words after it wait in the field for the new one',
   '/help: this list',
 ].join('\n')
 
+/** The command and the text after it, as it was typed (its lines included). */
 export function parseSlashCommand(text: string): { command: string; rest: string } | null {
   const trimmed = text.trim()
   if (!trimmed.startsWith('/')) return null
-  const [command = '', ...rest] = trimmed.split(/\s+/)
-  return { command: command.toLowerCase(), rest: rest.join(' ') }
+  const command = trimmed.split(/\s/, 1)[0] ?? ''
+  return { command: command.toLowerCase(), rest: trimmed.slice(command.length).trim() }
 }
 
 /** Numbers as the rest of the page writes them, whatever the browser's language. */
@@ -107,7 +112,12 @@ export interface SlashCommandChat {
   reload: () => Promise<void>
 }
 
-async function compact(chat: SlashCommandChat) {
+/** What a command that ran leaves in the composer: the words `/new` keeps for the new one. */
+export interface SlashCommandResult {
+  keep: string
+}
+
+async function compact(instructions: string, chat: SlashCommandChat) {
   if (chat.messageCount < 2) {
     chat.pushNote('There is nothing to summarize yet: that takes two messages or more.')
     return
@@ -115,7 +125,9 @@ async function compact(chat: SlashCommandChat) {
   chat.setCompacting(true)
   let result: ChatCompactResponse
   try {
-    result = await api<ChatCompactResponse>(`${chat.base}/chat/compact`, { body: {} })
+    // The words after it guide the summary, as `bazilion agent chat-compact --instructions` does.
+    const body: ChatCompactRequest = instructions ? { customInstructions: instructions } : {}
+    result = await api<ChatCompactResponse>(`${chat.base}/chat/compact`, { body })
   } catch (error) {
     chat.pushNote(`The conversation was not summarized: ${errorMessage(error)}`)
     return
@@ -126,12 +138,16 @@ async function compact(chat: SlashCommandChat) {
   chat.pushNote(formatCompaction(result))
 }
 
-/** True when `command` is a slash command, which then ran. */
-export async function runSlashCommand(command: string, chat: SlashCommandChat): Promise<boolean> {
+/** Runs `command` when it is a slash command, with `rest`, the text typed after it; null otherwise. */
+export async function runSlashCommand(
+  command: string,
+  rest: string,
+  chat: SlashCommandChat,
+): Promise<SlashCommandResult | null> {
   switch (command) {
     case '/help':
       chat.pushNote(SLASH_HELP)
-      return true
+      return { keep: '' }
     case '/context':
       try {
         const context = await api<ChatContextResponse>(`${chat.base}/chat/context`)
@@ -139,14 +155,15 @@ export async function runSlashCommand(command: string, chat: SlashCommandChat): 
       } catch (error) {
         chat.pushNote(`What the next turn carries could not be read: ${errorMessage(error)}`)
       }
-      return true
+      return { keep: '' }
     case '/new':
       chat.onNewConversation()
-      return true
+      // Not sent: it waits in the field, for the new conversation.
+      return { keep: rest }
     case '/compact':
-      await compact(chat)
-      return true
+      await compact(rest, chat)
+      return { keep: '' }
     default:
-      return false
+      return null
   }
 }

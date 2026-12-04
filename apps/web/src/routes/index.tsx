@@ -38,7 +38,7 @@ import { getDialogFocusRestoreTarget, restoreDialogFocus } from '../components/D
 import { FilesView } from '../components/files/FilesView'
 import { StatusBadge } from '../components/Page'
 import { SidePanel } from '../components/panel/SidePanel'
-import { Notice } from '../components/ui/parts'
+import { LiveNotice } from '../components/ui/parts'
 import { useAgentScreen } from '../components/workspace/agent-screen'
 import { ConversationHeader } from '../components/workspace/ConversationHeader'
 import { WorkspaceProvider } from '../components/workspace/context'
@@ -407,19 +407,21 @@ function WorkspacePage() {
               } ${goneAgent ? 'grid-rows-[auto_minmax(0,1fr)]' : ''}`}
             >
               {/* Across the columns, above the list and what is open. */}
-              {goneAgent && (
-                <Notice
-                  className="col-span-full"
-                  title="That Agent no longer exists."
-                  actions={
-                    <Button variant="ghost" onClick={() => setGoneAgent(false)}>
-                      Dismiss
-                    </Button>
+              <LiveNotice
+                className="col-span-full"
+                notice={
+                  goneAgent && {
+                    title: 'That Agent no longer exists.',
+                    children:
+                      'The link named an Agent that was deleted, or one this Bazilion never had.',
+                    actions: (
+                      <Button variant="ghost" onClick={() => setGoneAgent(false)}>
+                        Dismiss
+                      </Button>
+                    ),
                   }
-                >
-                  The link named an Agent that was deleted, or one this Bazilion never had.
-                </Notice>
-              )}
+                }
+              />
               <div
                 inert={overlay || undefined}
                 className={`relative flex min-h-0 flex-col gap-3 ${open || team ? 'hidden lg:flex' : ''}`}

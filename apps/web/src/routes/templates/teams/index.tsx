@@ -18,6 +18,7 @@ import {
   CardList,
   Chip,
   ListRow,
+  LiveNotice,
   Notice,
   RowMenu,
   SetupCard,
@@ -53,10 +54,12 @@ function TeamTemplatesPage() {
   const navigate = useNavigate()
   const router = useRouter()
   const [creating, setCreating] = useState(search.new === 1)
-  // Said until dismissed; the address drops it at once, so a reload does not say it again.
-  const [gone, setGone] = useState(search.gone)
+  // Said until dismissed; the address drops it at once, so a reload does not say it again. It
+  // comes once the page is there, in its live region, so that a screen reader says it.
+  const [gone, setGone] = useState<string>()
   useEffect(() => {
     if (search.gone) {
+      setGone(search.gone)
       void navigate({
         to: '/templates/teams',
         search: { ...search, gone: undefined },
@@ -87,18 +90,25 @@ function TeamTemplatesPage() {
         </>
       }
     >
-      {gone && (
-        <Notice
-          title="That Team template no longer exists."
-          actions={
-            <Button variant="ghost" onClick={() => setGone(undefined)}>
-              Dismiss
-            </Button>
-          }
-        >
-          The link named <code>{gone}</code>, which was deleted or never was.
-        </Notice>
-      )}
+      <LiveNotice
+        notice={
+          gone
+            ? {
+                title: 'That Team template no longer exists.',
+                children: (
+                  <>
+                    The link named <code>{gone}</code>, which was deleted or never was.
+                  </>
+                ),
+                actions: (
+                  <Button variant="ghost" onClick={() => setGone(undefined)}>
+                    Dismiss
+                  </Button>
+                ),
+              }
+            : null
+        }
+      />
       <SetupCard
         labelledBy="manage-team-templates"
         icon={<Network className="size-5" />}

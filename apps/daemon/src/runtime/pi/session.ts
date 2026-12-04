@@ -39,6 +39,7 @@ import {
   buildSystemPromptSections,
   loadPromptSkills,
   type PromptSection,
+  skillBlock,
 } from '../session/prompt.ts'
 import type { BashApprovalHost } from '../shell/approval.ts'
 import { containerWorkdir, homeContainerPrefix } from '../shell/docker.ts'
@@ -524,6 +525,8 @@ export function describeTurn(opts: TurnOptions): {
   systemPrompt: string
   promptSections: PromptSection[]
   tools: ToolDescription[]
+  /** Each attached skill the prompt carries, with the size of what it carries of it. */
+  skills: { name: string; chars: number }[]
 } {
   const turn = turnSurface(opts, { branch: () => [], secrets: [] })
   const hostTools = turn.hostToolNames.flatMap((name) => {
@@ -540,6 +543,10 @@ export function describeTurn(opts: TurnOptions): {
       ...declared,
       ...reachToolDescriptions(declared.length < turn.tools.length),
     ],
+    skills: (turn.promptOptions.skills ?? []).map((skill) => ({
+      name: skill.name,
+      chars: skillBlock(skill, turn.promptOptions.sandboxMode).length,
+    })),
   }
 }
 

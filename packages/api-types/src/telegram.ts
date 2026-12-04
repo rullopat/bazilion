@@ -9,15 +9,23 @@ export function builtInTopicNameFormat(teamId: string): string {
   return teamId === DEFAULT_TEAM_ID ? '{agent.name}' : '{team.slug} › {agent.name}'
 }
 
-/** A topic-name format with its tokens filled in. */
+/**
+ * A topic-name format with its tokens filled in, in one pass: a name is put in as it is written,
+ * `$&` and `$$` included, and a name that reads like a token is not filled in again.
+ */
 export function renderTopicNameFormat(
   format: string,
   values: { agentName: string; teamName: string; teamSlug: string },
 ): string {
-  return format
-    .replaceAll('{agent.name}', values.agentName)
-    .replaceAll('{team.name}', values.teamName)
-    .replaceAll('{team.slug}', values.teamSlug)
+  const byToken: Record<string, string> = {
+    '{agent.name}': values.agentName,
+    '{team.name}': values.teamName,
+    '{team.slug}': values.teamSlug,
+  }
+  return format.replace(
+    /\{(?:agent\.name|team\.name|team\.slug)\}/g,
+    (token) => byToken[token] ?? token,
+  )
 }
 
 /** Body for `PUT /api/config/telegram`; the token goes to `secrets`, the chat id to `config`. */

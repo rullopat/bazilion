@@ -258,24 +258,34 @@ const NOTICE: Record<NoticeTone, { box: string; mark: string; icon: LucideIcon }
   neutral: { box: 'border-border bg-muted/40', mark: 'text-muted-foreground', icon: Info },
 }
 
-/** Something to know inside a card: a warning, a result, a thing to do next. */
-export function Notice({
-  tone = 'warning',
-  title,
-  children,
-  actions,
-  role = 'status',
-  className,
-}: {
+interface NoticeProps {
   tone?: NoticeTone
   title?: ReactNode
   children?: ReactNode
   /** Buttons under the text. */
   actions?: ReactNode
+  className?: string
+}
+
+/** Something to know inside a card: a warning, a result, a thing to do next. */
+export function Notice({
+  role = 'status',
+  ...notice
+}: NoticeProps & {
   /** `alert` for what went wrong just now; `status` for what is simply so. */
   role?: 'status' | 'alert'
-  className?: string
 }) {
+  return <NoticeBox role={role} {...notice} />
+}
+
+function NoticeBox({
+  tone = 'warning',
+  title,
+  children,
+  actions,
+  role,
+  className,
+}: NoticeProps & { role?: 'status' | 'alert' }) {
   const { box, mark, icon: Icon } = NOTICE[tone]
   return (
     <div
@@ -292,6 +302,31 @@ export function Notice({
         {children}
         {actions && <div className="mt-2.5 flex flex-wrap gap-2">{actions}</div>}
       </div>
+    </div>
+  )
+}
+
+/**
+ * A notice that comes while the page is open, where a screen reader says it: in a live region
+ * that is on the page before the notice (one added together with its text is not always read
+ * out). With no notice, the region is out of sight and takes no room.
+ */
+export function LiveNotice({
+  notice,
+  className,
+}: {
+  notice: NoticeProps | false | null | undefined
+  /** Where the region sits while it shows a notice. */
+  className?: string
+}) {
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      aria-atomic="true"
+      className={notice ? className : 'sr-only'}
+    >
+      {notice && <NoticeBox {...notice} />}
     </div>
   )
 }

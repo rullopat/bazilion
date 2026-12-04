@@ -21,7 +21,7 @@ import {
   CardList,
   Chip,
   ListRow,
-  Notice,
+  LiveNotice,
   RowMenu,
   SetupCard,
 } from '../../../components/ui/parts'
@@ -66,10 +66,12 @@ function AgentTemplatesPage() {
   const navigate = useNavigate()
   const router = useRouter()
   const [creating, setCreating] = useState(search.new === 1)
-  // Said until dismissed; the address drops it at once, so a reload does not say it again.
-  const [gone, setGone] = useState(search.gone)
+  // Said until dismissed; the address drops it at once, so a reload does not say it again. It
+  // comes once the page is there, in its live region, so that a screen reader says it.
+  const [gone, setGone] = useState<string>()
   useEffect(() => {
     if (search.gone) {
+      setGone(search.gone)
       void navigate({
         to: '/templates/agents',
         search: { ...search, gone: undefined },
@@ -94,18 +96,25 @@ function AgentTemplatesPage() {
         </Button>
       }
     >
-      {gone && (
-        <Notice
-          title="That Agent template no longer exists."
-          actions={
-            <Button variant="ghost" onClick={() => setGone(undefined)}>
-              Dismiss
-            </Button>
-          }
-        >
-          The link named <code>{gone}</code>, which was deleted or never was.
-        </Notice>
-      )}
+      <LiveNotice
+        notice={
+          gone
+            ? {
+                title: 'That Agent template no longer exists.',
+                children: (
+                  <>
+                    The link named <code>{gone}</code>, which was deleted or never was.
+                  </>
+                ),
+                actions: (
+                  <Button variant="ghost" onClick={() => setGone(undefined)}>
+                    Dismiss
+                  </Button>
+                ),
+              }
+            : null
+        }
+      />
       <SetupCard
         labelledBy="manage-agent-templates"
         icon={<FileText className="size-5" />}

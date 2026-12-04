@@ -23,7 +23,7 @@ import type {
 import type { Context } from 'hono'
 import { DomainError } from '../core/errors.ts'
 import { imageRoute } from '../core/image-generation-config.ts'
-import { discoverSkills, mergeSecretsIntoEnv, resolveAgent } from '../core/index.ts'
+import { mergeSecretsIntoEnv, resolveAgent } from '../core/index.ts'
 import { ConversationChangedError } from '../core/repos/conversations.ts'
 import { runAgentLifecycleMutation } from '../lib/agent-cancel.ts'
 import { prepareAgentTurn, runAgentTurn } from '../lib/agent-turn.ts'
@@ -362,17 +362,13 @@ agentChatRouter.get('/:id/chat/context', (c) =>
     })
     toolEntries.sort((a, b) => b.schemaChars - a.schemaChars)
 
-    const installed = discoverSkills(paths)
-    const skillEntries: ContextSkillEntry[] = resolved.skills.map((name) => {
-      const match = installed.find((s) => s.name === name)
-      let blockChars = name.length + 2
-      if (match) {
-        try {
-          blockChars = readFileSync(match.skillFile, 'utf8').length
-        } catch {}
-      }
-      return { name, blockChars }
-    })
+    // What the prompt carries of each skill, not its whole SKILL.md: one that could not be loaded
+    // is only named, among those unavailable.
+    const carried = new Map(turn.skills.map((skill) => [skill.name, skill.chars]))
+    const skillEntries: ContextSkillEntry[] = resolved.skills.map((name) => ({
+      name,
+      blockChars: carried.get(name) ?? name.length + 2,
+    }))
     skillEntries.sort((a, b) => b.blockChars - a.blockChars)
 
     const team: ContextTeamEntry = {

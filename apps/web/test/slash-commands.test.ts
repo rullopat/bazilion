@@ -1,21 +1,23 @@
 // The commands typed in the composer answer in plain words, and act in place: /compact loads the
-// conversation again without reloading the page, /new starts a new conversation.
+// conversation again without reloading the page, /new starts a new conversation. What is typed
+// after them counts: what /compact is to keep, the text /new leaves for the new conversation.
 import type { ChatCompactResponse, ChatContextResponse } from '@bazilion/api-types'
 import { beforeEach, expect, test, vi } from 'vitest'
 
 const answers = vi.hoisted(() => new Map<string, unknown>())
+const sent = vi.hoisted(() => [] as { path: string; body: unknown }[])
 vi.mock('../src/lib/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../src/lib/api')>()),
-  api: vi.fn(async (path: string) => {
+  api: vi.fn(async (path: string, init?: { body?: unknown }) => {
+    sent.push({ path, body: init?.body })
     const answer = answers.get(path)
     if (answer instanceof Error) throw answer
     return answer
   }),
 }))
 
-const { SLASH_HELP, formatCompaction, formatContext, runSlashCommand } = await import(
-  '../src/components/chat/slash-commands.ts'
-)
+const { SLASH_HELP, formatCompaction, formatContext, parseSlashCommand, runSlashCommand } =
+  await import('../src/components/chat/slash-commands.ts')
 
 const base = '/api/agents/a1'
 
@@ -73,7 +75,10 @@ const context: ChatContextResponse = {
   window: { tokens: 41_000, window: 272_000 },
 }
 
-beforeEach(() => answers.clear())
+beforeEach(() => {
+  answers.clear()
+  sent.length = 0
+})
 
 test('/context says what the next turn carries in words, not as a debug dump', () => {
   const text = formatContext(context, 'Mira')
@@ -124,8 +129,9 @@ test('/compact loads the conversation again in place, then says what it did', as
   vi.useFakeTimers()
   try {
     const run = chat()
-    expect(await runSlashCommand('/compact', run.chat)).toBe(true)
+    expect(await runSlashCommand('/compact', '', run.chat)).toEqual({ keep: '' })
     expect(run.calls).toEqual(['hold', 'release', 'reload'])
+    expect(sent).toEqual([{ path: `${base}/chat/compact`, body: {} }])
     expect(run.notes).toHaveLength(1)
     expect(run.notes[0]).toMatch(/^Summarized the older messages/)
     vi.runAllTimers()
@@ -136,26 +142,63 @@ test('/compact loads the conversation again in place, then says what it did', as
   }
 })
 
+test('the words after /compact tell the summary what to keep', async () => {
+  answers.set(`${base}/chat/compact`, {
+    before: 10,
+    after: 11,
+    summarized: 0,
+    keptTail: 2,
+    tokensBefore: 9_000,
+    tokensAfter: 1_000,
+    summary: '…',
+  } satisfies ChatCompactResponse)
+  const typed = parseSlashCommand('/compact focus on the budget\nand the dates')
+  expect(typed).toEqual({ command: '/compact', rest: 'focus on the budget\nand the dates' })
+  const run = chat()
+  expect(await runSlashCommand('/compact', typed?.rest ?? '', run.chat)).toEqual({ keep: '' })
+  expect(sent).toEqual([
+    {
+      path: `${base}/chat/compact`,
+      body: { customInstructions: 'focus on the budget\nand the dates' },
+    },
+  ])
+  expect(SLASH_HELP).toContain('words after it say what the summary is to keep')
+})
+
 test('/compact with too little to summarize, or refused, says so plainly', async () => {
   const few = chat(1)
-  await runSlashCommand('/compact', few.chat)
+  await runSlashCommand('/compact', '', few.chat)
   expect(few.notes).toEqual(['There is nothing to summarize yet: that takes two messages or more.'])
   expect(few.calls).toEqual([])
 
   answers.set(`${base}/chat/compact`, new Error('the model is not reachable'))
   const refused = chat()
-  await runSlashCommand('/compact', refused.chat)
+  await runSlashCommand('/compact', '', refused.chat)
   expect(refused.notes).toEqual(['The conversation was not summarized: the model is not reachable'])
   expect(refused.calls).toEqual(['hold', 'release'])
 })
 
 test('/new starts a new conversation; /help lists the commands; other text is a message', async () => {
   const run = chat()
-  expect(await runSlashCommand('/new', run.chat)).toBe(true)
+  expect(await runSlashCommand('/new', '', run.chat)).toEqual({ keep: '' })
   expect(run.calls).toEqual(['new'])
-  expect(await runSlashCommand('/help', run.chat)).toBe(true)
+  expect(await runSlashCommand('/help', '', run.chat)).toEqual({ keep: '' })
   expect(run.notes).toEqual([SLASH_HELP])
   expect(SLASH_HELP).toContain('/new: start a new conversation')
   expect(SLASH_HELP).not.toMatch(/\[N\]|—/)
-  expect(await runSlashCommand('/usr/bin', run.chat)).toBe(false)
+  expect(await runSlashCommand('/usr/bin', '', run.chat)).toBeNull()
+  expect(parseSlashCommand('Plan the launch')).toBeNull()
+})
+
+test('the text after /new waits in the field for the new conversation, not sent', async () => {
+  const typed = parseSlashCommand('  /NEW Plan the launch:\n- budget  ')
+  expect(typed).toEqual({ command: '/new', rest: 'Plan the launch:\n- budget' })
+  const run = chat()
+  expect(await runSlashCommand('/new', typed?.rest ?? '', run.chat)).toEqual({
+    keep: 'Plan the launch:\n- budget',
+  })
+  expect(run.calls).toEqual(['new'])
+  // Nothing went to the daemon: the new conversation's first message is still to be sent.
+  expect(sent).toEqual([])
+  expect(SLASH_HELP).toContain('words after it wait in the field for the new one')
 })

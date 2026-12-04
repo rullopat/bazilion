@@ -24,6 +24,7 @@ import {
   Facts,
   GroupHeader,
   ListRow,
+  LiveNotice,
   Notice,
   RowMenu,
   SetupCard,
@@ -256,6 +257,26 @@ test('a notice is a status unless it reports what just went wrong', () => {
   expect(failure).toMatch(/^<div role="alert"/)
   expect(failure).toContain('<div class="font-semibold">That did not work.</div>')
   expect(failure).toContain('>Try again</button>')
+})
+
+test('a notice that comes while the page is open shows in a live region that was there before it', () => {
+  // Empty, the region is on the page, out of sight and out of the layout.
+  const empty = html(createElement(LiveNotice, { className: 'col-span-full', notice: false }))
+  expect(empty).toBe(
+    '<div role="status" aria-live="polite" aria-atomic="true" class="sr-only"></div>',
+  )
+  // With its notice, which has no role of its own: the region is the one that is read out.
+  const shown = html(
+    createElement(LiveNotice, {
+      className: 'col-span-full',
+      notice: { title: 'That Agent no longer exists.' },
+    }),
+  )
+  expect(shown).toMatch(
+    /^<div role="status" aria-live="polite" aria-atomic="true" class="col-span-full"><div class="/,
+  )
+  expect(shown.match(/role="/g)).toHaveLength(1)
+  expect(shown).toContain('That Agent no longer exists.')
 })
 
 test('a banner leads with the sentence that matters and carries one action', () => {
