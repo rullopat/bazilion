@@ -82,6 +82,26 @@ test('a Team is renamed, its ID stays, and a name another Team has is refused in
   expect((await call('POST', '/api/teams', { id: 'other', name: 7 })).status).toBe(400)
   const plain = await call('POST', '/api/teams', { id: 'other', name: '  ' })
   expect(plain.body).toMatchObject({ id: 'other', name: 'other' })
+  // A Team made without a name is never refused for it: its ID, numbered when another has it.
+  expect((await call('PATCH', '/api/teams/other', { name: 'Fresh' })).status).toBe(200)
+  const unnamed = await call('POST', '/api/teams', { id: 'fresh' })
+  expect(unnamed.status).toBe(201)
+  expect(unnamed.body).toMatchObject({ id: 'fresh', name: 'fresh 2' })
+})
+
+test("first run's seed is not refused when another Team is called Default, and saving models works", async () => {
+  const { call } = await startApp()
+  // The Default Team and template are gone, and another Team took the name, in another case.
+  await call('DELETE', '/api/teams/default')
+  await call('DELETE', '/api/profiles/default')
+  expect((await call('GET', '/api/teams/default')).status).toBe(404)
+  expect((await call('POST', '/api/teams', { id: 'mine', name: 'DEFAULT' })).status).toBe(201)
+
+  // Saving the models seeds them again, and answers as a save does.
+  const saved = await call('PUT', '/api/config/providers/lmstudio/models', { models: ['model'] })
+  expect(saved.status, JSON.stringify(saved.body)).toBe(200)
+  expect((await call('GET', '/api/teams/default')).body).toMatchObject({ name: 'Default 2' })
+  expect((await call('GET', '/api/profiles/default')).status).toBe(200)
 })
 
 test('a Team template names the Team it makes, and refuses a name for one that exists', async () => {

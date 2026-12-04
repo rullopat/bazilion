@@ -9,6 +9,9 @@ export interface Conversation {
   updatedAt: number
 }
 
+/** The most `GET /api/agents/:id/conversations` lists in one answer (its `limit`). */
+export const CONVERSATION_LIST_LIMIT = 100
+
 export interface ConversationListResponse {
   conversations: Conversation[]
   /** The conversation new turns write to; null before the Agent's first turn. */

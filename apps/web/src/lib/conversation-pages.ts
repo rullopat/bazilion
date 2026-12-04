@@ -1,59 +1,52 @@
-// The conversation menu lists an Agent's newest conversations and loads older ones a page at a
-// time (Show older). The newest page is read again whenever the menu opens or a turn ends; the
-// older pages stay as loaded, so a conversation started meanwhile shifts them: each conversation
-// is listed once, where it was first found.
+// The conversation menu lists an Agent's newest conversations, a page more each time Show older
+// is chosen. Whenever the list is read (the menu opens, a turn ends, Show older), the newest ones,
+// as many as are shown, are read again whole: a conversation started meanwhile then only pushes
+// the oldest one shown under Show older, and none falls between two pages read at other times.
 
-import type { Conversation, ConversationListResponse, ConversationUsage } from '@bazilion/api-types'
+import { CONVERSATION_LIST_LIMIT, type ConversationListResponse } from '@bazilion/api-types'
 
-/** How many conversations one page holds: only how much the menu asks for at a time. */
+/** How many conversations the menu shows first, and adds with each Show older. */
 export const CONVERSATION_PAGE = 20
 
-export interface ConversationPages {
-  conversations: Conversation[]
-  /** What each listed conversation used, by id. */
-  usage: Record<string, ConversationUsage>
-  /** How many conversations the Agent has. */
-  total: number
-}
+/** The most the route lists in one answer. */
+export const LIST_LIMIT = CONVERSATION_LIST_LIMIT
 
-/** `page` added after what was listed, without a conversation twice. */
-export function addPage(
-  listed: ConversationPages | null,
-  page: Pick<ConversationListResponse, 'conversations' | 'usage' | 'total'>,
-): ConversationPages {
-  const seen = new Set(listed?.conversations.map((conversation) => conversation.id))
-  return {
-    conversations: [
-      ...(listed?.conversations ?? []),
-      ...page.conversations.filter((conversation) => !seen.has(conversation.id)),
-    ],
-    usage: { ...listed?.usage, ...page.usage },
-    total: page.total,
-  }
-}
+export type ConversationList = Pick<
+  ConversationListResponse,
+  'conversations' | 'usage' | 'total' | 'selectedId'
+>
 
-/** The newest page as it reads now, then the older pages loaded after it. */
-export function listedConversations(
-  newest: Pick<ConversationListResponse, 'conversations' | 'usage' | 'total'> | undefined,
-  older: ConversationPages | null,
-): ConversationPages {
-  const first = addPage(null, newest ?? { conversations: [], usage: {}, total: 0 })
-  if (!older) return first
-  const all = addPage(first, older)
-  return {
-    conversations: all.conversations,
-    // The newest page was read last: what it says is the latest.
-    usage: { ...older.usage, ...first.usage },
-    total: Math.max(first.total, older.total),
+/**
+ * The newest `count` conversations, newest first, each once: read from the start in answers of
+ * `LIST_LIMIT` at most. A conversation started between two answers moves one row into the next
+ * answer, where it is already listed; it is not listed twice, and nothing is left out.
+ */
+export async function readNewest(
+  count: number,
+  read: (limit: number, offset: number) => Promise<ConversationList>,
+): Promise<ConversationList> {
+  const first = await read(Math.min(count, LIST_LIMIT), 0)
+  const list: ConversationList = {
+    conversations: [...first.conversations],
+    usage: { ...first.usage },
+    total: first.total,
+    selectedId: first.selectedId,
   }
-}
-
-/** The pages with one conversation's title changed. */
-export function renamedIn(pages: ConversationPages, id: string, title: string): ConversationPages {
-  return {
-    ...pages,
-    conversations: pages.conversations.map((conversation) =>
-      conversation.id === id ? { ...conversation, title } : conversation,
-    ),
+  const seen = new Set(list.conversations.map((conversation) => conversation.id))
+  for (
+    let offset = LIST_LIMIT;
+    offset < count && list.conversations.length < list.total;
+    offset += LIST_LIMIT
+  ) {
+    const page = await read(Math.min(count - offset, LIST_LIMIT), offset)
+    for (const conversation of page.conversations) {
+      if (seen.has(conversation.id)) continue
+      seen.add(conversation.id)
+      list.conversations.push(conversation)
+    }
+    Object.assign(list.usage, page.usage)
+    list.total = page.total
+    if (page.conversations.length === 0) break
   }
+  return list
 }

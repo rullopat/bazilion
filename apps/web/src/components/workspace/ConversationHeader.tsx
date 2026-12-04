@@ -25,13 +25,7 @@ import { DropdownMenu } from 'radix-ui'
 import { useEffect, useRef, useState } from 'react'
 import { shortTime, useActivity } from '../../lib/activity'
 import { api, errorMessage } from '../../lib/api'
-import {
-  addPage,
-  CONVERSATION_PAGE,
-  type ConversationPages,
-  listedConversations,
-  renamedIn,
-} from '../../lib/conversation-pages'
+import { CONVERSATION_PAGE, readNewest } from '../../lib/conversation-pages'
 import { NEW_CONVERSATION_EVENT } from '../../lib/shortcuts'
 import { useHydrated, useResource } from '../../lib/use-resource'
 import { cn } from '../../lib/utils'
@@ -139,10 +133,10 @@ export function ConversationHeader({
 }
 
 /**
- * The older conversations Show older loaded, per Agent, for as long as the page is open: reading
- * one of them puts another bar on screen, which still names it and lists them.
+ * How many conversations the menu shows, per Agent, for as long as the page is open: reading an
+ * older one puts another bar on screen, which still lists as many, and so names it.
  */
-const olderLoaded = new Map<string, ConversationPages>()
+const shownCount = new Map<string, number>()
 
 /** The Agent's conversations: read an earlier one, continue it, start a new one, rename. */
 function ConversationMenu({ agentId, chat }: { agentId: string; chat?: ChatControls }) {
@@ -155,18 +149,21 @@ function ConversationMenu({ agentId, chat }: { agentId: string; chat?: ChatContr
   const [ownOpen, setOwnOpen] = useState(false)
   const [renaming, setRenaming] = useState<Conversation | null>(null)
   const [error, setError] = useState('')
-  // A finished turn may have named the conversation after its first message.
+  // A finished turn may have named the conversation after its first message. Each read takes the
+  // newest ones again, as many as are shown (conversation-pages.ts).
   const list = useResource(
-    (signal) => api<ConversationListResponse>(`${base}?limit=${CONVERSATION_PAGE}`, { signal }),
+    (signal) =>
+      readNewest(shownCount.get(base) ?? CONVERSATION_PAGE, (limit, offset) =>
+        api<ConversationListResponse>(`${base}?limit=${limit}&offset=${offset}`, { signal }),
+      ),
     [base],
     { refreshOn: turnsEnded },
   )
-  const [, setOlderLoads] = useState(0)
   const [loadingOlder, setLoadingOlder] = useState(false)
   const open = chat ? chat.conversationsOpen : ownOpen
   const setOpen = chat ? chat.setConversationsOpen : setOwnOpen
-  const listed = listedConversations(list.data, olderLoaded.get(base) ?? null)
-  const conversations = listed.conversations
+  const conversations = list.data?.conversations ?? []
+  const total = list.data?.total ?? 0
   const activeId = list.data?.selectedId ?? null
   const shownId = search.conversation ?? activeId
   const shown = conversations.find((conversation) => conversation.id === shownId)
@@ -174,17 +171,9 @@ function ConversationMenu({ agentId, chat }: { agentId: string; chat?: ChatContr
   async function showOlder() {
     setLoadingOlder(true)
     setError('')
-    try {
-      const page = await api<ConversationListResponse>(
-        `${base}?limit=${CONVERSATION_PAGE}&offset=${conversations.length}`,
-      )
-      olderLoaded.set(base, addPage(olderLoaded.get(base) ?? null, page))
-      setOlderLoads((loads) => loads + 1)
-    } catch (cause) {
-      setError(errorMessage(cause))
-    } finally {
-      setLoadingOlder(false)
-    }
+    shownCount.set(base, conversations.length + CONVERSATION_PAGE)
+    await list.reload()
+    setLoadingOlder(false)
   }
 
   async function startNew() {
@@ -280,7 +269,7 @@ function ConversationMenu({ agentId, chat }: { agentId: string; chat?: ChatContr
             {conversations.map((conversation) => {
               const active = conversation.id === activeId
               const reading = conversation.id === shownId
-              const used = listed.usage[conversation.id]
+              const used = list.data?.usage[conversation.id]
               return (
                 <DropdownMenu.Item key={conversation.id} asChild className={MENU_ITEM}>
                   <Link
@@ -313,7 +302,7 @@ function ConversationMenu({ agentId, chat }: { agentId: string; chat?: ChatContr
                 </DropdownMenu.Item>
               )
             })}
-            {list.data && listed.total > conversations.length && (
+            {list.data && total > conversations.length && (
               <DropdownMenu.Item
                 className={MENU_ITEM}
                 // Stays open: the older conversations come in above this item.
@@ -325,7 +314,7 @@ function ConversationMenu({ agentId, chat }: { agentId: string; chat?: ChatContr
                 <History className="size-3.5" aria-hidden="true" />
                 {loadingOlder ? 'Loading…' : 'Show older'}
                 <span className="ml-auto text-xs text-muted-foreground">
-                  {listed.total - conversations.length} more
+                  {total - conversations.length} more
                 </span>
               </DropdownMenu.Item>
             )}
@@ -361,12 +350,7 @@ function ConversationMenu({ agentId, chat }: { agentId: string; chat?: ChatContr
           base={base}
           conversation={renaming}
           onClose={() => setRenaming(null)}
-          onRenamed={(title) => {
-            // An older one keeps its new title in what Show older loaded too.
-            const older = olderLoaded.get(base)
-            if (older) olderLoaded.set(base, renamedIn(older, renaming.id, title))
-            return list.reload()
-          }}
+          onRenamed={() => list.reload()}
         />
       )}
     </>
@@ -382,7 +366,7 @@ function RenameConversation({
   base: string
   conversation: Conversation
   onClose: () => void
-  onRenamed: (title: string) => Promise<void>
+  onRenamed: () => Promise<void>
 }) {
   const [title, setTitle] = useState(conversation.title)
   const [busy, setBusy] = useState(false)
@@ -399,7 +383,7 @@ function RenameConversation({
         method: 'PATCH',
         body: { title: title.trim() },
       })
-      await onRenamed(title.trim())
+      await onRenamed()
       onClose()
     } catch (cause) {
       setError(errorMessage(cause))

@@ -1,4 +1,8 @@
-import type { Conversation, ConversationListResponse } from '@bazilion/api-types'
+import {
+  CONVERSATION_LIST_LIMIT,
+  type Conversation,
+  type ConversationListResponse,
+} from '@bazilion/api-types'
 import type { BazilionDb } from '../db/client.ts'
 import { DomainError } from '../errors.ts'
 
@@ -41,7 +45,7 @@ export function list(
   if (
     !Number.isSafeInteger(limit) ||
     limit < 1 ||
-    limit > 100 ||
+    limit > CONVERSATION_LIST_LIMIT ||
     !Number.isSafeInteger(offset) ||
     offset < 0
   )
