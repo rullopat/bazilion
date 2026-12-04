@@ -43,7 +43,9 @@ takes its template's, numbered when taken: `Writer 2`).
 **Create a Team** asks for a name (the ID is made from it), where the files are (**A new
 folder** in the Bazilion home, or **A project folder** that exists, which the Team links to),
 and whether its Agents are told [About you](about-you.md). A name is one line, and no two Teams
-have the same one, whatever its case; one left blank is the ID. **Name** in the Team's settings
+have the same one, whatever its case: a name you give that another Team has is refused, and one
+left blank is the ID, numbered when another Team is called that (`launch 2`), as first run's
+Default Team is. **Name** in the Team's settings
 (workspace, **Team** tab, settings) renames it, as does `bazilion team edit <team> --name "New
 name"`; the ID never changes, since commands, addresses and its folder use it.
 Removing a Team removes only the link to a project folder, never the folder. A Team can be

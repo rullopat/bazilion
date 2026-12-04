@@ -58,6 +58,29 @@ test('team edit renames a Team; its slug stays, and a name another Team has is r
   expect(r.stderr).toContain('A Team is already named launch crew')
 })
 
+test('team-template import says what is wrong with a malformed file, and imports nothing', async () => {
+  const folder = mkdtempSync(join(tmpdir(), 'bazilion-cli-template-'))
+  const cases: Array<[string, string]> = [
+    ['not json {', 'the file is not JSON'],
+    [JSON.stringify({ id: 'crew', slots: [null] }), 'slot 0 must be an object'],
+    [
+      JSON.stringify({ id: 'crew', slots: [{ agentName: 'Lead' }] }),
+      'slot 0 needs "agentTemplate"',
+    ],
+    [JSON.stringify({ id: 'crew', aboutYou: 7 }), '"aboutYou" must be text or null'],
+    [JSON.stringify([{ id: 'crew' }]), 'the JSON is not a Team template'],
+  ]
+  for (const [index, [text, said]] of cases.entries()) {
+    const file = join(folder, `bad-${index}.json`)
+    writeFileSync(file, text)
+    const r = await server.cli(['team-template', 'import', file])
+    expect(r.exitCode, text).not.toBe(0)
+    expect(r.stderr, text).toContain(said)
+    expect(r.stderr, text).not.toContain('TypeError')
+  }
+  expect((await server.cli(['team-template', 'list'])).stdout).not.toContain('crew')
+})
+
 test('team-template spawn --name names the Team it makes, and only one it makes', async () => {
   await server.cli(['agent-template', 'create', 'lead', '--model', 'lmstudio:test-model'])
   const file = join(mkdtempSync(join(tmpdir(), 'bazilion-cli-template-')), 'crew.json')

@@ -103,3 +103,39 @@ test('Import refuses what is not a template, and a file from before 0.77.0 with 
       'This file was exported before 0.77.0: rename "userMd" to "aboutYou" and each slot\'s "profileId" to "agentTemplate".',
   })
 })
+
+test('a malformed file says what is wrong with it, in the file’s words, and never throws', () => {
+  const plan = (file: object) => importPlan(JSON.stringify({ id: 'crew', ...file }), [])
+  const slot = { agentTemplate: 'writer', agentName: 'Quill' }
+  // The shapes that once threw a TypeError: a slot that is null, or not an object.
+  expect(plan({ slots: [null] })).toEqual({ problem: 'Slot 0 must be an object.' })
+  expect(plan({ slots: [slot, 'Quill'] })).toEqual({ problem: 'Slot 1 must be an object.' })
+  expect(plan({ slots: [slot, [1, 2]] })).toEqual({ problem: 'Slot 1 must be an object.' })
+  expect(plan({ slots: [{ agentName: 'Quill' }] })).toEqual({
+    problem: 'Slot 0 needs "agentTemplate": the ID of an Agent template.',
+  })
+  expect(plan({ slots: [{ agentTemplate: 7, agentName: 'Quill' }] })).toEqual({
+    problem: 'Slot 0 needs "agentTemplate": the ID of an Agent template.',
+  })
+  expect(plan({ slots: [{ agentTemplate: 'writer' }] })).toEqual({
+    problem: 'Slot 0 needs "agentName".',
+  })
+  expect(plan({ name: 7 })).toEqual({ problem: '"name" must be text.' })
+  expect(plan({ aboutYou: { text: 'x' } })).toEqual({ problem: '"aboutYou" must be text or null.' })
+  expect(plan({ readsAboutYou: 'yes' })).toEqual({
+    problem: '"readsAboutYou" must be true or false.',
+  })
+  expect(plan({ edges: { from: 0, to: 1 } })).toEqual({ problem: '"edges" must be a list.' })
+  expect(importPlan('null', [])).toEqual({
+    problem: 'The JSON is not a Team template: it needs an "id".',
+  })
+  expect(importPlan('"crew"', [])).toEqual({
+    problem: 'The JSON is not a Team template: it needs an "id".',
+  })
+  // What the daemon checks goes as it is, and the daemon says which slot is wrong.
+  const passed = plan({ slots: [{ ...slot, reasoningLevel: 'loud' }], edges: [{ from: 0 }] })
+  expect('input' in passed && passed.input.slots).toEqual([
+    { profileId: 'writer', agentName: 'Quill', reasoningLevel: 'loud' },
+  ])
+  expect('input' in passed && passed.input.edges).toEqual([{ from: 0 }])
+})

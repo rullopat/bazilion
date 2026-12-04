@@ -81,7 +81,13 @@ export function ImportTeamTemplateDialog({
     if (!chosen) return
     setFile(chosen)
     setError(null)
-    setPlan(importPlan(await chosen.text(), templates))
+    setPlan(null)
+    try {
+      setPlan(importPlan(await chosen.text(), templates))
+    } catch (cause) {
+      // A file the browser cannot read: said where the file was chosen.
+      setPlan({ problem: `The file cannot be read: ${errorMessage(cause)}` })
+    }
   }
 
   async function submit(event: React.FormEvent) {

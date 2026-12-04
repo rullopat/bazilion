@@ -14,6 +14,7 @@ import * as profileRepo from '../../src/core/repos/profiles.ts'
 import * as providerModelRepo from '../../src/core/repos/providerModels.ts'
 import * as providerStateRepo from '../../src/core/repos/providerState.ts'
 import * as teamRepo from '../../src/core/repos/teams.ts'
+import { registerTeam } from '../../src/core/team/register.ts'
 import { makeTestEnv, type TestEnv } from '../core/helpers.ts'
 
 let env: TestEnv
@@ -37,6 +38,17 @@ test('ensureSetupSeeded creates the default profile + team once a provider is co
   expect(result?.team.id).toBe('default')
   expect(profileRepo.get(env.db, 'default')).not.toBeNull()
   expect(result?.team.policyMode).toBe('open')
+})
+
+test('the seed is never refused for its name: with another Team called Default, it is Default 2', () => {
+  // The first Default Team and template were removed, and another Team took the name.
+  registerTeam(env.db, { id: 'other', name: 'DEFAULT' }, env.paths)
+  registerTeam(env.db, { id: 'third', name: 'Default 2' }, env.paths)
+  providerStateRepo.setEnabled(env.db, 'anthropic', true)
+  providerModelRepo.replace(env.db, 'anthropic', ['claude-opus-4-6'])
+  const result = ensureSetupSeeded(env.db, env.paths)
+  expect(result?.team).toMatchObject({ id: 'default', name: 'Default 3' })
+  expect(result?.profile.id).toBe('default')
 })
 
 test('the seeded default profile ships SOUL.md, IDENTITY.md and BOOTSTRAP.md', () => {

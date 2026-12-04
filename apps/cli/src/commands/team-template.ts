@@ -66,10 +66,16 @@ function printTemplate(template: TeamTemplate): void {
 }
 
 /**
- * A file `export` printed, as the API takes it (`teamTemplateFromFile`, which the web UI's Import
- * uses too).
+ * The file `export` printed, as the API takes it (`teamTemplateFromFile`, which the web UI's Import
+ * uses too); what is wrong with it is said, never thrown as something else.
  */
-function fromDocument(file: unknown): TeamTemplateInput & { id: string } {
+function fromDocument(text: string): TeamTemplateInput & { id: string } {
+  let file: unknown
+  try {
+    file = JSON.parse(text)
+  } catch (error) {
+    throw new UsageError(`the file is not JSON: ${(error as Error).message}`)
+  }
   const read = teamTemplateFromFile(file)
   if ('problem' in read) throw new UsageError(read.problem)
   return read.input
@@ -145,7 +151,7 @@ const importCommand = defineCommand({
   },
   args: { file: positional('JSON from export') },
   async run({ args }) {
-    const body = fromDocument(JSON.parse(readFileSync(args.file, 'utf8')))
+    const body = fromDocument(readFileSync(args.file, 'utf8'))
     const client = createClient()
     const exists = await client.get<TeamTemplate>(apiPath('team-templates', body.id)).then(
       () => true,

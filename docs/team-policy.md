@@ -90,7 +90,8 @@ and `/api/team-templates` (`GET`, `POST`, `PUT /:id`,
 `DELETE /:id`, `POST /:id/spawn`).
 
 In a template, edges name slots by position (`0` is the first slot) or `outside`. Spawning into a
-new Team names it as you say (`--name`, `teamName`; its ID when you say nothing) and copies the
+new Team names it as you say (`--name`, `teamName`; its ID when you say nothing, numbered when
+another Team is called that) and copies the
 template's USER.md (as the Team's notes about you), its mode and whether it
 reads [About you](about-you.md); spawning into an existing Team adds the Agents and
 their edges and keeps the Team's name and mode (a name given for it is refused).

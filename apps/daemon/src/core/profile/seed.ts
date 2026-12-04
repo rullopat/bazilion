@@ -4,6 +4,7 @@ import type { BazilionDb } from '../db/client.ts'
 import type { Paths } from '../paths.ts'
 import * as profileRepo from '../repos/profiles.ts'
 import * as teamRepo from '../repos/teams.ts'
+import { freeTeamName } from '../team/name.ts'
 import { registerTeam } from '../team/register.ts'
 import { createProfile } from './create.ts'
 
@@ -29,7 +30,9 @@ export interface SeedResult {
 function seedDefaults(db: BazilionDb, paths: Paths, input: SeedDefaultsInput): SeedResult {
   let team = teamRepo.get(db, DEFAULT_TEAM_ID, paths)
   if (!team) {
-    team = registerTeam(db, { id: DEFAULT_TEAM_ID, name: 'Default' }, paths)
+    // Never refused for its name: another Team may be called Default already (the first one was
+    // removed, and another renamed so); this one is then Default 2.
+    team = registerTeam(db, { id: DEFAULT_TEAM_ID, name: freeTeamName(db, 'Default') }, paths)
   }
 
   let profile = profileRepo.get(db, DEFAULT_PROFILE_ID)
