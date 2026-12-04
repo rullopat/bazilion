@@ -1,14 +1,10 @@
 // Per-team topic-name template: rendering, validation, and repo round-trip.
 
-import { DEFAULT_TEAM_ID } from '@bazilion/api-types'
+import { builtInTopicNameFormat, DEFAULT_TEAM_ID, renderTopicNameFormat } from '@bazilion/api-types'
 import { afterEach, beforeEach, describe, expect, test } from 'vitest'
 import * as teamRepo from '../../src/core/repos/teams.ts'
 import { registerTeam } from '../../src/core/team/register.ts'
-import {
-  renderTopicNameFormat,
-  topicNameFor,
-  validateTopicNameFormat,
-} from '../../src/lib/telegram/naming.ts'
+import { topicNameFor, validateTopicNameFormat } from '../../src/lib/telegram/naming.ts'
 import { makeTestEnv, type TestEnv } from '../core/helpers.ts'
 
 describe('renderTopicNameFormat', () => {
@@ -78,6 +74,18 @@ describe('topicNameFor with a team template', () => {
     expect(
       topicNameFor({ name: 'x' }, { id: 'work', name: 'Work', telegramTopicNameFormat: null }),
     ).toBe('work › x')
+    expect(topicNameFor({ name: 'x' }, { id: DEFAULT_TEAM_ID, name: 'Default' })).toBe('x')
+  })
+
+  test('the built-in name is a format Team settings can show, which names topics alike', () => {
+    for (const id of [DEFAULT_TEAM_ID, 'launch']) {
+      const shown = builtInTopicNameFormat(id)
+      expect(validateTopicNameFormat(shown)).toBeNull()
+      const team = { id, name: 'Launch' }
+      expect(topicNameFor({ name: 'Mira' }, { ...team, telegramTopicNameFormat: shown })).toBe(
+        topicNameFor({ name: 'Mira' }, team),
+      )
+    }
   })
 })
 

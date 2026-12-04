@@ -12,6 +12,7 @@ import { expect, test } from 'vitest'
 import { teamRequest } from '../src/components/TeamForm.tsx'
 import { renameProblem } from '../src/components/team/TeamName.tsx'
 import {
+  ATTENTION_KINDS,
   agentCounts,
   agentModel,
   allSkillsLine,
@@ -22,6 +23,7 @@ import {
   listed,
   matchesAgent,
   matchesSkill,
+  RECORDED_ATTENTION_KINDS,
   rosterCounts,
   rosterLine,
   severityLabel,
@@ -357,6 +359,23 @@ test('Attention says how much is open and of what kind', () => {
   const item = { agentName: 'Dev', teamName: 'Launch' } as AttentionItem
   expect(attentionSource(item)).toBe('Dev · Launch')
   expect(attentionSource({} as AttentionItem)).toBe('System')
+})
+
+test('each kind of Attention item has one name, which Setup → Telegram lists for the kinds it sends', () => {
+  const names = Object.values(ATTENTION_KINDS)
+  expect(new Set(names).size).toBe(names.length)
+  // Telegram can tell about every kind the daemon keeps, and only those: not what an Agent waits on.
+  expect([...RECORDED_ATTENTION_KINDS].sort()).toEqual(
+    Object.keys(ATTENTION_KINDS)
+      .filter((kind) => kind !== 'agent_question' && kind !== 'command_approval')
+      .sort(),
+  )
+  expect(RECORDED_ATTENTION_KINDS.map((kind) => ATTENTION_KINDS[kind])).toEqual([
+    'Schedule failures',
+    'Exchanges stopped',
+    'Queues paused by a restart',
+    'Failed background turns',
+  ])
 })
 
 test('creating a Team sends its id, its name and, for a project folder, the folder', () => {

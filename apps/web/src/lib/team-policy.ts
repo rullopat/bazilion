@@ -40,7 +40,8 @@ export interface PolicyMember {
   status?: AgentStatus
   modelOverride?: string | null
   reasoningLevel?: ReasoningLevel | null
-  position: PolicyPosition
+  /** Where a template's slot was placed on the map; absent, the map places it (`ringPosition`). */
+  position?: PolicyPosition
 }
 
 /** Directed allow edge between member keys or `outside`. */
@@ -111,13 +112,44 @@ export const SWITCH_QUESTION = {
   confirm: 'Switch and connect',
 } as const
 
+/** In a Team where only connections count, a member without any can talk to nobody but you. */
+export function isolated(document: PolicyDocument, key: string): boolean {
+  return (
+    document.mode === 'restricted' &&
+    !document.edges.some((edge) => edge.from === key || edge.to === key)
+  )
+}
+
 export function endpointLabel(document: PolicyDocument, key: string): string {
-  if (key === OUTSIDE) return 'Other teams'
+  if (key === OUTSIDE) return 'Other Teams'
   return document.members.find((member) => member.key === key)?.name || key
 }
 
-export function defaultPosition(index: number): PolicyPosition {
+/** Members on an ellipse, the first at the top: every pair gets a line of its own. */
+export function ringPosition(index: number, count: number): PolicyPosition {
+  if (count === 1) return { x: 220, y: 140 }
+  const radius = Math.max(135, count * 38)
+  const angle = (index / count) * 2 * Math.PI - Math.PI / 2
+  return {
+    x: Math.round(40 + radius * 1.3 * (1 + Math.cos(angle))),
+    y: Math.round(40 + radius * (1 + Math.sin(angle))),
+  }
+}
+
+/**
+ * The rows of three the template editor put slots in until 0.78.0, and saved with every template.
+ * A template whose slots all sit there was never arranged by hand: the map places them anew.
+ */
+function formerGridPosition(index: number): PolicyPosition {
   return { x: 40 + (index % 3) * 250, y: 40 + Math.floor(index / 3) * 130 }
+}
+
+function placedByHand(slots: TeamTemplate['slots']): boolean {
+  return slots.some((slot, index) => {
+    const at = slot.layoutPosition
+    const grid = formerGridPosition(index)
+    return at !== null && (at.x !== grid.x || at.y !== grid.y)
+  })
 }
 
 export function liveDocument(policy: TeamPolicy): PolicyDocument {
@@ -127,12 +159,11 @@ export function liveDocument(policy: TeamPolicy): PolicyDocument {
     userMd: null,
     readsAboutYou: true,
     mode: policy.mode,
-    members: policy.members.map((agent, index) => ({
+    members: policy.members.map((agent) => ({
       key: agent.id,
       name: agent.name,
       profileId: agent.profileId,
       status: agent.status,
-      position: defaultPosition(index),
     })),
     edges: policy.edges.map((edge) => ({ from: edge.from, to: edge.to })),
   }
@@ -144,6 +175,7 @@ export function liveEdges(document: PolicyDocument): TeamPolicyEdge[] {
 
 export function templateDocument(template: TeamTemplate): PolicyDocument {
   const key = (end: TeamTemplateEndpoint) => (end === OUTSIDE ? OUTSIDE : `slot:${end}`)
+  const placed = placedByHand(template.slots)
   return {
     kind: 'template',
     name: template.name,
@@ -156,7 +188,7 @@ export function templateDocument(template: TeamTemplate): PolicyDocument {
       profileId: slot.profileId,
       modelOverride: slot.modelOverride,
       reasoningLevel: slot.reasoningLevel,
-      position: slot.layoutPosition ?? defaultPosition(index),
+      ...(placed && slot.layoutPosition ? { position: slot.layoutPosition } : {}),
     })),
     edges: template.edges.map((edge) => ({ from: key(edge.from), to: key(edge.to) })),
   }
@@ -186,7 +218,7 @@ export function templateInput(document: PolicyDocument, profiles: Profile[]): Te
         agentName: member.name,
         modelOverride: member.modelOverride ?? null,
         reasoningLevel: member.reasoningLevel ?? null,
-        layoutPosition: member.position,
+        layoutPosition: member.position ?? null,
       }
     }),
     edges: document.edges.map((edge) => ({ from: endpoint(edge.from), to: endpoint(edge.to) })),

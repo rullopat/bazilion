@@ -250,7 +250,7 @@ export function Bubble({
           data-message=""
           className={`group/message my-4 flex flex-col items-start ${dropClass}`}
         >
-          <span className="sr-only">agent</span>
+          <span className="sr-only">Agent</span>
           <div
             className="md-content bubble-content w-full leading-[1.55] text-chocolate"
             // biome-ignore lint/security/noDangerouslySetInnerHtml: marked output sanitized by DOMPurify.
@@ -290,8 +290,8 @@ export function Bubble({
       )
     case 'system':
       return (
-        <div className="my-3 rounded-r-sm border-l-[3px] border-sapphire bg-sapphire-glow px-3 py-1 font-mono text-[0.88em] text-sapphire-deep">
-          <span className="mr-2 font-semibold uppercase tracking-wider opacity-80">system</span>
+        <div className="my-3 rounded-r-sm border-l-[3px] border-sapphire bg-sapphire-glow px-3 py-1.5 text-[0.9em] text-sapphire-deep">
+          <span className="mr-2 font-semibold">Bazilion</span>
           <span className="whitespace-pre-wrap">{entry.content}</span>
         </div>
       )

@@ -30,6 +30,7 @@ import {
   useRef,
   useState,
 } from 'react'
+import { Button } from '../components/Button'
 import { ChangesView } from '../components/changes/ChangesView'
 import { ReviewProvider } from '../components/changes/review'
 import { ChatPane } from '../components/chat/ChatPane'
@@ -37,6 +38,7 @@ import { getDialogFocusRestoreTarget, restoreDialogFocus } from '../components/D
 import { FilesView } from '../components/files/FilesView'
 import { StatusBadge } from '../components/Page'
 import { SidePanel } from '../components/panel/SidePanel'
+import { Notice } from '../components/ui/parts'
 import { useAgentScreen } from '../components/workspace/agent-screen'
 import { ConversationHeader } from '../components/workspace/ConversationHeader'
 import { WorkspaceProvider } from '../components/workspace/context'
@@ -64,6 +66,7 @@ import {
   parseRailWidthCookie,
   parseWorkspaceSearch,
   RAIL_WIDTH_COOKIE,
+  withoutAgent,
   writePanelCookie,
 } from '../lib/workspace'
 
@@ -113,6 +116,8 @@ const fetchWorkspace = createServerFn({ method: 'GET' })
         .catch((): SpeechStatusResponse => ({ speech: false, transcription: false })),
     ])
     let selected: SelectedAgent | null = null
+    // An ?agent= id the daemon does not know: the page says so and drops it.
+    let missingAgent: string | null = null
     if (data.agentId) {
       try {
         const resolved = await client.get<ResolvedAgent>(
@@ -131,6 +136,7 @@ const fetchWorkspace = createServerFn({ method: 'GET' })
       } catch (err) {
         // An unknown ?agent= id shows the list; other failures surface.
         if (!(err instanceof ApiClientError) || err.status !== 404) throw err
+        missingAgent = data.agentId
       }
     }
     return {
@@ -139,6 +145,7 @@ const fetchWorkspace = createServerFn({ method: 'GET' })
       teamTemplates,
       teams,
       selected,
+      missingAgent,
       activity: activity.agents,
       speech,
       openGroups: parseOpenGroupsCookie(getCookie(SIDEBAR_OPEN_GROUPS_COOKIE)),
@@ -173,6 +180,23 @@ function WorkspacePage() {
           ? team.name
           : 'Overview',
   )
+
+  // A link to an Agent that no longer exists (a bookmark, a notification) says so, and the address
+  // drops the Agent. An Agent this page listed and that went meanwhile (deleted here or elsewhere)
+  // only leaves: whoever deleted it here knows.
+  const listed = useRef(new Set<string>())
+  const [goneAgent, setGoneAgent] = useState(false)
+  useEffect(() => {
+    const missing = data.missingAgent
+    if (missing && search.agent === missing && !listed.current.has(missing)) {
+      setGoneAgent(true)
+      void router.navigate({ to: '/', search: withoutAgent(search), replace: true })
+    }
+    for (const agent of agents) listed.current.add(agent.id)
+  }, [data.missingAgent, agents, search, router])
+  useEffect(() => {
+    if (open) setGoneAgent(false)
+  }, [open])
 
   // The list on the left at the width this browser left it (BAZ-098).
   const [railWidth, setRailWidth] = useState(data.railWidth)
@@ -380,8 +404,22 @@ function WorkspacePage() {
                 panel === 'none'
                   ? ''
                   : 'xl:grid-cols-[var(--rail-width)_minmax(0,1fr)_minmax(22rem,27rem)]'
-              }`}
+              } ${goneAgent ? 'grid-rows-[auto_minmax(0,1fr)]' : ''}`}
             >
+              {/* Across the columns, above the list and what is open. */}
+              {goneAgent && (
+                <Notice
+                  className="col-span-full"
+                  title="That Agent no longer exists."
+                  actions={
+                    <Button variant="ghost" onClick={() => setGoneAgent(false)}>
+                      Dismiss
+                    </Button>
+                  }
+                >
+                  The link named an Agent that was deleted, or one this Bazilion never had.
+                </Notice>
+              )}
               <div
                 inert={overlay || undefined}
                 className={`relative flex min-h-0 flex-col gap-3 ${open || team ? 'hidden lg:flex' : ''}`}

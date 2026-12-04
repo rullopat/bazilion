@@ -4,7 +4,27 @@ import {
   isTeamSection,
   parsePanelCookie,
   parseWorkspaceSearch,
+  withoutAgent,
 } from '../src/lib/workspace.ts'
+
+test('a link to an Agent that is gone loses the Agent and what was about it, and keeps the rest', () => {
+  expect(
+    withoutAgent({
+      agent: 'gone',
+      team: 'launch',
+      panel: 'agent',
+      conversation: 'c1',
+      find: 'dark mode',
+      match: 2,
+      section: 'schedules',
+    }),
+  ).toEqual({ team: 'launch', panel: undefined, section: undefined })
+  expect(withoutAgent({ agent: 'gone', panel: 'files', section: 'memory', note: 'n.md' })).toEqual({
+    panel: 'files',
+    section: 'memory',
+    note: 'n.md',
+  })
+})
 
 test('the workspace address keeps what it understands and drops the rest', () => {
   expect(

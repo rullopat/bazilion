@@ -1,8 +1,10 @@
 import type { Agent, Profile, TeamPolicy, TeamTemplate } from '@bazilion/api-types'
 import { describe, expect, test } from 'vitest'
 import {
+  isolated,
   liveDocument,
   liveEdges,
+  ringPosition,
   sameDocument,
   setEdge,
   templateDocument,
@@ -74,7 +76,7 @@ describe('team policy editor document', () => {
       ...saved,
       members: saved.members.map((member) => ({
         ...member,
-        position: { x: member.position.x + 50, y: member.position.y },
+        position: { x: 50, y: 90 },
       })),
     }
     expect(sameDocument(saved, dragged)).toBe(true)
@@ -91,6 +93,61 @@ describe('team policy editor document', () => {
       ),
     }
     expect(sameDocument(saved, moved)).toBe(false)
+  })
+
+  test('a slot nobody placed is placed by the map, and saved as such', () => {
+    const document = templateDocument(template())
+    expect(document.members.map((member) => member.position)).toEqual([undefined, undefined])
+    expect(templateInput(document, [profile]).slots?.map((slot) => slot.layoutPosition)).toEqual([
+      null,
+      null,
+    ])
+    const moved = {
+      ...document,
+      members: document.members.map((member, index) =>
+        index === 1 ? { ...member, position: { x: 512, y: 77 } } : member,
+      ),
+    }
+    expect(templateInput(moved, [profile]).slots?.map((slot) => slot.layoutPosition)).toEqual([
+      null,
+      { x: 512, y: 77 },
+    ])
+  })
+
+  test('slots saved where the former editor put them are placed by the map; placed ones stay', () => {
+    const at = (x: number, y: number) => ({ ...slot('s'), layoutPosition: { x, y } })
+    // The rows of three every template was saved in before 0.78.0.
+    const former = templateDocument({
+      ...template(),
+      slots: [at(40, 40), at(290, 40), at(540, 40), at(40, 170)],
+      edges: [],
+    })
+    expect(former.members.every((member) => member.position === undefined)).toBe(true)
+    const arranged = templateDocument({
+      ...template(),
+      slots: [at(40, 40), at(333, 210)],
+      edges: [],
+    })
+    expect(arranged.members.map((member) => member.position)).toEqual([
+      { x: 40, y: 40 },
+      { x: 333, y: 210 },
+    ])
+  })
+
+  test('the map puts members on a ring, the first at the top, each in a place of its own', () => {
+    for (const count of [2, 3, 4, 6, 9]) {
+      const places = Array.from({ length: count }, (_, index) => ringPosition(index, count))
+      expect(places[0]?.y).toBe(Math.min(...places.map((place) => place.y)))
+      expect(new Set(places.map((place) => `${place.x},${place.y}`)).size).toBe(count)
+    }
+  })
+
+  test('only a member of a Team where connections count is cut off without one', () => {
+    const document = liveDocument(livePolicy())
+    expect(isolated(document, 'agent-b')).toBe(false)
+    const restricted = { ...document, mode: 'restricted' as const }
+    expect(isolated(restricted, 'agent-b')).toBe(true)
+    expect(isolated(restricted, 'agent-a')).toBe(false)
   })
 
   test('an endpoint never gets an edge to itself', () => {

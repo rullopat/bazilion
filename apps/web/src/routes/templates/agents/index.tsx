@@ -9,7 +9,7 @@ import type {
 import { createFileRoute, useNavigate, useRouter } from '@tanstack/react-router'
 import { createServerFn } from '@tanstack/react-start'
 import { FileText } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Button } from '../../../components/Button'
 import { ConfirmDialog } from '../../../components/ConfirmDialog'
 import { ManagePage } from '../../../components/ManagePage'
@@ -21,6 +21,7 @@ import {
   CardList,
   Chip,
   ListRow,
+  Notice,
   RowMenu,
   SetupCard,
 } from '../../../components/ui/parts'
@@ -50,8 +51,10 @@ const fetchTemplates = createServerFn({ method: 'GET' }).handler(async () => {
 
 export const Route = createFileRoute('/templates/agents/')({
   // `?new=1` opens the create dialog, as the workspace's New menu does.
-  validateSearch: (search: Record<string, unknown>): { new?: 1 } => ({
+  // `?gone=<id>`: a link named a template that no longer exists, and its page sent you here.
+  validateSearch: (search: Record<string, unknown>): { new?: 1; gone?: string } => ({
     new: search.new === 1 || search.new === '1' ? 1 : undefined,
+    gone: typeof search.gone === 'string' && search.gone ? search.gone : undefined,
   }),
   loader: () => fetchTemplates(),
   component: AgentTemplatesPage,
@@ -63,6 +66,17 @@ function AgentTemplatesPage() {
   const navigate = useNavigate()
   const router = useRouter()
   const [creating, setCreating] = useState(search.new === 1)
+  // Said until dismissed; the address drops it at once, so a reload does not say it again.
+  const [gone, setGone] = useState(search.gone)
+  useEffect(() => {
+    if (search.gone) {
+      void navigate({
+        to: '/templates/agents',
+        search: { ...search, gone: undefined },
+        replace: true,
+      })
+    }
+  }, [search, navigate])
   const [spawnFrom, setSpawnFrom] = useState<string | null>(null)
   const [deleting, setDeleting] = useState<ProfileSummary | null>(null)
   const closeCreate = () => {
@@ -80,6 +94,18 @@ function AgentTemplatesPage() {
         </Button>
       }
     >
+      {gone && (
+        <Notice
+          title="That Agent template no longer exists."
+          actions={
+            <Button variant="ghost" onClick={() => setGone(undefined)}>
+              Dismiss
+            </Button>
+          }
+        >
+          The link named <code>{gone}</code>, which was deleted or never was.
+        </Notice>
+      )}
       <SetupCard
         labelledBy="manage-agent-templates"
         icon={<FileText className="size-5" />}

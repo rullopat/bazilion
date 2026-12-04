@@ -645,6 +645,133 @@ test('words typed in Jump to find a message and open its conversation on it', as
   expect(session.problems).toEqual([])
 })
 
+test('what Jump to found in a conversation shows the word it found, whatever the width', async () => {
+  for (const width of [1280, 390]) {
+    const session = await open({ width, height: 844 })
+    await session.go('/')
+    const page = session.page
+    await page.keyboard.press('Control+k')
+    await page.keyboard.type('dark mode')
+    await pw(page.getByRole('option', { name: /dark/i }).first()).toBeVisible({ timeout: 5_000 })
+    // The first word found in each result is whole inside its lines, not cut off at their end.
+    const cut = await page.evaluate(`[...document.querySelectorAll('#jump-results [role=option]')]
+      .map((option) => option.querySelector('strong'))
+      .filter((mark) => {
+        if (!mark) return false
+        const lines = mark.parentElement.getBoundingClientRect()
+        const word = mark.getBoundingClientRect()
+        return word.right > lines.right + 1 || word.bottom > lines.bottom + 1
+      }).length`)
+    expect(cut, `width ${width}`).toBe(0)
+    expect(session.problems).toEqual([])
+  }
+})
+
+test('a link to an Agent or a template that no longer exists says so, and the address drops it', async () => {
+  const session = await open()
+  const page = session.page
+  await session.go('/?agent=0b9d6c1e-2f43-4c55-9d1a-6f2c1f3e8a70&panel=agent&section=schedules')
+  const gone = page.getByRole('status').filter({ hasText: 'That Agent no longer exists.' })
+  await pw(gone).toBeVisible()
+  await pw(page).not.toHaveURL(/agent=|section=/)
+  expect(await accessibilityProblems(page, 'a link to an Agent that is gone')).toEqual([])
+  await gone.getByRole('button', { name: 'Dismiss' }).click()
+  await pw(gone).toHaveCount(0)
+
+  for (const [path, list, what] of [
+    [
+      '/templates/agents/gone-template',
+      '/templates/agents',
+      'That Agent template no longer exists.',
+    ],
+    ['/templates/teams/gone-crew', '/templates/teams', 'That Team template no longer exists.'],
+  ] as const) {
+    await session.go(path)
+    await pw(page.getByRole('status').filter({ hasText: what })).toContainText(
+      path.split('/')[3] ?? '',
+    )
+    await pw(page).toHaveURL(new RegExp(`${list}$`))
+  }
+  expect(session.problems).toEqual([])
+})
+
+test('/new in the composer starts a new conversation in place; /help says what each command does', async () => {
+  type Listed = { selectedId: string | null }
+  const listed = () => instance.api<Listed>(`/api/agents/${ids.quill}/conversations`)
+  // Quill's conversation, which other tests read, is the active one again afterwards.
+  const before = (await listed()).selectedId
+  if (!before) throw new Error('Quill has a conversation in the demo')
+  try {
+    const session = await open()
+    await session.go(`/?agent=${ids.quill}&panel=none`)
+    const page = session.page
+    const log = page.getByRole('log', { name: 'Conversation with Quill' })
+    const composer = page.getByPlaceholder('Message Quill')
+    await composer.fill('/help')
+    await composer.press('Enter')
+    await pw(log).toContainText('/new: start a new conversation')
+    await page.evaluate('window.keptAcrossNew = true')
+    await composer.fill('/new')
+    await composer.press('Enter')
+    await pw.poll(async () => (await listed()).selectedId, { timeout: 5_000 }).not.toBe(before)
+    await pw(page.getByRole('button', { name: /^Conversation \d+/ })).toBeVisible()
+    // Started, not offered: the conversation menu stays shut.
+    await pw(page.getByRole('menu')).toHaveCount(0)
+    // The page was not loaded again, and what was said about the conversation before went with it.
+    expect(await page.evaluate('window.keptAcrossNew')).toBe(true)
+    await pw(log).not.toContainText('/new: start a new conversation')
+    expect(session.problems).toEqual([])
+  } finally {
+    await instance.api(`/api/agents/${ids.quill}/conversations/${before}/select`, {
+      method: 'POST',
+    })
+  }
+})
+
+test("a Team template's map reads on a computer and on a phone, drawn as a Team's Connections", async () => {
+  await instance.api('/api/team-templates', {
+    body: {
+      id: 'map-crew',
+      name: 'Map crew',
+      policyMode: 'restricted',
+      slots: ['Lead', 'Builder', 'Writer', 'Designer'].map((agentName) => ({
+        profileId: 'default',
+        agentName,
+      })),
+      edges: [
+        { from: 0, to: 1 },
+        { from: 1, to: 0 },
+        { from: 0, to: 'outside' },
+      ],
+    },
+  })
+  try {
+    for (const width of [1440, 390]) {
+      const session = await open({ width, height: 1000 })
+      await session.go('/templates/teams/map-crew')
+      const page = session.page
+      const name = page.locator('.react-flow__node').getByText('Designer', { exact: true })
+      await pw(name).toBeAttached()
+      // A name reads at 11px or more whatever the width: a narrow map is panned, not shrunk.
+      const px = (await page.evaluate(`(() => {
+        const element = [...document.querySelectorAll('.react-flow__node span')].find(
+          (span) => span.textContent === 'Designer',
+        )
+        const viewport = element.closest('.react-flow__viewport')
+        const zoom = new DOMMatrix(getComputedStyle(viewport).transform).a
+        return Number.parseFloat(getComputedStyle(element).fontSize) * zoom
+      })()`)) as number
+      expect(px, `width ${width}`).toBeGreaterThanOrEqual(11)
+      // One line per pair, an arrowhead for each way: Lead and Builder have one, as Lead and the
+      // other Teams do.
+      await pw(page.locator('.react-flow__edge')).toHaveCount(2)
+      expect(session.problems).toEqual([])
+    }
+  } finally {
+    await instance.api('/api/team-templates/map-crew', { method: 'DELETE' }).catch(() => {})
+  }
+})
+
 test('a text file shows its first lines on its tile in Files', async () => {
   const session = await open()
   await session.go(`/?agent=${ids.quill}&view=files`)
@@ -663,7 +790,7 @@ test('going to another Agent and back keeps where you were in the conversation',
     el.scrollTop = 120
   })
   await page.waitForTimeout(200)
-  const rail = page.getByRole('navigation', { name: 'Teams and agents' })
+  const rail = page.getByRole('navigation', { name: 'Teams and Agents' })
   await rail.getByRole('link').filter({ hasText: 'Dev' }).first().click()
   await pw(page.getByPlaceholder('Message Dev')).toBeVisible()
   // Dev opens at its own end, not where Mira was; scrolled to its top, it is somewhere else again.
@@ -757,7 +884,7 @@ test('Teams and Agents move in the list and stay there; the list is as wide as i
     })
     .toBe(second.id)
   // The page shows the order the daemon keeps.
-  const rail = session.page.getByRole('navigation', { name: 'Teams and agents' })
+  const rail = session.page.getByRole('navigation', { name: 'Teams and Agents' })
   await pw(rail.locator('summary').first()).toContainText(second.name)
   // Back as it was, for the other tests, and shown so: the page redraws the list when it hears.
   await instance.api('/api/teams/order', {
@@ -947,7 +1074,7 @@ test('an Agent dragged with the mouse moves in its Team', async () => {
       .filter((agent) => agent.teamId === 'research')
       .map((agent) => agent.name)
   const before = await names()
-  const rail = session.page.getByRole('navigation', { name: 'Teams and agents' })
+  const rail = session.page.getByRole('navigation', { name: 'Teams and Agents' })
   const last = before.at(-1) ?? ''
   const first = before[0] ?? ''
   const row = (name: string) => rail.getByRole('link').filter({ hasText: name }).first()
@@ -961,7 +1088,7 @@ test('a Team and an Agent made outside the page show up without a reload', async
   const session = await open()
   // Dev's Team, Mira's too, is open in the list.
   await session.go(`/?agent=${ids.dev}`, 1500)
-  const rail = session.page.getByRole('navigation', { name: 'Teams and agents' })
+  const rail = session.page.getByRole('navigation', { name: 'Teams and Agents' })
   // As `bazilion team add` does, or an Agent running it.
   await instance.api('/api/teams', { method: 'POST', body: { id: 'outreach', name: 'Outreach' } })
   await pw(rail).toContainText('Outreach', { timeout: 5_000 })
@@ -1056,7 +1183,7 @@ test('an Agent that calls itself something else shows both names and can take it
     await session.go(`/?agent=${ids.quill}&panel=agent`, 1500)
     await pw(session.page.getByRole('heading', { level: 1 })).toContainText('Quillon')
     await session.page.getByRole('button', { name: 'Use Quillon as its name' }).click()
-    const rail = session.page.getByRole('navigation', { name: 'Teams and agents' })
+    const rail = session.page.getByRole('navigation', { name: 'Teams and Agents' })
     await pw(rail.getByRole('link').filter({ hasText: 'Quillon' })).toBeVisible({ timeout: 5_000 })
     await pw(session.page.getByRole('button', { name: 'Use Quillon as its name' })).toBeHidden()
     expect(session.problems).toEqual([])

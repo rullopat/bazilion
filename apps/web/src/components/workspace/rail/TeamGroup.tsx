@@ -5,7 +5,7 @@ import type { Agent, Team } from '@bazilion/api-types'
 import { Link } from '@tanstack/react-router'
 import { ArrowDown, ArrowUp, ChevronRight, Ellipsis, GripVertical, PanelRight } from 'lucide-react'
 import { DropdownMenu } from 'radix-ui'
-import { teamSummary, type useActivity } from '../../../lib/activity'
+import { teamLine, type useActivity } from '../../../lib/activity'
 import { useMenuFocus } from '../../menu-focus'
 import type { useWorkspace } from '../context'
 import { AgentRow } from './AgentRow'
@@ -48,7 +48,7 @@ export function TeamGroup({
   onMoveUp?: () => void
   onMoveDown?: () => void
 }) {
-  const summary = teamSummary(members.map((agent) => activity.stateOf(agent.id)))
+  const line = teamLine(members.map((agent) => activity.stateOf(agent.id)))
   const mark = order.dropMark(team.id)
   const focus = useMenuFocus({ modal: false })
   return (
@@ -85,11 +85,12 @@ export function TeamGroup({
           />
           <span className="min-w-0 flex-1 truncate font-semibold">{team.name}</span>
           <span className="shrink-0 text-xs text-muted-foreground">
-            {summary || members.length}
+            <span aria-hidden="true">{line.shown}</span>
+            <span className="sr-only">{line.spoken}</span>
           </span>
         </summary>
         {members.length === 0 ? (
-          <div className="py-2 pl-7 pr-2 text-xs text-muted-foreground">No agents in this team</div>
+          <div className="py-2 pl-7 pr-2 text-xs text-muted-foreground">No Agents in this Team</div>
         ) : (
           <div className="space-y-0.5 py-1 pl-1.5">
             {members.map((agent, index) => (

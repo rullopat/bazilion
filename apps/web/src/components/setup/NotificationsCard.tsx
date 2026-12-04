@@ -1,9 +1,10 @@
 // Telegram notices for new Attention items: on or off, which kinds, and quiet hours.
 
-import type { AttentionRecordedKind, NotificationSettingsResponse } from '@bazilion/api-types'
+import type { NotificationSettingsResponse } from '@bazilion/api-types'
 import { BellRing } from 'lucide-react'
 import { useState } from 'react'
 import { api, errorMessage } from '../../lib/api'
+import { ATTENTION_KINDS, RECORDED_ATTENTION_KINDS } from '../../lib/manage'
 import {
   type NotificationsDraft,
   notificationsBody,
@@ -13,13 +14,6 @@ import {
 } from '../../lib/telegram-setup'
 import { CheckboxRow, Problem, SaveBar, SwitchRow, saveStatus, TextField } from '../ui/form'
 import { CardBody, CardForm, Chip, Notice, SetupCard, Waiting } from '../ui/parts'
-
-const KINDS: Record<AttentionRecordedKind, string> = {
-  schedule_failure: 'Schedule failures',
-  exchange_stopped: 'Exchanges stopped',
-  queue_interrupted: 'Queues paused after restart',
-  turn_failure: 'Failed background turns',
-}
 
 function browserZone(): string {
   try {
@@ -135,10 +129,10 @@ function NotificationsForm({
       <fieldset className="m-0 min-w-0 border-0 p-0" disabled={busy}>
         <legend className="mb-2 p-0 text-sm font-semibold text-foreground">Kinds</legend>
         <div className="grid gap-x-6 gap-y-2.5 sm:grid-cols-2">
-          {(Object.keys(KINDS) as AttentionRecordedKind[]).map((kind) => (
+          {RECORDED_ATTENTION_KINDS.map((kind) => (
             <CheckboxRow
               key={kind}
-              label={KINDS[kind]}
+              label={ATTENTION_KINDS[kind]}
               checked={draft.kinds.includes(kind)}
               onChange={(checked) =>
                 edit({

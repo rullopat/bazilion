@@ -1,6 +1,7 @@
-// The Team as a map: an Agent per node with what it is doing, a line per pair of Agents that are
-// connected or that talked, arrowheads for who may message whom. Drag from one node to another
-// to connect them.
+// A Team as a map: an Agent per node with what it is doing (or, in a Team template, the template
+// it is made from), a line per pair of Agents that are connected or that talked, arrowheads for
+// who may message whom. Drag from one node to another to connect them. The workspace's
+// Connections view and the Team template editor both draw it.
 
 import {
   Background,
@@ -32,9 +33,12 @@ export interface MapMember {
   id: string
   name: string
   identity: AgentIdentityFile | null | undefined
-  state: AgentState
-  /** In a restricted Team, a member with no connection at all. */
-  isolated: boolean
+  /** What a Team's Agent is doing; a template's slot does nothing yet and says `detail`. */
+  state?: AgentState
+  /** The second line when there is no state: what a slot is made from. */
+  detail?: string
+  /** What is wrong with it, said instead of the second line: no connections, no template. */
+  problem?: string
   position: PolicyPosition
 }
 
@@ -84,16 +88,16 @@ function MemberNodeView({ data, selected }: NodeProps<MemberNode>) {
           <span className="block truncate text-sm font-semibold text-chocolate">{member.name}</span>
           <span
             className={`mt-0.5 flex min-w-0 items-center gap-1.5 text-xs ${
-              member.isolated ? 'font-semibold text-warning' : 'text-mocha'
+              member.problem ? 'font-semibold text-warning' : 'text-mocha'
             }`}
           >
-            <span
-              className={`size-[7px] shrink-0 rounded-full ${STATE_DOT[member.state.kind]}`}
-              aria-hidden="true"
-            />
-            <span className="min-w-0 truncate">
-              {member.isolated ? 'No connections' : member.state.text}
-            </span>
+            {member.state && (
+              <span
+                className={`size-[7px] shrink-0 rounded-full ${STATE_DOT[member.state.kind]}`}
+                aria-hidden="true"
+              />
+            )}
+            <span className="min-w-0 truncate">{secondLine(member)}</span>
           </span>
         </span>
       </div>
@@ -111,13 +115,16 @@ function OutsideNodeView({ selected }: NodeProps<OutsideNode>) {
       <Handles />
       <div className="flex items-center gap-2">
         <Globe2 className="size-4 shrink-0 text-rose-baziu" aria-hidden="true" />
-        <span className="block text-sm font-semibold text-chocolate">Other teams</span>
+        <span className="block text-sm font-semibold text-chocolate">Other Teams</span>
       </div>
     </div>
   )
 }
 
 const NODE_TYPES: NodeTypes = { member: MemberNodeView, outside: OutsideNodeView }
+
+const secondLine = (member: MapMember) =>
+  member.problem ?? member.state?.text ?? member.detail ?? ''
 
 /** The id of the line between two actors, whichever way it is asked. */
 export const pairId = (a: string, b: string) => `pair:${pairKey(a, b)}`
@@ -129,6 +136,13 @@ export function pairOf(id: string | null): [string, string] | null {
 }
 
 const NODE_SIZE = { member: { w: 210, h: 62 }, outside: { w: 160, h: 46 } }
+
+/**
+ * How the map first fits its frame: all of it, with a narrow margin, unless that would make a name
+ * smaller than reads well (a phone, a large Team). Then the map opens at that size, on its middle,
+ * and the rest is a drag away.
+ */
+const FIT = { padding: 0.08, maxZoom: 1, minZoom: 0.8 }
 
 /** The sides of two nodes that face each other. */
 function facing(a: MapNode, b: MapNode): { from: string; to: string } {
@@ -173,7 +187,7 @@ export function ConnectionsMap({
         type: 'member',
         position: member.position,
         data: { member },
-        ariaLabel: `${member.name}: ${member.isolated ? 'no connections' : member.state.text}`,
+        ariaLabel: `${member.name}: ${secondLine(member)}`,
         selected: selectedId === member.id,
         deletable: false,
       })),
@@ -182,7 +196,7 @@ export function ConnectionsMap({
         type: 'outside',
         position: { x: right, y: middle },
         data: {},
-        ariaLabel: 'Agents in other teams',
+        ariaLabel: 'Agents in other Teams',
         selected: selectedId === OUTSIDE,
         draggable: false,
         deletable: false,
@@ -285,7 +299,7 @@ export function ConnectionsMap({
         maxZoom={1.6}
         edgesReconnectable={false}
         fitView
-        fitViewOptions={{ padding: 0.2, maxZoom: 1 }}
+        fitViewOptions={FIT}
         proOptions={{ hideAttribution: true }}
         className="policy-flow"
       >

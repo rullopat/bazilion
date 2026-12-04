@@ -43,7 +43,11 @@ export function plainText(markdown: string): string {
     .replace(/(^|[\s(])[*_]([^*_\s][^*_]*?)[*_](?=[\s).,;:!?]|$)/g, '$1$2')
 }
 
-/** The text around the first word found, whitespace folded, with ellipses where it is cut. */
+/**
+ * The text around the first word found, whitespace folded, with ellipses where it is cut. It is
+ * cut between words, never inside one, and the word found always opens it or follows within a
+ * few words, so that the start of a line shows it.
+ */
 export function snippetOf(text: string, words: readonly string[]): string {
   const flat = plainText(text).replace(/\s+/g, ' ').trim()
   const lower = flat.toLowerCase()
@@ -51,8 +55,16 @@ export function snippetOf(text: string, words: readonly string[]): string {
     ...words.map((word) => lower.indexOf(word)).filter((index) => index >= 0),
     flat.length,
   )
-  const start = Math.max(0, at - BEFORE)
-  const end = Math.min(flat.length, at + AFTER)
+  let start = Math.max(0, at - BEFORE)
+  if (start > 0 && flat[start - 1] !== ' ') {
+    const space = flat.indexOf(' ', start)
+    start = space >= 0 && space < at ? space + 1 : at
+  }
+  let end = Math.min(flat.length, at + AFTER)
+  if (end < flat.length && flat[end] !== ' ') {
+    const space = flat.lastIndexOf(' ', end)
+    if (space > at) end = space
+  }
   return `${start > 0 ? '…' : ''}${flat.slice(start, end).trim()}${end < flat.length ? '…' : ''}`
 }
 

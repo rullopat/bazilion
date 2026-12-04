@@ -1,7 +1,7 @@
 import type { AgentActivity } from '@bazilion/api-types'
 import { expect, test } from 'vitest'
 import { filterDestinations } from '../src/components/JumpPalette.tsx'
-import { agentState, shortTime, teamSummary, turnEnded } from '../src/lib/activity.tsx'
+import { agentState, shortTime, teamLine, teamSummary, turnEnded } from '../src/lib/activity.tsx'
 
 const idle: AgentActivity = {
   agentId: 'a1',
@@ -67,6 +67,17 @@ test("a Team's header counts who waits, who works and who has news", () => {
     ]),
   ).toBe('1 waiting · 2 working')
   expect(teamSummary([{ kind: 'idle', text: '' }])).toBe('')
+})
+
+test("a Team's line in the list never says a bare number, shown or read aloud", () => {
+  const idle = { kind: 'idle' as const, text: '' }
+  expect(teamLine([idle, idle, idle, idle])).toEqual({ shown: '4 Agents', spoken: '4 Agents' })
+  expect(teamLine([idle])).toEqual({ shown: '1 Agent', spoken: '1 Agent' })
+  expect(teamLine([])).toEqual({ shown: '0 Agents', spoken: '0 Agents' })
+  expect(teamLine([{ kind: 'needs', text: '' }, { kind: 'working', text: '' }, idle])).toEqual({
+    shown: '1 waiting · 1 working',
+    spoken: '3 Agents: 1 waiting, 1 working',
+  })
 })
 
 test('a turn that ended between two readings of the feed is noticed', () => {

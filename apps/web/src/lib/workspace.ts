@@ -96,6 +96,19 @@ export function parseWorkspaceSearch(search: Record<string, unknown>): Workspace
 }
 
 /**
+ * The address without its Agent, for a link to one that no longer exists: what was about that
+ * Agent (its conversation, a search in it, its tab and its sheets) goes with it.
+ */
+export function withoutAgent(search: WorkspaceSearch): WorkspaceSearch {
+  const { agent: _agent, conversation: _conversation, find: _find, match: _match, ...rest } = search
+  return {
+    ...rest,
+    panel: rest.panel === 'agent' ? undefined : rest.panel,
+    section: isAgentSection(rest.section) ? undefined : rest.section,
+  }
+}
+
+/**
  * Cookie that remembers the side panel between visits, so the first paint has it: the last tab,
  * prefixed with `none:` while the panel is hidden.
  */

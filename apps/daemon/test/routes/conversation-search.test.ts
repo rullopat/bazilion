@@ -131,6 +131,20 @@ test('a snippet is cut around the first word found', () => {
   expect(snippetOf('short needle', ['needle'])).toBe('short needle')
 })
 
+test('a snippet is cut between words and opens close to the word found', () => {
+  const text = `Two covers, one warm and light, one for dark mode readers, ${'and more '.repeat(30)}`
+  const snippet = snippetOf(text, ['dark'])
+  expect(snippet.startsWith('…')).toBe(true)
+  expect(snippet.endsWith('…')).toBe(true)
+  // Every word whole: each is a word of the message.
+  const whole = text.split(' ')
+  for (const word of snippet.replace(/…/g, '').split(' ')) expect(whole).toContain(word)
+  expect(snippet).toContain('dark mode')
+  expect(snippet.indexOf('dark')).toBeLessThanOrEqual(30)
+  // A word longer than the lead before the match: the snippet opens on the match itself.
+  expect(snippetOf(`${'x'.repeat(60)}needle and the rest`, ['needle'])).toBe('…needle and the rest')
+})
+
 test('a snippet reads as the message does, without its Markdown', () => {
   expect(plainText('**Dark mode is in.** See `theme.js` and [the diff](https://x.test).')).toBe(
     'Dark mode is in. See theme.js and the diff.',

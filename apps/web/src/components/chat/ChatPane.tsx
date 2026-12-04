@@ -13,6 +13,7 @@ import { useNavigate } from '@tanstack/react-router'
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useActivityOptional } from '../../lib/activity'
 import { useFindInTranscript } from '../../lib/find-in-transcript'
+import { NEW_CONVERSATION_EVENT } from '../../lib/shortcuts'
 import { isAtEnd, markArrived, placeKey, useTranscriptPlace } from '../../lib/transcript-scroll'
 import { Button } from '../Button'
 import { useWorkspaceOptional } from '../workspace/context'
@@ -99,11 +100,14 @@ function AgentChat({
   const [conversationsOpen, setConversationsOpen] = useState(false)
   const chat = useChatSession({
     agentId,
+    agentName,
     initialMessages,
     ...(initialCompactions ? { initialCompactions } : {}),
     ...(initialContext !== undefined ? { initialContext } : {}),
     initialSessionHead,
-    onOpenLibrary: () => setConversationsOpen(true),
+    // As the conversation menu's own New conversation does, and with its checks.
+    onNewConversation: () =>
+      window.dispatchEvent(new CustomEvent(NEW_CONVERSATION_EVENT, { detail: { agentId } })),
     onConversation: onConversationChange,
   })
   // What was typed and not sent waits here while another Agent is open (for this page only).

@@ -1,12 +1,15 @@
+// The commands typed in the composer: `/context`, `/compact`, `/new` and `/help`. What each says
+// back is a note in the conversation, in the words the rest of the page uses.
+
 import type { ChatCompactResponse, ChatContextResponse } from '@bazilion/api-types'
 import { api, errorMessage } from '../../lib/api'
 
 export const SLASH_HELP = [
-  'slash commands:',
-  '  /context           — context breakdown (system prompt, tools, skills, history)',
-  '  /compact [N]       — summarize the head; keep the last N messages verbatim (default 10)',
-  '  /new               — open the list of conversations to start a new one',
-  '  /help              — show this list',
+  'Commands you can type here:',
+  '/context: what the Agent’s next turn carries, its instructions, tools, skills and this conversation',
+  '/compact: summarize the older messages now, as happens on its own when the model’s window fills',
+  '/new: start a new conversation; this one stays in the conversation menu',
+  '/help: this list',
 ].join('\n')
 
 export function parseSlashCommand(text: string): { command: string; rest: string } | null {
@@ -16,107 +19,132 @@ export function parseSlashCommand(text: string): { command: string; rest: string
   return { command: command.toLowerCase(), rest: rest.join(' ') }
 }
 
-/** `/compact N`: the number of trailing messages to keep, or undefined for the daemon default. */
-export function parseKeepTail(rest: string): number | undefined {
-  const value = Number(rest.trim())
-  return rest.trim() && Number.isFinite(value) && value >= 0 ? Math.floor(value) : undefined
+/** Numbers as the rest of the page writes them, whatever the browser's language. */
+const number = (value: number) => value.toLocaleString('en')
+
+const tokens = (value: number) => `about ${number(value)} token${value === 1 ? '' : 's'}`
+
+function size(bytes: number): string {
+  if (bytes < 1024) return `${number(bytes)} bytes`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
 }
 
-function formatBytes(n: number): string {
-  if (n < 1024) return `${n} B`
-  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KiB`
-  return `${(n / (1024 * 1024)).toFixed(2)} MiB`
+function plural(count: number, one: string, many = `${one}s`): string {
+  return `${number(count)} ${count === 1 ? one : many}`
 }
 
-export function formatContext(context: ChatContextResponse): string {
-  const size = (chars: number, tokens: number) =>
-    `${chars.toLocaleString()} chars (~${tokens.toLocaleString()} tok)`
+/** What the next turn of the Agent would carry, by part, with the largest of each listed first. */
+export function formatContext(context: ChatContextResponse, agentName: string): string {
+  const { systemPrompt, tools, skills, history, totals, window } = context
   const lines = [
-    `context for ${context.agentId}`,
-    `model: ${context.model}`,
+    `What ${agentName}’s next turn carries, on ${context.model}:`,
     '',
-    `system prompt: ${size(context.systemPrompt.chars, context.systemPrompt.tokens)}`,
-    ...context.systemPrompt.files.map((f) => `  - ${f.name}: ${f.chars.toLocaleString()} chars`),
+    `Instructions: ${tokens(systemPrompt.tokens)}.`,
+    ...systemPrompt.files.map((file) => `  ${file.name}: ${tokens(file.tokens)}`),
     '',
-    `tools: ${context.tools.count} (${context.tools.schemaChars.toLocaleString()} chars of schema)`,
-    ...context.tools.entries
-      .slice(0, 5)
-      .map((t) => `  - ${t.name}: ${t.schemaChars.toLocaleString()} chars`),
+    `Tools: ${plural(tools.count, 'tool')}, ${tokens(Math.ceil(tools.schemaChars / 4))} of definitions.`,
   ]
-  if (context.skills.count > 0) {
-    lines.push('', `skills: ${context.skills.count}`)
-    for (const skill of context.skills.entries.slice(0, 10)) {
-      lines.push(`  - ${skill.name}: ${skill.blockChars.toLocaleString()} chars`)
-    }
+  const largest = tools.entries.slice(0, 5)
+  if (largest.length > 0) {
+    lines.push(`  The largest: ${largest.map((tool) => tool.name).join(', ')}.`)
   }
+  if (skills.count > 0) {
+    lines.push('', `Skills: ${plural(skills.count, 'skill')}.`)
+    for (const skill of skills.entries.slice(0, 10)) {
+      lines.push(`  ${skill.name}: ${tokens(Math.ceil(skill.blockChars / 4))}`)
+    }
+    if (skills.count > 10) lines.push(`  and ${plural(skills.count - 10, 'more', 'more')}`)
+  }
+  const summaries =
+    history.compactionEntries === 0
+      ? ''
+      : history.compactionEntries === 1
+        ? ', summarized once'
+        : `, summarized ${number(history.compactionEntries)} times`
   lines.push(
     '',
-    `history: ${context.history.messageEntries} messages / ${context.history.compactionEntries} compactions`,
-    `  ${size(context.history.chars, context.history.tokensEstimate)}`,
-    `  bytes on disk: ${formatBytes(context.history.bytes)}`,
+    `This conversation: ${plural(history.messageEntries, 'message')}${summaries}, ${tokens(history.tokensEstimate)} (${size(history.bytes)} on disk).`,
     '',
-    `TOTAL: ${size(context.totals.chars, context.totals.tokens)}`,
+    `In all, ${tokens(totals.tokens)}.`,
   )
+  if (window.tokens !== null && window.window !== null) {
+    lines.push(
+      `The model last read ${number(window.tokens)} of the ${number(window.window)} tokens its window holds.`,
+    )
+  } else if (window.window !== null) {
+    lines.push(`The model’s window holds ${number(window.window)} tokens.`)
+  }
   return lines.join('\n')
 }
 
+/** What `/compact` did, said after the conversation shows its summary divider. */
 export function formatCompaction(result: ChatCompactResponse): string {
-  return `/compact: ${result.before} → ${result.after} entries (${result.summarized} summarized, ${result.keptTail} kept verbatim; ~${result.tokensBefore.toLocaleString()} → ~${result.tokensAfter.toLocaleString()} tok). reloading…`
+  const kept =
+    result.keptTail > 0
+      ? `, and the latest ${result.keptTail === 1 ? 'message' : `${number(result.keptTail)} messages`} as they are`
+      : ''
+  const figures =
+    result.tokensAfter > 0
+      ? ` The conversation went from ${tokens(result.tokensBefore)} to ${tokens(result.tokensAfter)}.`
+      : ` It was ${tokens(result.tokensBefore)}.`
+  return `Summarized the older messages: the Agent now reads the summary in their place${kept}. They stay on this page, above the line that says so.${figures}`
 }
 
 /** What a slash command needs from the chat it runs in. */
 export interface SlashCommandChat {
   /** The Agent's API path. */
   base: string
+  agentName: string
   /** Messages in the saved history: /compact needs two. */
   messageCount: number
   pushNote: (content: string) => void
-  onOpenLibrary: () => void
+  /** Starts a new conversation, as the conversation menu's own item does. */
+  onNewConversation: () => void
   /** /compact holds the chat as a turn does, from its request until the answer. */
   setCompacting: (compacting: boolean) => void
+  /** Loads the conversation again, in place, so that it shows the summary. */
+  reload: () => Promise<void>
 }
 
-async function compact(rest: string, chat: SlashCommandChat) {
+async function compact(chat: SlashCommandChat) {
   if (chat.messageCount < 2) {
-    chat.pushNote('/compact: need ≥2 messages to compact')
+    chat.pushNote('There is nothing to summarize yet: that takes two messages or more.')
     return
   }
   chat.setCompacting(true)
+  let result: ChatCompactResponse
   try {
-    const result = await api<ChatCompactResponse>(`${chat.base}/chat/compact`, {
-      body: { keepTail: parseKeepTail(rest) },
-    })
-    chat.pushNote(formatCompaction(result))
-    setTimeout(() => window.location.reload(), 400)
+    result = await api<ChatCompactResponse>(`${chat.base}/chat/compact`, { body: {} })
   } catch (error) {
-    chat.pushNote(`/compact failed: ${errorMessage(error)}`)
+    chat.pushNote(`The conversation was not summarized: ${errorMessage(error)}`)
+    return
   } finally {
     chat.setCompacting(false)
   }
+  await chat.reload()
+  chat.pushNote(formatCompaction(result))
 }
 
 /** True when `command` is a slash command, which then ran. */
-export async function runSlashCommand(
-  command: string,
-  rest: string,
-  chat: SlashCommandChat,
-): Promise<boolean> {
+export async function runSlashCommand(command: string, chat: SlashCommandChat): Promise<boolean> {
   switch (command) {
     case '/help':
       chat.pushNote(SLASH_HELP)
       return true
     case '/context':
       try {
-        chat.pushNote(formatContext(await api<ChatContextResponse>(`${chat.base}/chat/context`)))
+        const context = await api<ChatContextResponse>(`${chat.base}/chat/context`)
+        chat.pushNote(formatContext(context, chat.agentName))
       } catch (error) {
-        chat.pushNote(`/context failed: ${errorMessage(error)}`)
+        chat.pushNote(`What the next turn carries could not be read: ${errorMessage(error)}`)
       }
       return true
     case '/new':
-      chat.onOpenLibrary()
+      chat.onNewConversation()
       return true
     case '/compact':
-      await compact(rest, chat)
+      await compact(chat)
       return true
     default:
       return false

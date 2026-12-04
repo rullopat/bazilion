@@ -99,6 +99,19 @@ export function teamSummary(states: readonly AgentState[]): string {
 }
 
 /**
+ * What a Team's line in the list says after its name: what its Agents are doing, or else how many
+ * there are. Read aloud it says both, so that the name is never followed by a bare number.
+ */
+export function teamLine(states: readonly AgentState[]): { shown: string; spoken: string } {
+  const agents = `${states.length} Agent${states.length === 1 ? '' : 's'}`
+  const summary = teamSummary(states)
+  return {
+    shown: summary || agents,
+    spoken: summary ? `${agents}: ${summary.replaceAll(' · ', ', ')}` : agents,
+  }
+}
+
+/**
  * Whether a turn ended between two readings of the feed: an Agent stopped working, or an idle
  * Agent's conversation or saved files moved on (a turn shorter than the time between readings).
  */
