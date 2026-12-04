@@ -169,7 +169,7 @@ What changes in this mode:
 - While an Agent works in your Chrome, Chrome shows its bar "Bazilion started debugging this
   browser"; **Cancel** there takes the Agent's tabs from it. When an Agent's session ends (idle
   timeout, **Stop it**), its tabs close. When Bazilion stops, the extension lets go of them and
-  they stay open, as yours.
+  they stay open, as yours: those of a call the stop cuts short, and a helper's, too.
 - There is no proxy between your browser and the network. Bazilion checks each request of an
   Agent's tab against the same rules and refuses loopback and private addresses, but a service
   worker's requests, the first request of a tab that a page opened, and a host name whose address

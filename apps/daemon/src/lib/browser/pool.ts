@@ -6,10 +6,12 @@
 // Inside the one browser, each helper works in tabs of its own (a lane): the tabs it opens and
 // those their pages open, with its own active tab, snapshot, console, requests, errors and
 // downloads. The Agent's own turns, one at a time, share the main lane, which also takes the tabs
-// nobody opened for a lane (the first one of a new browser, one opened by hand in its window). A
-// turn never lists, reads or acts on another lane's tabs. Calls run one at a time per lane, so
-// that one helper's long `browser_wait` holds up nobody else; starting the browser runs one at a
-// time per agent. A helper's tabs close when its turn ends.
+// nobody opened for a lane (the first one of a new browser, one opened by hand in its window, a
+// pop-up whose opener closed before it was reported: see `watch`). A turn never lists, reads or
+// acts on another lane's tabs. Calls run one at a time per lane, so that one helper's long
+// `browser_wait` holds up nobody else; starting the browser runs one at a time per agent. A
+// helper's tabs close when its turn ends, and a call still queued in its lane is refused.
+// While the daemon stops, tabs in the owner's Chrome are left open rather than closed.
 //
 // A browser quits when idle for BAZILION_BROWSER_IDLE_MS, when the pool needs room (least
 // recently used idle browser first), when the browser settings change, on operator stop or
@@ -33,6 +35,7 @@ import {
 import type { Paths } from '../../core/index.ts'
 import type { ToolResultPart } from '../../runtime/tools/types.ts'
 import { extractReadable } from '../../runtime/tools/web-extract.ts'
+import { isStopping } from '../agent-cancel.ts'
 import { ensureResourceReaper, resources } from '../resources.ts'
 import { attachBrowser } from './attach.ts'
 import type { BrowserConfig } from './config.ts'
@@ -97,6 +100,8 @@ export interface BrowserSession {
   lanes: Map<string, Lane>
   /** Tabs being opened for a lane: until each has its lane, the main lane takes no new tab. */
   opening: number
+  /** Lanes whose tabs are being closed. */
+  closingLanes: Set<string>
   /** Where downloads are saved; null in an attached browser, where they are refused. */
   downloadsDir: string | null
   /** Tabs whose downloads and pop-ups are heard. */
@@ -145,6 +150,12 @@ function serialize<T>(key: string, work: () => Promise<T>): Promise<T> {
 
 /** The queue of one lane's calls; never an agent id, which has no newline. */
 const laneKey = (agentId: string, lane: string) => `${agentId}\n${lane}`
+
+/**
+ * Helpers' lanes that have ended (`laneKey`), until the calls queued in them have been refused:
+ * such a call is not to open a lane again, in a browser where nobody would close its tabs.
+ */
+const endedLanes = new Set<string>()
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
@@ -243,9 +254,17 @@ function watch(session: BrowserSession, page: Page): void {
       },
     )
   }
+  // Playwright reports a pop-up only while its opener is open. One whose opener closed first (a
+  // page that opens a window and closes itself) has no lane, and the main lane takes it. Chrome
+  // would name its opener's target (`openerId`), but only while that target lives, and the
+  // targets of the lanes' tabs are not otherwise known here, so that is not used.
   const onPopup = (popup: Page) => {
     const lane = session.laneOf.get(page)
-    if (lane !== undefined && !session.laneOf.has(popup)) session.laneOf.set(popup, lane)
+    if (lane !== undefined && !session.laneOf.has(popup)) {
+      session.laneOf.set(popup, lane)
+      // Its lane is closing, or has ended: so does the pop-up, which nobody would list or close.
+      if (laneGoing(session, lane)) void closeTabs(session, [popup])
+    }
     watch(session, popup)
   }
   page.on('download', onDownload)
@@ -265,7 +284,7 @@ async function openTab(session: BrowserSession, lane: string): Promise<Page> {
     watch(session, page)
     // The lane was closed while its tab was being opened (its turn stopped or ended).
     if (!session.lanes.has(lane)) {
-      await page.close().catch(() => {})
+      await closeTabs(session, [page])
       throw new Error('the browser call was stopped')
     }
     return page
@@ -274,11 +293,32 @@ async function openTab(session: BrowserSession, lane: string): Promise<Page> {
   }
 }
 
+/**
+ * Close tabs a lane no longer works in. While the daemon stops, the Agent's tabs in the owner's
+ * Chrome are left open instead, as the owner's: the extension lets go of them once the daemon's
+ * link to it ends. Those of the Agent's own browser close, as the browser quits anyway.
+ */
+async function closeTabs(session: BrowserSession, pages: Page[]): Promise<void> {
+  if (isStopping() && session.key.startsWith('attach|')) return
+  await Promise.all(pages.map((page) => page.close().catch(() => {})))
+}
+
+/** The lane's tabs are being closed, or its helper has ended. */
+function laneGoing(session: BrowserSession, lane: string): boolean {
+  return session.closingLanes.has(lane) || endedLanes.has(laneKey(session.agentId, lane))
+}
+
 /** Close a lane's tabs, and forget what it saw; the browser and the other lanes go on. */
 async function closeLane(session: BrowserSession, lane: string): Promise<void> {
   const pages = session.browser.pages().filter((page) => session.laneOf.get(page) === lane)
   session.lanes.delete(lane)
-  await Promise.all(pages.map((page) => page.close().catch(() => {})))
+  // A pop-up one of them opens meanwhile goes with them (`watch`).
+  session.closingLanes.add(lane)
+  try {
+    await closeTabs(session, pages)
+  } finally {
+    session.closingLanes.delete(lane)
+  }
 }
 
 function startSession(
@@ -304,6 +344,7 @@ function startSession(
     laneOf: new WeakMap(),
     lanes: new Map(),
     opening: 0,
+    closingLanes: new Set(),
     downloadsDir,
     watched: new WeakSet(),
     unlisten: [],
@@ -501,6 +542,9 @@ export async function invokeBrowserAction(
   try {
     return await serialize(laneKey(agentId, lane), async () => {
       signal?.throwIfAborted()
+      if (endedLanes.has(laneKey(agentId, lane))) {
+        throw new Error('This helper has ended, and its browser tabs with it.')
+      }
       const session = await serialize(agentId, () => claimSession(agentId, config, paths))
       let timer: NodeJS.Timeout | undefined
       let onAbort: (() => void) | undefined
@@ -547,10 +591,15 @@ export async function closeBrowserSession(agentId: string): Promise<void> {
 }
 
 /**
- * Close the tabs of one lane of an agent's browser, as a helper's turn ends; the browser and the
+ * End one lane of an agent's browser, as a helper's turn ends: its tabs close (`closeTabs`), and
+ * a call still queued in it is refused rather than opening the lane again. The browser and the
  * other lanes go on. Starts nothing.
  */
 export async function closeBrowserLane(agentId: string, lane: string): Promise<void> {
+  const key = laneKey(agentId, lane)
+  endedLanes.add(key)
+  // Once the calls queued in it have been refused, the lane is forgotten: its turn sends none.
+  void serialize(key, async () => {}).then(() => endedLanes.delete(key))
   const session = resources().browsers.get(agentId)
   if (session) await closeLane(session, lane)
 }

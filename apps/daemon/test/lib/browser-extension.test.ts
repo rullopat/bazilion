@@ -23,6 +23,11 @@ import type { Readable, Writable } from 'node:stream'
 import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from 'vitest'
 import { type WebSocket as Client, WebSocket, WebSocketServer } from 'ws'
 import { resolvePaths } from '../../src/core/paths.ts'
+import {
+  _resetAgentTurnsForTest,
+  registerAgent,
+  unregisterAgent,
+} from '../../src/lib/agent-cancel.ts'
 import type { BrowserConfig } from '../../src/lib/browser/config.ts'
 import { findBrowserExecutable } from '../../src/lib/browser/executable.ts'
 import {
@@ -53,6 +58,7 @@ import {
   invokeBrowserAction,
 } from '../../src/lib/browser/pool.ts'
 import { getCtx } from '../../src/lib/ctx.ts'
+import { stopDaemonWork } from '../../src/lib/daemon-stop.ts'
 import { resources, shutdownResources } from '../../src/lib/resources.ts'
 import { toolEnvironment } from '../../src/runtime/shell/security.ts'
 import type { ToolResultPart } from '../../src/runtime/tools/types.ts'
@@ -605,7 +611,11 @@ describe.skipIf(!available)("agents in the operator's Chrome, through the extens
     await startChrome()
     // A first start from a cold disk can take a while (see STARTUP_MS in launch.ts).
     await vi.waitFor(() => expect(extensionState().connected).toBe(true), { timeout: 60_000 })
-  }, 90_000)
+    // So can the first connection through the extension (Playwright loaded, the relay started):
+    // it is made here, once, and held for the tests, as a daemon holds it for its Agents.
+    await run('ext-setup', 'tabs', { op: 'list' })
+    await closeBrowserSession('ext-setup')
+  }, 120_000)
 
   // A test that stopped half-way leaves no agent's tab behind for the next one to find.
   afterEach(async () => {
@@ -789,16 +799,52 @@ describe.skipIf(!available)("agents in the operator's Chrome, through the extens
     await closeBrowserSession('ext-dl')
   })
 
-  test('Bazilion restarted while Chrome stays open: the tabs stay, and the extension comes back by itself', {
+  test('Bazilion stopped mid-call while Chrome stays open: the tabs stay, and the extension comes back by itself', {
     timeout: 60_000,
   }, async () => {
+    const helper = 'helper-1'
     await run('ext-restart', 'navigate', { url: `${origin.origin}/agent-before` })
-    // The daemon stops, as it does (index.ts): its resources, then its server. The Agent's tab is
-    // not closed: the extension lets go of it, and it stays open as the operator's.
-    await shutdownResources()
+    await invokeBrowserAction(
+      'ext-restart',
+      'navigate',
+      { url: `${origin.origin}/agent-helper` },
+      config,
+      paths,
+      { lane: helper },
+    )
+    // The Agent's turn and a helper of it, each in the middle of a call.
+    const turn = new AbortController()
+    registerAgent('ext-restart', turn)
+    const waiting = [undefined, helper].map((lane) =>
+      invokeBrowserAction(
+        'ext-restart',
+        'wait',
+        { seconds: 50, text: 'Never there' },
+        config,
+        paths,
+        { signal: turn.signal, ...(lane ? { lane } : {}) },
+      ),
+    )
+    // As the turns end: the helper's lane is closed, and the Agent is free again.
+    void Promise.allSettled(waiting).then(async () => {
+      await closeBrowserLane('ext-restart', helper)
+      unregisterAgent('ext-restart')
+    })
+    await settled(() => expect(resources().browsers.get('ext-restart')?.busy).toBe(2))
+    try {
+      // The daemon stops, as it does (index.ts, lib/daemon-stop.ts): its turns, then its
+      // resources, then its server. The Agent's tabs are not closed, those of the calls cut short
+      // neither: the extension lets go of them, and they stay open as the operator's.
+      await stopDaemonWork(paths)
+      for (const call of waiting) await expect(call).rejects.toThrow()
+    } finally {
+      _resetAgentTurnsForTest()
+    }
     await closeServer(server)
     expect(resources().browsers.has('ext-restart')).toBe(false)
-    expect(await allTabs()).toContain(`${origin.origin}/agent-before`)
+    expect(await allTabs()).toEqual(
+      expect.arrayContaining([`${origin.origin}/agent-before`, `${origin.origin}/agent-helper`]),
+    )
 
     // And starts again on the same port: nothing is asked of the operator.
     server = await daemonServer(() => key, port)
@@ -812,7 +858,9 @@ describe.skipIf(!available)("agents in the operator's Chrome, through the extens
         ).toBe(0),
       { timeout: 10_000 },
     )
-    expect(await allTabs()).toContain(`${origin.origin}/agent-before`)
+    expect(await allTabs()).toEqual(
+      expect.arrayContaining([`${origin.origin}/agent-before`, `${origin.origin}/agent-helper`]),
+    )
     await vi.waitFor(() => expect(extensionState().connected).toBe(true), { timeout: 30_000 })
     await run('ext-restart', 'navigate', { url: `${origin.origin}/agent-after` })
     const tabs = textOf(await run('ext-restart', 'tabs', { op: 'list' }))
