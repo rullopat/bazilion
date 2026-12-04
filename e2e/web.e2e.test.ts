@@ -1768,7 +1768,8 @@ test('a compacted conversation keeps its earlier messages under a divider, the A
     if (!box) throw new Error(`no meter at ${width}`)
     expect(box.x + box.width, `width ${width}`).toBeLessThanOrEqual(width)
     if (width >= 1024) {
-      const bar = page.getByRole('heading', { name: 'Dev', level: 1 }).locator('xpath=..')
+      // The bar is the heading's grandparent: the Agent and its Team are one group in it.
+      const bar = page.getByRole('heading', { name: 'Dev', level: 1 }).locator('xpath=../..')
       const button = page.getByRole('link', { name: /side panel/ })
       const [barBox, buttonBox] = [await bar.boundingBox(), await button.boundingBox()]
       if (!barBox || !buttonBox) throw new Error(`no bar at ${width}`)
@@ -1778,6 +1779,88 @@ test('a compacted conversation keeps its earlier messages under a divider, the A
     }
   }
   expect(session.problems).toEqual([])
+})
+
+test('the bar above a conversation keeps every control whole with long names, at every width', async () => {
+  await instance.api('/api/teams', { body: { id: 'planning', name: 'Business Planning Office' } })
+  const { agent } = await instance.api<{ agent: { id: string } }>('/api/agents', {
+    body: { profileId: 'default', name: 'Business Plan Coordinator', teamId: 'planning' },
+  })
+  try {
+    await instance.api(`/api/agents/${agent.id}/conversations`, {
+      body: { title: 'Kickoff: market research and the first investor deck' },
+    })
+    const session = await open()
+    const page = session.page
+    // Beside the side panel at laptop and desktop widths, the list at its usual width and as wide
+    // as it goes; without the panel; on a tablet and on a phone.
+    for (const [width, panel, rail] of [
+      [1280, true, 18],
+      [1280, true, 32],
+      [1366, true, 18],
+      [1440, true, 18],
+      [1536, true, 26],
+      [1920, true, 32],
+      [1280, false, 18],
+      [1024, false, 18],
+      [820, false, 18],
+      [390, false, 18],
+    ] as const) {
+      const at = `width ${width}, list ${rail}rem${panel ? ', panel' : ''}`
+      await session.context.addCookies([
+        { name: 'bz_rail_width', value: String(rail), domain: '127.0.0.1', path: '/' },
+      ])
+      await page.setViewportSize({ width, height: width < 600 ? 844 : 900 })
+      await session.go(`/?agent=${agent.id}${panel ? '&panel=agent' : ''}`)
+      const name = page.getByRole('heading', { name: 'Business Plan Coordinator', level: 1 })
+      await pw(name, at).toBeVisible()
+      // The bar is the heading's grandparent: the Agent and its Team are one group in it.
+      const bar = name.locator('xpath=../..')
+      const sizes = await bar.evaluate((element) => {
+        const box = element.getBoundingClientRect()
+        const controls = [...element.querySelectorAll('a, button')].map((control) => {
+          const own = control.getBoundingClientRect()
+          const text = control.querySelector('span.truncate') ?? control
+          const label = control.getAttribute('aria-label') ?? control.textContent ?? ''
+          // Whether the control is what shows at its own middle: nothing covers or clips it.
+          const middle = element.ownerDocument.elementFromPoint(
+            own.x + own.width / 2,
+            own.y + own.height / 2,
+          )
+          return {
+            label,
+            hidden: own.width === 0,
+            inside: own.left >= box.left - 0.5 && own.right <= box.right + 0.5,
+            onTop: !!middle && control.contains(middle),
+            textWidth: text.clientWidth,
+            whole: text.scrollWidth <= text.clientWidth + 1,
+          }
+        })
+        const heading = element.querySelector('h1')
+        return { controls, name: heading?.clientWidth ?? 0 }
+      })
+      const shown = sizes.controls.filter((control) => !control.hidden)
+      for (const control of shown) {
+        expect(control.inside, `${control.label} is in the bar at ${at}`).toBe(true)
+        expect(control.onTop, `${control.label} is not covered at ${at}`).toBe(true)
+      }
+      const find = (pattern: RegExp) => shown.find((control) => pattern.test(control.label))
+      // The panel button is there whole; the Team, the model and the conversation each show some
+      // of their names, never an empty pill; the model shows whole.
+      expect(find(/side panel/), `the panel button at ${at}`).toBeTruthy()
+      const team = find(/^Business Planning Office$/)
+      expect(team?.textWidth ?? 0, `the Team's name at ${at}`).toBeGreaterThanOrEqual(24)
+      const menu = find(/conversations$/)
+      expect(menu?.textWidth ?? 0, `the conversation's title at ${at}`).toBeGreaterThanOrEqual(48)
+      const model = find(/^paper-coder-32b/)
+      if (width >= 640) expect(model?.whole, `the model's name at ${at}`).toBe(true)
+      expect(sizes.name, `the Agent's name at ${at}`).toBeGreaterThanOrEqual(80)
+    }
+    expect(session.problems).toEqual([])
+  } finally {
+    await instance.api(`/api/agents/${agent.id}`, { method: 'DELETE' }).catch(() => {})
+    await instance.api('/api/teams/planning', { method: 'DELETE' }).catch(() => {})
+  }
 })
 
 test('an Agent finds a connection’s tools when it needs them, runs one script for several calls, and each message has its time', async () => {

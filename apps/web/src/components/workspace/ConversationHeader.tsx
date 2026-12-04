@@ -1,6 +1,12 @@
 // The bar above a conversation: who it is with, in which Team, on which model, which of the
 // Agent's conversations it is, and the switch for the side panel. How full the model's window is
 // shows under the composer (chat/WindowMeter.tsx), where it always has room.
+//
+// The bar wraps by its own width, not the window's: the column beside the list and the side panel
+// can be narrow on a wide screen. Each part asks for what it needs before it shares a line: the
+// Agent and its Team, the model whole, and the conversation menu with room for a readable title
+// and the panel button. What does not fit goes to the next line, so nothing is pushed out of the
+// bar or squeezed to an empty pill. On a phone the menu always has a line of its own.
 
 import {
   type Conversation,
@@ -23,7 +29,7 @@ import {
   ScanSearch,
 } from 'lucide-react'
 import { DropdownMenu } from 'radix-ui'
-import { useEffect, useRef, useState } from 'react'
+import { type CSSProperties, useEffect, useRef, useState } from 'react'
 import { shortTime, useActivity } from '../../lib/activity'
 import { api, errorMessage } from '../../lib/api'
 import { CONVERSATION_PAGE, readNewest } from '../../lib/conversation-pages'
@@ -38,9 +44,12 @@ import { Dialog, DialogActions } from '../Dialog'
 import { useMenuFocus } from '../menu-focus'
 import { useWorkspace } from './context'
 
-// A chip gives way to a long name with an ellipsis, never pushing the controls out of the bar.
+// A chip gives way to a long name with an ellipsis, and always keeps a few letters of it.
 const CHIP =
-  'inline-flex h-[26px] min-w-0 max-w-[11rem] shrink items-center gap-1 rounded-full border border-border bg-muted px-2.5 text-xs font-semibold text-mocha hover:border-sapphire-light hover:text-sapphire'
+  'inline-flex h-[26px] min-w-[3.5rem] max-w-[11rem] shrink items-center gap-1 rounded-full border border-border bg-muted px-2.5 text-xs font-semibold text-mocha hover:border-sapphire-light hover:text-sapphire'
+// The conversation menu with the panel button beside it asks for this much before it shares a
+// line: enough for the first words of a title.
+const MENU_LEAST = '10rem'
 const MENU_ITEM =
   'flex min-h-10 w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm text-foreground outline-none data-[highlighted]:bg-accent data-[highlighted]:text-accent-foreground data-[disabled]:cursor-not-allowed data-[disabled]:opacity-50'
 
@@ -66,53 +75,56 @@ export function ConversationHeader({
 }) {
   const { to } = useWorkspace()
   return (
-    // One line from a tablet up: the conversation's title gives way before anything wraps.
-    <div className="flex flex-wrap items-center gap-x-2.5 gap-y-2 border-b border-frost px-3 py-2.5 sm:flex-nowrap sm:px-4">
-      <Link
-        to="/"
-        search={{}}
-        aria-label="Back to the list of Agents"
-        className="flex size-8 shrink-0 items-center justify-center rounded-[10px] border border-border text-mocha lg:hidden"
-      >
-        <ArrowLeft className="size-4" aria-hidden="true" />
-      </Link>
-      <AgentAvatar identity={agent.agent.identity} size={32} />
-      {/* The Agent's name gives way last: the conversation's title shortens first, then a long
-          Team or model name; the menu and the panel button always stay in the bar. */}
-      <h1
-        title={agent.agent.name}
-        className="m-0 min-w-0 max-w-[14rem] shrink-0 truncate font-display text-xl leading-tight text-charcoal"
-      >
-        {agent.agent.name}
-        {chosenName(agent.agent) && (
-          <span className="font-body text-sm text-muted-foreground">
-            {' '}
-            · {chosenName(agent.agent)}
-          </span>
-        )}
-      </h1>
-      <Link
-        to="/"
-        search={to({ panel: 'team', section: undefined })}
-        title={agent.team.name}
-        // A short Team name stays whole; only a long one gives way.
-        className={cn(CHIP, agent.team.name.length <= 16 && 'shrink-0')}
-      >
-        <span className="min-w-0 truncate">{agent.team.name}</span>
-      </Link>
+    <div
+      className="flex flex-wrap items-center gap-x-2.5 gap-y-2 border-b border-frost px-3 py-2.5 sm:px-4"
+      style={{ '--menu-least': MENU_LEAST } as CSSProperties}
+    >
+      {/* Who: never wider than it needs. On a line of its own that is too narrow for it, a long
+          Team name gives way first, then the Agent's name. */}
+      <div className="flex min-w-0 max-w-full flex-[0_1_auto] items-center gap-2.5">
+        <Link
+          to="/"
+          search={{}}
+          aria-label="Back to the list of Agents"
+          className="flex size-8 shrink-0 items-center justify-center rounded-[10px] border border-border text-mocha lg:hidden"
+        >
+          <ArrowLeft className="size-4" aria-hidden="true" />
+        </Link>
+        <AgentAvatar identity={agent.agent.identity} size={32} />
+        <h1
+          title={agent.agent.name}
+          className="m-0 min-w-[5rem] max-w-[14rem] shrink truncate font-display text-xl leading-tight text-charcoal"
+        >
+          {agent.agent.name}
+          {chosenName(agent.agent) && (
+            <span className="font-body text-sm text-muted-foreground">
+              {' '}
+              · {chosenName(agent.agent)}
+            </span>
+          )}
+        </h1>
+        <Link
+          to="/"
+          search={to({ panel: 'team', section: undefined })}
+          title={agent.team.name}
+          // A short Team name stays whole; only a long one gives way.
+          className={cn(CHIP, 'shrink-[4]', agent.team.name.length <= 16 && 'shrink-0')}
+        >
+          <span className="min-w-0 truncate">{agent.team.name}</span>
+        </Link>
+      </div>
+      {/* The model, whole up to the chip's own limit. */}
       <Link
         to="/"
         search={to({ panel: 'agent', section: undefined })}
         title={`Model: ${agent.model}`}
-        className={cn(
-          CHIP,
-          'hidden min-w-[4.5rem] shrink-[4] font-mono font-normal sm:inline-flex',
-        )}
+        className={cn(CHIP, 'hidden font-mono font-normal sm:inline-flex')}
       >
         <span className="min-w-0 truncate">{shortModel(agent.model)}</span>
         <ChevronDown className="size-[11px] shrink-0" aria-hidden="true" />
       </Link>
-      <div className="ml-auto flex min-w-[7.75rem] shrink-[20] items-center justify-end gap-1.5">
+      {/* Which conversation, and the panel: they take what is left of their line, at the right. */}
+      <div className="flex min-w-(--menu-least) flex-[1_1_100%] items-center justify-end gap-1.5 sm:basis-(--menu-least)">
         <ConversationMenu agentId={agent.agent.id} chat={chat} />
         <Link
           to="/"
