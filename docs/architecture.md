@@ -63,6 +63,7 @@ helpers (pidfile, schema), and CLI tests reach into the daemon for setup.
 | Team memory | `teams/<slug>/memory/` | `memory_*` tools, the Team's memory sheet in the web workspace, `bazilion memory`; the qmd index beside the notes is rebuilt from them |
 | Conversations | `agents/<id>/sessions/<id>.jsonl` | Pi; the database keeps titles and which one is active |
 | Uploaded files | `agents/<id>/uploads/` | The daemon, for non-image attachments |
+| Background jobs; videos and sounds being made | `agents/<id>/jobs/`, `agents/<id>/media/` | The daemon, so that a restart can still tell the Agent how they ended |
 | Saved results | `agent_results` | `deliver_file` and `image_generate` |
 | Messages, triggers, queue, policy, tokens, sessions | SQLite | The daemon |
 | Credentials | `secrets` (encrypted) | `/config`, `bazilion config set`, ChatGPT sign-in |

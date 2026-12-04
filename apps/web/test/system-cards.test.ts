@@ -157,7 +157,8 @@ function backupSettings(values: Record<string, string> = {}): ServiceCard {
         effective: values.BAZILION_BACKUP_KEEP ?? '7',
         when: on,
       }),
-      field('BAZILION_BACKUP_RECIPIENT', 'Encrypt to', { when: on }),
+      // Shown with the schedule off too: the download is encrypted to it as well.
+      field('BAZILION_BACKUP_RECIPIENT', 'Encrypt to'),
     ],
   }
 }
@@ -167,6 +168,7 @@ const noSchedule: BackupStatus = {
   dir: null,
   keep: 7,
   encrypted: false,
+  recipient: null,
   running: false,
   archives: [],
   nextAt: null,
@@ -201,11 +203,25 @@ test('with no schedule the card offers one, and asks for a folder only once it i
   expect(html).toContain('On a schedule')
   expect(html).toContain('Back up by itself')
   for (const choice of ['Off', 'Every day', 'Every week']) expect(html).toContain(choice)
-  // Nothing was made and nothing is due: no facts, no folder to name yet.
+  // Nothing was made and nothing is due: no facts, no folder to name yet. The recipient is
+  // asked for all the same: the download is encrypted to it too.
   expect(html).not.toContain('<dt')
   expect(html).not.toContain('Folder')
-  expect(html).not.toContain('Encrypt to')
+  expect(html).toContain('Encrypt to')
+  expect(html).toContain('save an age recipient in Encrypt to below')
   expect(html).not.toContain('role="alert"')
+})
+
+test('once an age recipient is saved, the download is encrypted to it and the card says so', () => {
+  const recipient = 'age1qyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqs3290gq'
+  const html = backup({ ...noSchedule, encrypted: true, recipient }, backupSettings())
+  expect(html).toContain('href="/api/backup?encrypted=true"')
+  expect(html).toContain('Download encrypted backup')
+  expect(html).toContain('The download is encrypted to')
+  expect(html).toContain(`title="${recipient}"`)
+  expect(html).toContain('age1qyqszq…3290gq')
+  expect(html).toContain('--identity')
+  expect(html).not.toContain('not encrypted')
 })
 
 test('a schedule shows its last and next backup, what the folder holds, and its settings', () => {

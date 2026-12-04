@@ -18,11 +18,15 @@ import { DomainError } from '../errors.ts'
 import type { Paths } from '../paths.ts'
 import { validateSlug } from '../profile/validate.ts'
 import * as teamRepo from '../repos/teams.ts'
+import { checkedTeamName, freeTeamName } from './name.ts'
 
 export interface RegisterTeamInput {
   /** Slug. Becomes the row id AND the directory name under `teams/`. */
   id: string
-  /** Human-readable label. Defaults to `id`. */
+  /**
+   * What it is called: one line, no other Team's name (team/name.ts). Defaults to `id`, or
+   * `id 2`… when another Team is called that.
+   */
   name?: string
   /**
    * If set, materialize `paths.teamDir(id)` as a symlink to this absolute
@@ -42,6 +46,8 @@ export function registerTeam(db: BazilionDb, input: RegisterTeamInput, paths: Pa
   if (teamRepo.get(db, input.id, paths)) {
     throw new DomainError(400, `team already registered: ${input.id}`)
   }
+  // A name given is checked; one left out, or blank, is the id, numbered when another Team has it.
+  const name = input.name?.trim() ? checkedTeamName(db, input.name) : freeTeamName(db, input.id)
 
   const slot = paths.teamDir(input.id)
   if (existsSync(slot)) {
@@ -76,7 +82,7 @@ export function registerTeam(db: BazilionDb, input: RegisterTeamInput, paths: Pa
         db,
         {
           id: input.id,
-          name: input.name ?? input.id,
+          name,
           ...(input.userMd ? { userMd: input.userMd } : {}),
           ...(input.policyMode ? { policyMode: input.policyMode } : {}),
           ...(input.readsAboutYou === false ? { readsAboutYou: false } : {}),

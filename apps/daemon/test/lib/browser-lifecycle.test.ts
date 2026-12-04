@@ -1,7 +1,8 @@
 // Pool lifecycle with a fake launcher: one launch per agent, busy browsers are
 // never reaped or evicted, capacity, relaunch on change, cancellation, stop,
-// reset, status and bounded results. Real-browser behaviour lives in
-// browser-live.test.ts.
+// reset, status and bounded results, and helpers' lanes: tabs of their own in the
+// one browser, whose calls neither wait for nor stop another lane's. Real-browser
+// behaviour lives in browser-live.test.ts.
 
 import { spawn } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync } from 'node:fs'
@@ -13,9 +14,17 @@ import type { BrowserConfig } from '../../src/lib/browser/config.ts'
 import type { AgentBrowser, LaunchOptions } from '../../src/lib/browser/launch.ts'
 import { MAX_TEXT_CHARS } from '../../src/lib/browser/snapshot.ts'
 
+interface FakePage {
+  closed: boolean
+  url(): string
+  /** What a page's `window.open` does: a new tab, reported to the opener's listeners. */
+  openPopup(): FakePage
+}
+
 interface FakeBrowser extends AgentBrowser {
   closed: boolean
   alive: boolean
+  tabs: FakePage[]
 }
 
 const launched: FakeBrowser[] = []
@@ -25,8 +34,67 @@ let failLaunch: string | null = null
 let pageTitle = 'Example'
 let pageUrl = 'https://example.test/'
 let navigationError: string | null = null
+/** A browser so stuck that it does not even close a tab. */
+let closeHangs = false
+/** While set, closing a tab waits for it: a tab that takes a moment to close. */
+let closing: Promise<void> | null = null
 const touched: string[] = []
 
+function fakePage(browser: FakeBrowser): FakePage {
+  let address = 'about:blank'
+  const popupListeners = new Set<(popup: FakePage) => void>()
+  const page = {
+    closed: false,
+    on: (event: string, listener: (popup: FakePage) => void) => {
+      if (event === 'popup') popupListeners.add(listener)
+    },
+    off: (event: string, listener: (popup: FakePage) => void) => {
+      if (event === 'popup') popupListeners.delete(listener)
+    },
+    openPopup: () => {
+      const popup = fakePage(browser)
+      browser.tabs.push(popup)
+      for (const listener of popupListeners) listener(popup)
+      return popup
+    },
+    url: () => (address === 'about:blank' ? address : pageUrl),
+    title: async () => pageTitle,
+    goto: (url: string) =>
+      navigationError
+        ? Promise.reject(new Error(navigationError))
+        : new Promise<void>((resolve) => {
+            address = url
+            releaseNavigation = resolve
+          }),
+    locator: (selector: string) => {
+      touched.push(selector)
+      return { count: async () => 1, ariaSnapshot: async () => `- heading "${address}"` }
+    },
+    close: async () => {
+      if (closeHangs) return new Promise<void>(() => {})
+      await closing
+      page.closed = true
+      browser.tabs = browser.tabs.filter((tab) => tab !== page)
+    },
+  }
+  return page
+}
+
+// The owner's Chrome, with no extension connected; one connects when the test says so.
+let extensionConnected = false
+vi.mock('../../src/lib/browser/extension-link.ts', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../src/lib/browser/extension-link.ts')>()),
+  extensionState: () => ({ connected: extensionConnected }),
+}))
+vi.mock('../../src/lib/browser/attach.ts', async (importOriginal) => {
+  const { ExtensionMissingError } = await import('../../src/lib/browser/extension-link.ts')
+  return {
+    ...(await importOriginal<typeof import('../../src/lib/browser/attach.ts')>()),
+    attachBrowser: async () => {
+      throw new ExtensionMissingError('/the/home')
+    },
+  }
+})
 vi.mock('../../src/lib/browser/executable.ts', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../src/lib/browser/executable.ts')>()),
   findBrowserExecutable: () => ({ path: '/fake/chromium', name: 'Fake Chromium' }),
@@ -37,28 +105,18 @@ vi.mock('../../src/lib/browser/launch.ts', async (importOriginal) => ({
   launchBrowser: async (opts: LaunchOptions): Promise<AgentBrowser> => {
     if (failLaunch) throw new Error(failLaunch)
     mkdirSync(join(opts.dir, 'user-data'), { recursive: true })
-    const page = {
-      on: () => {},
-      off: () => {},
-      url: () => pageUrl,
-      title: async () => pageTitle,
-      goto: () =>
-        navigationError
-          ? Promise.reject(new Error(navigationError))
-          : new Promise<void>((resolve) => {
-              releaseNavigation = resolve
-            }),
-      locator: (selector: string) => {
-        touched.push(selector)
-        return { ariaSnapshot: async () => '- heading "Example"' }
-      },
-    }
+    type Pages = ReturnType<AgentBrowser['pages']>
     const browser: FakeBrowser = {
       closed: false,
       alive: true,
+      tabs: [],
       context: { on: () => {}, off: () => {} } as unknown as AgentBrowser['context'],
-      pages: () => [page] as unknown as ReturnType<AgentBrowser['pages']>,
-      newPage: async () => page as unknown as Awaited<ReturnType<AgentBrowser['newPage']>>,
+      pages: () => [...browser.tabs] as unknown as Pages,
+      newPage: async () => {
+        const page = fakePage(browser)
+        browser.tabs.push(page)
+        return page as unknown as Pages[number]
+      },
       owns: () => true,
       get running() {
         return browser.alive
@@ -67,6 +125,8 @@ vi.mock('../../src/lib/browser/launch.ts', async (importOriginal) => ({
         browser.closed = true
       },
     }
+    // A new browser has one tab.
+    browser.tabs.push(fakePage(browser))
     launched.push(browser)
     return browser
   },
@@ -74,12 +134,15 @@ vi.mock('../../src/lib/browser/launch.ts', async (importOriginal) => ({
 
 const {
   browserStatus,
+  closeBrowserLane,
   closeBrowserSession,
   invokeBrowserAction,
   reapIdleBrowserSessions,
   removeBrowserProfile,
 } = await import('../../src/lib/browser/pool.ts')
 const { createBrowserHost } = await import('../../src/lib/browser/host.ts')
+const { acceptChromeExtension } = await import('../../src/lib/browser/extension-link.ts')
+const { _resetAgentTurnsForTest, stopAgentTurns } = await import('../../src/lib/agent-cancel.ts')
 const { resources, shutdownResources } = await import('../../src/lib/resources.ts')
 
 const home = mkdtempSync(join(tmpdir(), 'baz-browser-pool-'))
@@ -95,7 +158,10 @@ afterEach(async () => {
   pageTitle = 'Example'
   pageUrl = 'https://example.test/'
   navigationError = null
+  closeHangs = false
+  closing = null
   touched.length = 0
+  _resetAgentTurnsForTest()
 })
 
 function config(overrides: Partial<BrowserConfig> = {}): BrowserConfig {
@@ -111,14 +177,22 @@ function config(overrides: Partial<BrowserConfig> = {}): BrowserConfig {
 }
 
 const run = (agent: string, cfg = config(), signal?: AbortSignal) =>
-  invokeBrowserAction(agent, 'console', {}, cfg, paths, signal)
+  invokeBrowserAction(agent, 'console', {}, cfg, paths, signal ? { signal } : {})
 
 /** Start a navigation that stays in flight until `releaseNavigation()`. */
-async function holdBusy(agent: string, cfg = config()) {
+async function holdBusy(agent: string, cfg = config(), lane?: string) {
   releaseNavigation = null
-  const done = invokeBrowserAction(agent, 'navigate', { url: 'https://example.test/' }, cfg, paths)
+  const done = invokeBrowserAction(
+    agent,
+    'navigate',
+    { url: 'https://example.test/' },
+    cfg,
+    paths,
+    lane === undefined ? {} : { lane },
+  )
   await vi.waitFor(() => expect(releaseNavigation).not.toBeNull())
-  return { done }
+  const release = releaseNavigation as unknown as () => void
+  return { done, release }
 }
 
 test('concurrent first calls for one agent launch one browser', async () => {
@@ -186,7 +260,7 @@ test('a cancelled turn neither launches nor closes the browser', async () => {
   expect(launched[0]?.closed).toBe(false)
 })
 
-test('cancelling a turn mid-action stops the browser, so the next call does not wait', async () => {
+test('cancelling a turn mid-action closes its tabs, so the next call does not wait; the browser goes on', async () => {
   const turn = new AbortController()
   const navigation = invokeBrowserAction(
     'a',
@@ -194,13 +268,149 @@ test('cancelling a turn mid-action stops the browser, so the next call does not 
     { url: 'https://example.test/' },
     config(),
     paths,
-    turn.signal,
+    { signal: turn.signal },
   )
   await vi.waitFor(() => expect(releaseNavigation).not.toBeNull())
+  const tab = launched[0]?.tabs[0]
   turn.abort()
   await expect(navigation).rejects.toThrow(/aborted/)
-  expect(launched[0]?.closed).toBe(true)
-  await run('a')
+  expect(tab?.closed).toBe(true)
+  expect(launched[0]?.closed).toBe(false)
+  // The next call opens a tab again, in the same browser.
+  await invokeBrowserAction('a', 'tabs', { op: 'new' }, config(), paths)
+  expect(launched).toHaveLength(1)
+  expect(launched[0]?.tabs).toHaveLength(1)
+})
+
+test('helpers work in tabs of their own, and never see or wait for each other’s', async () => {
+  const act = (action: string, args: Record<string, unknown>, lane?: string) =>
+    invokeBrowserAction('a', action, args, config(), paths, lane === undefined ? {} : { lane })
+  const textOf = async (parts: ReturnType<typeof act>) =>
+    (await parts).map((part) => (part.type === 'text' ? part.text : '')).join('')
+
+  // The Agent's own turn has the browser's first tab.
+  const own = await holdBusy('a')
+  own.release()
+  await own.done
+  // A helper's navigation in flight holds up neither the Agent's calls nor another helper's.
+  const helper = await holdBusy('a', config(), 'helper-1')
+  expect(await textOf(act('tabs', { op: 'list' }))).toBe('* tab-1  https://example.test/')
+  await expect(act('tabs', { op: 'new' }, 'helper-2')).resolves.toBeDefined()
+  expect(launched).toHaveLength(1)
+  expect(launched[0]?.tabs).toHaveLength(3)
+  // A lane's own calls take turns.
+  helper.release()
+  await helper.done
+
+  // Each lane lists its own tabs only, and cannot select or close another's.
+  expect(await textOf(act('tabs', { op: 'list' }, 'helper-1'))).toBe(
+    '* tab-2  https://example.test/',
+  )
+  expect(await textOf(act('tabs', { op: 'list' }, 'helper-2'))).toBe('* tab-3  about:blank')
+  await expect(act('tabs', { op: 'select', tabId: 'tab-1' }, 'helper-2')).rejects.toThrow(
+    /No open tab "tab-1"/,
+  )
+  expect(await textOf(act('tabs', { op: 'close', tabId: 'tab-2' }, 'helper-2'))).toBe(
+    'Tab "tab-2" is not open.',
+  )
+  // Another lane's snapshot is not paged through.
+  await act('snapshot', {})
+  await expect(act('snapshot', { page: 1 }, 'helper-2')).rejects.toThrow(/no snapshot/)
+
+  // A helper's turn ends: its tabs close, and nobody else's.
+  await closeBrowserLane('a', 'helper-1')
+  expect(launched[0]?.tabs.map((tab) => tab.url())).toEqual([
+    'https://example.test/',
+    'about:blank',
+  ])
+  expect(launched[0]?.closed).toBe(false)
+})
+
+test('stopping a helper mid-call closes its tabs only; the browser the others use goes on', async () => {
+  const own = await holdBusy('a')
+  const helper = new AbortController()
+  releaseNavigation = null
+  const helped = invokeBrowserAction(
+    'a',
+    'navigate',
+    { url: 'https://example.test/' },
+    config(),
+    paths,
+    { signal: helper.signal, lane: 'helper-1' },
+  )
+  await vi.waitFor(() => expect(launched[0]?.tabs).toHaveLength(2))
+  const [ownTab, helperTab] = launched[0]?.tabs ?? []
+  helper.abort()
+  await expect(helped).rejects.toThrow(/aborted/)
+  expect(helperTab?.closed).toBe(true)
+  expect(ownTab?.closed).toBe(false)
+  expect(launched[0]?.closed).toBe(false)
+  own.release()
+  await expect(own.done).resolves.toBeDefined()
+})
+
+test('a pop-up a helper’s page opens while its tabs are closing closes too', async () => {
+  const helper = await holdBusy('a', config(), 'helper-1')
+  helper.release()
+  await helper.done
+  const browser = launched[0] as FakeBrowser
+  const helperTab = browser.tabs.find((tab) => tab.url() !== 'about:blank')
+  if (!helperTab) throw new Error('the helper has no tab')
+  // Its turn ends; its tab takes a moment to close, and opens a pop-up meanwhile.
+  let closed = () => {}
+  closing = new Promise<void>((resolve) => {
+    closed = resolve
+  })
+  const ended = closeBrowserLane('a', 'helper-1')
+  const popup = helperTab.openPopup()
+  closed()
+  closing = null
+  await ended
+  await vi.waitFor(() => expect(popup.closed).toBe(true))
+  expect(helperTab.closed).toBe(true)
+  // Nobody lists it: the Agent's own turn sees its first tab only.
+  const listed = await invokeBrowserAction('a', 'tabs', { op: 'list' }, config(), paths)
+  expect(listed.map((part) => (part.type === 'text' ? part.text : '')).join('')).toBe(
+    '  tab-1  about:blank',
+  )
+})
+
+test('a call still queued in a helper’s lane when its turn ends opens nothing', async () => {
+  const helper = await holdBusy('a', config(), 'helper-1')
+  // Its next call waits behind the one running.
+  const queued = invokeBrowserAction('a', 'tabs', { op: 'new' }, config(), paths, {
+    lane: 'helper-1',
+  })
+  // The turn ends without being stopped: no abort reaches the calls.
+  await closeBrowserLane('a', 'helper-1')
+  helper.release()
+  await helper.done
+  await expect(queued).rejects.toThrow(/This helper has ended/)
+  expect(launched[0]?.tabs.map((tab) => tab.url())).toEqual(['about:blank'])
+})
+
+test('while the daemon stops, the tabs of the Agent’s own browser still close', async () => {
+  const helper = await holdBusy('a', config(), 'helper-1')
+  helper.release()
+  await helper.done
+  const helperTab = launched[0]?.tabs[1]
+  await stopAgentTurns()
+  await closeBrowserLane('a', 'helper-1')
+  expect(helperTab?.closed).toBe(true)
+})
+
+test('a lane cannot switch the browser under another lane’s call', async () => {
+  const own = await holdBusy('a')
+  await expect(
+    invokeBrowserAction('a', 'tabs', { op: 'list' }, config({ headless: false }), paths, {
+      lane: 'helper-1',
+    }),
+  ).rejects.toThrow(/using your browser with other settings right now/)
+  expect(launched).toHaveLength(1)
+  own.release()
+  await own.done
+  // Once nothing runs in it, the next call with other settings starts the browser again.
+  await invokeBrowserAction('a', 'tabs', { op: 'list' }, config({ headless: false }), paths)
   expect(launched).toHaveLength(2)
 })
 
@@ -249,13 +459,33 @@ test('stop does not wait for a call in flight', async () => {
   await navigation.done
 })
 
-test('a call the browser never answers is cut off and the browser stopped', async () => {
+test('a call the page never answers is cut off and its tab closed; the browser goes on', async () => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
   try {
     const navigation = await holdBusy('a')
+    const tab = launched[0]?.tabs[0]
     const failed = expect(navigation.done).rejects.toThrow(/did not answer in time/)
     await vi.advanceTimersByTimeAsync(120_000)
     await failed
+    expect(tab?.closed).toBe(true)
+    await vi.advanceTimersByTimeAsync(120_000)
+    expect(launched[0]?.closed).toBe(false)
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+test('a browser that does not even close the hung tab is stopped', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  try {
+    const navigation = await holdBusy('a')
+    closeHangs = true
+    const failed = expect(navigation.done).rejects.toThrow(/did not answer in time/)
+    await vi.advanceTimersByTimeAsync(120_000)
+    await failed
+    expect(launched[0]?.closed).toBe(false)
+    // As long again for closing its tab, the same allowance as for any call.
+    await vi.advanceTimersByTimeAsync(120_000)
     expect(launched[0]?.closed).toBe(true)
   } finally {
     vi.useRealTimers()
@@ -330,4 +560,35 @@ test('status reports the session, the profile, the browser and the last launch e
     profilePresent: true,
     browser: { name: 'Fake Chromium', mode: 'headed' },
   })
+})
+
+test("the owner's status says what is wrong with their Chrome to them, and only for it", async () => {
+  const yours = config({ attach: true })
+  // What the Agent is told asks it to pass the steps on.
+  await expect(run('s', yours)).rejects.toThrow(/Tell the user how to add it to Chrome/)
+  // The owner is told in their own words, under their Chrome and not under the Agent's own.
+  expect(browserStatus('s', yours, paths, true).error).toBe(
+    "Bazilion's extension is not in Chrome yet: add it once, as the Browser card under Setup → Tools shows (or `bazilion chrome-extension`).",
+  )
+  expect(browserStatus('s', config(), paths, true).error).toBeUndefined()
+
+  // Once an extension has connected to this home, it is added: Chrome is closed, or it is on
+  // its way back, for the Agent and for the owner.
+  acceptChromeExtension(() => 'key', { seen: () => true, remember: () => {} })
+  try {
+    await expect(run('s', yours)).rejects.toThrow(
+      /not connected right now: Chrome is not open, or the extension is reconnecting/,
+    )
+    expect(browserStatus('s', yours, paths, true).error).toBe(
+      "Chrome is not open, or Bazilion's extension in it is reconnecting.",
+    )
+    // It connects: that no longer holds.
+    extensionConnected = true
+    expect(browserStatus('s', yours, paths, true).error).toBeUndefined()
+    extensionConnected = false
+    expect(browserStatus('s', yours, paths, true).error).toBeUndefined()
+  } finally {
+    acceptChromeExtension(() => 'key', { seen: () => false, remember: () => {} })
+    extensionConnected = false
+  }
 })

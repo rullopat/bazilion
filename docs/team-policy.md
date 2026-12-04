@@ -74,8 +74,8 @@ This is separate from policy, which says who may message whom.
 | See what Agents said to each other | `bazilion team messages <team>` | Connections: recent messages |
 | See and stop the exchanges going on | `bazilion team exchange list <team>`, `bazilion team exchange stop <exchange>` | Connections: **Going on now** |
 | See the exchanges that stopped | `bazilion inbox stopped <agent>` | An Agent's mailbox: **Stopped exchanges** |
-| Manage templates | `bazilion team-template list\|show\|create\|export\|import\|rm` | Manage → Team templates |
-| Use a template for a Team | `bazilion team-template spawn <template> <team>` | **Use** on Team templates, or **Use this template** on its page |
+| Manage templates | `bazilion team-template list\|show\|create\|export\|import\|rm` | Manage → Team templates; **Export** in a template's menu, **Import…** at the top |
+| Use a template for a Team | `bazilion team-template spawn <template> <team> [--name <name>]` | **Use** on Team templates, or **Use this template** on its page |
 | Save a Team as a template | `bazilion team-template save <team> <template>` | Team tab → Settings → Save as a Team template |
 
 On the map every Agent is a node with what it is doing, and every pair that is connected or that
@@ -90,6 +90,8 @@ and `/api/team-templates` (`GET`, `POST`, `PUT /:id`,
 `DELETE /:id`, `POST /:id/spawn`).
 
 In a template, edges name slots by position (`0` is the first slot) or `outside`. Spawning into a
-new Team copies the template's USER.md (as the Team's notes about you), its mode and whether it
+new Team names it as you say (`--name`, `teamName`; its ID when you say nothing, numbered when
+another Team is called that) and copies the
+template's USER.md (as the Team's notes about you), its mode and whether it
 reads [About you](about-you.md); spawning into an existing Team adds the Agents and
-their edges and keeps the Team's mode.
+their edges and keeps the Team's name and mode (a name given for it is refused).

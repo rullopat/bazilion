@@ -168,7 +168,7 @@ function AttentionCenter() {
         '/api/attention/acknowledge-all',
         { method: 'POST' },
       )
-      return `Acknowledged ${acknowledged === 1 ? '1 item' : `${acknowledged} items`}. Paused queues stay open until they are dealt with.`
+      return `Acknowledged ${acknowledged === 1 ? '1 item' : `${acknowledged} items`}. Queues paused by a restart stay open until they are dealt with.`
     })
 
   return (

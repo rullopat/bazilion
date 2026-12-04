@@ -609,6 +609,7 @@ test('the status says what is there, what is next and why the last run failed', 
     dir: null,
     keep: 7,
     encrypted: false,
+    recipient: null,
     running: false,
     archives: [],
     nextAt: null,
@@ -620,11 +621,12 @@ test('the status says what is there, what is next and why the last run failed', 
   writeFileSync(join(dir, scheduledName(last, true)), 'sealed')
   writeFileSync(join(dir, scheduledName(last - DAY, false)), 'older, plain')
   writeFileSync(join(dir, 'bazilion-backup-2026-11-30.tar.gz'), 'by hand')
+  const recipient = await identityToRecipient(await generateIdentity())
   configure({
     BAZILION_BACKUP_SCHEDULE: 'weekly',
     BAZILION_BACKUP_DIR: dir,
     BAZILION_BACKUP_KEEP: '30',
-    BAZILION_BACKUP_RECIPIENT: await identityToRecipient(await generateIdentity()),
+    BAZILION_BACKUP_RECIPIENT: recipient,
   })
   const at = Math.floor(last / 1_000) * 1_000
   expect(await status()).toEqual({
@@ -632,6 +634,7 @@ test('the status says what is there, what is next and why the last run failed', 
     dir,
     keep: 30,
     encrypted: true,
+    recipient,
     running: false,
     archives: [
       { file: scheduledName(last, true), at, bytes: 6, encrypted: true },

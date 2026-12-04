@@ -117,7 +117,11 @@ export interface ContextToolEntry {
 
 export interface ContextSkillEntry {
   name: string
-  /** Char count of the skill's SKILL.md, which the system prompt carries. */
+  /**
+   * Char count of what the system prompt carries of the skill: its name, description, runtime
+   * directory line and SKILL.md body, without the frontmatter. Only its name when it could not be
+   * loaded.
+   */
   blockChars: number
 }
 
@@ -181,7 +185,7 @@ export interface ChatContextResponse {
 export interface ChatCompactRequest {
   /**
    * Ignored: Pi decides how much recent history stays verbatim. Kept only until
-   * `bazilion agent compact --keep-tail` and the web `/compact N` stop sending it.
+   * `bazilion agent compact --keep-tail` stops sending it.
    */
   keepTail?: number
   /** Optional freeform guidance prepended to the summarizer system prompt. */

@@ -23,7 +23,7 @@ import type {
 import type { Context } from 'hono'
 import { DomainError } from '../core/errors.ts'
 import { imageRoute } from '../core/image-generation-config.ts'
-import { discoverSkills, mergeSecretsIntoEnv, resolveAgent } from '../core/index.ts'
+import { mergeSecretsIntoEnv, resolveAgent } from '../core/index.ts'
 import { ConversationChangedError } from '../core/repos/conversations.ts'
 import { runAgentLifecycleMutation } from '../lib/agent-cancel.ts'
 import { prepareAgentTurn, runAgentTurn } from '../lib/agent-turn.ts'
@@ -315,8 +315,8 @@ agentChatRouter.get('/:id/chat/context', (c) =>
       files.push({ name: file, chars, tokens: estimateTokens(chars) })
     }
 
-    // The hosts the Agent's current configuration admits (MCP tools and ask_user depend on the
-    // turn itself and are not counted).
+    // The hosts the Agent's current configuration admits (MCP tools depend on the turn itself and
+    // are not counted).
     const reportOnly = async (): Promise<never> => {
       throw new Error('context report only')
     }
@@ -331,6 +331,7 @@ agentChatRouter.get('/:id/chat/context', (c) =>
       skillHost: { write: reportOnly },
       // As in a chat turn: the operator is there, and its replies go to the topic if it has one.
       teamHost: { createAgent: reportOnly },
+      askUser: reportOnly,
       telegram: resolved.agent.telegramTopicId !== null && telegramLive() !== null,
       contacts: agentContacts(db, resolved.agent.id),
       fileSink: reportOnly,
@@ -362,17 +363,13 @@ agentChatRouter.get('/:id/chat/context', (c) =>
     })
     toolEntries.sort((a, b) => b.schemaChars - a.schemaChars)
 
-    const installed = discoverSkills(paths)
-    const skillEntries: ContextSkillEntry[] = resolved.skills.map((name) => {
-      const match = installed.find((s) => s.name === name)
-      let blockChars = name.length + 2
-      if (match) {
-        try {
-          blockChars = readFileSync(match.skillFile, 'utf8').length
-        } catch {}
-      }
-      return { name, blockChars }
-    })
+    // What the prompt carries of each skill, not its whole SKILL.md: one that could not be loaded
+    // is only named, among those unavailable.
+    const carried = new Map(turn.skills.map((skill) => [skill.name, skill.chars]))
+    const skillEntries: ContextSkillEntry[] = resolved.skills.map((name) => ({
+      name,
+      blockChars: carried.get(name) ?? name.length + 2,
+    }))
     skillEntries.sort((a, b) => b.blockChars - a.blockChars)
 
     const team: ContextTeamEntry = {

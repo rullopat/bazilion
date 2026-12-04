@@ -9,7 +9,11 @@ bazilion backup create --recipient age1…              # encrypted to an age re
 ```
 
 On the web, **Download backup** under **Setup → System** (`/config/system`) saves the same
-archive, unencrypted.
+archive. Once an age recipient is saved in **Encrypt to** on that card (the
+`BAZILION_BACKUP_RECIPIENT` setting, which the scheduled backups use too), the button reads
+**Download encrypted backup** and the daemon encrypts the archive to it on the way out
+(`bazilion-backup-<date>.tar.gz.age`); without one, the download is plaintext and the card says
+so.
 
 The backup works while the daemon runs: the archive is a tar.gz of the home around an online,
 integrity-checked SQLite snapshot, with the `auth.json` that snapshot goes with (the bootstrap

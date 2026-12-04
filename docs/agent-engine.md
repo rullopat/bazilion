@@ -26,10 +26,11 @@ same two functions:
 
 Every origin gets the same tools and the same environment: the daemon's process environment over
 stored secrets over stored config, minus Bazilion's own credentials (ChatGPT sign-in, MCP tokens,
-the Telegram bot token, the bootstrap token). The origins differ in two ways only: `ask_user` is
-offered when someone is there to answer (a foreground web or terminal chat, or a Telegram
-message), and dangerous-command approval auto-denies when nobody can answer. Teammates' turns run
-concurrently.
+the Telegram bot token, the bootstrap token). The origins differ in what is answered, not in what
+is offered: `ask_user` and `secret_request` ask only when someone is there to answer (a foreground
+web or terminal chat, or a Telegram message) and otherwise say that nobody can, `agent_create`
+adds teammates only in a turn you started, and dangerous-command approval auto-denies when nobody
+can answer. Teammates' turns run concurrently.
 
 `apps/daemon/src/runtime/worker/spawn.ts` starts `entry.ts` with Node's type stripping (a packed
 install runs `dist/worker.js`), detached into its own process group, with stdio
@@ -97,6 +98,8 @@ and refreshes from the secrets table; only the access token comes back.
    work instead, since nobody is there to answer.
 3. **Agent Home**: what the private home is for, `home_*` versus `memory_write`, and that a rule
    you give about how the Agent works goes in its SOUL.md under **How you work**.
+   **Time**: each message starts with when it was sent (section 4), on this computer's clock,
+   whose zone it names; replies do not start with a time.
    **Telegram**, for an Agent with a topic: its replies are read there too, so keep them short and
    in one message.
 4. **Available Skills**: each attached skill's `SKILL.md` body and its runtime directory (the host
@@ -118,11 +121,25 @@ and refreshes from the secrets table; only the access token comes back.
 8. **Memory**: the Team-shared memory and when to use it, and `recall` for a detail a summary of
    the conversation left out.
 
+A provider caches the start of a request (the tools, the system prompt, the messages so far) and
+processes again everything after the first difference. So the tools and the system prompt hold
+nothing that changes from one turn to the next on its own (no clock, no count of waiting
+messages, nothing that depends on who started the turn): they change only when what they
+describe does, such as a skill, a teammate or a setting.
+
 ## 4. The turn loop
 
 The worker calls `session.prompt(text, {images})` and `session.agent.waitForIdle()`. The user
 message is in the session JSONL as soon as `prompt()` runs, so a killed worker does not lose it;
 the next turn continues from the file.
+
+Every message of the user role (yours, a schedule's run, a wake, another Agent's mail, a helper's
+task) reaches the model with when it was sent, from its own timestamp on this computer's clock:
+`[Sent Fri 2026-12-04 14:05]` on a line before its text. A turn that starts with messages from
+other Agents waiting unread also says so after its message's text; that note is kept with the
+message in the JSONL (`bazilionNote`), so later requests show it the same way. Both are added to
+each request (`runtime/pi/message-notes.ts`), never to the message people read, and they never
+change afterwards, so each request starts with what the one before it sent.
 
 A `session.subscribe` listener passes each Pi event through `runtime/pi/events.ts:translatePiEvent`,
 which redacts known credential values and yields `SessionEvent`s:
@@ -265,14 +282,16 @@ Pi extensions (`runtime/pi/tool-reach.ts`); nothing is discovered from disk.
 `helper_start` (a task, optionally a `provider:model`) starts a helper: a turn of the same Agent
 with origin `helper`, in a new conversation titled `Helper: …` that is not selected, beside the
 Agent's own turn, which it neither waits for nor marks busy (`lib/helpers.ts`). Its first message
-says it is a helper; it has the Agent's tools except the helper tools, `ask_user` and
-`secret_request`, dangerous commands are refused as in any unattended turn, and what it delivers
-or schedules belongs to the conversation that started it. Its last message is its answer.
-`helper_wait` takes ids and waits until all of them end (or `wait_seconds`), showing each one's
+says it is a helper; it has the Agent's tools except the helper tools, `ask_user`,
+`secret_request` and `agent_create`, dangerous commands are refused as in any unattended turn,
+and what it delivers or schedules belongs to the conversation that started it. Its last message
+is its answer. `helper_wait` takes ids and waits until all of them end (or `wait_seconds`), showing each one's
 current step as live output; `helper_stop` ends one. Several run at once, each a worker, with no
 cap. An answer that comes after the starting turn ended wakes the Agent there, unless a later
 `helper_wait` took it; stopping that turn stops its helpers, and so does deleting, archiving or
-moving the Agent or closing or resetting its browser. A helper's background jobs and pictures
+moving the Agent or closing or resetting its browser. In the Agent's browser a helper works in
+tabs of its own, beside the Agent and the other helpers, and they close when it ends
+([managed browser](browser-research.md#how-it-works)). A helper's background jobs and pictures
 wake the conversation that started it. The Agent's **Helpers** sheet and `bazilion agent helpers <agent> [--stop
 <id>|all]` list them (`GET /api/agents/:id/helpers`, `POST …/helpers/:helperId/stop`), and the
 panel counts the ones working. Helpers live in memory: a restart stops them, and their
@@ -385,7 +404,8 @@ the running ones and waits for them before closing browsers, MCP connections and
   `GET /api/agents/:id/triggers`; none while it is paused, once a one-time schedule has run, or
   while the scheduler is off, which they also say).
 - **Schedules an Agent sets.** `schedule_add` takes a message and one of `at` (a local time),
-  `in_minutes`, `every_minutes` and `cron`; its description gives the current time and time zone.
+  `in_minutes`, `every_minutes` and `cron`; its description gives the time zone, and each
+  message the time it was sent (section 4).
   The schedule is stored with `set_by = 'agent'` and the conversation it was set in, and runs
   there, or in the selected conversation once that one is gone. Its turn's message says that the
   Agent set it. `schedule_list` shows all the Agent's schedules and who set each;

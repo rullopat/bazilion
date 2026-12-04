@@ -3,7 +3,7 @@
 // derive `paths.teamDir(id)` at read time. That makes the on-disk path
 // canonical: a real directory or a symlink, but always at the same slot.
 
-import type { Team, TeamPolicyMode } from '@bazilion/api-types'
+import { type Team, type TeamPolicyMode, teamNameTaken } from '@bazilion/api-types'
 import type { BazilionDb } from '../db/client.ts'
 import type { Paths } from '../paths.ts'
 
@@ -103,6 +103,19 @@ export function orderedIds(current: readonly string[], named: readonly string[])
   const first = [...new Set(named)].filter((id) => known.has(id))
   const placed = new Set(first)
   return [...first, ...current.filter((id) => !placed.has(id))]
+}
+
+export function setName(db: BazilionDb, id: string, name: string): void {
+  db.raw.run('UPDATE teams SET name = ? WHERE id = ?', [name, id])
+}
+
+/**
+ * Whether another Team than `exceptId` is called `name`, in any case. Compared in JavaScript:
+ * SQLite's lower() leaves letters outside ASCII as they are (Éva, éva).
+ */
+export function nameTaken(db: BazilionDb, name: string, exceptId?: string): boolean {
+  const rows = db.raw.query<{ id: string; name: string }, []>('SELECT id, name FROM teams').all()
+  return teamNameTaken(rows, name, exceptId)
 }
 
 export function setUserMd(db: BazilionDb, id: string, userMd: string): void {

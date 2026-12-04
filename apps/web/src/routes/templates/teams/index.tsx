@@ -2,11 +2,15 @@ import type { Team, TeamTemplate } from '@bazilion/api-types'
 import { createFileRoute, useNavigate, useRouter } from '@tanstack/react-router'
 import { createServerFn } from '@tanstack/react-start'
 import { Network } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Button } from '../../../components/Button'
 import { ConfirmDialog } from '../../../components/ConfirmDialog'
 import { Dialog, DialogActions } from '../../../components/Dialog'
 import { ManagePage } from '../../../components/ManagePage'
+import {
+  exportTeamTemplate,
+  ImportTeamTemplateDialog,
+} from '../../../components/manage/TeamTemplateFile'
 import { SpawnTeamModal } from '../../../components/SpawnTeamModal'
 import { TextField } from '../../../components/ui/form'
 import {
@@ -14,6 +18,7 @@ import {
   CardList,
   Chip,
   ListRow,
+  LiveNotice,
   Notice,
   RowMenu,
   SetupCard,
@@ -34,8 +39,10 @@ const fetchTemplates = createServerFn({ method: 'GET' }).handler(async () => {
 
 export const Route = createFileRoute('/templates/teams/')({
   // `?new=1` opens the create dialog, as the workspace's New menu does.
-  validateSearch: (search: Record<string, unknown>): { new?: 1 } => ({
+  // `?gone=<id>`: a link named a template that no longer exists, and its page sent you here.
+  validateSearch: (search: Record<string, unknown>): { new?: 1; gone?: string } => ({
     new: search.new === 1 || search.new === '1' ? 1 : undefined,
+    gone: typeof search.gone === 'string' && search.gone ? search.gone : undefined,
   }),
   loader: () => fetchTemplates(),
   component: TeamTemplatesPage,
@@ -47,8 +54,22 @@ function TeamTemplatesPage() {
   const navigate = useNavigate()
   const router = useRouter()
   const [creating, setCreating] = useState(search.new === 1)
+  // Said until dismissed; the address drops it at once, so a reload does not say it again. It
+  // comes once the page is there, in its live region, so that a screen reader says it.
+  const [gone, setGone] = useState<string>()
+  useEffect(() => {
+    if (search.gone) {
+      setGone(search.gone)
+      void navigate({
+        to: '/templates/teams',
+        search: { ...search, gone: undefined },
+        replace: true,
+      })
+    }
+  }, [search, navigate])
   const [spawning, setSpawning] = useState<TeamTemplate | null>(null)
   const [deleting, setDeleting] = useState<TeamTemplate | null>(null)
+  const [importing, setImporting] = useState(false)
   const closeCreate = () => {
     setCreating(false)
     if (search.new) void navigate({ to: '/templates/teams', search: {}, replace: true })
@@ -59,11 +80,35 @@ function TeamTemplatesPage() {
       title="Team templates"
       description="Reusable rosters: one Agent per slot, from an Agent template, and who may message whom. Using one adds its Agents and their connections to a new Team or one that exists."
       actions={
-        <Button variant="primary" onClick={() => setCreating(true)}>
-          New Team template
-        </Button>
+        <>
+          <Button variant="ghost" onClick={() => setImporting(true)}>
+            Import…
+          </Button>
+          <Button variant="primary" onClick={() => setCreating(true)}>
+            New Team template
+          </Button>
+        </>
       }
     >
+      <LiveNotice
+        notice={
+          gone
+            ? {
+                title: 'That Team template no longer exists.',
+                children: (
+                  <>
+                    The link named <code>{gone}</code>, which was deleted or never was.
+                  </>
+                ),
+                actions: (
+                  <Button variant="ghost" onClick={() => setGone(undefined)}>
+                    Dismiss
+                  </Button>
+                ),
+              }
+            : null
+        }
+      />
       <SetupCard
         labelledBy="manage-team-templates"
         icon={<Network className="size-5" />}
@@ -129,6 +174,10 @@ function TeamTemplatesPage() {
                             },
                           },
                           {
+                            label: 'Export',
+                            onSelect: () => exportTeamTemplate(template),
+                          },
+                          {
                             label: 'Delete…',
                             danger: true,
                             onSelect: () => setDeleting(template),
@@ -145,6 +194,13 @@ function TeamTemplatesPage() {
       </SetupCard>
 
       {creating && <CreateTeamTemplateDialog onClose={closeCreate} />}
+      {importing && (
+        <ImportTeamTemplateDialog
+          templates={templates}
+          onClose={() => setImporting(false)}
+          onImported={() => router.invalidate({ sync: true })}
+        />
+      )}
       {spawning && (
         <SpawnTeamModal
           template={spawning}

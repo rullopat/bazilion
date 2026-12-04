@@ -1,14 +1,10 @@
 // Per-team topic-name template: rendering, validation, and repo round-trip.
 
-import { DEFAULT_TEAM_ID } from '@bazilion/api-types'
+import { builtInTopicNameFormat, DEFAULT_TEAM_ID, renderTopicNameFormat } from '@bazilion/api-types'
 import { afterEach, beforeEach, describe, expect, test } from 'vitest'
 import * as teamRepo from '../../src/core/repos/teams.ts'
 import { registerTeam } from '../../src/core/team/register.ts'
-import {
-  renderTopicNameFormat,
-  topicNameFor,
-  validateTopicNameFormat,
-} from '../../src/lib/telegram/naming.ts'
+import { topicNameFor, validateTopicNameFormat } from '../../src/lib/telegram/naming.ts'
 import { makeTestEnv, type TestEnv } from '../core/helpers.ts'
 
 describe('renderTopicNameFormat', () => {
@@ -28,6 +24,35 @@ describe('renderTopicNameFormat', () => {
       teamSlug: 'g',
     })
     expect(out).toBe('a-a')
+  })
+
+  test('puts names in as they are written, $ patterns and token-like text included', () => {
+    // String replacements read `$&`, `$$` and `$'` as patterns: names must not.
+    for (const name of ['Pay $& me', 'Cash $$ Bot', "Tip $' top", 'Dollar $` sign', 'A $1 bot']) {
+      expect(topicNameFor({ name }, { id: 'sales', name: 'Sales' })).toBe(`sales › ${name}`)
+      expect(topicNameFor({ name }, { id: DEFAULT_TEAM_ID, name: 'Default' })).toBe(name)
+      expect(
+        topicNameFor(
+          { name },
+          { id: 'sales', name: 'Sales', telegramTopicNameFormat: '{team.name} / {agent.name}' },
+        ),
+      ).toBe(`Sales / ${name}`)
+    }
+    expect(
+      renderTopicNameFormat('{team.name} [{team.slug}] {agent.name}', {
+        agentName: 'Mira',
+        teamName: 'Cash $& Co $$',
+        teamSlug: "pay-$'-$&",
+      }),
+    ).toBe("Cash $& Co $$ [pay-$'-$&] Mira")
+    // A name that reads like a token is a name: it is not filled in again.
+    expect(
+      renderTopicNameFormat('{agent.name} of {team.name}', {
+        agentName: '{team.name}',
+        teamName: 'Launch',
+        teamSlug: 'launch',
+      }),
+    ).toBe('{team.name} of Launch')
   })
 })
 
@@ -78,6 +103,18 @@ describe('topicNameFor with a team template', () => {
     expect(
       topicNameFor({ name: 'x' }, { id: 'work', name: 'Work', telegramTopicNameFormat: null }),
     ).toBe('work › x')
+    expect(topicNameFor({ name: 'x' }, { id: DEFAULT_TEAM_ID, name: 'Default' })).toBe('x')
+  })
+
+  test('the built-in name is a format Team settings can show, which names topics alike', () => {
+    for (const id of [DEFAULT_TEAM_ID, 'launch']) {
+      const shown = builtInTopicNameFormat(id)
+      expect(validateTopicNameFormat(shown)).toBeNull()
+      const team = { id, name: 'Launch' }
+      expect(topicNameFor({ name: 'Mira' }, { ...team, telegramTopicNameFormat: shown })).toBe(
+        topicNameFor({ name: 'Mira' }, team),
+      )
+    }
   })
 })
 

@@ -4,14 +4,14 @@ import { useEffect, useMemo, useState } from 'react'
 import { api, errorMessage } from '../../lib/api'
 import {
   connectionNeedsSwitch,
-  defaultPosition,
-  edgeKey,
   endpointLabel,
   hasEdge,
+  isolated,
   MODE_NAME,
   OUTSIDE,
   type PolicyDocument,
   type PolicyMember,
+  ringPosition,
   SWITCH_QUESTION,
   sameDocument,
   setEdge,
@@ -21,19 +21,23 @@ import {
 } from '../../lib/team-policy'
 import { Button } from '../Button'
 import { ConfirmDialog } from '../ConfirmDialog'
+import { ConnectionsMap, type MapMember, pairId, pairOf } from '../connections/ConnectionsMap'
+import { PairInspector } from '../connections/PairInspector'
 import { Segmented } from '../Segmented'
 import { UnsavedChangesGuard } from '../UnsavedChangesGuard'
 import { SelectField, SwitchRow, TextField } from '../ui/form'
 import { Notice } from '../ui/parts'
-import { TeamPolicyFlow } from './TeamPolicyFlow'
 import { TeamPolicyMatrix } from './TeamPolicyMatrix'
+
+/** A template's Agents have exchanged no messages: no line says how many. */
+const NO_TRAFFIC: ReadonlyMap<string, number> = new Map()
 
 const MODE_HELP: Record<TeamPolicyMode, string> = {
   open: 'Every member can message every other member, with no connections needed; connections only matter for messages to and from other Teams, or if the Team is set to Connections only.',
   restricted: 'Members message each other only along connections.',
 }
 
-/** A Team template's roster and connections, as a flow or a matrix. */
+/** A Team template's roster and connections, as a map or a table. */
 export function TeamPolicyEditor({
   template,
   profiles,
@@ -49,7 +53,7 @@ export function TeamPolicyEditor({
 }) {
   const [server, setServer] = useState(() => templateDocument(template))
   const [draft, setDraft] = useState(server)
-  const [view, setView] = useState<'flow' | 'matrix'>('flow')
+  const [view, setView] = useState<'map' | 'table'>('map')
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
   const [notice, setNotice] = useState<{ text: string; ok: boolean } | null>(null)
@@ -73,6 +77,20 @@ export function TeamPolicyEditor({
       ),
     [profiles],
   )
+
+  // Laid out as the workspace's Connections map lays out a Team: what nobody placed goes on a ring.
+  const members = draft.members.map<MapMember>((member, index) => ({
+    id: member.key,
+    name: member.name || 'Agent',
+    identity: null,
+    detail: templateNames[member.profileId] ?? 'No template',
+    problem: incomplete.has(member.key)
+      ? 'No template'
+      : isolated(draft, member.key)
+        ? 'No connections'
+        : undefined,
+    position: member.position ?? ringPosition(index, draft.members.length),
+  }))
 
   // In an open template a teammate connection does nothing: drawing one asks to switch first.
   const [proposed, setProposed] = useState<{ from: string; to: string } | null>(null)
@@ -138,14 +156,14 @@ export function TeamPolicyEditor({
             />
           </div>
           <div className="grid gap-1.5">
-            <span className="text-sm font-semibold text-foreground">View</span>
+            <span className="text-sm font-semibold text-foreground">Show as</span>
             <Segmented
-              label="View"
+              label="Show as"
               value={view}
               onChange={setView}
               options={[
-                { id: 'flow', label: 'Flow' },
-                { id: 'matrix', label: 'Matrix' },
+                { id: 'map', label: 'Map' },
+                { id: 'table', label: 'Table' },
               ]}
             />
           </div>
@@ -153,16 +171,18 @@ export function TeamPolicyEditor({
         </header>
         <div className="grid min-h-[620px] grid-cols-1 lg:grid-cols-[minmax(0,1fr)_280px]">
           <div className="min-h-[480px] overflow-hidden">
-            {view === 'flow' ? (
-              <TeamPolicyFlow
+            {view === 'map' ? (
+              <ConnectionsMap
                 document={draft}
-                templateNames={templateNames}
+                members={members}
+                traffic={NO_TRAFFIC}
                 selectedId={selectedId}
-                incompleteKeys={incomplete}
                 onSelect={setSelectedId}
-                onConnect={(from, to) => toggle(from, to, true)}
-                onRemoveEdge={(from, to) => toggle(from, to, false)}
-                onMoveMember={(key, position) =>
+                onConnect={(from, to) => {
+                  toggle(from, to, true)
+                  setSelectedId(pairId(from, to))
+                }}
+                onMove={(key, position) =>
                   setDraft((current) => ({
                     ...current,
                     members: current.members.map((member) =>
@@ -170,7 +190,7 @@ export function TeamPolicyEditor({
                     ),
                   }))
                 }
-                onOpenMember={(member) => setSelectedId(member.key)}
+                onOpenMember={setSelectedId}
               />
             ) : (
               <TeamPolicyMatrix
@@ -272,7 +292,7 @@ function Inspector({
   onToggle: (from: string, to: string, allowed: boolean) => void
 }) {
   const actors = [...document.members.map((member) => member.key), OUTSIDE]
-  const edge = document.edges.find((item) => edgeKey(item.from, item.to) === selectedId)
+  const pair = pairOf(selectedId)
   const selected = selectedId && actors.includes(selectedId) ? selectedId : null
   const member = document.members.find((item) => item.key === selected)
   const updateMember = (change: Partial<PolicyMember>) =>
@@ -283,25 +303,14 @@ function Inspector({
       ),
     }))
 
-  if (edge) {
+  if (pair) {
     return (
-      <div className="grid gap-3">
-        <h3 className="m-0 font-body text-sm font-semibold text-foreground">Connection</h3>
-        <p className="m-0 text-sm">
-          {endpointLabel(document, edge.from)} may message {endpointLabel(document, edge.to)}.
-        </p>
-        <div>
-          <Button
-            variant="danger"
-            onClick={() => {
-              onToggle(edge.from, edge.to, false)
-              onSelect(null)
-            }}
-          >
-            Remove connection
-          </Button>
-        </div>
-      </div>
+      <PairInspector
+        document={document}
+        pair={pair}
+        onToggle={onToggle}
+        onClear={() => onSelect(null)}
+      />
     )
   }
 
@@ -314,9 +323,9 @@ function Inspector({
             {document.edges.length === 1 ? '1 connection' : `${document.edges.length} connections`}
           </h3>
           <p className="m-0 text-sm text-muted-foreground">
-            Select an Agent to choose who it may message, or drag from one Agent's dot to another. A
-            message to another Team needs a connection to Other teams here, and one from Other teams
-            in that Team.
+            Select an Agent to choose who it may message, or a line to switch each direction; drag
+            from one Agent to another to connect them. A message to another Team needs a connection
+            to Other Teams here, and one from Other Teams in that Team.
           </p>
         </div>
         <div>
@@ -358,7 +367,6 @@ function Inspector({
                     key: `draft:${crypto.randomUUID()}`,
                     profileId: profiles[0]?.id ?? '',
                     name: `Agent ${current.members.length + 1}`,
-                    position: defaultPosition(current.members.length),
                   },
                 ],
               }))
@@ -375,7 +383,7 @@ function Inspector({
   return (
     <div className="grid gap-4">
       <h3 className="m-0 font-body text-sm font-semibold text-foreground">
-        {member ? member.name || 'Agent' : 'Other teams'}
+        {member ? member.name || 'Agent' : 'Other Teams'}
       </h3>
       {member && (
         <>

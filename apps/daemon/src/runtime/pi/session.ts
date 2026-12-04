@@ -39,6 +39,7 @@ import {
   buildSystemPromptSections,
   loadPromptSkills,
   type PromptSection,
+  skillBlock,
 } from '../session/prompt.ts'
 import type { BashApprovalHost } from '../shell/approval.ts'
 import { containerWorkdir, homeContainerPrefix } from '../shell/docker.ts'
@@ -80,6 +81,7 @@ import {
   secretForms,
 } from '../worker/runtime.ts'
 import { branchOf, type ConversationHistory, contextUse, conversationHistory } from './history.ts'
+import { noteMessages, noteTurnMessage, unreadNote } from './message-notes.ts'
 import { readSessionFile, readSessionHeader } from './session-file.ts'
 import {
   CODEMODE,
@@ -155,7 +157,7 @@ export interface CreateBazilionSessionOptions {
   withOperator?: boolean
   /** The turn's replies go to the Agent's Telegram topic too. */
   telegram?: boolean
-  /** Messages from other Agents waiting unread, said in the system prompt. */
+  /** Messages from other Agents waiting unread, said with the turn's message (message-notes.ts). */
   unreadMessages?: number
   /** The browser this conversation works in; absent, the default (BAZ-102). */
   browser?: 'own' | 'yours'
@@ -202,6 +204,8 @@ interface PiSessionSpec {
   toolReach?: boolean
   redactionSecrets: string[]
   refreshApiKey?: (providerName: string) => Promise<string>
+  /** Kept with the turn's message and told the model with it (message-notes.ts). */
+  turnNote?: string
 }
 
 /**
@@ -283,9 +287,14 @@ async function openPiSession(spec: PiSessionSpec): Promise<BazilionSessionHandle
     noContextFiles: true,
     ...(spec.appendSystemPrompt ? { appendSystemPrompt: [spec.appendSystemPrompt] } : {}),
     agentsFilesOverride: () => ({ agentsFiles: spec.agentsFiles ?? [] }),
-    ...(spec.toolReach
+    ...(spec.toolReach || spec.turnNote
       ? {
-          extensionFactories: [...toolReachExtensions(), redactNestedCalls(spec.redactionSecrets)],
+          extensionFactories: [
+            ...(spec.toolReach
+              ? [...toolReachExtensions(), redactNestedCalls(spec.redactionSecrets)]
+              : []),
+            ...(spec.turnNote ? [noteTurnMessage(spec.turnNote)] : []),
+          ],
         }
       : {}),
   })
@@ -310,6 +319,8 @@ async function openPiSession(spec: PiSessionSpec): Promise<BazilionSessionHandle
 
   const { refreshApiKey, redactionSecrets } = spec
   redactToolResults(session, redactionSecrets)
+  // Each message is given with when it was sent: the time is in no tool or prompt (#178).
+  noteMessages(session)
   let stopSurfacing = () => {}
   if (spec.toolReach) {
     restoreLoadedTools(session)
@@ -411,7 +422,6 @@ function turnSurface(opts: TurnOptions, recall: RecallSource) {
     canCreateAgents: opts.teamHost !== undefined,
     withOperator: opts.withOperator ?? true,
     ...(opts.telegram ? { telegram: true } : {}),
-    ...(opts.unreadMessages ? { unreadMessages: opts.unreadMessages } : {}),
     secrets: secrets.map(({ name, hosts }) => ({ name, hosts })),
   }
   return {
@@ -500,6 +510,7 @@ export async function createBazilionSession(
     toolReach: true,
     redactionSecrets,
     refreshApiKey: opts.refreshApiKey,
+    turnNote: unreadNote(opts.unreadMessages ?? 0),
   })
 }
 
@@ -524,6 +535,8 @@ export function describeTurn(opts: TurnOptions): {
   systemPrompt: string
   promptSections: PromptSection[]
   tools: ToolDescription[]
+  /** Each attached skill the prompt carries, with the size of what it carries of it. */
+  skills: { name: string; chars: number }[]
 } {
   const turn = turnSurface(opts, { branch: () => [], secrets: [] })
   const hostTools = turn.hostToolNames.flatMap((name) => {
@@ -540,6 +553,10 @@ export function describeTurn(opts: TurnOptions): {
       ...declared,
       ...reachToolDescriptions(declared.length < turn.tools.length),
     ],
+    skills: (turn.promptOptions.skills ?? []).map((skill) => ({
+      name: skill.name,
+      chars: skillBlock(skill, turn.promptOptions.sandboxMode).length,
+    })),
   }
 }
 

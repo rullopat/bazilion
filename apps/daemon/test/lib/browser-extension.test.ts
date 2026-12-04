@@ -20,9 +20,14 @@ import { type AddressInfo, connect } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Readable, Writable } from 'node:stream'
-import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from 'vitest'
 import { type WebSocket as Client, WebSocket, WebSocketServer } from 'ws'
 import { resolvePaths } from '../../src/core/paths.ts'
+import {
+  _resetAgentTurnsForTest,
+  registerAgent,
+  unregisterAgent,
+} from '../../src/lib/agent-cancel.ts'
 import type { BrowserConfig } from '../../src/lib/browser/config.ts'
 import { findBrowserExecutable } from '../../src/lib/browser/executable.ts'
 import {
@@ -39,15 +44,21 @@ import {
   connectedExtension,
   EXTENSION_PATH,
   EXTENSION_PROTOCOL,
+  EXTENSION_RETRY_LIMIT_MS,
+  type ExtensionMemory,
+  extensionMissing,
+  extensionMissingForOwner,
   extensionProof,
   extensionState,
 } from '../../src/lib/browser/extension-link.ts'
 import {
   browserStatus,
+  closeBrowserLane,
   closeBrowserSession,
   invokeBrowserAction,
 } from '../../src/lib/browser/pool.ts'
 import { getCtx } from '../../src/lib/ctx.ts'
+import { stopDaemonWork } from '../../src/lib/daemon-stop.ts'
 import { resources, shutdownResources } from '../../src/lib/resources.ts'
 import { toolEnvironment } from '../../src/runtime/shell/security.ts'
 import type { ToolResultPart } from '../../src/runtime/tools/types.ts'
@@ -57,13 +68,32 @@ const root = mkdtempSync(join(tmpdir(), 'baz-browser-extension-'))
 // Retries, because a browser's helper processes can still write while it is removed.
 afterAll(() => rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }))
 
+/**
+ * The moments within which the extension takes an Agent tab's download and one Chrome started of
+ * the same address for one download (SAME_DOWNLOAD_MS in background.js).
+ */
+const SAME_DOWNLOAD_MS = Number(
+  /const SAME_DOWNLOAD_MS = ([\d_]+)/
+    .exec(
+      readFileSync(
+        new URL('../../src/lib/browser/chrome-extension/background.js', import.meta.url),
+        'utf8',
+      ),
+    )?.[1]
+    ?.replaceAll('_', ''),
+)
+
 const CHROME_158 =
   'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36'
 
 /** A WebSocket server that hands its upgrades to the daemon's handler, as the daemon's server does. */
-async function daemonServer(key: () => string, port = 0): Promise<Server> {
+async function daemonServer(
+  key: () => string,
+  port = 0,
+  memory?: ExtensionMemory,
+): Promise<Server> {
   const server = createServer((_req, res) => res.writeHead(404).end())
-  server.on('upgrade', acceptChromeExtension(key))
+  server.on('upgrade', acceptChromeExtension(key, memory))
   await new Promise<void>((resolve) => server.listen(port, '127.0.0.1', resolve))
   return server
 }
@@ -154,9 +184,17 @@ test('a browser is named by its Chrome version', () => {
 describe('the handshake', () => {
   const key = randomBytes(32).toString('base64url')
   let server: Server
+  /** When the home last remembered a connected extension: as the daemon keeps it in its config. */
+  let remembered: number | null = null
+  const memory: ExtensionMemory = {
+    seen: () => remembered !== null,
+    remember: () => {
+      remembered = Date.now()
+    },
+  }
 
   beforeAll(async () => {
-    server = await daemonServer(() => key)
+    server = await daemonServer(() => key, 0, memory)
   })
   afterAll(async () => {
     closeExtensionLink()
@@ -211,8 +249,12 @@ describe('the handshake', () => {
   }
 
   test('an extension with the key is connected, and the daemon proves it holds the key too', async () => {
+    // None has connected to this home yet: the Agent is told how to add it, and so is the owner.
+    expect(extensionMissing(join(root, 'home'))).toContain('Tell the user how to add it to Chrome')
+    expect(extensionMissingForOwner()).toMatch(/^Bazilion's extension is not in Chrome yet/)
     const chrome = extension({ origin: 'chrome-extension://abcdefghijklmnop' })
     expect(await chrome.outcome).toBe('ready')
+    expect(remembered).not.toBeNull()
     expect(chrome.daemonProved).toBe(true)
     expect(extensionState()).toEqual({ connected: true, browser: 'Chrome 158' })
     const link = await connectedExtension()
@@ -226,6 +268,26 @@ describe('the handshake', () => {
     chrome.ws.close()
     await vi.waitFor(() => expect(extensionState().connected).toBe(false))
     await expect(link?.call('tab.open')).rejects.toThrow(/not connected/)
+  })
+
+  test('an extension that has connected is added: once its link ends, it is waited for, not added again', async () => {
+    // As at the next start of the daemon, too: the home remembers it.
+    expect(extensionMissing(join(root, 'home'))).toMatch(
+      /not connected right now: Chrome is not open, or the extension is reconnecting/,
+    )
+    expect(extensionMissingForOwner()).toBe(
+      "Chrome is not open, or Bazilion's extension in it is reconnecting.",
+    )
+    // Its link ended moments ago: a call waits for it to come back, as it does by itself.
+    const waited = connectedExtension()
+    const chrome = extension({ origin: 'chrome-extension://abcdefghijklmnop' })
+    expect(await chrome.outcome).toBe('ready')
+    expect(await waited).not.toBeNull()
+    chrome.ws.close()
+    await vi.waitFor(() => expect(extensionState().connected).toBe(false))
+    // Long after it ended, without it, nothing is waited for.
+    const later = Date.now() + EXTENSION_RETRY_LIMIT_MS + 60_000
+    expect(await connectedExtension(later)).toBeNull()
   })
 
   test('without the key, from a page, or elsewhere, nothing is connected', async () => {
@@ -473,6 +535,29 @@ describe.skipIf(!available)("agents in the operator's Chrome, through the extens
     }
   }
 
+  /**
+   * Wait until what Chrome and the extension do has happened, however long a loaded machine takes:
+   * the test's own timeout is the only bound. A short wait of its own would fail a test that is
+   * merely slow.
+   */
+  const settled = (check: () => unknown) => vi.waitFor(check, { timeout: 55_000, interval: 100 })
+
+  /** From now on, note every download Chrome starts and every one the extension erases. */
+  const watchDownloads = () =>
+    inExtension(`(() => {
+      const seen = (globalThis.__seenDownloads ??= { started: [], erased: [] })
+      if (!globalThis.__watchingDownloads) {
+        globalThis.__watchingDownloads = true
+        chrome.downloads.onCreated.addListener((item) => globalThis.__seenDownloads.started.push(item.id))
+        chrome.downloads.onErased.addListener((id) => globalThis.__seenDownloads.erased.push(id))
+      }
+      seen.started.length = 0
+      seen.erased.length = 0
+      return true
+    })()`)
+  const downloadsSeen = async () =>
+    (await inExtension('globalThis.__seenDownloads')) as { started: number[]; erased: number[] }
+
   async function startChrome(): Promise<void> {
     chrome = spawn(
       findBrowserExecutable().path,
@@ -526,7 +611,16 @@ describe.skipIf(!available)("agents in the operator's Chrome, through the extens
     await startChrome()
     // A first start from a cold disk can take a while (see STARTUP_MS in launch.ts).
     await vi.waitFor(() => expect(extensionState().connected).toBe(true), { timeout: 60_000 })
-  }, 90_000)
+    // So can the first connection through the extension (Playwright loaded, the relay started):
+    // it is made here, once, and held for the tests, as a daemon holds it for its Agents.
+    await run('ext-setup', 'tabs', { op: 'list' })
+    await closeBrowserSession('ext-setup')
+  }, 120_000)
+
+  // A test that stopped half-way leaves no agent's tab behind for the next one to find.
+  afterEach(async () => {
+    await Promise.all([...resources().browsers.keys()].map((agent) => closeBrowserSession(agent)))
+  })
 
   afterAll(async () => {
     await shutdownResources()
@@ -582,14 +676,51 @@ describe.skipIf(!available)("agents in the operator's Chrome, through the extens
     await closeBrowserSession('ext-b')
   })
 
+  test("a helper works in tabs of its own, which are its agent's: in its group, closed with its turn", {
+    timeout: 60_000,
+  }, async () => {
+    const helper = { lane: 'helper-1' }
+    await run('ext-h', 'navigate', { url: `${origin.origin}/agent-a` })
+    await invokeBrowserAction(
+      'ext-h',
+      'navigate',
+      { url: `${origin.origin}/agent-b` },
+      config,
+      paths,
+      helper,
+    )
+    const own = textOf(await run('ext-h', 'tabs', { op: 'list' }))
+    const helpers = textOf(
+      await invokeBrowserAction('ext-h', 'tabs', { op: 'list' }, config, paths, helper),
+    )
+    expect(own).toContain('/agent-a')
+    expect(own).not.toContain('/agent-b')
+    expect(helpers).toContain('/agent-b')
+    expect(helpers).not.toContain('/agent-a')
+    // Both are the agent's tabs, in its group; the operator's tab is in none.
+    const grouped = (await inExtension(
+      `Promise.all([chrome.tabGroups.query({}), chrome.tabs.query({})]).then(([groups, tabs]) =>
+        tabs.map((tab) => groups.find((group) => group.id === tab.groupId)?.title ?? 'none').sort())`,
+    )) as string[]
+    expect(grouped).toEqual(['Bazilion', 'Bazilion', 'none'])
+
+    // The helper's turn ends: its tab closes, and its agent's stays.
+    await closeBrowserLane('ext-h', helper.lane)
+    const left = await allTabs()
+    expect(left).toContain(`${origin.origin}/agent-a`)
+    expect(left).not.toContain(`${origin.origin}/agent-b`)
+    await closeBrowserSession('ext-h')
+  })
+
   test("a tab that an agent's page opens is the agent's too", { timeout: 60_000 }, async () => {
     await run('ext-popup', 'navigate', { url: `${origin.origin}/popup-page` })
     const page = resources().browsers.get('ext-popup')?.browser.pages()[0]
     if (!page) throw new Error('the agent has no tab')
+    // The pop-up comes through the extension, then loads its page: however long that takes.
+    const opened = page.waitForEvent('popup', { timeout: 0 })
     await page.click('#open')
-    await vi.waitFor(async () =>
-      expect(textOf(await run('ext-popup', 'tabs', { op: 'list' }))).toContain('/agent-popup'),
-    )
+    await (await opened).waitForURL(/\/agent-popup$/, { waitUntil: 'commit', timeout: 0 })
+    expect(textOf(await run('ext-popup', 'tabs', { op: 'list' }))).toContain('/agent-popup')
     await closeBrowserSession('ext-popup')
     expect(await allTabs()).not.toContain(`${origin.origin}/agent-popup`)
   })
@@ -623,7 +754,7 @@ describe.skipIf(!available)("agents in the operator's Chrome, through the extens
       `<img src="${origin.origin}/private-img">` +
         `<script>fetch("${origin.origin}/private-fetch",{mode:"no-cors"}).catch(()=>{}).finally(()=>{document.title="done"})</script>`,
     )
-    await guarded.waitForFunction('document.title === "done"')
+    await guarded.waitForFunction('document.title === "done"', undefined, { timeout: 0 })
     expect(origin.hits).toEqual([])
     await expect(
       run('ext-guard', 'navigate', { url: `${origin.origin}/direct` }, { allowPrivate: false }),
@@ -633,50 +764,103 @@ describe.skipIf(!available)("agents in the operator's Chrome, through the extens
     await run('ext-dl', 'navigate', { url: `${origin.origin}/download-page` })
     const tab = resources().browsers.get('ext-dl')?.browser.pages()[0]
     if (!tab) throw new Error('the agent has no tab')
-    // Two of the same address: both refused.
+    // Two of the same address: both refused. Refused is what the extension did with each download
+    // Chrome started (cancelled, or deleted if it finished first, then erased), not what the
+    // folder holds at some moment: on a loaded machine that comes later.
+    await watchDownloads()
     await tab.click('#dl')
     await tab.click('#dl')
-    await vi.waitFor(() => expect(origin.hits.filter((hit) => hit === '/file.bin')).toHaveLength(2))
-    await new Promise((resolve) => setTimeout(resolve, 1_500))
-    expect(readdirSync(downloads)).toEqual([])
+    await settled(async () => {
+      const { started, erased } = await downloadsSeen()
+      expect(started).toHaveLength(2)
+      expect([...erased].sort()).toEqual([...started].sort())
+      expect(readdirSync(downloads)).toEqual([])
+    })
+    expect(origin.hits.filter((hit) => hit === '/file.bin')).toHaveLength(2)
 
     // The operator's own download goes where their browser saves, while an agent works there.
     await inOperatorTab(`location.href = ${JSON.stringify(`${origin.origin}/download-page`)}`)
-    await vi.waitFor(async () =>
-      expect(await inOperatorTab('document.title')).toBe('download-probe'),
-    )
+    await settled(async () => expect(await inOperatorTab('document.title')).toBe('download-probe'))
     await inOperatorTab("document.getElementById('dl').click()")
-    await vi.waitFor(() => expect(readdirSync(downloads)).toEqual(['probe.bin']), {
-      timeout: 10_000,
-    })
+    await settled(() => expect(readdirSync(downloads)).toEqual(['probe.bin']))
     await inOperatorTab(`location.href = ${JSON.stringify(`${origin.origin}/operator-tab`)}`)
 
-    // Some moments later an Agent's tab downloads the same address: the operator's file stays.
-    await new Promise((resolve) => setTimeout(resolve, 6_000))
-    const hits = origin.hits.filter((hit) => hit === '/file.bin').length
+    // Some moments later an Agent's tab downloads the same address: past the moments in which
+    // the extension takes the two for one download, the operator's file stays.
+    await new Promise((resolve) => setTimeout(resolve, SAME_DOWNLOAD_MS + 1_000))
+    await watchDownloads()
     await tab.click('#dl')
-    await vi.waitFor(() =>
-      expect(origin.hits.filter((hit) => hit === '/file.bin')).toHaveLength(hits + 1),
-    )
-    await new Promise((resolve) => setTimeout(resolve, 1_500))
-    expect(readdirSync(downloads)).toEqual(['probe.bin'])
+    await settled(async () => {
+      const { started, erased } = await downloadsSeen()
+      expect(started).toHaveLength(1)
+      expect(erased).toEqual(started)
+      expect(readdirSync(downloads)).toEqual(['probe.bin'])
+    })
     await closeBrowserSession('ext-dl')
   })
 
-  test('Bazilion restarted while Chrome stays open: the extension comes back by itself', {
+  test('Bazilion stopped mid-call while Chrome stays open: the tabs stay, and the extension comes back by itself', {
     timeout: 60_000,
   }, async () => {
+    const helper = 'helper-1'
     await run('ext-restart', 'navigate', { url: `${origin.origin}/agent-before` })
-    // The daemon stops: Chrome lets go of the agent's tab, which stays open as the operator's.
-    closeExtensionLink()
-    await closeServer(server)
-    await vi.waitFor(() =>
-      expect(resources().browsers.get('ext-restart')?.browser.running).toBe(false),
+    await invokeBrowserAction(
+      'ext-restart',
+      'navigate',
+      { url: `${origin.origin}/agent-helper` },
+      config,
+      paths,
+      { lane: helper },
     )
-    expect(await allTabs()).toContain(`${origin.origin}/agent-before`)
+    // The Agent's turn and a helper of it, each in the middle of a call.
+    const turn = new AbortController()
+    registerAgent('ext-restart', turn)
+    const waiting = [undefined, helper].map((lane) =>
+      invokeBrowserAction(
+        'ext-restart',
+        'wait',
+        { seconds: 50, text: 'Never there' },
+        config,
+        paths,
+        { signal: turn.signal, ...(lane ? { lane } : {}) },
+      ),
+    )
+    // As the turns end: the helper's lane is closed, and the Agent is free again.
+    void Promise.allSettled(waiting).then(async () => {
+      await closeBrowserLane('ext-restart', helper)
+      unregisterAgent('ext-restart')
+    })
+    await settled(() => expect(resources().browsers.get('ext-restart')?.busy).toBe(2))
+    try {
+      // The daemon stops, as it does (index.ts, lib/daemon-stop.ts): its turns, then its
+      // resources, then its server. The Agent's tabs are not closed, those of the calls cut short
+      // neither: the extension lets go of them, and they stay open as the operator's.
+      await stopDaemonWork(paths)
+      for (const call of waiting) await expect(call).rejects.toThrow()
+    } finally {
+      _resetAgentTurnsForTest()
+    }
+    await closeServer(server)
+    expect(resources().browsers.has('ext-restart')).toBe(false)
+    expect(await allTabs()).toEqual(
+      expect.arrayContaining([`${origin.origin}/agent-before`, `${origin.origin}/agent-helper`]),
+    )
 
     // And starts again on the same port: nothing is asked of the operator.
     server = await daemonServer(() => key, port)
+    // The tab was let go of: no debugger is attached to any tab.
+    await vi.waitFor(
+      async () =>
+        expect(
+          await inExtension(
+            "chrome.debugger.getTargets().then((targets) => targets.filter((target) => target.type === 'page' && target.attached).length)",
+          ),
+        ).toBe(0),
+      { timeout: 10_000 },
+    )
+    expect(await allTabs()).toEqual(
+      expect.arrayContaining([`${origin.origin}/agent-before`, `${origin.origin}/agent-helper`]),
+    )
     await vi.waitFor(() => expect(extensionState().connected).toBe(true), { timeout: 30_000 })
     await run('ext-restart', 'navigate', { url: `${origin.origin}/agent-after` })
     const tabs = textOf(await run('ext-restart', 'tabs', { op: 'list' }))

@@ -1,7 +1,7 @@
 export interface RegisterTeamRequest {
   /** Slug (lowercase, digits, hyphens): the row id and the directory `~/.bazilion/teams/<slug>/`. */
   id: string
-  /** Human-readable label. Defaults to `id`. */
+  /** What it is called (`teamNameProblem`, and no other Team's). Defaults to `id`. */
   name?: string
   /**
    * Symlink target: the Team slot becomes a symlink to this existing directory instead of a new
@@ -10,6 +10,11 @@ export interface RegisterTeamRequest {
   link?: string
   /** Whether its Agents are told About you. Default: yes. */
   readsAboutYou?: boolean
+}
+
+/** Body for `PATCH /api/teams/:id`: a new name. The ID never changes. */
+export interface UpdateTeamRequest {
+  name: string
 }
 
 /** Body for `PUT /api/teams/:id/user-md`. */

@@ -101,18 +101,26 @@ function offered({ spec, hosts }: Awaited<ReturnType<typeof runTurn>>) {
 test.each([
   'trigger',
   'inbox',
-] as const)('%s: an unattended turn gets the same tools as chat, but adding Agents, and auto-denies dangerous commands', async (origin) => {
+] as const)('%s: an unattended turn gets the same tools as chat, and auto-denies dangerous commands', async (origin) => {
   const chat = await runTurn('http')
   const unattended = await runTurn(origin)
 
-  const withoutTeam = (call: typeof chat) => {
-    const tools = offered(call)
-    return { ...tools, hosts: tools.hosts.filter((name) => name !== 'teamHost') }
+  // The same tools whoever started the turn, so the start of each request stays the same and the
+  // provider's cache holds (#178).
+  expect(offered(unattended)).toEqual(offered(chat))
+  expect(unattended.hosts.teamHost).toBeDefined()
+  expect(unattended.hosts.questionHost).toBeDefined()
+  // Agents add teammates when the operator asks, never on their own: the tool refuses.
+  expect(() =>
+    unattended.hosts.teamHost?.createAgent({ name: 'Echo', role: 'Echoes things.' }),
+  ).toThrow(/only in a turn the user started/)
+  // Nobody is there to answer a question, here or in a follow-up the chat queued.
+  for (const call of [unattended, chat]) {
+    expect(() => call.hosts.questionHost?.ask({ questions: [] })).toThrow(/Nobody can answer/)
+    expect(() => call.hosts.questionHost?.askSecret({ name: 'TOKEN' }, false)).toThrow(
+      /Nobody can answer/,
+    )
   }
-  expect(withoutTeam(unattended)).toEqual(withoutTeam(chat))
-  // Agents add teammates when the operator asks, never on their own.
-  expect(chat.hosts.teamHost).toBeDefined()
-  expect(unattended.hosts.teamHost).toBeUndefined()
   expect(chat.spec.withOperator).toBe(true)
   expect(unattended.spec.withOperator).toBe(false)
   expect(unattended.spec.mcpTools).toEqual([mcpTool])

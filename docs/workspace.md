@@ -20,7 +20,8 @@ Teams have no pages of their own: what used to be the Agent and Team pages is he
 - **The list on the left** shows every Team with its Agents. Each Agent has one line that says
   what it is doing: `Waiting for you: a question`, `Waiting for you: a command to approve`,
   `Working: writing theme.js`, `Follow-ups paused`, `2 new files`, `New activity` or `Idle`. A
-  Team's header sums its Agents up (`1 waiting · 2 working`). **New** spawns an Agent or a Team
+  Team's header sums its Agents up (`1 waiting · 2 working`), or says how many there are
+  (`4 Agents`) while none waits, works or has news. **New** spawns an Agent or a Team
   template, or registers a Team; the menu beside an Agent renames or archives it.
   Teams and their Agents are in your order: drag a Team by its header, or an Agent within its
   Team, or use **Move up** and **Move down** in the Team's and the Agent's menus. A new Team goes
@@ -51,11 +52,12 @@ Teams have no pages of their own: what used to be the Agent and Team pages is he
   conversation nears the model's window, older messages are summarized to make room: they stay
   on the page, above a line that says so, and **Show the summary** shows what the Agent reads in
   their place. The Agent can still search and reread them
-  ([conversations](conversations.md)).
-- **The bar above it** names the Agent, its Team and its model, says how full the model's window
-  is (`41K / 272K`, amber past 80%; just the window until the first reply after a summary), and
-  holds the conversation menu:
-  read an earlier conversation, continue it, start a new one, rename one. An Agent that gave
+  ([conversations](conversations.md)). Under the message box, at the right, a meter says how
+  full the model's window is (`41k / 272k`, amber past 80%; just the window until the first reply
+  after a summary); its figures are never cut, on a phone too.
+- **The bar above it** names the Agent, its Team and its model, and holds the conversation menu:
+  read an earlier conversation, continue it, start a new one, rename one. It lists the newest
+  conversations; **Show older** adds the next ones. An Agent that gave
   itself another name in its IDENTITY.md shows it too (`Sally · Sales Director`);
   the Agent tab offers to make it its name. Within a Team every Agent has its own name.
 - **The side panel** has five tabs. **Agent**: model and reasoning, saved as soon as you pick
@@ -72,7 +74,8 @@ Teams have no pages of their own: what used to be the Agent and Team pages is he
   and the Files gallery ([results](results.md)).
 - **Sheets** open over the workspace for the deeper pages: an Agent's schedules, mailbox,
   jobs, helpers, skills, secrets, Telegram topic and browser; a Team's notes about you,
-  memory and settings.
+  memory and settings (its name, which **Rename** changes, its folder, its Telegram topic names
+  and **Save as a Team template**).
   They are built from the same cards and fields as Setup and Manage.
 
 On a narrow screen the list, the conversation and the panel take turns: pick an Agent to see its
@@ -173,7 +176,9 @@ Everything on screen is in the query string of `/`, so a link lands on the same 
 | `section` | The open sheet: `schedules`, `mailbox`, `jobs`, `helpers`, `skills`, `secrets`, `telegram`, `browser`, `user-md`, `memory`, `settings` |
 
 [Attention](attention-notifications.md) items link here, for example
-`/?agent=<id>&section=schedules`.
+`/?agent=<id>&section=schedules`. A link to an Agent that no longer exists says so above the
+list and leaves the Agent out of the address, with what was about it (its conversation, tab and
+sheet).
 
 ## What "new" means
 

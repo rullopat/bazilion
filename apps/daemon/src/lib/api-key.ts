@@ -34,12 +34,12 @@ export function assertProviderReady(db: BazilionDb, authToken: string, model: st
   }
   if (!providerStateRepo.listEnabled(db).has(providerName)) {
     throw new ExecutionUnavailableError(
-      `${providerName} is switched off: connect it under Setup, Models, or run bazilion provider connect ${providerName}`,
+      `${providerName} is switched off: connect it under Setup → Models, or run bazilion provider connect ${providerName}`,
     )
   }
   if (providerName === 'openai-codex' && !hasOpenAICodexCredentials(db, authToken)) {
     throw new ExecutionUnavailableError(
-      'ChatGPT is not signed in: sign in under Setup, Models, or run bazilion provider chatgpt login',
+      'ChatGPT is not signed in: sign in under Setup → Models, or run bazilion provider chatgpt login',
     )
   }
 }

@@ -5,6 +5,7 @@ import type {
   SetTeamTopicFormatRequest,
   SetTeamUserMdRequest,
   Team,
+  UpdateTeamRequest,
 } from '@bazilion/api-types'
 import { defineCommand } from 'citty'
 import { createClient } from '../client.ts'
@@ -61,6 +62,20 @@ const addCmd = defineCommand({
   },
 })
 
+const editCmd = defineCommand({
+  meta: { name: 'edit', description: 'Rename a Team (its slug, folder and addresses stay)' },
+  args: {
+    id: teamArg,
+    name: { type: 'string', description: 'The new name' },
+  },
+  async run({ args }) {
+    if (args.name === undefined) throw new UsageError('specify --name')
+    const body: UpdateTeamRequest = { name: args.name }
+    const team = await createClient().patch<Team>(apiPath('teams', args.id), body)
+    console.log(`updated team ${team.id} (${team.name})`)
+  },
+})
+
 const listCmd = defineCommand({
   meta: { name: 'list', description: 'List teams' },
   async run() {
@@ -68,6 +83,7 @@ const listCmd = defineCommand({
     printRows(
       list.map((team) => [
         team.id,
+        team.name,
         team.path,
         // A server from before 0.70.0 does not say: its Teams are not marked.
         ...(team.readsAboutYou === false ? ['(does not read About you)'] : []),
@@ -254,6 +270,7 @@ export const teamCommand = defineCommand({
     exchange: exchangeCmd,
     today: teamTodayCommand,
     add: addCmd,
+    edit: editCmd,
     list: listCmd,
     order: orderCmd,
     rm: rmCmd,

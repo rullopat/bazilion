@@ -36,21 +36,24 @@ export type SystemNote = TranscriptNote
 
 export function useChatSession({
   agentId,
+  agentName,
   initialMessages,
   initialCompactions = [],
   initialContext = null,
   initialSessionHead,
-  onOpenLibrary,
+  onNewConversation,
   onConversation,
 }: {
   agentId: string
+  agentName: string
   initialMessages: ProviderMessage[]
   /** Where compactions summarized the conversation; dividers in the transcript. */
   initialCompactions?: CompactionMark[]
   initialContext?: ContextUse | null
   /** The SSR head of the conversation file; the stale poll compares against it. */
   initialSessionHead?: SessionHeadResponse
-  onOpenLibrary: () => void
+  /** `/new`: start a new conversation, as the conversation menu does. */
+  onNewConversation: () => void
   /** The conversation on screen changed: the first turn made one, or another was loaded. */
   onConversation?: (conversationId: string | null) => void
 }) {
@@ -69,6 +72,8 @@ export function useChatSession({
 
   const abortRef = useRef<AbortController | null>(null)
   const noteIdRef = useRef(0)
+  // Notes are about the conversation they were made in: another one on screen starts without them.
+  const conversationRef = useRef(initialSessionHead?.conversationId ?? null)
   const entryCountRef = useRef(0)
   const streamingRef = useRef(false)
   streamingRef.current = streaming
@@ -85,11 +90,19 @@ export function useChatSession({
     agentId,
     base,
     initialSessionHead,
-    onConversation,
+    onConversation: (conversationId) => {
+      if (conversationRef.current !== null && conversationId !== conversationRef.current) {
+        setNotes([])
+      }
+      conversationRef.current = conversationId
+      onConversation?.(conversationId)
+    },
     streamingRef,
     hold: editing,
     pushNote,
     onHistory: (saved, arrived) => {
+      // A note made before the next render (what /compact did) goes after what was just loaded.
+      entryCountRef.current = projectMessages(saved.messages, saved.compactions ?? []).length
       setMessages(saved.messages)
       setCompactions(saved.compactions ?? [])
       setContext(saved.context ?? null)
@@ -171,22 +184,28 @@ export function useChatSession({
    */
   async function send(draft: Draft): Promise<Draft | null> {
     const slash = parseSlashCommand(draft.text)
-    if (
+    const ran =
       slash &&
       (await runSlashCommand(slash.command, slash.rest, {
         base,
+        agentName,
         messageCount: messages.length,
         pushNote,
-        onOpenLibrary,
+        onNewConversation,
         setCompacting: (compacting) => {
           if (compacting) setEditing(false)
+          // At once: the conversation is loaded again before the next render would say so.
+          streamingRef.current = compacting
           setStreaming(compacting)
           setThinking(compacting)
         },
+        reload: () => sync.refreshHistory(),
       }))
-    ) {
-      // Commands are text-only: attachments stay in the composer.
-      return draft.attachments.length > 0 ? { text: '', attachments: draft.attachments } : null
+    if (ran) {
+      // Commands are text-only: attachments stay in the composer, with what /new keeps there.
+      return ran.keep || draft.attachments.length > 0
+        ? { text: ran.keep, attachments: draft.attachments }
+        : null
     }
     if (turnBusy) {
       if (!editing) return sync.enqueue(draft)

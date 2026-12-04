@@ -1,7 +1,13 @@
-// A Team's settings that are set once and left: where its files are and how its commands run in
-// Docker, the names of its Telegram topics, and a copy of the Team as a reusable template.
+// A Team's settings that are set once and left: its name, where its files are and how its
+// commands run in Docker, the names of its Telegram topics, and a copy of the Team as a reusable
+// template.
 
-import type { Team, TeamTemplate } from '@bazilion/api-types'
+import {
+  builtInTopicNameFormat,
+  renderTopicNameFormat,
+  type Team,
+  type TeamTemplate,
+} from '@bazilion/api-types'
 import { useRouter } from '@tanstack/react-router'
 import { FolderOpen, LayoutTemplate, MessagesSquare } from 'lucide-react'
 import { type FormEvent, useState } from 'react'
@@ -13,10 +19,12 @@ import { CopyButton } from '../CopyButton'
 import { UnsavedChangesGuard } from '../UnsavedChangesGuard'
 import { SaveBar, saveStatus, TextField } from '../ui/form'
 import { CardForm, Fact, Facts, SetupCard } from '../ui/parts'
+import { TeamName } from './TeamName'
 
 export function TeamSettings({ team, sampleAgent }: { team: Team; sampleAgent: string }) {
   return (
     <div className="grid gap-5">
+      <TeamName team={team} />
       <SetupCard
         labelledBy="team-workspace"
         icon={<FolderOpen className="size-5" />}
@@ -51,14 +59,13 @@ function TopicNames({ team, sampleAgent }: { team: Team; sampleAgent: string }) 
     trimmed && !trimmed.includes('{agent.name}')
       ? 'Put {agent.name} in it, so each member’s topic has its own name.'
       : undefined
-  const preview = trimmed
-    ? trimmed
-        .replaceAll('{agent.name}', sampleAgent)
-        .replaceAll('{team.name}', team.name)
-        .replaceAll('{team.slug}', team.id)
-    : team.id === 'default'
-      ? sampleAgent
-      : `${team.id} › ${sampleAgent}`
+  // What the daemon names topics by when the field is empty, which the empty field shows.
+  const builtIn = builtInTopicNameFormat(team.id)
+  const preview = renderTopicNameFormat(trimmed || builtIn, {
+    agentName: sampleAgent,
+    teamName: team.name,
+    teamSlug: team.id,
+  })
 
   async function save(clear: boolean) {
     setBusy(true)
@@ -97,11 +104,11 @@ function TopicNames({ team, sampleAgent }: { team: Team; sampleAgent: string }) 
           value={format}
           mono
           disabled={busy}
-          placeholder="{team.name} / {agent.name}"
+          placeholder={builtIn}
           problem={problem}
           hint={
             <>
-              Empty: the built-in name. Use <code>{'{agent.name}'}</code>,{' '}
+              Empty: the built-in name, <code>{builtIn}</code>. Use <code>{'{agent.name}'}</code>,{' '}
               <code>{'{team.name}'}</code> and <code>{'{team.slug}'}</code>. Saving renames the
               topics you have not renamed in Telegram yourself.
             </>

@@ -11,16 +11,17 @@ with the reason.
 | Page | Address | What you do there | CLI |
 | --- | --- | --- | --- |
 | Agents | `/agents` | Find an Agent, add one, archive, restore, move to another Team, delete | `bazilion agent list\|spawn\|archive\|unarchive\|move\|rm` |
-| Teams | `/teams` | Create a Team in a new folder or on a project folder; remove an empty one | `bazilion team add\|list\|rm` |
+| Teams | `/teams` | Create a Team in a new folder or on a project folder; remove an empty one (rename one in its settings) | `bazilion team add\|edit\|list\|rm` |
 | Agent templates | `/templates/agents` | Create a template; edit its settings and files; add an Agent from it; delete an unused one | `bazilion agent-template create\|list\|show\|edit\|file\|rm` |
-| Team templates | `/templates/teams` | Create a roster; arrange its Agents and connections; use it for a Team | `bazilion team-template list\|create\|show\|spawn\|rm` |
+| Team templates | `/templates/teams` | Create a roster; arrange its Agents and connections; use it for a Team; export and import it as a file | `bazilion team-template list\|create\|show\|spawn\|export\|import\|rm` |
 | Skills | `/skills` | Import from OpenClaw, a folder or a ZIP file; see what Agents wrote for themselves; read and edit a skill; read the scan's findings; remove ([skills](skills.md)) | `bazilion skill list\|show\|set\|import\|rm` |
 | Usage | `/usage` | Tokens and money per day, Team, Agent and model ([usage](usage.md)) | `bazilion usage` |
 
 ## Agents
 
-Agents are grouped by Team, in the order of the workspace's list (set there by dragging or
-**Move up** / **Move down**, or with `bazilion team order` and `bazilion agent order`). **Find**
+Agents are grouped by Team, in the order of the workspace's list, not by name (set there by
+dragging or **Move up** / **Move down**, or with `bazilion team order` and `bazilion agent
+order`). **Find**
 matches a name, or the creature and vibe from IDENTITY.md;
 **Current**, **Archived** and **All** choose which Agents are shown. Each row says the template
 the Agent was spawned from and the model it answers with, and says so when that model is not in
@@ -41,7 +42,12 @@ takes its template's, numbered when taken: `Writer 2`).
 
 **Create a Team** asks for a name (the ID is made from it), where the files are (**A new
 folder** in the Bazilion home, or **A project folder** that exists, which the Team links to),
-and whether its Agents are told [About you](about-you.md).
+and whether its Agents are told [About you](about-you.md). A name is one line, and no two Teams
+have the same one, whatever its case: a name you give that another Team has is refused, and one
+left blank is the ID, numbered when another Team is called that (`launch 2`), as first run's
+Default Team is. **Name** in the Team's settings
+(workspace, **Team** tab, settings) renames it, as does `bazilion team edit <team> --name "New
+name"`; the ID never changes, since commands, addresses and its folder use it.
 Removing a Team removes only the link to a project folder, never the folder. A Team can be
 removed once it has no Agents. Its members, its notes about you, memory and connections are in the
 workspace's **Team** tab.
@@ -59,14 +65,20 @@ A template is what a new Agent starts with. Its page has two cards, each saved w
   without a BOOTSTRAP.md can add one, starting from the built-in text.
 
 Agents already spawned keep their own copies. A template cannot be deleted while an Agent was
-spawned from it or a Team template uses it.
+spawned from it or a Team template uses it. A link to a template that no longer exists, Agent or
+Team template, opens the list of them, which says so.
 
 ## Team templates
 
 A Team template is a roster: one Agent per slot, each from an Agent template, and the
-connections between them. On its page, drag from one Agent to another to connect them, or use
-the **Matrix** view; **Save** keeps the roster. **Use this template** adds the Agents and
-connections to a new Team or to one that exists ([team policy](team-policy.md)).
+connections between them. Its page draws them as a Team's Connections map does: drag from one
+Agent to another to connect them, select a line to switch each direction, or choose **Table**;
+**Save** keeps the roster and where you placed each Agent. **Use this template** adds the Agents
+and connections to a new Team, which it asks a name and an ID for, as **Create a Team** does, or
+to one that exists ([team policy](team-policy.md)). **Export** in a template's **⋯** menu saves it
+as the JSON file `bazilion team-template export` prints; **Import…** at the top takes such a file
+and creates the template, or replaces the one with its ID. A file exported before 0.77.0 is
+refused with the names to change in it.
 
 ## Skills
 

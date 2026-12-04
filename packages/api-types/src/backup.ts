@@ -25,6 +25,11 @@ export interface BackupStatus {
   keep: number
   /** New archives are encrypted to an age recipient. */
   encrypted: boolean
+  /**
+   * The age recipient they are encrypted to, and a download from the web UI too
+   * (`GET /api/backup?encrypted=true`); null while none is saved.
+   */
+  recipient: string | null
   /** A backup is being written now. */
   running: boolean
   /** The scheduled archives in the folder, the newest first. */

@@ -13,6 +13,7 @@ import { useNavigate } from '@tanstack/react-router'
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useActivityOptional } from '../../lib/activity'
 import { useFindInTranscript } from '../../lib/find-in-transcript'
+import { NEW_CONVERSATION_EVENT } from '../../lib/shortcuts'
 import { isAtEnd, markArrived, placeKey, useTranscriptPlace } from '../../lib/transcript-scroll'
 import { Button } from '../Button'
 import { useWorkspaceOptional } from '../workspace/context'
@@ -28,8 +29,6 @@ export interface ChatControls {
   agentBusy: boolean
   /** Load the selected conversation again, e.g. after switching to another one. */
   reload: () => Promise<void>
-  /** How full the model's window is; null before the daemon has said. */
-  context: ContextUse | null
   /** `/new` asks for the list of conversations. */
   conversationsOpen: boolean
   setConversationsOpen: (open: boolean) => void
@@ -101,11 +100,14 @@ function AgentChat({
   const [conversationsOpen, setConversationsOpen] = useState(false)
   const chat = useChatSession({
     agentId,
+    agentName,
     initialMessages,
     ...(initialCompactions ? { initialCompactions } : {}),
     ...(initialContext !== undefined ? { initialContext } : {}),
     initialSessionHead,
-    onOpenLibrary: () => setConversationsOpen(true),
+    // As the conversation menu's own New conversation does, and with its checks.
+    onNewConversation: () =>
+      window.dispatchEvent(new CustomEvent(NEW_CONVERSATION_EVENT, { detail: { agentId } })),
     onConversation: onConversationChange,
   })
   // What was typed and not sent waits here while another Agent is open (for this page only).
@@ -252,7 +254,6 @@ function AgentChat({
       {header ? (
         header({
           agentBusy: chat.agentBusy,
-          context: chat.context,
           reload: chat.refreshHistory,
           conversationsOpen,
           setConversationsOpen,
@@ -363,6 +364,7 @@ function AgentChat({
         onStop={() => void chat.stop()}
         inputRef={inputRef}
         dictation={workspace?.speech.transcription ?? false}
+        context={chat.context}
       />
     </section>
   )

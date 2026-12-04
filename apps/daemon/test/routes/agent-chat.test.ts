@@ -39,7 +39,7 @@ test('a chat whose provider is switched off is refused with 409 before any worke
   expect(response.status).toBe(409)
   expect(await response.json()).toEqual({
     error:
-      'lmstudio is switched off: connect it under Setup, Models, or run bazilion provider connect lmstudio',
+      'lmstudio is switched off: connect it under Setup → Models, or run bazilion provider connect lmstudio',
   })
   expect(spawnWorkerTurn).not.toHaveBeenCalled()
 })

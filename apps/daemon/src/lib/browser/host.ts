@@ -43,6 +43,11 @@ export function createBrowserHost(
     chosen?: BrowserChoice
     /** Asks before the Agent moves to the operator's Chrome; absent, the move is refused. */
     askYours?: YourBrowserGate
+    /**
+     * A helper's turn: the lane it works in (its conversation), tabs of its own in the Agent's
+     * browser. Absent, the Agent's own turns' lane.
+     */
+    lane?: string
   },
 ): BrowserHost {
   const byDefault: BrowserChoice = config.attach ? 'yours' : 'own'
@@ -52,15 +57,11 @@ export function createBrowserHost(
     attach: browser === 'yours',
   })
   const run = (browser: BrowserChoice, action: string, args: Record<string, unknown>) =>
-    invokeBrowserAction(
-      turn.agentId,
-      action,
-      args,
-      configOf(browser),
-      turn.paths,
-      turn.signal,
-      turn.uploadsShown,
-    )
+    invokeBrowserAction(turn.agentId, action, args, configOf(browser), turn.paths, {
+      ...(turn.signal ? { signal: turn.signal } : {}),
+      ...(turn.uploadsShown ? { uploadsShown: turn.uploadsShown } : {}),
+      ...(turn.lane !== undefined ? { lane: turn.lane } : {}),
+    })
   return {
     invoke: (_workerAgentId, action, args) => run(choice, action, args),
     async use(browser, options) {

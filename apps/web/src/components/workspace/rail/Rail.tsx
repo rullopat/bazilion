@@ -62,7 +62,7 @@ export function Rail({ initialOpenGroups }: { initialOpenGroups: Record<string, 
           <div className="min-w-0">
             <div className="text-sm font-semibold leading-tight text-foreground">Teams</div>
             <p className="m-0 truncate text-xs leading-snug text-muted-foreground">
-              {agents.length} agent{agents.length === 1 ? '' : 's'} in {teams.length} team
+              {agents.length} Agent{agents.length === 1 ? '' : 's'} in {teams.length} Team
               {teams.length === 1 ? '' : 's'}
             </p>
           </div>
@@ -80,7 +80,7 @@ export function Rail({ initialOpenGroups }: { initialOpenGroups: Record<string, 
         />
       </header>
 
-      <nav className="flex-1 overflow-y-auto p-1.5" aria-label="Teams and agents">
+      <nav className="flex-1 overflow-y-auto p-1.5" aria-label="Teams and Agents">
         {order.error && (
           <p
             role="alert"
@@ -97,9 +97,10 @@ export function Rail({ initialOpenGroups }: { initialOpenGroups: Record<string, 
             </button>
           </p>
         )}
+        {/* Where the Overview shows beside the list, its own button is the way to the first Agent. */}
         {agents.length === 0 && (
-          <div className="m-1 mb-2 flex flex-col items-center rounded-xl border border-dashed border-border bg-muted/30 px-4 py-6 text-center">
-            <p className="m-0 text-sm font-semibold text-foreground">No agents yet</p>
+          <div className="m-1 mb-2 flex flex-col items-center rounded-xl border border-dashed border-border bg-muted/30 px-4 py-6 text-center lg:hidden">
+            <p className="m-0 text-sm font-semibold text-foreground">No Agents yet</p>
             <p className="mt-1 text-xs leading-5 text-muted-foreground">
               Your default Team is ready. Add the first Agent to start a conversation.
             </p>
@@ -185,7 +186,7 @@ export function Rail({ initialOpenGroups }: { initialOpenGroups: Record<string, 
           }}
         >
           <TeamForm
-            taken={teams.map((team) => team.id)}
+            taken={teams}
             onBusyChange={setCreateTeamBusy}
             onCreated={async (team) => {
               setCreateTeamOpen(false)
@@ -211,14 +212,14 @@ export function Rail({ initialOpenGroups }: { initialOpenGroups: Record<string, 
         onOpenChange={(next) => {
           if (!next) setArchiveTarget(null)
         }}
-        title={`Archive ${archiveTarget?.name ?? 'agent'}?`}
+        title={`Archive ${archiveTarget?.name ?? 'the Agent'}?`}
         description={
           <p>
             The Agent leaves this list and receives no work. Restore it later under Manage → Agents,
             in Archived.
           </p>
         }
-        confirmLabel="Archive agent"
+        confirmLabel="Archive Agent"
         confirmVariant="primary"
         onConfirm={async () => {
           if (!archiveTarget) return

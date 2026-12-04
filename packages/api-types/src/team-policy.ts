@@ -25,6 +25,8 @@ export interface TeamTemplateInput {
 /** Body for `POST /api/team-templates/:id/spawn`: a new Team is created when `teamId` is unknown. */
 export interface SpawnTeamTemplateRequest {
   teamId: string
+  /** The name of a Team this creates; defaults to `teamId`. Refused for a Team that exists. */
+  teamName?: string
   /** USER.md for a newly created Team; defaults to the template's. */
   userMd?: string
   /** Whether a newly created Team reads About you; defaults to what the template says. */

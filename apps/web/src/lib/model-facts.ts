@@ -1,11 +1,12 @@
 // How Setup words a model and a provider: sizes, prices, who uses what, and what a state means.
 
-import type {
-  CatalogModel,
-  ChatModelEntry,
-  ModelWindow,
-  ProviderConfigEntry,
-  ProviderFailureKind,
+import {
+  type CatalogModel,
+  type ChatModelEntry,
+  formatTokens,
+  type ModelWindow,
+  type ProviderConfigEntry,
+  type ProviderFailureKind,
 } from '@bazilion/api-types'
 
 type Connect = ProviderConfigEntry['connect']
@@ -14,11 +15,10 @@ export function modelName(model: Pick<CatalogModel, 'id' | 'name'>): string {
   return model.name ?? model.id
 }
 
-/** A context window in the units people say: `1M`, `272K`. */
-export function formatContext(tokens: number | undefined): string | null {
+/** A context window as every token count is written (`1M`, `272k`); null when it is not known. */
+export function formatContext(tokens: number | undefined | null): string | null {
   if (!tokens || tokens <= 0) return null
-  if (tokens >= 1_000_000) return `${(tokens / 1_000_000).toFixed(1).replace(/\.0$/, '')}M`
-  return `${Math.round(tokens / 1_000)}K`
+  return formatTokens(tokens)
 }
 
 /** A dollar amount with cents, and the third decimal only when it carries something. */

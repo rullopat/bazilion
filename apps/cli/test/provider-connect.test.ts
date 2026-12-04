@@ -181,7 +181,8 @@ test('a hosted provider connects with its suggested models; the key is never pri
 
   const models = await server.cli(['provider', 'models', 'anthropic'])
   expect(models.stdout).toContain('## in use')
-  expect(models.stdout).toMatch(/claude-fable-5-2\s+Claude Fable 5\.2\s+\d+K\s+\$[\d.]+ in/)
+  // A window in the unit every token count uses: 1M, 200k (never K).
+  expect(models.stdout).toMatch(/claude-fable-5-2\s+Claude Fable 5\.2\s+[\d.]+[kM]\s+\$[\d.]+ in/)
   expect(models.stdout).toContain('suggested')
 
   // A media account has no chat models: its key alone is saved.

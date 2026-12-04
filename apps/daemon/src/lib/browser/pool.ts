@@ -1,11 +1,23 @@
 // One persistent browser per agent (or, with BAZILION_BROWSER=chrome, one set of tabs per agent in a
 // browser that is already running), held in the daemon's resource registry so
 // cookies, logins and open tabs survive across turns. The worker's `browser_*`
-// tools reach it over IPC (`host.ts`); every call runs here, one at a time per
-// agent. A browser quits when idle for BAZILION_BROWSER_IDLE_MS, when the pool needs room
-// (least recently used idle browser first), when the browser settings change, when
-// a call hangs or its turn is cancelled mid-call, on operator stop or reset, and at
-// daemon shutdown. Its profile stays on disk until a reset or the agent's deletion.
+// tools reach it over IPC (`host.ts`); every call runs here.
+//
+// Inside the one browser, each helper works in tabs of its own (a lane): the tabs it opens and
+// those their pages open, with its own active tab, snapshot, console, requests, errors and
+// downloads. The Agent's own turns, one at a time, share the main lane, which also takes the tabs
+// nobody opened for a lane (the first one of a new browser, one opened by hand in its window, a
+// pop-up whose opener closed before it was reported: see `watch`). A turn never lists, reads or
+// acts on another lane's tabs. Calls run one at a time per lane, so that one helper's long
+// `browser_wait` holds up nobody else; starting the browser runs one at a time per agent. A
+// helper's tabs close when its turn ends, and a call still queued in its lane is refused.
+// While the daemon stops, tabs in the owner's Chrome are left open rather than closed.
+//
+// A browser quits when idle for BAZILION_BROWSER_IDLE_MS, when the pool needs room (least
+// recently used idle browser first), when the browser settings change, on operator stop or
+// reset, and at daemon shutdown. A call that hangs, or whose turn is stopped mid-call, closes its
+// lane's tabs instead, which ends what hangs in them; a browser that cannot even close them hangs
+// as a whole and quits. Its profile stays on disk until a reset or the agent's deletion.
 
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
@@ -23,10 +35,16 @@ import {
 import type { Paths } from '../../core/index.ts'
 import type { ToolResultPart } from '../../runtime/tools/types.ts'
 import { extractReadable } from '../../runtime/tools/web-extract.ts'
+import { isStopping } from '../agent-cancel.ts'
 import { ensureResourceReaper, resources } from '../resources.ts'
 import { attachBrowser } from './attach.ts'
 import type { BrowserConfig } from './config.ts'
 import { findBrowserExecutable } from './executable.ts'
+import {
+  ExtensionMissingError,
+  extensionMissingForOwner,
+  extensionState,
+} from './extension-link.ts'
 import { browserDownloadNote, ensureBrowserExecutable } from './install.ts'
 import { type AgentBrowser, killOrphanBrowser, launchBrowser } from './launch.ts'
 import { getSsrfProxy } from './proxy.ts'
@@ -45,17 +63,11 @@ const MAX_SCREENSHOT_BYTES = 4 * 1024 * 1024
 const NO_PAGE_HINT =
   'No page is loaded yet (the tab is about:blank). Call browser_navigate with a URL first.'
 
-export interface BrowserSession {
-  agentId: string
-  /** The settings the browser was launched with; a change relaunches it. */
-  key: string
-  browser: AgentBrowser
-  lastUsedAt: number
-  idleMs: number
-  /** Actions in flight: the idle reaper and pool eviction leave a busy browser alone. */
-  busy: number
-  tabIds: WeakMap<Page, string>
-  tabCount: number
+/** The lane of the Agent's own turns; a helper's lane is named by its conversation. */
+export const MAIN_LANE = ''
+
+/** What one lane's turns have seen of its tabs. */
+interface Lane {
   activeTab: string | null
   /** The latest snapshot, kept so the model can read the rest of it page by page. */
   snapshot: Snapshot | null
@@ -70,32 +82,80 @@ export interface BrowserSession {
     state: 'saving' | 'saved' | 'failed'
     error?: string
   }>
-  /** The DevTools sessions that hold a tab's emulation (`browser_emulate`). */
-  emulation: WeakMap<Page, CDPSession>
-  /** Remove the session from the pool and quit its browser. Never throws. */
-  close(): Promise<void>
 }
 
-// One browser call (or launch, stop, reset) at a time per agent.
+export interface BrowserSession {
+  agentId: string
+  /** The settings the browser was launched with; a change relaunches it. */
+  key: string
+  browser: AgentBrowser
+  lastUsedAt: number
+  idleMs: number
+  /** Actions in flight, in any lane: the idle reaper and pool eviction leave a busy browser alone. */
+  busy: number
+  tabIds: WeakMap<Page, string>
+  tabCount: number
+  /** The lane of each tab; a tab with none is the main lane's once it looks (`lanePages`). */
+  laneOf: WeakMap<Page, string>
+  lanes: Map<string, Lane>
+  /** Tabs being opened for a lane: until each has its lane, the main lane takes no new tab. */
+  opening: number
+  /** Lanes whose tabs are being closed. */
+  closingLanes: Set<string>
+  /** Where downloads are saved; null in an attached browser, where they are refused. */
+  downloadsDir: string | null
+  /** Tabs whose downloads and pop-ups are heard. */
+  watched: WeakSet<Page>
+  /** Takes the session's listeners off: an attached browser outlives the session. */
+  unlisten: Array<() => void>
+  /** The DevTools sessions that hold a tab's emulation (`browser_emulate`). */
+  emulation: WeakMap<Page, CDPSession>
+  /**
+   * Remove the session from the pool and quit its browser. Never throws. With `leaveTabs`, an
+   * attached browser's tabs are let go of instead of closed: the daemon is stopping.
+   */
+  close(options?: { leaveTabs?: boolean }): Promise<void>
+}
+
+// One browser call at a time per lane (`laneKey`), and one launch, stop or reset per agent.
 const queues = new Map<string, Promise<unknown>>()
 // Browsers still quitting: a relaunch on the same profile waits for them.
 const closing = new Map<string, Promise<void>>()
+/** The last failed launch of an agent's browser, for the owner's browser status. */
+interface LaunchError {
+  /** What it said; for an extension that was not connected, the owner is told anew instead. */
+  message: string
+  /** It was the owner's Chrome, not the Agent's own browser. */
+  attached: boolean
+  /** No extension was connected: it holds no more once one is. */
+  extension: boolean
+}
+
 // The last failed launch per agent, reported by the browser status.
-const launchErrors = new Map<string, string>()
+const launchErrors = new Map<string, LaunchError>()
 let launching = 0
 
-function serialize<T>(agentId: string, work: () => Promise<T>): Promise<T> {
-  const run = (queues.get(agentId) ?? Promise.resolve()).then(work)
+function serialize<T>(key: string, work: () => Promise<T>): Promise<T> {
+  const run = (queues.get(key) ?? Promise.resolve()).then(work)
   const settled = run.then(
     () => {},
     () => {},
   )
-  queues.set(agentId, settled)
+  queues.set(key, settled)
   void settled.then(() => {
-    if (queues.get(agentId) === settled) queues.delete(agentId)
+    if (queues.get(key) === settled) queues.delete(key)
   })
   return run
 }
+
+/** The queue of one lane's calls; never an agent id, which has no newline. */
+const laneKey = (agentId: string, lane: string) => `${agentId}\n${lane}`
+
+/**
+ * Helpers' lanes that have ended (`laneKey`), until the calls queued in them have been refused:
+ * such a call is not to open a lane again, in a browser where nobody would close its tabs.
+ */
+const endedLanes = new Set<string>()
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
@@ -130,57 +190,60 @@ function remember<T>(log: T[], entry: T): void {
   if (log.length > LOG_CAP) log.shift()
 }
 
-function startSession(
-  agentId: string,
-  key: string,
-  browser: AgentBrowser,
-  idleMs: number,
-  /** Where downloads are saved; null in an attached browser, where they are refused. */
-  downloadsDir: string | null,
-): BrowserSession {
-  const sessions = resources().browsers
-  const { context } = browser
-  // An attached browser outlives the session: its listeners are taken off again.
-  const unlisten: Array<() => void> = []
-  let closed: Promise<void> | undefined
-  const session: BrowserSession = {
-    agentId,
-    key,
-    browser,
-    lastUsedAt: Date.now(),
-    idleMs,
-    busy: 0,
-    tabIds: new WeakMap(),
-    tabCount: 0,
-    activeTab: null,
-    snapshot: null,
-    console: [],
-    network: [],
-    errors: [],
-    downloads: [],
-    emulation: new WeakMap(),
-    close() {
-      if (sessions.get(agentId) === session) sessions.delete(agentId)
-      if (!closed) {
-        for (const off of unlisten) off()
-        const done = browser.close()
-        closed = done
-        closing.set(agentId, done)
-        void done.then(() => {
-          if (closing.get(agentId) === done) closing.delete(agentId)
-        })
-      }
-      return closed
-    },
+/** A lane's state, made when it is first used. */
+function laneState(session: BrowserSession, lane: string): Lane {
+  let state = session.lanes.get(lane)
+  if (!state) {
+    state = {
+      activeTab: null,
+      snapshot: null,
+      console: [],
+      network: [],
+      errors: [],
+      downloads: [],
+    }
+    session.lanes.set(lane, state)
   }
-  // A download is saved with the Agent's uploads, and the next result names it.
+  return state
+}
+
+/**
+ * Where what a page did is logged: its lane. A request with no page (a service worker's) goes to
+ * the main lane; a tab not given its lane yet (one being opened), or of a helper that has ended,
+ * to none.
+ */
+function laneOfPage(session: BrowserSession, page: Page | null): Lane | null {
+  const lane = page ? session.laneOf.get(page) : MAIN_LANE
+  if (lane === undefined) return null
+  return lane === MAIN_LANE ? laneState(session, lane) : (session.lanes.get(lane) ?? null)
+}
+
+/** The tabs of one lane. The main lane takes those of no lane, unless one is being opened. */
+function lanePages(session: BrowserSession, lane: string): Page[] {
+  const pages = session.browser.pages()
+  if (lane === MAIN_LANE && session.opening === 0) {
+    for (const page of pages) if (!session.laneOf.has(page)) session.laneOf.set(page, MAIN_LANE)
+  }
+  return pages.filter((page) => session.laneOf.get(page) === lane)
+}
+
+/** Hear a tab's downloads, and give the tabs its pages open its lane. */
+function watch(session: BrowserSession, page: Page): void {
+  if (session.watched.has(page)) return
+  session.watched.add(page)
+  tabId(session, page)
+  // A download is saved with the Agent's uploads, and the lane's next result names it.
   const onDownload = (download: Download) => {
-    if (!downloadsDir) return
+    const dir = session.downloadsDir
+    if (!dir) return
     const name = basename(download.suggestedFilename()) || 'download'
-    const path = join(downloadsDir, `${Date.now()}-${name.replace(/[^\w.-]+/g, '_')}`)
-    const entry: BrowserSession['downloads'][number] = { name, path, state: 'saving' }
-    remember(session.downloads, entry)
-    mkdirSync(downloadsDir, { recursive: true })
+    const path = join(dir, `${Date.now()}-${name.replace(/[^\w.-]+/g, '_')}`)
+    const entry: Lane['downloads'][number] = { name, path, state: 'saving' }
+    // A tab of no lane yet is the main lane's; one of a helper that ended tells nobody.
+    const lane =
+      laneOfPage(session, page) ?? (session.laneOf.has(page) ? null : laneState(session, MAIN_LANE))
+    if (lane) remember(lane.downloads, entry)
+    mkdirSync(dir, { recursive: true })
     download.saveAs(path).then(
       () => {
         entry.state = 'saved'
@@ -191,34 +254,148 @@ function startSession(
       },
     )
   }
-  const watch = (page: Page) => {
-    tabId(session, page)
-    page.on('download', onDownload)
-    unlisten.push(() => page.off('download', onDownload))
+  // Playwright reports a pop-up only while its opener is open. One whose opener closed first (a
+  // page that opens a window and closes itself) has no lane, and the main lane takes it. Chrome
+  // would name its opener's target (`openerId`), but only while that target lives, and the
+  // targets of the lanes' tabs are not otherwise known here, so that is not used.
+  const onPopup = (popup: Page) => {
+    const lane = session.laneOf.get(page)
+    if (lane !== undefined && !session.laneOf.has(popup)) {
+      session.laneOf.set(popup, lane)
+      // Its lane is closing, or has ended: so does the pop-up, which nobody would list or close.
+      if (laneGoing(session, lane)) void closeTabs(session, [popup])
+    }
+    watch(session, popup)
   }
-  for (const page of browser.pages()) watch(page)
-  // Popups and tabs a page opens get tab ids too (in an attached browser, when first listed).
+  page.on('download', onDownload)
+  page.on('popup', onPopup)
+  session.unlisten.push(
+    () => page.off('download', onDownload),
+    () => page.off('popup', onPopup),
+  )
+}
+
+/** A new tab of the lane's. */
+async function openTab(session: BrowserSession, lane: string): Promise<Page> {
+  session.opening++
+  try {
+    const page = await session.browser.newPage()
+    session.laneOf.set(page, lane)
+    watch(session, page)
+    // The lane was closed while its tab was being opened (its turn stopped or ended).
+    if (!session.lanes.has(lane)) {
+      await closeTabs(session, [page])
+      throw new Error('the browser call was stopped')
+    }
+    return page
+  } finally {
+    session.opening--
+  }
+}
+
+/**
+ * Close tabs a lane no longer works in. While the daemon stops, the Agent's tabs in the owner's
+ * Chrome are left open instead, as the owner's: the extension lets go of them once the daemon's
+ * link to it ends. Those of the Agent's own browser close, as the browser quits anyway.
+ */
+async function closeTabs(session: BrowserSession, pages: Page[]): Promise<void> {
+  if (isStopping() && session.key.startsWith('attach|')) return
+  await Promise.all(pages.map((page) => page.close().catch(() => {})))
+}
+
+/** The lane's tabs are being closed, or its helper has ended. */
+function laneGoing(session: BrowserSession, lane: string): boolean {
+  return session.closingLanes.has(lane) || endedLanes.has(laneKey(session.agentId, lane))
+}
+
+/** Close a lane's tabs, and forget what it saw; the browser and the other lanes go on. */
+async function closeLane(session: BrowserSession, lane: string): Promise<void> {
+  const pages = session.browser.pages().filter((page) => session.laneOf.get(page) === lane)
+  session.lanes.delete(lane)
+  // A pop-up one of them opens meanwhile goes with them (`watch`).
+  session.closingLanes.add(lane)
+  try {
+    await closeTabs(session, pages)
+  } finally {
+    session.closingLanes.delete(lane)
+  }
+}
+
+function startSession(
+  agentId: string,
+  key: string,
+  browser: AgentBrowser,
+  idleMs: number,
+  /** Where downloads are saved; null in an attached browser, where they are refused. */
+  downloadsDir: string | null,
+): BrowserSession {
+  const sessions = resources().browsers
+  const { context } = browser
+  let closed: Promise<void> | undefined
+  const session: BrowserSession = {
+    agentId,
+    key,
+    browser,
+    lastUsedAt: Date.now(),
+    idleMs,
+    busy: 0,
+    tabIds: new WeakMap(),
+    tabCount: 0,
+    laneOf: new WeakMap(),
+    lanes: new Map(),
+    opening: 0,
+    closingLanes: new Set(),
+    downloadsDir,
+    watched: new WeakSet(),
+    unlisten: [],
+    emulation: new WeakMap(),
+    close(options) {
+      if (sessions.get(agentId) === session) sessions.delete(agentId)
+      if (!closed) {
+        for (const off of session.unlisten) off()
+        const done = browser.close(options)
+        closed = done
+        closing.set(agentId, done)
+        void done.then(() => {
+          if (closing.get(agentId) === done) closing.delete(agentId)
+        })
+      }
+      return closed
+    },
+  }
+  // The tabs a new browser has are the main lane's.
+  for (const page of browser.pages()) {
+    session.laneOf.set(page, MAIN_LANE)
+    watch(session, page)
+  }
+  // Tabs a page opens get tab ids too (in an attached browser, once owned: see `watch`).
   const onPage = (page: Page) => {
-    if (browser.owns(page)) watch(page)
+    if (browser.owns(page)) watch(session, page)
   }
   // Page-controlled text is clipped as it is kept, so the logs stay small. In an attached
   // browser only the agent's own tabs are logged.
   const onConsole = (message: ConsoleMessage) => {
     if (!browser.owns(message.page())) return
+    const lane = laneOfPage(session, message.page())
+    if (!lane) return
     const line = clip(`[${message.type()}] ${message.text()}`, CONSOLE_CHARS)
-    remember(session.console, line)
-    if (message.type() === 'error' || message.type() === 'warning') remember(session.errors, line)
+    remember(lane.console, line)
+    if (message.type() === 'error' || message.type() === 'warning') remember(lane.errors, line)
   }
   const onWebError = (error: WebError) => {
     if (!browser.owns(error.page())) return
-    remember(session.errors, clip(`[uncaught] ${error.error().message}`, CONSOLE_CHARS))
+    const lane = laneOfPage(session, error.page())
+    if (lane) remember(lane.errors, clip(`[uncaught] ${error.error().message}`, CONSOLE_CHARS))
   }
-  const entries = new WeakMap<BrowserRequest, BrowserSession['network'][number]>()
+  const entries = new WeakMap<BrowserRequest, Lane['network'][number]>()
   const onRequest = (request: BrowserRequest) => {
-    if (!browser.owns(requestPage(request))) return
+    const page = requestPage(request)
+    if (!browser.owns(page)) return
+    const lane = laneOfPage(session, page)
+    if (!lane) return
     const entry = { method: request.method(), url: clip(request.url()) }
     entries.set(request, entry)
-    remember(session.network, entry)
+    remember(lane.network, entry)
   }
   const onResponse = (response: BrowserResponse) => {
     const entry = entries.get(response.request())
@@ -234,7 +411,7 @@ function startSession(
   context.on('request', onRequest)
   context.on('response', onResponse)
   context.on('requestfailed', onFailed)
-  unlisten.push(
+  session.unlisten.push(
     () => context.off('page', onPage),
     () => context.off('console', onConsole),
     () => context.off('weberror', onWebError),
@@ -260,6 +437,13 @@ async function claimSession(
     existing.idleMs = config.idleMs // a new BAZILION_BROWSER_IDLE_MS needs no restart
     existing.busy++
     return existing
+  }
+  // Another lane is in the middle of a call in that browser: starting the other one would close
+  // it under that call.
+  if (existing?.browser.running && existing.busy > 0) {
+    throw new Error(
+      'Another run of you (a helper, or the turn that started it) is using your browser with other settings right now, and you work in one browser at a time: try again once it is done.',
+    )
   }
   // Changed settings or a browser that died: start again on the same profile.
   if (existing) await existing.close()
@@ -300,56 +484,94 @@ async function claimSession(
     session.busy++
     return session
   } catch (error) {
-    launchErrors.set(agentId, errorMessage(error))
+    launchErrors.set(agentId, {
+      message: errorMessage(error),
+      attached: config.attach,
+      extension: error instanceof ExtensionMissingError,
+    })
     throw error
   } finally {
     launching--
   }
 }
 
-/** Run one `browser_*` action for an agent; `signal` is the turn's cancellation. */
+/** The turn a `browser_*` call comes from. */
+export interface BrowserTurn {
+  /** The turn's cancellation. */
+  signal?: AbortSignal
+  /** How the turn's Agent sees its uploads folder (`/inputs` in Docker), for saved files. */
+  uploadsShown?: string
+  /** The lane it works in: `MAIN_LANE` for the Agent's own turns, a helper's own otherwise. */
+  lane?: string
+}
+
+/** One lane's tabs and state in the Agent's browser: all that a call sees of it. */
+interface View {
+  session: BrowserSession
+  lane: string
+  state: Lane
+}
+
+/** The page hangs: its lane's tabs close, and a browser that cannot even close them quits. */
+function stopHungLane(session: BrowserSession, lane: string): void {
+  let timer: NodeJS.Timeout | undefined
+  const hung = new Promise<'hung'>((resolve) => {
+    timer = setTimeout(() => resolve('hung'), CALL_TIMEOUT_MS)
+    timer.unref?.()
+  })
+  void Promise.race([closeLane(session, lane), hung]).then((outcome) => {
+    clearTimeout(timer)
+    if (outcome === 'hung') void session.close()
+  })
+}
+
+/** Run one `browser_*` action for an agent, in the turn's lane. */
 export async function invokeBrowserAction(
   agentId: string,
   action: string,
   args: Record<string, unknown>,
   config: BrowserConfig,
   paths: Paths,
-  signal?: AbortSignal,
-  /** How the turn's Agent sees its uploads folder (`/inputs` in Docker), for saved files. */
-  uploadsShown?: string,
+  turn: BrowserTurn = {},
 ): Promise<ToolResultPart[]> {
+  const { signal, uploadsShown } = turn
+  const lane = turn.lane ?? MAIN_LANE
   const uploads = join(paths.agentDir(agentId), 'uploads')
   const shown = (path: string) =>
     uploadsShown && path.startsWith(uploads) ? `${uploadsShown}${path.slice(uploads.length)}` : path
   try {
-    return await serialize(agentId, async () => {
+    return await serialize(laneKey(agentId, lane), async () => {
       signal?.throwIfAborted()
-      const session = await claimSession(agentId, config, paths)
+      if (endedLanes.has(laneKey(agentId, lane))) {
+        throw new Error('This helper has ended, and its browser tabs with it.')
+      }
+      const session = await serialize(agentId, () => claimSession(agentId, config, paths))
       let timer: NodeJS.Timeout | undefined
       let onAbort: (() => void) | undefined
       try {
         signal?.throwIfAborted()
-        // A hung page, or a turn cancelled mid-call, stops the browser so the
-        // agent's next call does not wait behind this one; that call starts it again.
+        // A hung page, or a turn cancelled mid-call, closes the lane's tabs so that the lane's
+        // next call does not wait behind this one; that call opens a tab again. Other lanes, and
+        // the browser, go on.
         const stopped = new Promise<never>((_, reject) => {
-          const stop = (reason: unknown) => {
-            void session.close()
-            reject(reason)
-          }
           // browser_wait waits as long as it was asked to, on top of the usual allowance.
           const waiting = action === 'wait' ? waitSeconds(args) * 1000 : 0
-          timer = setTimeout(
-            () => stop(new Error('the browser did not answer in time and was stopped; try again')),
-            CALL_TIMEOUT_MS + waiting,
-          )
-          onAbort = () => stop(signal?.reason)
+          timer = setTimeout(() => {
+            stopHungLane(session, lane)
+            reject(new Error('the page did not answer in time and its tab was closed; try again'))
+          }, CALL_TIMEOUT_MS + waiting)
+          onAbort = () => {
+            void closeLane(session, lane)
+            reject(signal?.reason)
+          }
           signal?.addEventListener('abort', onAbort, { once: true })
         })
+        const view: View = { session, lane, state: laneState(session, lane) }
         const result = await Promise.race([
-          runAction(session, action, args, config, { dir: uploads, shown }),
+          runAction(view, action, args, config, { dir: uploads, shown }),
           stopped,
         ])
-        return withDownloads(session, result, shown)
+        return withDownloads(view.state, result, shown)
       } finally {
         clearTimeout(timer)
         if (onAbort) signal?.removeEventListener('abort', onAbort)
@@ -366,6 +588,20 @@ export async function invokeBrowserAction(
 /** Quit an agent's browser right away (a call in flight fails); the profile stays on disk. */
 export async function closeBrowserSession(agentId: string): Promise<void> {
   await resources().browsers.get(agentId)?.close()
+}
+
+/**
+ * End one lane of an agent's browser, as a helper's turn ends: its tabs close (`closeTabs`), and
+ * a call still queued in it is refused rather than opening the lane again. The browser and the
+ * other lanes go on. Starts nothing.
+ */
+export async function closeBrowserLane(agentId: string, lane: string): Promise<void> {
+  const key = laneKey(agentId, lane)
+  endedLanes.add(key)
+  // Once the calls queued in it have been refused, the lane is forgotten: its turn sends none.
+  void serialize(key, async () => {}).then(() => endedLanes.delete(key))
+  const session = resources().browsers.get(agentId)
+  if (session) await closeLane(session, lane)
 }
 
 /** Quit an agent's browser and delete its profile: cookies, logins, history. */
@@ -406,7 +642,9 @@ export function browserStatus(
     running: session?.browser.running ?? false,
     profilePresent: existsSync(paths.browserDir(agentId)),
   }
-  const launchError = launchErrors.get(agentId)
+  const failed = launchErrors.get(agentId)
+  // An extension that was not connected is now: that no longer holds.
+  if (failed?.extension && extensionState().connected) launchErrors.delete(agentId)
   // The browser it is using now, which a conversation may have switched (BAZ-102); otherwise the
   // default.
   const attached = status.running && session ? session.key.startsWith('attach|') : config.attach
@@ -415,9 +653,14 @@ export function browserStatus(
       name: config.attachUrl ?? 'Your Chrome, through Bazilion’s extension',
       mode: 'attached',
     }
-    if (launchError) status.error = launchError
+    // Only a failure to reach the owner's Chrome, said to the owner: what the Agent was told
+    // asks it to pass the steps on.
+    if (failed?.attached && launchErrors.has(agentId))
+      status.error = failed.extension ? extensionMissingForOwner() : failed.message
     return status
   }
+  // Only a failure of the Agent's own browser.
+  const launchError = failed && !failed.attached ? failed.message : undefined
   try {
     const { name } = findBrowserExecutable(config.executablePath)
     status.browser = { name, mode: config.headless ? 'headless' : 'headed' }
@@ -465,41 +708,52 @@ async function checkUrl(url: string, config: BrowserConfig): Promise<void> {
   if (reason) throw new Error(`navigation blocked: ${reason}`)
 }
 
-/** The active tab, else the first open one, else a new one. */
-async function activePage(session: BrowserSession): Promise<Page> {
-  const pages = session.browser.pages()
+/** The lane's active tab, else its first open one, else a new one. */
+async function activePage(view: View): Promise<Page> {
+  const { session, state } = view
+  const pages = lanePages(session, view.lane)
   const page =
-    pages.find((p) => tabId(session, p) === session.activeTab) ??
+    pages.find((p) => tabId(session, p) === state.activeTab) ??
     pages[0] ??
-    (await session.browser.newPage())
-  session.activeTab = tabId(session, page)
+    (await openTab(session, view.lane))
+  state.activeTab = tabId(session, page)
   return page
 }
 
-async function snapshot(session: BrowserSession, page: Page, ref?: string): Promise<string> {
-  const tree = await page
-    .locator(ref ? `aria-ref=${ref}` : 'body')
-    .ariaSnapshot({ mode: 'ai', timeout: 5_000 })
-  session.snapshot = {
-    tabId: tabId(session, page),
+async function snapshot(view: View, page: Page, ref?: string): Promise<string> {
+  const target = page.locator(ref ? `aria-ref=${ref}` : 'body')
+  // What is not on the page now would only be waited for: say so at once.
+  if ((await target.count()) === 0) {
+    throw new Error(
+      ref
+        ? `Ref "${ref}" is not on the page any more; take a fresh browser_snapshot.`
+        : 'The page has no body to read (it may be an XML document or still loading).',
+    )
+  }
+  // As long as the page takes, however loaded the machine is: one that does not answer at all is
+  // a hung page, which the call's own allowance ends (CALL_TIMEOUT_MS).
+  const tree = await target.ariaSnapshot({ mode: 'ai', timeout: 0 })
+  const taken: Snapshot = {
+    tabId: tabId(view.session, page),
     url: page.url(),
     title: await page.title(),
     pages: splitPages(tree),
   }
-  return formatSnapshot(session.snapshot)
+  view.state.snapshot = taken
+  return formatSnapshot(taken)
 }
 
 /** A snapshot after an action; a failure becomes a hint instead of hiding the action's result. */
-async function freshSnapshot(session: BrowserSession, page: Page): Promise<string> {
+async function freshSnapshot(view: View, page: Page): Promise<string> {
   try {
-    return await snapshot(session, page)
+    return await snapshot(view, page)
   } catch (error) {
     return `No fresh snapshot is available (${firstLine(error)}). Call browser_snapshot, or browser_tabs {"op":"list"} to see where you are.`
   }
 }
 
-function snapshotPage(session: BrowserSession, value: unknown): string {
-  const latest = session.snapshot
+function snapshotPage(view: View, value: unknown): string {
+  const latest = view.state.snapshot
   if (!latest) throw new Error('There is no snapshot to page through; call browser_snapshot first.')
   const n = Number(value)
   if (!Number.isInteger(n) || n < 1 || n > latest.pages.length) {
@@ -510,16 +764,16 @@ function snapshotPage(session: BrowserSession, value: unknown): string {
 
 /** Run a ref action and answer with a fresh snapshot, also when the action failed. */
 async function act(
-  session: BrowserSession,
+  view: View,
   refs: string[],
   action: (page: Page) => Promise<unknown>,
 ): Promise<ToolResultPart[]> {
-  const page = await activePage(session)
+  const page = await activePage(view)
   // A ref missing from the page would only time out: say so at once.
   for (const ref of refs) {
     if ((await page.locator(`aria-ref=${ref}`).count()) === 0) {
       return text(
-        `Ref "${ref}" is not on the page any more, so nothing was done. Use a ref from this fresh snapshot:\n\n${await freshSnapshot(session, page)}`,
+        `Ref "${ref}" is not on the page any more, so nothing was done. Use a ref from this fresh snapshot:\n\n${await freshSnapshot(view, page)}`,
       )
     }
   }
@@ -529,10 +783,10 @@ async function act(
     return text(
       `Could not act on ref "${refs.join(', ')}": ${firstLine(error)}\n` +
         'The action may still have taken effect: check the page below before trying again, and never repeat a submission blindly.\n\n' +
-        (await freshSnapshot(session, page)),
+        (await freshSnapshot(view, page)),
     )
   }
-  return text(await freshSnapshot(session, page))
+  return text(await freshSnapshot(view, page))
 }
 
 /** How long `browser_wait` may wait, as the Agent asked. */
@@ -543,22 +797,22 @@ function waitSeconds(args: Record<string, unknown>): number {
   return seconds
 }
 
-/** The result, with what pages downloaded since the last result. */
+/** The result, with what the lane's pages downloaded since its last result. */
 function withDownloads(
-  session: BrowserSession,
+  lane: Lane,
   result: ToolResultPart[],
   shown: (path: string) => string,
 ): ToolResultPart[] {
-  if (session.downloads.length === 0) return result
-  const saving = session.downloads.filter((entry) => entry.state === 'saving')
-  const lines = session.downloads.map((entry) =>
+  if (lane.downloads.length === 0) return result
+  const saving = lane.downloads.filter((entry) => entry.state === 'saving')
+  const lines = lane.downloads.map((entry) =>
     entry.state === 'saved'
       ? `Downloaded ${clip(entry.name)}: saved at ${shown(entry.path)}`
       : entry.state === 'failed'
         ? `The download of ${clip(entry.name)} failed: ${entry.error ?? 'unknown error'}`
         : `Still downloading ${clip(entry.name)}; browser_wait with download: true waits for it.`,
   )
-  session.downloads = saving
+  lane.downloads = saving
   return [...result, { type: 'text', text: lines.join('\n') }]
 }
 
@@ -651,7 +905,7 @@ async function emulate(session: BrowserSession, page: Page, args: Record<string,
 }
 
 async function runAction(
-  session: BrowserSession,
+  view: View,
   action: string,
   args: Record<string, unknown>,
   config: BrowserConfig,
@@ -659,7 +913,7 @@ async function runAction(
 ): Promise<ToolResultPart[]> {
   switch (action) {
     case 'errors': {
-      const errors = session.errors.splice(0)
+      const errors = view.state.errors.splice(0)
       return text(
         errors.length > 0
           ? errors.join('\n')
@@ -667,7 +921,7 @@ async function runAction(
       )
     }
     case 'text': {
-      const page = await activePage(session)
+      const page = await activePage(view)
       if (isBlank(page)) return text(NO_PAGE_HINT)
       if (args.ref !== undefined) {
         const ref = elementRef(args.ref)
@@ -677,7 +931,7 @@ async function runAction(
       return text(read.title ? `# ${read.title}\n\n${read.text}` : read.text)
     }
     case 'wait': {
-      const page = await activePage(session)
+      const page = await activePage(view)
       const timeout = waitSeconds(args) * 1000
       const goals: Array<[string, () => Promise<unknown>]> = []
       if (typeof args.text === 'string' && args.text) {
@@ -708,12 +962,12 @@ async function runAction(
           async () => {
             const end = Date.now() + timeout
             const busy = () =>
-              session.downloads.length === 0 ||
-              session.downloads.some((entry) => entry.state === 'saving')
+              view.state.downloads.length === 0 ||
+              view.state.downloads.some((entry) => entry.state === 'saving')
             while (busy() && Date.now() < end) {
               await new Promise((resolve) => setTimeout(resolve, 200))
             }
-            if (session.downloads.length === 0) throw new Error('no download started')
+            if (view.state.downloads.length === 0) throw new Error('no download started')
             if (busy()) throw new Error('still downloading')
           },
         ])
@@ -725,16 +979,16 @@ async function runAction(
           await wait()
         } catch (error) {
           return text(
-            `Waited up to ${timeout / 1000} s for ${goal}, and it did not happen (${firstLine(error)}).\n\n${await freshSnapshot(session, page)}`,
+            `Waited up to ${timeout / 1000} s for ${goal}, and it did not happen (${firstLine(error)}).\n\n${await freshSnapshot(view, page)}`,
           )
         }
       }
       return text(
-        `Done waiting for ${goals.map(([goal]) => goal).join(' and ')}.\n\n${await freshSnapshot(session, page)}`,
+        `Done waiting for ${goals.map(([goal]) => goal).join(' and ')}.\n\n${await freshSnapshot(view, page)}`,
       )
     }
     case 'pdf': {
-      const page = await activePage(session)
+      const page = await activePage(view)
       if (isBlank(page)) return text(NO_PAGE_HINT)
       let pdf: Buffer
       try {
@@ -753,33 +1007,33 @@ async function runAction(
       )
     }
     case 'emulate': {
-      const page = await activePage(session)
-      const said = await emulate(session, page, args)
-      return text(isBlank(page) ? said : `${said}\n\n${await freshSnapshot(session, page)}`)
+      const page = await activePage(view)
+      const said = await emulate(view.session, page, args)
+      return text(isBlank(page) ? said : `${said}\n\n${await freshSnapshot(view, page)}`)
     }
     case 'navigate': {
       const url = stringArg(args, 'url')
       await checkUrl(url, config)
-      const page = await activePage(session)
+      const page = await activePage(view)
       await page.goto(url, { waitUntil: 'domcontentloaded' })
-      return text(await freshSnapshot(session, page))
+      return text(await freshSnapshot(view, page))
     }
     case 'snapshot': {
-      if (args.page !== undefined) return text(snapshotPage(session, args.page))
-      const page = await activePage(session)
+      if (args.page !== undefined) return text(snapshotPage(view, args.page))
+      const page = await activePage(view)
       if (isBlank(page)) return text(NO_PAGE_HINT)
       const ref = args.ref === undefined ? undefined : elementRef(args.ref)
-      return text(await snapshot(session, page, ref))
+      return text(await snapshot(view, page, ref))
     }
     case 'click': {
       const ref = elementRef(args.ref)
-      return act(session, [ref], (page) => page.locator(`aria-ref=${ref}`).click())
+      return act(view, [ref], (page) => page.locator(`aria-ref=${ref}`).click())
     }
     case 'type': {
       const ref = elementRef(args.ref)
       const value = args.text
       if (typeof value !== 'string') throw new Error('"text" must be a string')
-      return act(session, [ref], async (page) => {
+      return act(view, [ref], async (page) => {
         const field = page.locator(`aria-ref=${ref}`)
         await field.fill(value)
         if (args.submit === true) await field.press('Enter')
@@ -787,13 +1041,13 @@ async function runAction(
     }
     case 'hover': {
       const ref = elementRef(args.ref)
-      return act(session, [ref], (page) => page.locator(`aria-ref=${ref}`).hover())
+      return act(view, [ref], (page) => page.locator(`aria-ref=${ref}`).hover())
     }
     case 'select': {
       const ref = elementRef(args.ref)
       if (!Array.isArray(args.values)) throw new Error('"values" must be a list of option values')
       const values = args.values.map(String)
-      return act(session, [ref], (page) => page.locator(`aria-ref=${ref}`).selectOption(values))
+      return act(view, [ref], (page) => page.locator(`aria-ref=${ref}`).selectOption(values))
     }
     case 'fill_form': {
       // Every field is checked before any is filled.
@@ -806,7 +1060,7 @@ async function runAction(
       })
       if (fields.length === 0) throw new Error('fields must list at least one { ref, value }')
       return act(
-        session,
+        view,
         fields.map((field) => field.ref),
         async (page) => {
           for (const field of fields) await page.locator(`aria-ref=${field.ref}`).fill(field.value)
@@ -815,19 +1069,19 @@ async function runAction(
     }
     case 'press_key': {
       const key = stringArg(args, 'key')
-      const page = await activePage(session)
+      const page = await activePage(view)
       await page.keyboard.press(key)
-      return text(await freshSnapshot(session, page))
+      return text(await freshSnapshot(view, page))
     }
     case 'go_back': {
-      const page = await activePage(session)
+      const page = await activePage(view)
       await page.goBack({ waitUntil: 'domcontentloaded' })
-      return text(await freshSnapshot(session, page))
+      return text(await freshSnapshot(view, page))
     }
     case 'tabs':
-      return tabs(session, args, config)
+      return tabs(view, args, config)
     case 'take_screenshot': {
-      const page = await activePage(session)
+      const page = await activePage(view)
       if (isBlank(page)) return text(NO_PAGE_HINT)
       const png =
         args.ref !== undefined
@@ -850,10 +1104,10 @@ async function runAction(
       ]
     }
     case 'console':
-      return text(session.console.join('\n') || 'no console messages')
+      return text(view.state.console.join('\n') || 'no console messages')
     case 'network': {
       const filter = typeof args.filter === 'string' ? args.filter.toLowerCase() : ''
-      const rows = session.network.filter(
+      const rows = view.state.network.filter(
         (r) => !filter || r.url.toLowerCase().includes(filter) || r.method.toLowerCase() === filter,
       )
       return text(
@@ -870,45 +1124,44 @@ async function runAction(
   }
 }
 
+/** The lane's tabs only: another lane's are neither listed, selected nor closed. */
 async function tabs(
-  session: BrowserSession,
+  view: View,
   args: Record<string, unknown>,
   config: BrowserConfig,
 ): Promise<ToolResultPart[]> {
   const op = stringArg(args, 'op')
-  const { browser } = session
+  const { session, state } = view
+  const pages = lanePages(session, view.lane)
   if (op === 'list') {
-    const lines = browser
-      .pages()
+    const lines = pages
       .map((page) => {
         const id = tabId(session, page)
-        return `${id === session.activeTab ? '*' : ' '} ${id}  ${clip(page.url())}`
+        return `${id === state.activeTab ? '*' : ' '} ${id}  ${clip(page.url())}`
       })
       .join('\n')
     return text(lines || 'No tabs are open.')
   }
   if (op === 'new') {
-    if (browser.pages().length >= MAX_TABS) {
+    if (pages.length >= MAX_TABS) {
       throw new Error(`${MAX_TABS} tabs are already open; close one first`)
     }
     const url = typeof args.url === 'string' && args.url ? args.url : undefined
     if (url) await checkUrl(url, config)
-    const page = await browser.newPage()
-    session.activeTab = tabId(session, page)
-    if (!url) return text(`Opened ${session.activeTab} (about:blank).`)
+    const page = await openTab(session, view.lane)
+    state.activeTab = tabId(session, page)
+    if (!url) return text(`Opened ${state.activeTab} (about:blank).`)
     await page.goto(url, { waitUntil: 'domcontentloaded' })
-    return text(await freshSnapshot(session, page))
+    return text(await freshSnapshot(view, page))
   }
   const id = stringArg(args, 'tabId')
-  const page = browser.pages().find((p) => tabId(session, p) === id)
+  const page = pages.find((p) => tabId(session, p) === id)
   if (op === 'select') {
     if (!page) throw new Error(`No open tab "${id}"; browser_tabs {"op":"list"} lists them.`)
     // Bring the tab to the front so the browser keeps rendering it.
     await page.bringToFront()
-    session.activeTab = id
-    return text(
-      isBlank(page) ? `Selected ${id} (about:blank).` : await freshSnapshot(session, page),
-    )
+    state.activeTab = id
+    return text(isBlank(page) ? `Selected ${id} (about:blank).` : await freshSnapshot(view, page))
   }
   if (op === 'close') {
     if (!page) return text(`Tab "${id}" is not open.`)

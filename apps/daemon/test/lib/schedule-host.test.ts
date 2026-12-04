@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, test } from 'vitest'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import * as agentRepo from '../../src/core/repos/agents.ts'
 import * as profileRepo from '../../src/core/repos/profiles.ts'
 import * as triggerRepo from '../../src/core/repos/triggers.ts'
@@ -96,14 +96,27 @@ test("an Agent adds schedules in its conversation, sees the user's, and removes 
   expect(triggerRepo.get(env.db, owners.id)).not.toBeNull()
 })
 
-test('the tools tell the Agent the time and zone, and who set each schedule', async () => {
+test('the tools tell the Agent the zone but not the time, and who set each schedule', async () => {
   const host = createScheduleHost({ db: env.db, agentId: 'a1', conversationId: 'conv-1' })
   triggerRepo.insert(env.db, { agentId: 'a1', kind: 'cron', cronExpr: '0 9 * * *', message: 'm' })
-  const tools = scheduleTools(host, () => new Date(2026, 10, 27, 14, 5))
+  // The time is in each message's note, never in the tools: a provider caches the start of a
+  // request, tools included, so they are the same at any time (#178).
+  vi.useFakeTimers({ toFake: ['Date'] })
+  let tools: ReturnType<typeof scheduleTools>
+  try {
+    vi.setSystemTime(new Date(2026, 10, 27, 14, 5))
+    tools = scheduleTools(host)
+    vi.setSystemTime(new Date(2026, 10, 28, 9, 41))
+    expect(JSON.stringify(scheduleTools(host).map((tool) => tool.def))).toBe(
+      JSON.stringify(tools.map((tool) => tool.def)),
+    )
+  } finally {
+    vi.useRealTimers()
+  }
   const byName = new Map(tools.map((tool) => [tool.def.name, tool]))
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone
-  expect(byName.get('schedule_add')?.def.description).toContain(`it is now 2026-11-27 14:05`)
   expect(byName.get('schedule_add')?.def.description).toContain(`(${zone})`)
+  expect(byName.get('schedule_add')?.def.description).not.toMatch(/2026|\d{2}:\d{2}|it is now/)
   const added = await byName.get('schedule_add')?.invoke({ message: 'later', every_minutes: 30 })
   expect(added).toMatch(
     /^Set schedule .*: every 30 min\. It runs next .* It runs in this conversation; the user's devices are notified when it ends\.$/,

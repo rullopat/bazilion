@@ -1,8 +1,8 @@
 // The bar above a conversation: who it is with, in which Team, on which model, which of the
-// Agent's conversations it is, and the switch for the side panel.
+// Agent's conversations it is, and the switch for the side panel. How full the model's window is
+// shows under the composer (chat/WindowMeter.tsx), where it always has room.
 
 import {
-  type ContextUse,
   type Conversation,
   type ConversationListResponse,
   chosenName,
@@ -15,6 +15,7 @@ import {
   BarChart3,
   Check,
   ChevronDown,
+  History,
   MessageSquare,
   PanelRight,
   Pencil,
@@ -24,7 +25,7 @@ import { DropdownMenu } from 'radix-ui'
 import { useEffect, useRef, useState } from 'react'
 import { shortTime, useActivity } from '../../lib/activity'
 import { api, errorMessage } from '../../lib/api'
-import { formatContext } from '../../lib/model-facts'
+import { CONVERSATION_PAGE, readNewest } from '../../lib/conversation-pages'
 import { NEW_CONVERSATION_EVENT } from '../../lib/shortcuts'
 import { useHydrated, useResource } from '../../lib/use-resource'
 import { cn } from '../../lib/utils'
@@ -65,11 +66,11 @@ export function ConversationHeader({
   const { to } = useWorkspace()
   return (
     // One line from a tablet up: the conversation's title gives way before anything wraps.
-    <div className="@container flex flex-wrap items-center gap-x-2.5 gap-y-2 border-b border-frost px-3 py-2.5 sm:flex-nowrap sm:px-4">
+    <div className="flex flex-wrap items-center gap-x-2.5 gap-y-2 border-b border-frost px-3 py-2.5 sm:flex-nowrap sm:px-4">
       <Link
         to="/"
         search={{}}
-        aria-label="Back to the list of agents"
+        aria-label="Back to the list of Agents"
         className="flex size-8 shrink-0 items-center justify-center rounded-[10px] border border-border text-mocha lg:hidden"
       >
         <ArrowLeft className="size-4" aria-hidden="true" />
@@ -110,7 +111,6 @@ export function ConversationHeader({
         <span className="min-w-0 truncate">{shortModel(agent.model)}</span>
         <ChevronDown className="size-[11px] shrink-0" aria-hidden="true" />
       </Link>
-      {chat && <WindowMeter context={chat.context} />}
       <div className="ml-auto flex min-w-[7.75rem] shrink-[20] items-center justify-end gap-1.5">
         <ConversationMenu agentId={agent.agent.id} chat={chat} />
         <Link
@@ -132,62 +132,11 @@ export function ConversationHeader({
   )
 }
 
-/** Tokens as a short figure: 812, 41K, 1.2M. */
-function tokenFigure(tokens: number): string {
-  return tokens < 1_000 ? String(tokens) : (formatContext(tokens) ?? String(tokens))
-}
-
 /**
- * How full the model's window is with this conversation: what the model read for its last reply.
- * Unknown after a compaction until the next reply; nothing when the model's window is unknown too.
+ * How many conversations the menu shows, per Agent, for as long as the page is open: reading an
+ * older one puts another bar on screen, which still lists as many, and so names it.
  */
-function WindowMeter({ context }: { context: ContextUse | null }) {
-  if (!context) return null
-  const { tokens, window } = context
-  if (tokens === null && window === null) return null
-  const share = tokens !== null && window ? Math.min(1, tokens / window) : null
-  const label =
-    tokens === null
-      ? `${tokenFigure(window ?? 0)} window`
-      : window
-        ? `${tokenFigure(tokens)} / ${tokenFigure(window)}`
-        : tokenFigure(tokens)
-  const title =
-    share === null
-      ? 'The size of this conversation shows after the next reply. Near the end of the window, older messages are summarized to make room.'
-      : `This conversation fills ${Math.round(share * 100)}% of the model's window. Near the end, older messages are summarized to make room.`
-  return (
-    <span
-      title={title}
-      // Only in a bar with room for it, and it gives way: the menu and the panel button always
-      // stay in the bar.
-      className="hidden h-[26px] min-w-0 shrink-[2] items-center gap-1.5 rounded-full border border-border bg-muted px-2.5 text-xs text-mocha @min-[36rem]:inline-flex"
-      {...(share === null
-        ? {}
-        : {
-            role: 'meter',
-            'aria-label': 'Conversation size',
-            'aria-valuemin': 0,
-            'aria-valuemax': 100,
-            'aria-valuenow': Math.round(share * 100),
-            'aria-valuetext': `${label} tokens`,
-          })}
-    >
-      {share !== null && (
-        <span
-          className="h-1.5 w-8 shrink-0 overflow-hidden rounded-full bg-frost"
-          aria-hidden="true"
-        >
-          <span
-            className={`block h-full rounded-full ${share >= 0.8 ? 'bg-warning' : 'bg-sapphire'}`}
-            style={{ width: `${Math.max(4, share * 100)}%` }}
-          />
-        </span>
-      )}
-      <span className="min-w-0 truncate font-mono">{label}</span>
-    </span>
-  )
-}
+const shownCount = new Map<string, number>()
 
 /** The Agent's conversations: read an earlier one, continue it, start a new one, rename. */
 function ConversationMenu({ agentId, chat }: { agentId: string; chat?: ChatControls }) {
@@ -200,18 +149,32 @@ function ConversationMenu({ agentId, chat }: { agentId: string; chat?: ChatContr
   const [ownOpen, setOwnOpen] = useState(false)
   const [renaming, setRenaming] = useState<Conversation | null>(null)
   const [error, setError] = useState('')
-  // A finished turn may have named the conversation after its first message.
+  // A finished turn may have named the conversation after its first message. Each read takes the
+  // newest ones again, as many as are shown (conversation-pages.ts).
   const list = useResource(
-    (signal) => api<ConversationListResponse>(`${base}?limit=20`, { signal }),
+    (signal) =>
+      readNewest(shownCount.get(base) ?? CONVERSATION_PAGE, (limit, offset) =>
+        api<ConversationListResponse>(`${base}?limit=${limit}&offset=${offset}`, { signal }),
+      ),
     [base],
     { refreshOn: turnsEnded },
   )
+  const [loadingOlder, setLoadingOlder] = useState(false)
   const open = chat ? chat.conversationsOpen : ownOpen
   const setOpen = chat ? chat.setConversationsOpen : setOwnOpen
   const conversations = list.data?.conversations ?? []
+  const total = list.data?.total ?? 0
   const activeId = list.data?.selectedId ?? null
   const shownId = search.conversation ?? activeId
   const shown = conversations.find((conversation) => conversation.id === shownId)
+
+  async function showOlder() {
+    setLoadingOlder(true)
+    setError('')
+    shownCount.set(base, conversations.length + CONVERSATION_PAGE)
+    await list.reload()
+    setLoadingOlder(false)
+  }
 
   async function startNew() {
     setError('')
@@ -339,11 +302,21 @@ function ConversationMenu({ agentId, chat }: { agentId: string; chat?: ChatContr
                 </DropdownMenu.Item>
               )
             })}
-            {list.data && list.data.total > conversations.length && (
-              <p className="m-0 px-2.5 py-1.5 text-xs text-muted-foreground">
-                The newest {conversations.length} of {list.data.total}.{' '}
-                <code>bazilion conversation list</code> shows them all.
-              </p>
+            {list.data && total > conversations.length && (
+              <DropdownMenu.Item
+                className={MENU_ITEM}
+                // Stays open: the older conversations come in above this item.
+                onSelect={(event) => {
+                  event.preventDefault()
+                  if (!loadingOlder) void showOlder()
+                }}
+              >
+                <History className="size-3.5" aria-hidden="true" />
+                {loadingOlder ? 'Loading…' : 'Show older'}
+                <span className="ml-auto text-xs text-muted-foreground">
+                  {total - conversations.length} more
+                </span>
+              </DropdownMenu.Item>
             )}
             <DropdownMenu.Separator className="my-1.5 h-px bg-border" />
             <DropdownMenu.Item

@@ -540,15 +540,24 @@ export function JumpPalette({
                       </span>
                     ) : null}
                     {destination.found ? (
-                      <span className="min-w-0 truncate text-muted-foreground">
-                        {markWords(destination.label, destination.found)}
+                      // What was found has the row's width, on up to two lines, and where it is
+                      // goes under it: beside it, it would cut the words found.
+                      <span className="flex min-w-0 flex-1 flex-col">
+                        <span className="line-clamp-2 text-muted-foreground">
+                          {markWords(destination.label, destination.found)}
+                        </span>
+                        <span className="truncate text-xs text-muted-foreground">
+                          {destination.hint}
+                        </span>
                       </span>
                     ) : (
-                      <span className="min-w-0 truncate font-semibold">{destination.label}</span>
+                      <>
+                        <span className="min-w-0 truncate font-semibold">{destination.label}</span>
+                        <span className="ml-auto min-w-0 shrink truncate pl-3 text-xs text-muted-foreground">
+                          {destination.hint}
+                        </span>
+                      </>
                     )}
-                    <span className="ml-auto min-w-0 shrink truncate pl-3 text-xs text-muted-foreground">
-                      {destination.hint}
-                    </span>
                   </button>
                 </div>
               ))}

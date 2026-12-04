@@ -134,6 +134,15 @@ export function isStopping(): boolean {
   return registry().stopping === true
 }
 
+/** Tests that stop the daemon's turns and go on: as before the stop. */
+export function _resetAgentTurnsForTest(): void {
+  const state = registry()
+  state.active.clear()
+  state.idleWaiters.clear()
+  state.stopping = false
+  state.stopped = undefined
+}
+
 /** registerAgent's refusal once the daemon has begun to shut down. */
 export function isShuttingDownError(error: unknown): boolean {
   return error instanceof Error && error.message === SHUTTING_DOWN

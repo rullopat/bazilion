@@ -72,15 +72,19 @@ export function OtherDevicesCard({
             listen on <code>127.0.0.1</code> again.
           </Notice>
         )}
+        {/* In the card's order: the command first, then the address, which is the field below. */}
         <p className="m-0 text-sm text-muted-foreground">
           {address && !leftAside
-            ? 'Your other devices open Bazilion at the address below, which Tailscale Serve gives it:'
-            : 'Bazilion answers this computer only. To open it elsewhere, put Tailscale Serve in front of it, then give Bazilion the address Serve prints:'}
+            ? 'Tailscale Serve puts Bazilion on your tailnet with this command:'
+            : 'Bazilion answers this computer only. To open it elsewhere, put Tailscale Serve in front of it with this command:'}
         </p>
         <pre className="m-0 overflow-x-auto rounded-lg border border-border bg-muted px-3 py-2 text-xs">
           {tailscaleCommand(macApp)} serve --bg --https=443 {localAddress}
         </pre>
         <p className="m-0 text-sm text-muted-foreground">
+          {address && !leftAside
+            ? 'Your other devices open Bazilion at the address saved below. '
+            : 'Then save the address it prints in the field below. '}
           Only the devices of your tailnet reach that address, and each signs in with a token of its
           own. This computer keeps <code>{localAddress}</code>.
         </p>

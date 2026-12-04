@@ -20,10 +20,10 @@ export function TeamPolicyMatrix({
     <div className="h-full min-h-[420px] overflow-auto bg-ivory p-4 sm:p-6">
       <div className="mb-4">
         <h2 className="m-0 font-body text-base font-semibold text-chocolate">
-          Communication matrix
+          Who may message whom
         </h2>
         <p className="mt-1 text-xs text-mocha-light">
-          Rows send; columns receive. Every cell edits the same connections as Flow.
+          Rows send; columns receive. Every cell edits the same connections as the map.
         </p>
       </div>
       <table className="m-0 min-w-[620px] table-fixed overflow-visible rounded-md text-xs">

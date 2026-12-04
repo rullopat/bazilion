@@ -9,8 +9,12 @@
 //         repeat — name prefixing is authoritative for disambiguation, color
 //         is a visual hint.
 
-import type { Agent, Team } from '@bazilion/api-types'
-import { DEFAULT_TEAM_ID } from '@bazilion/api-types'
+import {
+  type Agent,
+  builtInTopicNameFormat,
+  renderTopicNameFormat,
+  type Team,
+} from '@bazilion/api-types'
 import type { BazilionDb } from '../../core/db/client.ts'
 import { teamRepo } from '../../core/index.ts'
 
@@ -44,27 +48,11 @@ export function topicNameFor(
   agent: Pick<Agent, 'name'>,
   team: Pick<Team, 'id'> & Partial<Pick<Team, 'name' | 'telegramTopicNameFormat'>>,
 ): string {
-  const fmt = team.telegramTopicNameFormat ?? null
-  if (fmt) {
-    return renderTopicNameFormat(fmt, {
-      agentName: agent.name,
-      teamName: team.name ?? team.id,
-      teamSlug: team.id,
-    })
-  }
-  if (team.id === DEFAULT_TEAM_ID) return agent.name
-  return `${team.id} › ${agent.name}`
-}
-
-/** Substitute the supported tokens into a topic-name template. */
-export function renderTopicNameFormat(
-  fmt: string,
-  vals: { agentName: string; teamName: string; teamSlug: string },
-): string {
-  return fmt
-    .replaceAll('{agent.name}', vals.agentName)
-    .replaceAll('{team.name}', vals.teamName)
-    .replaceAll('{team.slug}', vals.teamSlug)
+  return renderTopicNameFormat(team.telegramTopicNameFormat || builtInTopicNameFormat(team.id), {
+    agentName: agent.name,
+    teamName: team.name ?? team.id,
+    teamSlug: team.id,
+  })
 }
 
 /**

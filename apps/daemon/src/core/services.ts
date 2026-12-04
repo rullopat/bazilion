@@ -665,10 +665,10 @@ export const SERVICES: ServiceDef[] = [
         kind: 'config',
         label: 'Encrypt to',
         placeholder: 'age1…',
+        // Shown with the schedule off too: Download backup is encrypted to it as well.
         description:
-          'An age recipient. Left empty, the archives are not encrypted and each holds every stored credential.',
+          'An age recipient. Scheduled archives and Download backup are encrypted to it; left empty, they are not, and each holds every stored credential.',
         input: { type: 'text', format: 'age-recipient' },
-        when: [BACKUP_ON],
       },
     ],
   },

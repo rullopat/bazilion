@@ -645,6 +645,139 @@ test('words typed in Jump to find a message and open its conversation on it', as
   expect(session.problems).toEqual([])
 })
 
+test('what Jump to found in a conversation shows the word it found, whatever the width', async () => {
+  for (const width of [1280, 390]) {
+    const session = await open({ width, height: 844 })
+    await session.go('/')
+    const page = session.page
+    await page.keyboard.press('Control+k')
+    await page.keyboard.type('dark mode')
+    await pw(page.getByRole('option', { name: /dark/i }).first()).toBeVisible({ timeout: 5_000 })
+    // The first word found in each result is whole inside its lines, not cut off at their end.
+    const cut = await page.evaluate(`[...document.querySelectorAll('#jump-results [role=option]')]
+      .map((option) => option.querySelector('strong'))
+      .filter((mark) => {
+        if (!mark) return false
+        const lines = mark.parentElement.getBoundingClientRect()
+        const word = mark.getBoundingClientRect()
+        return word.right > lines.right + 1 || word.bottom > lines.bottom + 1
+      }).length`)
+    expect(cut, `width ${width}`).toBe(0)
+    expect(session.problems).toEqual([])
+  }
+})
+
+test('a link to an Agent or a template that no longer exists says so, and the address drops it', async () => {
+  const session = await open()
+  const page = session.page
+  await session.go('/?agent=0b9d6c1e-2f43-4c55-9d1a-6f2c1f3e8a70&panel=agent&section=schedules')
+  const gone = page.getByRole('status').filter({ hasText: 'That Agent no longer exists.' })
+  await pw(gone).toBeVisible()
+  // Said by a screen reader: it came into a live region that was on the page before it.
+  await pw(gone).toHaveAttribute('aria-live', 'polite')
+  await pw(page).not.toHaveURL(/agent=|section=/)
+  expect(await accessibilityProblems(page, 'a link to an Agent that is gone')).toEqual([])
+  await gone.getByRole('button', { name: 'Dismiss' }).click()
+  await pw(gone).toHaveCount(0)
+
+  for (const [path, list, what] of [
+    [
+      '/templates/agents/gone-template',
+      '/templates/agents',
+      'That Agent template no longer exists.',
+    ],
+    ['/templates/teams/gone-crew', '/templates/teams', 'That Team template no longer exists.'],
+  ] as const) {
+    await session.go(path)
+    const notice = page.getByRole('status').filter({ hasText: what })
+    await pw(notice).toContainText(path.split('/')[3] ?? '')
+    await pw(notice).toHaveAttribute('aria-live', 'polite')
+    await pw(page).toHaveURL(new RegExp(`${list}$`))
+    expect(await accessibilityProblems(page, `a link to a gone ${list}`)).toEqual([])
+  }
+  expect(session.problems).toEqual([])
+})
+
+test('/new in the composer starts a new conversation in place; /help says what each command does', async () => {
+  type Listed = { selectedId: string | null }
+  const listed = () => instance.api<Listed>(`/api/agents/${ids.quill}/conversations`)
+  // Quill's conversation, which other tests read, is the active one again afterwards.
+  const before = (await listed()).selectedId
+  if (!before) throw new Error('Quill has a conversation in the demo')
+  try {
+    const session = await open()
+    await session.go(`/?agent=${ids.quill}&panel=none`)
+    const page = session.page
+    const log = page.getByRole('log', { name: 'Conversation with Quill' })
+    const composer = page.getByPlaceholder('Message Quill')
+    await composer.fill('/help')
+    await composer.press('Enter')
+    await pw(log).toContainText('/new: start a new conversation')
+    await page.evaluate('window.keptAcrossNew = true')
+    await composer.fill('/new Plan the launch')
+    await composer.press('Enter')
+    await pw.poll(async () => (await listed()).selectedId, { timeout: 5_000 }).not.toBe(before)
+    await pw(page.getByRole('button', { name: /^Conversation \d+/ })).toBeVisible()
+    // What was typed after /new waits in the field for the new conversation, not sent.
+    await pw(composer).toHaveValue('Plan the launch')
+    await pw(log).not.toContainText('Plan the launch')
+    // Started, not offered: the conversation menu stays shut.
+    await pw(page.getByRole('menu')).toHaveCount(0)
+    // The page was not loaded again, and what was said about the conversation before went with it.
+    expect(await page.evaluate('window.keptAcrossNew')).toBe(true)
+    await pw(log).not.toContainText('/new: start a new conversation')
+    expect(session.problems).toEqual([])
+  } finally {
+    await instance.api(`/api/agents/${ids.quill}/conversations/${before}/select`, {
+      method: 'POST',
+    })
+  }
+})
+
+test("a Team template's map reads on a computer and on a phone, drawn as a Team's Connections", async () => {
+  await instance.api('/api/team-templates', {
+    body: {
+      id: 'map-crew',
+      name: 'Map crew',
+      policyMode: 'restricted',
+      slots: ['Lead', 'Builder', 'Writer', 'Designer'].map((agentName) => ({
+        profileId: 'default',
+        agentName,
+      })),
+      edges: [
+        { from: 0, to: 1 },
+        { from: 1, to: 0 },
+        { from: 0, to: 'outside' },
+      ],
+    },
+  })
+  try {
+    for (const width of [1440, 390]) {
+      const session = await open({ width, height: 1000 })
+      await session.go('/templates/teams/map-crew')
+      const page = session.page
+      const name = page.locator('.react-flow__node').getByText('Designer', { exact: true })
+      await pw(name).toBeAttached()
+      // A name reads at 11px or more whatever the width: a narrow map is panned, not shrunk.
+      const px = (await page.evaluate(`(() => {
+        const element = [...document.querySelectorAll('.react-flow__node span')].find(
+          (span) => span.textContent === 'Designer',
+        )
+        const viewport = element.closest('.react-flow__viewport')
+        const zoom = new DOMMatrix(getComputedStyle(viewport).transform).a
+        return Number.parseFloat(getComputedStyle(element).fontSize) * zoom
+      })()`)) as number
+      expect(px, `width ${width}`).toBeGreaterThanOrEqual(11)
+      // One line per pair, an arrowhead for each way: Lead and Builder have one, as Lead and the
+      // other Teams do.
+      await pw(page.locator('.react-flow__edge')).toHaveCount(2)
+      expect(session.problems).toEqual([])
+    }
+  } finally {
+    await instance.api('/api/team-templates/map-crew', { method: 'DELETE' }).catch(() => {})
+  }
+})
+
 test('a text file shows its first lines on its tile in Files', async () => {
   const session = await open()
   await session.go(`/?agent=${ids.quill}&view=files`)
@@ -663,7 +796,7 @@ test('going to another Agent and back keeps where you were in the conversation',
     el.scrollTop = 120
   })
   await page.waitForTimeout(200)
-  const rail = page.getByRole('navigation', { name: 'Teams and agents' })
+  const rail = page.getByRole('navigation', { name: 'Teams and Agents' })
   await rail.getByRole('link').filter({ hasText: 'Dev' }).first().click()
   await pw(page.getByPlaceholder('Message Dev')).toBeVisible()
   // Dev opens at its own end, not where Mira was; scrolled to its top, it is somewhere else again.
@@ -757,7 +890,7 @@ test('Teams and Agents move in the list and stay there; the list is as wide as i
     })
     .toBe(second.id)
   // The page shows the order the daemon keeps.
-  const rail = session.page.getByRole('navigation', { name: 'Teams and agents' })
+  const rail = session.page.getByRole('navigation', { name: 'Teams and Agents' })
   await pw(rail.locator('summary').first()).toContainText(second.name)
   // Back as it was, for the other tests, and shown so: the page redraws the list when it hears.
   await instance.api('/api/teams/order', {
@@ -947,7 +1080,7 @@ test('an Agent dragged with the mouse moves in its Team', async () => {
       .filter((agent) => agent.teamId === 'research')
       .map((agent) => agent.name)
   const before = await names()
-  const rail = session.page.getByRole('navigation', { name: 'Teams and agents' })
+  const rail = session.page.getByRole('navigation', { name: 'Teams and Agents' })
   const last = before.at(-1) ?? ''
   const first = before[0] ?? ''
   const row = (name: string) => rail.getByRole('link').filter({ hasText: name }).first()
@@ -961,7 +1094,7 @@ test('a Team and an Agent made outside the page show up without a reload', async
   const session = await open()
   // Dev's Team, Mira's too, is open in the list.
   await session.go(`/?agent=${ids.dev}`, 1500)
-  const rail = session.page.getByRole('navigation', { name: 'Teams and agents' })
+  const rail = session.page.getByRole('navigation', { name: 'Teams and Agents' })
   // As `bazilion team add` does, or an Agent running it.
   await instance.api('/api/teams', { method: 'POST', body: { id: 'outreach', name: 'Outreach' } })
   await pw(rail).toContainText('Outreach', { timeout: 5_000 })
@@ -1056,7 +1189,7 @@ test('an Agent that calls itself something else shows both names and can take it
     await session.go(`/?agent=${ids.quill}&panel=agent`, 1500)
     await pw(session.page.getByRole('heading', { level: 1 })).toContainText('Quillon')
     await session.page.getByRole('button', { name: 'Use Quillon as its name' }).click()
-    const rail = session.page.getByRole('navigation', { name: 'Teams and agents' })
+    const rail = session.page.getByRole('navigation', { name: 'Teams and Agents' })
     await pw(rail.getByRole('link').filter({ hasText: 'Quillon' })).toBeVisible({ timeout: 5_000 })
     await pw(session.page.getByRole('button', { name: 'Use Quillon as its name' })).toBeHidden()
     expect(session.problems).toEqual([])
@@ -1167,9 +1300,9 @@ test('a model whose server does not say its window gets one set by hand, and its
     await dialog.getByLabel('Tokens').fill('24,576')
     await save.click()
     await pw(dialog).toBeHidden()
-    await pw(chat).toContainText('25K context, set by you')
+    await pw(chat).toContainText('25k context, set by you')
     // The stand-in's own model keeps the window its server says.
-    await pw(chat).toContainText('33K context, from the server')
+    await pw(chat).toContainText('33k context, from the server')
     expect(session.problems).toEqual([])
   } finally {
     // Taking the model out of Chat forgets its window too.
@@ -1276,7 +1409,22 @@ test('first run connects a model, asks where commands run, and only then makes t
     await pw(extension.getByRole('button', { name: 'Copy the folder' })).toBeVisible()
     await pw(page.getByText(/^Optional:/)).toBeVisible()
     expect(await accessibilityProblems(page, 'first run, done')).toEqual([])
+    // Making the first Agent fails once: the page says why, where it happened, and tries again.
+    await page.route(
+      '**/api/agents',
+      (route) =>
+        route.fulfill({
+          status: 409,
+          contentType: 'application/json',
+          body: JSON.stringify({ error: 'The Default template is gone.' }),
+        }),
+      { times: 1 },
+    )
     await page.getByRole('button', { name: 'Start chatting' }).click()
+    const refused = page.getByRole('alert').filter({ hasText: 'could not make your first Agent' })
+    await pw(refused).toContainText('The Default template is gone.')
+    await pw(page).toHaveURL(/\/welcome$/)
+    await page.getByRole('button', { name: 'Try again' }).click()
     await pw(page).toHaveURL(/\/\?agent=/, { timeout: 30_000 })
     const tools = await own.api<{
       tools: { id: string; fields: { envVar: string; set: boolean; value?: string }[] }[]
@@ -1286,8 +1434,8 @@ test('first run connects a model, asks where commands run, and only then makes t
         .find((tool) => tool.id === 'commands')
         ?.fields.find((field) => field.envVar === 'BAZILION_BASH_SANDBOX'),
     ).toMatchObject({ set: true, value: 'off' })
-    // The refused request above was this test's own.
-    expect(session.problems).toEqual([])
+    // The refused requests above were this test's own.
+    expect(session.problems.filter((problem) => !/\b409\b/.test(problem))).toEqual([])
   } finally {
     await own.stop()
   }
@@ -1555,14 +1703,14 @@ test('a compacted conversation keeps its earlier messages under a divider, the A
   await session.go(`/?agent=${ids.dev}`)
   const page = session.page
   const log = page.getByRole('log', { name: 'Conversation with Dev' })
-  const divider = log.getByText(/Older messages summarized to make room \(24K tokens\)/)
+  const divider = log.getByText(/Older messages summarized to make room \(24k tokens\)/)
   await pw(divider).toBeVisible()
   // The summarized messages are still there to read.
   await pw(log).toContainText(firstText)
   await log.getByText('Show the summary').click()
   await pw(log).toContainText('Dev and Mira agreed on the dark-mode release checklist.')
   // The model has not replied since: only the window is known.
-  await pw(page.getByText('33K window')).toBeVisible()
+  await pw(page.getByText('33k window')).toBeVisible()
 
   const composer = page.getByPlaceholder('Message Dev')
   await composer.fill('Thanks, that is all for now.')
@@ -1574,7 +1722,7 @@ test('a compacted conversation keeps its earlier messages under a divider, the A
   await pw(divider).toBeVisible()
   await pw(page.getByRole('meter', { name: 'Conversation size' })).toHaveAttribute(
     'aria-valuetext',
-    '1K / 33K tokens',
+    /^\d+(\.\d)?k \/ 33k tokens$/,
   )
   // The summary opened above is still open: the divider, its summary and the meter, checked.
   await pw(log.getByText('Hide the summary')).toBeVisible()
@@ -1591,22 +1739,39 @@ test('a compacted conversation keeps its earlier messages under a divider, the A
   await pw(log).toContainText(/summarized messages holds? every word of "dark-mode"/)
   await pw(log).toContainText('#1 · user')
 
-  // Beside the side panel, the meter shows where the bar has room for it, and never pushes the
-  // panel button out of the bar.
-  for (const [width, meter] of [
+  // At laptop widths beside the side panel, on a wide screen and on a phone, the meter under the
+  // composer shows its figures whole, and the bar keeps its panel button.
+  for (const [width, panel] of [
+    [1280, true],
+    [1366, true],
     [1440, true],
+    [1536, true],
+    [1920, true],
     [1280, false],
+    [390, false],
   ] as const) {
-    await page.setViewportSize({ width, height: 900 })
-    await session.go(`/?agent=${ids.dev}&panel=team`)
-    const bar = page.getByRole('heading', { name: 'Dev', level: 1 }).locator('xpath=..')
-    const button = page.getByRole('link', { name: 'Hide the side panel' })
-    const [barBox, buttonBox] = [await bar.boundingBox(), await button.boundingBox()]
-    if (!barBox || !buttonBox) throw new Error(`no bar at ${width}`)
-    expect(buttonBox.x + buttonBox.width, `width ${width}`).toBeLessThanOrEqual(
-      barBox.x + barBox.width,
+    await page.setViewportSize({ width, height: width < 600 ? 844 : 900 })
+    await session.go(`/?agent=${ids.dev}${panel ? '&panel=team' : ''}`)
+    const meter = page.getByRole('meter', { name: 'Conversation size' })
+    await pw(meter, `width ${width}`).toBeVisible()
+    const cut = await meter.evaluate((element) =>
+      [element, ...element.querySelectorAll('*')].some(
+        (part) => part.scrollWidth > part.clientWidth + 1,
+      ),
     )
-    await pw(page.getByRole('meter', { name: 'Conversation size' })).toHaveCount(meter ? 1 : 0)
+    expect(cut, `the meter is cut at ${width}`).toBe(false)
+    const box = await meter.boundingBox()
+    if (!box) throw new Error(`no meter at ${width}`)
+    expect(box.x + box.width, `width ${width}`).toBeLessThanOrEqual(width)
+    if (width >= 1024) {
+      const bar = page.getByRole('heading', { name: 'Dev', level: 1 }).locator('xpath=..')
+      const button = page.getByRole('link', { name: /side panel/ })
+      const [barBox, buttonBox] = [await bar.boundingBox(), await button.boundingBox()]
+      if (!barBox || !buttonBox) throw new Error(`no bar at ${width}`)
+      expect(buttonBox.x + buttonBox.width, `width ${width}`).toBeLessThanOrEqual(
+        barBox.x + barBox.width,
+      )
+    }
   }
   expect(session.problems).toEqual([])
 })
@@ -1868,7 +2033,11 @@ test('making a Team asks whether it reads About you, and a template keeps the an
     )
     await page.getByRole('button', { name: 'Use this template' }).click()
     const use = page.getByRole('dialog', { name: 'Use For clients' })
-    await use.getByLabel('ID of the new Team').fill('acme')
+    // Named as Create a Team names one: the ID follows the name until it is typed in itself.
+    await pw(use.getByLabel('Name', { exact: true })).toHaveValue('For clients')
+    await pw(use.getByLabel('ID', { exact: true })).toHaveValue('for-clients')
+    await use.getByLabel('Name', { exact: true }).fill('Acme')
+    await pw(use.getByLabel('ID', { exact: true })).toHaveValue('acme')
     await pw(use.getByRole('switch', { name: 'Read About you' })).not.toBeChecked()
     // Once the dialog has faded in: its colours are measured as they are shown.
     await page.waitForTimeout(600)
@@ -1876,11 +2045,12 @@ test('making a Team asks whether it reads About you, and a template keeps the an
     await use.getByRole('button', { name: 'Add 1 Agent' }).click()
     await pw(use).toHaveCount(0)
     expect(await reads('acme')).toBe(false)
+    expect((await instance.api<{ name: string }>('/api/teams/acme')).name).toBe('Acme')
 
     await session.go('/templates/teams/for-clients')
     await page.getByRole('button', { name: 'Use this template' }).click()
     const again = page.getByRole('dialog', { name: 'Use For clients' })
-    await again.getByLabel('ID of the new Team').fill('friends')
+    await again.getByLabel('ID', { exact: true }).fill('friends')
     await again.getByRole('switch', { name: 'Read About you' }).click()
     await again.getByRole('button', { name: 'Add 1 Agent' }).click()
     await pw(again).toHaveCount(0)
@@ -1899,6 +2069,144 @@ test('making a Team asks whether it reads About you, and a template keeps the an
       await instance.api(`/api/teams/${team}`, { method: 'DELETE' }).catch(() => {})
     }
     await instance.api('/api/team-templates/for-clients', { method: 'DELETE' }).catch(() => {})
+  }
+})
+
+test('a Team is renamed in its settings, and keeps its ID', async () => {
+  const session = await open()
+  const page = session.page
+  try {
+    await session.go('/?team=research&panel=team&section=settings')
+    const card = page.getByRole('region', { name: 'Name', exact: true })
+    const name = card.getByLabel('Name', { exact: true })
+    await pw(name).toHaveValue('Research')
+    await pw(card).toContainText('Its ID, research, stays')
+    // Another Team's name, whatever its case, is refused before anything is sent.
+    await name.fill('launch')
+    await pw(card).toContainText('Another Team has this name')
+    await pw(card.getByRole('button', { name: 'Rename' })).toBeDisabled()
+    await name.fill('Research desk')
+    await card.getByRole('button', { name: 'Rename' }).click()
+    await pw(card.getByRole('status')).toContainText('Renamed.')
+    expect((await instance.api<{ name: string }>('/api/teams/research')).name).toBe('Research desk')
+    // The sheet and the list call it so at once.
+    await pw(page.getByRole('heading', { name: 'Research desk: settings' })).toBeVisible()
+    expect(await accessibilityProblems(page, 'renaming a Team')).toEqual([])
+    expect(session.problems).toEqual([])
+  } finally {
+    await instance.api('/api/teams/research', { method: 'PATCH', body: { name: 'Research' } })
+  }
+})
+
+test('the conversation menu shows older conversations a page at a time', async () => {
+  const { agent } = await instance.api<{ agent: { id: string } }>('/api/agents', {
+    body: { profileId: 'default', name: 'Pager', teamId: 'research' },
+  })
+  try {
+    for (let n = 1; n <= 23; n++) {
+      await instance.api(`/api/agents/${agent.id}/conversations`, {
+        body: { title: `Topic ${n}` },
+      })
+    }
+    const session = await open()
+    const page = session.page
+    await session.go(`/?agent=${agent.id}`)
+    await page.getByRole('button', { name: /conversations$/ }).click()
+    const menu = page.getByRole('menu')
+    await pw(menu.getByRole('menuitem', { name: /^Topic \d+/ })).toHaveCount(20)
+    const older = menu.getByRole('menuitem', { name: /Show older/ })
+    await pw(older).toContainText('3 more')
+    await older.click()
+    // The menu stays open, with the oldest ones under the others.
+    await pw(menu.getByRole('menuitem', { name: /^Topic \d+/ })).toHaveCount(23)
+    await pw(menu.getByRole('menuitem', { name: /^Topic 1\b/ })).toBeVisible()
+    await pw(older).toHaveCount(0)
+    await menu.getByRole('menuitem', { name: /^Topic 1\b/ }).click()
+    const trigger = page.getByRole('button', { name: 'Topic 1: conversations' })
+    await pw(trigger).toBeVisible()
+    // A conversation started since hides none of those shown: the menu reads them all again.
+    await instance.api(`/api/agents/${agent.id}/conversations`, { body: { title: 'Topic 24' } })
+    await trigger.click()
+    await pw(menu.getByRole('menuitem', { name: /^Topic \d+/ })).toHaveCount(24)
+    for (const n of [24, 6, 1])
+      await pw(menu.getByRole('menuitem', { name: new RegExp(`^Topic ${n}\\b`) })).toHaveCount(1)
+    await pw(older).toHaveCount(0)
+    expect(session.problems).toEqual([])
+  } finally {
+    await instance.api(`/api/agents/${agent.id}`, { method: 'DELETE' })
+  }
+})
+
+test('a Team template is exported to its file and imported back from one', async () => {
+  const session = await open()
+  const page = session.page
+  const folder = mkdtempSync(join(tmpdir(), 'bazilion-e2e-template-'))
+  await instance.api('/api/team-templates', {
+    body: {
+      id: 'review-pair',
+      name: 'Review pair',
+      slots: [
+        { profileId: 'default', agentName: 'Author' },
+        { profileId: 'default', agentName: 'Reviewer' },
+      ],
+      edges: [{ from: 0, to: 1 }],
+    },
+  })
+  try {
+    await session.go('/templates/teams')
+    await page.getByRole('button', { name: 'More for Review pair' }).click()
+    const [download] = await Promise.all([
+      page.waitForEvent('download'),
+      page.getByRole('menuitem', { name: 'Export' }).click(),
+    ])
+    expect(download.suggestedFilename()).toBe('review-pair.json')
+    const exported = join(folder, 'review-pair.json')
+    await download.saveAs(exported)
+    const file = JSON.parse(readFileSync(exported, 'utf8'))
+    // The CLI's file: its words, not the API's.
+    expect(file).toMatchObject({ id: 'review-pair', name: 'Review pair' })
+    expect(file).toHaveProperty('aboutYou')
+    expect(file.slots[0]).toHaveProperty('agentTemplate')
+    expect(JSON.stringify(file)).not.toContain('profileId')
+
+    // Imported under another ID, it is a new template.
+    const copy = join(folder, 'copy.json')
+    writeFileSync(copy, JSON.stringify({ ...file, id: 'review-copy', name: 'Review copy' }))
+    await page.getByRole('button', { name: 'Import…' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Import a Team template' })
+    await dialog.locator('input[type=file]').setInputFiles(copy)
+    await pw(dialog).toContainText('Review copy')
+    await page.evaluate(ANIMATIONS_OVER)
+    expect(await accessibilityProblems(page, 'importing a Team template')).toEqual([])
+    await dialog.getByRole('button', { name: 'Import', exact: true }).click()
+    await pw(dialog).toBeHidden()
+    await pw(page.getByRole('link', { name: 'Review copy' })).toBeVisible()
+
+    // The same ID again replaces it, after saying so; a file from before 0.77.0 is refused.
+    await page.getByRole('button', { name: 'Import…' }).click()
+    const old = join(folder, 'old.json')
+    writeFileSync(
+      old,
+      JSON.stringify({ id: 'review-copy', name: 'Old', userMd: '', slots: [], edges: [] }),
+    )
+    await dialog.locator('input[type=file]').setInputFiles(old)
+    await pw(dialog.getByRole('alert')).toContainText('exported before 0.77.0')
+    await pw(dialog.getByRole('button', { name: 'Import', exact: true })).toBeDisabled()
+    // A malformed one says what is wrong with it.
+    const malformed = join(folder, 'malformed.json')
+    writeFileSync(malformed, JSON.stringify({ id: 'review-copy', slots: [null] }))
+    await dialog.locator('input[type=file]').setInputFiles(malformed)
+    await pw(dialog.getByRole('alert')).toContainText('Slot 0 must be an object.')
+    await pw(dialog.getByRole('button', { name: 'Import', exact: true })).toBeDisabled()
+    await dialog.locator('input[type=file]').setInputFiles(exported)
+    await pw(dialog).toContainText('It replaces the Review pair template')
+    await dialog.getByRole('button', { name: 'Replace Review pair' }).click()
+    await pw(dialog).toBeHidden()
+    expect(session.problems).toEqual([])
+  } finally {
+    for (const id of ['review-pair', 'review-copy'])
+      await instance.api(`/api/team-templates/${id}`, { method: 'DELETE' }).catch(() => {})
+    rmSync(folder, { recursive: true, force: true })
   }
 })
 

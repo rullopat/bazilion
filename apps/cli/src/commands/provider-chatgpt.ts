@@ -137,7 +137,7 @@ const openaiLoginCmd = defineCommand({
     console.log('')
     console.log('choose its models and switch it on in one step:')
     console.log('  bazilion provider connect openai-codex')
-    console.log('or under Setup, Models in the web UI.')
+    console.log('or under Setup → Models in the web UI.')
   },
 })
 

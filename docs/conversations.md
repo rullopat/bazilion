@@ -7,9 +7,11 @@ available to read, rename and continue.
 A conversation starts as `Conversation N` and takes its name from the first message you send in
 it (the first line, 60 characters at most), unless you named it yourself.
 
-- **Web:** the menu at the top right of the chat lists the Agent's conversations. Pick an earlier
-  one to read it; **Continue this conversation** makes it the active one. The menu also starts a
-  **New conversation** and renames the one on screen. `/new` in the composer opens the same menu.
+- **Web:** the menu at the top right of the chat lists the Agent's conversations, the newest
+  first; **Show older** at its end adds the next ones. Pick an earlier one to read it; **Continue
+  this conversation** makes it the active one. The menu also starts a **New conversation** and
+  renames the one on screen. `/new` in the composer starts a new conversation as that item does;
+  what you type after it (`/new Plan the launch`) waits in the field for the new conversation.
   A saved file in **Files** links to the conversation it came from.
 - **CLI:**
 
@@ -56,7 +58,10 @@ reread them too: when the summary leaves out a detail it needs, such as an exact
 your own words, it searches and reads them with `recall`, a step that shows as **Searched older
 messages for …** or **Reread older messages**. The same tool searches the Agent's other
 conversations, every message of them, and reads one, when you refer to something said or found
-there; it never sees another Agent's conversations. `/compact` does the same at once. The bar above the conversation says how full the window is, and
+there; it never sees another Agent's conversations. `/compact` does the same at once, and what
+you type after it (`/compact keep the budget figures`) tells the summary what to keep, as
+`bazilion agent chat-compact --instructions` does. The meter under the message box, at the
+right, says how full the window is (`41k / 272k`), and
 `bazilion agent chat-context <agent>` prints the same figure. A reply the full window would have
 cut short is redone after the summary.
 
