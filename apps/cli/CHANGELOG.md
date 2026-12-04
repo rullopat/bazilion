@@ -1,5 +1,26 @@
 # bazilion
 
+## 0.77.0
+
+### Minor Changes
+
+- [#175](https://github.com/rullopat/bazilion/pull/175) [`3e8c8d4`](https://github.com/rullopat/bazilion/commit/3e8c8d42ce913982fade25156b226d6dc64ed718) Thanks [@rullopat](https://github.com/rullopat)! - **The names 1.0 keeps.** Before 1.0 freezes the command line and the settings ([compatibility](docs/compatibility.md)), every command, flag, setting and value that meant two things, or kept an old name, now says one thing. Scripts need changing once; your home moves by itself (schema 13).
+
+  The command line:
+
+  - A flag a command does not take is refused, with exit status 2, as are a flag left without its value, words beyond a command's arguments, an unknown command and a missing argument. Before, `agent list --json` printed a table, a typo such as `--no-notfy` was dropped without a word, and `memory write t k We launch` stored "We".
+  - A command that deletes for good asks first on a terminal, and `--yes` skips the question. Without a terminal it is refused unless `--yes` is given, so a script says so and nothing waits for an answer: `agent rm`, `agent-template rm`, `skill rm`, `team rm`, `team-template rm`, `mcp rm`, `schedule rm`, `memory rm`, `agent secret rm`, `result rm`, `attention acknowledge-all`, `telegram pairing reset`, `provider disconnect`. `--force` now only overrides a safety check.
+  - Renamed: `agent delete` → `agent rm`; `agent-template delete` → `agent-template rm`; `agent-template update` → `agent-template edit` (settings, as `agent edit`); `agent-template edit --file SOUL.md` → `agent-template file edit <id> [SOUL.md]`, beside the new `agent-template file show` and `agent-template file set <id> <file> --file|--from-stdin|--text`; `agent chat-compact --force` → `--yes`; `agent skill add --allow-warnings` → `--force`; `agent secret set --from-file` → `--file`; `team-template spawn --user-md-file` → `--about-you-file`; `serve --port/--host` → `serve --daemon-port/--daemon-host`; `mcp add --args "a b"` → `--arg a --arg b`, each argument as it is; `result archive` → `result download --team|--agent|--conversation`; `inbox read` → `inbox mark-read`; `inbox exchanges <team>` and `inbox stop <exchange>` → `team exchange list|stop`; `memory read` → `memory show`; `queue remove` → `queue rm`; `provider models-set <name> <list>` → `provider models <name> <list>`; `notification settings|configure` → `telegram notices show|set`; `notification devices|remove-device` → `notification device list|rm`; `approval rules|rm` → `approval rule list|rm`; `login --clear` → `logout`; `attention acknowledge` needs no `--yes`.
+  - Keys stay off the command line: `login` asks for its token, `mcp add|set --env NAME` for the variable's value and `mcp add --ask-token` for the bearer token, without showing them.
+  - MCP commands take a server's name; `--agent` takes an id, a prefix or a name everywhere; `mcp show` and `result show` print text, and JSON with `--json`; `update --json` goes with `--check` only; piped `agent chat` exits non-zero when a line failed; hints say `bazilion open` or `bazilion dashboard`, not `serve`.
+  - A Team template file (`team-template export|import`) says `aboutYou` and each slot's `agentTemplate`; a file exported before is refused with what to rename.
+
+  Settings and values, moved in your home by the upgrade: `BAZILION_BROWSER_ATTACH=true|false` → `BAZILION_BROWSER=chrome|own`; `BAZILION_WEB_SEARCH_ROUTE` → `BAZILION_WEB_SEARCH`; `BAZILION_BASH_APPROVAL=dangerous` → `ask`. In the daemon's environment, change them by hand. Attention kinds `trigger_failure` → `schedule_failure` and `agent_loop_break` → `exchange_stopped` (stored acknowledgements and Telegram notice kinds move); saved results' `sessionId` → `conversationId` and `imageModel` → `model` in the API and `--json`.
+
+  Fixed: an update could wait forever while Bazilion's extension was connected: the extension connected again while the daemon was stopping, and held it open. A stopping daemon now ends every connection, and refuses the extension's. The update to this release still runs the old code: if **Updating…** stays for more than a few minutes, reload Bazilion's extension at `chrome://extensions`, and the update goes on.
+
+  New guide: schedules, messages between Agents and Team memory from the CLI.
+
 ## 0.76.0
 
 ### Minor Changes
