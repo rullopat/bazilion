@@ -8,7 +8,7 @@
 // 2880 px `-2x` file; the others one file at most 1440 px wide. Names limit the run to those.
 
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import type { Browser, Page } from 'playwright'
@@ -225,6 +225,48 @@ async function demoPictures(browser: Browser): Promise<void> {
     }
 
     await cancel(instance, [ids.scout, ids.quill])
+  } finally {
+    await instance.stop()
+    await model.close()
+  }
+}
+
+/**
+ * Developer tools: Dev's requests to the model over five turns, from a stand-in that reports what a
+ * prompt cache would read. Before the fourth, Dev's SOUL.md changes, so the fourth starts anew, as
+ * every turn did before 0.78.0 (issue #178); it is the one shown in detail.
+ */
+async function requestsPictures(browser: Browser): Promise<void> {
+  let known: Partial<DemoIds> = {}
+  const model = await startModelServer(
+    demoScripts(() => known),
+    { model: DEMO_MODEL, cache: true },
+  )
+  const instance = await startInstance({ modelUrl: model.url })
+  try {
+    const ids = await seedDemoBase(instance, await createLaunchSite(browser))
+    known = ids
+    await instance.api('/api/config/fields', {
+      method: 'PUT',
+      body: { values: { BAZILION_RECORD_REQUESTS: 'true' } },
+    })
+    for (const ask of [
+      'Does the toggle show in the mobile menu too?',
+      'Check the contrast of the dark colours.',
+      'Keep the transition under 200 ms.',
+    ])
+      await instance.chat(ids.dev, ask)
+    const soul = join(instance.home, 'agents', ids.dev, 'SOUL.md')
+    writeFileSync(soul, `${readFileSync(soul, 'utf8').trimEnd()}\n- Answer in short paragraphs.\n`)
+    for (const ask of ['Ship it behind a flag for now.', 'Write the release note line.'])
+      await instance.chat(ids.dev, ask)
+    const main = await session(browser, instance)
+    await main.go(`/?agent=${ids.dev}&section=requests`, 2000)
+    const sheet = main.page.getByRole('dialog', { name: /requests to the model$/ })
+    await sheet.getByRole('button', { name: /^Request 4:/ }).click()
+    await main.page.waitForTimeout(600)
+    await shoot(main.page, 'requests')
+    await main.close()
   } finally {
     await instance.stop()
     await model.close()
@@ -612,9 +654,11 @@ try {
     'phone-notify',
     'model-menu',
   ]
+  const developer = ['requests']
   if (demo.some(wanted)) await demoPictures(browser)
   if (setup.some(wanted)) await setupPictures(browser)
-  for (const name of [...demo, ...setup].filter(wanted)) toWebp(name)
+  if (developer.some(wanted)) await requestsPictures(browser)
+  for (const name of [...demo, ...setup, ...developer].filter(wanted)) toWebp(name)
   console.log(`pictures written to ${out}`)
 } finally {
   await browser.close()

@@ -82,6 +82,8 @@ import {
 } from '../worker/runtime.ts'
 import { branchOf, type ConversationHistory, contextUse, conversationHistory } from './history.ts'
 import { noteMessages, noteTurnMessage, unreadNote } from './message-notes.ts'
+import { recordModelRequests } from './request-recorder.ts'
+import { requestsDir } from './request-store.ts'
 import { readSessionFile, readSessionHeader } from './session-file.ts'
 import {
   CODEMODE,
@@ -163,6 +165,8 @@ export interface CreateBazilionSessionOptions {
   browser?: 'own' | 'yours'
   /** The Agent's own secrets, by name; their values are in `env`. */
   secrets?: readonly AgentSecretUse[]
+  /** Developer tools: keep each request to the model beside the conversation (BAZ-120). */
+  recordRequests?: boolean
 }
 
 /** One of the Agent's secrets in this turn: its value, from the environment, and its hosts. */
@@ -204,6 +208,8 @@ interface PiSessionSpec {
   toolReach?: boolean
   redactionSecrets: string[]
   refreshApiKey?: (providerName: string) => Promise<string>
+  /** The folder each request to the model is kept in, while Developer tools record them. */
+  recordRequests?: string
   /** Kept with the turn's message and told the model with it (message-notes.ts). */
   turnNote?: string
 }
@@ -321,6 +327,12 @@ async function openPiSession(spec: PiSessionSpec): Promise<BazilionSessionHandle
   redactToolResults(session, redactionSecrets)
   // Each message is given with when it was sent: the time is in no tool or prompt (#178).
   noteMessages(session)
+  const stopRecording = spec.recordRequests
+    ? recordModelRequests(session, {
+        dir: spec.recordRequests,
+        secrets: () => [...redactionSecrets, ...(spec.model.apiKey ? [spec.model.apiKey] : [])],
+      })
+    : () => {}
   let stopSurfacing = () => {}
   if (spec.toolReach) {
     restoreLoadedTools(session)
@@ -345,6 +357,7 @@ async function openPiSession(spec: PiSessionSpec): Promise<BazilionSessionHandle
     session,
     redactionSecrets,
     dispose: () => {
+      stopRecording()
       stopSurfacing()
       session.dispose()
     },
@@ -510,6 +523,9 @@ export async function createBazilionSession(
     toolReach: true,
     redactionSecrets,
     refreshApiKey: opts.refreshApiKey,
+    ...(opts.recordRequests
+      ? { recordRequests: requestsDir(paths.agentDir(agent.agent.id), opts.conversation.id) }
+      : {}),
     turnNote: unreadNote(opts.unreadMessages ?? 0),
   })
 }

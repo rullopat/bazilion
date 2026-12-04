@@ -165,6 +165,15 @@ test('backup create writes a tar.gz of the home around an online database snapsh
   writeFileSync(join(server.home, 'teams', 'default', 'browsers', 'notes.txt'), 'work product')
   mkdirSync(join(server.home, 'upgrades'), { recursive: true })
   writeFileSync(join(server.home, 'upgrades', 'bazilion-schema-1-old.db'), 'an older database')
+  mkdirSync(join(server.home, 'agents', 'agent-x', 'requests', 'conversation-1', 'parts'), {
+    recursive: true,
+  })
+  writeFileSync(
+    join(server.home, 'agents', 'agent-x', 'requests', 'conversation-1', 'a.json'),
+    '{}',
+  )
+  mkdirSync(join(server.home, 'agents', 'agent-x', 'uploads'), { recursive: true })
+  writeFileSync(join(server.home, 'agents', 'agent-x', 'uploads', 'requests'), 'an upload')
   expect(existsSync(join(server.home, 'bazilion.db-wal'))).toBe(true)
   expect(existsSync(join(server.home, DAEMON_PID_FILE))).toBe(true)
   // As a daemon on a port of its own writes it (this one's port is picked by the system).
@@ -198,6 +207,9 @@ test('backup create writes a tar.gz of the home around an online database snapsh
   expect(members.some((path) => path === 'browsers' || path.startsWith('browsers/'))).toBe(false)
   // Databases kept from before schema upgrades belong to this home, not to its backups.
   expect(members.some((path) => path === 'upgrades' || path.startsWith('upgrades/'))).toBe(false)
+  // The requests Developer tools recorded are a developer's record; a file of that name is not.
+  expect(members.some((path) => path.startsWith('agents/agent-x/requests'))).toBe(false)
+  expect(members).toContain('agents/agent-x/uploads/requests')
   rmSync(archive, { force: true })
 })
 

@@ -7,6 +7,7 @@
 // The registry is the single source of truth for the Tools page, for `bazilion config` and for
 // the field-write endpoints.
 
+import { RECORD_REQUESTS_SETTING } from '@bazilion/api-types'
 import { IMAGE_ROUTES } from './image-generation-config.ts'
 import { AUDIO_ROUTES, SPEECH_ROUTES, VIDEO_ROUTES } from './media-routes.ts'
 import { PROVIDERS } from './providers.ts'
@@ -598,6 +599,24 @@ export const SERVICES: ServiceDef[] = [
         description:
           'When it starts and once a day, Bazilion asks the npm registry for the latest release and says when there is one. It installs nothing by itself.',
         input: yesNo(true),
+      },
+    ],
+  },
+  // Developer tools, a card of the System page: each request a turn sends the model is kept, to be
+  // read under the conversation's Requests (lib/model-requests/, BAZ-120).
+  {
+    id: 'developer',
+    displayName: 'Developer tools',
+    category: 'system',
+    hint: 'What Bazilion sends the model, request by request.',
+    fields: [
+      {
+        envVar: RECORD_REQUESTS_SETTING,
+        kind: 'config',
+        label: 'Record requests to the model',
+        description:
+          'Each request a turn sends the model is kept with its conversation, to read under Requests: its tools, system prompt, messages and settings, and where it starts differently from the request before. Credentials Bazilion knows are left out. It takes about as much room again as the conversations.',
+        input: yesNo(false),
       },
     ],
   },

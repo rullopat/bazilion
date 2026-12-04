@@ -9,6 +9,9 @@ import type {
   ChromeExtensionStatus,
   CodingEnvironmentStatus,
   EnqueueUserInput,
+  ModelRequestDeleteResponse,
+  ModelRequestListResponse,
+  ModelRequestResponse,
   NotificationSettings,
   NotificationSettingsResponse,
   PushState,
@@ -159,6 +162,20 @@ export function createClient(cfg: ClientConfig) {
         request<{ removed: boolean }>('DELETE', `/api/push/devices/${encodeURIComponent(id)}`),
       test: (id?: string) =>
         request<PushTestResponse>('POST', '/api/push/test', id === undefined ? {} : { id }),
+    },
+    /** The requests to the model recorded in a conversation, while Developer tools are on. */
+    modelRequests: (agentId: string, conversationId: string) => {
+      const base = `/api/agents/${encodeURIComponent(agentId)}/conversations/${encodeURIComponent(conversationId)}/requests`
+      return {
+        list: () => request<ModelRequestListResponse>('GET', base),
+        /** `images`: the pictures in the body whole, not a note of each. */
+        get: (n: number, options: { images?: boolean } = {}) =>
+          request<ModelRequestResponse>(
+            'GET',
+            `${base}/${n}${options.images ? '?images=true' : ''}`,
+          ),
+        remove: () => request<ModelRequestDeleteResponse>('DELETE', base),
+      }
     },
     questions: (agentId: string) => {
       const base = `/api/agents/${encodeURIComponent(agentId)}/questions`

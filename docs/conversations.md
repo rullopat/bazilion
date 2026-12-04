@@ -9,8 +9,10 @@ it (the first line, 60 characters at most), unless you named it yourself.
 
 - **Web:** the menu at the top right of the chat lists the Agent's conversations, the newest
   first; **Show older** at its end adds the next ones. Pick an earlier one to read it; **Continue
-  this conversation** makes it the active one. The menu also starts a **New conversation** and
-  renames the one on screen. `/new` in the composer starts a new conversation as that item does;
+  this conversation** makes it the active one. The menu also starts a **New conversation**,
+  renames the one on screen, and shows its
+  [requests to the model](workspace.md#requests-to-the-model) while Developer tools are on or
+  it has some recorded. `/new` in the composer starts a new conversation as that item does;
   what you type after it (`/new Plan the launch`) waits in the field for the new conversation.
   A saved file in **Files** links to the conversation it came from.
 - **CLI:**
@@ -21,7 +23,10 @@ it (the first line, 60 characters at most), unless you named it yourself.
   bazilion conversation new <agent> [--title "Next task"]
   bazilion conversation rename <agent> <conversation-id> "Weekly report"
   bazilion conversation select <agent> <conversation-id>      # continue an earlier one
+  bazilion conversation requests list <agent> <conversation-id> # its requests to the model
   ```
+
+  `conversation requests` also has `show` and `rm` ([Developer tools](developer-tools.md)).
 
 What reaches an Agent goes to its active conversation: a message in the chat, the CLI or its
 Telegram topic ([one topic, many conversations](telegram.md#one-topic-many-conversations)), and
@@ -89,6 +94,9 @@ taken out of what a result shows.
 | `GET /api/agents/:id/conversations/:conversationId` | Its messages (409 when its history is unreadable) |
 | `PATCH /api/agents/:id/conversations/:conversationId` | `{title}`: 1–200 characters |
 | `POST /api/agents/:id/conversations/:conversationId/select` | Make it the active one (409 while a turn runs or when its history is unreadable) |
+| `GET`, `DELETE /api/agents/:id/conversations/:conversationId/requests` | The requests sent to the model, while [Developer tools](developer-tools.md) record them |
 
 The transcript of each conversation is Pi's session file `agents/<id>/sessions/<conversation-id>.jsonl`;
-the database keeps titles and which conversation is active. Backups include both.
+the database keeps titles and which conversation is active. Backups include both. The requests
+[Developer tools](developer-tools.md) record are in `agents/<id>/requests/<conversation-id>/`,
+which backups leave out.

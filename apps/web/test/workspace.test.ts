@@ -62,6 +62,10 @@ test('the workspace address keeps what it understands and drops the rest', () =>
 test('a sheet belongs to the Agent or to the Team', () => {
   expect(isAgentSection('schedules')).toBe(true)
   expect(isAgentSection('memory')).toBe(false)
+  // The requests of the conversation on screen are the Agent's: they go with it.
+  expect(isAgentSection('requests')).toBe(true)
+  expect(parseWorkspaceSearch({ agent: 'a1', section: 'requests' }).section).toBe('requests')
+  expect(withoutAgent({ agent: 'gone', section: 'requests' }).section).toBeUndefined()
   expect(isTeamSection('memory')).toBe(true)
   expect(isTeamSection('browser')).toBe(false)
 })

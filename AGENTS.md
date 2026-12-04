@@ -194,7 +194,7 @@ The home (`~/.bazilion`, or `BAZILION_HOME`):
 
 ```text
 bazilion.db  auth.json  daemon.pid  daemon.port
-agents/<id>/        SOUL.md IDENTITY.md [BOOTSTRAP.md] sessions/ uploads/
+agents/<id>/        SOUL.md IDENTITY.md [BOOTSTRAP.md] sessions/ uploads/ [requests/]
 chrome-extension/   Bazilion's extension for Chrome, and its connection.json
 teams/<slug>/       the Team workspace (or a symlink to a project), with memory/ (qmd notes)
 profiles/<id>/  skills/<name>/  browsers/<agent-id>/

@@ -64,6 +64,8 @@
   --color-foreground: var(--foreground);
   --color-background: var(--background);
   --color-chart-bar: var(--chart-bar);
+  --color-chart-cache: var(--chart-cache);
+  --color-chart-processed: var(--chart-processed);
 
   --radius-sm: 6px;
   --radius-md: 10px;
@@ -98,6 +100,10 @@
   --radius: 16px;
   /* A chart's one series: sapphire with enough chroma to read as a hue (checked, not guessed). */
   --chart-bar: #2f6fa0;
+  /* A prompt read from the provider's cache, and processed again (the Requests sheet): two hues
+     checked together for colour blindness and against the card, in each theme. */
+  --chart-cache: #2f6fa0;
+  --chart-processed: #e0621c;
   /* Scrollbars in the page's colours: the browser's own are grey, and light in the dark theme. */
   --scrollbar-thumb: #c9beb1; /* fawn */
 }
@@ -147,6 +153,8 @@
   --primary: #8cc3de;
   --primary-foreground: #0f0a07;
   --chart-bar: #62acdf;
+  --chart-cache: #4f9fd6;
+  --chart-processed: #e76624;
   --secondary: #302923;
   --secondary-foreground: #f5f0e8;
   --muted: #302923;

@@ -5,6 +5,31 @@
 
 import { useState } from 'react'
 
+/** Put text on the clipboard; false when the browser would not. */
+export async function copyText(value: string): Promise<boolean> {
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(value)
+      return true
+    }
+  } catch {
+    // fall through
+  }
+  const ta = document.createElement('textarea')
+  ta.value = value
+  ta.setAttribute('readonly', '')
+  ta.style.position = 'fixed'
+  ta.style.opacity = '0'
+  document.body.appendChild(ta)
+  ta.select()
+  let ok = false
+  try {
+    ok = document.execCommand('copy')
+  } catch {}
+  ta.remove()
+  return ok
+}
+
 interface Props {
   value: string
   className?: string
@@ -22,29 +47,7 @@ export function CopyButton({
 
   async function copy() {
     if (!value) return
-    let ok = false
-    try {
-      if (navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(value)
-        ok = true
-      }
-    } catch {
-      // fall through
-    }
-    if (!ok) {
-      const ta = document.createElement('textarea')
-      ta.value = value
-      ta.setAttribute('readonly', '')
-      ta.style.position = 'fixed'
-      ta.style.opacity = '0'
-      document.body.appendChild(ta)
-      ta.select()
-      try {
-        ok = document.execCommand('copy')
-      } catch {}
-      ta.remove()
-    }
-    if (ok) {
+    if (await copyText(value)) {
       setCopied(true)
       setTimeout(() => setCopied(false), 1000)
     }

@@ -56,13 +56,18 @@ Teams have no pages of their own: what used to be the Agent and Team pages is he
   full the model's window is (`41k / 272k`, amber past 80%; just the window until the first reply
   after a summary); its figures are never cut, on a phone too.
 - **The bar above it** names the Agent, its Team and its model, and holds the conversation menu:
-  read an earlier conversation, continue it, start a new one, rename one. It lists the newest
+  read an earlier conversation, continue it, start a new one, rename one, and **Requests to the
+  model** while Developer tools are on or the conversation has some recorded. It lists the newest
   conversations; **Show older** adds the next ones. An Agent that gave
   itself another name in its IDENTITY.md shows it too (`Sally · Sales Director`);
-  the Agent tab offers to make it its name. Within a Team every Agent has its own name.
+  the Agent tab offers to make it its name. Within a Team every Agent has its own name. In a
+  narrow column (beside the list and the side panel, or on a phone) what does not fit on the
+  bar's line goes to the next, in this order: the Agent and its Team, the model, then the
+  conversation menu with the panel button; none of them is cut.
 - **The side panel** has five tabs. **Agent**: model and reasoning, saved as soon as you pick
   them with an **Undo**; the Team it belongs to; the ways into its schedules, mailbox,
-  background jobs, helpers, skills, secrets, Telegram topic and browser. **Team**: members (left out beside a Team's own overview),
+  background jobs, helpers, skills, secrets, Telegram topic and browser, and its requests to the
+  model as the conversation menu has them. **Team**: members (left out beside a Team's own overview),
   About you in this Team (its own notes; [About you](about-you.md)), shared memory, settings,
   and the Team folder behind **Show the folder**.
   **Connections**: who may message whom and what they said lately. **Changes**: what the Team's
@@ -73,7 +78,7 @@ Teams have no pages of their own: what used to be the Agent and Team pages is he
   the Connections map ([Team Policy](team-policy.md)), Changes ([change review](change-review.md))
   and the Files gallery ([results](results.md)).
 - **Sheets** open over the workspace for the deeper pages: an Agent's schedules, mailbox,
-  jobs, helpers, skills, secrets, Telegram topic and browser; a Team's notes about you,
+  jobs, helpers, skills, secrets, Telegram topic, browser and requests to the model; a Team's notes about you,
   memory and settings (its name, which **Rename** changes, its folder, its Telegram topic names
   and **Save as a Team template**).
   They are built from the same cards and fields as Setup and Manage.
@@ -84,6 +89,26 @@ a dialog: Escape closes it and the page behind it cannot be reached until then. 
 sideways, keeping the open one in view. Above the list,
 **Waiting for you** names the Agents waiting on a question or a command, up to three, with a link
 to Attention for the rest.
+
+## Requests to the model
+
+With **Developer tools** on (Setup → System, `BAZILION_RECORD_REQUESTS`), Bazilion records what
+it sends the model, and **Requests to the model** in the conversation's menu (or the Agent tab)
+shows it for the conversation on screen. One bar per request, oldest first, splits its prompt
+tokens into those the provider read from its cache and those it processed again; a ▾ over a bar
+marks a start that changed, or another model, after which nothing could come from the cache. A
+turn whose first bar is processed whole lost the cache. Point at a bar, or move along them with
+the arrow keys, for its figures; a click or Enter opens it. The list says each request's time,
+model, prompt with its share from the cache, output, how long it took and to the first token,
+and how it started (`Same start`, `Changed at tools › schedule_add › description`). The request
+opened shows **Contents** (its tools, system prompt, messages and settings with their sizes,
+each opening to its value, and what changed since the request before), **Change** (where its
+start first differs from the request it was compared with, and the value there: the words both
+share at its start and at its end, and between them what it was, struck through, and what it is
+now, underlined) and **Body** (as sent, with **Copy** and **Download**). **Delete these
+requests** removes them; the conversation stays. The sheet loads again when the Agent's turn
+starts or ends. With Developer tools turned off, a conversation keeps what was recorded, and the
+menu and the Agent tab still lead to it, to read and to delete, until it is deleted.
 
 ## Live
 
@@ -173,7 +198,7 @@ Everything on screen is in the query string of `/`, so a link lands on the same 
 | `view` | `connections`, `changes` or `files`: a full-width view of the Team |
 | `conversation` | An earlier conversation to read |
 | `file`, `result`, `note` | The changed path, saved file or memory note that is selected |
-| `section` | The open sheet: `schedules`, `mailbox`, `jobs`, `helpers`, `skills`, `secrets`, `telegram`, `browser`, `user-md`, `memory`, `settings` |
+| `section` | The open sheet: `schedules`, `mailbox`, `jobs`, `helpers`, `skills`, `secrets`, `telegram`, `browser`, `requests`, `user-md`, `memory`, `settings` |
 
 [Attention](attention-notifications.md) items link here, for example
 `/?agent=<id>&section=schedules`. A link to an Agent that no longer exists says so above the

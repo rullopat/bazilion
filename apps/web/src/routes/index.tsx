@@ -13,6 +13,7 @@ import type {
   SessionHeadResponse,
   SessionMessagesResponse,
   SpeechStatusResponse,
+  SystemSettingsResponse,
   Team,
   TeamTemplate,
 } from '@bazilion/api-types'
@@ -38,6 +39,7 @@ import { getDialogFocusRestoreTarget, restoreDialogFocus } from '../components/D
 import { FilesView } from '../components/files/FilesView'
 import { StatusBadge } from '../components/Page'
 import { SidePanel } from '../components/panel/SidePanel'
+import { useRequestsShown } from '../components/requests/RequestsSheet'
 import { LiveNotice } from '../components/ui/parts'
 import { useAgentScreen } from '../components/workspace/agent-screen'
 import { ConversationHeader } from '../components/workspace/ConversationHeader'
@@ -54,6 +56,7 @@ import { TeamHome } from '../components/workspace/TeamHome'
 import { WaitingStrip } from '../components/workspace/WaitingStrip'
 import { ActivityProvider } from '../lib/activity'
 import { daemonClient } from '../lib/daemon-client'
+import { recordsRequests } from '../lib/model-requests'
 import { usePageTitle } from '../lib/page-title'
 import { isTyping, neighbour } from '../lib/shortcuts'
 import { useMediaQuery } from '../lib/use-resource'
@@ -104,17 +107,23 @@ const fetchWorkspace = createServerFn({ method: 'GET' })
   .validator((data: { agentId?: string }) => data)
   .handler(async ({ data }) => {
     const client = daemonClient()
-    const [agents, profiles, teamTemplates, teams, activity, speech] = await Promise.all([
-      client.get<Agent[]>('/api/agents?includeArchived=false'),
-      client.get<Profile[]>('/api/profiles'),
-      client.get<TeamTemplate[]>('/api/team-templates'),
-      client.get<Team[]>('/api/teams'),
-      client.get<ActivityResponse>('/api/activity'),
-      // Read aloud and dictation show only while their models are ready.
-      client
-        .get<SpeechStatusResponse>('/api/speech/status')
-        .catch((): SpeechStatusResponse => ({ speech: false, transcription: false })),
-    ])
+    const [agents, profiles, teamTemplates, teams, activity, speech, developerTools] =
+      await Promise.all([
+        client.get<Agent[]>('/api/agents?includeArchived=false'),
+        client.get<Profile[]>('/api/profiles'),
+        client.get<TeamTemplate[]>('/api/team-templates'),
+        client.get<Team[]>('/api/teams'),
+        client.get<ActivityResponse>('/api/activity'),
+        // Read aloud and dictation show only while their models are ready.
+        client
+          .get<SpeechStatusResponse>('/api/speech/status')
+          .catch((): SpeechStatusResponse => ({ speech: false, transcription: false })),
+        // Whether Developer tools record the requests sent to the model (useRequestsShown).
+        client
+          .get<SystemSettingsResponse>('/api/config/system')
+          .then(({ system }) => recordsRequests(system))
+          .catch(() => false),
+      ])
     let selected: SelectedAgent | null = null
     // An ?agent= id the daemon does not know: the page says so and drops it.
     let missingAgent: string | null = null
@@ -148,6 +157,7 @@ const fetchWorkspace = createServerFn({ method: 'GET' })
       missingAgent,
       activity: activity.agents,
       speech,
+      developerTools,
       openGroups: parseOpenGroupsCookie(getCookie(SIDEBAR_OPEN_GROUPS_COOKIE)),
       panel: parsePanelCookie(getCookie(PANEL_COOKIE)),
       railWidth: parseRailWidthCookie(getCookie(RAIL_WIDTH_COOKIE)),
@@ -319,6 +329,12 @@ function WorkspacePage() {
       : null,
     search,
   )
+  const requestsShown = useRequestsShown({
+    recording: data.developerTools,
+    agentId: open?.agent.id ?? null,
+    conversationId,
+    section: search.section,
+  })
 
   const workspace = useMemo(
     () => ({
@@ -331,6 +347,7 @@ function WorkspacePage() {
       conversationId,
       search,
       speech: data.speech,
+      requestsShown,
     }),
     [
       agents,
@@ -342,6 +359,7 @@ function WorkspacePage() {
       conversationId,
       search,
       data.speech,
+      requestsShown,
     ],
   )
 

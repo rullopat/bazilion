@@ -47,6 +47,8 @@ export interface AgentTurnWorkerSpec {
   secrets?: AgentSecretUse[]
   /** The browser this conversation works in (BAZ-102), as the daemon's browser host has it. */
   browser?: 'own' | 'yours'
+  /** Developer tools record each request to the model (`BAZILION_RECORD_REQUESTS`, BAZ-120). */
+  recordRequests?: boolean
 }
 
 /** One of the Agent's secrets, as a turn uses it. */

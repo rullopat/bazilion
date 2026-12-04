@@ -148,7 +148,8 @@ async function takeSnapshot(db: BazilionDb, holder?: string): Promise<BackupSnap
 /**
  * tar.gz of the home with the snapshot as `bazilion.db` and the `auth.json` taken with it. Left
  * out: the live database and its journals, the live `auth.json`, the pidfile and the port file,
- * qmd indexes (rebuilt from their Markdown) and browser profiles (they hold site logins).
+ * qmd indexes (rebuilt from their Markdown), browser profiles (they hold site logins) and the
+ * requests to the model Developer tools recorded.
  */
 export function createBackupArchive(paths: Paths, snapshot: BackupSnapshot) {
   const snapshotPath = resolve(snapshot.database)
@@ -174,6 +175,8 @@ export function createBackupArchive(paths: Paths, snapshot: BackupSnapshot) {
           entry === DAEMON_PID_FILE ||
           entry === DAEMON_PORT_FILE ||
           /^teams\/[^/]+\/memory\/\.qmd-index\.sqlite/.test(entry) ||
+          // The requests Developer tools recorded are a developer's record, not the home's work.
+          /^agents\/[^/]+\/requests(\/|$)/.test(entry) ||
           entry === 'browsers' ||
           entry.startsWith('browsers/') ||
           // The databases kept from before schema upgrades belong to this home, not to a backup.

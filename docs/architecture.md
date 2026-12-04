@@ -46,7 +46,7 @@ helpers (pidfile, schema), and CLI tests reach into the daemon for setup.
   auth.json                   # bootstrap token; the CLI's remote target after `bazilion login`
   daemon.pid                  # PID of the running daemon
   daemon.port                 # its port: the CLI sends its token there, and nowhere else
-  agents/<id>/                # SOUL.md IDENTITY.md [BOOTSTRAP.md], sessions/, uploads/
+  agents/<id>/                # SOUL.md IDENTITY.md [BOOTSTRAP.md], sessions/, uploads/, [requests/]
   teams/<slug>/               # Team workspace (a directory, or a symlink to a project); memory/
   profiles/<id>/              # Agent templates
   skills/<name>/              # SKILL.md and helper files
@@ -63,6 +63,7 @@ helpers (pidfile, schema), and CLI tests reach into the daemon for setup.
 | Team memory | `teams/<slug>/memory/` | `memory_*` tools, the Team's memory sheet in the web workspace, `bazilion memory`; the qmd index beside the notes is rebuilt from them |
 | Conversations | `agents/<id>/sessions/<id>.jsonl` | Pi; the database keeps titles and which one is active |
 | Uploaded files | `agents/<id>/uploads/` | The daemon, for non-image attachments |
+| Requests to the model | `agents/<id>/requests/<conversation-id>/` | The worker, while [Developer tools](developer-tools.md) record them; left out of backups |
 | Background jobs; videos and sounds being made | `agents/<id>/jobs/`, `agents/<id>/media/` | The daemon, so that a restart can still tell the Agent how they ended |
 | Saved results | `agent_results` | `deliver_file` and `image_generate` |
 | Messages, triggers, queue, policy, tokens, sessions | SQLite | The daemon |

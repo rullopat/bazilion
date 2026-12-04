@@ -112,19 +112,21 @@ export function teamLine(states: readonly AgentState[]): { shown: string; spoken
 }
 
 /**
- * Whether a turn ended between two readings of the feed: an Agent stopped working, or an idle
- * Agent's conversation or saved files moved on (a turn shorter than the time between readings).
+ * The Agents whose turn ended between two readings of the feed: one stopped working, or an idle
+ * one's conversation or saved files moved on (a turn shorter than the time between readings).
  */
-export function turnEnded(
+export function turnsEndedBetween(
   before: readonly AgentActivity[],
   after: readonly AgentActivity[],
-): boolean {
+): string[] {
   const known = new Map(before.map((activity) => [activity.agentId, activity]))
-  return after.some((now) => {
-    const was = known.get(now.agentId)
-    if (!was || now.working) return false
-    return was.working || was.lastActivityAt !== now.lastActivityAt || was.results !== now.results
-  })
+  return after
+    .filter((now) => {
+      const was = known.get(now.agentId)
+      if (!was || now.working) return false
+      return was.working || was.lastActivityAt !== now.lastActivityAt || was.results !== now.results
+    })
+    .map((now) => now.agentId)
 }
 
 interface ActivityValue {
@@ -132,6 +134,8 @@ interface ActivityValue {
   stateOf: (agentId: string) => AgentState
   /** Goes up each time any Agent's turn ends: reload what a turn may have changed. */
   turnsEnded: number
+  /** Goes up each time this Agent's turn ends: reload what only its turns change. */
+  turnsEndedOf: (agentId: string) => number
   refresh: () => void
 }
 
@@ -162,14 +166,21 @@ export function ActivityProvider({
   const [agents, setAgents] = useState(initial)
   const [seen, setSeen] = useState<Record<string, Seen> | null>(null)
   const [turnsEnded, setTurnsEnded] = useState(0)
+  const [endedOf, setEndedOf] = useState<ReadonlyMap<string, number>>(() => new Map())
   const lastRef = useRef(initial)
   const live = useLive()
 
   const apply = useCallback((next: AgentActivity[]) => {
-    const ended = turnEnded(lastRef.current, next)
+    const ended = turnsEndedBetween(lastRef.current, next)
     lastRef.current = next
     setAgents(next)
-    if (ended) setTurnsEnded((count) => count + 1)
+    if (ended.length === 0) return
+    setTurnsEnded((count) => count + 1)
+    setEndedOf((counts) => {
+      const updated = new Map(counts)
+      for (const agentId of ended) updated.set(agentId, (updated.get(agentId) ?? 0) + 1)
+      return updated
+    })
   }, [])
 
   const refresh = useCallback(() => {
@@ -236,9 +247,10 @@ export function ActivityProvider({
           (id) => names.get(id),
         ),
       turnsEnded,
+      turnsEndedOf: (agentId) => endedOf.get(agentId) ?? 0,
       refresh,
     }
-  }, [agents, seen, openAgentId, names, turnsEnded, refresh])
+  }, [agents, seen, openAgentId, names, turnsEnded, endedOf, refresh])
 
   return <ActivityContext.Provider value={value}>{children}</ActivityContext.Provider>
 }

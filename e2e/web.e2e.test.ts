@@ -150,6 +150,8 @@ function pages(): string[] {
     `/?agent=${ids.quill}&panel=files`,
     `/?agent=${ids.mira}&panel=agent&section=schedules`,
     `/?agent=${ids.mira}&panel=agent&section=jobs`,
+    // With Developer tools off and nothing recorded: where to turn them on.
+    `/?agent=${ids.mira}&section=requests`,
     `/?agent=${ids.dev}&view=changes`,
     `/?agent=${ids.mira}&view=connections`,
     '/?team=launch',
@@ -295,7 +297,9 @@ test('a question asked elsewhere reaches the open page at once, without polling'
       questionMode: 'web',
     })
     .catch(() => {})
-  await pw(waiting).toContainText('Waiting for you: a question', { timeout: 5_000 })
+  // The first turn of the run starts a worker on a cold machine, so it may take a while to ask; that
+  // the page learns of it without polling is what `polled` holds.
+  await pw(waiting).toContainText('Waiting for you: a question', { timeout: 15_000 })
   await pw(session.page.getByRole('link', { name: /Attention.*1 open item/ })).toBeVisible()
   await pw(session.page).toHaveTitle(/^\(1\) /)
   await session.page.waitForTimeout(4_000)
@@ -1764,16 +1768,111 @@ test('a compacted conversation keeps its earlier messages under a divider, the A
     if (!box) throw new Error(`no meter at ${width}`)
     expect(box.x + box.width, `width ${width}`).toBeLessThanOrEqual(width)
     if (width >= 1024) {
-      const bar = page.getByRole('heading', { name: 'Dev', level: 1 }).locator('xpath=..')
+      // The bar is the heading's grandparent: the Agent and its Team are one group in it.
+      const bar = page.getByRole('heading', { name: 'Dev', level: 1 }).locator('xpath=../..')
       const button = page.getByRole('link', { name: /side panel/ })
       const [barBox, buttonBox] = [await bar.boundingBox(), await button.boundingBox()]
       if (!barBox || !buttonBox) throw new Error(`no bar at ${width}`)
       expect(buttonBox.x + buttonBox.width, `width ${width}`).toBeLessThanOrEqual(
         barBox.x + barBox.width,
       )
+      // A short name takes no more room than it needs: the Team follows its last letter after the
+      // bar's gap, not after a wider box.
+      const nameEnd = await page
+        .getByRole('heading', { name: 'Dev', level: 1 })
+        .evaluate((element) => {
+          const range = element.ownerDocument.createRange()
+          range.selectNodeContents(element)
+          return range.getBoundingClientRect().right
+        })
+      const teamBox = await bar.getByRole('link', { name: 'Launch', exact: true }).boundingBox()
+      if (!teamBox) throw new Error(`no Team at ${width}`)
+      expect(teamBox.x - nameEnd, `the gap after the name at ${width}`).toBeLessThanOrEqual(11)
     }
   }
   expect(session.problems).toEqual([])
+})
+
+test('the bar above a conversation keeps every control whole with long names, at every width', async () => {
+  await instance.api('/api/teams', { body: { id: 'planning', name: 'Business Planning Office' } })
+  const { agent } = await instance.api<{ agent: { id: string } }>('/api/agents', {
+    body: { profileId: 'default', name: 'Business Plan Coordinator', teamId: 'planning' },
+  })
+  try {
+    await instance.api(`/api/agents/${agent.id}/conversations`, {
+      body: { title: 'Kickoff: market research and the first investor deck' },
+    })
+    const session = await open()
+    const page = session.page
+    // Beside the side panel at laptop and desktop widths, the list at its usual width and as wide
+    // as it goes; without the panel; on a tablet and on a phone.
+    for (const [width, panel, rail] of [
+      [1280, true, 18],
+      [1280, true, 32],
+      [1366, true, 18],
+      [1440, true, 18],
+      [1536, true, 26],
+      [1920, true, 32],
+      [1280, false, 18],
+      [1024, false, 18],
+      [820, false, 18],
+      [390, false, 18],
+    ] as const) {
+      const at = `width ${width}, list ${rail}rem${panel ? ', panel' : ''}`
+      await session.context.addCookies([
+        { name: 'bz_rail_width', value: String(rail), domain: '127.0.0.1', path: '/' },
+      ])
+      await page.setViewportSize({ width, height: width < 600 ? 844 : 900 })
+      await session.go(`/?agent=${agent.id}${panel ? '&panel=agent' : ''}`)
+      const name = page.getByRole('heading', { name: 'Business Plan Coordinator', level: 1 })
+      await pw(name, at).toBeVisible()
+      // The bar is the heading's grandparent: the Agent and its Team are one group in it.
+      const bar = name.locator('xpath=../..')
+      const sizes = await bar.evaluate((element) => {
+        const box = element.getBoundingClientRect()
+        const controls = [...element.querySelectorAll('a, button')].map((control) => {
+          const own = control.getBoundingClientRect()
+          const text = control.querySelector('span.truncate') ?? control
+          const label = control.getAttribute('aria-label') ?? control.textContent ?? ''
+          // Whether the control is what shows at its own middle: nothing covers or clips it.
+          const middle = element.ownerDocument.elementFromPoint(
+            own.x + own.width / 2,
+            own.y + own.height / 2,
+          )
+          return {
+            label,
+            hidden: own.width === 0,
+            inside: own.left >= box.left - 0.5 && own.right <= box.right + 0.5,
+            onTop: !!middle && control.contains(middle),
+            textWidth: text.clientWidth,
+            whole: text.scrollWidth <= text.clientWidth + 1,
+          }
+        })
+        const heading = element.querySelector('h1')
+        return { controls, name: heading?.clientWidth ?? 0 }
+      })
+      const shown = sizes.controls.filter((control) => !control.hidden)
+      for (const control of shown) {
+        expect(control.inside, `${control.label} is in the bar at ${at}`).toBe(true)
+        expect(control.onTop, `${control.label} is not covered at ${at}`).toBe(true)
+      }
+      const find = (pattern: RegExp) => shown.find((control) => pattern.test(control.label))
+      // The panel button is there whole; the Team, the model and the conversation each show some
+      // of their names, never an empty pill; the model shows whole.
+      expect(find(/side panel/), `the panel button at ${at}`).toBeTruthy()
+      const team = find(/^Business Planning Office$/)
+      expect(team?.textWidth ?? 0, `the Team's name at ${at}`).toBeGreaterThanOrEqual(24)
+      const menu = find(/conversations$/)
+      expect(menu?.textWidth ?? 0, `the conversation's title at ${at}`).toBeGreaterThanOrEqual(48)
+      const model = find(/^paper-coder-32b/)
+      if (width >= 640) expect(model?.whole, `the model's name at ${at}`).toBe(true)
+      expect(sizes.name, `the Agent's name at ${at}`).toBeGreaterThanOrEqual(80)
+    }
+    expect(session.problems).toEqual([])
+  } finally {
+    await instance.api(`/api/agents/${agent.id}`, { method: 'DELETE' }).catch(() => {})
+    await instance.api('/api/teams/planning', { method: 'DELETE' }).catch(() => {})
+  }
 })
 
 test('an Agent finds a connection’s tools when it needs them, runs one script for several calls, and each message has its time', async () => {
@@ -2251,5 +2350,146 @@ test('a schedule added quiet says so, and is told again from its menu', async ()
     const { triggers } = await instance.api<{ triggers: Array<{ id: string }> }>(path)
     for (const trigger of triggers)
       await instance.api(`/api/triggers/${trigger.id}`, { method: 'DELETE' })
+  }
+})
+
+test('Developer tools record the requests sent to the model, and the conversation’s Requests sheet shows them', async () => {
+  const { agent } = await instance.api<{ agent: { id: string } }>('/api/agents', {
+    body: { profileId: 'default', name: 'Probe', teamId: 'research' },
+  })
+  const session = await open()
+  const page = session.page
+  try {
+    // Off by default: switched on under Setup → System.
+    await session.go('/config/system')
+    const card = page.getByRole('region', { name: 'Developer tools' })
+    const record = card.getByRole('switch', { name: 'Record requests to the model' })
+    await pw(record).toHaveAttribute('aria-checked', 'false')
+    await record.click()
+    await pw(record).toHaveAttribute('aria-checked', 'true')
+    await pw(card).toContainText('Recording')
+
+    // The Agent tab has a way in now, beside the Agent's other sheets.
+    await session.go(`/?agent=${agent.id}&panel=agent`, 1500)
+    await pw(page.getByRole('link', { name: /Requests to the model/ })).toBeVisible()
+
+    const log = page.getByRole('log', { name: 'Conversation with Probe' })
+    const composer = page.getByPlaceholder('Message Probe')
+    await composer.fill('Hello, Probe.')
+    await composer.press('Enter')
+    await pw(log.getByText('Noted. Tell me what you would like me to do next.')).toBeVisible({
+      timeout: 20_000,
+    })
+
+    // From the conversation's menu.
+    await page.getByRole('button', { name: /conversations$/ }).click()
+    await page.getByRole('menuitem', { name: 'Requests to the model' }).click()
+    const sheet = page.getByRole('dialog', { name: 'Probe’s requests to the model' })
+    const bars = sheet.getByRole('toolbar', { name: 'Prompt tokens of each request, oldest first' })
+    await pw(bars.getByRole('button')).toHaveCount(1)
+    await pw(
+      bars.getByRole('button', { name: /^Request 1: .* prompt tokens.*First request\.$/ }),
+    ).toBeVisible()
+    const list = sheet.getByRole('list', { name: 'Requests, oldest first' })
+    await pw(list.getByRole('listitem')).toHaveCount(1)
+    await pw(list).toContainText('First request')
+
+    // The newest in detail: its parts, each opening to its value, and the body as sent.
+    const detail = sheet.getByRole('region', { name: 'Request 1', exact: true })
+    await pw(detail).toContainText('paper-coder-32b')
+    for (const part of [/^Tools \(\d+\)$/, 'System prompt', /^Messages \(\d+\)$/, 'Settings'])
+      await pw(detail.getByRole('region', { name: part })).toBeVisible()
+    const tools = detail.getByRole('region', { name: /^Tools \(/ })
+    await tools.getByRole('button').first().click()
+    await pw(tools.getByRole('region', { name: /, as sent$/ })).toContainText('"name"')
+    await detail.getByRole('button', { name: 'Body', exact: true }).click()
+    const body = detail.getByRole('region', { name: 'The body as sent' })
+    await pw(body).toContainText('"messages"')
+    await pw(body).toContainText('Hello, Probe.')
+    const [download] = await Promise.all([
+      page.waitForEvent('download'),
+      detail.getByRole('button', { name: 'Download request-1.json' }).click(),
+    ])
+    expect(download.suggestedFilename()).toBe('request-1.json')
+    await page.evaluate(ANIMATIONS_OVER)
+    expect(await accessibilityProblems(page, 'the Requests sheet')).toEqual([])
+
+    // A turn while the sheet is open: its request comes in when it ends, and starts as the one
+    // before did, so the provider could read all of that from its cache (issue #178).
+    await instance.chat(agent.id, 'And once more.')
+    await pw(bars.getByRole('button')).toHaveCount(2, { timeout: 15_000 })
+    await pw(list.getByRole('listitem').nth(1)).toContainText('Same start')
+
+    // The keyboard: every control of the sheet shows it has the focus, the bars are one stop
+    // that the arrow keys move along, and Enter shows the one they are on.
+    await bars.getByRole('button', { name: /^Request 2:/ }).focus()
+    await page.keyboard.press('ArrowLeft')
+    expect(await page.evaluate(FOCUSED_ON)).toMatch(/^Request 1:/)
+    await page.keyboard.press('Enter')
+    await pw(detail).toBeVisible()
+    const seen = new Set<string>()
+    const unmarked: string[] = []
+    for (let step = 0; step < 80; step++) {
+      await page.keyboard.press('Tab')
+      const focused = (await page.evaluate(FOCUSED)) as {
+        key: string
+        name: string
+        marked: boolean
+      } | null
+      if (!focused || seen.has(focused.key)) break
+      seen.add(focused.key)
+      if (!focused.marked) unmarked.push(focused.name)
+    }
+    expect(seen.size).toBeGreaterThan(5)
+    expect(unmarked).toEqual([])
+
+    // Dark.
+    const dark = await open({ dark: true })
+    await dark.go(`/?agent=${agent.id}&section=requests`, 1500)
+    await pw(
+      dark.page.getByRole('toolbar', { name: /^Prompt tokens/ }).getByRole('button'),
+    ).toHaveCount(2)
+    await dark.page.evaluate(ANIMATIONS_OVER)
+    expect(await accessibilityProblems(dark.page, 'dark the Requests sheet')).toEqual([])
+    expect(dark.problems).toEqual([])
+
+    // Turned off, what was recorded stays: the Agent tab and the conversation's menu still lead
+    // to it, to read and to delete.
+    await page.keyboard.press('Escape')
+    await pw(sheet).toBeHidden()
+    await session.go('/config/system')
+    await record.click()
+    await pw(record).toHaveAttribute('aria-checked', 'false')
+    await pw(card).toContainText('Off')
+    await session.go(`/?agent=${agent.id}&panel=agent`, 1500)
+    const fromAgentTab = page.getByRole('link', { name: /Requests to the model/ })
+    await pw(fromAgentTab).toBeVisible()
+    await page.getByRole('button', { name: /conversations$/ }).click()
+    await page.getByRole('menuitem', { name: 'Requests to the model' }).click()
+    await pw(sheet).toContainText('These were recorded while they were on; new requests are not.')
+    await pw(bars.getByRole('button')).toHaveCount(2)
+    await page.evaluate(ANIMATIONS_OVER)
+    expect(await accessibilityProblems(page, 'the Requests sheet, recording off')).toEqual([])
+
+    // Deleted after a confirmation: the conversation stays, and the ways in go with them.
+    await sheet.getByRole('button', { name: 'Delete these requests' }).click()
+    const confirm = page.getByRole('dialog', { name: 'Delete these requests?' })
+    await confirm.getByRole('button', { name: 'Delete requests' }).click()
+    await pw(sheet).toContainText('to record each request Bazilion sends the model')
+    await page.keyboard.press('Escape')
+    await pw(sheet).toBeHidden()
+    await pw(log.getByText('Hello, Probe.')).toBeVisible()
+    await pw(fromAgentTab).toBeHidden()
+    await page.getByRole('button', { name: /conversations$/ }).click()
+    await pw(page.getByRole('menuitem', { name: 'New conversation' })).toBeVisible()
+    await pw(page.getByRole('menuitem', { name: 'Requests to the model' })).toHaveCount(0)
+    await page.keyboard.press('Escape')
+    expect(session.problems).toEqual([])
+  } finally {
+    await instance.api('/api/config/fields', {
+      method: 'PUT',
+      body: { values: { BAZILION_RECORD_REQUESTS: '' } },
+    })
+    await instance.api(`/api/agents/${agent.id}`, { method: 'DELETE' })
   }
 })

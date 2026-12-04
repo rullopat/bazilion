@@ -50,6 +50,7 @@ import { createJobHost } from './jobs.ts'
 import { resolveMcpForTurn } from './mcp/resolve.ts'
 import { mediaHosts } from './media-host.ts'
 import { createDbMessagingHost } from './messaging-host.ts'
+import { recordingRequests } from './model-requests/index.ts'
 import { notifyTurnEnd, turnReply } from './push/notifier.ts'
 import { questionRegistry } from './questions.ts'
 import { createRecallHost } from './recall-host.ts'
@@ -158,6 +159,8 @@ export async function* runAgentTurn(turn: PreparedAgentTurn): AsyncGenerator<Cha
         unreadMessages: messageRepo.unreadQuietCount(db, agentId),
         secrets: secrets.map(({ name, hosts }) => ({ name, hosts })),
         ...(browser ? { browser } : {}),
+        // Developer tools: the worker keeps each request it hands the provider (BAZ-120).
+        ...(recordingRequests(env) ? { recordRequests: true } : {}),
       },
       {
         env: { ...env, ...secretEnv },

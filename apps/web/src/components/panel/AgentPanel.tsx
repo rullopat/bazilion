@@ -16,6 +16,7 @@ import {
   Inbox,
   KeyRound,
   type LucideIcon,
+  ScanSearch,
   Send,
   Sparkles,
   SquareTerminal,
@@ -41,7 +42,7 @@ import { PanelGroup, PanelHeading } from './SidePanel'
 
 export function AgentPanel({ agent: resolved }: { agent: ResolvedAgent }) {
   const { agent } = resolved
-  const { teams, to, search } = useWorkspace()
+  const { teams, to, search, requestsShown } = useWorkspace()
   const activity = useActivity()
   const router = useRouter()
   const hydrated = useHydrated()
@@ -163,6 +164,17 @@ export function AgentPanel({ agent: resolved }: { agent: ResolvedAgent }) {
         ]
       : []),
     { section: 'browser', icon: Globe, label: 'Browser', detail: 'Session and saved profile' },
+    // While Developer tools record them (Setup → System), or the conversation keeps some.
+    ...(requestsShown
+      ? [
+          {
+            section: 'requests' as const,
+            icon: ScanSearch,
+            label: 'Requests to the model',
+            detail: 'This conversation',
+          },
+        ]
+      : []),
   ]
 
   return (
