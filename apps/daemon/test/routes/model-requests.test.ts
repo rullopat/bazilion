@@ -15,7 +15,12 @@ import * as providerModels from '../../src/core/repos/providerModels.ts'
 import * as providerState from '../../src/core/repos/providerState.ts'
 import * as webTokens from '../../src/core/repos/webTokens.ts'
 import { unregisterAgent } from '../../src/lib/agent-cancel.ts'
-import { appendRequestLine, requestsDir, storeBody } from '../../src/runtime/pi/request-store.ts'
+import {
+  appendRequestLine,
+  makePrivateDir,
+  requestsDir,
+  storeBody,
+} from '../../src/runtime/pi/request-store.ts'
 import { makeTestEnv, type TestEnv } from '../core/helpers.ts'
 
 let env: TestEnv
@@ -50,6 +55,7 @@ const picture = Buffer.from('twelve bytes').toString('base64')
 /** Two requests of a conversation, as the worker keeps them: the second adds a message. */
 function recordTwo(conversationId: string): string {
   const dir = requestsDir(env.paths.agentDir(agentId), conversationId)
+  makePrivateDir(dir)
   const known = new Set<string>()
   const body = (messages: unknown[]) => ({
     model: 'test',
