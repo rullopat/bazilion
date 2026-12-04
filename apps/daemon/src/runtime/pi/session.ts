@@ -81,9 +81,9 @@ import {
   secretForms,
 } from '../worker/runtime.ts'
 import { branchOf, type ConversationHistory, contextUse, conversationHistory } from './history.ts'
+import { noteMessages, noteTurnMessage, unreadNote } from './message-notes.ts'
 import { recordModelRequests } from './request-recorder.ts'
 import { requestsDir } from './request-store.ts'
-import { noteMessages, noteTurnMessage, unreadNote } from './message-notes.ts'
 import { readSessionFile, readSessionHeader } from './session-file.ts'
 import {
   CODEMODE,
