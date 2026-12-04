@@ -22,7 +22,6 @@ import {
   NewerDatabaseError,
   resolvePaths,
 } from './core/index.ts'
-import { stopAgentTurns } from './lib/agent-cancel.ts'
 import { removeBackupSnapshots, removeStaleBackupSnapshots } from './lib/backup.ts'
 import { isBrowserEnabled, resolveBrowserConfig } from './lib/browser/config.ts'
 import {
@@ -35,14 +34,13 @@ import { acceptChromeExtension } from './lib/browser/extension-link.ts'
 import { prepareBrowser } from './lib/browser/install.ts'
 import { closeCtxForShutdown, getCtx, IncompatibleBootstrapIdentityError } from './lib/ctx.ts'
 import { claimDaemonPidFile } from './lib/daemon-liveness.ts'
-import { stopAllHelpers } from './lib/helpers.ts'
-import { recoverJobs, stopAllJobs } from './lib/jobs.ts'
-import { recoverMedia, stopAllMedia } from './lib/media/background.ts'
+import { stopDaemonWork } from './lib/daemon-stop.ts'
+import { recoverJobs } from './lib/jobs.ts'
+import { recoverMedia } from './lib/media/background.ts'
 import { startNotifications } from './lib/notifications.ts'
 import { startPushNotifier } from './lib/push/notifier.ts'
-import { shutdownResources } from './lib/resources.ts'
 import { startScheduledBackups } from './lib/scheduled-backup.ts'
-import { startScheduler, stopScheduler } from './lib/scheduler.ts'
+import { startScheduler } from './lib/scheduler.ts'
 import { isTelegramBotRunning, maybeStartTelegramBot, stopTelegramBot } from './lib/telegram/bot.ts'
 import { startUpdates, stopUpdates } from './lib/update.ts'
 import { startUserQueuePump } from './lib/user-queue.ts'
@@ -183,22 +181,10 @@ const shutdown = (reason: NodeJS.Signals | 'update'): void => {
   stopUpdates()
   notificationPump?.stop()
   pushNotifier?.stop()
-  const schedulerStop = stopScheduler()
-  const turnsStop = stopAgentTurns()
-  // Background jobs stop with the daemon; the next start tells their Agents.
-  // Helpers are turns of their own; they stop with the daemon, as the Agents' turns do.
-  const helpersStop = stopAllHelpers().catch((e) =>
-    console.error('helpers: stop on shutdown failed:', e instanceof Error ? e.message : e),
-  )
-  const jobsStop = stopAllJobs(resolvePaths()).catch((e) =>
-    console.error('jobs: stop on shutdown failed:', e instanceof Error ? e.message : e),
-  )
-  // Videos and sounds being made are given up; the next start tells their Agents.
-  stopAllMedia()
-  const queueStop = queuePump?.stop() ?? Promise.resolve()
-  // A scheduled backup being written ends here, with no unfinished file left; the next start
-  // makes it.
-  const backupStop = backupPump?.stop() ?? Promise.resolve()
+  // Turns, helpers, jobs, media, the scheduler, the follow-up queue and a scheduled backup being
+  // written; once they have ended, browsers (the Agents' tabs in the owner's Chrome stay open),
+  // the link to Chrome and MCP servers (lib/daemon-stop.ts).
+  const resourcesStop = stopDaemonWork(resolvePaths(), [queuePump, backupPump])
   console.log(
     reason === 'update'
       ? '\nbazilion daemon is stopping for the update…'
@@ -213,19 +199,6 @@ const shutdown = (reason: NodeJS.Signals | 'update'): void => {
         console.error('telegram: stop on shutdown failed:', e instanceof Error ? e.message : e),
       )
     : Promise.resolve()
-  // Settle the scheduler, the follow-up queue and registered workers while IPC hosts and the DB
-  // remain available.
-  const resourcesStop = Promise.all([
-    schedulerStop,
-    turnsStop,
-    queueStop,
-    jobsStop,
-    helpersStop,
-    backupStop,
-  ])
-    // Browsers, the connection to the owner's Chrome (whose Agent tabs stay open), MCP servers.
-    .then(() => shutdownResources())
-    .catch((e) => console.error('resources: shutdown failed:', e instanceof Error ? e.message : e))
   Promise.race([
     Promise.all([botStop, resourcesStop]),
     new Promise((r) => setTimeout(r, 30_000)), // hard cap: don't wait forever

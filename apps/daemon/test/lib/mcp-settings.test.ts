@@ -72,6 +72,28 @@ test('verbs that run, pay for, close or click ask first; the same words as names
     'like_post',
     'trigger_workflow',
     'exec',
+    // The editing tools of common servers: a read word before `replace` makes it no less one.
+    'search_and_replace',
+    'find_and_replace',
+    'findAndReplace',
+    'search_replace',
+    // Two names joined by `and`: either one that sends or changes something says so.
+    'find_and_click',
+    'get_and_run',
+    'show_and_apply',
+    'query_and_execute',
+    // Runs code in the page, carries data out in an address, accepts a prompt.
+    'browser_evaluate',
+    'evaluate_script',
+    'browser_navigate',
+    'navigate_page',
+    'browser_handle_dialog',
+    'finalize_invoice',
+    'fork_repository',
+    'star_repository',
+    'transition_issue',
+    'trade',
+    'swap_tokens',
   ])
     expect(looksOutward(name), name).toBe(true)
   for (const name of [
@@ -97,6 +119,19 @@ test('verbs that run, pay for, close or click ask first; the same words as names
     'get_pay_period',
     'get_execution',
     'resolve-library-id',
+    'get_tweet',
+    'get_deploy',
+    'get_refund',
+    'get_trade',
+    'list_trades',
+    'get_transition',
+    'get_star_count',
+    'get_user_handle',
+    'get_checkout_session',
+    'get_purchase',
+    'get_fork',
+    'get_comment_and_reactions',
+    'list_orders_and_refunds',
   ])
     expect(looksOutward(name), name).toBe(false)
 })

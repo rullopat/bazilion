@@ -142,82 +142,96 @@ const OUTWARD = new Set([
   'decline',
 ])
 
-// Verbs that send, run, pay for or change something, and that also name things: `run_command` and
-// `get_run`, `place_order` and `list_order_items`, `browser_type` and `get_type`. One counts where
-// it stands as the verb: not after a word that reads (`get_run_logs`), nor right before one that
-// ends the name (`order_get`, `type_list`).
+// Verbs that run something, pay, approve or change it, carry data out or act in a page: they count
+// wherever they stand (`search_and_replace`, `browser_evaluate`, `navigate_page`).
 const OUTWARD_VERB = new Set([
-  'push',
-  'deploy',
   'execute',
   'exec',
-  'run',
+  'evaluate',
   'rerun',
   'apply',
-  'drop',
   'submit',
+  'navigate',
+  'finalize',
+  'buy',
+  'sell',
+  'withdraw',
+  'approve',
+  'reject',
+  'reopen',
+  'restart',
+  'reboot',
+  'terminate',
+  'destroy',
+  'purge',
+  'revert',
+  'replace',
+  'uninstall',
+  'enable',
+  'disable',
+  'invoke',
+  'notify',
+  'revoke',
+  'unlock',
+  'unblock',
+  'mute',
+  'unfollow',
+  'subscribe',
+  'unsubscribe',
+  'unlike',
+  'react',
+  'retweet',
+])
+
+// Verbs of the same kind that also name things: `run_command` and `get_run`, `place_order` and
+// `list_order_items`, `browser_type` and `get_type`, `tweet` and `get_tweet`. One counts where it
+// stands as the verb: not after a word that reads (`get_run_logs`), nor right before one that ends
+// the name (`order_get`, `type_list`).
+const NOUN_VERB = new Set([
+  'push',
+  'deploy',
+  'run',
+  'drop',
   'pay',
   'purchase',
   'order',
-  'buy',
-  'sell',
   'book',
   'reserve',
   'checkout',
   'charge',
   'refund',
-  'withdraw',
-  'approve',
-  'reject',
+  'trade',
+  'swap',
   'close',
-  'reopen',
   'comment',
   'commit',
+  'fork',
+  'star',
+  'transition',
   'click',
   'type',
   'fill',
   'press',
+  'handle',
   'sign',
   'start',
   'stop',
-  'restart',
-  'reboot',
-  'terminate',
   'kill',
-  'destroy',
-  'purge',
   'reset',
-  'revert',
   'rollback',
   'restore',
-  'replace',
   'save',
   'install',
-  'uninstall',
-  'enable',
-  'disable',
   'trigger',
-  'invoke',
   'dispatch',
-  'notify',
   'grant',
-  'revoke',
   'lock',
-  'unlock',
   'block',
-  'unblock',
   'ban',
-  'mute',
   'follow',
-  'unfollow',
-  'subscribe',
-  'unsubscribe',
   'like',
-  'unlike',
-  'react',
   'vote',
   'tweet',
-  'retweet',
 ])
 
 // HTTP methods some servers put in tool names (`API-post-search` reads; `API-patch-page` writes).
@@ -242,25 +256,39 @@ const READ = new Set([
 // verb before it does (`run_query`).
 const TRAILING_READ = new Set([...READ].filter((word) => word !== 'search' && word !== 'query'))
 
-/** Whether `words[index]`, one of OUTWARD_VERB, stands as the name's verb. */
+/** Whether `words[index]`, one of NOUN_VERB, stands as the name's verb. */
 function standsAsVerb(words: string[], index: number): boolean {
   if (words.slice(0, index).some((word) => READ.has(word))) return false
   const last = words.length - 1
   return !(index === last - 1 && TRAILING_READ.has(words[last] ?? ''))
 }
 
-/** Whether a tool's name says it sends or changes something outside. */
+/** Whether one name, without `and`, says it sends or changes something outside. */
+function namesOutward(words: string[]): boolean {
+  if (words.some((word) => OUTWARD_VERB.has(word))) return true
+  if (words.some((word, index) => NOUN_VERB.has(word) && standsAsVerb(words, index))) return true
+  const outward = words.filter((word) => OUTWARD.has(word))
+  if (outward.length === 0) return false
+  // A search or a query sent as a POST changes nothing.
+  return !(outward.every((word) => METHOD.has(word)) && words.some((word) => READ.has(word)))
+}
+
+/**
+ * Whether a tool's name says it sends or changes something outside. A name joined by `and`
+ * (`find_and_replace`, `query_and_execute`) is two names: either one that does says so.
+ */
 export function looksOutward(toolName: string): boolean {
   const words = toolName
     .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
     .toLowerCase()
     .split(/[-_.\s]+/)
     .filter(Boolean)
-  if (words.some((word, index) => OUTWARD_VERB.has(word) && standsAsVerb(words, index))) return true
-  const outward = words.filter((word) => OUTWARD.has(word))
-  if (outward.length === 0) return false
-  // A search or a query sent as a POST changes nothing.
-  return !(outward.every((word) => METHOD.has(word)) && words.some((word) => READ.has(word)))
+  const names: string[][] = [[]]
+  for (const word of words) {
+    if (word === 'and') names.push([])
+    else names[names.length - 1]?.push(word)
+  }
+  return names.some((name) => name.length > 0 && namesOutward(name))
 }
 
 /** Whether this tool of the server asks first: the operator's choice, or else the default rule. */
