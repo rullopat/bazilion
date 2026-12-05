@@ -85,9 +85,10 @@ On a ChatGPT (`openai-codex`) model, Pi asks for an API key before each provider
 worker sends `refreshApiKey`. The daemon serves only the turn's own provider while the turn runs
 and refreshes from the secrets table; only the access token comes back. One refresh serves every
 turn, search and picture that needs the new token (`runtime/auth/openai-codex.ts`): each stops
-waiting when it is stopped or past its own deadline, the refresh ends when none waits any more,
-and a token server that has not answered in 45 seconds (what OpenAI's own Codex client allows a
-refresh) ends it with an error, so the next call asks again.
+waiting when it is stopped or past its own deadline, while the refresh itself runs to its answer
+and keeps the new sign-in (ChatGPT replaces the old one when it answers). A token server that has
+not answered in 45 seconds (what OpenAI's own Codex client allows a refresh) ends it with an
+error, so the next call asks again.
 
 ## 3. The system prompt
 
