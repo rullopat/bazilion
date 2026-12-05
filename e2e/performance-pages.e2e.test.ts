@@ -330,6 +330,10 @@ test('the shared memory, schedules, mailbox and jobs sheets draw only the row th
   // The Agent tab says after every turn how many schedules, unread messages and secrets there
   // are: it asks for the counts, and the lists are read only when their section opens.
   await session.go(`/?agent=${agent.id}`, 2000)
+  const show = page.getByRole('link', { name: 'Show the side panel' })
+  if (await show.isVisible()) await show.click()
+  const tabs = page.getByRole('tablist', { name: 'Side panel' })
+  await tabs.getByRole('tab', { name: /^Agent/ }).click()
   await pw(page.getByText(`${SCHEDULES} on`)).toBeVisible()
   const asked: string[] = []
   const onAgent = (request: { url: () => string }) => {
@@ -338,11 +342,14 @@ test('the shared memory, schedules, mailbox and jobs sheets draw only the row th
     if (path.startsWith(own)) asked.push(path.slice(own.length))
   }
   page.on('request', onAgent)
-  const counted = page.waitForResponse((response) =>
-    response.url().includes(`/api/agents/${agent.id}/counts`),
+  // The tab's refresh after the turn: the counts, or the lists 0.80.0 read.
+  const refreshed = page.waitForResponse((response) =>
+    /^(counts|triggers|messages|secrets)$/.test(
+      new URL(response.url()).pathname.replace(`/api/agents/${agent.id}/`, ''),
+    ),
   )
   await atWork(page, agentOf(4, 3).id)()
-  await counted
+  await refreshed
   page.off('request', onAgent)
   expect(
     asked.filter((path) => /^(triggers|messages|secrets)$/.test(path)),
