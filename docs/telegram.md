@@ -27,10 +27,11 @@ Each card on the page says how things stand: the **Bot** card whether the bot ru
 what the last preflight found, whether an owner is paired, and how many people are allowed.
 `bazilion telegram bot status` shows the polling state; **Restart bot** on the web page or
 `bazilion telegram bot restart` restarts it. Disconnecting (**Disconnect Telegram**, or
-`bazilion telegram config clear`) stops the bot and everything it sends. Saving a new token or
-group starts pairing over: the owner and the allowed users are forgotten. When Telegram migrates
-the group to a new chat id, **Reconnect** on the web page and `bazilion telegram reconnect` switch
-to it.
+`bazilion telegram config clear`) stops the bot at once, with everything it was still to send.
+When Bazilion itself stops (an update, a restart), what the bot was still to send goes out while
+it stops. Saving a new token or group starts pairing over: the owner and the allowed users are
+forgotten. When Telegram migrates the group to a new chat id, **Reconnect** on the web page and
+`bazilion telegram reconnect` switch to it.
 
 ## Who can use the bot
 
@@ -70,7 +71,10 @@ file is transcribed before the turn when a model is chosen under **Transcription
 ([speech](speech.md#transcription)). Without one the Agent gets the file alone. With a **Speech**
 model chosen too, a voice note is answered by a voice note after the text
 ([speech](speech.md#speech)). If a queued message fails, is cancelled or is removed, the bot
-replies to it.
+replies to it. A file downloads while the bot goes on with everything else; only the messages you
+send after it in the same topic wait for it, so they reach the queue in the order you sent them. A
+download stops when Telegram has sent nothing for half a minute, and the bot says so; one that the
+bot stopping cuts short is taken up again when it starts.
 
 - `/queue` lists waiting messages; `/queue drop <n|all>` removes them.
 - `/stop` cancels the running turn and, when messages are waiting, pauses the queue; `/resume`
@@ -81,7 +85,13 @@ Replies, errors, images and delivered files are mirrored into the topic: a video
 a voice note, a song is in the player, anything else is a document, up to the 50 MB a bot may
 send. A progress card of the Agent's (`progress`) is one message, edited as its steps move on. An Agent's mirror mode
 (`bazilion agent edit <id> --mirror minimal|verbose`, or **Telegram** in the Agent's side panel)
-adds short tool-call lines in verbose mode; those are limited to 30 a minute per Agent.
+adds short tool-call lines in verbose mode.
+
+The bot posts at the pace Telegram allows a bot in a group: one message a second, and no more than
+20 a minute. A long reply's parts go out together and in order, before what the turn sent after it.
+Replies, questions, commands waiting for approval and files go ahead of verbose tool lines; the
+lines that wait meanwhile arrive together in one message. When Telegram asks the bot to slow down,
+it waits as long as Telegram says and sends the message then: nothing is dropped.
 
 When an Agent asks questions (see [questions](questions.md)), each appears in its topic with one
 button per choice and **Skip**; a question that allows several choices is answered by replying

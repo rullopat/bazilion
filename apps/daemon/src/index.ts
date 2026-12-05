@@ -190,12 +190,12 @@ const shutdown = (reason: NodeJS.Signals | 'update'): void => {
       ? '\nbazilion daemon is stopping for the update…'
       : `\nbazilion daemon caught ${reason}, shutting down…`,
   )
-  // Stop the telegram bot before HTTP server close — the in-flight getUpdates
-  // long-poll can hold us for up to ~25s, so we run it in parallel with the
-  // server's connection drain. The DB stays open until process.exit so any
+  // Stop the telegram bot before HTTP server close, in parallel with the server's connection
+  // drain: the long poll ends at once, and what the bot still had to post (a reply paced behind
+  // others) goes out first, within the cap below. The DB stays open until process.exit so any
   // late watermark writes from the poll loop don't crash on a closed handle.
   const botStop = isTelegramBotRunning()
-    ? stopTelegramBot().catch((e) =>
+    ? stopTelegramBot({ finishSending: true }).catch((e) =>
         console.error('telegram: stop on shutdown failed:', e instanceof Error ? e.message : e),
       )
     : Promise.resolve()

@@ -5,6 +5,11 @@
 // offset is persisted to TELEGRAM_LAST_UPDATE_ID after every dispatched update (a restart resumes
 // where it left off; Telegram keeps updates for 24 h) and the health endpoint can show the
 // watermark and the last successful poll.
+//
+// Stopping aborts the long poll, a retry's wait and the attachment downloads under way at once.
+// Telegram confirms an update only when getUpdates is next called past it, so the updates of a
+// poll cut short, and those of a batch left before dispatch, come again on the next start; a
+// message whose attachment was downloading is kept as held and taken up then (routing.ts).
 
 import type { TelegramPollingState } from '@bazilion/api-types'
 import { Bot, GrammyError } from 'grammy'
@@ -12,11 +17,24 @@ import type { Update } from 'grammy/types'
 import type { BazilionDb } from '../../core/db/client.ts'
 import { openConfig, type Paths, resolvePaths } from '../../core/index.ts'
 import { type ActivationApi, runActivation } from './activation.ts'
-import { LAST_UPDATE_KEY, readConfigNumber, readCreds, redactToken } from './config.ts'
+import {
+  LAST_UPDATE_KEY,
+  POLL_TIMEOUT_S,
+  readConfigNumber,
+  readCreds,
+  redactToken,
+  SILENT_CONNECTION_MS,
+} from './config.ts'
 import { setTelegramLive } from './live.ts'
-import { type ReplyApi, routeUpdate } from './routing.ts'
+import { dropWaitingOutbound, outboundSent } from './outbound-queue.ts'
+import {
+  heldUpdates,
+  type ReplyApi,
+  releaseHeldUpdate,
+  routeUpdate,
+  settleTelegramIngress,
+} from './routing.ts'
 
-const POLL_TIMEOUT_S = 25
 const GETUPDATES_RETRY_MS = 5_000
 
 interface BotHandle {
@@ -24,7 +42,8 @@ interface BotHandle {
   chatId: number
   paths: Paths
   state: TelegramPollingState
-  stopRequested: boolean
+  /** Aborted to stop the bot: ends the long poll, a retry's wait and downloads at once. */
+  stop: AbortController
   pollPromise: Promise<void> | null
 }
 
@@ -65,16 +84,19 @@ export function maybeStartTelegramBot(db: BazilionDb, authToken: string): Promis
  */
 export function restartTelegramBot(db: BazilionDb, authToken: string): Promise<void> {
   return enqueue(async () => {
-    await stopInternal()
+    await stopInternal({})
     const creds = readCreds(db, authToken)
     if (!creds) return
     await startInternal(db, creds.botToken, creds.chatId)
   })
 }
 
-/** Stop the bot if one is running. No-op otherwise. */
-export function stopTelegramBot(): Promise<void> {
-  return enqueue(stopInternal)
+/**
+ * Stop the bot if one is running. No-op otherwise. What it still had to post is dropped, unless
+ * `finishSending` (the daemon stopping): then it goes out first, at Telegram's pace.
+ */
+export function stopTelegramBot(opts: { finishSending?: boolean } = {}): Promise<void> {
+  return enqueue(() => stopInternal(opts))
 }
 
 // ─── internals ───────────────────────────────────────────────────────────
@@ -94,7 +116,7 @@ async function startInternal(db: BazilionDb, botToken: string, chatId: number): 
     chatId,
     paths: resolvePaths(),
     state,
-    stopRequested: false,
+    stop: new AbortController(),
     pollPromise: null,
   }
 
@@ -129,6 +151,16 @@ async function startInternal(db: BazilionDb, botToken: string, chatId: number): 
       console.error('telegram: activation failed:', errMsg(e))
     })
 
+  // Messages held when the bot last stopped join their queues first, in the order they came.
+  for (const update of heldUpdates(db)) {
+    releaseHeldUpdate(db, update.update_id)
+    try {
+      await dispatchUpdate(handle, db, update)
+    } catch (e) {
+      console.error('telegram: a held update could not be taken up again:', errMsg(e))
+    }
+  }
+
   handle.pollPromise = pollLoop(handle, db, initialOffset).catch((e) => {
     console.error('telegram: poll loop crashed:', errMsg(e))
     handle.state.error = errMsg(e)
@@ -140,13 +172,14 @@ async function startInternal(db: BazilionDb, botToken: string, chatId: number): 
 
 async function pollLoop(handle: BotHandle, db: BazilionDb, initialOffset: number): Promise<void> {
   let offset = initialOffset
-  while (!handle.stopRequested) {
+  const stopped = handle.stop.signal
+  while (!stopped.aborted) {
     let updates: Update[] = []
     // A silently dropped connection leaves the fetch hanging far past the long-poll window
-    // (grammY's default client timeout is ~500 s). Aborting at +5 s turns it into an ordinary
-    // retry on the next iteration.
-    const ac = new AbortController()
-    const abortTimer = setTimeout(() => ac.abort(), (POLL_TIMEOUT_S + 5) * 1000)
+    // (grammY's default client timeout is ~500 s). Aborting when it has been silent too long
+    // turns it into an ordinary retry on the next iteration; stopping aborts it at once.
+    const silent = AbortSignal.timeout(SILENT_CONNECTION_MS)
+    const signal = AbortSignal.any([stopped, silent])
     try {
       updates = await handle.bot.api.getUpdates(
         {
@@ -156,17 +189,17 @@ async function pollLoop(handle: BotHandle, db: BazilionDb, initialOffset: number
         // grammY's Node shim types the signal param as the `abort-controller`
         // package's AbortSignal, not the global one — runtime-compatible, so
         // cast through the method's own parameter type.
-        ac.signal as unknown as Parameters<typeof handle.bot.api.getUpdates>[1],
+        signal as unknown as Parameters<typeof handle.bot.api.getUpdates>[1],
       )
       handle.state.lastSuccessfulPollAt = Date.now()
       handle.state.error = null
     } catch (e) {
-      if (handle.stopRequested) break
+      if (stopped.aborted) break
       const msg = errMsg(e)
       handle.state.error = msg
-      if (ac.signal.aborted) {
+      if (silent.aborted) {
         console.warn(
-          `telegram: getUpdates exceeded ${POLL_TIMEOUT_S + 5}s (connection likely dropped) — retrying`,
+          `telegram: getUpdates exceeded ${SILENT_CONNECTION_MS / 1000}s (connection likely dropped) — retrying`,
         )
         continue
       }
@@ -176,13 +209,13 @@ async function pollLoop(handle: BotHandle, db: BazilionDb, initialOffset: number
       } else {
         console.error('telegram: getUpdates failed:', msg)
       }
-      await sleep(GETUPDATES_RETRY_MS)
+      await pause(GETUPDATES_RETRY_MS, stopped)
       continue
-    } finally {
-      clearTimeout(abortTimer)
     }
 
     for (const u of updates) {
+      // The rest of the batch is not confirmed: Telegram sends it again on the next start.
+      if (stopped.aborted) break
       try {
         await dispatchUpdate(handle, db, u)
       } catch (e) {
@@ -212,6 +245,7 @@ async function dispatchUpdate(handle: BotHandle, db: BazilionDb, u: Update): Pro
       api: handle.bot.api as unknown as ReplyApi,
       chatId: handle.chatId,
       botToken: handle.bot.token,
+      signal: handle.stop.signal,
     },
     u,
   )
@@ -224,19 +258,22 @@ async function dispatchUpdate(handle: BotHandle, db: BazilionDb, u: Update): Pro
   }
 }
 
-async function stopInternal(): Promise<void> {
+async function stopInternal(opts: { finishSending?: boolean }): Promise<void> {
   if (!_handle) return
   const h = _handle
   _handle = null
-  h.stopRequested = true
-  // Nothing reaches Telegram once the bot is stopped.
+  // Nothing new is sent to Telegram once the bot is stopped, and what waited is dropped unless
+  // the daemon is stopping (finishSending).
   setTelegramLive(null)
-  // Wait for the in-flight getUpdates to finish (the 25 s long-poll caps the wait).
+  if (!opts.finishSending) dropWaitingOutbound()
+  h.stop.abort()
   try {
     await h.pollPromise
   } catch {
     /* ignore */
   }
+  await settleTelegramIngress()
+  if (opts.finishSending) await outboundSent()
 }
 
 function enqueue<T>(fn: () => Promise<T>): Promise<T> {
@@ -250,6 +287,15 @@ function errMsg(e: unknown): string {
   return redactToken(e instanceof Error ? e.message : String(e))
 }
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((r) => setTimeout(r, ms))
+/** Wait `ms`, or less when `signal` aborts. */
+function pause(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    const done = (): void => {
+      clearTimeout(timer)
+      signal.removeEventListener('abort', done)
+      resolve()
+    }
+    const timer = setTimeout(done, ms)
+    signal.addEventListener('abort', done, { once: true })
+  })
 }

@@ -151,9 +151,9 @@ export async function sendQuestionPrompt(
   const settled = questionRegistry.settled(question.id)
   const items = question.question.questions ?? []
   if (!settled) return
-  const sent: Array<{ messageId: number; body: string }> = []
-  for (const [index, item] of items.entries()) {
-    const body = itemBody(item, index, items.length)
+  const bodies = items.map((item, index) => itemBody(item, index, items.length))
+  // Every question is queued at once, so the card's messages stay together and in order.
+  const posted = items.map((item, index) => {
     const keyboard: InlineKeyboardMarkup = {
       inline_keyboard: [
         // Several choices are given by reply; one by a tap.
@@ -168,18 +168,20 @@ export async function sendQuestionPrompt(
         [{ text: 'Skip', callback_data: `bq:${question.id}:${index}:s` }],
       ],
     }
-    const message = await post(
-      live,
-      topicId,
-      `${body}\n\n${item.multiple ? FOOTER_MULTIPLE : FOOTER}`,
-      keyboard,
-    )
-    prompts.set(message.message_id, { questionId: question.id, index })
-    sent.push({ messageId: message.message_id, body })
-  }
+    const footer = item.multiple ? FOOTER_MULTIPLE : FOOTER
+    return post(live, topicId, `${bodies[index]}\n\n${footer}`, keyboard)
+  })
+  const outcomes = await Promise.allSettled(posted)
+  const sent = outcomes.map((outcome, index) => {
+    if (outcome.status === 'rejected') return null
+    const messageId = outcome.value.message_id
+    prompts.set(messageId, { questionId: question.id, index })
+    return { messageId, body: bodies[index] ?? '' }
+  })
   void settled
     .then((result) => {
       for (const [index, message] of sent.entries()) {
+        if (!message) continue
         prompts.delete(message.messageId)
         const item = items[index]
         if (!item) continue
@@ -192,6 +194,8 @@ export async function sendQuestionPrompt(
       }
     })
     .catch(() => undefined)
+  const failed = outcomes.find((outcome) => outcome.status === 'rejected')
+  if (failed) throw failed.reason
 }
 
 /** Posted actions, so their buttons can be replaced once they are answered. */

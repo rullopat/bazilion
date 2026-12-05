@@ -7,6 +7,12 @@
 //   unknown topic   a topic with no agent → a hint to bind it with /talk
 //
 // Only allowlisted users (the paired owner and the members they add) get past the sender gate.
+//
+// A message with an attachment is downloaded off the update loop: button taps, commands, question
+// answers and other topics go on meanwhile, and only the messages after it in its topic wait for
+// it, so an Agent's queue takes its messages in the order they were sent. Until such a message
+// has joined the queue its update is kept (HELD_UPDATES_KEY), and the bot takes it up again when
+// it starts, as Telegram would have sent it again.
 
 import type { Agent, Attachment } from '@bazilion/api-types'
 import type { CallbackQuery, InlineKeyboardMarkup, Message, Update, User } from 'grammy/types'
@@ -20,7 +26,7 @@ import { dispatchCommand, parseCommand } from './commands/index.ts'
 import { namePrompt, SPAWN_PROFILE_CALLBACK_PREFIX, spawnAndBind } from './commands/spawn.ts'
 import { SPAWN_TEAM_CALLBACK_PREFIX, spawnTeamAndBind } from './commands/spawn-team.ts'
 import type { CommandApi, CommandResult } from './commands/types.ts'
-import { MIGRATED_CHAT_KEY, readServiceTopicId } from './config.ts'
+import { HELD_UPDATES_KEY, MIGRATED_CHAT_KEY, readServiceTopicId } from './config.ts'
 import { htmlEscape } from './html.ts'
 import { downloadMediaBytes, extractMedia } from './media.ts'
 import { isTelegramSenderAllowed } from './origin.ts'
@@ -76,6 +82,11 @@ export interface RouterDeps {
   chatId: number
   /** Bot token — needed to download inbound media. */
   botToken?: string
+  /**
+   * Aborted when the bot stops: a download under way ends, and its message (with those after it
+   * in its topic) is taken up again when the bot next starts.
+   */
+  signal?: AbortSignal
 }
 
 export type RouteOutcome =
@@ -86,6 +97,8 @@ export type RouteOutcome =
   | { kind: 'service_plain_text' }
   | { kind: 'spawn_name_input'; profileId: string; spawned: boolean }
   | { kind: 'agent_topic'; agentId: string; topicId: number; queued: boolean }
+  /** It joins the queue once its attachment, or one sent before it in the topic, is downloaded. */
+  | { kind: 'agent_topic_held'; agentId: string; topicId: number }
   | {
       kind: 'agent_topic_command'
       agentId: string
@@ -224,7 +237,7 @@ export async function routeUpdate(deps: RouterDeps, update: Update): Promise<Rou
   const parsed = parseCommand(m.text ?? m.caption ?? undefined)
   if (parsed)
     return handleAgentTopicCommand(deps, m.from, agent, threadId, parsed.name, parsed.args)
-  return handleAgentTopicMessage(deps, m, m.from, agent, threadId)
+  return handleAgentTopicMessage(deps, update, m, m.from, agent, threadId)
 }
 
 /** Before pairing only `/pair <code>` in the service topic does anything. */
@@ -266,36 +279,75 @@ async function handleUnpaired(
   return { kind: 'pairing_required' }
 }
 
-/** Plain input in an agent topic joins the agent's follow-up queue; 👀 marks it as seen. */
+/** Per Agent, the messages taken off the update loop that have not joined its queue yet. */
+const _ingress = new Map<string, Promise<void>>()
+
+/**
+ * Plain input in an agent topic joins the agent's follow-up queue; 👀 marks it as seen. One with
+ * an attachment, and any that follows one still downloading, joins it off the update loop.
+ */
 async function handleAgentTopicMessage(
   deps: RouterDeps,
+  update: Update,
   m: Message,
   from: User,
   agent: Agent,
   topicId: number,
 ): Promise<RouteOutcome> {
-  const outcome = (queued: boolean): RouteOutcome => ({
-    kind: 'agent_topic',
-    agentId: agent.id,
-    topicId,
-    queued,
-  })
   const text = m.text ?? m.caption ?? ''
   const media = extractMedia(m)
   // Stickers and the like carry neither.
-  if (!text && !media) return outcome(false)
+  if (!text && !media) return { kind: 'agent_topic', agentId: agent.id, topicId, queued: false }
+  const before = _ingress.get(agent.id)
+  if (!media && !before) {
+    const queued = await takeIn(deps, m, from, agent, topicId)
+    return { kind: 'agent_topic', agentId: agent.id, topicId, queued }
+  }
+  holdUpdate(deps.db, update)
+  const work = (before ?? Promise.resolve())
+    .then(async () => {
+      // A stopped bot leaves the update held: its next start takes it up.
+      if (deps.signal?.aborted) return
+      const queued = await takeIn(deps, m, from, agent, topicId)
+      if (queued || !deps.signal?.aborted) releaseHeldUpdate(deps.db, update.update_id)
+    })
+    .catch((error) => {
+      releaseHeldUpdate(deps.db, update.update_id)
+      console.error(
+        'telegram: a held message could not be queued:',
+        error instanceof Error ? error.name : 'unknown',
+      )
+    })
+  _ingress.set(agent.id, work)
+  void work.finally(() => {
+    if (_ingress.get(agent.id) === work) _ingress.delete(agent.id)
+  })
+  return { kind: 'agent_topic_held', agentId: agent.id, topicId }
+}
+
+/** Download the message's attachment, if any, and queue it; false when it was not queued. */
+async function takeIn(
+  deps: RouterDeps,
+  m: Message,
+  from: User,
+  agent: Agent,
+  topicId: number,
+): Promise<boolean> {
+  const text = m.text ?? m.caption ?? ''
+  const media = extractMedia(m)
   const attachments: Attachment[] = []
   if (media) {
     const downloaded = deps.botToken
-      ? await downloadMediaBytes(deps.api, deps.botToken, media)
+      ? await downloadMediaBytes(deps.api, deps.botToken, media, deps.signal)
       : null
+    if (downloaded && !downloaded.ok && downloaded.stopped) return false
     if (!downloaded?.ok) {
       await reply(
         deps,
         topicId,
         'The attachment could not be downloaded, so this message was not queued. Send it again.',
       )
-      return outcome(false)
+      return false
     }
     attachments.push({
       mimeType: downloaded.mimeType,
@@ -327,10 +379,45 @@ async function handleAgentTopicMessage(
         ? 'The queue is full, so this message was not queued. Check /queue.'
         : 'This message could not be queued. Check /queue.',
     )
-    return outcome(false)
+    return false
   }
   reactSeen(agent.id, deps.chatId, m.message_id)
-  return outcome(true)
+  return true
+}
+
+/** Resolves once every message taken off the update loop has joined its queue or ended. */
+export async function settleTelegramIngress(): Promise<void> {
+  while (_ingress.size > 0) await Promise.all(_ingress.values())
+}
+
+function readHeldUpdates(db: BazilionDb): Record<string, Update> {
+  try {
+    return JSON.parse(openConfig(db).get(HELD_UPDATES_KEY) ?? '{}') as Record<string, Update>
+  } catch {
+    return {}
+  }
+}
+
+function writeHeldUpdates(db: BazilionDb, held: Record<string, Update>): void {
+  if (Object.keys(held).length === 0) openConfig(db).remove(HELD_UPDATES_KEY)
+  else openConfig(db).set(HELD_UPDATES_KEY, JSON.stringify(held))
+}
+
+function holdUpdate(db: BazilionDb, update: Update): void {
+  writeHeldUpdates(db, { ...readHeldUpdates(db), [update.update_id]: update })
+}
+
+/** Forget a held update: it joined its queue, failed, or is about to be routed again. */
+export function releaseHeldUpdate(db: BazilionDb, updateId: number): void {
+  const held = readHeldUpdates(db)
+  if (!(updateId in held)) return
+  delete held[updateId]
+  writeHeldUpdates(db, held)
+}
+
+/** The updates still held when the bot last stopped, oldest first. */
+export function heldUpdates(db: BazilionDb): Update[] {
+  return Object.values(readHeldUpdates(db)).sort((a, b) => a.update_id - b.update_id)
 }
 
 async function handleServiceChat(deps: RouterDeps, m: Message, from: User): Promise<RouteOutcome> {
@@ -570,4 +657,5 @@ async function sendCommandResult(
 export function _resetRouterStateForTest(): void {
   _lastGeneralRedirectByChat.clear()
   _lastUnauthorizedNoticeByUser.clear()
+  _ingress.clear()
 }

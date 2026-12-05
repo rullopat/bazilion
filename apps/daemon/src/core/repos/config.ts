@@ -41,6 +41,8 @@ const INTERNAL_CONFIG_KEYS: readonly string[] = [
   // Proposed new chat id after a migrate_to_chat_id event, pending
   // operator confirmation via POST /api/config/telegram/reconnect.
   'TELEGRAM_MIGRATED_CHAT_ID',
+  // Messages taken off the update loop that have not joined their queue yet (routing.ts).
+  'TELEGRAM_HELD_UPDATES',
 ]
 
 /**
