@@ -56,11 +56,16 @@ exchange has no length limit: it lasts as long as its Agents have work to hand e
   Stopping it stops the turns it woke, leaves its unread messages unread by anyone, and refuses
   any further message in it.
 
-A message can also be **quiet**: the sender sets `wake: false` when the recipient only needs to
-know. It waits in the inbox without starting a turn, the recipient's next turn is told how many
-messages are unread, and it reads them then. A quiet message no later turn reads stays unread; the
-Connections tab shows it with the others. An Agent that asked several teammates can wait for all
-their replies at once, taking each as it comes.
+A message can ask for **no reply**: the sender sets `reply: false` when the recipient should have
+it now with nothing to answer, such as something you asked to be passed on while you write to that
+Agent yourself. It wakes the recipient, which is told that no reply is asked; a reply sent anyway
+starts no turn of its sender's and comes with its next one, and the sender cannot wait for one.
+
+A message can also be **quiet**: the sender sets `wake: false` when it can wait. It starts no
+turn; the recipient's next turn, whatever starts it, is given it in full, and it is read once that
+turn has run (a turn that fails gives it to the next one). Until then the Connections tab shows it
+with the others. An Agent that asked several teammates can wait for all their replies at once,
+taking each as it comes.
 
 This is separate from policy, which says who may message whom.
 

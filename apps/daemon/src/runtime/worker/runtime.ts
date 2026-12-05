@@ -8,6 +8,7 @@ import type {
   ConversationTarget,
   ResolvedAgent,
 } from '@bazilion/api-types'
+import type { QuietMail } from '../pi/message-notes.ts'
 import type { DockerTurn } from '../shell/tooling.ts'
 import type { AgentContact, InjectedMcpTool, WorkerHostName } from './ipc-protocol.ts'
 
@@ -41,8 +42,8 @@ export interface AgentTurnWorkerSpec {
   withOperator: boolean
   /** The turn's replies go to the Agent's Telegram topic too: it has one and the bot runs. */
   telegram?: boolean
-  /** Messages from other Agents waiting unread (sent without waking it), for its system prompt. */
-  unreadMessages?: number
+  /** Messages from other Agents sent without waking it, given in full with the turn's message. */
+  quietMail?: QuietMail[]
   /** The Agent's own secrets, by name: their values are in the worker's environment. */
   secrets?: AgentSecretUse[]
   /** The browser this conversation works in (BAZ-102), as the daemon's browser host has it. */

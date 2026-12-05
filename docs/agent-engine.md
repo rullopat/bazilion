@@ -177,10 +177,12 @@ can reconcile its view. The JSONL file is the only record of the conversation.
 - `web_fetch`: a guarded page fetch (no private addresses, also after redirects) turned into
   Markdown. `web_search`, when a search backend is ready, runs in the daemon, and so does
   `x_search` (posts on X through xAI) while an xAI key is saved ([web research](web-research.md)).
-- `send_message`, `read_inbox`, `wait_for_reply`: the mailbox. `wake: false` sends a quiet
-  message, which waits in the inbox without starting a turn; the recipient's next turn is told
-  how many are unread. `wait_for_reply` takes several message ids and returns each reply as it
-  comes. `to` is an id or a name, a
+- `send_message`, `read_inbox`, `wait_for_reply`: the mailbox. `reply: false` asks for no
+  answer: the recipient wakes, its wake marks the message "no reply asked", an answer sent anyway
+  is quiet, and `wait_for_reply` refuses the message. `wake: false` sends a quiet message, which
+  starts no turn; the recipient's next turn (not a helper's) is given it in full after its own
+  message (`runtime/pi/message-notes.ts`), and it is marked read when that turn ends with `done`.
+  `wait_for_reply` takes several message ids and returns each reply as it comes. `to` is an id or a name, a
   teammate's name first (`lib/messaging-host.ts:recipientOf`). Every message carries its exchange
   (`causal_chain_id`) and step (`causal_hop`), with no limit on steps. The daemon refuses a message
   its sender already sent the same Agent in the exchange, and any message in an exchange the user

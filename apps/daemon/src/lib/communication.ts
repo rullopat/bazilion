@@ -41,9 +41,17 @@ export function sendAgentMessage(db: BazilionDb, input: SendAgentMessageInput): 
       if (refused) return { refused }
       const decision = mayMessage(db, input.from, input.to)
       if (!decision.allowed) return { denied: decision.reason }
+      // An answer to a message that asked for none reaches its sender at its next turn: it starts
+      // no turn of its own, so a courtesy reply costs the sender nothing.
+      const answered = input.replyTo ? messageRepo.get(db, input.replyTo) : null
+      const payload =
+        answered && !messageRepo.deliveryOf(answered.payload).reply
+          ? messageRepo.quietPayload(input.payload)
+          : input.payload
       return {
         message: messageRepo.send(db, {
           ...input,
+          payload,
           causalChainId: causality.causalChainId,
           causalHop: causality.causalHop,
         }),

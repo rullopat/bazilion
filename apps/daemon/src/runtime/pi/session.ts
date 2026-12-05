@@ -81,7 +81,7 @@ import {
   secretForms,
 } from '../worker/runtime.ts'
 import { branchOf, type ConversationHistory, contextUse, conversationHistory } from './history.ts'
-import { noteMessages, noteTurnMessage, unreadNote } from './message-notes.ts'
+import { noteMessages, noteTurnMessage, type QuietMail, quietMailNote } from './message-notes.ts'
 import { recordModelRequests } from './request-recorder.ts'
 import { requestsDir } from './request-store.ts'
 import { readSessionFile, readSessionHeader } from './session-file.ts'
@@ -159,8 +159,8 @@ export interface CreateBazilionSessionOptions {
   withOperator?: boolean
   /** The turn's replies go to the Agent's Telegram topic too. */
   telegram?: boolean
-  /** Messages from other Agents waiting unread, said with the turn's message (message-notes.ts). */
-  unreadMessages?: number
+  /** Messages from other Agents sent without waking it, given with the turn's message (message-notes.ts). */
+  quietMail?: QuietMail[]
   /** The browser this conversation works in; absent, the default (BAZ-102). */
   browser?: 'own' | 'yours'
   /** The Agent's own secrets, by name; their values are in `env`. */
@@ -526,7 +526,7 @@ export async function createBazilionSession(
     ...(opts.recordRequests
       ? { recordRequests: requestsDir(paths.agentDir(agent.agent.id), opts.conversation.id) }
       : {}),
-    turnNote: unreadNote(opts.unreadMessages ?? 0),
+    turnNote: quietMailNote(opts.quietMail ?? []),
   })
 }
 

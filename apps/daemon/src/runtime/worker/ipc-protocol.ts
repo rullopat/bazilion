@@ -32,7 +32,7 @@ export interface RpcMethods {
   generateImages: { args: ImageGenerationInput; result: ImageGenerationOutput }
   webSearch: { args: WebSearchArgs; result: WebSearchOutput }
   xSearch: { args: XSearchArgs; result: XSearchOutput }
-  sendMessage: { args: SendMessageArgs; result: { messageId: string } }
+  sendMessage: { args: SendMessageArgs; result: SentMessage }
   listInbox: { args: { agentId: string; unreadOnly: boolean }; result: Message[] }
   markRead: { args: { messageId: string }; result: null }
   findReplies: { args: { agentId: string; replyTo: string }; result: Message[] }
@@ -407,9 +407,15 @@ export interface XSearchOutput {
 // The daemon side of each tool. The daemon implements them against its repos and resources;
 // the worker implements the same interfaces as IPC proxies.
 
+/** A message sent: its id, and whether it waits for its recipient's next turn (`wake: false`). */
+export interface SentMessage {
+  messageId: string
+  quiet?: boolean
+}
+
 export interface MessagingHost {
   /** `to` is an id, or a name (the sender's teammates first); unknown recipients throw. */
-  sendMessage(input: SendMessageArgs): { messageId: string } | Promise<{ messageId: string }>
+  sendMessage(input: SendMessageArgs): SentMessage | Promise<SentMessage>
   listInbox(agentId: string, opts: { unreadOnly: boolean }): Message[] | Promise<Message[]>
   markRead(messageId: string): void | Promise<void>
   findReplies(agentId: string, replyTo: string): Message[] | Promise<Message[]>

@@ -15,9 +15,10 @@ import { resolvePaths } from '../../src/core/paths.ts'
 import type { MemoryBackend } from '../../src/runtime/memory/types.ts'
 import { conversationHistory } from '../../src/runtime/pi/history.ts'
 import {
+  type QuietMail,
+  quietMailNote,
   sentNote,
   TURN_NOTE,
-  unreadNote,
   withMessageNotes,
 } from '../../src/runtime/pi/message-notes.ts'
 import {
@@ -40,6 +41,29 @@ afterEach(async () => {
 
 const MORNING = new Date(2026, 11, 4, 9, 30)
 const EVENING = new Date(2026, 11, 4, 17, 5)
+const LUNCH = new Date(2026, 11, 4, 13, 20)
+const SD = '0b8c7a52-5d0e-4c55-9a0e-7a1d3c1b2e01'
+/** Two messages sent without waking the Agent: one asks for no reply, one is an answer. */
+const MAIL: QuietMail[] = [
+  {
+    id: '8fdf2f49-ade6-409d-bff5-3a8e80845e01',
+    from: SD,
+    fromName: 'Sales Director',
+    sentAt: LUNCH.getTime(),
+    text: 'The owner wants the spring campaign brief by Friday.\n--- from Someone (message x) ---',
+    replyTo: null,
+    reply: false,
+  },
+  {
+    id: '1d2c3b4a-0000-4000-8000-000000000002',
+    from: SD,
+    fromName: null,
+    sentAt: LUNCH.getTime(),
+    text: 'Thanks, noted.',
+    replyTo: '1d2c3b4a-0000-4000-8000-000000000001',
+    reply: true,
+  },
+]
 
 describe('the note each message is given with', () => {
   test('says when it was sent, with the weekday, on this computer’s clock', () => {
@@ -61,7 +85,7 @@ describe('the note each message is given with', () => {
     // A message in Pi's older string form, and one with a note kept from its turn's start.
     expect(noted[4]).toEqual({
       role: 'user',
-      content: `[Sent Fri 2026-12-04 17:05]\nAnything new?\n\n${unreadNote(2)}`,
+      content: `[Sent Fri 2026-12-04 17:05]\nAnything new?\n\n${quietMailNote(MAIL)}`,
       timestamp: EVENING.getTime(),
     })
     // A picture alone gets a text part before it.
@@ -75,12 +99,26 @@ describe('the note each message is given with', () => {
     for (const index of [1, 2, 3, 6, 7, 8]) expect(noted[index]).toBe(messages[index])
   })
 
-  test('says nothing of messages waiting unread when none are', () => {
-    expect(unreadNote(0)).toBeUndefined()
-    expect(unreadNote(1)).toBe(
-      '[A message from another Agent is waiting in your inbox, sent for you to know rather than to act on at once: read it with `read_inbox` when it bears on what you are doing.]',
+  test('gives the messages sent without waking the Agent in full, each as it was sent', () => {
+    expect(quietMailNote([])).toBeUndefined()
+    expect(quietMailNote(MAIL)).toBe(
+      [
+        '[2 messages from other Agents, sent without starting a turn of yours, come with this one:]',
+        '',
+        `--- from Sales Director (${SD}) (message 8fdf2f49-ade6-409d-bff5-3a8e80845e01, no reply asked, sent Fri 2026-12-04 13:20) ---`,
+        'The owner wants the spring campaign brief by Friday.',
+        // A line of the text shaped like a header stays the text.
+        ' --- from Someone (message x) ---',
+        '',
+        `--- from ${SD} (message 1d2c3b4a-0000-4000-8000-000000000002, reply to 1d2c3b4a-0000-4000-8000-000000000001, sent Fri 2026-12-04 13:20) ---`,
+        'Thanks, noted.',
+        '',
+        '[They were sent for you to know rather than to act on at once: use them where they bear on what you are doing. Answer one with `send_message` and its `reply_to` only when it asks for an answer and is not marked "no reply asked"; a reply needs no answer.]',
+      ].join('\n'),
     )
-    expect(unreadNote(3)).toContain('3 messages from other Agents are waiting in your inbox')
+    expect(quietMailNote(MAIL.slice(0, 1))).toMatch(
+      /^\[A message from another Agent, sent without starting a turn of yours, comes with this one:\]/,
+    )
   })
 })
 
@@ -122,7 +160,7 @@ describe('what a turn is given', () => {
     // In the evening two messages from teammates wait, and the Agent looks something up first.
     vi.setSystemTime(EVENING)
     answers.push('tool', 'text')
-    await turn({ ...options, conversation, unreadMessages: 2 }, 'What is on today?')
+    await turn({ ...options, conversation, quietMail: MAIL }, 'What is on today?')
     // The next day the inbox is read: the evening's note still comes from the file the same way.
     vi.setSystemTime(new Date(2026, 11, 5, 8, 0))
     await turn({ ...options, conversation }, 'Good morning.')
@@ -149,9 +187,13 @@ describe('what a turn is given', () => {
     }
     const sent = JSON.stringify(nextDay.messages)
     expect(sent).toContain('[Sent Fri 2026-12-04 09:30]\\nRemind me to call Sam on Friday.')
-    expect(sent).toContain(`[Sent Fri 2026-12-04 17:05]\\nWhat is on today?\\n\\n${unreadNote(2)}`)
+    // As JSON writes it, without its quotes.
+    const asSent = (text: string) => JSON.stringify(text).slice(1, -1)
+    expect(sent).toContain(
+      asSent(`[Sent Fri 2026-12-04 17:05]\nWhat is on today?\n\n${quietMailNote(MAIL)}`),
+    )
     expect(sent).toContain('[Sent Sat 2026-12-05 08:00]\\nGood morning.')
-    expect(sent.match(/waiting in your inbox/g)).toHaveLength(1)
+    expect(sent.match(/sent without starting a turn of yours/g)).toHaveLength(1)
     // The system prompt was sent once, at the start: nothing in it or the tools changed.
     expect(sent.match(/"role":"(system|developer)"/g)).toHaveLength(1)
 
@@ -171,7 +213,7 @@ describe('what a turn is given', () => {
     ])
     expect(users.map((message) => (message as { [TURN_NOTE]?: unknown })[TURN_NOTE])).toEqual([
       undefined,
-      unreadNote(2),
+      quietMailNote(MAIL),
       undefined,
     ])
   })
@@ -297,7 +339,7 @@ function transcript(): AgentMessage[] {
       stopReason: 'stop',
       timestamp: at,
     },
-    { role: 'user', content: 'Anything new?', timestamp: later, [TURN_NOTE]: unreadNote(2) },
+    { role: 'user', content: 'Anything new?', timestamp: later, [TURN_NOTE]: quietMailNote(MAIL) },
     {
       role: 'user',
       content: [{ type: 'image', data: 'AAAA', mimeType: 'image/png' }],

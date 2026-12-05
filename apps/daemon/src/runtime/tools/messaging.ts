@@ -17,6 +17,8 @@ function decodeText(payload: string): string {
 }
 
 export function messagingTools(host: MessagingHost, fromAgentId: string): ToolHandler[] {
+  // The messages this turn sent asking for no reply: nothing comes back to wait for.
+  const noReply = new Set<string>()
   return [
     {
       def: {
@@ -32,10 +34,15 @@ export function messagingTools(host: MessagingHost, fromAgentId: string): ToolHa
               type: 'string',
               description: 'Optional: id of the message you are replying to',
             },
+            reply: {
+              type: 'boolean',
+              description:
+                'false: the recipient reads it now and is asked not to answer. For what it should have now with nothing to answer: a decision, a handover, something passed on for the user. An answer sent anyway waits for your next turn.',
+            },
             wake: {
               type: 'boolean',
               description:
-                'false: deliver it without starting a turn for the recipient; it reads it at its next turn. For something it should know but need not act on now.',
+                'false: start no turn for the recipient; it is given the message at its next turn, however that turn starts. Only for something that can wait until then. Whether an answer is wanted is `reply`, not this.',
             },
           },
           required: ['to', 'text'],
@@ -47,16 +54,28 @@ export function messagingTools(host: MessagingHost, fromAgentId: string): ToolHa
         if (!to) throw new Error('send_message: "to" is required')
         if (!text) throw new Error('send_message: "text" is required')
         const replyTo = typeof args.reply_to === 'string' ? args.reply_to : null
-        const quiet = args.wake === false
-        const { messageId } = await host.sendMessage({
+        const silent = args.reply === false
+        const { messageId, quiet } = await host.sendMessage({
           from: fromAgentId,
           to,
-          payload: JSON.stringify(quiet ? { text, wake: false } : { text }),
+          payload: JSON.stringify({
+            text,
+            ...(args.wake === false ? { wake: false } : {}),
+            ...(silent ? { reply: false } : {}),
+          }),
           replyTo,
         })
-        return quiet
-          ? `sent message ${messageId}; it waits for the recipient's next turn`
-          : `sent message ${messageId}`
+        if (silent) noReply.add(messageId)
+        // What happens to it, in words the Agent can pass on to whoever asked for it.
+        const notes = [
+          quiet
+            ? args.wake === false
+              ? "it waits for the recipient's next turn, which is given it then"
+              : "the message you answered asked for no reply, so yours waits for its sender's next turn"
+            : 'the recipient reads it now',
+          ...(silent ? ['no reply asked'] : []),
+        ]
+        return `sent message ${messageId}; ${notes.join('; ')}`
       },
     },
     {
@@ -120,6 +139,11 @@ export function messagingTools(host: MessagingHost, fromAgentId: string): ToolHa
         ]
         if (ids.length === 0)
           throw new Error('wait_for_reply: "message_id" or "message_ids" is required')
+        const unanswered = ids.filter((id) => noReply.has(id))
+        if (unanswered.length > 0)
+          throw new Error(
+            `wait_for_reply: ${unanswered.join(', ')} asked for no reply (reply: false), so none will come`,
+          )
         const timeout = typeof args.timeout_ms === 'number' ? args.timeout_ms : 30000
         const poll = typeof args.poll_ms === 'number' ? args.poll_ms : 200
         const start = Date.now()

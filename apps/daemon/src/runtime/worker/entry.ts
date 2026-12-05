@@ -233,7 +233,7 @@ async function openAgentTurn(
     withOperator: input.withOperator,
     ...(input.telegram ? { telegram: true } : {}),
     ...(input.browser ? { browser: input.browser } : {}),
-    ...(input.unreadMessages ? { unreadMessages: input.unreadMessages } : {}),
+    ...(input.quietMail?.length ? { quietMail: input.quietMail } : {}),
     ...(input.recordRequests ? { recordRequests: true } : {}),
   })
 }
