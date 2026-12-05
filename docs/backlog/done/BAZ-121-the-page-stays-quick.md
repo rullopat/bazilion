@@ -1,8 +1,10 @@
 ---
 id: BAZ-121
 title: "The page stays quick with a lot in it"
-status: in_progress
+status: done
 created: 2026-12-05
+shipped: 2026-12-05
+release: v0.80.0
 ---
 
 # BAZ-121 — The page stays quick with a lot in it

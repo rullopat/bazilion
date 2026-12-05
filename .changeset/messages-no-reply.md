@@ -1,5 +1,5 @@
 ---
-"bazilion": patch
+"bazilion": minor
 ---
 
 Fixed: **a message passed on without asking for an answer is read**. Asked to pass something on to a teammate without asking it to answer, an Agent had only `wake: false`, which also meant "do not deliver it now": the message waited for the teammate's next turn, which then said only that something was in its inbox, so it could stay unread for good.

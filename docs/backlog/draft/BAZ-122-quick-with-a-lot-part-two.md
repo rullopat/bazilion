@@ -11,7 +11,7 @@ release: v0.81.0
 ## Outcome
 
 Planned on 2026-12-05 for 0.81.0, the plan left open for more: "plan already 5 for 0.81.0 (but
-leave the plan open for more features)". What [BAZ-121](../in_progress/BAZ-121-the-page-stays-quick.md)
+leave the plan open for more features)". What [BAZ-121](../done/BAZ-121-the-page-stays-quick.md)
 left in its Limits, on the daemon's side of the same long conversations and busy Agents.
 
 ## What it takes
