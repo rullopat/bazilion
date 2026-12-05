@@ -116,7 +116,8 @@ where `:id` may also be the name. A server name may use letters, digits and `_`.
   tool list can change is listed again at every turn.
 - Disabling or removing a server stops running turns from calling it.
 - A tool error is returned to the Agent with the server's own message; the connection stays open.
-  Calls are never retried.
+  Calls are never retried, except one a stateless HTTP server refused before running it (its
+  headers did not match), which Pi sends once more.
 - Files in a tool's result: pictures reach the model as pictures, and text files (text, JSON,
   XML) as text. Other files, such as a PDF or an archive, are saved with the Agent's uploads under
   `mcp/`, named by the server and the file's contents (the same file is saved once), and the Agent
