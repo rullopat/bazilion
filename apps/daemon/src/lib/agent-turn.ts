@@ -107,7 +107,12 @@ export async function* runAgentTurn(turn: PreparedAgentTurn): AsyncGenerator<Cha
       usableSecretName(secret.name),
     )
     const secretEnv = Object.fromEntries(secrets.map((secret) => [secret.name, secret.value]))
-    const { apiKey, refreshApiKey } = await resolveAgentApiKey(db, authToken, turn.agent)
+    const { apiKey, refreshApiKey } = await resolveAgentApiKey(
+      db,
+      authToken,
+      turn.agent,
+      turn.controller.signal,
+    )
     // A tool that sends or changes something outside waits for the operator, as a risky command
     // does: in the chat, Telegram and Attention, and refused when nobody can answer this turn.
     const mcp = await resolveMcpForTurn(
@@ -435,7 +440,7 @@ function turnHosts(
           readReference: readAgentFile,
           codex: {
             connected: () => hasCredentials(db, authToken),
-            accessToken: () => loadAccessToken(db, authToken),
+            accessToken: (wait) => loadAccessToken(db, authToken, wait),
           },
         })
       : undefined,
@@ -444,7 +449,7 @@ function turnHosts(
           backend: search.backend,
           env: secretsEnv,
           model: agent.model,
-          codexToken: () => loadAccessToken(db, authToken),
+          codexToken: (wait) => loadAccessToken(db, authToken, wait),
           signal,
         })
       : undefined,

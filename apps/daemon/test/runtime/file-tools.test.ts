@@ -14,6 +14,7 @@ import type { ToolDefinition } from '@earendil-works/pi-coding-agent'
 import { afterEach, beforeEach, expect, test } from 'vitest'
 import { createSessionShellTools } from '../../src/runtime/shell/tooling.ts'
 import { applyPatch, type PatchFiles } from '../../src/runtime/tools/apply-patch.ts'
+import { deliverFileTool } from '../../src/runtime/tools/deliver-file.ts'
 
 const containerPrefix = `bazilion-${'1'.repeat(12)}-`
 const toolContext = {
@@ -122,6 +123,43 @@ test('grep, find and ls answer with container paths', async () => {
   await expect(run(tools.get('grep'), { pattern: 'secret', path: 'escape' })).rejects.toThrow(
     /leads outside/,
   )
+})
+
+test('deliver_file in Docker mode delivers from /workspace and /inputs, and nothing a link or .. leads to', async () => {
+  const tools = createSessionShellTools(
+    workspace,
+    { BAZILION_BASH_SANDBOX: 'docker' },
+    { containerPrefix, inputsDir: inputs },
+  )
+  const sent: Array<{ name: string; data: string }> = []
+  const deliver = deliverFileTool(tools.readFile, async (file) => {
+    sent.push(file)
+    return { resultId: `result-${sent.length}` }
+  })
+  const delivered = (path: string) => deliver.invoke({ path }, { toolCallId: 'call' })
+  // What a tool saved with the uploads is named at /inputs, as commands see it.
+  mkdirSync(join(inputs, 'browser'))
+  writeFileSync(join(inputs, 'browser', 'page.pdf'), '%PDF-1.7 page')
+  symlinkSync(join(outside, 'secret.txt'), join(inputs, 'link.txt'))
+  await delivered('/inputs/browser/page.pdf')
+  await delivered('/workspace/notes.txt')
+  await delivered('notes.txt')
+  expect(sent.map((file) => [file.name, Buffer.from(file.data, 'base64').toString()])).toEqual([
+    ['page.pdf', '%PDF-1.7 page'],
+    ['notes.txt', 'first line\nsecond line\n'],
+    ['notes.txt', 'first line\nsecond line\n'],
+  ])
+  await expect(delivered('/inputs/link.txt')).rejects.toThrow(/leads outside/)
+  await expect(delivered('/inputs/../etc/passwd')).rejects.toThrow(/outside what the file tools/)
+  await expect(delivered('escape/secret.txt')).rejects.toThrow(/leads outside/)
+  await expect(delivered(join(inputs, 'browser', 'page.pdf'))).rejects.toThrow(
+    /outside what the file tools/,
+  )
+  await expect(delivered('/inputs/none.pdf')).rejects.toThrow('deliver_file: no such file')
+  // The 25 MiB cap holds on container paths too.
+  writeFileSync(join(inputs, 'big.bin'), Buffer.alloc(25 * 1024 * 1024 + 1))
+  await expect(delivered('/inputs/big.bin')).rejects.toThrow('file exceeds 25 MiB')
+  expect(sent).toHaveLength(3)
 })
 
 test('apply_patch in Docker mode adds, changes, moves and deletes, all or nothing', async () => {

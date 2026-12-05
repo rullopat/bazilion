@@ -13,9 +13,10 @@ export interface AgentApiKey {
   apiKey?: string
   /**
    * Refresher Pi calls during long tool loops to swap an expired token for a fresh one; set only
-   * for OAuth providers. Worker turns reach it through their turn-scoped IPC channel.
+   * for OAuth providers. Worker turns reach it through their turn-scoped IPC channel, with the
+   * turn's signal: a stopped turn stops waiting.
    */
-  refreshApiKey?: (providerName: string) => Promise<string>
+  refreshApiKey?: (providerName: string, signal?: AbortSignal) => Promise<string>
 }
 
 /**
@@ -44,20 +45,24 @@ export function assertProviderReady(db: BazilionDb, authToken: string, model: st
   }
 }
 
-/** The ChatGPT access token and its refresher for an `openai-codex` Agent; `{}` otherwise. */
+/**
+ * The ChatGPT access token and its refresher for an `openai-codex` Agent; `{}` otherwise. Waiting
+ * for a refresh ends with `signal` (the turn's, or the request's), unless a refresh is given its own.
+ */
 export async function resolveAgentApiKey(
   db: BazilionDb,
   authToken: string,
   agent: ResolvedAgent,
+  signal?: AbortSignal,
 ): Promise<AgentApiKey> {
   if (parseModelString(agent.model).providerName !== 'openai-codex') return {}
   return {
-    apiKey: await loadOpenAICodexAccessToken(db, authToken),
-    refreshApiKey: async (requestedProvider) => {
+    apiKey: await loadOpenAICodexAccessToken(db, authToken, signal),
+    refreshApiKey: async (requestedProvider, refreshSignal) => {
       if (requestedProvider !== 'openai-codex') {
         throw new Error(`unexpected refresh request for ${requestedProvider}`)
       }
-      return loadOpenAICodexAccessToken(db, authToken)
+      return loadOpenAICodexAccessToken(db, authToken, refreshSignal ?? signal)
     },
   }
 }

@@ -303,7 +303,7 @@ agentChatRouter.post('/:id/chat/compact', async (c) => {
       env: mergeSecretsIntoEnv(db, authToken),
       memory,
       messagingHost: createDbMessagingHost(db),
-      ...(await resolveAgentApiKey(db, authToken, resolved)),
+      ...(await resolveAgentApiKey(db, authToken, resolved, c.req.raw.signal)),
     })
     try {
       const sessionManager = handle.session.sessionManager

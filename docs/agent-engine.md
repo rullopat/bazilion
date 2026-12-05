@@ -83,7 +83,11 @@ is an error, never a silent fresh start) and builds a Pi `AgentSession` with:
 
 On a ChatGPT (`openai-codex`) model, Pi asks for an API key before each provider request and the
 worker sends `refreshApiKey`. The daemon serves only the turn's own provider while the turn runs
-and refreshes from the secrets table; only the access token comes back.
+and refreshes from the secrets table; only the access token comes back. One refresh serves every
+turn, search and picture that needs the new token (`runtime/auth/openai-codex.ts`): each stops
+waiting when it is stopped or past its own deadline, the refresh ends when none waits any more,
+and a token server that has not answered in 45 seconds (what OpenAI's own Codex client allows a
+refresh) ends it with an error, so the next call asks again.
 
 ## 3. The system prompt
 
@@ -227,8 +231,10 @@ can reconcile its view. The JSONL file is the only record of the conversation.
   for your approval unless it is the default (`lib/browser/host.ts`); see
   [the managed browser](browser-research.md#its-own-or-yours-per-conversation).
 - `user_md_get` / `user_md_write`, `deliver_file`, `image_generate`, `ask_user`, `browser_*` and
-  `mcp__<server>__<tool>`: each present when its host is. `deliver_file` with `result` shows one of
-  the Agent's saved results again. `ask_user` takes a card of `questions` or an `action` (see
+  `mcp__<server>__<tool>`: each present when its host is. `deliver_file` sends a file of the
+  workspace or the Agent's uploads, named as its file tools name it (container paths in Docker),
+  the files Bazilion's own tools saved there included; with `result` it shows one of the Agent's
+  saved results again. `ask_user` takes a card of `questions` or an `action` (see
   [questions](questions.md)); an action returns at once and the owner's answer wakes the Agent.
 
 The coding tools depend on `BAZILION_BASH_SANDBOX` and `BAZILION_BASH_APPROVAL`

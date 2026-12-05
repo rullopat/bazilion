@@ -131,8 +131,8 @@ export interface BazilionCustomToolsOpts {
   secretHost?: SecretHost
   /** The Agent's secrets with their values, for web_fetch headers. */
   secrets?: readonly WebFetchSecret[]
-  /** Files the Agent names, read as its file tools would: view_image and pdf_read. */
-  readFile?: (path: string) => Buffer
+  /** Files the Agent names, read as its file tools would: view_image, pdf_read, deliver_file. */
+  readFile: (path: string, maxBytes?: number) => Buffer
   /** One of its saved results, for view_image. */
   readResult?: (resultId: string) => Promise<ResultContent>
   /** The helper_* tools. */
@@ -185,8 +185,7 @@ export function createBazilionCustomTools(opts: BazilionCustomToolsOpts): ToolDe
   if (opts.mcpHost && opts.mcpTools && opts.mcpTools.length > 0) {
     handlers.push(...mcpProxyTools(opts.mcpHost, opts.mcpTools))
   }
-  if (opts.fileSink)
-    handlers.push(deliverFileTool(opts.agent.team.path, opts.fileSink, opts.showResult))
+  if (opts.fileSink) handlers.push(deliverFileTool(opts.readFile, opts.fileSink, opts.showResult))
   if (opts.imageGenerationHost) handlers.push(imageGenerateTool(opts.imageGenerationHost))
   if (opts.askUser) handlers.push(askUserTool(opts.askUser))
   if (opts.teamHost) handlers.push(agentCreateTool(opts.teamHost))
@@ -207,12 +206,10 @@ export function createBazilionCustomTools(opts: BazilionCustomToolsOpts): ToolDe
       ...(opts.fileSink ? { fileSink: opts.fileSink } : {}),
     }),
   )
-  if (opts.readFile) {
-    const sources = {
-      readFile: opts.readFile,
-      ...(opts.readResult ? { readResult: opts.readResult } : {}),
-    }
-    handlers.push(viewImageTool(sources), pdfReadTool(sources))
+  const sources = {
+    readFile: opts.readFile,
+    ...(opts.readResult ? { readResult: opts.readResult } : {}),
   }
+  handlers.push(viewImageTool(sources), pdfReadTool(sources))
   return handlers.map(ourToolToPiTool)
 }

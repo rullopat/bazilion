@@ -1,5 +1,6 @@
 // Process-lifetime registry for long-lived, stateful agent resources:
-//   - browser sessions (one persistent browser per agent), and
+//   - browser sessions (one persistent browser per agent, and beside it its tabs in the owner's
+//     Chrome), and
 //   - MCP server connections (one client per configured server).
 //
 // Neither fits the per-turn worker model (a fresh subprocess that holds no
@@ -24,7 +25,10 @@ const REGISTRY_KEY = Symbol.for('bazilion.resources')
 const REAP_TICK_MS = 30_000
 
 interface ResourceRegistry {
+  /** Each agent's own browser: a process of the daemon's, held to BAZILION_BROWSER_MAX_SESSIONS. */
   browsers: Map<string, BrowserSession>
+  /** Each agent's tabs in the owner's Chrome (or the browser at its attach address): no process. */
+  attached: Map<string, BrowserSession>
   mcp: Map<string, McpConnection>
   reaper: NodeJS.Timeout | null
 }
@@ -33,7 +37,7 @@ export function resources(): ResourceRegistry {
   const g = globalThis as unknown as Record<symbol, ResourceRegistry | undefined>
   let r = g[REGISTRY_KEY]
   if (!r) {
-    r = { browsers: new Map(), mcp: new Map(), reaper: null }
+    r = { browsers: new Map(), attached: new Map(), mcp: new Map(), reaper: null }
     g[REGISTRY_KEY] = r
   }
   return r
@@ -87,7 +91,11 @@ export async function shutdownResources(): Promise<void> {
   // Browsers first: the shared proxy closes after they are gone. The Agents' tabs in the owner's
   // Chrome are not closed: the connection goes, the extension lets go of them, and they stay
   // open as the owner's.
-  await Promise.all([...r.browsers.values()].map((session) => session.close({ leaveTabs: true })))
+  await Promise.all(
+    [...r.browsers.values(), ...r.attached.values()].map((session) =>
+      session.close({ leaveTabs: true }),
+    ),
+  )
   await disconnectRunningBrowsers()
   // Chrome lets go of the tabs it held for Agents; the extension finds the next start itself.
   closeExtensionLink()
