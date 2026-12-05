@@ -8,6 +8,21 @@ export const LAST_UPDATE_KEY = 'TELEGRAM_LAST_UPDATE_ID'
 export const SERVICE_TOPIC_KEY = 'TELEGRAM_SERVICE_TOPIC_ID'
 export const DIRECTORY_MESSAGE_KEY = 'TELEGRAM_DIRECTORY_MESSAGE_ID'
 export const MIGRATED_CHAT_KEY = 'TELEGRAM_MIGRATED_CHAT_ID'
+/**
+ * Messages taken off the update loop that have not joined their Agent's queue yet (an attachment
+ * downloading, or one before them in their topic): their updates, by update id. Telegram counts
+ * them as delivered, so the bot takes them up again from here when it starts.
+ */
+export const HELD_UPDATES_KEY = 'TELEGRAM_HELD_UPDATES'
+
+/** How long Telegram may hold a getUpdates open when nothing comes (the long poll). */
+export const POLL_TIMEOUT_S = 25
+/**
+ * How long a connection to Telegram may stay silent before it is taken as dropped: the long
+ * poll's window and 5 s more. A long poll is the longest Telegram itself keeps quiet on purpose;
+ * a getUpdates or a download that hears nothing for longer has lost its connection.
+ */
+export const SILENT_CONNECTION_MS = (POLL_TIMEOUT_S + 5) * 1000
 
 export function readConfigNumber(db: BazilionDb, key: string): number | null {
   const raw = openConfig(db).get(key) ?? ''

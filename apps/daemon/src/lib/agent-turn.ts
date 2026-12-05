@@ -174,6 +174,8 @@ export async function* runAgentTurn(turn: PreparedAgentTurn): AsyncGenerator<Cha
 
     if (!helper) mirrorTypingStart(agentId)
     for await (const frame of frames) {
+      // Not waited for: the mirror queues all of a frame's sends before it returns, so the
+      // frames reach the topic in this order, a long reply's parts together.
       if (!helper)
         void mirrorAgentTurnFrame(agentId, frame).catch((error) => {
           console.warn(

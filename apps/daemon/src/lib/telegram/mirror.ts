@@ -8,9 +8,12 @@
 //                          so the operator can see the agent's steps.
 // Images, delivered files and questions always go out.
 //
-// Sends route through the per-supergroup outbound queue so several agents don't trip Telegram's
-// per-chat rate limit. Errors are logged but never fail the turn. A topic deleted in Telegram
-// clears `agents.telegram_topic_id` on the next failed send.
+// Sends route through the per-supergroup outbound queue, which keeps to Telegram's pace for the
+// group. Everything a frame sends is queued before `mirrorAgentTurnFrame` returns, so the frames
+// of a turn go out in the order they came and the parts of a long reply stay together. Verbose
+// lines give way to everything else, and those that wait for their turn go out together in one
+// message. Errors are logged but never fail the turn. A topic deleted in Telegram clears
+// `agents.telegram_topic_id` on the next failed send.
 
 import type { ChatFrame, TelegramMirrorMode, ToolResultImage } from '@bazilion/api-types'
 import { InputFile } from 'grammy'
@@ -20,46 +23,53 @@ import * as results from '../../core/repos/results.ts'
 import { type ProgressStep, progressCard } from '../../runtime/tools/workspace.ts'
 import { scheduleApprovalPrompt } from './approvals.ts'
 import { type TelegramLive, telegramLive } from './live.ts'
-import { _resetLoopGuardForTest, allowTelegramOutboundNoise } from './loop-guard.ts'
 import {
   clip,
   renderTelegramMessages,
   stripTelegramHtml,
   TELEGRAM_SAFE_BUDGET,
 } from './markdown.ts'
-import { enqueueOutbound } from './outbound-queue.ts'
+import { enqueueOutbound, isFloodWait, OutboundDropped } from './outbound-queue.ts'
 import { sendQuestionPrompt } from './questions.ts'
 import { clearReactionsFor } from './reactions.ts'
 
 /**
  * Mirror one frame. Safe to call for every yielded frame — silently no-ops when the agent isn't
- * bound or the bot isn't running. Never throws for Telegram failures.
+ * bound or the bot isn't running. Never rejects for Telegram failures.
+ *
+ * Not `async` on purpose: every send of the frame is queued before this returns, in the order
+ * they go out, so a caller that does not wait for one frame before mirroring the next still gets
+ * them in order.
  */
-export async function mirrorAgentTurnFrame(agentId: string, frame: ChatFrame): Promise<void> {
+export function mirrorAgentTurnFrame(agentId: string, frame: ChatFrame): Promise<void> {
   const live = telegramLive()
-  if (!live) return
+  if (!live) return Promise.resolve()
   const agent = agentRepo.get(live.db, agentId)
   const topicId = agent ? agentRepo.getTelegramTopicId(live.db, agent.id) : null
-  if (!agent || topicId === null) return
+  if (!agent || topicId === null) return Promise.resolve()
+  const topic: Topic = { live, agentId: agent.id, topicId }
+  const sends: Promise<unknown>[] = []
 
   // Images (browser screenshots, MCP image results) are deliverables, not tool noise: a
   // minimal-mode user who asks for a screenshot must still receive it.
   const imagePayload = frameToolResultImages(frame)
-  if (imagePayload) await mirrorImages(live, topicId, agent.id, imagePayload)
+  if (imagePayload) sends.push(...mirrorImages(topic, imagePayload))
 
   if (frame.kind === 'event' && frame.event.type === 'file') {
-    await mirrorFile(live, topicId, agent.id, frame.event)
+    sends.push(mirrorFile(topic, frame.event))
   }
   // A command still waiting after half a minute is sent here with Allow and Deny.
   if (frame.kind === 'event' && frame.event.type === 'command_approval') {
     scheduleApprovalPrompt(frame.event.approval)
-    return
+    return settled(sends)
   }
   if (frame.kind === 'event' && frame.event.type === 'agent_question') {
-    await sendQuestionPrompt(live, topicId, frame.event.question).catch(() =>
-      logMirrorAdapterFailure('telegram_mirror_question_failed', agent.id),
+    sends.push(
+      sendQuestionPrompt(live, topicId, frame.event.question).catch((e) =>
+        logMirrorAdapterFailure('telegram_mirror_question_failed', agent.id, e),
+      ),
     )
-    return
+    return settled(sends)
   }
   // A progress card is one message, edited as the task moves on (BAZ-097).
   if (
@@ -67,20 +77,20 @@ export async function mirrorAgentTurnFrame(agentId: string, frame: ChatFrame): P
     frame.event.type === 'tool_call' &&
     frame.event.name === 'progress'
   ) {
-    await mirrorProgress(live, topicId, agent.id, frame.event.id, frame.event.arguments)
-    return
+    sends.push(mirrorProgress(topic, frame.event.id, frame.event.arguments))
+    return settled(sends)
   }
 
   const text = renderFrame(frame, agent.telegramMirrorMode)
-  if (!text) return
+  if (!text) return settled(sends)
 
-  // The agent's reply and failures always pass; the per-agent noise budget only drops verbose
-  // tool lines from an Agent that floods its topic.
-  const reply = isReplyFrame(frame)
-  if (!reply && !allowTelegramOutboundNoise(agent.id)) return
+  if (isVerboseLine(frame)) {
+    sends.push(mirrorVerboseLine(topic, clip(text, TELEGRAM_SAFE_BUDGET)))
+    return settled(sends)
+  }
 
   // The agent is replying: the reply replaces the 👀 on the user's messages.
-  if (reply) clearReactionsFor(agent.id)
+  if (isReplyFrame(frame)) clearReactionsFor(agent.id)
 
   // Only the agent's own reply is Markdown (rendered to Telegram HTML like the web UI).
   // Scaffolding lines may contain bare `<`/`>`, so they go out as plain text.
@@ -91,38 +101,107 @@ export async function mirrorAgentTurnFrame(agentId: string, frame: ChatFrame): P
 
   for (const chunk of chunks) {
     if (!chunk) continue
-    try {
-      await enqueueOutbound(live.chatId, () =>
-        live.api.sendMessage(live.chatId, chunk, {
-          message_thread_id: topicId,
-          ...(isAssistant ? { parse_mode: 'HTML' as const } : {}),
-        }),
-      )
-    } catch (e) {
-      if (isThreadGoneError(e)) {
-        console.warn(
-          `telegram mirror: topic ${topicId} for agent ${agent.id} is gone — clearing binding`,
-        )
-        agentRepo.setTelegramTopicId(live.db, agent.id, null)
-        return
-      }
-      // A malformed entity makes Telegram reject the message; resend that chunk as plain text
-      // so a converter glitch never costs the user their reply.
-      if (isAssistant && isParseEntitiesError(e)) {
-        try {
-          await enqueueOutbound(live.chatId, () =>
-            live.api.sendMessage(live.chatId, stripTelegramHtml(chunk), {
+    const send = isAssistant
+      ? async () => {
+          try {
+            return await live.api.sendMessage(live.chatId, chunk, {
               message_thread_id: topicId,
-            }),
-          )
-        } catch {
-          logMirrorAdapterFailure('telegram_mirror_text_fallback_failed', agent.id)
+              parse_mode: 'HTML',
+            })
+          } catch (e) {
+            // A malformed entity makes Telegram reject the message; resend that chunk as plain
+            // text so a converter glitch never costs the user their reply.
+            if (!isParseEntitiesError(e)) throw e
+            return await live.api.sendMessage(live.chatId, stripTelegramHtml(chunk), {
+              message_thread_id: topicId,
+            })
+          }
         }
-        continue
-      }
-      logMirrorAdapterFailure('telegram_mirror_text_failed', agent.id)
-    }
+      : () => live.api.sendMessage(live.chatId, chunk, { message_thread_id: topicId })
+    sends.push(
+      toTopic(topic, send).catch((e) =>
+        logMirrorAdapterFailure('telegram_mirror_text_failed', agent.id, e),
+      ),
+    )
   }
+  return settled(sends)
+}
+
+/** Where a frame's sends go: the topic the Agent had when the frame came. */
+interface Topic {
+  live: TelegramLive
+  agentId: string
+  topicId: number
+}
+
+function settled(sends: Promise<unknown>[]): Promise<void> {
+  return Promise.allSettled(sends).then(() => undefined)
+}
+
+/**
+ * Queue one call for the Agent's topic. When its turn comes (`onTurn`) it is skipped if the topic
+ * is no longer the Agent's (deleted, unbound or given to another Agent meanwhile); a topic
+ * Telegram says is gone is unbound. Resolves to null when nothing was sent for those reasons.
+ */
+function toTopic<T>(
+  { live, agentId, topicId }: Topic,
+  send: () => Promise<T>,
+  opts: { background?: boolean; onTurn?: () => void } = {},
+): Promise<T | null> {
+  return enqueueOutbound(
+    live.chatId,
+    async () => {
+      opts.onTurn?.()
+      return agentRepo.getTelegramTopicId(live.db, agentId) === topicId ? await send() : null
+    },
+    { background: opts.background === true },
+  ).catch((e) => {
+    if (!isThreadGoneError(e)) throw e
+    if (agentRepo.getTelegramTopicId(live.db, agentId) === topicId) {
+      console.warn(
+        `telegram mirror: topic ${topicId} for agent ${agentId} is gone — clearing binding`,
+      )
+      agentRepo.setTelegramTopicId(live.db, agentId, null)
+    }
+    return null
+  })
+}
+
+// ─── verbose lines ──────────────────────────────────────────────────────
+
+/** Verbose lines waiting for their turn, by chat and topic; lines that come meanwhile join them. */
+const waitingLines = new Map<string, { lines: string[]; sent: Promise<unknown> }>()
+
+/**
+ * A tool line of verbose mode. It goes after every other send that waits, and while it waits the
+ * lines that follow join it, up to what one message holds, so a busy Agent's steps arrive as a
+ * few messages at the pace Telegram allows rather than many that fall behind.
+ */
+function mirrorVerboseLine(topic: Topic, line: string): Promise<unknown> {
+  const key = `${topic.live.chatId}:${topic.topicId}`
+  const waiting = waitingLines.get(key)
+  if (waiting && [...waiting.lines, line].join('\n').length <= TELEGRAM_SAFE_BUDGET) {
+    waiting.lines.push(line)
+    return waiting.sent
+  }
+  const lines = [line]
+  const entry = { lines, sent: Promise.resolve() as Promise<unknown> }
+  waitingLines.set(key, entry)
+  entry.sent = toTopic(
+    topic,
+    () =>
+      topic.live.api.sendMessage(topic.live.chatId, lines.join('\n'), {
+        message_thread_id: topic.topicId,
+      }),
+    {
+      background: true,
+      // From here on the text is what goes out, also when a 429 has it sent again.
+      onTurn: () => {
+        if (waitingLines.get(key) === entry) waitingLines.delete(key)
+      },
+    },
+  ).catch((e) => logMirrorAdapterFailure('telegram_mirror_text_failed', topic.agentId, e))
+  return entry.sent
 }
 
 // ─── image mirroring ────────────────────────────────────────────────────
@@ -150,41 +229,42 @@ function frameToolResultImages(
 /**
  * Send each image as a Telegram photo. Falls back to sendDocument when the
  * photo is rejected (Telegram caps photo dimensions, so full-page screenshots
- * can fail as photos but go through as files). Never throws.
+ * can fail as photos but go through as files). Never rejects.
  */
-async function mirrorImages(
-  live: TelegramLive,
-  topicId: number,
-  agentId: string,
+function mirrorImages(
+  topic: Topic,
   payload: { images: ToolResultImage[]; caption: string },
-): Promise<void> {
+): Promise<unknown>[] {
+  const { live, topicId } = topic
   const caption = clip(payload.caption, CAPTION_BUDGET)
-  for (const img of payload.images) {
+  return payload.images.flatMap((img) => {
     // A turn's events carry the bytes; only history gives an address instead.
-    if (!img.data) continue
+    if (!img.data) return []
     const buf = Buffer.from(img.data, 'base64')
     const ext = img.mimeType.includes('jpeg') ? 'jpg' : 'png'
     // InputFile wraps a Buffer as a single-use stream — build a fresh one per
     // send attempt (the photo try + the document fallback).
     const file = (): InputFile => new InputFile(buf, `screenshot.${ext}`)
-    try {
-      await enqueueOutbound(live.chatId, () =>
-        live.api.sendPhoto(live.chatId, file(), { message_thread_id: topicId, caption }),
-      )
-    } catch (e) {
-      if (isThreadGoneError(e)) {
-        agentRepo.setTelegramTopicId(live.db, agentId, null)
-        return
-      }
+    const send = async () => {
       try {
-        await enqueueOutbound(live.chatId, () =>
-          live.api.sendDocument(live.chatId, file(), { message_thread_id: topicId, caption }),
-        )
-      } catch {
-        logMirrorAdapterFailure('telegram_mirror_image_failed', agentId)
+        return await live.api.sendPhoto(live.chatId, file(), {
+          message_thread_id: topicId,
+          caption,
+        })
+      } catch (e) {
+        if (isFloodWait(e) || isThreadGoneError(e)) throw e
+        return await live.api.sendDocument(live.chatId, file(), {
+          message_thread_id: topicId,
+          caption,
+        })
       }
     }
-  }
+    return [
+      toTopic(topic, send).catch((e) =>
+        logMirrorAdapterFailure('telegram_mirror_image_failed', topic.agentId, e),
+      ),
+    ]
+  })
 }
 
 /** The most a bot may upload to Telegram, as its Bot API documents (50 MB). */
@@ -203,47 +283,37 @@ export function telegramKind(
 }
 
 /**
- * Send an agent-delivered file, read from the saved results: a video plays, speech is a voice
- * note, a song is in the player, anything else is a document. Never throws.
+ * Send an agent-delivered file, read from the saved results when its turn comes: a video plays,
+ * speech is a voice note, a song is in the player, anything else is a document. Never rejects.
  */
-async function mirrorFile(
-  live: TelegramLive,
-  topicId: number,
-  agentId: string,
+function mirrorFile(
+  topic: Topic,
   ev: { name: string; result: { resultId: string } },
-): Promise<void> {
-  try {
+): Promise<unknown> {
+  const { live, topicId } = topic
+  const send = (): Promise<unknown> => {
     const saved = results.get(live.db, ev.result.resultId)
     if (saved && saved.byteLength > TELEGRAM_UPLOAD_BYTES) {
-      await enqueueOutbound(live.chatId, () =>
-        live.api.sendMessage(
-          live.chatId,
-          `${ev.name} is larger than the 50 MB a bot may send; it is under Files in Bazilion.`,
-          { message_thread_id: topicId },
-        ),
+      return live.api.sendMessage(
+        live.chatId,
+        `${ev.name} is larger than the 50 MB a bot may send; it is under Files in Bazilion.`,
+        { message_thread_id: topicId },
       )
-      return
     }
-    const buf = results.read(live.db, ev.result.resultId)
-    const file = new InputFile(buf, ev.name)
+    const file = new InputFile(results.read(live.db, ev.result.resultId), ev.name)
     const options = { message_thread_id: topicId, caption: ev.name }
     const kind = telegramKind(saved?.mimeType ?? '', saved?.model ?? null)
-    await enqueueOutbound<unknown>(live.chatId, () =>
-      kind === 'video'
-        ? live.api.sendVideo(live.chatId, file, { ...options, supports_streaming: true })
-        : kind === 'voice'
-          ? live.api.sendVoice(live.chatId, file, { message_thread_id: topicId })
-          : kind === 'audio'
-            ? live.api.sendAudio(live.chatId, file, options)
-            : live.api.sendDocument(live.chatId, file, options),
-    )
-  } catch (e) {
-    if (isThreadGoneError(e)) {
-      agentRepo.setTelegramTopicId(live.db, agentId, null)
-      return
-    }
-    logMirrorAdapterFailure('telegram_mirror_file_failed', agentId)
+    return kind === 'video'
+      ? live.api.sendVideo(live.chatId, file, { ...options, supports_streaming: true })
+      : kind === 'voice'
+        ? live.api.sendVoice(live.chatId, file, { message_thread_id: topicId })
+        : kind === 'audio'
+          ? live.api.sendAudio(live.chatId, file, options)
+          : live.api.sendDocument(live.chatId, file, options)
   }
+  return toTopic(topic, send).catch((e) =>
+    logMirrorAdapterFailure('telegram_mirror_file_failed', topic.agentId, e),
+  )
 }
 
 // ─── progress cards ─────────────────────────────────────────────────────
@@ -257,6 +327,8 @@ const STEP_MARK: Record<ProgressStep['state'], string> = {
 
 /** The message each progress card is in, by Agent and card id; a restart starts a new message. */
 const progressMessages = new Map<string, number>()
+/** A card's newest text while its send or edit waits: later updates change it in place. */
+const waitingCards = new Map<string, { text: string; sent: Promise<unknown> }>()
 
 /** A progress card as a Telegram message: its title, how far it got, a line per step. */
 export function progressText(card: { task: string; steps: ProgressStep[] }): string {
@@ -270,47 +342,52 @@ export function progressText(card: { task: string; steps: ProgressStep[] }): str
   )
 }
 
-async function mirrorProgress(
-  live: TelegramLive,
-  topicId: number,
-  agentId: string,
-  toolCallId: string,
-  rawArgs: string,
-): Promise<void> {
+function mirrorProgress(topic: Topic, toolCallId: string, rawArgs: string): Promise<unknown> {
+  const { live, agentId, topicId } = topic
   let card: ReturnType<typeof progressCard>
   try {
     card = progressCard(JSON.parse(rawArgs) as Record<string, unknown>)
   } catch {
-    return // The tool refuses it too; nothing to show.
+    return Promise.resolve() // The tool refuses it too; nothing to show.
   }
   const key = `${agentId}:${card.id ?? toolCallId}`
-  const text = progressText(card)
-  const known = progressMessages.get(key)
-  try {
+  const waiting = waitingCards.get(key)
+  if (waiting) {
+    waiting.text = progressText(card)
+    return waiting.sent
+  }
+  const entry = { text: progressText(card), sent: Promise.resolve() as Promise<unknown> }
+  waitingCards.set(key, entry)
+  const send = async (): Promise<void> => {
+    const known = progressMessages.get(key)
     if (known !== undefined) {
       try {
-        await enqueueOutbound(live.chatId, () => live.api.editMessageText(live.chatId, known, text))
+        await live.api.editMessageText(live.chatId, known, entry.text)
         return
       } catch (e) {
+        if (isFloodWait(e)) throw e
         // The same text again is not an edit; anything else sends the card anew.
         if (e instanceof Error && e.message.toLowerCase().includes('message is not modified'))
           return
       }
     }
-    const sent = await enqueueOutbound(live.chatId, () =>
-      live.api.sendMessage(live.chatId, text, { message_thread_id: topicId }),
-    )
+    const sent = await live.api.sendMessage(live.chatId, entry.text, {
+      message_thread_id: topicId,
+    })
     progressMessages.set(key, sent.message_id)
-  } catch (e) {
-    if (isThreadGoneError(e)) {
-      agentRepo.setTelegramTopicId(live.db, agentId, null)
-      return
-    }
-    logMirrorAdapterFailure('telegram_mirror_progress_failed', agentId)
   }
+  const onTurn = (): void => {
+    if (waitingCards.get(key) === entry) waitingCards.delete(key)
+  }
+  entry.sent = toTopic(topic, send, { onTurn }).catch((e) =>
+    logMirrorAdapterFailure('telegram_mirror_progress_failed', agentId, e),
+  )
+  return entry.sent
 }
 
-function logMirrorAdapterFailure(event: string, agentId: string): void {
+function logMirrorAdapterFailure(event: string, agentId: string, error: unknown): void {
+  // A send still waiting when the bot stopped was never made; that is no failure.
+  if (error instanceof OutboundDropped) return
   // Grammy errors can embed the Bot API URL, including the bot token. Keep
   // adapter diagnostics metadata-only at this Bazilion-authored log boundary.
   console.warn(JSON.stringify({ event, agentId, failure: 'telegram_adapter_failed' }))
@@ -371,12 +448,24 @@ function truncateArgs(rawArgs: string): string {
   }
 }
 
-/** The agent's reply or a failure the user must see: never throttled, and clears 👀. */
+/** The agent's reply or a failure the user must see: it clears 👀. */
 function isReplyFrame(frame: ChatFrame): boolean {
   if (frame.kind === 'fatal') return true
   if (frame.kind === 'done') return false
   const t = frame.event.type
   return t === 'assistant_message' || t === 'error'
+}
+
+/** A line only verbose mode shows: it gives way to replies, prompts and files. */
+function isVerboseLine(frame: ChatFrame): boolean {
+  if (frame.kind !== 'event') return false
+  const ev = frame.event
+  return (
+    ev.type === 'tool_call' ||
+    ev.type === 'tool_result' ||
+    ev.type === 'tool_error' ||
+    (ev.type === 'compaction' && ev.state !== 'failed')
+  )
 }
 
 function isThreadGoneError(e: unknown): boolean {
@@ -449,5 +538,6 @@ export function _resetMirrorForTest(): void {
   for (const interval of _typingIntervals.values()) clearInterval(interval)
   _typingIntervals.clear()
   progressMessages.clear()
-  _resetLoopGuardForTest()
+  waitingCards.clear()
+  waitingLines.clear()
 }

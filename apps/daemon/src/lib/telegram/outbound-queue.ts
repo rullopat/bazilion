@@ -1,23 +1,56 @@
 // Per-supergroup outbound queue.
 //
-// Telegram caps outbound to ~20 msg/min per group (across all topics) and
-// ~1 msg/sec to the same chat. With many agents in one supergroup, bursts
-// of mirror sends + first-traffic `createForumTopic` calls all share that
-// budget. The queue serializes outbound work per chat_id and enforces a
-// minimum interval between sends so we don't trip the rate-limit.
+// Everything the bot posts in the group (replies, files, prompts, edits, topic renames) goes
+// through here, one call at a time per chat, at the pace Telegram gives bots in its FAQ
+// (https://core.telegram.org/bots/faq#my-bot-is-hitting-limits-how-do-i-avoid-this): no more
+// than one message a second in a chat, and no more than 20 messages a minute in a group.
 //
-// 429 responses are caught + retried once with the `retry_after` Telegram
-// returns (defaulting to 1s when missing). After one retry the error
-// bubbles to the caller — the mirror swallows it, the directory module
-// logs it, etc.
+// A 429 (Too Many Requests) means Telegram's flood control holds the chat: nothing more goes out
+// until the `retry_after` it gives has passed, and the call that got it goes again first. It is
+// never dropped. A call that fails any other way rejects to its caller.
+//
+// Verbose lines (`background`) give way: a waiting reply, prompt, file or edit goes first, and
+// they take at most an even share of the group's minute (one every 60 s / 20 = 3 s), so verbose
+// lines alone never keep a reply waiting longer than that for a place in the group's budget.
 
-const DEFAULT_MIN_INTERVAL_MS = 200
+/** How fast the bot may post: Telegram's limits, given in the FAQ above. */
+interface OutboundPace {
+  /** One message a second in a single chat. */
+  chatIntervalMs: number
+  /** No more than `groupLimit` messages in any `windowMs` in the same group. */
+  windowMs: number
+  groupLimit: number
+}
+
+const TELEGRAM_PACE: OutboundPace = { chatIntervalMs: 1_000, windowMs: 60_000, groupLimit: 20 }
+
+let pace: OutboundPace = TELEGRAM_PACE
+
+interface Job {
+  run: () => Promise<unknown>
+  resolve: (value: unknown) => void
+  reject: (error: unknown) => void
+  background: boolean
+}
 
 interface ChatQueue {
-  /** The tail of the chain — `enqueue` appends to this. */
-  tail: Promise<unknown>
-  /** Epoch-ms of the last completed send for this chat. */
-  lastSendAt: number
+  foreground: Job[]
+  background: Job[]
+  /** When each call of the last window ended. */
+  sent: number[]
+  /** Until when a 429 holds the chat. */
+  heldUntil: number
+  pumping: boolean
+  /** Ends the pump's wait early, so a call that just came is weighed at once. */
+  wake: (() => void) | null
+}
+
+/** A call still waiting when the bot stopped: it was never made. */
+export class OutboundDropped extends Error {
+  constructor() {
+    super('The Telegram bot stopped before this was sent')
+    this.name = 'OutboundDropped'
+  }
 }
 
 const _queues = new Map<number, ChatQueue>()
@@ -25,92 +58,166 @@ const _queues = new Map<number, ChatQueue>()
 function getQueue(chatId: number): ChatQueue {
   let q = _queues.get(chatId)
   if (!q) {
-    q = { tail: Promise.resolve(), lastSendAt: 0 }
+    q = { foreground: [], background: [], sent: [], heldUntil: 0, pumping: false, wake: null }
     _queues.set(chatId, q)
   }
   return q
 }
 
 /**
- * Enqueue an outbound Telegram API call against a specific chat. Returns a
- * Promise that resolves with whatever `fn` returned. Errors propagate.
- *
- * Caller pattern:
+ * Queue an outbound Telegram API call against a chat. Resolves with what `fn` returned; rejects
+ * with its error, except a 429, after which it is made again once Telegram allows.
  *
  *   await enqueueOutbound(chatId, () => bot.api.sendMessage(chatId, body, opts))
  *
- * The queue guarantees the function runs after all prior enqueues for the
- * same chat have completed, and that at least `minIntervalMs` has elapsed
- * since the previous send to this chat.
+ * Calls for the same chat run one at a time, in the order they were queued, verbose lines
+ * (`background: true`) after every other call that waits.
  */
 export function enqueueOutbound<T>(
   chatId: number,
   fn: () => Promise<T>,
-  opts: { minIntervalMs?: number } = {},
+  opts: { background?: boolean } = {},
 ): Promise<T> {
-  const minInterval = opts.minIntervalMs ?? DEFAULT_MIN_INTERVAL_MS
   const q = getQueue(chatId)
-  const next = q.tail.then(async () => {
-    // Pace: wait until min-interval has elapsed since the last send.
-    const elapsed = Date.now() - q.lastSendAt
-    if (elapsed < minInterval) {
-      await sleep(minInterval - elapsed)
+  return new Promise<T>((resolve, reject) => {
+    const job: Job = {
+      run: fn,
+      resolve: resolve as (value: unknown) => void,
+      reject,
+      background: opts.background === true,
     }
-    try {
-      return await runWith429Retry(fn)
-    } finally {
-      q.lastSendAt = Date.now()
-    }
+    ;(job.background ? q.background : q.foreground).push(job)
+    if (q.pumping) q.wake?.()
+    else void pump(q)
   })
-  // Catch failures so the chain doesn't break — the caller still sees the
-  // rejection via the returned promise (we return `next` below), but
-  // subsequent enqueues should not inherit it.
-  q.tail = next.catch(() => undefined)
-  return next as Promise<T>
 }
 
-/**
- * One-shot retry on Telegram 429s. The Bot API returns a JSON body with a
- * `retry_after` field counted in seconds; grammY surfaces that as
- * `error.parameters?.retry_after` on the `GrammyError`. We sleep + retry
- * exactly once; further failures propagate.
- */
-async function runWith429Retry<T>(fn: () => Promise<T>): Promise<T> {
-  try {
-    return await fn()
-  } catch (e) {
-    const retryAfter = extractRetryAfter(e)
-    if (retryAfter === null) throw e
-    console.warn(`telegram outbound: 429 — sleeping ${retryAfter}s then retrying once`)
-    await sleep(retryAfter * 1000)
-    return await fn()
+/** Forget every call still waiting, because the bot stopped: each rejects with OutboundDropped. */
+export function dropWaitingOutbound(): void {
+  for (const q of _queues.values()) {
+    const waiting = [...q.foreground, ...q.background]
+    q.foreground.length = 0
+    q.background.length = 0
+    q.wake?.()
+    for (const job of waiting) job.reject(new OutboundDropped())
   }
 }
 
-function extractRetryAfter(e: unknown): number | null {
+const _idleWaiters: Array<() => void> = []
+
+/** Resolves once nothing is waiting to be sent, or being sent, in any chat. */
+export function outboundSent(): Promise<void> {
+  if (![..._queues.values()].some((q) => q.pumping)) return Promise.resolve()
+  return new Promise((resolve) => _idleWaiters.push(resolve))
+}
+
+async function pump(q: ChatQueue): Promise<void> {
+  q.pumping = true
+  try {
+    for (;;) {
+      const background = q.foreground.length === 0
+      const list = background ? q.background : q.foreground
+      if (list.length === 0) return
+      const wait = waitBeforeNext(q, background, Date.now())
+      if (wait > 0) {
+        await rest(q, wait)
+        continue // a reply may have come meanwhile; weigh again
+      }
+      const job = list.shift()
+      if (!job) continue
+      try {
+        const value = await job.run()
+        q.sent.push(Date.now())
+        job.resolve(value)
+      } catch (error) {
+        const retryAfterMs = floodWaitMs(error)
+        if (retryAfterMs === null) {
+          q.sent.push(Date.now())
+          job.reject(error)
+        } else {
+          console.warn(
+            `telegram outbound: 429, sending again in ${Math.ceil(retryAfterMs / 1000)}s`,
+          )
+          q.heldUntil = Date.now() + retryAfterMs
+          list.unshift(job)
+        }
+      }
+    }
+  } finally {
+    q.pumping = false
+    q.wake = null
+    if (![..._queues.values()].some((other) => other.pumping))
+      for (const resolve of _idleWaiters.splice(0)) resolve()
+  }
+}
+
+/** How long the next call must wait for Telegram's limits; 0 when it may go now. */
+function waitBeforeNext(q: ChatQueue, background: boolean, now: number): number {
+  while (q.sent.length > 0 && (q.sent[0] ?? 0) <= now - pace.windowMs) q.sent.shift()
+  let at = q.heldUntil
+  const last = q.sent.at(-1)
+  if (last !== undefined) {
+    at = Math.max(at, last + pace.chatIntervalMs)
+    if (background) at = Math.max(at, last + pace.windowMs / pace.groupLimit)
+  }
+  if (q.sent.length >= pace.groupLimit) {
+    const oldest = q.sent[q.sent.length - pace.groupLimit] ?? now
+    at = Math.max(at, oldest + pace.windowMs)
+  }
+  return at - now
+}
+
+function rest(q: ChatQueue, ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    const done = (): void => {
+      clearTimeout(timer)
+      q.wake = null
+      resolve()
+    }
+    const timer = setTimeout(done, ms)
+    q.wake = done
+  })
+}
+
+/**
+ * The wait a 429 asks for, or null for any other error. The Bot API gives it in seconds as
+ * `parameters.retry_after`, which grammY keeps on its GrammyError. Without one, the chat waits
+ * out the group's minute.
+ */
+function floodWaitMs(e: unknown): number | null {
   if (!e || typeof e !== 'object') return null
-  // Generic shape (matches grammY's GrammyError).
   const shaped = e as {
     error_code?: number
     parameters?: { retry_after?: number }
     message?: string
   }
-  if (shaped.error_code === 429) {
-    return shaped.parameters?.retry_after ?? 1
-  }
-  // Fallback for plain-error shapes that include "Too Many Requests" in the
-  // message — defensive against bot client variations.
-  if (typeof shaped.message === 'string' && /too many requests/i.test(shaped.message)) {
-    return 1
-  }
-  return null
+  const tooMany =
+    shaped.error_code === 429 ||
+    (typeof shaped.message === 'string' && /too many requests/i.test(shaped.message))
+  if (!tooMany) return null
+  const retryAfter = shaped.parameters?.retry_after
+  return typeof retryAfter === 'number' ? retryAfter * 1000 : pace.windowMs
 }
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((r) => setTimeout(r, ms))
+/** True for a 429: a call that fails with it inside a queued call is made again by the queue. */
+export function isFloodWait(e: unknown): boolean {
+  return floodWaitMs(e) !== null
 }
 
-/** Test helper — drop every queue so test files start clean. */
-export function _resetOutboundQueueForTest(): void {
+/**
+ * Test helper: forget every queue so tests start clean. What still waits is left unsettled rather
+ * than rejected, as a test may not be listening any more. `paced: false` keeps the order of the
+ * calls without Telegram's pace, for tests about something else than the pace.
+ */
+export function _resetOutboundQueueForTest(opts: { paced?: boolean } = {}): void {
+  for (const q of _queues.values()) {
+    q.foreground.length = 0
+    q.background.length = 0
+    q.wake?.()
+  }
   _queues.clear()
+  pace =
+    opts.paced === false
+      ? { chatIntervalMs: 0, windowMs: TELEGRAM_PACE.windowMs, groupLimit: Infinity }
+      : TELEGRAM_PACE
 }
