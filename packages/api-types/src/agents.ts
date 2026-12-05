@@ -18,3 +18,17 @@ export interface SpawnAgentRequest {
 export interface MoveAgentRequest {
   teamId: string
 }
+
+/**
+ * `GET /api/agents/:id/counts`: what the Agent tab says at a glance, without the lists behind it
+ * (they are read when their section opens).
+ */
+export interface AgentCountsResponse {
+  /** Its schedules that run, and those paused. */
+  schedules: number
+  schedulesOff: number
+  /** Messages to it that it has not read. */
+  unread: number
+  /** Secrets stored for it. */
+  secrets: number
+}

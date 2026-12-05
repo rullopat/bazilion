@@ -21,7 +21,6 @@ import type {
   TruncateChatRequest,
   TruncateChatResponse,
 } from '@bazilion/api-types'
-import type { AgentMessage } from '@earendil-works/pi-agent-core'
 import type { Context } from 'hono'
 import { DomainError } from '../core/errors.ts'
 import { imageRoute } from '../core/image-generation-config.ts'
@@ -47,14 +46,12 @@ import {
   conversationWindow,
   createBazilionSession,
   describeTurn,
-  isShownMessage,
-  loadConversation,
   loadSessionHead,
+  loadShownConversation,
   openConversation,
   type PromptSection,
   piMessagesToProviderView,
   qmdBackend,
-  writtenTime,
 } from '../runtime/index.ts'
 import { envSecretValues } from '../runtime/worker/runtime.ts'
 import { jsonBody, newRouter, routeAgent } from './http.ts'
@@ -120,13 +117,17 @@ agentChatRouter.get('/:id/sessions/messages', (c) => {
   const target = selectedConversationTarget(db, resolved.agent.id)
   const conversationId = target?.id ?? null
   try {
-    const { messages, compactions, context } = loadConversation(resolved, paths, target)
     // The messages the page already has, when they are still the conversation's first: only what
-    // follows them is made and sent (`from`).
-    const from = knownStart(messages, c.req.query('after'), c.req.query('at'))
+    // follows them is read, made and sent (`from`).
+    const { messages, compactions, context, from } = loadShownConversation(
+      resolved,
+      paths,
+      target,
+      shownToClient(knownQuery(c.req.query('after'), c.req.query('at'))),
+    )
     return c.json({
       messages: piMessagesToProviderView(
-        from === undefined ? messages : messages.filter(isShownMessage).slice(from),
+        messages,
         envSecretValues(mergeSecretsIntoEnv(db, authToken)),
         conversationId ? conversationImageUrl(resolved.agent.id, conversationId) : undefined,
       ),
@@ -145,21 +146,9 @@ agentChatRouter.get('/:id/sessions/messages', (c) => {
   }
 })
 
-/**
- * How many shown messages a request says it has (`after`), when the last of them is still at that
- * place, written at `at`: then only what follows is sent. Undefined sends the whole conversation.
- */
-function knownStart(
-  messages: AgentMessage[],
-  after: string | undefined,
-  at: string | undefined,
-): number | undefined {
-  const count = Number(after)
-  const time = Number(at)
-  if (!Number.isInteger(count) || count <= 0 || !Number.isFinite(time)) return undefined
-  const shown = messages.filter(isShownMessage)
-  const last = shown[count - 1]
-  return last !== undefined && writtenTime(last) === time ? count : undefined
+/** How many shown messages a request's query says it has (`after`), the last written at `at`. */
+function knownQuery(after: string | undefined, at: string | undefined): unknown {
+  return after === undefined || at === undefined ? null : { count: Number(after), at: Number(at) }
 }
 
 /** The messages a chat request says its client shows, when it says it well. */

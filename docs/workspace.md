@@ -66,8 +66,9 @@ Teams have no pages of their own: what used to be the Agent and Team pages is he
   conversation menu with the panel button; none of them is cut.
 - **The side panel** has five tabs. **Agent**: model and reasoning, saved as soon as you pick
   them with an **Undo**; the Team it belongs to; the ways into its schedules, mailbox,
-  background jobs, helpers, skills, secrets, Telegram topic and browser, and its requests to the
-  model as the conversation menu has them. **Team**: members (left out beside a Team's own overview),
+  background jobs, helpers, skills, secrets, Telegram topic and browser, each saying what it holds
+  (the counts come from `GET /api/agents/:id/counts`; a list is read when its sheet opens), and
+  its requests to the model as the conversation menu has them. **Team**: members (left out beside a Team's own overview),
   About you in this Team (its own notes; [About you](about-you.md)), shared memory, settings,
   and the Team folder behind **Show the folder**.
   **Connections**: who may message whom and what they said lately. **Changes**: what the Team's

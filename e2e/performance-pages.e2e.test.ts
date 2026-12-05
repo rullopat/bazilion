@@ -327,6 +327,28 @@ test('the shared memory, schedules, mailbox and jobs sheets draw only the row th
   const session = await open()
   const page = session.page
 
+  // The Agent tab says after every turn how many schedules, unread messages and secrets there
+  // are: it asks for the counts, and the lists are read only when their section opens.
+  await session.go(`/?agent=${agent.id}`, 2000)
+  await pw(page.getByText(`${SCHEDULES} on`)).toBeVisible()
+  const asked: string[] = []
+  const onAgent = (request: { url: () => string }) => {
+    const path = new URL(request.url()).pathname
+    const own = `/api/agents/${agent.id}/`
+    if (path.startsWith(own)) asked.push(path.slice(own.length))
+  }
+  page.on('request', onAgent)
+  const counted = page.waitForResponse((response) =>
+    response.url().includes(`/api/agents/${agent.id}/counts`),
+  )
+  await atWork(page, agentOf(4, 3).id)()
+  await counted
+  page.off('request', onAgent)
+  expect(
+    asked.filter((path) => /^(triggers|messages|secrets)$/.test(path)),
+    'lists the Agent tab reads after a turn',
+  ).toEqual([])
+
   // The Team tab reads the notes again after every turn: the few it shows, not all of them.
   await session.go(`/?team=${team.id}&panel=team`, 2000)
   const read: number[] = []

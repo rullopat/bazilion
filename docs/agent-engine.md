@@ -324,7 +324,11 @@ These run in the daemon, not in a worker.
   the time the Nth was written, or `known` in the chat request) and gets only what follows them,
   with `from: N`, while they are still the conversation's first; the whole history otherwise. The
   web chat asks that way when another source adds to the conversation on screen, and at the end
-  of each of its turns, so a long conversation is not sent whole at every step.
+  of each of its turns, so a long conversation is not sent whole at every step. The daemon keeps,
+  for each Agent's conversation it last read, where each shown message ends in the file
+  (`runtime/pi/transcript-index.ts`): such a read reads only what was appended and what follows
+  the client's messages. A transcript Pi wrote again into a new file, one that shrank or one that
+  went on from an earlier message is read again from its start.
 - **Context** (`GET /api/agents/:id/chat/context[?detail=1]`, `bazilion agent chat-context <id>`,
   `/context`): the prompt sections, tool schemas, skills, About the User and history size the next turn
   would carry, computed by `describeTurn` without starting a model, and how full the window is.

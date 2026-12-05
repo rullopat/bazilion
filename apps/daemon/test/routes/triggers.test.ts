@@ -206,3 +206,31 @@ describe('one-time schedules and changes', () => {
     expect((await triggersRouter.request('/no-such-trigger')).status).toBe(404)
   })
 })
+
+test('the counts of an Agent say what its lists hold, without them', async () => {
+  const { ctx, trigger } = await setupTrigger()
+  const { messageRepo, spawnAgent, triggerRepo } = await import('../../src/core/index.ts')
+  const { setAgentSecret } = await import('../../src/core/agent-secrets.ts')
+  const { agentsRouter } = await import('../../src/routes/agents.ts')
+  const agentId = trigger.agentId
+  const other = spawnAgent(ctx.db, ctx.paths, { profileId: 'profile', teamId: 'team' })
+  const counts = async (id = agentId) => (await agentsRouter.request(`/${id}/counts`)).json()
+  expect(await counts()).toEqual({ schedules: 1, schedulesOff: 0, unread: 0, secrets: 0 })
+
+  const paused = triggerRepo.insert(ctx.db, {
+    agentId,
+    kind: 'interval',
+    intervalSec: 60,
+    message: 'later',
+  })
+  triggerRepo.setEnabled(ctx.db, paused.id, false)
+  const read = messageRepo.send(ctx.db, { from: other.id, to: agentId, payload: '{"text":"a"}' })
+  messageRepo.send(ctx.db, { from: other.id, to: agentId, payload: '{"text":"b"}' })
+  messageRepo.markRead(ctx.db, read.id)
+  messageRepo.send(ctx.db, { from: agentId, to: other.id, payload: '{"text":"c"}' })
+  setAgentSecret(ctx.db, ctx.authToken, agentId, { name: 'API_KEY', value: 'k' })
+  setAgentSecret(ctx.db, ctx.authToken, other.id, { name: 'API_KEY', value: 'k' })
+
+  expect(await counts()).toEqual({ schedules: 1, schedulesOff: 1, unread: 1, secrets: 1 })
+  expect(await counts(other.id)).toEqual({ schedules: 0, schedulesOff: 0, unread: 1, secrets: 1 })
+})

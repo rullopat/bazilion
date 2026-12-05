@@ -23,6 +23,7 @@ export {
   loadInitialMessages,
   loadSessionHead,
   loadSessionMessages,
+  loadShownConversation,
   openConversation,
 } from './pi/session.ts'
 export { readSessionImage } from './pi/session-file.ts'

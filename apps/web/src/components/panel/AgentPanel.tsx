@@ -1,13 +1,7 @@
 // The Agent tab: who the open Agent is, what it runs on, and the ways into its deeper pages
 // (schedules, mailbox, jobs, helpers, skills, secrets, Telegram, browser), which open as sheets.
 
-import {
-  chosenName,
-  type ListAgentSecretsResponse,
-  type ListInboxResponse,
-  type ListTriggersResponse,
-  type ResolvedAgent,
-} from '@bazilion/api-types'
+import { type AgentCountsResponse, chosenName, type ResolvedAgent } from '@bazilion/api-types'
 import { Link, useRouter } from '@tanstack/react-router'
 import {
   CalendarClock,
@@ -67,21 +61,10 @@ export function AgentPanel({ agent: resolved }: { agent: ResolvedAgent }) {
   const state = useAgentState(agent.id) ?? { kind: 'idle', text: 'Idle' }
   const lastActivityAt = mine?.lastActivityAt ?? null
 
-  // What the rows say at a glance; a sheet closing or a turn ending may have changed it.
+  // What the rows say at a glance; a sheet closing or a turn ending may have changed it. The
+  // counts alone: the lists are read when their section opens.
   const glance = useResource(
-    async (signal) => {
-      const [triggers, unread, secrets] = await Promise.all([
-        api<ListTriggersResponse>(`${base}/triggers`, { signal }),
-        api<ListInboxResponse>(`${base}/messages?unread=1`, { signal }),
-        api<ListAgentSecretsResponse>(`${base}/secrets`, { signal }),
-      ])
-      return {
-        schedules: triggers.triggers.filter((trigger) => trigger.enabled).length,
-        schedulesOff: triggers.triggers.filter((trigger) => !trigger.enabled).length,
-        unread: unread.messages.length,
-        secrets: secrets.secrets.length,
-      }
-    },
+    (signal) => api<AgentCountsResponse>(`${base}/counts`, { signal }),
     [base, search.section],
     { refreshOn: turnsEnded },
   )

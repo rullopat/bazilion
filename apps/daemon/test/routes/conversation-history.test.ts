@@ -18,6 +18,7 @@ import * as providerModels from '../../src/core/repos/providerModels.ts'
 import * as providerState from '../../src/core/repos/providerState.ts'
 import * as webTokens from '../../src/core/repos/webTokens.ts'
 import { unregisterAgent } from '../../src/lib/agent-cancel.ts'
+import { _transcriptBytesReadForTest } from '../../src/runtime/pi/transcript-index.ts'
 import { turnContextWindow } from '../../src/runtime/providers/pi-runtime.ts'
 import { makeTestEnv, type TestEnv } from '../core/helpers.ts'
 
@@ -321,4 +322,108 @@ test('a page that has the first messages is sent only those after them, while th
     expect(body.from, query).toBeUndefined()
     expect(body.messages, query).toHaveLength(whole.messages.length)
   }
+})
+
+test('what follows the messages a page has is read without the rest of the transcript', async () => {
+  const response = await request('/conversations', 'POST', {})
+  const conversation = (await response.json()) as Conversation
+  const file = join(env.paths.agentDir(agentId), 'sessions', `${conversation.id}.jsonl`)
+  let parent: string | null = null
+  let n = 0
+  const entry = (fields: Record<string, unknown>, from: string | null = parent) => {
+    const id = `l${++n}`
+    parent = id
+    return {
+      id,
+      line: `${JSON.stringify({ id, parentId: from, timestamp: new Date(AT + n).toISOString(), ...fields })}\n`,
+    }
+  }
+  const exchange = (text: string, from: string | null = parent) => {
+    const asked = entry(
+      { type: 'message', message: { role: 'user', content: text, timestamp: AT + n + 1 } },
+      from,
+    )
+    const answered = entry({
+      type: 'message',
+      message: {
+        role: 'assistant',
+        content: [{ type: 'text', text: `${text}, done.` }],
+        provider: 'lmstudio',
+        model: 'test',
+        usage: usage(1_000 + n),
+        stopReason: 'stop',
+        timestamp: AT + n + 1,
+      },
+    })
+    return { first: asked.id, lines: asked.line + answered.line }
+  }
+  // A long conversation: hundreds of exchanges, each with a page of text.
+  let text = ''
+  for (let i = 0; i < 300; i++) text += exchange(`Brief ${i}: ${'words '.repeat(200)}`).lines
+  appendFileSync(file, text)
+  const read = async (query: string) =>
+    (await (await request(`/sessions/messages${query}`)).json()) as SessionMessagesResponse
+  const reading = async (query: string) => {
+    const before = _transcriptBytesReadForTest()
+    const body = await read(query)
+    return { body, bytes: _transcriptBytesReadForTest() - before }
+  }
+  const has = async () => {
+    const whole = await read('')
+    const last = whole.messages.at(-1)
+    return { whole, query: `?after=${whole.messages.length}&at=${last?.at}` }
+  }
+
+  // The page reads the conversation whole once; then a turn adds two messages.
+  const first = await has()
+  const added = exchange('Make it warmer.').lines
+  appendFileSync(file, added)
+  const after = await reading(first.query)
+  expect(after.body.from).toBe(first.whole.messages.length)
+  expect(after.body.messages.map((message) => message.content)).toEqual([
+    'Make it warmer.',
+    'Make it warmer., done.',
+  ])
+  // What was appended is read, and what follows the page's messages: nothing before them.
+  expect(after.bytes).toBeLessThanOrEqual(2 * Buffer.byteLength(added))
+  const whole = await read('')
+  expect(after.body.messages).toEqual(whole.messages.slice(first.whole.messages.length))
+  expect(after.body.compactions).toEqual(whole.compactions)
+  expect(after.body.context).toEqual(whole.context)
+
+  // A compaction is counted as a whole read counts it: where its summary starts, the window.
+  const second = await has()
+  const kept = exchange('Shorter, please.')
+  const compacted =
+    kept.lines +
+    entry({
+      type: 'compaction',
+      summary: 'Three hundred briefs.',
+      firstKeptEntryId: kept.first,
+      tokensBefore: 90_000,
+    }).line
+  appendFileSync(file, compacted)
+  const afterCompaction = await reading(second.query)
+  const wholeAfterCompaction = await read('')
+  expect(afterCompaction.body.from).toBe(second.whole.messages.length)
+  expect(afterCompaction.bytes).toBeLessThanOrEqual(2 * Buffer.byteLength(compacted))
+  expect(afterCompaction.body.compactions).toEqual(wholeAfterCompaction.compactions)
+  expect(afterCompaction.body.compactions).toHaveLength(1)
+  expect(afterCompaction.body.context).toEqual(wholeAfterCompaction.context)
+  expect(afterCompaction.body.context.tokens).toBeNull()
+
+  // Going on from an earlier message (a branch) leaves the page's messages behind: all of it.
+  const third = await has()
+  appendFileSync(file, exchange('Start over from the first brief.', 'l2').lines)
+  const branched = await read(third.query)
+  expect(branched.from).toBeUndefined()
+  expect(branched.messages).toHaveLength(4)
+
+  // A transcript Pi wrote again into a new file is read again from its start, and still answers.
+  const fourth = await has()
+  writeFileSync(`${file}.next`, `${readFileSync(file, 'utf8')}${exchange('Again.').lines}`)
+  renameSync(`${file}.next`, file)
+  const replaced = await read(fourth.query)
+  expect(replaced.from).toBe(fourth.whole.messages.length)
+  expect(replaced.messages.map((message) => message.content)).toEqual(['Again.', 'Again., done.'])
 })

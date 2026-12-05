@@ -98,6 +98,17 @@ export function listForAgent(db: BazilionDb, agentId: string): AgentTrigger[] {
     .map(toTrigger)
 }
 
+/** How many of the Agent's triggers are on, and how many paused. */
+export function countForAgent(db: BazilionDb, agentId: string): { on: number; off: number } {
+  const row = db.raw
+    .query<{ on: number | null; off: number | null }, [string]>(
+      `SELECT SUM(enabled != 0) AS "on", SUM(enabled = 0) AS "off"
+       FROM agent_triggers WHERE agent_id = ?`,
+    )
+    .get(agentId)
+  return { on: row?.on ?? 0, off: row?.off ?? 0 }
+}
+
 /** Enabled triggers of non-archived Agents: the ones the scheduler may fire. */
 export function listEnabled(db: BazilionDb): AgentTrigger[] {
   return db.raw
