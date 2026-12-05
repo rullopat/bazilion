@@ -120,9 +120,10 @@ export class ContainerPaths {
     }
   }
 
-  readFile(containerPath: string): Buffer {
+  /** The file, at most `maxBytes` when given (refused past it), else whatever its size. */
+  readFile(containerPath: string, maxBytes?: number): Buffer {
     const { host, root } = this.resolve(containerPath, 'read')
-    return readContainedFile(host, root, statSync(host).size)
+    return readContainedFile(host, root, maxBytes ?? statSync(host).size)
   }
 
   writeFile(containerPath: string, content: string | Buffer): void {

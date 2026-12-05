@@ -62,6 +62,7 @@ beforeEach(() => {
     paths: env.paths,
   }
   setTelegramLive(live)
+  _resetOutboundQueueForTest({ paced: false })
 })
 afterEach(() => {
   turn.abort()

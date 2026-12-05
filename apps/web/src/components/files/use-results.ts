@@ -1,7 +1,8 @@
 import type { AgentResult, ResultListResponse } from '@bazilion/api-types'
 import { useEffect, useState } from 'react'
-import { useActivity } from '../../lib/activity'
+import { useTurnsEnded } from '../../lib/activity'
 import { api } from '../../lib/api'
+import { useKeptList } from '../../lib/kept'
 import { useResource } from '../../lib/use-resource'
 
 export interface ResultFilter {
@@ -21,6 +22,8 @@ export interface ResultPages {
   reload: () => Promise<void>
 }
 
+const NONE: AgentResult[] = []
+
 /** The daemon lists at most this many at once. */
 const PAGE = 100
 
@@ -29,7 +32,7 @@ const PAGE = 100
  * every Team's.
  */
 export function useResults(teamId: string, filter: ResultFilter, pageSize = 24): ResultPages {
-  const { turnsEnded } = useActivity()
+  const turnsEnded = useTurnsEnded()
   const [wanted, setWanted] = useState(pageSize)
   const key = `${teamId}|${filter.agentId ?? ''}|${filter.conversationId ?? ''}`
   // A new filter starts from the first page.
@@ -60,7 +63,8 @@ export function useResults(teamId: string, filter: ResultFilter, pageSize = 24):
     { refreshOn: turnsEnded },
   )
 
-  const results = pages.data?.results ?? []
+  // A reload that brings a file again unchanged keeps it: its tile is not drawn again.
+  const results = useKeptList(pages.data?.results ?? NONE, (result) => result.id)
   const total = pages.data?.total ?? 0
   return {
     results,

@@ -59,7 +59,8 @@ export interface ImageHostOptions {
   forOwner?: boolean
   signal: AbortSignal
   env: () => NodeJS.ProcessEnv
-  codex: { connected: () => boolean; accessToken: () => Promise<string> }
+  /** The ChatGPT token; a refresh is waited for until `signal` aborts. */
+  codex: { connected: () => boolean; accessToken: (signal?: AbortSignal) => Promise<string> }
   /**
    * The bytes of a picture the Agent names as a reference (a path in its workspace or uploads, as
    * it sees them); throws when the path is not one it may read.
@@ -91,7 +92,7 @@ export async function requestImages(
     // The ChatGPT backend generates images as a tool of a chat model.
     const output = await responsesStream(
       CODEX_RESPONSES_URL,
-      codexHeaders(await opts.codex.accessToken()),
+      codexHeaders(await opts.codex.accessToken(signal)),
       {
         model: 'gpt-6-astra',
         instructions: 'Generate the requested image using the image generation tool.',

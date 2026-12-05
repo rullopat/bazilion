@@ -264,19 +264,26 @@ function buildInboxPrompt(
   )
   lines.push('')
   const newThread: Message[] = []
+  const noReply: Message[] = []
   for (const m of messages) {
     const name = fromNames.get(m.fromAgentId)
     const fromLabel = name ? `${name} (${m.fromAgentId})` : m.fromAgentId
     // A line of the message shaped like a header would start a message of its own (and the web
     // would show it as from that Agent): indented, it is the message's text.
     const text = decodeText(m.payload).replace(/^--- from /gm, ' --- from ')
+    // A message whose sender asked for no answer says so in its own header, so each message of a
+    // wake that brings several is read the way it was sent.
+    const silent = !m.replyTo && !messageRepo.deliveryOf(m.payload).reply
     const header = m.replyTo
       ? `--- from ${fromLabel} (message ${m.id}, reply to ${m.replyTo}) ---`
-      : `--- from ${fromLabel} (message ${m.id}) ---`
+      : silent
+        ? `--- from ${fromLabel} (message ${m.id}, no reply asked) ---`
+        : `--- from ${fromLabel} (message ${m.id}) ---`
     lines.push(header)
     lines.push(text)
     lines.push('')
-    if (!m.replyTo) newThread.push(m)
+    if (silent) noReply.push(m)
+    else if (!m.replyTo) newThread.push(m)
   }
   if (newThread.length > 0) {
     lines.push(
@@ -289,10 +296,19 @@ function buildInboxPrompt(
         'and asking them back to reply just creates infinite loops.',
     )
   }
+  if (noReply.length > 0) {
+    const one = noReply.length === 1
+    lines.push(
+      `No reply was asked for the message${one ? '' : 's'} marked "no reply asked": read ${one ? 'it' : 'them'} ` +
+        `and do what ${one ? 'it says' : 'they say'}, but do not send ${one ? 'its' : 'their'} sender anything back ` +
+        'unless something new needs them. The user reads this conversation, so tell them here in a line or two what ' +
+        `came and what you did about it.`,
+    )
+  }
   const replies = messages.filter((m) => m.replyTo)
   if (replies.length > 0) {
     const which =
-      newThread.length > 0
+      newThread.length + noReply.length > 0
         ? `The other message${replies.length === 1 ? ' is a reply' : 's are replies'}`
         : replies.length === 1
           ? 'This message is a reply'

@@ -8,6 +8,8 @@ import type { ChatFrame } from '@bazilion/api-types'
 import { agentSecretValues, listAgentSecrets, usableSecretName } from '../core/agent-secrets.ts'
 import { imageRoute } from '../core/image-generation-config.ts'
 import {
+  agentRepo,
+  type BazilionDb,
   commandRuleRepo,
   mergeSecretsIntoEnv,
   messageRepo,
@@ -15,6 +17,7 @@ import {
 } from '../core/index.ts'
 import { hasCredentials, loadAccessToken } from '../runtime/auth/openai-codex.ts'
 import { spawnWorkerTurn } from '../runtime/index.ts'
+import type { QuietMail } from '../runtime/pi/message-notes.ts'
 import { rememberLocalModelWindow } from '../runtime/providers/pi-runtime.ts'
 import { readFromRoots } from '../runtime/safe-files.ts'
 import { loadPromptSkills } from '../runtime/session/prompt.ts'
@@ -104,7 +107,12 @@ export async function* runAgentTurn(turn: PreparedAgentTurn): AsyncGenerator<Cha
       usableSecretName(secret.name),
     )
     const secretEnv = Object.fromEntries(secrets.map((secret) => [secret.name, secret.value]))
-    const { apiKey, refreshApiKey } = await resolveAgentApiKey(db, authToken, turn.agent)
+    const { apiKey, refreshApiKey } = await resolveAgentApiKey(
+      db,
+      authToken,
+      turn.agent,
+      turn.controller.signal,
+    )
     // A tool that sends or changes something outside waits for the operator, as a risky command
     // does: in the chat, Telegram and Attention, and refused when nobody can answer this turn.
     const mcp = await resolveMcpForTurn(
@@ -138,6 +146,7 @@ export async function* runAgentTurn(turn: PreparedAgentTurn): AsyncGenerator<Cha
         shown: turn.docker ? SANDBOX_INPUTS_DIR : join(turn.agent.agent.dir, 'uploads'),
       },
     )
+    const quietMail = helper ? [] : quietMailFor(db, agentId)
     const frames = spawnWorkerTurn(
       {
         kind: 'agent_turn',
@@ -155,8 +164,9 @@ export async function* runAgentTurn(turn: PreparedAgentTurn): AsyncGenerator<Cha
         withOperator: withOperator(turn),
         // A helper's frames stay in its own record; other turns are mirrored to the topic.
         telegram: !helper && turn.agent.agent.telegramTopicId !== null && telegramLive() !== null,
-        // Mail that wakes the Agent gets a turn of its own, in its conversation.
-        unreadMessages: messageRepo.unreadQuietCount(db, agentId),
+        // Mail that wakes the Agent gets a turn of its own, in its conversation; mail sent not to
+        // wake it comes in full with its next turn, whatever starts it (not a helper's).
+        quietMail,
         secrets: secrets.map(({ name, hosts }) => ({ name, hosts })),
         ...(browser ? { browser } : {}),
         // Developer tools: the worker keeps each request it hands the provider (BAZ-120).
@@ -174,6 +184,8 @@ export async function* runAgentTurn(turn: PreparedAgentTurn): AsyncGenerator<Cha
 
     if (!helper) mirrorTypingStart(agentId)
     for await (const frame of frames) {
+      // Not waited for: the mirror queues all of a frame's sends before it returns, so the
+      // frames reach the topic in this order, a long reply's parts together.
       if (!helper)
         void mirrorAgentTurnFrame(agentId, frame).catch((error) => {
           console.warn(
@@ -187,6 +199,13 @@ export async function* runAgentTurn(turn: PreparedAgentTurn): AsyncGenerator<Cha
           )
         })
       if (frame.kind === 'done') {
+        // The turn ran with the quiet mail it was given: it is read. A turn that failed or was
+        // stopped leaves it unread, and the next one is given it again.
+        if (quietMail.length > 0)
+          messageRepo.markReadIds(
+            getCtx().db,
+            quietMail.map((m) => m.id),
+          )
         // The worker reports the window Pi was given; seed the daemon's sync reads with it.
         const window = frame.context?.window
         if (typeof window === 'number' && window > 0)
@@ -225,6 +244,25 @@ export async function* runAgentTurn(turn: PreparedAgentTurn): AsyncGenerator<Cha
     if (turn.docker) await removeDockerContainers(turn.docker.containerPrefix)
     releasePreparedAgentTurn(turn)
   }
+}
+
+/** The unread messages to the Agent sent not to wake it, as its next turn is given them. */
+function quietMailFor(db: BazilionDb, agentId: string): QuietMail[] {
+  const names = new Map<string, string | null>()
+  return messageRepo.unreadQuiet(db, agentId).map((m) => {
+    if (!names.has(m.fromAgentId))
+      names.set(m.fromAgentId, agentRepo.get(db, m.fromAgentId)?.name ?? null)
+    const delivery = messageRepo.deliveryOf(m.payload)
+    return {
+      id: m.id,
+      from: m.fromAgentId,
+      fromName: names.get(m.fromAgentId) ?? null,
+      sentAt: m.createdAt,
+      text: messageRepo.messageText(m.payload),
+      replyTo: m.replyTo ?? null,
+      reply: delivery.reply,
+    }
+  })
 }
 
 /** The review model's verdict on a dangerous command, when Commands asks for one and one is chosen. */
@@ -402,7 +440,7 @@ function turnHosts(
           readReference: readAgentFile,
           codex: {
             connected: () => hasCredentials(db, authToken),
-            accessToken: () => loadAccessToken(db, authToken),
+            accessToken: (wait) => loadAccessToken(db, authToken, wait),
           },
         })
       : undefined,
@@ -411,7 +449,7 @@ function turnHosts(
           backend: search.backend,
           env: secretsEnv,
           model: agent.model,
-          codexToken: () => loadAccessToken(db, authToken),
+          codexToken: (wait) => loadAccessToken(db, authToken, wait),
           signal,
         })
       : undefined,

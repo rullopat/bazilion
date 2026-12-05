@@ -29,20 +29,21 @@ import {
   ScanSearch,
 } from 'lucide-react'
 import { DropdownMenu } from 'radix-ui'
-import { type CSSProperties, useEffect, useRef, useState } from 'react'
-import { shortTime, useActivity } from '../../lib/activity'
+import { type CSSProperties, memo, useEffect, useRef, useState } from 'react'
+import { shortTime, useTurnsEndedOf } from '../../lib/activity'
 import { api, errorMessage } from '../../lib/api'
 import { CONVERSATION_PAGE, readNewest } from '../../lib/conversation-pages'
 import { NEW_CONVERSATION_EVENT } from '../../lib/shortcuts'
 import { useHydrated, useResource } from '../../lib/use-resource'
 import { cn } from '../../lib/utils'
-import type { PanelTab } from '../../lib/workspace'
+import type { PanelTab, WorkspaceSearch } from '../../lib/workspace'
 import { AgentAvatar } from '../AgentAvatar'
 import { Button } from '../Button'
 import type { ChatControls } from '../chat/ChatPane'
 import { Dialog, DialogActions } from '../Dialog'
 import { useMenuFocus } from '../menu-focus'
 import { useWorkspace } from './context'
+import { WorkspaceLink } from './WorkspaceLink'
 
 // A chip gives way to a long name with an ellipsis, and always keeps a few letters of it.
 const CHIP =
@@ -155,7 +156,8 @@ const shownCount = new Map<string, number>()
 function ConversationMenu({ agentId, chat }: { agentId: string; chat?: ChatControls }) {
   const focus = useMenuFocus()
   const { search, to, requestsShown } = useWorkspace()
-  const { turnsEnded } = useActivity()
+  // A turn of this Agent may have named a conversation; another Agent's turn names none of these.
+  const turnsEnded = useTurnsEndedOf(agentId)
   const router = useRouter()
   const hydrated = useHydrated()
   const base = `/api/agents/${encodeURIComponent(agentId)}/conversations`
@@ -279,42 +281,19 @@ function ConversationMenu({ agentId, chat }: { agentId: string; chat?: ChatContr
                 The first message starts the first conversation.
               </p>
             )}
-            {conversations.map((conversation) => {
-              const active = conversation.id === activeId
-              const reading = conversation.id === shownId
-              const used = list.data?.usage[conversation.id]
-              return (
-                <DropdownMenu.Item key={conversation.id} asChild className={MENU_ITEM}>
-                  <Link
-                    to="/"
-                    search={to({ conversation: active ? undefined : conversation.id })}
-                    aria-current={reading ? 'true' : undefined}
-                    className={reading ? 'bg-accent/70 text-accent-foreground' : ''}
-                  >
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate font-medium">{conversation.title}</span>
-                      {used && (
-                        <span className="block truncate text-xs text-muted-foreground">
-                          {usageSummary(used)}
-                        </span>
-                      )}
-                    </span>
-                    {active ? (
-                      <span className="flex shrink-0 items-center gap-1 text-xs font-semibold text-success">
-                        <Check className="size-3" aria-hidden="true" />
-                        Active
-                      </span>
-                    ) : (
-                      hydrated && (
-                        <span className="shrink-0 text-xs text-muted-foreground">
-                          {shortTime(conversation.createdAt)}
-                        </span>
-                      )
-                    )}
-                  </Link>
-                </DropdownMenu.Item>
-              )
-            })}
+            {conversations.map((conversation) => (
+              <ConversationItem
+                key={conversation.id}
+                conversation={conversation}
+                search={to({
+                  conversation: conversation.id === activeId ? undefined : conversation.id,
+                })}
+                active={conversation.id === activeId}
+                reading={conversation.id === shownId}
+                used={list.data?.usage[conversation.id]}
+                hydrated={hydrated}
+              />
+            ))}
             {list.data && total > conversations.length && (
               <DropdownMenu.Item
                 className={MENU_ITEM}
@@ -443,3 +422,59 @@ function RenameConversation({
     </Dialog>
   )
 }
+
+/** One conversation in the menu, drawn again only when what it shows changes. */
+const ConversationItem = memo(
+  function ConversationItem({
+    conversation,
+    search,
+    active,
+    reading,
+    used,
+    hydrated,
+  }: {
+    conversation: Conversation
+    search: WorkspaceSearch
+    active: boolean
+    reading: boolean
+    used: ConversationListResponse['usage'][string] | undefined
+    hydrated: boolean
+  }) {
+    return (
+      <DropdownMenu.Item asChild className={MENU_ITEM}>
+        <WorkspaceLink
+          search={search}
+          aria-current={reading ? 'true' : undefined}
+          className={reading ? 'bg-accent/70 text-accent-foreground' : ''}
+        >
+          <span className="min-w-0 flex-1">
+            <span className="block truncate font-medium">{conversation.title}</span>
+            {used && (
+              <span className="block truncate text-xs text-muted-foreground">
+                {usageSummary(used)}
+              </span>
+            )}
+          </span>
+          {active ? (
+            <span className="flex shrink-0 items-center gap-1 text-xs font-semibold text-success">
+              <Check className="size-3" aria-hidden="true" />
+              Active
+            </span>
+          ) : (
+            hydrated && (
+              <span className="shrink-0 text-xs text-muted-foreground">
+                {shortTime(conversation.createdAt)}
+              </span>
+            )
+          )}
+        </WorkspaceLink>
+      </DropdownMenu.Item>
+    )
+  },
+  (a, b) =>
+    a.active === b.active &&
+    a.reading === b.reading &&
+    a.hydrated === b.hydrated &&
+    JSON.stringify([a.conversation, a.search, a.used]) ===
+      JSON.stringify([b.conversation, b.search, b.used]),
+)

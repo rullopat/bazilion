@@ -414,6 +414,47 @@ describe('scheduler', () => {
     expect(mixed).toContain('The other message is a reply to something you sent.')
   })
 
+  test('a message that asks for no reply says so in its header, beside one that must be answered', async () => {
+    agentRepo.insert(env.db, {
+      id: 'a2',
+      profileId: 'p',
+      name: 'Sales Director',
+      modelOverride: null,
+      reasoningLevel: 'medium',
+      status: 'idle',
+      teamId: env.teamId,
+    })
+    const passed = messageRepo.send(env.db, {
+      from: 'a2',
+      to: 'a1',
+      payload: JSON.stringify({ text: 'The owner will write to you directly.', reply: false }),
+    })
+    await scheduler._tickOnce()
+    const alone = turnCalls.at(-1)?.message ?? ''
+    expect(alone).toContain(
+      `--- from Sales Director (a2) (message ${passed.id}, no reply asked) ---`,
+    )
+    expect(alone).toContain('No reply was asked for the message marked "no reply asked"')
+    expect(alone).toContain('do not send its sender anything back')
+    expect(alone).not.toContain('You MUST reply')
+
+    const asked = messageRepo.send(env.db, {
+      from: 'a2',
+      to: 'a1',
+      payload: JSON.stringify({ text: 'Which budget line?' }),
+    })
+    messageRepo.send(env.db, {
+      from: 'a2',
+      to: 'a1',
+      payload: JSON.stringify({ text: 'FYI: the brief is moved to Monday.', reply: false }),
+    })
+    await scheduler._tickOnce()
+    const mixed = turnCalls.at(-1)?.message ?? ''
+    expect(mixed).toContain(`--- from Sales Director (a2) (message ${asked.id}) ---`)
+    expect(mixed).toContain('You MUST reply to the 1 new message above')
+    expect(mixed).toContain('No reply was asked for the message marked "no reply asked"')
+  })
+
   test('a woken Agent reads the exchange its messages continue, and when to end it', async () => {
     agentRepo.insert(env.db, {
       id: 'a2',

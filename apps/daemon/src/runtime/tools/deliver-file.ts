@@ -1,18 +1,19 @@
 // `deliver_file` — the agent's outbound document channel.
 //
-// The tool reads a confined workspace file and hands it to the daemon, which saves it as a
-// result; the tool result and the chat's `file` event carry the saved result's id.
+// The tool reads a file the Agent names, as its file tools do (its workspace and its uploads, where
+// Bazilion's own tools save pages, downloads and PDFs; container paths in Docker), and hands it to
+// the daemon, which saves it as a result; the tool result and the chat's `file` event carry the
+// saved result's id.
 
-import { realpathSync } from 'node:fs'
-import { basename, extname, isAbsolute, relative, resolve, sep } from 'node:path'
+import { basename, extname } from 'node:path'
 import type { ResultReference } from '@bazilion/api-types'
-import { ContainedFileError, type ContainedFileRefusal, readContainedFile } from '../safe-files.ts'
+import { ContainedFileError, type ContainedFileRefusal } from '../safe-files.ts'
 import type { ToolHandler } from './types.ts'
 
 const MAX_DELIVER_BYTES = 25 * 1024 * 1024
 
 const REFUSALS: Record<ContainedFileRefusal, string> = {
-  outside: 'path must stay within the workspace',
+  outside: 'path must stay within your workspace or uploads',
   not_file: 'not a regular file',
   changed: 'path changed during validation',
   too_large: 'file exceeds 25 MiB',
@@ -56,32 +57,30 @@ export type ShowResult = (
   resultId: string,
 ) => Promise<{ result: ResultReference; name: string; mimeType: string }>
 
-function isWithin(root: string, candidate: string): boolean {
-  const rel = relative(root, candidate)
-  return rel === '' || (rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel))
-}
+/**
+ * A file the Agent names, read as its file tools would, at most `maxBytes`: on the host its
+ * workspace and its uploads only, links resolved (`readFromRoots`); in Docker a container path
+ * under /workspace, /inputs or /skills (`ContainerPaths`). Throws when it is not one it may read.
+ */
+export type AgentFileReader = (path: string, maxBytes: number) => Buffer
 
-export function deliverFileTool(cwd: string, sink: FileSink, show?: ShowResult): ToolHandler {
-  const workspacePath = resolve(cwd)
-  let workspaceRealPath: string | null = null
-  try {
-    workspaceRealPath = realpathSync(workspacePath)
-  } catch {
-    // Keep tool construction side-effect free. Invocation reports the broken
-    // workspace only if the agent actually tries to deliver a file.
-  }
-
+export function deliverFileTool(
+  readFile: AgentFileReader,
+  sink: FileSink,
+  show?: ShowResult,
+): ToolHandler {
   return {
     def: {
       name: 'deliver_file',
       description:
-        'Send a file from your workspace to the user so they can download it (web), receive it as a document (Telegram), or save it (CLI). Use this to deliver reports, exports, or any artifact you produced. Max 25 MiB. With `result` instead of `path`, show one of your saved results again (a picture made in the background, say).',
+        'Send a file from your workspace or uploads to the user so they can download it (web), receive it as a document (Telegram), or save it (CLI). Use this to deliver reports, exports, or any artifact you produced, and the files your tools saved for you (a page saved as a PDF, a download). Max 25 MiB. With `result` instead of `path`, show one of your saved results again (a picture made in the background, say).',
       parameters: {
         type: 'object',
         properties: {
           path: {
             type: 'string',
-            description: 'Path to a file, relative to your workspace.',
+            description:
+              'A file in your workspace or uploads, as your file tools name it: relative to your working directory, or the path a tool gave you.',
           },
           result: {
             type: 'string',
@@ -104,30 +103,28 @@ export function deliverFileTool(cwd: string, sink: FileSink, show?: ShowResult):
       }
       const p = String(args.path ?? '')
       if (!p) throw new Error('deliver_file: path is required')
-      if (isAbsolute(p)) {
-        throw new Error(`deliver_file: path must stay within the workspace: ${p}`)
-      }
 
-      const abs = resolve(workspacePath, p)
-      if (!isWithin(workspacePath, abs)) {
-        throw new Error(`deliver_file: path must stay within the workspace: ${p}`)
-      }
-
-      if (!workspaceRealPath) {
-        throw new Error('deliver_file: workspace is unavailable')
-      }
-
-      let data: string
+      let bytes: Buffer
       try {
-        data = readContainedFile(abs, workspaceRealPath, MAX_DELIVER_BYTES).toString('base64')
+        bytes = readFile(p, MAX_DELIVER_BYTES)
       } catch (error) {
         if (error instanceof ContainedFileError)
           throw new Error(`deliver_file: ${REFUSALS[error.reason]}: ${p}`)
-        throw new Error(`deliver_file: no such file: ${p}`)
+        // A file system error names the host path, which a Docker Agent is not told.
+        const code = (error as NodeJS.ErrnoException).code
+        if (typeof code === 'string')
+          throw new Error(
+            code === 'ENOENT' || code === 'ENOTDIR'
+              ? `deliver_file: no such file: ${p}`
+              : `deliver_file: cannot read ${p} (${code})`,
+          )
+        // The reader's own refusal: a path outside the workspace and uploads.
+        throw new Error(`deliver_file: ${error instanceof Error ? error.message : String(error)}`)
       }
+      const data = bytes.toString('base64')
 
-      const name = basename(abs)
-      const mimeType = MIME[extname(abs).toLowerCase()] ?? 'application/octet-stream'
+      const name = basename(p)
+      const mimeType = MIME[extname(p).toLowerCase()] ?? 'application/octet-stream'
       if (!context?.toolCallId) throw new Error('deliver_file: missing tool call id')
       const result = await sink({ name, mimeType, data }, context.toolCallId)
       return {

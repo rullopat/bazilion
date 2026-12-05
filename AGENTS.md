@@ -17,6 +17,7 @@ pnpm lint                      # biome check (pnpm format applies fixes)
 pnpm test                      # vitest across the tree
 pnpm test:docker               # the Docker sandbox suite (needs Docker and debian:bookworm-slim)
 pnpm test:e2e                  # browser tests of the built package (pnpm build first; needs Chrome)
+pnpm test:perf                 # the performance suite alone (BAZILION_PERF_REPORT=<file> for times)
 pnpm check:real [--list]       # each provider and paid tool once, with the real keys in your env
 pnpm site-pictures <dir>       # the website's product pictures (pnpm build first; needs cwebp)
 pnpm pictures:accept [run]     # take a CI run's differing pictures as the references (needs gh)
@@ -243,6 +244,15 @@ Daemon paths are again relative to `apps/daemon/`.
   fails on any page error, console error or failed request. Every page also passes axe-core's
   WCAG 2.1 A/AA rules, light and dark (`accessibility.ts`), and a keyboard walk.
   `scripts/site-pictures.ts` uses the same harness for the website's pictures.
+- `e2e/performance*.e2e.test.ts` grow a home large (`e2e/large.ts`) and check that what is done
+  beside a long collection (a key typed, another Agent at work, a choice) does not draw the
+  collection again: `e2e/perf.ts` counts in the page the components React draws and the elements
+  it makes again inside a part of the page, and each test expects fewer than the collection has
+  items. Keep a new list that way: rows memoized with stable callbacks, an Agent's state read
+  with `useAgentState` (lib/activity.tsx) rather than the whole feed, rows linked with
+  `WorkspaceLink`, and a field's draft kept beside the field, not above the list. A bot can be
+  configured there without reaching Telegram: `e2e/telegram-stand-in.mjs`, loaded into the
+  instance with `NODE_OPTIONS=--import`, answers the Bot API in the daemon itself.
 - `e2e/pictures.e2e.test.ts` compares pictures of the web UI with `e2e/pictures/*.png`. Fonts
   render per system, so it runs on Linux CI only (`BAZILION_PICTURES=compare|update|off` to
   choose). A failed CI run uploads what it saw, with diffs, as the `pictures` artifact; after

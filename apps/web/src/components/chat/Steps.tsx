@@ -2,7 +2,6 @@
 // it handed to teammates as cards, and a way to the diff when it wrote files.
 
 import { type Agent, chosenName } from '@bazilion/api-types'
-import { Link } from '@tanstack/react-router'
 import {
   ArrowLeftRight,
   ArrowRight,
@@ -22,8 +21,8 @@ import {
   Terminal,
   Wrench,
 } from 'lucide-react'
-import { useLayoutEffect, useRef, useState } from 'react'
-import { useActivityOptional } from '../../lib/activity'
+import { memo, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useAgentState } from '../../lib/activity'
 import {
   describeStep,
   lineChange,
@@ -33,8 +32,10 @@ import {
 } from '../../lib/tool-steps'
 import { AgentAvatar } from '../AgentAvatar'
 import { useWorkspaceOptional, type WorkspaceValue } from '../workspace/context'
-import { pairSteps, type Step, type ToolItem } from './entries'
+import { WorkspaceLink } from '../workspace/WorkspaceLink'
+import { callOf, pairSteps, type Step, type ToolItem } from './entries'
 import { ProgressCards } from './Progress'
+import { useSurroundings, useWaitingOnYou } from './surroundings'
 
 const ICONS: Record<StepIcon, LucideIcon> = {
   terminal: Terminal,
@@ -58,20 +59,41 @@ const OUTPUT_CHARS = 6_000
 const CODE =
   'rounded-md bg-frost px-1.5 py-px font-mono text-[0.86em] text-chocolate [overflow-wrap:anywhere]'
 
+/**
+ * The arguments of a call, read once per call: a turn's steps are drawn again at each of its
+ * events, and a write's arguments carry a whole file. Kept with the call, they go with it.
+ */
+const parsed = new WeakMap<ToolItem, Record<string, unknown> | null>()
+function argsOf(step: Step): Record<string, unknown> | null {
+  const call = callOf(step)
+  if (!call) return parseArgs(step.args)
+  if (parsed.has(call)) return parsed.get(call) ?? null
+  const value = parseArgs(step.args)
+  parsed.set(call, value)
+  return value
+}
+
 export function StepsBlock({ items, dimmed = false }: { items: ToolItem[]; dimmed?: boolean }) {
-  const all = pairSteps(items)
-  const handoffs = all.filter((step) => step.name === 'send_message')
-  // Progress calls show as their card, once per task, not as steps (BAZ-097).
-  const progress = all.filter((step) => step.name === 'progress')
-  const steps = all.filter((step) => step.name !== 'send_message' && step.name !== 'progress')
-  const written = [
-    ...new Set(
-      steps
-        .filter((step) => step.status === 'done' && (step.name === 'write' || step.name === 'edit'))
-        .map((step) => parseArgs(step.args)?.path)
-        .filter((path): path is string => typeof path === 'string'),
-    ),
-  ]
+  const { steps, progress, handoffs, written } = useMemo(() => {
+    const all = pairSteps(items)
+    const steps = all.filter((step) => step.name !== 'send_message' && step.name !== 'progress')
+    return {
+      steps,
+      // Progress calls show as their card, once per task, not as steps (BAZ-097).
+      progress: all.filter((step) => step.name === 'progress'),
+      handoffs: all.filter((step) => step.name === 'send_message'),
+      written: [
+        ...new Set(
+          steps
+            .filter(
+              (step) => step.status === 'done' && (step.name === 'write' || step.name === 'edit'),
+            )
+            .map((step) => argsOf(step)?.path)
+            .filter((path): path is string => typeof path === 'string'),
+        ),
+      ],
+    }
+  }, [items])
   return (
     <div className={dimmed ? 'opacity-40' : undefined}>
       {steps.length > 0 && <StepList steps={steps} />}
@@ -83,30 +105,30 @@ export function StepsBlock({ items, dimmed = false }: { items: ToolItem[]; dimme
 }
 
 /**
- * Whether a running step is the Agent waiting on the operator: its question, or the command it
+ * Whether a running step can be the Agent waiting on the operator: its question, or the command it
  * needs approved. Those read "waiting for you", in the colour of everything that waits on you.
  */
-function useWaitsOnYou(): (step: Step) => boolean {
-  const workspace = useWorkspaceOptional()
-  const activity = useActivityOptional()
-  const agentId = workspace?.agent?.agent.id
-  const blocked = agentId !== undefined && activity?.stateOf(agentId).kind === 'needs'
-  return (step) =>
-    blocked &&
-    step.status === 'running' &&
-    // A script waits on you when a call it made does: a command or a tool to approve.
-    (step.name === 'ask_user' || step.name === 'bash' || step.name === 'codemode')
+const canWaitOnYou = (step: Step) =>
+  step.status === 'running' &&
+  // A script waits on you when a call it made does: a command or a tool to approve.
+  (step.name === 'ask_user' || step.name === 'bash' || step.name === 'codemode')
+
+/** After a running group's summary: waiting for you, or running. Only a running group asks. */
+function LiveNote({ steps }: { steps: Step[] }) {
+  const waiting = useWaitingOnYou() && steps.some(canWaitOnYou)
+  return <>{waiting ? ' · waiting for you' : ' · running'}</>
 }
 
 function StepList({ steps }: { steps: Step[] }) {
-  const waitsOnYou = useWaitsOnYou()
-  const waiting = steps.some(waitsOnYou)
   const live = steps.some((step) => step.status === 'running')
   const failed = steps.some((step) => step.status === 'failed')
   const [open, setOpen] = useState<boolean | null>(null)
   // Until the reader chooses: short groups, running ones and failures show their steps.
   const shown = open ?? (live || failed || steps.length <= OPEN_UP_TO)
-  const described = steps.map((step) => describeStep(step.name, parseArgs(step.args)))
+  const summary = useMemo(
+    () => summarizeSteps(steps.map((step) => describeStep(step.name, argsOf(step)).kind)),
+    [steps],
+  )
   return (
     <div className="my-3 overflow-hidden rounded-[10px] border border-border bg-muted text-sm">
       <button
@@ -120,8 +142,8 @@ function StepList({ steps }: { steps: Step[] }) {
           {steps.length} step{steps.length === 1 ? '' : 's'}
         </span>
         <span className="min-w-0 flex-1 truncate">
-          {summarizeSteps(described.map((entry) => entry.kind))}
-          {waiting ? ' · waiting for you' : live ? ' · running' : ''}
+          {summary}
+          {live && <LiveNote steps={steps} />}
         </span>
         <span className="shrink-0 text-xs font-semibold text-accent-foreground">
           {shown ? 'Hide' : 'Show'}
@@ -131,7 +153,7 @@ function StepList({ steps }: { steps: Step[] }) {
         <ul className="m-0 list-none p-0">
           {steps.map((step, index) => (
             // biome-ignore lint/suspicious/noArrayIndexKey: steps only append within a turn.
-            <StepRow key={index} step={step} waiting={waitsOnYou(step)} />
+            <StepRow key={index} step={step} />
           ))}
         </ul>
       )}
@@ -139,9 +161,33 @@ function StepList({ steps }: { steps: Step[] }) {
   )
 }
 
-function StepRow({ step, waiting }: { step: Step; waiting: boolean }) {
+/** Whether a running step waits for you; only running steps ask. */
+function RunningMark({ step }: { step: Step }) {
+  const waiting = useWaitingOnYou() && canWaitOnYou(step)
+  return waiting ? (
+    <span className="flex shrink-0 items-center gap-1.5 text-xs text-warning">
+      <span className="size-[7px] rounded-full bg-warning" aria-hidden="true" />
+      waiting for you
+    </span>
+  ) : (
+    <span className="flex shrink-0 items-center gap-1.5 text-xs text-success">
+      <span className="size-[7px] animate-pulse rounded-full bg-success" aria-hidden="true" />
+      running
+    </span>
+  )
+}
+
+const sameStep = (a: { step: Step }, b: { step: Step }) =>
+  a.step.id === b.step.id &&
+  a.step.name === b.step.name &&
+  a.step.args === b.step.args &&
+  a.step.status === b.step.status &&
+  a.step.output === b.step.output
+
+/** One step, drawn again only when it changes: a turn's other steps leave it alone. */
+const StepRow = memo(function StepRow({ step }: { step: Step }) {
   const [open, setOpen] = useState(false)
-  const args = parseArgs(step.args)
+  const args = argsOf(step)
   const described = describeStep(step.name, args)
   const Icon = ICONS[described.icon]
   const change = step.status === 'done' ? lineChange(step.name, args) : null
@@ -174,21 +220,7 @@ function StepRow({ step, waiting }: { step: Step; waiting: boolean }) {
             −{change.removed}
           </span>
         )}
-        {running &&
-          (waiting ? (
-            <span className="flex shrink-0 items-center gap-1.5 text-xs text-warning">
-              <span className="size-[7px] rounded-full bg-warning" aria-hidden="true" />
-              waiting for you
-            </span>
-          ) : (
-            <span className="flex shrink-0 items-center gap-1.5 text-xs text-success">
-              <span
-                className="size-[7px] animate-pulse rounded-full bg-success"
-                aria-hidden="true"
-              />
-              running
-            </span>
-          ))}
+        {running && <RunningMark step={step} />}
         {step.status === 'failed' && (
           <span className="shrink-0 text-xs font-semibold text-danger">failed</span>
         )}
@@ -201,7 +233,7 @@ function StepRow({ step, waiting }: { step: Step; waiting: boolean }) {
       {open && <StepDetail step={step} args={args} />}
     </li>
   )
-}
+}, sameStep)
 
 function clipLines(text: string, limit = DETAIL_LINES): { lines: string[]; more: number } {
   const all = text.replace(/\n$/, '').split('\n')
@@ -320,7 +352,7 @@ function recipientOf(workspace: WorkspaceValue | null, to: string): Agent | unde
 /** Messages to teammates: who got what, and what that teammate is doing now. */
 function Handoffs({ steps }: { steps: Step[] }) {
   const workspace = useWorkspaceOptional()
-  const activity = useActivityOptional()
+  const { team } = useSurroundings()
   // A refused call (its arguments cut off, say) handed nothing off: it is listed as not sent.
   const sent = steps.filter((step) => step.status !== 'failed').length
   return (
@@ -336,76 +368,94 @@ function Handoffs({ steps }: { steps: Step[] }) {
               ? 'Handed off to a teammate'
               : `Handed off to ${sent} teammates`}
         </span>
-        {workspace?.team && (
-          <Link
-            to="/"
-            search={workspace.to({ panel: 'connections' })}
-            className="ml-auto text-xs font-semibold"
-          >
+        {team && (
+          <WorkspaceLink search={CONNECTIONS} merge className="ml-auto text-xs font-semibold">
             See connections
-          </Link>
+          </WorkspaceLink>
         )}
       </div>
       {steps.map((step, index) => {
-        const args = parseArgs(step.args)
+        const args = argsOf(step)
         const to = typeof args?.to === 'string' ? args.to : ''
-        const recipient = recipientOf(workspace, to)
-        const message = typeof args?.text === 'string' ? args.text : ''
-        const state = recipient ? activity?.stateOf(recipient.id) : undefined
         return (
-          // The Open link sits over the fold's line, not inside its <summary> (a control in one).
-          // biome-ignore lint/suspicious/noArrayIndexKey: steps only append within a turn.
-          <div key={index} className="relative border-t border-frost/70">
-            <details className="group">
-              <summary
-                className={`flex min-h-11 cursor-pointer list-none items-center gap-2.5 py-1.5 pl-3 [&::-webkit-details-marker]:hidden ${workspace && recipient ? 'pr-[4.5rem]' : 'pr-3'}`}
-              >
-                <AgentAvatar identity={recipient?.identity} size={24} />
-                <span className="shrink-0 font-semibold text-foreground">
-                  {recipient?.name ?? (to ? to.slice(0, 8) : 'Teammate')}
-                </span>
-                <span className="min-w-0 flex-1 truncate text-mocha group-open:invisible">
-                  {message}
-                </span>
-                {step.status === 'failed' ? (
-                  <span className="shrink-0 text-xs font-semibold text-danger">not sent</span>
-                ) : step.status === 'running' ? (
-                  <span className="shrink-0 text-xs text-mocha">sending…</span>
-                ) : (
-                  state && <span className="shrink-0 text-xs text-mocha">{state.text}</span>
-                )}
-              </summary>
-              <p className="m-0 whitespace-pre-wrap break-words px-3 pb-2.5 pl-[3.1rem] text-chocolate">
-                {message}
-              </p>
-              {step.status === 'failed' && (
-                <p className="m-0 break-words px-3 pb-2.5 pl-[3.1rem] text-xs text-danger">
-                  {step.output}
-                </p>
-              )}
-            </details>
-            {workspace && recipient && (
-              <Link
-                to="/"
-                search={{
-                  agent: recipient.id,
-                  ...(workspace.search.panel ? { panel: workspace.search.panel } : {}),
-                }}
-                className="absolute right-3 top-2 flex h-7 items-center rounded-[10px] border border-border bg-card px-2.5 text-xs font-semibold text-foreground hover:border-sapphire-light hover:text-sapphire"
-              >
-                Open<span className="sr-only"> {recipient.name}</span>
-              </Link>
-            )}
-          </div>
+          <Handoff
+            // biome-ignore lint/suspicious/noArrayIndexKey: steps only append within a turn.
+            key={index}
+            step={step}
+            to={to}
+            recipient={recipientOf(workspace, to)}
+            message={typeof args?.text === 'string' ? args.text : ''}
+            linked={Boolean(workspace)}
+          />
         )
       })}
     </div>
   )
 }
 
+const CONNECTIONS = { panel: 'connections' } as const
+const KEEP_PANEL = ['panel'] as const
+
+/** One message to a teammate, with what that teammate is doing now (its own state alone). */
+function Handoff({
+  step,
+  to,
+  recipient,
+  message,
+  linked,
+}: {
+  step: Step
+  to: string
+  recipient: Agent | undefined
+  message: string
+  linked: boolean
+}) {
+  const state = useAgentState(recipient?.id)
+  return (
+    // The Open link sits over the fold's line, not inside its <summary> (a control in one).
+    <div className="relative border-t border-frost/70">
+      <details className="group">
+        <summary
+          className={`flex min-h-11 cursor-pointer list-none items-center gap-2.5 py-1.5 pl-3 [&::-webkit-details-marker]:hidden ${linked && recipient ? 'pr-[4.5rem]' : 'pr-3'}`}
+        >
+          <AgentAvatar identity={recipient?.identity} size={24} />
+          <span className="shrink-0 font-semibold text-foreground">
+            {recipient?.name ?? (to ? to.slice(0, 8) : 'Teammate')}
+          </span>
+          <span className="min-w-0 flex-1 truncate text-mocha group-open:invisible">{message}</span>
+          {step.status === 'failed' ? (
+            <span className="shrink-0 text-xs font-semibold text-danger">not sent</span>
+          ) : step.status === 'running' ? (
+            <span className="shrink-0 text-xs text-mocha">sending…</span>
+          ) : (
+            state && <span className="shrink-0 text-xs text-mocha">{state.text}</span>
+          )}
+        </summary>
+        <p className="m-0 whitespace-pre-wrap break-words px-3 pb-2.5 pl-[3.1rem] text-chocolate">
+          {message}
+        </p>
+        {step.status === 'failed' && (
+          <p className="m-0 break-words px-3 pb-2.5 pl-[3.1rem] text-xs text-danger">
+            {step.output}
+          </p>
+        )}
+      </details>
+      {linked && recipient && (
+        <WorkspaceLink
+          search={{ agent: recipient.id }}
+          keep={KEEP_PANEL}
+          className="absolute right-3 top-2 flex h-7 items-center rounded-[10px] border border-border bg-card px-2.5 text-xs font-semibold text-foreground hover:border-sapphire-light hover:text-sapphire"
+        >
+          Open<span className="sr-only"> {recipient.name}</span>
+        </WorkspaceLink>
+      )}
+    </div>
+  )
+}
+
 /** The way from "I wrote these files" to their diff. */
 function WrittenFiles({ paths }: { paths: string[] }) {
-  const workspace = useWorkspaceOptional()
+  const { team } = useSurroundings()
   const label = `${paths.length} file${paths.length === 1 ? '' : 's'} written`
   const names = paths.map((path) => path.split('/').pop() ?? path).join(', ')
   const body = (
@@ -417,11 +467,11 @@ function WrittenFiles({ paths }: { paths: string[] }) {
   )
   const frame =
     'my-3 flex min-h-11 w-full items-center gap-2.5 rounded-[10px] border border-border bg-card px-3 py-2 text-sm'
-  if (!workspace?.team) return <div className={frame}>{body}</div>
+  if (!team) return <div className={frame}>{body}</div>
   return (
-    <Link
-      to="/"
-      search={workspace.to({ panel: 'changes', file: paths[0] })}
+    <WorkspaceLink
+      search={{ panel: 'changes', file: paths[0] }}
+      merge
       className={`${frame} text-foreground hover:border-sapphire-light`}
     >
       {body}
@@ -429,6 +479,6 @@ function WrittenFiles({ paths }: { paths: string[] }) {
         Review changes
         <ArrowRight className="size-3.5" aria-hidden="true" />
       </span>
-    </Link>
+    </WorkspaceLink>
   )
 }

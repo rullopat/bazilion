@@ -1,11 +1,11 @@
 // The Team tab: who is in the Team and what each is doing, what the Team knows about the
 // operator (USER.md), what it remembers (shared memory), and its settings.
 
-import type { MemoryEntry, MemoryHit, Team } from '@bazilion/api-types'
+import type { Agent, MemoryHit, MemoryNewestResponse, Team } from '@bazilion/api-types'
 import { Link, useRouter } from '@tanstack/react-router'
 import { ChevronRight, Plus, Settings2 } from 'lucide-react'
-import { useEffect, useState } from 'react'
-import { useActivity } from '../../lib/activity'
+import { memo, useEffect, useState } from 'react'
+import { useAgentState, useTurnsEnded } from '../../lib/activity'
 import { api } from '../../lib/api'
 import { markdownPreview, markdownTitle } from '../../lib/markdown-text'
 import { MODE_NAME, MODE_SENTENCE } from '../../lib/team-policy'
@@ -18,6 +18,7 @@ import { SelectMenu } from '../ui/form'
 import { SearchField } from '../ui/parts'
 import { useWorkspace } from '../workspace/context'
 import { STATE_DOT } from '../workspace/state-style'
+import { WorkspaceLink } from '../workspace/WorkspaceLink'
 import { PanelGroup, PanelHeading } from './SidePanel'
 
 const SMALL_ACTION =
@@ -25,7 +26,7 @@ const SMALL_ACTION =
 
 export function TeamPanel({ team }: { team: Team }) {
   const { agents, profiles, teams, teamTemplates, agent: open, to, search } = useWorkspace()
-  const { turnsEnded } = useActivity()
+  const turnsEnded = useTurnsEnded()
   // Agents write the Team's notes too: read them again after every turn and when a sheet closes.
   const fresh = useResource(
     (signal) => api<Team>(`/api/teams/${encodeURIComponent(team.id)}`, { signal }),
@@ -35,7 +36,6 @@ export function TeamPanel({ team }: { team: Team }) {
   const current = fresh.data?.id === team.id ? fresh.data : team
   const userMd = current.userMd
   const readsAboutYou = current.readsAboutYou
-  const activity = useActivity()
   const router = useRouter()
   const [spawning, setSpawning] = useState(false)
   const [showFolder, setShowFolder] = useState(false)
@@ -125,39 +125,9 @@ export function TeamPanel({ team }: { team: Team }) {
             </div>
           ) : (
             <PanelGroup>
-              {members.map((member) => {
-                const state = activity.stateOf(member.id)
-                const current = member.id === open?.agent.id
-                return (
-                  <Link
-                    key={member.id}
-                    to="/"
-                    search={{ agent: member.id, panel: 'team' }}
-                    aria-current={current ? 'true' : undefined}
-                    className={`flex min-h-12 items-center gap-2.5 px-3 py-2 text-foreground hover:bg-accent/50 ${
-                      current ? 'bg-accent/40' : ''
-                    }`}
-                  >
-                    <AgentAvatar identity={member.identity} size={28} />
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-sm font-semibold">{member.name}</span>
-                      <span className="flex min-w-0 items-center gap-1.5 text-xs text-mocha">
-                        <span
-                          className={`size-[7px] shrink-0 rounded-full ${STATE_DOT[state.kind]}`}
-                          aria-hidden="true"
-                        />
-                        <span className="min-w-0 truncate">{state.text}</span>
-                      </span>
-                    </span>
-                    {!current && (
-                      <ChevronRight
-                        className="size-3.5 shrink-0 text-muted-foreground"
-                        aria-hidden="true"
-                      />
-                    )}
-                  </Link>
-                )
-              })}
+              {members.map((member) => (
+                <MemberRow key={member.id} member={member} current={member.id === open?.agent.id} />
+              ))}
             </PanelGroup>
           )}
         </>
@@ -252,10 +222,13 @@ const noteRow = (key: string, text: string): NoteRow => ({
   preview: markdownPreview(text, 120),
 })
 
+/** How many notes the Team tab shows, those changed last. */
+const GLANCE_NOTES = 5
+
 /** The Team's memory at a glance: how many notes, a search, and the notes changed last. */
 function MemoryGlance({ team }: { team: Team }) {
   const { to } = useWorkspace()
-  const { turnsEnded } = useActivity()
+  const turnsEnded = useTurnsEnded()
   const base = `/api/teams/${encodeURIComponent(team.id)}/memory`
   const [query, setQuery] = useState('')
   const [debounced, setDebounced] = useState('')
@@ -273,11 +246,13 @@ function MemoryGlance({ team }: { team: Team }) {
         )
         return { rows: hits.map((hit) => noteRow(hit.key, hit.snippet)), total: null }
       }
-      const entries = await api<MemoryEntry[]>(base, { signal })
-      const newest = [...entries].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 5)
+      // The few changed last and the count: not every note's text, after every turn.
+      const newest = await api<MemoryNewestResponse>(`${base}/newest?limit=${GLANCE_NOTES}`, {
+        signal,
+      })
       return {
-        rows: newest.map((entry) => noteRow(entry.key, entry.content)),
-        total: entries.length,
+        rows: newest.notes.map((entry) => noteRow(entry.key, entry.content)),
+        total: newest.total,
       }
     },
     [base, debounced],
@@ -348,3 +323,40 @@ function MemoryGlance({ team }: { team: Team }) {
     </>
   )
 }
+
+const IDLE = { kind: 'idle', text: 'Idle' } as const
+
+/** One member of the Team, drawn again only when it, its state or its being open changes. */
+const MemberRow = memo(function MemberRow({
+  member,
+  current,
+}: {
+  member: Agent
+  current: boolean
+}) {
+  const state = useAgentState(member.id) ?? IDLE
+  return (
+    <WorkspaceLink
+      search={{ agent: member.id, panel: 'team' }}
+      aria-current={current ? 'true' : undefined}
+      className={`flex min-h-12 items-center gap-2.5 px-3 py-2 text-foreground hover:bg-accent/50 ${
+        current ? 'bg-accent/40' : ''
+      }`}
+    >
+      <AgentAvatar identity={member.identity} size={28} />
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-sm font-semibold">{member.name}</span>
+        <span className="flex min-w-0 items-center gap-1.5 text-xs text-mocha">
+          <span
+            className={`size-[7px] shrink-0 rounded-full ${STATE_DOT[state.kind]}`}
+            aria-hidden="true"
+          />
+          <span className="min-w-0 truncate">{state.text}</span>
+        </span>
+      </span>
+      {!current && (
+        <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+      )}
+    </WorkspaceLink>
+  )
+})

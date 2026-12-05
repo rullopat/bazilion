@@ -2,7 +2,7 @@
 
 import type { CatalogModel, ProviderConfigEntry, ProviderFailure } from '@bazilion/api-types'
 import { AlertTriangle } from 'lucide-react'
-import type { ReactNode } from 'react'
+import { memo, type ReactNode } from 'react'
 import { factsLine, modelName, priceLine, providerStatus, type Tone } from '../../lib/model-facts'
 import { cn } from '../../lib/utils'
 import { Chip } from '../ui/parts'
@@ -72,19 +72,27 @@ export function FailureBox({
  * One model in a list to tick: its name and id, what it can do, what it costs. On a narrow screen
  * the facts sit under the name instead of beside it.
  */
-export function ModelRow({
+/**
+ * One model of a provider's list, drawn again only when it or its being ticked changes: a key
+ * typed beside a long list (a search, an API key) draws none of its rows.
+ */
+export const ModelRow = memo(function ModelRow({
   model,
   connect,
   checked,
   disabled,
   onToggle,
+  plain = false,
   className,
 }: {
   model: CatalogModel
   connect: ProviderConfigEntry['connect']
   checked: boolean
   disabled: boolean
-  onToggle: () => void
+  /** Told the model's id. */
+  onToggle: (id: string) => void
+  /** Without the Suggested mark. */
+  plain?: boolean
   className?: string
 }) {
   return (
@@ -98,12 +106,12 @@ export function ModelRow({
         type="checkbox"
         checked={checked}
         disabled={disabled}
-        onChange={onToggle}
+        onChange={() => onToggle(model.id)}
         className="m-0 size-[18px]"
       />
       <span className="min-w-0">
         <span className="text-sm font-semibold text-foreground">{modelName(model)}</span>
-        {model.suggested && (
+        {model.suggested && !plain && (
           <span className="ml-2 rounded-full bg-accent px-2 py-0.5 text-xs font-semibold text-accent-foreground">
             Suggested
           </span>
@@ -122,4 +130,4 @@ export function ModelRow({
       </span>
     </label>
   )
-}
+})

@@ -230,6 +230,45 @@ test('web_fetch swallows Firecrawl failures and returns primary extraction', asy
   expect(result).not.toThrow
 })
 
+test('web_fetch never sends a fetch with headers to Firecrawl', async () => {
+  // An internal API behind a key answers a short HTML login page: Firecrawl would fetch the same
+  // address without the key, a third party told it and a credit spent for a page nobody can read.
+  let firecrawlHits = 0
+  const base = await startMock((req) => {
+    if (new URL(req.url).pathname === '/v1/scrape') {
+      firecrawlHits += 1
+      return new Response(
+        JSON.stringify({ success: true, data: { markdown: 'Rendered without the key.' } }),
+        { headers: { 'content-type': 'application/json' } },
+      )
+    }
+    return new Response('<html><body><p>Please sign in</p></body></html>', {
+      headers: { 'content-type': 'text/html' },
+    })
+  })
+  const tools = createToolRegistry(
+    webTools({
+      fetchImpl: fetch,
+      allowPrivate: true,
+      env: { FIRECRAWL_API_KEY: 'fc-test', FIRECRAWL_URL: base },
+      secrets: [{ name: 'API_TOKEN', value: 'tok', hosts: ['localhost'] }],
+    }),
+  )
+  const result = await tools.invoke(
+    'web_fetch',
+    JSON.stringify({
+      url: `${base}/internal`,
+      headers: { Authorization: 'Bearer {{secret:API_TOKEN}}' },
+    }),
+  )
+  expect(firecrawlHits).toBe(0)
+  expect(result).toContain('Please sign in')
+  expect(result).not.toContain('Firecrawl')
+  // The same page fetched without headers still gets the fallback.
+  await tools.invoke('web_fetch', JSON.stringify({ url: `${base}/internal` }))
+  expect(firecrawlHits).toBe(1)
+})
+
 test("Firecrawl called on its own (pnpm check:real) says Firecrawl's reason for a refusal", async () => {
   const base = await startMock((req) =>
     new URL(req.url).pathname === '/v1/scrape'

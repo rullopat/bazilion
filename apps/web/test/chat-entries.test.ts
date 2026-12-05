@@ -112,6 +112,24 @@ test('the NDJSON reader yields frames split across chunks and skips broken lines
   expect(frames).toEqual([{ kind: 'fatal', error: 'x' }, done])
 })
 
+test('a frame in many pieces, a piece holding the ends of several, and a last line without its end', async () => {
+  const long: ChatFrame = {
+    kind: 'done',
+    messages: [{ role: 'assistant', content: 'word '.repeat(5000) }],
+  }
+  const text = `${JSON.stringify(long)}\n${JSON.stringify({ kind: 'fatal', error: 'a' })}\n${JSON.stringify({ kind: 'fatal', error: 'b' })}`
+  const bytes = new TextEncoder().encode(text)
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      for (let at = 0; at < bytes.length; at += 997) controller.enqueue(bytes.slice(at, at + 997))
+      controller.close()
+    },
+  })
+  const frames: ChatFrame[] = []
+  for await (const frame of readFrames(body)) frames.push(frame)
+  expect(frames).toEqual([long, { kind: 'fatal', error: 'a' }, { kind: 'fatal', error: 'b' }])
+})
+
 test('each tool call is paired with what came of it', () => {
   expect(
     pairSteps([

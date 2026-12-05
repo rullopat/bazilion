@@ -88,7 +88,8 @@ export function FilesPanel({ team }: { team: Team }) {
               detail={[by, hydrated ? shortTime(result.createdAt) : null]
                 .filter(Boolean)
                 .join(' · ')}
-              open={to({ view: 'files', result: result.id, section: undefined })}
+              open={OPEN_IN_FILES(result.id)}
+              merge
             />
           )
         })}
@@ -103,3 +104,6 @@ export function FilesPanel({ team }: { team: Team }) {
     </div>
   )
 }
+
+/** Where a file opens: the Files view of the Team in view, on that file. */
+const OPEN_IN_FILES = (result: string) => ({ view: 'files', result, section: undefined }) as const

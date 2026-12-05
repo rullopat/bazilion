@@ -8,7 +8,7 @@ import {
   usageSummary,
 } from '@bazilion/api-types'
 import { useState } from 'react'
-import { shortTime, useActivity } from '../../lib/activity'
+import { shortTime, useAgentStates, useTurnsEnded } from '../../lib/activity'
 import { api, errorMessage } from '../../lib/api'
 import { useResource } from '../../lib/use-resource'
 import { Button } from '../Button'
@@ -23,9 +23,12 @@ function namesOf(names: readonly string[]): string {
 
 export function ExchangesNow({ teamId, memberIds }: { teamId: string; memberIds: string[] }) {
   const { agentById } = useWorkspace()
-  const { turnsEnded, stateOf } = useActivity()
+  // Read again when a turn ends or a member starts or stops working: not at every reading of the
+  // feed.
+  const turnsEnded = useTurnsEnded()
+  const states = useAgentStates(memberIds)
   // A turn that starts or ends may start, carry on or end an exchange.
-  const working = memberIds.filter((id) => stateOf(id).kind === 'working').join(',')
+  const working = memberIds.filter((_, index) => states[index]?.kind === 'working').join(',')
   const exchanges = useResource(
     (signal) =>
       api<ListExchangesResponse>(`/api/teams/${encodeURIComponent(teamId)}/exchanges`, {

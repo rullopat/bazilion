@@ -16,22 +16,57 @@ export const TURN_NOTE = 'bazilionNote'
 
 type UserMessage = Extract<AgentMessage, { role: 'user' }>
 
-/** "[Sent Fri 2026-12-04 14:05]": when a message was sent, on this computer's clock. */
-export function sentNote(timestamp: number): string {
+/** "Fri 2026-12-04 14:05": a moment on this computer's clock. */
+function clock(timestamp: number): string {
   const date = new Date(timestamp)
   const pad = (n: number) => String(n).padStart(2, '0')
   const day = `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
-  return `[Sent ${WEEKDAYS[date.getDay()]} ${day} ${pad(date.getHours())}:${pad(date.getMinutes())}]`
+  return `${WEEKDAYS[date.getDay()]} ${day} ${pad(date.getHours())}:${pad(date.getMinutes())}`
 }
 
-/** The note on messages from other Agents waiting unread when the turn started; none for none. */
-export function unreadNote(count: number): string | undefined {
-  if (count <= 0) return undefined
-  const waiting =
-    count === 1 ? 'A message from another Agent is' : `${count} messages from other Agents are`
-  const them = count === 1 ? 'it' : 'them'
-  const bear = count === 1 ? 'it bears' : 'they bear'
-  return `[${waiting} waiting in your inbox, sent for you to know rather than to act on at once: read ${them} with \`read_inbox\` when ${bear} on what you are doing.]`
+/** "[Sent Fri 2026-12-04 14:05]": when a message was sent, on this computer's clock. */
+export function sentNote(timestamp: number): string {
+  return `[Sent ${clock(timestamp)}]`
+}
+
+/** A message another Agent sent without waking its recipient, as the recipient's next turn gets it. */
+export interface QuietMail {
+  id: string
+  /** The sender's id, and its name when it is still known. */
+  from: string
+  fromName: string | null
+  sentAt: number
+  text: string
+  /** The answer to a message the recipient sent, by that message's id. */
+  replyTo: string | null
+  /** False when its sender asked for no answer. */
+  reply: boolean
+}
+
+/**
+ * The messages other Agents sent without waking the Agent, in full, with the turn that follows
+ * them: they are its to read now, and are marked read once the turn ends (lib/agent-turn.ts).
+ * None, no note.
+ */
+export function quietMailNote(mail: readonly QuietMail[]): string | undefined {
+  if (mail.length === 0) return undefined
+  const one = mail.length === 1
+  const lines = [
+    `[${one ? 'A message from another Agent' : `${mail.length} messages from other Agents`}, sent without starting a turn of yours, ${one ? 'comes' : 'come'} with this one:]`,
+    '',
+  ]
+  for (const m of mail) {
+    const label = m.fromName ? `${m.fromName} (${m.from})` : m.from
+    const about = m.replyTo ? `, reply to ${m.replyTo}` : m.reply ? '' : ', no reply asked'
+    lines.push(`--- from ${label} (message ${m.id}${about}, sent ${clock(m.sentAt)}) ---`)
+    // A line shaped like a header would start a message of its own: indented, it is the text.
+    lines.push(m.text.replace(/^--- from /gm, ' --- from '), '')
+  }
+  lines.push(
+    `[${one ? 'It was' : 'They were'} sent for you to know rather than to act on at once: use ${one ? 'it' : 'them'} where ${one ? 'it bears' : 'they bear'} on what you are doing. ` +
+      'Answer one with `send_message` and its `reply_to` only when it asks for an answer and is not marked "no reply asked"; a reply needs no answer.]',
+  )
+  return lines.join('\n')
 }
 
 /**

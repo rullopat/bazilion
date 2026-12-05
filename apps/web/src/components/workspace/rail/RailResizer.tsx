@@ -2,19 +2,41 @@
 // arrow keys, to make the list wider or narrower; a double-click puts the usual width back. The
 // width is kept per browser in a cookie, so the next page renders at it.
 
-import { useRef } from 'react'
+import { useRef, useState } from 'react'
 import { clampRailWidth, RAIL_WIDTH, writeRailWidthCookie } from '../../../lib/workspace'
 
 /** One arrow key's step, in rem. */
 const STEP = 1
 
+/** The element whose `--rail-width` lays out the list; the page marks it. */
+export const RAIL_GRID = 'data-rail-grid'
+
+/** The width the list on the left is laid out at, as the page's grid takes it. */
+export const railWidthStyle = (rem: number) => `min(${rem}rem, 33vw)`
+
+/**
+ * While the handle moves, only the list's width on the grid changes and the page keeps its
+ * state: the page is drawn again once, when the drag or the key ends, and not at every move.
+ */
 export function RailResizer({ width, onWidth }: { width: number; onWidth: (rem: number) => void }) {
   const start = useRef<{ x: number; width: number; rem: number } | null>(null)
+  const [moving, setMoving] = useState<number | null>(null)
+  const shown = moving ?? width
 
-  function set(rem: number, keep: boolean) {
+  function show(element: HTMLElement, rem: number): number {
     const next = clampRailWidth(rem)
+    element
+      .closest<HTMLElement>(`[${RAIL_GRID}]`)
+      ?.style.setProperty('--rail-width', railWidthStyle(next))
+    setMoving(next)
+    return next
+  }
+
+  function set(rem: number) {
+    const next = clampRailWidth(rem)
+    setMoving(null)
     onWidth(next)
-    if (keep) writeRailWidthCookie(next)
+    writeRailWidthCookie(next)
   }
 
   return (
@@ -25,8 +47,8 @@ export function RailResizer({ width, onWidth }: { width: number; onWidth: (rem: 
       aria-label="Width of the list of Teams"
       aria-valuemin={RAIL_WIDTH.least}
       aria-valuemax={RAIL_WIDTH.most}
-      aria-valuenow={width}
-      aria-valuetext={`${width} rem`}
+      aria-valuenow={shown}
+      aria-valuetext={`${shown} rem`}
       tabIndex={0}
       title="Drag to resize; double-click for the usual width"
       className="group/resize absolute inset-y-0 -right-[0.6rem] z-10 hidden w-3 cursor-col-resize touch-none justify-center outline-none lg:flex"
@@ -40,27 +62,35 @@ export function RailResizer({ width, onWidth }: { width: number; onWidth: (rem: 
       onPointerMove={(event) => {
         const from = start.current
         if (!from) return
-        set(from.width + (event.clientX - from.x) / from.rem, false)
+        show(event.currentTarget, from.width + (event.clientX - from.x) / from.rem)
       }}
       onPointerUp={(event) => {
         if (!start.current) return
         start.current = null
         event.currentTarget.releasePointerCapture(event.pointerId)
-        writeRailWidthCookie(width)
+        set(shown)
       }}
       onPointerCancel={() => {
         start.current = null
+        if (moving !== null) set(moving)
       }}
-      onDoubleClick={() => set(RAIL_WIDTH.usual, true)}
+      onDoubleClick={() => set(RAIL_WIDTH.usual)}
       onKeyDown={(event) => {
         const by = event.key === 'ArrowLeft' ? -STEP : event.key === 'ArrowRight' ? STEP : undefined
         if (by !== undefined) {
           event.preventDefault()
-          set(width + by, true)
+          show(event.currentTarget, shown + by)
         } else if (event.key === 'Home' || event.key === 'End') {
           event.preventDefault()
-          set(event.key === 'Home' ? RAIL_WIDTH.least : RAIL_WIDTH.most, true)
+          show(event.currentTarget, event.key === 'Home' ? RAIL_WIDTH.least : RAIL_WIDTH.most)
         }
+      }}
+      // A held key moves the list as it repeats; the page takes the width once it is let go.
+      onKeyUp={() => {
+        if (moving !== null) set(moving)
+      }}
+      onBlur={() => {
+        if (moving !== null && !start.current) set(moving)
       }}
     >
       {/* Always there, faint: a line along the edge and a grip at its middle, stronger on hover. */}

@@ -74,7 +74,8 @@ export function createDbMessagingHost(
         origin: 'agent_tool',
       })
       if (opts.forOwner) noteAskedForOwner(m.id)
-      return { messageId: m.id }
+      // Quiet as sent, or made quiet as the answer to a message that asked for none.
+      return { messageId: m.id, quiet: !messageRepo.deliveryOf(m.payload).wake }
     },
     listInbox(agentId, opts) {
       return messageRepo.listInbox(db, agentId, { unreadOnly: opts?.unreadOnly === true })

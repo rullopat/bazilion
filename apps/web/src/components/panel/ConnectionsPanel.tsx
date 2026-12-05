@@ -4,7 +4,7 @@
 import { OUTSIDE_TEAM, type Team, type TeamPolicy } from '@bazilion/api-types'
 import { Link } from '@tanstack/react-router'
 import { ArrowLeftRight, ArrowRight, Network } from 'lucide-react'
-import { useActivity } from '../../lib/activity'
+import { useTurnsEnded } from '../../lib/activity'
 import { api } from '../../lib/api'
 import { pairKey, trafficByPair } from '../../lib/messages'
 import { MODE_SENTENCE } from '../../lib/team-policy'
@@ -17,7 +17,7 @@ import { PanelGroup, PanelHeading } from './SidePanel'
 
 export function ConnectionsPanel({ team }: { team: Team }) {
   const { to, search, agentById } = useWorkspace()
-  const { turnsEnded } = useActivity()
+  const turnsEnded = useTurnsEnded()
   const policy = useResource(
     (signal) => api<TeamPolicy>(`/api/teams/${encodeURIComponent(team.id)}/policy`, { signal }),
     // The map may have saved new connections while this tab was behind it.

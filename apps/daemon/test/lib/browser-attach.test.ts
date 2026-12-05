@@ -74,7 +74,7 @@ describe.skipIf(!available)('agents in a running browser', () => {
   /** Every tab of the browser, the operator's included, as the pool's shared connection sees it. */
   const allTabs = (agent: string) =>
     resources()
-      .browsers.get(agent)
+      .attached.get(agent)
       ?.browser.context.pages()
       .map((page) => page.url())
 
@@ -174,7 +174,7 @@ describe.skipIf(!available)('agents in a running browser', () => {
     try {
       await run('attach-scheme', 'navigate', { url: `${origin.origin}/agent-a` })
       const own = resources()
-        .browsers.get('attach-scheme')
+        .attached.get('attach-scheme')
         ?.browser.context.pages()
         .find((page) => page.url().endsWith('/operator-tab'))
       if (!own) throw new Error("the operator's tab is not there")
@@ -242,7 +242,7 @@ describe.skipIf(!available)('agents in a running browser', () => {
       // A browser that quit is reached again at the next call.
       for (const socket of open) socket.destroy()
       await vi.waitFor(() =>
-        expect(resources().browsers.get('attach-held-a')?.browser.running).toBe(false),
+        expect(resources().attached.get('attach-held-a')?.browser.running).toBe(false),
       )
       expect(textOf(await run('attach-held-a', 'tabs', { op: 'list' }, through))).toBe(
         'No tabs are open.',
@@ -280,7 +280,7 @@ describe.skipIf(!available)('agents in a running browser', () => {
       `data:text/html,<img src="${origin.origin}/private-img">` +
       `<script>fetch("${origin.origin}/private-fetch",{mode:"no-cors"}).catch(()=>{}).finally(()=>{document.title="done"})</script>`
     await run('attach-guard', 'navigate', { url: page }, { allowPrivate: false })
-    const guarded = resources().browsers.get('attach-guard')?.browser.pages()[0]
+    const guarded = resources().attached.get('attach-guard')?.browser.pages()[0]
     await guarded?.waitForFunction('document.title === "done"')
     expect(origin.hits).toEqual([])
     await expect(
@@ -294,7 +294,7 @@ describe.skipIf(!available)('agents in a running browser', () => {
   }, async () => {
     origin.hits.length = 0
     await run('attach-dl', 'navigate', { url: `${origin.origin}/download-page` })
-    const tab = resources().browsers.get('attach-dl')?.browser.pages()[0]
+    const tab = resources().attached.get('attach-dl')?.browser.pages()[0]
     if (!tab) throw new Error('the agent has no tab')
     await tab.click('#dl')
     await vi.waitFor(() => expect(origin.hits).toContain('/file.bin'))
@@ -305,7 +305,7 @@ describe.skipIf(!available)('agents in a running browser', () => {
     // connection must take over neither the browser's downloads (Playwright's default sends them
     // to a temporary folder of its own) nor refuse them for every tab.
     const own = resources()
-      .browsers.get('attach-dl')
+      .attached.get('attach-dl')
       ?.browser.context.pages()
       .find((page) => page.url().endsWith('/operator-tab'))
     if (!own) throw new Error("the operator's tab is not there")

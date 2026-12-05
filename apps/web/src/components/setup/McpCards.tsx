@@ -2,8 +2,9 @@
 
 import type { McpServer, McpToolInfo } from '@bazilion/api-types'
 import { Plus, Server } from 'lucide-react'
-import { useState } from 'react'
+import { memo, useCallback, useMemo, useRef, useState } from 'react'
 import { api, errorMessage } from '../../lib/api'
+import { useKeptList } from '../../lib/kept'
 import { EMPTY_MCP_DRAFT, type McpDraft, mcpServerForm, serversState } from '../../lib/mcp-form'
 import { Button } from '../Button'
 import { ConfirmDialog } from '../ConfirmDialog'
@@ -191,6 +192,11 @@ function AskEditor({
   )
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  // One tool ticked draws that tool's row, not every tool of the server.
+  const tick = useCallback(
+    (name: string, checked: boolean) => setAsking((current) => ({ ...current, [name]: checked })),
+    [],
+  )
   async function save(ask: Record<string, boolean> | null) {
     setBusy(true)
     setError(null)
@@ -217,19 +223,13 @@ function AskEditor({
         Ask me before each call of
       </legend>
       {tools.map((tool) => (
-        <CheckboxRow
+        <ToolChoice
           key={tool.name}
-          label={
-            <>
-              <code>{tool.name}</code>
-              {(asking[tool.name] ?? byDefault(tool)) !== byDefault(tool) && (
-                <span className="text-xs text-muted-foreground">your choice</span>
-              )}
-            </>
-          }
+          name={tool.name}
           checked={asking[tool.name] ?? byDefault(tool)}
+          chosen={(asking[tool.name] ?? byDefault(tool)) !== byDefault(tool)}
           disabled={busy}
-          onChange={(checked) => setAsking((current) => ({ ...current, [tool.name]: checked }))}
+          onChange={tick}
         />
       ))}
       <div className="flex flex-wrap gap-2">
@@ -252,6 +252,36 @@ function AskEditor({
     </fieldset>
   )
 }
+
+/** One tool of a tested server: whether a call of it asks first. */
+const ToolChoice = memo(function ToolChoice({
+  name,
+  checked,
+  chosen,
+  disabled,
+  onChange,
+}: {
+  name: string
+  checked: boolean
+  /** It differs from the server's default rule. */
+  chosen: boolean
+  disabled: boolean
+  onChange: (name: string, checked: boolean) => void
+}) {
+  return (
+    <CheckboxRow
+      label={
+        <>
+          <code>{name}</code>
+          {chosen && <span className="text-xs text-muted-foreground">your choice</span>}
+        </>
+      }
+      checked={checked}
+      disabled={disabled}
+      onChange={(value) => onChange(name, value)}
+    />
+  )
+})
 
 /**
  * A stdio server's own variables (a token, a client id): shown by name, replaced or removed, never
@@ -361,6 +391,24 @@ export function ServersCard({
   const [error, setError] = useState<string | null>(null)
   const [deleting, setDeleting] = useState<McpServer | null>(null)
   const state = serversState(servers)
+  // What a reload brings again unchanged keeps its object: its row is not drawn again, and a
+  // server tested draws its own row alone.
+  const kept = useKeptList(servers, (server) => server.id)
+  const latest = useRef({
+    test: (_id: string) => {},
+    toggle: (_server: McpServer) => {},
+    onChanged,
+  })
+  const actions = useMemo<ServerActions>(
+    () => ({
+      test: (id) => latest.current.test(id),
+      toggle: (server) => latest.current.toggle(server),
+      variables: (id) => setVariablesOf((current) => (current === id ? null : id)),
+      remove: setDeleting,
+      changed: () => latest.current.onChanged(),
+    }),
+    [],
+  )
 
   async function toggle(server: McpServer) {
     setBusyId(server.id)
@@ -397,6 +445,12 @@ export function ServersCard({
     setTests((current) => ({ ...current, [id]: result }))
   }
 
+  latest.current = {
+    test: (id) => void test(id),
+    toggle: (server) => void toggle(server),
+    onChanged,
+  }
+
   return (
     <SetupCard
       labelledBy="mcp-servers"
@@ -411,97 +465,16 @@ export function ServersCard({
         </CardRow>
       ) : (
         <CardList>
-          {servers.map((server) => {
-            const result = tests[server.id]
-            const busy = busyId === server.id
-            return (
-              <ListRow
-                key={server.id}
-                title={server.name}
-                chip={
-                  <Chip tone={server.enabled ? 'success' : 'neutral'}>
-                    {server.enabled ? 'Enabled' : 'Disabled'}
-                  </Chip>
-                }
-                meta={
-                  <>
-                    <span>{server.transport}</span>
-                    {server.hasAuthToken && <span>bearer token</span>}
-                    {server.envNames && server.envNames.length > 0 && (
-                      <span>variables: {server.envNames.join(', ')}</span>
-                    )}
-                    <span>{asksLine(server)}</span>
-                    <code className="break-all">
-                      {server.transport === 'stdio'
-                        ? `${server.command ?? ''} ${server.args.join(' ')}`.trim()
-                        : server.url}
-                    </code>
-                  </>
-                }
-                actions={
-                  <>
-                    <Button
-                      variant="ghost"
-                      disabled={result?.kind === 'pending'}
-                      aria-label={`Test ${server.name}`}
-                      onClick={() => void test(server.id)}
-                    >
-                      Test
-                    </Button>
-                    {server.transport === 'stdio' && (
-                      <Button
-                        variant="ghost"
-                        aria-expanded={variablesOf === server.id}
-                        aria-label={`Variables of ${server.name}`}
-                        onClick={() =>
-                          setVariablesOf((current) => (current === server.id ? null : server.id))
-                        }
-                      >
-                        Variables
-                      </Button>
-                    )}
-                    <Button
-                      variant="ghost"
-                      disabled={busy}
-                      aria-label={`${server.enabled ? 'Disable' : 'Enable'} ${server.name}`}
-                      onClick={() => void toggle(server)}
-                    >
-                      {busy ? 'Working…' : server.enabled ? 'Disable' : 'Enable'}
-                    </Button>
-                    <Button
-                      variant="danger"
-                      disabled={busy}
-                      aria-label={`Delete ${server.name}`}
-                      onClick={() => setDeleting(server)}
-                    >
-                      Delete
-                    </Button>
-                  </>
-                }
-              >
-                {variablesOf === server.id && (
-                  <VariablesEditor server={server} onSaved={onChanged} />
-                )}
-                {result?.kind === 'pending' && <Waiting>Connecting…</Waiting>}
-                {result?.kind === 'success' && (
-                  <>
-                    <Notice tone="success">{result.message}</Notice>
-                    <AskEditor
-                      key={JSON.stringify(server.ask ?? {})}
-                      server={server}
-                      tools={result.tools}
-                      onSaved={onChanged}
-                    />
-                  </>
-                )}
-                {result?.kind === 'error' && (
-                  <Notice tone="warning" role="alert">
-                    {result.message}
-                  </Notice>
-                )}
-              </ListRow>
-            )
-          })}
+          {kept.map((server) => (
+            <ServerRow
+              key={server.id}
+              server={server}
+              result={tests[server.id]}
+              busy={busyId === server.id}
+              variablesOpen={variablesOf === server.id}
+              actions={actions}
+            />
+          ))}
         </CardList>
       )}
       {error && (
@@ -533,3 +506,110 @@ export function ServersCard({
     </SetupCard>
   )
 }
+
+/** What a server's row does; the same object for the life of the list. */
+interface ServerActions {
+  test: (id: string) => void
+  toggle: (server: McpServer) => void
+  variables: (id: string) => void
+  remove: (server: McpServer) => void
+  changed: () => Promise<void>
+}
+
+/** One server, drawn again only when it, its test, its being busy or its variables open change. */
+const ServerRow = memo(function ServerRow({
+  server,
+  result,
+  busy,
+  variablesOpen,
+  actions,
+}: {
+  server: McpServer
+  result: TestResult | undefined
+  busy: boolean
+  variablesOpen: boolean
+  actions: ServerActions
+}) {
+  return (
+    <ListRow
+      title={server.name}
+      chip={
+        <Chip tone={server.enabled ? 'success' : 'neutral'}>
+          {server.enabled ? 'Enabled' : 'Disabled'}
+        </Chip>
+      }
+      meta={
+        <>
+          <span>{server.transport}</span>
+          {server.hasAuthToken && <span>bearer token</span>}
+          {server.envNames && server.envNames.length > 0 && (
+            <span>variables: {server.envNames.join(', ')}</span>
+          )}
+          <span>{asksLine(server)}</span>
+          <code className="break-all">
+            {server.transport === 'stdio'
+              ? `${server.command ?? ''} ${server.args.join(' ')}`.trim()
+              : server.url}
+          </code>
+        </>
+      }
+      actions={
+        <>
+          <Button
+            variant="ghost"
+            disabled={result?.kind === 'pending'}
+            aria-label={`Test ${server.name}`}
+            onClick={() => actions.test(server.id)}
+          >
+            Test
+          </Button>
+          {server.transport === 'stdio' && (
+            <Button
+              variant="ghost"
+              aria-expanded={variablesOpen}
+              aria-label={`Variables of ${server.name}`}
+              onClick={() => actions.variables(server.id)}
+            >
+              Variables
+            </Button>
+          )}
+          <Button
+            variant="ghost"
+            disabled={busy}
+            aria-label={`${server.enabled ? 'Disable' : 'Enable'} ${server.name}`}
+            onClick={() => actions.toggle(server)}
+          >
+            {busy ? 'Working…' : server.enabled ? 'Disable' : 'Enable'}
+          </Button>
+          <Button
+            variant="danger"
+            disabled={busy}
+            aria-label={`Delete ${server.name}`}
+            onClick={() => actions.remove(server)}
+          >
+            Delete
+          </Button>
+        </>
+      }
+    >
+      {variablesOpen && <VariablesEditor server={server} onSaved={actions.changed} />}
+      {result?.kind === 'pending' && <Waiting>Connecting…</Waiting>}
+      {result?.kind === 'success' && (
+        <>
+          <Notice tone="success">{result.message}</Notice>
+          <AskEditor
+            key={JSON.stringify(server.ask ?? {})}
+            server={server}
+            tools={result.tools}
+            onSaved={actions.changed}
+          />
+        </>
+      )}
+      {result?.kind === 'error' && (
+        <Notice tone="warning" role="alert">
+          {result.message}
+        </Notice>
+      )}
+    </ListRow>
+  )
+})

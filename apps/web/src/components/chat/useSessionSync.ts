@@ -34,6 +34,7 @@ export function useSessionSync({
   hold,
   pushNote,
   onHistory,
+  onScreen,
 }: {
   agentId: string
   /** The Agent's API path. */
@@ -52,6 +53,11 @@ export function useSessionSync({
    * `arrived` when it is the same conversation with what another source added since.
    */
   onHistory: (history: SessionMessagesResponse, arrived: boolean) => void
+  /**
+   * The messages on screen: how many, and when the last was written. What another source added
+   * is asked for alone (`from`), not the whole conversation again.
+   */
+  onScreen: () => { count: number; at: number | undefined }
 }) {
   /** Another source moved the conversation while an edit was open. */
   const [behind, setBehind] = useState(false)
@@ -83,7 +89,14 @@ export function useSessionSync({
   async function refreshHistory(arrived = false) {
     if (streamingRef.current) return
     try {
-      const body = await api<SessionMessagesResponse>(`${base}/sessions/messages`)
+      // What arrived in the conversation on screen comes after what it shows: only that is asked
+      // for. The daemon sends the whole conversation when those are not its first any more.
+      const shown = onScreen()
+      const query =
+        arrived && shown.count > 0 && shown.at !== undefined
+          ? `?after=${shown.count}&at=${shown.at}`
+          : ''
+      const body = await api<SessionMessagesResponse>(`${base}/sessions/messages${query}`)
       if (streamingRef.current) return
       setHistoryUnavailable(body.head.unavailable ?? false)
       // The same conversation, or the first one, which another source just began: what it holds

@@ -6,7 +6,15 @@ import type {
 } from '@bazilion/api-types'
 import { Link } from '@tanstack/react-router'
 import { FileText } from 'lucide-react'
-import { type ReactNode, useMemo, useState, useSyncExternalStore } from 'react'
+import {
+  memo,
+  type ReactNode,
+  useDeferredValue,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react'
 import { type InboxNote, inboxUpdateLabel, parseInboxWake } from '../../lib/inbox-presentation'
 import { renderMd } from '../../lib/md'
 import { dayKey, dayLabel, fullTime, timeOfDay } from '../../lib/message-time'
@@ -16,9 +24,10 @@ import { ResultTile } from '../files/ResultTile'
 import { useWorkspaceOptional } from '../workspace/context'
 import { CommandApprovalCard } from './CommandApprovalCard'
 import { groupEntries, projectMessages, type RenderEntry, type TranscriptBlock } from './entries'
-import { ProgressContext, progressBoard } from './Progress'
+import { type ProgressBoard, ProgressContext, progressBoard, sameBoard } from './Progress'
 import { ReadAloud } from './ReadAloud'
 import { StepsBlock } from './Steps'
+import { SurroundingsProvider, useSurroundings } from './surroundings'
 
 const INBOX_WAKE_PREFIX = '[[bazilion:inbox-wake]]\n'
 /** A turn started by something the Agent began earlier: a job that ended, a picture, an answer. */
@@ -37,6 +46,32 @@ export function useMarkdownReady(): boolean {
     () => false,
   )
 }
+
+/**
+ * Markdown drawn as HTML, parsed again only when its text changes: a long conversation is drawn
+ * again for each piece of a reply that arrives, and parsing every message each time is what
+ * would make the page slow.
+ */
+const Markdown = memo(function Markdown({
+  text,
+  ready,
+  className,
+}: {
+  text: string
+  ready: boolean
+  className: string
+}) {
+  // A reply that streams in is parsed as often as the page has time for, not at each piece.
+  const shown = useDeferredValue(text)
+  const html = useMemo(() => renderMd(shown, ready), [shown, ready])
+  return (
+    <div
+      className={className}
+      // biome-ignore lint/security/noDangerouslySetInnerHtml: marked output sanitized by DOMPurify.
+      dangerouslySetInnerHTML={{ __html: html }}
+    />
+  )
+})
 
 export interface ApprovalControls {
   busy: Record<string, boolean>
@@ -103,16 +138,22 @@ function TeammateMessage({ note, markdownReady }: { note: InboxNote; markdownRea
         )}
         <span className="text-xs text-mocha">{note.reply ? 'replied' : 'wrote'}</span>
       </header>
-      <div
+      <Markdown
+        text={note.text}
+        ready={markdownReady}
         className="md-content bubble-content leading-[1.55] text-chocolate"
-        // biome-ignore lint/security/noDangerouslySetInnerHtml: marked output sanitized by DOMPurify.
-        dangerouslySetInnerHTML={{ __html: renderMd(note.text, markdownReady) }}
       />
     </section>
   )
 }
 
-export function Bubble({
+/**
+ * One message, drawn again only when it changes: the entries of a conversation keep their
+ * identity while a reply streams in after them.
+ */
+export const Bubble = memo(MessageBubble)
+
+function MessageBubble({
   entry,
   markdownReady,
   onEdit,
@@ -129,7 +170,7 @@ export function Bubble({
 }) {
   const dropClass = dropped ? 'opacity-40 [&_.bubble-content]:line-through' : ''
   // Read aloud is offered while a speech model is ready (BAZ-096).
-  const readAloud = useWorkspaceOptional()?.speech.speech ?? false
+  const { readAloud } = useSurroundings()
   switch (entry.type) {
     case 'user':
       if (entry.content.startsWith(WAKE_PREFIX)) {
@@ -251,10 +292,10 @@ export function Bubble({
           className={`group/message my-4 flex flex-col items-start ${dropClass}`}
         >
           <span className="sr-only">Agent</span>
-          <div
+          <Markdown
+            text={entry.content}
+            ready={markdownReady}
             className="md-content bubble-content w-full leading-[1.55] text-chocolate"
-            // biome-ignore lint/security/noDangerouslySetInnerHtml: marked output sanitized by DOMPurify.
-            dangerouslySetInnerHTML={{ __html: renderMd(entry.content, markdownReady) }}
           />
           {((entry.at && markdownReady) || (readAloud && entry.content.trim())) && (
             <div className="mt-1 flex items-center gap-2">
@@ -361,11 +402,7 @@ function CompactedDivider({
         <p className="m-0 mb-1.5 text-[0.92em] text-mocha">
           The Agent reads this summary in place of the messages above; they stay here for you.
         </p>
-        <div
-          className="md-content"
-          // biome-ignore lint/security/noDangerouslySetInnerHtml: marked output sanitized by DOMPurify.
-          dangerouslySetInnerHTML={{ __html: renderMd(mark.summary, markdownReady) }}
-        />
+        <Markdown text={mark.summary} ready={markdownReady} className="md-content" />
       </div>
     </details>
   )
@@ -415,14 +452,28 @@ export interface TranscriptNote {
 }
 
 /** A run of work: the steps, then the files it delivered side by side. */
-function WorkBlock({
+const WorkBlock = memo(WorkSteps, (before, after) => {
+  // A run is grouped again each time the transcript is drawn: the same steps and files are the
+  // same run.
+  const a = before.block
+  const b = after.block
+  return (
+    before.dropped === after.dropped &&
+    a.items.length === b.items.length &&
+    a.items.every((item, index) => item === b.items[index]) &&
+    a.resultIds.length === b.resultIds.length &&
+    a.resultIds.every((id, index) => id === b.resultIds[index])
+  )
+})
+
+function WorkSteps({
   block,
   dropped,
 }: {
   block: Extract<TranscriptBlock, { type: 'work' }>
   dropped: boolean
 }) {
-  const workspace = useWorkspaceOptional()
+  const { team } = useSurroundings()
   return (
     <>
       {block.items.length > 0 && <StepsBlock items={block.items} dimmed={dropped} />}
@@ -436,9 +487,7 @@ function WorkBlock({
             <ResultTile
               key={resultId}
               resultId={resultId}
-              {...(workspace?.team
-                ? { open: workspace.to({ view: 'files', result: resultId }) }
-                : {})}
+              {...(team ? { open: { view: 'files', result: resultId }, merge: true } : {})}
             />
           ))}
         </div>
@@ -470,8 +519,15 @@ export function TranscriptBlocks({
   onEdit?: () => void
   approvals?: ApprovalControls
 }) {
-  // Progress cards show once per task, in the state of its latest call.
-  const board = useMemo(() => progressBoard(entries), [entries])
+  // Progress cards show once per task, in the state of its latest call. The same board while the
+  // cards are the same: a turn's events draw no card again.
+  const lastBoard = useRef<ProgressBoard | null>(null)
+  const board = useMemo(() => {
+    const next = progressBoard(entries)
+    if (lastBoard.current && sameBoard(lastBoard.current, next)) return lastBoard.current
+    lastBoard.current = next
+    return next
+  }, [entries])
   const out: ReactNode[] = []
   let next = 0
   // A note made when `afterIndex` entries existed goes before the block that starts there.
@@ -479,11 +535,7 @@ export function TranscriptBlocks({
     while (next < notes.length && (notes[next]?.afterIndex ?? 0) <= upTo) {
       const note = notes[next] as TranscriptNote
       out.push(
-        <Bubble
-          key={`note-${note.id}`}
-          entry={{ type: 'system', content: note.content }}
-          markdownReady={markdownReady}
-        />,
+        <Bubble key={`note-${note.id}`} entry={noteEntry(note)} markdownReady={markdownReady} />,
       )
       next++
     }
@@ -509,18 +561,39 @@ export function TranscriptBlocks({
           markdownReady={markdownReady}
           dropped={dropped}
           onEdit={block.index === editableEntry ? onEdit : undefined}
-          approvals={approvals}
+          // Only a command's card uses them: deciding one draws no other message again.
+          approvals={block.entry.type === 'command_approval' ? approvals : undefined}
         />
       ),
     )
   }
   // Notes anchored past the end (the tail was replaced by an edit) stay visible at the bottom.
   flush(Number.POSITIVE_INFINITY)
-  return <ProgressContext.Provider value={board}>{out}</ProgressContext.Provider>
+  return (
+    <SurroundingsProvider>
+      <ProgressContext.Provider value={board}>{out}</ProgressContext.Provider>
+    </SurroundingsProvider>
+  )
 }
 
-/** A conversation's messages, read-only (an earlier conversation). */
-export function ReadOnlyTranscript({
+/** A slash-command note as an entry, the same object for the same note. */
+const noteEntries = new WeakMap<TranscriptNote, RenderEntry>()
+function noteEntry(
+  note: TranscriptNote,
+): Exclude<RenderEntry, { type: 'tool' } | { type: 'result' }> {
+  let entry = noteEntries.get(note)
+  if (!entry) {
+    entry = { type: 'system', content: note.content }
+    noteEntries.set(note, entry)
+  }
+  return entry as Exclude<RenderEntry, { type: 'tool' } | { type: 'result' }>
+}
+
+/**
+ * A conversation's messages, read-only (an earlier conversation). Drawn again only when they
+ * change: not when the page around it is (a navigation, the list's width).
+ */
+export const ReadOnlyTranscript = memo(function ReadOnlyTranscript({
   messages,
   compactions,
 }: {
@@ -528,15 +601,13 @@ export function ReadOnlyTranscript({
   compactions?: CompactionMark[]
 }) {
   const markdownReady = useMarkdownReady()
+  const entries = useMemo(() => projectMessages(messages, compactions), [messages, compactions])
   return (
     <section aria-label="Conversation history">
-      <TranscriptBlocks
-        entries={projectMessages(messages, compactions)}
-        markdownReady={markdownReady}
-      />
+      <TranscriptBlocks entries={entries} markdownReady={markdownReady} />
     </section>
   )
-}
+})
 
 /**
  * Where a picture of the conversation is shown from: its bytes while a turn runs, the daemon's

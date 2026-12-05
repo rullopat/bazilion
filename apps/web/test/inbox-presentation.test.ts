@@ -52,3 +52,26 @@ test('an inbox wake gives each teammate message without the instructions to the 
   ].join('\n')
   expect(parseInboxWake(quoted)).toHaveLength(1)
 })
+
+test('a message that asks for no reply is read like the others, without the instructions', () => {
+  const sd = '541fd306-6a08-4071-8bac-e299fad86aaf'
+  const msg = '0f4c2a1e-1111-4222-8333-944455556666'
+  const body = [
+    'You have 1 new message in your inbox:',
+    '',
+    `--- from Sales Director (${sd}) (message ${msg}, no reply asked) ---`,
+    'The owner will write to you directly.',
+    '',
+    'No reply was asked for the message marked "no reply asked": read it and do what it says.',
+    `(recipient: ${msg})`,
+  ].join('\n')
+  expect(inboxUpdateLabel(body)).toBe('Update from Sales Director')
+  expect(parseInboxWake(body)).toEqual([
+    {
+      fromName: 'Sales Director',
+      fromId: sd,
+      reply: false,
+      text: 'The owner will write to you directly.',
+    },
+  ])
+})

@@ -31,8 +31,8 @@ vi.mock('@earendil-works/pi-ai/providers/openai-codex', () => ({
     auth: {
       oauth: {
         login: oauthMocks.loginOpenAICodex,
-        refresh: (credential: { refresh: string }) =>
-          oauthMocks.refreshOpenAICodexToken(credential),
+        refresh: (credential: { refresh: string }, signal: AbortSignal) =>
+          oauthMocks.refreshOpenAICodexToken(credential, signal),
       },
     },
   }),
@@ -257,6 +257,107 @@ test('in-flight refresh does not overwrite a same-refresh credential replacement
     expires: replacementExpires,
     type: 'oauth',
   })
+})
+
+/** A token request the server never answers: it ends only when its signal aborts, as fetch does. */
+function unansweredRefresh(seen: AbortSignal[]) {
+  oauthMocks.refreshOpenAICodexToken.mockImplementation(
+    (_credential: unknown, signal: AbortSignal) =>
+      new Promise((_resolve, reject) => {
+        seen.push(signal)
+        signal.addEventListener('abort', () => reject(new Error('This operation was aborted')))
+      }),
+  )
+}
+
+/** How a promise stands once what is ready to run has run. */
+function stateOf(promise: Promise<unknown>): Promise<string> {
+  return Promise.race([
+    promise.then(
+      () => 'resolved',
+      (error: Error) => `rejected: ${error.message}`,
+    ),
+    new Promise<string>((resolve) => setTimeout(() => resolve('pending'), 0)),
+  ])
+}
+
+function expiredLogin(): void {
+  saveLoginCredentials(db, authToken, {
+    refresh: 'refresh-token',
+    access: fakeAccessJwt('acct-expired'),
+    expires: Date.now() - 1,
+  })
+}
+
+test('a caller that stops leaves at once; the refresh goes on and its new token is kept', async () => {
+  expiredLogin()
+  const signals: AbortSignal[] = []
+  let answer: ((credential: unknown) => void) | undefined
+  oauthMocks.refreshOpenAICodexToken.mockImplementation(
+    (_credential: unknown, signal: AbortSignal) =>
+      new Promise((resolve) => {
+        signals.push(signal)
+        answer = resolve
+      }),
+  )
+  const turn = new AbortController()
+  const search = new AbortController()
+  const first = loadAccessToken(db, authToken, turn.signal)
+  const second = loadAccessToken(db, authToken, search.signal)
+  await vi.waitFor(() => expect(signals).toHaveLength(1))
+
+  // Both callers stop: their waits end at once, and the request to the token server goes on,
+  // since the server may already have rotated the refresh token it was sent.
+  search.abort(new Error('search past its deadline'))
+  turn.abort(new Error('turn stopped'))
+  expect(await stateOf(second)).toBe('rejected: search past its deadline')
+  expect(await stateOf(first)).toBe('rejected: turn stopped')
+  expect(signals[0]?.aborted).toBe(false)
+
+  // A caller meanwhile joins the same refresh rather than sending the old refresh token again.
+  const third = loadAccessToken(db, authToken)
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  expect(signals).toHaveLength(1)
+  // The answer comes: it is saved, and the caller still waiting gets it.
+  answer?.({
+    refresh: 'rotated-refresh-token',
+    access: fakeAccessJwt('acct-new'),
+    expires: Date.now() + 3_600_000,
+  })
+  expect(await third).toBe(fakeAccessJwt('acct-new'))
+  expect(getStatus(db, authToken).accountId).toBe('acct-new')
+})
+
+test('a caller already stopped does not start a refresh', async () => {
+  expiredLogin()
+  await expect(
+    loadAccessToken(db, authToken, AbortSignal.abort(new Error('already stopped'))),
+  ).rejects.toThrow('already stopped')
+  expect(oauthMocks.refreshOpenAICodexToken).not.toHaveBeenCalled()
+})
+
+test('a token server that never answers ends the refresh after the 45 seconds OpenAI’s own client gives it', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  try {
+    expiredLogin()
+    const signals: AbortSignal[] = []
+    unansweredRefresh(signals)
+    // A caller without a deadline of its own (a turn nobody watches) is not left waiting.
+    const pending = loadAccessToken(db, authToken)
+    const outcome = pending.catch((error: Error) => error)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(signals).toHaveLength(1)
+    await vi.advanceTimersByTimeAsync(44_999)
+    expect(signals[0]?.aborted).toBe(false)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(signals[0]?.aborted).toBe(true)
+    expect(String(await outcome)).toMatch(
+      /did not answer the token refresh in 45 seconds; try again/,
+    )
+    expect(hasCredentials(db, authToken)).toBe(true)
+  } finally {
+    vi.useRealTimers()
+  }
 })
 
 test('loadAccessToken throws a helpful error when not configured', async () => {

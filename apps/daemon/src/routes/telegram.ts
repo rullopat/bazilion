@@ -37,6 +37,7 @@ import {
   BOT_TOKEN_KEY,
   CHAT_ID_KEY,
   DIRECTORY_MESSAGE_KEY,
+  HELD_UPDATES_KEY,
   LAST_UPDATE_KEY,
   MIGRATED_CHAT_KEY,
   SERVICE_TOPIC_KEY,
@@ -54,6 +55,7 @@ const DERIVED_STATE_KEYS = [
   SERVICE_TOPIC_KEY,
   DIRECTORY_MESSAGE_KEY,
   MIGRATED_CHAT_KEY,
+  HELD_UPDATES_KEY,
 ] as const
 
 export const telegramRouter = newRouter()
@@ -100,8 +102,8 @@ telegramRouter.put('/', async (c) => {
   secrets.set(BOT_TOKEN_KEY, botToken)
   config.set(CHAT_ID_KEY, chatId)
 
-  // Restart the bot to pick up the new credentials. Fire-and-forget: the
-  // restart can take ~25s (long-poll teardown) and we don't want the HTTP
+  // Restart the bot to pick up the new credentials. Fire-and-forget: the new
+  // bot's first call to Telegram can take a while and we don't want the HTTP
   // response to block on it. Errors surface on the next /health call via
   // polling.error.
   if (credsChanged) {

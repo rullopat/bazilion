@@ -486,10 +486,11 @@ async function askModel(
   const secrets = provider.fields
     .filter((field) => field.kind === 'secret')
     .flatMap((field) => env[field.envVar] ?? [])
+  const asking = signal ? AbortSignal.any([signal, limit]) : limit
   try {
     const apiKey =
       provider.id === 'openai-codex'
-        ? await loadOpenAICodexAccessToken(ctx.db, ctx.authToken)
+        ? await loadOpenAICodexAccessToken(ctx.db, ctx.authToken, asking)
         : undefined
     if (apiKey) secrets.push(apiKey)
     await testProviderModel({
@@ -498,7 +499,7 @@ async function askModel(
       env,
       ...(apiKey ? { apiKey } : {}),
       message: TEST_MESSAGE,
-      signal: signal ? AbortSignal.any([signal, limit]) : limit,
+      signal: asking,
     })
     return { ok: true, ms: Date.now() - started }
   } catch (error) {

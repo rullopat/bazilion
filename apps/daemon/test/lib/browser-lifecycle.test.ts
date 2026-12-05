@@ -1,8 +1,9 @@
 // Pool lifecycle with a fake launcher: one launch per agent, busy browsers are
 // never reaped or evicted, capacity, relaunch on change, cancellation, stop,
 // reset, status and bounded results, and helpers' lanes: tabs of their own in the
-// one browser, whose calls neither wait for nor stop another lane's. Real-browser
-// behaviour lives in browser-live.test.ts.
+// one browser, whose calls neither wait for nor stop another lane's; the Agent's own
+// browser beside its tabs in the owner's Chrome. Real-browser behaviour lives in
+// browser-live.test.ts.
 
 import { spawn } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync } from 'node:fs'
@@ -19,15 +20,30 @@ interface FakePage {
   url(): string
   /** What a page's `window.open` does: a new tab, reported to the opener's listeners. */
   openPopup(): FakePage
+  /**
+   * A page that opens a window and closes itself: the opener is gone before the new tab is
+   * reported, so it is reported to the browser's listeners only, as Playwright does.
+   */
+  openPopupAndClose(): FakePage
 }
 
 interface FakeBrowser extends AgentBrowser {
   closed: boolean
   alive: boolean
   tabs: FakePage[]
+  /** The options of each close: an attached browser lets go of its tabs at daemon stop. */
+  closes: Array<{ leaveTabs?: boolean } | undefined>
+  /** The tab that opened each tab, as the browser noted it when the tab was made. */
+  openers: Map<FakePage, FakePage>
+  /** Tell the context's listeners of a new tab. */
+  announce(page: FakePage): void
 }
 
 const launched: FakeBrowser[] = []
+/** The Agents' tabs in the owner's Chrome, each set reached when an Agent first works there. */
+const attached: FakeBrowser[] = []
+/** Whether the owner's Chrome can be reached (an extension is connected). */
+let chromeReachable = false
 let releaseNavigation: (() => void) | null = null
 let failLaunch: string | null = null
 // What the fake page reports, and every selector the pool asked it for.
@@ -54,7 +70,18 @@ function fakePage(browser: FakeBrowser): FakePage {
     openPopup: () => {
       const popup = fakePage(browser)
       browser.tabs.push(popup)
+      browser.openers.set(popup, page)
+      browser.announce(popup)
       for (const listener of popupListeners) listener(popup)
+      return popup
+    },
+    openPopupAndClose: () => {
+      const popup = fakePage(browser)
+      browser.tabs.push(popup)
+      browser.openers.set(popup, page)
+      page.closed = true
+      browser.tabs = browser.tabs.filter((tab) => tab !== page)
+      browser.announce(popup)
       return popup
     },
     url: () => (address === 'about:blank' ? address : pageUrl),
@@ -80,6 +107,57 @@ function fakePage(browser: FakeBrowser): FakePage {
   return page
 }
 
+/** A new tab of `browser`'s, as a page's script would make it. */
+function fakePageOf(browser: FakeBrowser): FakePage {
+  const page = fakePage(browser)
+  browser.tabs.push(page)
+  return page
+}
+
+/** A browser with one tab: the Agent's own, or its tabs in the owner's Chrome. */
+function fakeBrowser(): FakeBrowser {
+  type Pages = ReturnType<AgentBrowser['pages']>
+  const pageListeners = new Set<(page: FakePage) => void>()
+  const browser: FakeBrowser = {
+    closed: false,
+    alive: true,
+    tabs: [],
+    closes: [],
+    openers: new Map(),
+    announce: (page) => {
+      for (const listener of pageListeners) listener(page)
+    },
+    context: {
+      on: (event: string, listener: (page: FakePage) => void) => {
+        if (event === 'page') pageListeners.add(listener)
+      },
+      off: (event: string, listener: (page: FakePage) => void) => {
+        if (event === 'page') pageListeners.delete(listener)
+      },
+    } as unknown as AgentBrowser['context'],
+    pages: () => [...browser.tabs] as unknown as Pages,
+    newPage: async () => {
+      const page = fakePage(browser)
+      browser.tabs.push(page)
+      browser.announce(page)
+      return page as unknown as Pages[number]
+    },
+    owns: () => true,
+    openerOf: async (page) =>
+      (browser.openers.get(page as unknown as FakePage) ?? null) as unknown as Pages[number],
+    get running() {
+      return browser.alive
+    },
+    async close(options) {
+      browser.closed = true
+      browser.closes.push(options)
+    },
+  }
+  // A new browser has one tab.
+  browser.tabs.push(fakePage(browser))
+  return browser
+}
+
 // The owner's Chrome, with no extension connected; one connects when the test says so.
 let extensionConnected = false
 vi.mock('../../src/lib/browser/extension-link.ts', async (importOriginal) => ({
@@ -91,7 +169,10 @@ vi.mock('../../src/lib/browser/attach.ts', async (importOriginal) => {
   return {
     ...(await importOriginal<typeof import('../../src/lib/browser/attach.ts')>()),
     attachBrowser: async () => {
-      throw new ExtensionMissingError('/the/home')
+      if (!chromeReachable) throw new ExtensionMissingError('/the/home')
+      const browser = fakeBrowser()
+      attached.push(browser)
+      return browser
     },
   }
 })
@@ -105,28 +186,7 @@ vi.mock('../../src/lib/browser/launch.ts', async (importOriginal) => ({
   launchBrowser: async (opts: LaunchOptions): Promise<AgentBrowser> => {
     if (failLaunch) throw new Error(failLaunch)
     mkdirSync(join(opts.dir, 'user-data'), { recursive: true })
-    type Pages = ReturnType<AgentBrowser['pages']>
-    const browser: FakeBrowser = {
-      closed: false,
-      alive: true,
-      tabs: [],
-      context: { on: () => {}, off: () => {} } as unknown as AgentBrowser['context'],
-      pages: () => [...browser.tabs] as unknown as Pages,
-      newPage: async () => {
-        const page = fakePage(browser)
-        browser.tabs.push(page)
-        return page as unknown as Pages[number]
-      },
-      owns: () => true,
-      get running() {
-        return browser.alive
-      },
-      async close() {
-        browser.closed = true
-      },
-    }
-    // A new browser has one tab.
-    browser.tabs.push(fakePage(browser))
+    const browser = fakeBrowser()
     launched.push(browser)
     return browser
   },
@@ -154,6 +214,8 @@ afterEach(async () => {
   releaseNavigation = null
   await shutdownResources()
   launched.length = 0
+  attached.length = 0
+  chromeReachable = false
   failLaunch = null
   pageTitle = 'Example'
   pageUrl = 'https://example.test/'
@@ -372,6 +434,122 @@ test('a pop-up a helper’s page opens while its tabs are closing closes too', a
   const listed = await invokeBrowserAction('a', 'tabs', { op: 'list' }, config(), paths)
   expect(listed.map((part) => (part.type === 'text' ? part.text : '')).join('')).toBe(
     '  tab-1  about:blank',
+  )
+})
+
+test('a pop-up whose opener closed before it was reported goes to the lane that opened it', async () => {
+  const listed = async (lane?: string) =>
+    (
+      await invokeBrowserAction(
+        'a',
+        'tabs',
+        { op: 'list' },
+        config(),
+        paths,
+        lane === undefined ? {} : { lane },
+      )
+    )
+      .map((part) => (part.type === 'text' ? part.text : ''))
+      .join('')
+  const helper = await holdBusy('a', config(), 'helper-1')
+  helper.release()
+  await helper.done
+  const browser = launched[0] as FakeBrowser
+  const helperTab = browser.tabs.find((tab) => tab.url() !== 'about:blank')
+  if (!helperTab) throw new Error('the helper has no tab')
+  // Its page opens a window and closes itself.
+  const popup = helperTab.openPopupAndClose()
+  // The helper sees the pop-up, and the Agent's own turn does not.
+  await vi.waitFor(async () => expect(await listed('helper-1')).toBe('  tab-3  about:blank'))
+  expect(await listed()).toBe('  tab-1  about:blank')
+  // It goes with the helper's tabs when the helper ends.
+  await closeBrowserLane('a', 'helper-1')
+  expect(popup.closed).toBe(true)
+  expect(browser.tabs).toHaveLength(1)
+})
+
+test('a pop-up of a helper that has ended meanwhile is closed, not given to the Agent', async () => {
+  const helper = await holdBusy('a', config(), 'helper-1')
+  helper.release()
+  await helper.done
+  const browser = launched[0] as FakeBrowser
+  const helperTab = browser.tabs.find((tab) => tab.url() !== 'about:blank')
+  if (!helperTab) throw new Error('the helper has no tab')
+  // The helper's turn ends; its closing page opens a window on its way out.
+  await closeBrowserLane('a', 'helper-1')
+  const popup = fakePageOf(browser)
+  browser.openers.set(popup, helperTab)
+  browser.announce(popup)
+  await vi.waitFor(() => expect(popup.closed).toBe(true))
+  const listed = await invokeBrowserAction('a', 'tabs', { op: 'list' }, config(), paths)
+  expect(listed.map((part) => (part.type === 'text' ? part.text : '')).join('')).toBe(
+    '  tab-1  about:blank',
+  )
+})
+
+test('an Agent’s tabs in the owner’s Chrome and its own browser stay open side by side', async () => {
+  chromeReachable = true
+  const yours = config({ attach: true })
+  // One conversation works in the owner's Chrome, another in the Agent's own browser.
+  await run('a', yours)
+  await run('a')
+  await run('a', yours)
+  await run('a')
+  expect(attached).toHaveLength(1)
+  expect(launched).toHaveLength(1)
+  expect(attached[0]?.closed).toBe(false)
+  expect(launched[0]?.closed).toBe(false)
+  // The side panel names the one it used last.
+  const lastUsed = (session: 'browsers' | 'attached', at: number) => {
+    const found = resources()[session].get('a')
+    if (found) found.lastUsedAt = at
+  }
+  lastUsed('attached', 1)
+  lastUsed('browsers', 2)
+  expect(browserStatus('a', config(), paths, true).browser?.mode).toBe('headless')
+  lastUsed('attached', 3)
+  expect(browserStatus('a', config(), paths, true).browser?.mode).toBe('attached')
+  // A helper's call in one goes on while the Agent's own turn works in the other.
+  const own = await holdBusy('a', config(), 'helper-own')
+  await expect(run('a', yours)).resolves.toBeDefined()
+  own.release()
+  await own.done
+  // A helper's lane ends in whichever it worked in; stop closes both.
+  const helped = await holdBusy('a', yours, 'helper-1')
+  helped.release()
+  await helped.done
+  expect(attached[0]?.tabs).toHaveLength(2)
+  await closeBrowserLane('a', 'helper-1')
+  expect(attached[0]?.tabs).toHaveLength(1)
+  await closeBrowserSession('a')
+  expect(attached[0]?.closed).toBe(true)
+  expect(launched[0]?.closed).toBe(true)
+})
+
+test('tabs in the owner’s Chrome do not count against BAZILION_BROWSER_MAX_SESSIONS', async () => {
+  chromeReachable = true
+  const own = config({ maxSessions: 1 })
+  const yours = config({ attach: true, maxSessions: 1 })
+  await run('a', own)
+  // Other Agents in the owner's Chrome close no browser, however many they are.
+  await run('b', yours)
+  await run('c', yours)
+  expect(launched[0]?.closed).toBe(false)
+  expect(attached.map((browser) => browser.closed)).toEqual([false, false])
+  // Nor are they refused while the one browser allowed is busy.
+  const busy = await holdBusy('a', own)
+  await expect(run('d', yours)).resolves.toBeDefined()
+  // An Agent's own browser still waits for room among the browsers that run.
+  await expect(run('e', own)).rejects.toThrow(/All 1 browser sessions are in use/)
+  busy.release()
+  await busy.done
+  await run('e', own)
+  expect(launched[0]?.closed).toBe(true)
+  expect(attached.every((browser) => !browser.closed)).toBe(true)
+  // Daemon stop lets go of the tabs in the owner's Chrome instead of closing them.
+  await shutdownResources()
+  expect(attached.map((browser) => browser.closes)).toEqual(
+    attached.map(() => [{ leaveTabs: true }]),
   )
 })
 

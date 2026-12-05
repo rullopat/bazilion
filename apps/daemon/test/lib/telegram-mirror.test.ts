@@ -74,7 +74,7 @@ let env: TestEnv
 beforeEach(() => {
   env = makeTestEnv()
   _resetMirrorForTest()
-  _resetOutboundQueueForTest()
+  _resetOutboundQueueForTest({ paced: false })
   createProfile(env.db, env.paths, {
     id: 'base',
     defaultModel: 'anthropic:claude-opus-4-6',
@@ -544,6 +544,120 @@ describe('mirrorAgentTurnFrame', () => {
     expect(sends.length).toBeGreaterThan(1)
     for (const s of sends) expect(s.text.length).toBeLessThanOrEqual(4096)
     expect(sends.map((s) => s.text).join('')).toBe(long)
+  })
+})
+
+describe('the order of a turn in its topic', () => {
+  /** Every call the mirror makes, in the order Telegram gets them; the first is held. */
+  function orderedApi() {
+    const calls: string[] = []
+    const gate = Promise.withResolvers<void>()
+    let held = false
+    const api = {
+      async sendMessage(_chatId: number, text: string, _opts: unknown) {
+        if (!held) {
+          held = true
+          await gate.promise
+        }
+        calls.push(`text:${text}`)
+        return { message_id: calls.length }
+      },
+      async sendChatAction() {
+        return true
+      },
+      async sendPhoto() {
+        calls.push('photo')
+        return { message_id: calls.length }
+      },
+      async sendDocument(_chatId: number, document: InputFile) {
+        calls.push(`document:${document.filename}`)
+        return { message_id: calls.length }
+      },
+    }
+    return { api, calls, release: () => gate.resolve() }
+  }
+
+  test("a long reply's parts stay together, ahead of the frames that follow it", async () => {
+    const { api, calls, release } = orderedApi()
+    useLive(api)
+    const a = spawnAgent(env.db, env.paths, { profileId: 'base', teamId: env.teamId, name: 'r1' })
+    agentRepo.setTelegramTopicId(env.db, a.id, 42)
+    const saved = results.publish(env.db, {
+      teamId: env.teamId,
+      agentId: a.id,
+      conversationId: 'session',
+      toolCallId: 'call',
+      name: 'report.pdf',
+      mimeType: 'application/pdf',
+      bytes: Buffer.from('%PDF-1.7'),
+    })
+    const paragraphs = ['a', 'b', 'c'].map((letter) => letter.repeat(3_000))
+    // The turn does not wait for one frame's sends before mirroring the next (agent-turn.ts).
+    const mirrored = [
+      mirrorAgentTurnFrame(a.id, {
+        kind: 'event',
+        event: { type: 'assistant_message', text: paragraphs.join('\n\n') },
+      }),
+      mirrorAgentTurnFrame(a.id, {
+        kind: 'event',
+        event: {
+          type: 'file',
+          name: 'report.pdf',
+          mimeType: 'application/pdf',
+          result: { resultId: saved.id },
+        },
+      }),
+      mirrorAgentTurnFrame(a.id, {
+        kind: 'event',
+        event: {
+          type: 'tool_result',
+          id: '1',
+          name: 'browser_take_screenshot',
+          result: 'Screenshot',
+          images: [{ data: Buffer.from('png').toString('base64'), mimeType: 'image/png' }],
+        },
+      }),
+    ]
+    release()
+    await Promise.all(mirrored)
+    // Each part by the letter its paragraph is made of.
+    const parts = calls.map((call) => call.replace(/^text:(\w)\1*\s*$/, 'part $1'))
+    expect(parts).toEqual(['part a', 'part b', 'part c', 'document:report.pdf', 'photo'])
+  })
+
+  test('verbose lines wait behind a reply and go out together, none dropped', async () => {
+    const { api, calls, release } = orderedApi()
+    useLive(api)
+    const a = spawnAgent(env.db, env.paths, { profileId: 'base', teamId: env.teamId, name: 'r1' })
+    agentRepo.setTelegramTopicId(env.db, a.id, 42)
+    agentRepo.setTelegramMirrorMode(env.db, a.id, 'verbose')
+
+    const mirrored = [
+      mirrorAgentTurnFrame(a.id, { kind: 'event', event: { type: 'error', error: 'first' } }),
+    ]
+    // More lines than a minute of Telegram's budget for the group.
+    for (let i = 0; i < 40; i++)
+      mirrored.push(
+        mirrorAgentTurnFrame(a.id, {
+          kind: 'event',
+          event: { type: 'tool_call', id: String(i), name: `step_${i}`, arguments: '{}' },
+        }),
+      )
+    mirrored.push(
+      mirrorAgentTurnFrame(a.id, {
+        kind: 'event',
+        event: { type: 'assistant_message', text: 'the reply' },
+      }),
+    )
+    release()
+    await Promise.all(mirrored)
+
+    expect(calls[0]).toBe('text:❌ Error: first')
+    // The reply goes ahead of the lines that waited.
+    expect(calls[1]).toBe('text:the reply')
+    const lines = calls.slice(2).join('\n')
+    for (let i = 0; i < 40; i++) expect(lines).toContain(`🔧 step_${i}()`)
+    expect(calls.length).toBeLessThan(10)
   })
 })
 

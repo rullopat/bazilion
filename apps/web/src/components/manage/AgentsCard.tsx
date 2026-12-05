@@ -10,7 +10,7 @@ import {
 } from '@bazilion/api-types'
 import { Link } from '@tanstack/react-router'
 import { Bot } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import { archiveAgent, deleteAgent, unarchiveAgent } from '../../lib/agent-actions'
 import { errorMessage } from '../../lib/api'
 import {
@@ -78,6 +78,19 @@ export function AgentsCard({
   }, [focusRestore, busy])
   const groups = groupAgents(agents, teams, filter, query)
 
+  // The rows hold these for good; they act with what this render has. A key typed in the search
+  // draws only the rows that come or go.
+  const latest = useRef({ archive: (_agent: Agent) => {}, restore: (_agent: Agent) => {} })
+  const actions = useMemo<AgentActions>(
+    () => ({
+      archive: (agent) => latest.current.archive(agent),
+      restore: (agent) => latest.current.restore(agent),
+      move: setMoving,
+      remove: setDeleting,
+    }),
+    [],
+  )
+
   async function run(agent: Agent, work: () => Promise<void>) {
     setBusy(agent.id)
     setError(null)
@@ -101,6 +114,11 @@ export function AgentsCard({
       await unarchiveAgent(agent.id)
       setArchived(null)
     })
+
+  latest.current = {
+    archive: (agent) => void archive(agent),
+    restore: (agent) => void restore(agent),
+  }
 
   return (
     <SetupCard
@@ -194,90 +212,17 @@ export function AgentsCard({
               }
             />
             <CardList>
-              {members.map((agent) => {
-                const template = templates.find((entry) => entry.id === agent.profileId)
-                const model = agentModel(agent, templates, chat)
-                const isArchived = agent.status === 'archived'
-                const identity = [agent.identity?.creature, agent.identity?.vibe]
-                  .filter(Boolean)
-                  .join(' · ')
-                return (
-                  <ListRow
-                    inline
-                    key={agent.id}
-                    leading={<AgentAvatar identity={agent.identity} size={32} />}
-                    title={
-                      <Link
-                        to="/"
-                        search={{ agent: agent.id }}
-                        className="text-foreground hover:text-primary"
-                      >
-                        {agent.name}
-                        {chosenName(agent) && (
-                          <span className="font-normal text-muted-foreground">
-                            {' '}
-                            · calls itself {chosenName(agent)}
-                          </span>
-                        )}
-                      </Link>
-                    }
-                    chip={isArchived && <Chip tone="neutral">Archived</Chip>}
-                    meta={
-                      <>
-                        {identity && <span>{identity}</span>}
-                        <span>
-                          {template ? (
-                            <a href={`/templates/agents/${encodeURIComponent(template.id)}`}>
-                              {templateName(template)}
-                            </a>
-                          ) : (
-                            agent.profileId
-                          )}{' '}
-                          template
-                        </span>
-                        {model && (
-                          <span className={model.missing ? 'font-semibold text-warning' : ''}>
-                            {model.name}
-                            {model.missing ? ', not in Chat' : model.inherited ? '' : ', its own'}
-                          </span>
-                        )}
-                      </>
-                    }
-                    actions={
-                      <>
-                        {isArchived && (
-                          <Button
-                            variant="ghost"
-                            disabled={busy === agent.id}
-                            onClick={() => void restore(agent)}
-                          >
-                            Restore
-                          </Button>
-                        )}
-                        <RowMenu
-                          label={`More for ${agent.name}`}
-                          disabled={busy === agent.id}
-                          items={[
-                            teams.length > 1 && {
-                              label: 'Move to another Team…',
-                              onSelect: () => setMoving(agent),
-                            },
-                            !isArchived && {
-                              label: 'Archive',
-                              onSelect: () => void archive(agent),
-                            },
-                            {
-                              label: 'Delete permanently…',
-                              danger: true,
-                              onSelect: () => setDeleting(agent),
-                            },
-                          ]}
-                        />
-                      </>
-                    }
-                  />
-                )
-              })}
+              {members.map((agent) => (
+                <ManagedAgent
+                  key={agent.id}
+                  agent={agent}
+                  templates={templates}
+                  chat={chat}
+                  busy={busy === agent.id}
+                  movable={teams.length > 1}
+                  actions={actions}
+                />
+              ))}
             </CardList>
           </section>
         ))
@@ -321,3 +266,95 @@ export function AgentsCard({
 function emptyFilter(filter: AgentFilter): string {
   return filter === 'archived' ? 'No archived Agents' : 'No current Agents'
 }
+
+/** What a row of the list does; the same object for the life of the list. */
+interface AgentActions {
+  archive: (agent: Agent) => void
+  restore: (agent: Agent) => void
+  move: (agent: Agent) => void
+  remove: (agent: Agent) => void
+}
+
+/** One Agent on Manage, drawn again only when it, its template or model, or its being busy changes. */
+const ManagedAgent = memo(function ManagedAgent({
+  agent,
+  templates,
+  chat,
+  busy,
+  movable,
+  actions,
+}: {
+  agent: Agent
+  templates: ProfileSummary[]
+  chat: ChatModelEntry[]
+  busy: boolean
+  /** There is another Team to move it to. */
+  movable: boolean
+  actions: AgentActions
+}) {
+  const template = templates.find((entry) => entry.id === agent.profileId)
+  const model = agentModel(agent, templates, chat)
+  const isArchived = agent.status === 'archived'
+  const identity = [agent.identity?.creature, agent.identity?.vibe].filter(Boolean).join(' · ')
+  return (
+    <ListRow
+      inline
+      leading={<AgentAvatar identity={agent.identity} size={32} />}
+      title={
+        <Link to="/" search={{ agent: agent.id }} className="text-foreground hover:text-primary">
+          {agent.name}
+          {chosenName(agent) && (
+            <span className="font-normal text-muted-foreground">
+              {' '}
+              · calls itself {chosenName(agent)}
+            </span>
+          )}
+        </Link>
+      }
+      chip={isArchived && <Chip tone="neutral">Archived</Chip>}
+      meta={
+        <>
+          {identity && <span>{identity}</span>}
+          <span>
+            {template ? (
+              <a href={`/templates/agents/${encodeURIComponent(template.id)}`}>
+                {templateName(template)}
+              </a>
+            ) : (
+              agent.profileId
+            )}{' '}
+            template
+          </span>
+          {model && (
+            <span className={model.missing ? 'font-semibold text-warning' : ''}>
+              {model.name}
+              {model.missing ? ', not in Chat' : model.inherited ? '' : ', its own'}
+            </span>
+          )}
+        </>
+      }
+      actions={
+        <>
+          {isArchived && (
+            <Button variant="ghost" disabled={busy} onClick={() => actions.restore(agent)}>
+              Restore
+            </Button>
+          )}
+          <RowMenu
+            label={`More for ${agent.name}`}
+            disabled={busy}
+            items={[
+              movable && { label: 'Move to another Team…', onSelect: () => actions.move(agent) },
+              !isArchived && { label: 'Archive', onSelect: () => actions.archive(agent) },
+              {
+                label: 'Delete permanently…',
+                danger: true,
+                onSelect: () => actions.remove(agent),
+              },
+            ]}
+          />
+        </>
+      }
+    />
+  )
+})

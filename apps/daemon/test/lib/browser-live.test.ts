@@ -78,6 +78,10 @@ const PAGES: Record<string, string> = {
   '/media': html(
     "<meta name='viewport' content='width=device-width'><p id='m'></p><script>document.getElementById('m').textContent = [matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light', innerWidth, navigator.language, Intl.DateTimeFormat().resolvedOptions().timeZone].join('|')</script>",
   ),
+  // A helper's page opens a pop-up, which opens another.
+  '/opener': html('<button onclick="window.open(\'/middle\')">Open</button>'),
+  '/middle': html('<button onclick="window.open(\'/final\')">Open</button>'),
+  '/final': html('<h1>Final pop-up</h1>'),
   '/long': html(
     Array.from(
       { length: 1500 },
@@ -339,6 +343,41 @@ live(
     expect(resources().browsers.get('live-lanes')?.browser.pages()).toHaveLength(2)
     expect(textOf(await as('helper-2', 'text'))).toContain('clicked')
     await closeBrowserSession('live-lanes')
+  },
+  120_000,
+)
+
+live(
+  'the browser names the tab that opened a pop-up after that tab closed; the pop-up is the helper’s',
+  async () => {
+    const as = (lane: string | undefined, action: string, args: Record<string, unknown> = {}) =>
+      invokeBrowserAction('live-popup', action, args, CONFIG, paths, lane ? { lane } : {})
+    await as(undefined, 'navigate', { url: `${origin}/hello` })
+    await as('helper-1', 'navigate', { url: `${origin}/opener` })
+    const browser = resources().browsers.get('live-popup')?.browser
+    const helperTab = browser?.pages().find((page) => page.url().endsWith('/opener'))
+    if (!browser || !helperTab) throw new Error('the helper has no tab')
+    const middleOpened = helperTab.waitForEvent('popup')
+    await helperTab.click('button')
+    const middle = await middleOpened
+    await middle.waitForLoadState()
+    // The middle pop-up opens the last one, and is closed: the browser still names the last
+    // one's opener, closed as it is. (Playwright reports it as a pop-up here, since it is quicker
+    // than the close; browser-lifecycle.test.ts has the pool place one it did not report.)
+    const finalOpened = browser.context.waitForEvent('page')
+    await middle.click('button')
+    const final = await finalOpened
+    await middle.close()
+    expect(await browser.openerOf?.(final)).toBe(middle)
+    await final.waitForURL(/\/final$/)
+    await vi.waitFor(async () =>
+      expect(textOf(await as('helper-1', 'tabs', { op: 'list' }))).toMatch(/\/final$/m),
+    )
+    expect(textOf(await as(undefined, 'tabs', { op: 'list' }))).not.toContain('/final')
+    // It closes with the helper's tabs.
+    await closeBrowserLane('live-popup', 'helper-1')
+    expect(final.isClosed()).toBe(true)
+    await closeBrowserSession('live-popup')
   },
   120_000,
 )

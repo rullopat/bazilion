@@ -2,7 +2,7 @@
 // by side for the full-width view. A line of the file as it is now takes a comment.
 
 import { MessageSquarePlus, X } from 'lucide-react'
-import { Fragment, type ReactNode, useMemo, useState } from 'react'
+import { memo, useMemo, useRef, useState } from 'react'
 import { type DiffLine, parsePatch, type SideRow, sideBySide } from '../../lib/diff'
 import { Button } from '../Button'
 import type { ReviewComment } from './review'
@@ -132,7 +132,19 @@ function CommentCards({
   )
 }
 
-/** What sits under a line: its comments, and the composer when it is being commented. */
+/** What a line can do with its comments; the same object for the life of the diff. */
+interface LineActions {
+  /** Open or close the composer on a line; absent where comments cannot be added. */
+  start?: (line: number) => void
+  add: (line: number, note: string) => void
+  cancel: () => void
+  remove?: (id: number) => void
+}
+
+/**
+ * The comments by line and the line being commented. A line is drawn again only when its own
+ * comments or its composer change: opening one draws that line, not the whole diff.
+ */
 function useLineExtras({ comments, onAddComment, onRemoveComment }: DiffProps) {
   const [composing, setComposing] = useState<number | null>(null)
   const byLine = useMemo(() => {
@@ -143,30 +155,50 @@ function useLineExtras({ comments, onAddComment, onRemoveComment }: DiffProps) {
     }
     return map
   }, [comments])
-  const under = (line: number | undefined): ReactNode => {
-    if (line === undefined) return null
-    const here = byLine.get(line)
-    if (!here && composing !== line) return null
-    return (
-      <div className="col-span-full">
-        {here && <CommentCards comments={here} onRemove={onRemoveComment} />}
-        {composing === line && onAddComment && (
-          <Composer
-            line={line}
-            onAdd={(note) => {
-              onAddComment(line, note)
-              setComposing(null)
-            }}
-            onCancel={() => setComposing(null)}
-          />
-        )}
-      </div>
-    )
-  }
-  const startOn = onAddComment
-    ? (line: number) => () => setComposing((current) => (current === line ? null : line))
-    : () => undefined
-  return { composing, under, startOn }
+  const latest = useRef({ onAddComment, onRemoveComment })
+  latest.current = { onAddComment, onRemoveComment }
+  const canAdd = Boolean(onAddComment)
+  const canRemove = Boolean(onRemoveComment)
+  const actions = useMemo<LineActions>(
+    () => ({
+      ...(canAdd
+        ? {
+            start: (line: number) => setComposing((current) => (current === line ? null : line)),
+          }
+        : {}),
+      add: (line, note) => {
+        latest.current.onAddComment?.(line, note)
+        setComposing(null)
+      },
+      cancel: () => setComposing(null),
+      ...(canRemove ? { remove: (id: number) => latest.current.onRemoveComment?.(id) } : {}),
+    }),
+    [canAdd, canRemove],
+  )
+  return { composing, byLine, actions }
+}
+
+/** Under a line: its comments, and the composer when it is being commented. */
+function Under({
+  line,
+  comments,
+  composing,
+  actions,
+}: {
+  line: number | undefined
+  comments: ReviewComment[] | undefined
+  composing: boolean
+  actions: LineActions
+}) {
+  if (line === undefined || (!comments && !composing)) return null
+  return (
+    <div className="col-span-full">
+      {comments && <CommentCards comments={comments} onRemove={actions.remove} />}
+      {composing && actions.start && (
+        <Composer line={line} onAdd={(note) => actions.add(line, note)} onCancel={actions.cancel} />
+      )}
+    </div>
+  )
 }
 
 function Rest({ hidden, onShow }: { hidden: number; onShow: () => void }) {
@@ -187,63 +219,21 @@ const NOTE = 'col-span-full px-3 py-0.5 font-body text-xs italic text-mocha-ligh
 export function UnifiedDiff(props: DiffProps) {
   const lines = useMemo(() => parsePatch(props.patch).lines, [props.patch])
   const [all, setAll] = useState(false)
-  const { composing, under, startOn } = useLineExtras(props)
+  const { composing, byLine, actions } = useLineExtras(props)
   const shown = all ? lines : lines.slice(0, ROWS_AT_FIRST)
   return (
     <div className="grid grid-cols-[2.6rem_2.6rem_minmax(0,1fr)] font-mono text-xs text-chocolate">
       {shown.map((line: DiffLine, index) => {
-        if (line.kind === 'hunk') {
-          return (
-            // biome-ignore lint/suspicious/noArrayIndexKey: the lines of one patch never reorder.
-            <div key={index} className={HUNK}>
-              {line.text}
-            </div>
-          )
-        }
-        if (line.kind === 'note') {
-          return (
-            // biome-ignore lint/suspicious/noArrayIndexKey: the lines of one patch never reorder.
-            <div key={index} className={NOTE}>
-              {line.text}
-            </div>
-          )
-        }
-        const tone =
-          line.kind === 'add'
-            ? 'bg-success/[0.13]'
-            : line.kind === 'remove'
-              ? 'bg-danger/[0.13]'
-              : ''
-        const gutter =
-          line.kind === 'add'
-            ? 'bg-success/20'
-            : line.kind === 'remove'
-              ? 'bg-danger/20'
-              : 'bg-muted/60'
-        const newLine = line.kind === 'remove' ? undefined : line.newLine
+        const newLine = line.kind === 'add' || line.kind === 'context' ? line.newLine : undefined
         return (
-          // biome-ignore lint/suspicious/noArrayIndexKey: the lines of one patch never reorder.
-          <Fragment key={index}>
-            <span className={`${NUMBER} ${gutter}`}>{line.kind === 'add' ? '' : line.oldLine}</span>
-            {newLine === undefined ? (
-              <span className={`${NUMBER} ${gutter}`} />
-            ) : (
-              <span className={`grid ${gutter}`}>
-                <LineButton
-                  line={newLine}
-                  active={composing === newLine}
-                  onClick={startOn(newLine)}
-                />
-              </span>
-            )}
-            <span className={`${TEXT} ${tone}`}>
-              <span className="select-none text-mocha-light">
-                {line.kind === 'add' ? '+' : line.kind === 'remove' ? '−' : ' '}
-              </span>
-              {line.text}
-            </span>
-            {under(newLine)}
-          </Fragment>
+          <UnifiedLine
+            // biome-ignore lint/suspicious/noArrayIndexKey: the lines of one patch never reorder.
+            key={index}
+            line={line}
+            comments={newLine === undefined ? undefined : byLine.get(newLine)}
+            composing={newLine !== undefined && composing === newLine}
+            actions={actions}
+          />
         )
       })}
       <Rest hidden={lines.length - shown.length} onShow={() => setAll(true)} />
@@ -251,58 +241,112 @@ export function UnifiedDiff(props: DiffProps) {
   )
 }
 
+const UnifiedLine = memo(function UnifiedLine({
+  line,
+  comments,
+  composing,
+  actions,
+}: {
+  line: DiffLine
+  comments: ReviewComment[] | undefined
+  composing: boolean
+  actions: LineActions
+}) {
+  if (line.kind === 'hunk') return <div className={HUNK}>{line.text}</div>
+  if (line.kind === 'note') return <div className={NOTE}>{line.text}</div>
+  const tone =
+    line.kind === 'add' ? 'bg-success/[0.13]' : line.kind === 'remove' ? 'bg-danger/[0.13]' : ''
+  const gutter =
+    line.kind === 'add' ? 'bg-success/20' : line.kind === 'remove' ? 'bg-danger/20' : 'bg-muted/60'
+  const newLine = line.kind === 'remove' ? undefined : line.newLine
+  const start = actions.start
+  return (
+    <>
+      <span className={`${NUMBER} ${gutter}`}>{line.kind === 'add' ? '' : line.oldLine}</span>
+      {newLine === undefined ? (
+        <span className={`${NUMBER} ${gutter}`} />
+      ) : (
+        <span className={`grid ${gutter}`}>
+          <LineButton
+            line={newLine}
+            active={composing}
+            onClick={start ? () => start(newLine) : undefined}
+          />
+        </span>
+      )}
+      <span className={`${TEXT} ${tone}`}>
+        <span className="select-none text-mocha-light">
+          {line.kind === 'add' ? '+' : line.kind === 'remove' ? '−' : ' '}
+        </span>
+        {line.text}
+      </span>
+      <Under line={newLine} comments={comments} composing={composing} actions={actions} />
+    </>
+  )
+})
+
 /** Two columns: the file as it was, and as it is now. */
 export function SplitDiff(props: DiffProps) {
   const rows = useMemo(() => sideBySide(parsePatch(props.patch).lines), [props.patch])
   const [all, setAll] = useState(false)
-  const { composing, under, startOn } = useLineExtras(props)
+  const { composing, byLine, actions } = useLineExtras(props)
   const shown = all ? rows : rows.slice(0, ROWS_AT_FIRST)
   return (
     <div className="grid grid-cols-[2.8rem_minmax(0,1fr)_2.8rem_minmax(0,1fr)] font-mono text-xs text-chocolate">
       {shown.map((row: SideRow, index) => {
-        if (row.kind === 'hunk') {
-          return (
-            // biome-ignore lint/suspicious/noArrayIndexKey: the rows of one patch never reorder.
-            <div key={index} className={HUNK}>
-              {row.text}
-            </div>
-          )
-        }
-        if (row.kind === 'note') {
-          return (
-            // biome-ignore lint/suspicious/noArrayIndexKey: the rows of one patch never reorder.
-            <div key={index} className={NOTE}>
-              {row.text}
-            </div>
-          )
-        }
-        const { left, right } = row
-        const leftTone = left?.changed ? 'bg-danger/[0.13]' : left ? '' : 'bg-muted/50'
-        const rightTone = right?.changed ? 'bg-success/[0.13]' : right ? '' : 'bg-muted/50'
+        const line = row.kind === 'hunk' || row.kind === 'note' ? undefined : row.right?.line
         return (
-          // biome-ignore lint/suspicious/noArrayIndexKey: the rows of one patch never reorder.
-          <Fragment key={index}>
-            <span className={`${NUMBER} ${left?.changed ? 'bg-danger/20' : 'bg-muted/60'}`}>
-              {left?.line}
-            </span>
-            <span className={`${TEXT} border-r border-frost/70 ${leftTone}`}>{left?.text}</span>
-            {right ? (
-              <span className={`grid ${right.changed ? 'bg-success/20' : 'bg-muted/60'}`}>
-                <LineButton
-                  line={right.line}
-                  active={composing === right.line}
-                  onClick={startOn(right.line)}
-                />
-              </span>
-            ) : (
-              <span className={`${NUMBER} bg-muted/60`} />
-            )}
-            <span className={`${TEXT} ${rightTone}`}>{right?.text}</span>
-            {under(right?.line)}
-          </Fragment>
+          <SplitRow
+            // biome-ignore lint/suspicious/noArrayIndexKey: the rows of one patch never reorder.
+            key={index}
+            row={row}
+            comments={line === undefined ? undefined : byLine.get(line)}
+            composing={line !== undefined && composing === line}
+            actions={actions}
+          />
         )
       })}
       <Rest hidden={rows.length - shown.length} onShow={() => setAll(true)} />
     </div>
   )
 }
+
+const SplitRow = memo(function SplitRow({
+  row,
+  comments,
+  composing,
+  actions,
+}: {
+  row: SideRow
+  comments: ReviewComment[] | undefined
+  composing: boolean
+  actions: LineActions
+}) {
+  if (row.kind === 'hunk') return <div className={HUNK}>{row.text}</div>
+  if (row.kind === 'note') return <div className={NOTE}>{row.text}</div>
+  const { left, right } = row
+  const leftTone = left?.changed ? 'bg-danger/[0.13]' : left ? '' : 'bg-muted/50'
+  const rightTone = right?.changed ? 'bg-success/[0.13]' : right ? '' : 'bg-muted/50'
+  const start = actions.start
+  return (
+    <>
+      <span className={`${NUMBER} ${left?.changed ? 'bg-danger/20' : 'bg-muted/60'}`}>
+        {left?.line}
+      </span>
+      <span className={`${TEXT} border-r border-frost/70 ${leftTone}`}>{left?.text}</span>
+      {right ? (
+        <span className={`grid ${right.changed ? 'bg-success/20' : 'bg-muted/60'}`}>
+          <LineButton
+            line={right.line}
+            active={composing}
+            onClick={start ? () => start(right.line) : undefined}
+          />
+        </span>
+      ) : (
+        <span className={`${NUMBER} bg-muted/60`} />
+      )}
+      <span className={`${TEXT} ${rightTone}`}>{right?.text}</span>
+      <Under line={right?.line} comments={comments} composing={composing} actions={actions} />
+    </>
+  )
+})

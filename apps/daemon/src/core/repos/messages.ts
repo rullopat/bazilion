@@ -150,6 +150,54 @@ export function markRead(db: BazilionDb, id: string): void {
   db.raw.run('UPDATE messages SET read_at = ? WHERE id = ? AND read_at IS NULL', [Date.now(), id])
 }
 
+/** What a message's payload says of how it is delivered: `wake` and `reply`, true unless false. */
+export function deliveryOf(payload: string): { wake: boolean; reply: boolean } {
+  try {
+    const parsed = JSON.parse(payload) as { wake?: unknown; reply?: unknown } | null
+    if (parsed && typeof parsed === 'object')
+      return { wake: parsed.wake !== false, reply: parsed.reply !== false }
+  } catch {
+    // Plain text: delivered as any message is.
+  }
+  return { wake: true, reply: true }
+}
+
+/** The same payload, sent so that it starts no turn for its recipient (`wake: false`). */
+export function quietPayload(payload: string): string {
+  try {
+    const parsed = JSON.parse(payload) as Record<string, unknown> | null
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed))
+      return JSON.stringify({ ...parsed, wake: false })
+  } catch {
+    // Plain text becomes the message's text.
+  }
+  return JSON.stringify({ text: payload, wake: false })
+}
+
+/**
+ * The unread messages to `agentId` sent not to wake it (`wake: false`), oldest first: what its next
+ * turn is given to read.
+ */
+export function unreadQuiet(db: BazilionDb, agentId: string): Message[] {
+  return db.raw
+    .query<RawMessage, [string]>(
+      `SELECT m.* FROM messages m
+       WHERE m.to_agent_id = ? AND m.read_at IS NULL AND ${QUIET}
+       ORDER BY m.created_at ASC, m.rowid ASC`,
+    )
+    .all(agentId)
+    .map(toMessage)
+}
+
+/** Mark these messages read, those still unread: a turn was given them. */
+export function markReadIds(db: BazilionDb, ids: readonly string[]): void {
+  const now = Date.now()
+  db.raw.transaction(() => {
+    for (const id of ids)
+      db.raw.run('UPDATE messages SET read_at = ? WHERE id = ? AND read_at IS NULL', [now, id])
+  })()
+}
+
 /** Put just-claimed messages back in the unread inbox: their wake turn never started (the scheduler retries with backoff). */
 export function releaseClaimed(db: BazilionDb, ids: readonly string[]): void {
   db.raw.transaction(() => {

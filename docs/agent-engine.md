@@ -83,7 +83,12 @@ is an error, never a silent fresh start) and builds a Pi `AgentSession` with:
 
 On a ChatGPT (`openai-codex`) model, Pi asks for an API key before each provider request and the
 worker sends `refreshApiKey`. The daemon serves only the turn's own provider while the turn runs
-and refreshes from the secrets table; only the access token comes back.
+and refreshes from the secrets table; only the access token comes back. One refresh serves every
+turn, search and picture that needs the new token (`runtime/auth/openai-codex.ts`): each stops
+waiting when it is stopped or past its own deadline, while the refresh itself runs to its answer
+and keeps the new sign-in (ChatGPT replaces the old one when it answers). A token server that has
+not answered in 45 seconds (what OpenAI's own Codex client allows a refresh) ends it with an
+error, so the next call asks again.
 
 ## 3. The system prompt
 
@@ -177,10 +182,12 @@ can reconcile its view. The JSONL file is the only record of the conversation.
 - `web_fetch`: a guarded page fetch (no private addresses, also after redirects) turned into
   Markdown. `web_search`, when a search backend is ready, runs in the daemon, and so does
   `x_search` (posts on X through xAI) while an xAI key is saved ([web research](web-research.md)).
-- `send_message`, `read_inbox`, `wait_for_reply`: the mailbox. `wake: false` sends a quiet
-  message, which waits in the inbox without starting a turn; the recipient's next turn is told
-  how many are unread. `wait_for_reply` takes several message ids and returns each reply as it
-  comes. `to` is an id or a name, a
+- `send_message`, `read_inbox`, `wait_for_reply`: the mailbox. `reply: false` asks for no
+  answer: the recipient wakes, its wake marks the message "no reply asked", an answer sent anyway
+  is quiet, and `wait_for_reply` refuses the message. `wake: false` sends a quiet message, which
+  starts no turn; the recipient's next turn (not a helper's) is given it in full after its own
+  message (`runtime/pi/message-notes.ts`), and it is marked read when that turn ends with `done`.
+  `wait_for_reply` takes several message ids and returns each reply as it comes. `to` is an id or a name, a
   teammate's name first (`lib/messaging-host.ts:recipientOf`). Every message carries its exchange
   (`causal_chain_id`) and step (`causal_hop`), with no limit on steps. The daemon refuses a message
   its sender already sent the same Agent in the exchange, and any message in an exchange the user
@@ -225,8 +232,10 @@ can reconcile its view. The JSONL file is the only record of the conversation.
   for your approval unless it is the default (`lib/browser/host.ts`); see
   [the managed browser](browser-research.md#its-own-or-yours-per-conversation).
 - `user_md_get` / `user_md_write`, `deliver_file`, `image_generate`, `ask_user`, `browser_*` and
-  `mcp__<server>__<tool>`: each present when its host is. `deliver_file` with `result` shows one of
-  the Agent's saved results again. `ask_user` takes a card of `questions` or an `action` (see
+  `mcp__<server>__<tool>`: each present when its host is. `deliver_file` sends a file of the
+  workspace or the Agent's uploads, named as its file tools name it (container paths in Docker),
+  the files Bazilion's own tools saved there included; with `result` it shows one of the Agent's
+  saved results again. `ask_user` takes a card of `questions` or an `action` (see
   [questions](questions.md)); an action returns at once and the owner's answer wakes the Agent.
 
 The coding tools depend on `BAZILION_BASH_SANDBOX` and `BAZILION_BASH_APPROVAL`
@@ -311,7 +320,11 @@ These run in the daemon, not in a worker.
   compaction summarized included, with `compactions` (where each summary starts and what it says)
   and `context` (the tokens the model reported for its last reply after the latest compaction, and
   the window). The model's own view is only the latest summary and what follows it
-  (`runtime/pi/history.ts`).
+  (`runtime/pi/history.ts`). A client that shows the first messages already says so (`?after=N&at=`
+  the time the Nth was written, or `known` in the chat request) and gets only what follows them,
+  with `from: N`, while they are still the conversation's first; the whole history otherwise. The
+  web chat asks that way when another source adds to the conversation on screen, and at the end
+  of each of its turns, so a long conversation is not sent whole at every step.
 - **Context** (`GET /api/agents/:id/chat/context[?detail=1]`, `bazilion agent chat-context <id>`,
   `/context`): the prompt sections, tool schemas, skills, About the User and history size the next turn
   would carry, computed by `describeTurn` without starting a model, and how full the window is.

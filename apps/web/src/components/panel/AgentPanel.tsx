@@ -23,7 +23,7 @@ import {
   Users,
 } from 'lucide-react'
 import { useState } from 'react'
-import { shortTime, useActivity } from '../../lib/activity'
+import { shortTime, useAgentActivity, useAgentState, useTurnsEnded } from '../../lib/activity'
 import { archiveAgent, deleteAgent, renameAgent, unarchiveAgent } from '../../lib/agent-actions'
 import { api, errorMessage } from '../../lib/api'
 import { useHydrated, useResource } from '../../lib/use-resource'
@@ -43,7 +43,9 @@ import { PanelGroup, PanelHeading } from './SidePanel'
 export function AgentPanel({ agent: resolved }: { agent: ResolvedAgent }) {
   const { agent } = resolved
   const { teams, to, search, requestsShown } = useWorkspace()
-  const activity = useActivity()
+  // This Agent's activity alone: another Agent at work draws nothing here.
+  const mine = useAgentActivity(agent.id)
+  const turnsEnded = useTurnsEnded()
   const router = useRouter()
   const hydrated = useHydrated()
   const [renaming, setRenaming] = useState(false)
@@ -62,8 +64,8 @@ export function AgentPanel({ agent: resolved }: { agent: ResolvedAgent }) {
   const [error, setError] = useState<string | null>(null)
   const archived = agent.status === 'archived'
   const base = `/api/agents/${encodeURIComponent(agent.id)}`
-  const state = activity.stateOf(agent.id)
-  const lastActivityAt = activity.byAgent.get(agent.id)?.lastActivityAt ?? null
+  const state = useAgentState(agent.id) ?? { kind: 'idle', text: 'Idle' }
+  const lastActivityAt = mine?.lastActivityAt ?? null
 
   // What the rows say at a glance; a sheet closing or a turn ending may have changed it.
   const glance = useResource(
@@ -81,7 +83,7 @@ export function AgentPanel({ agent: resolved }: { agent: ResolvedAgent }) {
       }
     },
     [base, search.section],
-    { refreshOn: activity.turnsEnded },
+    { refreshOn: turnsEnded },
   )
   const telegram = useResource(
     (signal) =>
@@ -124,7 +126,7 @@ export function AgentPanel({ agent: resolved }: { agent: ResolvedAgent }) {
       icon: SquareTerminal,
       label: 'Background jobs',
       detail: (() => {
-        const running = activity.byAgent.get(agent.id)?.jobs ?? 0
+        const running = mine?.jobs ?? 0
         return running > 0 ? `${running} running` : 'None running'
       })(),
     },
@@ -133,7 +135,7 @@ export function AgentPanel({ agent: resolved }: { agent: ResolvedAgent }) {
       icon: Users,
       label: 'Helpers',
       detail: (() => {
-        const running = activity.byAgent.get(agent.id)?.helpers ?? 0
+        const running = mine?.helpers ?? 0
         return running > 0 ? `${running} working` : 'None working'
       })(),
     },

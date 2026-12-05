@@ -2,7 +2,7 @@ import type { ImportSkillsResponse, ProfileSummary, SkillInfo } from '@bazilion/
 import { createFileRoute, useRouter } from '@tanstack/react-router'
 import { createServerFn } from '@tanstack/react-start'
 import { Sparkles } from 'lucide-react'
-import { useState } from 'react'
+import { memo, useMemo, useState } from 'react'
 import { Button } from '../../components/Button'
 import { ConfirmDialog } from '../../components/ConfirmDialog'
 import { ManagePage } from '../../components/ManagePage'
@@ -61,8 +61,10 @@ function SkillsPage() {
   const [removing, setRemoving] = useState<SkillInfo | null>(null)
   const [reading, setReading] = useState<SkillInfo | null>(null)
   const [query, setQuery] = useState('')
-  const shown = skills.filter((skill) => matchesSkill(skill, query))
-  const look = skillsNeedingALook(skills)
+  // Worked out when the skills or the words change; each row draws itself only when its skill
+  // does, so a key typed in the search draws only the rows that come or go.
+  const shown = useMemo(() => skills.filter((skill) => matchesSkill(skill, query)), [skills, query])
+  const look = useMemo(() => skillsNeedingALook(skills), [skills])
   const importedFindings = imported
     ? Object.entries(imported.findings ?? {}).flatMap(([name, items]) =>
         items.map((item) => ({ ...item, message: `${name}: ${item.message}` })),
@@ -152,56 +154,16 @@ function SkillsPage() {
           </CardEmpty>
         ) : (
           <CardList>
-            {shown.map((skill) => {
-              const state = skillState(skill)
-              const findings = skill.scanFindings ?? []
-              return (
-                <ListRow
-                  inline
-                  key={skill.name}
-                  title={<span className="font-mono text-[0.92em]">{skill.name}</span>}
-                  chip={
-                    (state || skill.author) && (
-                      <>
-                        {skill.author && <Chip tone="neutral">Written by an Agent</Chip>}
-                        {state && <Chip tone={state.tone}>{state.label}</Chip>}
-                      </>
-                    )
-                  }
-                  meta={
-                    <>
-                      {skill.description && (
-                        <span className="basis-full text-foreground">{skill.description}</span>
-                      )}
-                      {skillChosenBy(skill.name, templates) && (
-                        <span>{skillChosenBy(skill.name, templates)}</span>
-                      )}
-                      <span title={skill.source ?? undefined}>{skillOrigin(skill, now)}</span>
-                    </>
-                  }
-                  actions={
-                    <RowMenu
-                      label={`More for ${skill.name}`}
-                      items={[
-                        { label: 'Read and edit…', onSelect: () => setReading(skill) },
-                        { label: 'Remove…', danger: true, onSelect: () => setRemoving(skill) },
-                      ]}
-                    />
-                  }
-                >
-                  {skill.parseError ? (
-                    <Notice
-                      tone="warning"
-                      title="Its SKILL.md cannot be read, so no Agent gets it."
-                    >
-                      <span className="break-words font-mono text-xs">{skill.parseError}</span>
-                    </Notice>
-                  ) : (
-                    findings.length > 0 && <FindingsNotice findings={findings} />
-                  )}
-                </ListRow>
-              )
-            })}
+            {shown.map((skill) => (
+              <SkillRow
+                key={skill.name}
+                skill={skill}
+                templates={templates}
+                now={now}
+                onRead={setReading}
+                onRemove={setRemoving}
+              />
+            ))}
           </CardList>
         )}
       </SetupCard>
@@ -252,3 +214,62 @@ function SkillsPage() {
     </ManagePage>
   )
 }
+
+/** One skill, drawn again only when it or the templates that choose it change. */
+const SkillRow = memo(function SkillRow({
+  skill,
+  templates,
+  now,
+  onRead,
+  onRemove,
+}: {
+  skill: SkillInfo
+  templates: ProfileSummary[]
+  now: number
+  onRead: (skill: SkillInfo) => void
+  onRemove: (skill: SkillInfo) => void
+}) {
+  const state = skillState(skill)
+  const findings = skill.scanFindings ?? []
+  const chosenBy = skillChosenBy(skill.name, templates)
+  return (
+    <ListRow
+      inline
+      title={<span className="font-mono text-[0.92em]">{skill.name}</span>}
+      chip={
+        (state || skill.author) && (
+          <>
+            {skill.author && <Chip tone="neutral">Written by an Agent</Chip>}
+            {state && <Chip tone={state.tone}>{state.label}</Chip>}
+          </>
+        )
+      }
+      meta={
+        <>
+          {skill.description && (
+            <span className="basis-full text-foreground">{skill.description}</span>
+          )}
+          {chosenBy && <span>{chosenBy}</span>}
+          <span title={skill.source ?? undefined}>{skillOrigin(skill, now)}</span>
+        </>
+      }
+      actions={
+        <RowMenu
+          label={`More for ${skill.name}`}
+          items={[
+            { label: 'Read and edit…', onSelect: () => onRead(skill) },
+            { label: 'Remove…', danger: true, onSelect: () => onRemove(skill) },
+          ]}
+        />
+      }
+    >
+      {skill.parseError ? (
+        <Notice tone="warning" title="Its SKILL.md cannot be read, so no Agent gets it.">
+          <span className="break-words font-mono text-xs">{skill.parseError}</span>
+        </Notice>
+      ) : (
+        findings.length > 0 && <FindingsNotice findings={findings} />
+      )}
+    </ListRow>
+  )
+})

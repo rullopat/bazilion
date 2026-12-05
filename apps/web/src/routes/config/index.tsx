@@ -5,7 +5,7 @@ import type {
 } from '@bazilion/api-types'
 import { createFileRoute, useRouter } from '@tanstack/react-router'
 import { createServerFn } from '@tanstack/react-start'
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { ConfigPage } from '../../components/ConfigPage'
 import { AddProviderDialog } from '../../components/setup/AddProviderDialog'
 import { ModelPicker } from '../../components/setup/ModelPicker'
@@ -69,6 +69,13 @@ function ModelsPage() {
   const close = () => open({})
   const reload = () => router.invalidate({ sync: true })
   const sheet = providers.find((provider) => provider.id === search.provider && provider.listed)
+  // The sheet's models, the same list while Chat is the same: the sheet draws its rows when they
+  // change, not at each render of the page.
+  const sheetId = sheet?.id
+  const sheetChat = useMemo(
+    () => (sheetId ? models.chat.filter((model) => model.provider === sheetId) : []),
+    [models.chat, sheetId],
+  )
 
   async function testAll() {
     setTesting(true)
@@ -152,7 +159,7 @@ function ModelsPage() {
         <ProviderSheet
           key={sheet.id}
           provider={sheet}
-          chat={models.chat.filter((model) => model.provider === sheet.id)}
+          chat={sheetChat}
           imageRoutes={models.images.routes.filter((route) => route.provider === sheet.id)}
           imageSelected={models.images.selected}
           onClose={close}

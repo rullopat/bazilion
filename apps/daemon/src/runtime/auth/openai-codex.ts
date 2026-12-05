@@ -3,13 +3,19 @@
 // Pi-ai ships a complete OAuth flow for the ChatGPT backend through its
 // `openai-codex` provider, so this module is
 // thin: it adapts the credential I/O to Bazilion's encrypted secrets store
-// and exposes a single `loadAccessToken(db, authToken)` call that refreshes
+// and exposes a single `loadAccessToken(db, authToken, signal)` call that refreshes
 // when the token is about to expire.
 //
 // Storage: Pi's complete OAuth credential blob lives under the
 // secrets key `OPENAI_CODEX_OAUTH` in the `secrets` table. The blob is
 // never copied into the env (unlike plain-API-key providers) — refresh is
 // stateful, so every call reads and writes through the live secrets store.
+//
+// A refresh is shared by every caller that needs the new token. A caller stops waiting when it
+// is stopped (its turn, its search or picture past its own deadline, its HTTP client gone), but
+// the refresh itself goes on until the token endpoint answers or has not answered in the time
+// OpenAI's own client gives it: the endpoint rotates the refresh token, so a request cut short
+// after it was handled would lose the new one and sign the owner out.
 
 import type { OpenAICodexStatus } from '@bazilion/api-types'
 import type { AuthInteraction, OAuthCredential, OAuthCredentials } from '@earendil-works/pi-ai'
@@ -22,13 +28,26 @@ export const OPENAI_CODEX_SECRET_KEY = 'OPENAI_CODEX_OAUTH'
 const REFRESH_MARGIN_MS = 60_000
 
 /**
+ * How long a refresh may go unanswered. The token endpoint answers a refresh with one small JSON
+ * body, so the request shows no progress short of the answer itself: a refresh is stalled when it
+ * has not answered. OpenAI's own client for this endpoint, the Codex CLI, gives a refresh request
+ * 45 seconds (`request_chatgpt_token_refresh` in codex-rs/login/src/auth/manager.rs:
+ * `timeout: Some(Duration::from_secs(45))`); Bazilion gives it the same.
+ */
+const REFRESH_ANSWER_MS = 45_000
+
+interface RefreshFlight {
+  promise: Promise<string>
+}
+
+/**
  * One refresh flight per daemon database. Multiple Agents can reach the expiry margin at the
  * same time; without single-flight they would all submit the same (potentially rotating)
  * refresh token and race the credentials write. Not per bootstrap token: after the token is
  * replaced, callers hold either one, and would start a flight each. The WeakMap lets closed DB
  * handles be collected.
  */
-const refreshFlights = new WeakMap<BazilionDb, Promise<string>>()
+const refreshFlights = new WeakMap<BazilionDb, RefreshFlight>()
 
 function openAICodexOAuth() {
   const oauth = openaiCodexProvider().auth.oauth
@@ -43,10 +62,12 @@ export async function loginOpenAICodex(interaction: AuthInteraction): Promise<OA
   })
 }
 
+/** One refresh request, ended by `signal`. */
 export async function refreshOpenAICodexToken(
   credential: OAuthCredential,
+  signal: AbortSignal,
 ): Promise<OAuthCredential> {
-  return openAICodexOAuth().refresh(credential, new AbortController().signal)
+  return openAICodexOAuth().refresh(credential, signal)
 }
 
 export type StoredCredentials = OAuthCredential
@@ -110,28 +131,60 @@ export function getStatus(db: BazilionDb, authToken: string): OpenAICodexStatus 
  * Returns a valid access token, refreshing via pi-ai if the stored one is
  * within `REFRESH_MARGIN_MS` of expiry. Throws when no credentials are stored
  * so callers can surface an actionable "run `bazilion provider chatgpt login`"
- * error rather than a 401 from the upstream API.
+ * error rather than a 401 from the upstream API. A caller stops waiting for a
+ * refresh when `signal` aborts (rejecting with its reason); the refresh itself
+ * ends once no caller waits for it.
  */
-export async function loadAccessToken(db: BazilionDb, authToken: string): Promise<string> {
+export async function loadAccessToken(
+  db: BazilionDb,
+  authToken: string,
+  signal?: AbortSignal,
+): Promise<string> {
   const creds = readCredentials(db, authToken)
   if (!creds) {
     throw credentialsMissingError()
   }
   if (creds.expires > Date.now() + REFRESH_MARGIN_MS) return creds.access
+  signal?.throwIfAborted()
 
-  const existing = refreshFlights.get(db)
-  if (existing) return existing
-
-  // Publish the flight before starting it. The microtask boundary makes the
-  // credential re-read below happen after publication, so every concurrent
-  // caller observes this same Promise instead of starting a second refresh.
-  const pending = Promise.resolve().then(() => refreshExpiredAccessToken(db, authToken))
-  refreshFlights.set(db, pending)
-  try {
-    return await pending
-  } finally {
-    if (refreshFlights.get(db) === pending) refreshFlights.delete(db)
+  let flight = refreshFlights.get(db)
+  if (!flight) {
+    // Publish the flight before starting it. The microtask boundary makes the
+    // credential re-read below happen after publication, so every concurrent
+    // caller observes this same flight instead of starting a second refresh.
+    const pending = Promise.resolve().then(() => refreshExpiredAccessToken(db, authToken))
+    const started: RefreshFlight = { promise: pending }
+    refreshFlights.set(db, started)
+    flight = started
+    void pending
+      .catch(() => {})
+      .finally(() => {
+        if (refreshFlights.get(db) === started) refreshFlights.delete(db)
+      })
   }
+  return waitForRefresh(flight, signal)
+}
+
+/**
+ * Wait for `flight` until it ends or `signal` aborts. A caller that leaves leaves the refresh
+ * going: its answer is saved, and the next caller joins it while it lasts.
+ */
+function waitForRefresh(flight: RefreshFlight, signal: AbortSignal | undefined): Promise<string> {
+  if (!signal) return flight.promise
+  return new Promise<string>((resolve, reject) => {
+    const onAbort = (): void => reject(signal.reason)
+    signal.addEventListener('abort', onAbort, { once: true })
+    flight.promise.then(
+      (token) => {
+        signal.removeEventListener('abort', onAbort)
+        resolve(token)
+      },
+      (error: unknown) => {
+        signal.removeEventListener('abort', onAbort)
+        reject(error)
+      },
+    )
+  })
 }
 
 async function refreshExpiredAccessToken(db: BazilionDb, authToken: string): Promise<string> {
@@ -145,19 +198,30 @@ async function refreshExpiredAccessToken(db: BazilionDb, authToken: string): Pro
   // A failed refresh must be actionable, not a raw upstream error
   // (a revoked or expired refresh token otherwise surfaces as an opaque
   // provider 4xx mid-turn). Name the re-login action.
+  const unanswered = new AbortController()
+  const timer = setTimeout(() => unanswered.abort(), REFRESH_ANSWER_MS)
+  timer.unref?.()
   let next: StoredCredentials
   try {
-    next = await refreshOpenAICodexToken(creds)
+    next = await refreshOpenAICodexToken(creds, unanswered.signal)
   } catch (error) {
+    if (unanswered.signal.aborted)
+      throw new Error(
+        `ChatGPT's sign-in server did not answer the token refresh in ${REFRESH_ANSWER_MS / 1000} seconds; try again`,
+      )
     const detail = error instanceof Error ? error.message : String(error)
     throw new Error(
       `OpenAI ChatGPT credentials could not be refreshed (${detail}). Sign in again: run ` +
         '`bazilion provider chatgpt login` or click Connect on /config.',
     )
+  } finally {
+    clearTimeout(timer)
   }
 
   // A logout or a new login can happen while the network request is pending.
   // Never resurrect cleared credentials or overwrite a newer credential set.
+  // New credentials are kept even when nobody waits any more: the refresh token they replace
+  // may no longer be accepted.
   const current = readCredentials(db, authToken)
   if (!current) throw credentialsMissingError()
   if (!sameCredentials(current, creds)) {

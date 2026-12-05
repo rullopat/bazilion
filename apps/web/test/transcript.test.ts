@@ -4,20 +4,26 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { expect, test, vi } from 'vitest'
 
 // Links render as plain anchors: these tests are about the transcript, not the router.
-vi.mock('@tanstack/react-router', () => ({
-  Link: ({ children, search }: { children: ReactNode; search?: Record<string, unknown> }) =>
-    createElement(
-      'a',
-      {
-        href: `/?${new URLSearchParams(
-          Object.entries(search ?? {}).filter((entry): entry is [string, string] => {
-            return typeof entry[1] === 'string'
-          }),
-        )}`,
-      },
-      children,
-    ),
-}))
+vi.mock('@tanstack/react-router', () => {
+  const href = (search?: Record<string, unknown>) =>
+    `/?${new URLSearchParams(
+      Object.entries(search ?? {}).filter((entry): entry is [string, string] => {
+        return typeof entry[1] === 'string'
+      }),
+    )}`
+  return {
+    Link: ({ children, search }: { children: ReactNode; search?: Record<string, unknown> }) =>
+      createElement('a', { href: href(search) }, children),
+    // What WorkspaceLink asks of the router: where a place is, and the address now.
+    useRouter: () => ({
+      state: { location: { search: {} } },
+      buildLocation: ({ search }: { search?: Record<string, unknown> }) => ({
+        href: href(search),
+      }),
+      navigate: () => Promise.resolve(),
+    }),
+  }
+})
 
 import { projectMessages } from '../src/components/chat/entries.ts'
 import { TranscriptBlocks } from '../src/components/chat/Transcript.tsx'

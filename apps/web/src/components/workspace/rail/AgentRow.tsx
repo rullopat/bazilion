@@ -14,57 +14,61 @@ import {
   Settings2,
 } from 'lucide-react'
 import { DropdownMenu } from 'radix-ui'
-import { type AgentState, shortTime } from '../../../lib/activity'
+import { memo } from 'react'
+import { shortTime, useAgentActivity, useAgentState } from '../../../lib/activity'
 import { useHydrated } from '../../../lib/use-resource'
 import { AgentAvatar } from '../../AgentAvatar'
 import { useMenuFocus } from '../../menu-focus'
-import type { useWorkspace } from '../context'
 import { STATE_DOT, STATE_TEXT } from '../state-style'
+import { WorkspaceLink } from '../WorkspaceLink'
 import { MENU_ITEM } from './menu'
-import { DROP_MARK_CLASS, type useRailOrder } from './use-rail-order'
+import { DROP_MARK_CLASS, type DropMark, type RailActions } from './use-rail-order'
 
-export function AgentRow({
+const IDLE = { kind: 'idle', text: 'Idle' } as const
+
+/**
+ * Drawn again only when this Agent, its place or its state changes: not when another Agent's
+ * state does, nor at every navigation.
+ */
+export const AgentRow = memo(function AgentRow({
   agent,
   selected,
-  state,
-  lastActivityAt,
-  panel,
+  mark,
+  canMoveUp,
+  canMoveDown,
+  actions,
   onRename,
   onArchive,
-  order,
-  onMoveUp,
-  onMoveDown,
 }: {
   agent: Agent
   selected: boolean
-  state: AgentState
-  lastActivityAt: number | null
-  panel: ReturnType<typeof useWorkspace>['search']['panel']
-  onRename: () => void
-  onArchive: () => void
-  /** Dragging rows within the Team (BAZ-098). */
-  order: ReturnType<typeof useRailOrder>
-  /** Move the Agent one place up or down in its Team; absent at that end. */
-  onMoveUp?: () => void
-  onMoveDown?: () => void
+  /** Where a dragged row would land next to this one. */
+  mark: DropMark
+  canMoveUp: boolean
+  canMoveDown: boolean
+  /** Dragging and moving rows within the Team (BAZ-098). */
+  actions: RailActions
+  onRename: (agent: Agent) => void
+  onArchive: (agent: Agent) => void
 }) {
   const hydrated = useHydrated()
   const focus = useMenuFocus({ modal: false })
-  const mark = order.dropMark(agent.id)
+  const state = useAgentState(agent.id) ?? IDLE
+  const lastActivityAt = useAgentActivity(agent.id)?.lastActivityAt ?? null
   return (
     <div
       className={`group/row relative rounded-2xl ${mark ? DROP_MARK_CLASS[mark] : ''}`}
-      {...order.dropTarget(agent.id, agent.teamId)}
+      {...actions.dropTarget(agent.id, agent.teamId)}
     >
       {/* Dragging the row moves the Agent in its Team; the grip says so when pointed at. */}
       <GripVertical
         aria-hidden="true"
         className="pointer-events-none absolute -left-1.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground opacity-0 transition-opacity group-hover/row:opacity-100"
       />
-      <Link
-        {...order.dragSource({ kind: 'agent', id: agent.id, teamId: agent.teamId })}
-        to="/"
-        search={{ agent: agent.id, ...(panel ? { panel } : {}) }}
+      <WorkspaceLink
+        {...actions.dragSource({ kind: 'agent', id: agent.id, teamId: agent.teamId })}
+        search={{ agent: agent.id }}
+        keep={KEEP_PANEL}
         aria-current={selected ? 'page' : undefined}
         className={`flex min-h-[3.1rem] items-center gap-2.5 rounded-2xl border py-1.5 pl-2 pr-9 transition-colors hover:bg-accent/60 ${
           selected ? 'border-primary/20 bg-accent shadow-baziu-sm' : 'border-transparent'
@@ -112,7 +116,7 @@ export function AgentRow({
             <span className="min-w-0 truncate">{state.text}</span>
           </span>
         </span>
-      </Link>
+      </WorkspaceLink>
       <DropdownMenu.Root modal={false}>
         <DropdownMenu.Trigger asChild ref={focus.trigger}>
           <button
@@ -136,19 +140,27 @@ export function AgentRow({
                 Agent settings
               </Link>
             </DropdownMenu.Item>
-            <DropdownMenu.Item className={MENU_ITEM} onSelect={onRename}>
+            <DropdownMenu.Item className={MENU_ITEM} onSelect={() => onRename(agent)}>
               <Pencil className="size-3.5" aria-hidden="true" />
               Rename
             </DropdownMenu.Item>
-            <DropdownMenu.Item className={MENU_ITEM} disabled={!onMoveUp} onSelect={onMoveUp}>
+            <DropdownMenu.Item
+              className={MENU_ITEM}
+              disabled={!canMoveUp}
+              onSelect={() => actions.moveAgent(agent.teamId, agent.id, -1)}
+            >
               <ArrowUp className="size-3.5" aria-hidden="true" />
               Move up
             </DropdownMenu.Item>
-            <DropdownMenu.Item className={MENU_ITEM} disabled={!onMoveDown} onSelect={onMoveDown}>
+            <DropdownMenu.Item
+              className={MENU_ITEM}
+              disabled={!canMoveDown}
+              onSelect={() => actions.moveAgent(agent.teamId, agent.id, 1)}
+            >
               <ArrowDown className="size-3.5" aria-hidden="true" />
               Move down
             </DropdownMenu.Item>
-            <DropdownMenu.Item className={MENU_ITEM} onSelect={onArchive}>
+            <DropdownMenu.Item className={MENU_ITEM} onSelect={() => onArchive(agent)}>
               <Archive className="size-3.5" aria-hidden="true" />
               Archive
             </DropdownMenu.Item>
@@ -157,4 +169,7 @@ export function AgentRow({
       </DropdownMenu.Root>
     </div>
   )
-}
+})
+
+/** A row keeps the side panel that is open when it is clicked. */
+const KEEP_PANEL = ['panel'] as const

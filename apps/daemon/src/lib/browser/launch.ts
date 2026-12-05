@@ -10,6 +10,7 @@ import { join } from 'node:path'
 import type { Readable, Writable } from 'node:stream'
 import type { Browser, BrowserContext, CDPSession, Page } from 'playwright'
 import { type CdpBridge, startCdpBridge } from './cdp-bridge.ts'
+import { trackOpeners } from './openers.ts'
 
 // A first start reads a few hundred megabytes of browser files. From a cold disk that takes a
 // few seconds on most machines and has taken over 15 s on a small, busy one, where a second
@@ -40,6 +41,11 @@ export interface AgentBrowser {
   newPage(): Promise<Page>
   /** Whether a console message or request from `page` (null: no page) belongs to the agent. */
   owns(page: Page | null): boolean
+  /**
+   * The tab that opened `page`, also one that has closed since; null when none of the browser's
+   * tabs did. Absent where the browser cannot say (an attached one).
+   */
+  openerOf?(page: Page): Promise<Page | null>
   /**
    * Quit a browser started here and kill its process group if anything lingers; in an attached
    * browser, close the agent's tabs and leave the browser running, or with `leaveTabs` (the
@@ -309,12 +315,16 @@ export async function launchBrowser(opts: LaunchOptions): Promise<AgentBrowser> 
     await context.addInitScript(NO_WEBRTC_SCRIPT)
     // The first tab opened before the init script existed: give it a fresh document.
     await (context.pages()[0] ?? (await context.newPage())).goto('about:blank')
+    // Which tab opened which, for pop-ups whose opener closes first; a browser that cannot say
+    // runs without it, and such a pop-up is the main lane's.
+    const openerOf = await trackOpeners(cdp, context).catch(() => undefined)
     return {
       context,
       close,
       pages: () => context.pages(),
       newPage: () => context.newPage(),
       owns: () => true,
+      ...(openerOf ? { openerOf } : {}),
       get running() {
         return running()
       },

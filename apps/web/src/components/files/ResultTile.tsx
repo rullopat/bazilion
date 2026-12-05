@@ -1,10 +1,10 @@
 import type { AgentResult } from '@bazilion/api-types'
-import { Link } from '@tanstack/react-router'
 import { Download, FileText, Music } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { memo, useEffect, useState } from 'react'
 import { ApiError, api, apiFetch, errorMessage } from '../../lib/api'
 import type { WorkspaceSearch } from '../../lib/workspace'
 import { Button } from '../Button'
+import { WorkspaceLink } from '../workspace/WorkspaceLink'
 import { CanvasFrame, isCanvas } from './CanvasFrame'
 import {
   formatBytes,
@@ -20,15 +20,7 @@ import {
  * A saved file where it was delivered: a picture shows as a picture, anything else as a row with
  * its name, a preview for text and a download.
  */
-export function ResultTile({
-  resultId,
-  result: preloaded,
-  detail,
-  open,
-  selected = false,
-  compact = false,
-  onPick,
-}: {
+interface TileProps {
   resultId: string
   /** Pass the result when a list already loaded it. */
   result?: AgentResult
@@ -36,21 +28,37 @@ export function ResultTile({
   detail?: string
   /** Where clicking the picture leads (the Files view); a plain picture without it. */
   open?: WorkspaceSearch
+  /** `open` says only what changes in the address as it is when clicked. */
+  merge?: boolean
   selected?: boolean
   /** A tile of a grid: every file the same shape, cropped pictures, the start of a text file. */
   compact?: boolean
   /** In a grid, choose the tile instead of following `open`. */
-  onPick?: () => void
-}) {
-  const [result, setResult] = useState<AgentResult | null>(preloaded ?? null)
+  onPick?: (resultId: string) => void
+}
+
+/**
+ * Drawn again only when the file, where it leads or its choice changes: a list of many files is
+ * not drawn again whole for one of them.
+ */
+export const ResultTile = memo(function ResultTile({
+  resultId,
+  result: preloaded,
+  detail,
+  open,
+  merge = false,
+  selected = false,
+  compact = false,
+  onPick,
+}: TileProps) {
+  // A list that loaded the file passes it; one drawn on its own asks for it.
+  const [fetched, setResult] = useState<AgentResult | null>(null)
+  const result = preloaded ?? fetched
   const [error, setError] = useState('')
   const [text, setText] = useState<string | null>(null)
 
   useEffect(() => {
-    if (preloaded) {
-      setResult(preloaded)
-      return
-    }
+    if (preloaded) return
     const controller = new AbortController()
     api<{ result: AgentResult }>(resultPath(resultId), { signal: controller.signal })
       .then((body) => setResult(body.result))
@@ -146,7 +154,7 @@ export function ResultTile({
           // file's first lines), and a name should hold what is seen.
           <button
             type="button"
-            onClick={onPick}
+            onClick={() => onPick(resultId)}
             aria-pressed={selected}
             className="unstyled block w-full"
           >
@@ -154,10 +162,15 @@ export function ResultTile({
             {face}
           </button>
         ) : open ? (
-          <Link to="/" search={open} aria-current={selected ? 'true' : undefined} className="block">
+          <WorkspaceLink
+            search={open}
+            merge={merge}
+            aria-current={selected ? 'true' : undefined}
+            className="block"
+          >
             <span className="sr-only">Open {result.name}</span>
             {face}
-          </Link>
+          </WorkspaceLink>
         ) : (
           face
         )}
@@ -189,9 +202,14 @@ export function ResultTile({
     return (
       <figure className={`m-0 ${frame}`}>
         {open ? (
-          <Link to="/" search={open} aria-label={`Open ${result.name} in Files`} className="block">
+          <WorkspaceLink
+            search={open}
+            merge={merge}
+            aria-label={`Open ${result.name} in Files`}
+            className="block"
+          >
             {picture}
-          </Link>
+          </WorkspaceLink>
         ) : (
           picture
         )}
@@ -214,13 +232,13 @@ export function ResultTile({
         <FileText className="size-[18px] shrink-0 text-mocha" aria-hidden="true" />
         <span className="min-w-0 flex-1">
           {open ? (
-            <Link
-              to="/"
+            <WorkspaceLink
               search={open}
+              merge={merge}
               className="block truncate text-sm font-semibold text-foreground hover:text-sapphire"
             >
               {result.name}
-            </Link>
+            </WorkspaceLink>
           ) : (
             <span className="block truncate text-sm font-semibold text-foreground">
               {result.name}
@@ -252,6 +270,20 @@ export function ResultTile({
         </p>
       )}
     </div>
+  )
+}, sameTile)
+
+/** The same file, leading to the same place, chosen the same: nothing to draw again. */
+function sameTile(a: TileProps, b: TileProps): boolean {
+  return (
+    a.resultId === b.resultId &&
+    a.result === b.result &&
+    a.detail === b.detail &&
+    a.merge === b.merge &&
+    a.selected === b.selected &&
+    a.compact === b.compact &&
+    a.onPick === b.onPick &&
+    JSON.stringify(a.open) === JSON.stringify(b.open)
   )
 }
 

@@ -469,7 +469,7 @@ describe.skipIf(!available)("agents in the operator's Chrome, through the extens
   /** The tabs Playwright sees through the extension: only the agents'. */
   const seen = (agent: string) =>
     resources()
-      .browsers.get(agent)
+      .attached.get(agent)
       ?.browser.context.pages()
       .map((page) => page.url())
   /** Every tab of the browser, as the operator has them. */
@@ -572,6 +572,12 @@ describe.skipIf(!available)("agents in the operator's Chrome, through the extens
         '--password-store=basic',
         // The operator's own setting, which the agents' tabs must leave to theirs.
         '--force-dark-mode',
+        // Chrome runs what nobody looks at, the agents' tabs and the extension's worker, at
+        // background priority, which macOS all but stops while the rest of the suite keeps every
+        // core busy: each call through the extension then takes seconds, and a test its whole
+        // budget. What is tested here is what Bazilion does in the operator's Chrome, not how
+        // fast a starved one answers.
+        '--disable-renderer-backgrounding',
         `${origin.origin}/operator-tab`,
       ],
       {
@@ -619,7 +625,7 @@ describe.skipIf(!available)("agents in the operator's Chrome, through the extens
 
   // A test that stopped half-way leaves no agent's tab behind for the next one to find.
   afterEach(async () => {
-    await Promise.all([...resources().browsers.keys()].map((agent) => closeBrowserSession(agent)))
+    await Promise.all([...resources().attached.keys()].map((agent) => closeBrowserSession(agent)))
   })
 
   afterAll(async () => {
@@ -714,7 +720,7 @@ describe.skipIf(!available)("agents in the operator's Chrome, through the extens
 
   test("a tab that an agent's page opens is the agent's too", { timeout: 60_000 }, async () => {
     await run('ext-popup', 'navigate', { url: `${origin.origin}/popup-page` })
-    const page = resources().browsers.get('ext-popup')?.browser.pages()[0]
+    const page = resources().attached.get('ext-popup')?.browser.pages()[0]
     if (!page) throw new Error('the agent has no tab')
     // The pop-up comes through the extension, then loads its page: however long that takes.
     const opened = page.waitForEvent('popup', { timeout: 0 })
@@ -748,7 +754,7 @@ describe.skipIf(!available)("agents in the operator's Chrome, through the extens
     // A page that reaches for a loopback address. Chrome lets no extension open a data: address,
     // so the page is written into a blank tab.
     await run('ext-guard', 'navigate', { url: 'about:blank' }, { allowPrivate: false })
-    const guarded = resources().browsers.get('ext-guard')?.browser.pages()[0]
+    const guarded = resources().attached.get('ext-guard')?.browser.pages()[0]
     if (!guarded) throw new Error('the agent has no tab')
     await guarded.setContent(
       `<img src="${origin.origin}/private-img">` +
@@ -762,7 +768,7 @@ describe.skipIf(!available)("agents in the operator's Chrome, through the extens
     await closeBrowserSession('ext-guard')
 
     await run('ext-dl', 'navigate', { url: `${origin.origin}/download-page` })
-    const tab = resources().browsers.get('ext-dl')?.browser.pages()[0]
+    const tab = resources().attached.get('ext-dl')?.browser.pages()[0]
     if (!tab) throw new Error('the agent has no tab')
     // Two of the same address: both refused. Refused is what the extension did with each download
     // Chrome started (cancelled, or deleted if it finished first, then erased), not what the
@@ -830,7 +836,7 @@ describe.skipIf(!available)("agents in the operator's Chrome, through the extens
       await closeBrowserLane('ext-restart', helper)
       unregisterAgent('ext-restart')
     })
-    await settled(() => expect(resources().browsers.get('ext-restart')?.busy).toBe(2))
+    await settled(() => expect(resources().attached.get('ext-restart')?.busy).toBe(2))
     try {
       // The daemon stops, as it does (index.ts, lib/daemon-stop.ts): its turns, then its
       // resources, then its server. The Agent's tabs are not closed, those of the calls cut short
@@ -841,7 +847,7 @@ describe.skipIf(!available)("agents in the operator's Chrome, through the extens
       _resetAgentTurnsForTest()
     }
     await closeServer(server)
-    expect(resources().browsers.has('ext-restart')).toBe(false)
+    expect(resources().attached.has('ext-restart')).toBe(false)
     expect(await allTabs()).toEqual(
       expect.arrayContaining([`${origin.origin}/agent-before`, `${origin.origin}/agent-helper`]),
     )

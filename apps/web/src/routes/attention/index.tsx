@@ -8,7 +8,7 @@ import type {
 import { createFileRoute, Link } from '@tanstack/react-router'
 import { createServerFn } from '@tanstack/react-start'
 import { BellRing } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useRef, useState } from 'react'
 import { Button } from '../../components/Button'
 import { PageHeader, PageShell } from '../../components/Page'
 import { Segmented } from '../../components/Segmented'
@@ -27,6 +27,7 @@ import {
 import { api, errorMessage } from '../../lib/api'
 import { useAttentionCount } from '../../lib/attention-count'
 import { daemonClient } from '../../lib/daemon-client'
+import { useKeptList } from '../../lib/kept'
 import { useLive } from '../../lib/live'
 import { ATTENTION_KINDS, attentionSource, attentionSummary, severityLabel } from '../../lib/manage'
 import { ago } from '../../lib/model-facts'
@@ -86,7 +87,9 @@ function AttentionCenter() {
   const revision = useRef<string | null>(null)
   // A clock time is written in the browser's own format, which the server cannot know.
   const hydrated = useHydrated()
-  const visible = list.items.filter(
+  // What a reload brings again unchanged keeps its object: its row is not drawn again.
+  const items = useKeptList(list.items, (item) => item.key)
+  const visible = items.filter(
     (item) =>
       (state === 'all' ||
         (state === 'open' ? item.acknowledgedAt === null : item.acknowledgedAt !== null)) &&
@@ -153,6 +156,12 @@ function AttentionCenter() {
     }
   }
 
+  // The rows hold this for good; it acknowledges with what this render has.
+  const latest = useRef<(item: AttentionItem, value: boolean) => void>(() => {})
+  const acknowledgeOf = useCallback(
+    (item: AttentionItem, value: boolean) => latest.current(item, value),
+    [],
+  )
   const acknowledge = (item: AttentionItem, value: boolean) =>
     run(item.key, async () => {
       const path = `/api/attention/${encodeURIComponent(item.key)}`
@@ -170,6 +179,8 @@ function AttentionCenter() {
       )
       return `Acknowledged ${acknowledged === 1 ? '1 item' : `${acknowledged} items`}. Queues paused by a restart stay open until they are dealt with.`
     })
+
+  latest.current = (item, value) => void acknowledge(item, value)
 
   return (
     <PageShell>
@@ -256,62 +267,85 @@ function AttentionCenter() {
           </CardEmpty>
         ) : (
           <CardList>
-            {visible.map((item) => {
-              const label = severityLabel(item.severity)
-              const acknowledged = item.acknowledgedAt !== null
-              return (
-                <ListRow
-                  key={item.key}
-                  title={item.title}
-                  chip={
-                    acknowledged ? (
-                      <Chip tone="neutral">Acknowledged</Chip>
-                    ) : (
-                      <Chip tone={label.tone}>{label.label}</Chip>
-                    )
-                  }
-                  meta={
-                    <>
-                      <span>{ATTENTION_KINDS[item.kind]}</span>
-                      <span>{attentionSource(item)}</span>
-                      {item.expiresAt !== undefined && hydrated && (
-                        <span className="text-warning">Waits until {clock(item.expiresAt)}</span>
-                      )}
-                      <time
-                        dateTime={new Date(item.occurredAt).toISOString()}
-                        title={new Date(item.occurredAt)
-                          .toISOString()
-                          .slice(0, 16)
-                          .replace('T', ' ')}
-                      >
-                        {ago(item.occurredAt, now)}
-                      </time>
-                    </>
-                  }
-                  actions={
-                    <>
-                      <Link to={item.href} className="ghost-btn no-underline">
-                        {actionLabel(item)}
-                      </Link>
-                      {item.acknowledgeable && (
-                        <Button
-                          variant="ghost"
-                          disabled={busy !== null}
-                          onClick={() => void acknowledge(item, !acknowledged)}
-                        >
-                          {acknowledged ? 'Back to open' : 'Acknowledge'}
-                        </Button>
-                      )}
-                    </>
-                  }
-                >
-                  <p className="m-0 text-sm text-muted-foreground">{item.diagnostic}</p>
-                </ListRow>
-              )
-            })}
+            {visible.map((item) => (
+              <AttentionRow
+                key={item.key}
+                item={item}
+                ago={ago(item.occurredAt, now)}
+                hydrated={hydrated}
+                // The item being acknowledged, or all of them while all are: acknowledging one
+                // leaves the other rows as they were.
+                locked={busy === item.key || busy === 'all'}
+                onAcknowledge={acknowledgeOf}
+              />
+            ))}
           </CardList>
         )}
       </SetupCard>
     </PageShell>
   )
 }
+
+/** One item, drawn again only when it, its age in words or whether actions are open changes. */
+const AttentionRow = memo(function AttentionRow({
+  item,
+  ago: age,
+  hydrated,
+  locked,
+  onAcknowledge,
+}: {
+  item: AttentionItem
+  ago: string
+  hydrated: boolean
+  /** An action is running: the others wait. */
+  locked: boolean
+  onAcknowledge: (item: AttentionItem, value: boolean) => void
+}) {
+  const label = severityLabel(item.severity)
+  const acknowledged = item.acknowledgedAt !== null
+  return (
+    <ListRow
+      title={item.title}
+      chip={
+        acknowledged ? (
+          <Chip tone="neutral">Acknowledged</Chip>
+        ) : (
+          <Chip tone={label.tone}>{label.label}</Chip>
+        )
+      }
+      meta={
+        <>
+          <span>{ATTENTION_KINDS[item.kind]}</span>
+          <span>{attentionSource(item)}</span>
+          {item.expiresAt !== undefined && hydrated && (
+            <span className="text-warning">Waits until {clock(item.expiresAt)}</span>
+          )}
+          <time
+            dateTime={new Date(item.occurredAt).toISOString()}
+            title={new Date(item.occurredAt).toISOString().slice(0, 16).replace('T', ' ')}
+          >
+            {age}
+          </time>
+        </>
+      }
+      actions={
+        <>
+          <Link to={item.href} className="ghost-btn no-underline">
+            {actionLabel(item)}
+          </Link>
+          {item.acknowledgeable && (
+            <Button
+              variant="ghost"
+              disabled={locked}
+              onClick={() => onAcknowledge(item, !acknowledged)}
+            >
+              {acknowledged ? 'Back to open' : 'Acknowledge'}
+            </Button>
+          )}
+        </>
+      }
+    >
+      <p className="m-0 text-sm text-muted-foreground">{item.diagnostic}</p>
+    </ListRow>
+  )
+})

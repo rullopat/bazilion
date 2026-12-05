@@ -7,14 +7,14 @@ Agents research the web with two tools, and posts on X with a third:
 - `web_fetch` reads a page: it fetches the URL (refusing private and loopback addresses, also after
   redirects), extracts the readable text as markdown and notes the final URL when a redirect
   happened. With `FIRECRAWL_API_KEY` set, a page whose text comes out nearly empty (a JavaScript
-  shell) is fetched again through Firecrawl. Pages are cached for 15 minutes. A page longer than
-  `max_length` (20,000 characters by default) is saved whole with the Agent's uploads
-  (`uploads/web/` in its folder, `/inputs/web/` in Docker), and the Agent gets the first part and
-  the path, to read or grep the rest.
+  shell) is fetched again through Firecrawl, unless the fetch had headers. Pages are cached for 15
+  minutes. A page longer than `max_length` (20,000 characters by default) is saved whole with the
+  Agent's uploads (`uploads/web/` in its folder, `/inputs/web/` in Docker), and the Agent gets the
+  first part and the path, to read or grep the rest, or to send to you with `deliver_file`.
 - `web_fetch` takes `headers` for an API that needs a key. One of the Agent's secrets written
   `{{secret:NAME}}` is filled in only over https and when the URL's host is one of that secret's
-  hosts; a request
-  with headers is not cached, and its headers are dropped on a redirect to another site
+  hosts; a request with headers is not cached, never goes to Firecrawl (which would fetch the page
+  without them, and learn its address), and its headers are dropped on a redirect to another site
   ([secrets](questions.md#secrets-an-agent-asks-for)).
 
 `web_search` takes filters: `freshness` (`day`, `week`, `month`, `year`) or `after`/`before`

@@ -92,6 +92,25 @@ export function ProviderSheet({
     </Button>
   )
 
+  // Its models in Chat, looked up once by id and drawn when they change: not at each render of the
+  // sheet (a section opened, a test running).
+  const modelRows = useMemo(() => {
+    const byId = new Map(chat.map((entry) => [entry.id, entry]))
+    return provider.models.map((id) => {
+      const model = byId.get(id)
+      return (
+        <li key={id} className="flex flex-wrap items-center gap-x-3 px-3 py-2.5 text-sm">
+          <span className="min-w-0 flex-1 basis-40 font-semibold text-foreground">
+            {model ? modelName(model) : id}
+          </span>
+          <span className="text-muted-foreground">
+            {model ? usedByLine(model.usedBy) : 'Out of Chat while this is turned off'}
+          </span>
+        </li>
+      )
+    })
+  }, [chat, provider.models])
+
   return (
     <Dialog
       title={provider.displayName}
@@ -288,19 +307,7 @@ export function ProviderSheet({
                 None of its models is in Chat.
               </li>
             )}
-            {provider.models.map((id) => {
-              const model = chat.find((entry) => entry.id === id)
-              return (
-                <li key={id} className="flex flex-wrap items-center gap-x-3 px-3 py-2.5 text-sm">
-                  <span className="min-w-0 flex-1 basis-40 font-semibold text-foreground">
-                    {model ? modelName(model) : id}
-                  </span>
-                  <span className="text-muted-foreground">
-                    {model ? usedByLine(model.usedBy) : 'Out of Chat while this is turned off'}
-                  </span>
-                </li>
-              )
-            })}
+            {modelRows}
           </ul>
           {imageRoutes.length > 0 && (
             <p className="m-0 mt-2 text-sm text-muted-foreground">

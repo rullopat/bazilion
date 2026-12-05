@@ -9,8 +9,8 @@ import type {
 } from '@bazilion/api-types'
 import { Link } from '@tanstack/react-router'
 import { X } from 'lucide-react'
-import { useId, useState } from 'react'
-import { useActivity } from '../../lib/activity'
+import { useEffect, useId, useRef, useState } from 'react'
+import { useActivityRefresh } from '../../lib/activity'
 import { ApiError, api, errorMessage } from '../../lib/api'
 import { unavailableMessage } from '../../lib/git-review-presentation'
 import { Button } from '../Button'
@@ -54,7 +54,20 @@ export function ReviewCart({
   onOpenFile?: (path: string) => void
 }) {
   const { agents, agent: open, to } = useWorkspace()
-  const activity = useActivity()
+  const refreshActivity = useActivityRefresh()
+  // The note is written here, and the review keeps it when the field is left, or this goes: a key
+  // typed draws the cart, not the files and the diff beside it.
+  const [note, setNote] = useState(session.note)
+  const kept = useRef({ note, session })
+  kept.current = { note, session }
+  useEffect(() => setNote(session.note), [session.note])
+  useEffect(
+    () => () => {
+      const { note: last, session: now } = kept.current
+      if (last !== now.note) now.setNote(last)
+    },
+    [],
+  )
   const members = agents.filter((agent) => agent.teamId === teamId)
   const [chosen, setChosen] = useState<string | null>(null)
   const sendToId = useId()
@@ -76,7 +89,7 @@ export function ReviewCart({
           ...(line === undefined ? {} : { line }),
           ...(note ? { note } : {}),
         })),
-        ...(session.note.trim() ? { note: session.note.trim() } : {}),
+        ...(note.trim() ? { note: note.trim() } : {}),
         ...(session.base ? { base: session.base } : {}),
       }
       const result = await api<ReviewFeedbackResponse>(
@@ -85,7 +98,8 @@ export function ReviewCart({
       )
       setSent({ agentId, message: result.message })
       session.clear()
-      activity.refresh()
+      setNote('')
+      refreshActivity()
     } catch (cause) {
       const code = cause instanceof ApiError ? cause.code : undefined
       setError(unavailableMessage(code, errorMessage(cause)))
@@ -181,8 +195,11 @@ export function ReviewCart({
         <textarea
           rows={2}
           maxLength={2000}
-          value={session.note}
-          onChange={(event) => session.setNote(event.target.value)}
+          value={note}
+          onChange={(event) => setNote(event.target.value)}
+          onBlur={() => {
+            if (note !== session.note) session.setNote(note)
+          }}
           className="min-h-14 text-sm"
         />
       </label>

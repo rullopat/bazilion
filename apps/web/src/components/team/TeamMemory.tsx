@@ -3,7 +3,7 @@
 
 import type { MemoryEntry, MemoryHit, Team } from '@bazilion/api-types'
 import { NotebookText, Plus } from 'lucide-react'
-import { type FormEvent, useEffect, useState } from 'react'
+import { type FormEvent, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api, errorMessage } from '../../lib/api'
 import { markdownPreview, markdownTitle } from '../../lib/markdown-text'
 import { renderMd } from '../../lib/md'
@@ -140,6 +140,20 @@ export function TeamMemory({ team, openKey }: { team: Team; openKey?: string }) 
     }
   }
 
+  // The rows hold this for good: a key typed in the note or the search draws none of them again.
+  const latest = useRef({ selectedKey, leave, read })
+  latest.current = { selectedKey, leave, read }
+  const openNote = useCallback((key: string) => {
+    const { selectedKey: shown, leave: ask, read: load } = latest.current
+    if (key !== shown) ask(() => void load(key))
+  }, [])
+  const shownContent = open.mode === 'read' ? open.content : null
+  // The note read is parsed once, not at each key typed in the search beside it.
+  const rendered = useMemo(
+    () => (shownContent === null ? '' : renderMd(shownContent, hydrated)),
+    [shownContent, hydrated],
+  )
+
   const current = open.mode === 'none' ? null : open
   const heading =
     current === null
@@ -190,32 +204,12 @@ export function TeamMemory({ team, openKey }: { team: Team; openKey?: string }) 
         ) : (
           <ul className="m-0 max-h-[56dvh] list-none overflow-y-auto p-0">
             {rows.map((row) => (
-              <li key={row.key}>
-                <button
-                  type="button"
-                  aria-current={row.key === selectedKey ? 'true' : undefined}
-                  onClick={() => {
-                    if (row.key !== selectedKey) leave(() => void read(row.key))
-                  }}
-                  className={cn(
-                    CARD_ROW,
-                    'unstyled block w-full py-2.5 text-left transition-colors hover:bg-accent/30',
-                    row.key === selectedKey && 'bg-accent/50',
-                  )}
-                >
-                  <span className="block w-full truncate text-sm font-semibold text-foreground">
-                    {row.title}
-                  </span>
-                  <span className="block w-full truncate font-mono text-xs text-muted-foreground">
-                    {row.key}
-                  </span>
-                  {row.preview && (
-                    <span className="mt-0.5 line-clamp-2 block w-full text-sm text-muted-foreground">
-                      {row.preview}
-                    </span>
-                  )}
-                </button>
-              </li>
+              <NoteItem
+                key={row.key}
+                row={row}
+                selected={row.key === selectedKey}
+                onOpen={openNote}
+              />
             ))}
           </ul>
         )}
@@ -271,7 +265,7 @@ export function TeamMemory({ team, openKey }: { team: Team; openKey?: string }) 
             <div
               className="md-content max-h-[60dvh] overflow-y-auto border-t border-border px-4 py-4 text-base leading-[1.6] text-chocolate sm:px-5"
               // biome-ignore lint/security/noDangerouslySetInnerHtml: marked output sanitized by DOMPurify.
-              dangerouslySetInnerHTML={{ __html: renderMd(current.content, hydrated) }}
+              dangerouslySetInnerHTML={{ __html: rendered }}
             />
           </>
         ) : (
@@ -362,3 +356,49 @@ export function TeamMemory({ team, openKey }: { team: Team; openKey?: string }) 
     </div>
   )
 }
+
+/** One note in the list, drawn again only when it or its being open changes. */
+const NoteItem = memo(
+  function NoteItem({
+    row,
+    selected,
+    onOpen,
+  }: {
+    row: NoteRow
+    selected: boolean
+    onOpen: (key: string) => void
+  }) {
+    return (
+      <li>
+        <button
+          type="button"
+          aria-current={selected ? 'true' : undefined}
+          onClick={() => onOpen(row.key)}
+          className={cn(
+            CARD_ROW,
+            'unstyled block w-full py-2.5 text-left transition-colors hover:bg-accent/30',
+            selected && 'bg-accent/50',
+          )}
+        >
+          <span className="block w-full truncate text-sm font-semibold text-foreground">
+            {row.title}
+          </span>
+          <span className="block w-full truncate font-mono text-xs text-muted-foreground">
+            {row.key}
+          </span>
+          {row.preview && (
+            <span className="mt-0.5 line-clamp-2 block w-full text-sm text-muted-foreground">
+              {row.preview}
+            </span>
+          )}
+        </button>
+      </li>
+    )
+  },
+  (a, b) =>
+    a.selected === b.selected &&
+    a.onOpen === b.onOpen &&
+    a.row.key === b.row.key &&
+    a.row.title === b.row.title &&
+    a.row.preview === b.row.preview,
+)

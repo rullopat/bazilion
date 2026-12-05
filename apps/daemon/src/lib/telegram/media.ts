@@ -7,6 +7,7 @@
 // the same path web and CLI attachments take.
 
 import type { Message } from 'grammy/types'
+import { SILENT_CONNECTION_MS } from './config.ts'
 
 /** 20 MB — Telegram's bot getFile ceiling; we don't fetch larger. */
 const MAX_BYTES = 20 * 1024 * 1024
@@ -77,54 +78,96 @@ export function extractMedia(m: Message): MediaRef | null {
 
 /** Bot API subset media download needs. */
 export interface MediaApi {
-  getFile(fileId: string): Promise<{ file_path?: string; file_size?: number }>
+  getFile(fileId: string, signal?: AbortSignal): Promise<{ file_path?: string; file_size?: number }>
 }
 
 export type DownloadBytesResult =
   | { ok: true; data: string; mimeType: string; name: string | null }
-  | { ok: false; reason: string }
+  /** `stopped`: the bot stopped meanwhile; the message is taken up again at its next start. */
+  | { ok: false; reason: string; stopped?: true }
 
 /**
  * Download a media file and return its bytes as base64 (size-guarded both by
  * the message-declared size and the getFile-reported size). The daemon stores
  * non-image files itself; images go straight to the model — so we don't write
  * to disk here.
+ *
+ * A download may take as long as it keeps receiving bytes; one that receives none for as long as
+ * a Telegram connection may stay silent (SILENT_CONNECTION_MS) has stalled and ends. `signal`
+ * ends it at once (the bot stopping).
  */
 export async function downloadMediaBytes(
   api: MediaApi,
   botToken: string,
   ref: MediaRef,
+  signal?: AbortSignal,
 ): Promise<DownloadBytesResult> {
   if (ref.fileSize && ref.fileSize > MAX_BYTES) {
     return { ok: false, reason: `too large (${formatBytes(ref.fileSize)} > 20 MB)` }
   }
-  let file: { file_path?: string; file_size?: number }
+  const stalled = new AbortController()
+  const stop = signal ? AbortSignal.any([signal, stalled.signal]) : stalled.signal
+  let silence: ReturnType<typeof setTimeout> | undefined
+  const heard = (): void => {
+    clearTimeout(silence)
+    silence = setTimeout(() => stalled.abort(), SILENT_CONNECTION_MS)
+  }
+  const ended = (reason: string): DownloadBytesResult =>
+    signal?.aborted
+      ? { ok: false, reason: 'the bot stopped', stopped: true }
+      : stalled.signal.aborted
+        ? { ok: false, reason: 'the download stalled' }
+        : { ok: false, reason }
   try {
-    file = await api.getFile(ref.fileId)
-  } catch {
-    // Grammy errors can include the Bot API URL, whose path embeds the bot
-    // token. Never promote adapter diagnostics into the Agent prompt.
-    return { ok: false, reason: 'Telegram file lookup failed' }
-  }
-  if (!file.file_path) return { ok: false, reason: 'no file_path from Telegram' }
-  if (file.file_size && file.file_size > MAX_BYTES) {
-    return { ok: false, reason: `too large (${formatBytes(file.file_size)} > 20 MB)` }
-  }
+    heard()
+    let file: { file_path?: string; file_size?: number }
+    try {
+      file = await api.getFile(ref.fileId, stop)
+    } catch {
+      // Grammy errors can include the Bot API URL, whose path embeds the bot
+      // token. Never promote adapter diagnostics into the Agent prompt.
+      return ended('Telegram file lookup failed')
+    }
+    if (!file.file_path) return { ok: false, reason: 'no file_path from Telegram' }
+    if (file.file_size && file.file_size > MAX_BYTES) {
+      return { ok: false, reason: `too large (${formatBytes(file.file_size)} > 20 MB)` }
+    }
 
-  const url = `https://api.telegram.org/file/bot${botToken}/${file.file_path}`
-  try {
-    const res = await fetch(url)
-    if (!res.ok) return { ok: false, reason: `download HTTP ${res.status}` }
-    const buf = Buffer.from(await res.arrayBuffer())
-    if (buf.byteLength > MAX_BYTES) return { ok: false, reason: 'too large after download' }
+    const url = `https://api.telegram.org/file/bot${botToken}/${file.file_path}`
+    heard()
+    const res = await fetch(url, { signal: stop })
+    if (!res.ok) return ended(`download HTTP ${res.status}`)
+    const reader = res.body?.getReader()
+    if (!reader) return ended('Telegram media download failed')
+    // Whatever stops the download also ends a read that waits for bytes.
+    const cancel = (): void => void reader.cancel().catch(() => undefined)
+    stop.addEventListener('abort', cancel, { once: true })
+    const chunks: Uint8Array[] = []
+    let total = 0
+    try {
+      for (;;) {
+        heard()
+        const { done, value } = await reader.read()
+        if (done || stop.aborted) break
+        total += value.byteLength
+        if (total > MAX_BYTES) return { ok: false, reason: 'too large after download' }
+        chunks.push(value)
+      }
+    } finally {
+      stop.removeEventListener('abort', cancel)
+      cancel()
+    }
+    if (stop.aborted) return ended('Telegram media download failed')
     return {
       ok: true,
-      data: buf.toString('base64'),
+      data: Buffer.concat(chunks).toString('base64'),
       mimeType: ref.mimeType ?? 'application/octet-stream',
       name: ref.fileName,
     }
   } catch {
-    return { ok: false, reason: 'Telegram media download failed' }
+    return ended('Telegram media download failed')
+  } finally {
+    clearTimeout(silence)
   }
 }
 

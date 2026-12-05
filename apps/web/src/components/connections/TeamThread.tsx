@@ -2,7 +2,7 @@
 
 import type { ListTeamMessagesResponse, Message } from '@bazilion/api-types'
 import { ArrowRight } from 'lucide-react'
-import { shortTime, useActivity } from '../../lib/activity'
+import { shortTime, useTurnsEnded } from '../../lib/activity'
 import { api } from '../../lib/api'
 import { messageText } from '../../lib/messages'
 import { type Resource, useHydrated, useResource } from '../../lib/use-resource'
@@ -11,7 +11,7 @@ import { useWorkspace } from '../workspace/context'
 
 /** The Team's recent messages; loaded again whenever a turn ends. */
 export function useTeamMessages(teamId: string, limit = 100): Resource<Message[]> {
-  const { turnsEnded } = useActivity()
+  const turnsEnded = useTurnsEnded()
   return useResource(
     (signal) =>
       api<ListTeamMessagesResponse>(

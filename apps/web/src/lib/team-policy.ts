@@ -65,8 +65,25 @@ export function edgeKey(from: string, to: string): string {
   return `${from}>${to}`
 }
 
+/**
+ * The connections of a document as a set, made once per list of connections: the map and the
+ * table ask about every pair, and a Team of many members has many pairs.
+ */
+const edgeSets = new WeakMap<readonly PolicyEdge[], { pairs: Set<string>; ends: Set<string> }>()
+function edgeIndex(edges: readonly PolicyEdge[]) {
+  let index = edgeSets.get(edges)
+  if (!index) {
+    index = {
+      pairs: new Set(edges.map((edge) => edgeKey(edge.from, edge.to))),
+      ends: new Set(edges.flatMap((edge) => [edge.from, edge.to])),
+    }
+    edgeSets.set(edges, index)
+  }
+  return index
+}
+
 export function hasEdge(document: PolicyDocument, from: string, to: string): boolean {
-  return document.edges.some((edge) => edge.from === from && edge.to === to)
+  return edgeIndex(document.edges).pairs.has(edgeKey(from, to))
 }
 
 /** Add or remove one allow edge; an endpoint never connects to itself. */
@@ -114,15 +131,25 @@ export const SWITCH_QUESTION = {
 
 /** In a Team where only connections count, a member without any can talk to nobody but you. */
 export function isolated(document: PolicyDocument, key: string): boolean {
-  return (
-    document.mode === 'restricted' &&
-    !document.edges.some((edge) => edge.from === key || edge.to === key)
-  )
+  return document.mode === 'restricted' && !edgeIndex(document.edges).ends.has(key)
 }
 
+/** The members' names by key, made once per list of members. */
+const memberNames = new WeakMap<readonly PolicyMember[], Map<string, string>>()
+
 export function endpointLabel(document: PolicyDocument, key: string): string {
+  return labelAmong(document.members, key)
+}
+
+/** An end's name among these members: a member's own, or Other Teams for the outside. */
+export function labelAmong(members: readonly PolicyMember[], key: string): string {
   if (key === OUTSIDE) return 'Other Teams'
-  return document.members.find((member) => member.key === key)?.name || key
+  let names = memberNames.get(members)
+  if (!names) {
+    names = new Map(members.map((member) => [member.key, member.name]))
+    memberNames.set(members, names)
+  }
+  return names.get(key) || key
 }
 
 /** Members on an ellipse, the first at the top: every pair gets a line of its own. */

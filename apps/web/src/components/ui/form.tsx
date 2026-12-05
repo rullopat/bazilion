@@ -4,7 +4,7 @@
 
 import { Check, ChevronDown } from 'lucide-react'
 import { Select } from 'radix-ui'
-import { type ReactNode, useId, useRef, useState } from 'react'
+import { type ReactNode, useId, useMemo, useRef, useState } from 'react'
 import type { Tone } from '../../lib/model-facts'
 import { cn } from '../../lib/utils'
 import { Button } from '../Button'
@@ -338,6 +338,33 @@ export function SelectMenu<Value extends string>({
   const valueId = useId()
   const trigger = useRef<HTMLButtonElement>(null)
   const chosen = options.find((option) => option.value === value)
+  // The list renders its options while closed too: they are made again only when they change, so
+  // a key typed in a field beside a long list does not draw every option again.
+  const key = JSON.stringify(options)
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the options are read through their key.
+  const items = useMemo(
+    () =>
+      options.map((option) => (
+        <Select.Item
+          key={option.value}
+          value={option.value === '' ? EMPTY : option.value}
+          className={ITEM}
+          // The highlight is the focus mark of a list row; the app's outline would double it.
+          style={{ outline: 'none' }}
+        >
+          <Select.ItemIndicator className="absolute left-2.5 top-1/2 -translate-y-1/2">
+            <Check className="size-4 text-primary" aria-hidden="true" />
+          </Select.ItemIndicator>
+          <Select.ItemText asChild>
+            <span className="min-w-0 flex-1 break-words font-semibold">{option.label}</span>
+          </Select.ItemText>
+          {option.hint && (
+            <span className="shrink-0 text-xs text-muted-foreground">{option.hint}</span>
+          )}
+        </Select.Item>
+      )),
+    [key],
+  )
   return (
     <Select.Root
       value={value === '' ? (chosen ? EMPTY : '') : value}
@@ -379,27 +406,7 @@ export function SelectMenu<Value extends string>({
           }}
           className="z-50 max-h-[min(24rem,var(--radix-select-content-available-height))] min-w-[max(var(--radix-select-trigger-width),12rem)] max-w-[calc(100vw-1.5rem)] overflow-hidden rounded-xl border border-border bg-popover text-popover-foreground shadow-baziu-lg"
         >
-          <Select.Viewport className="p-1.5">
-            {options.map((option) => (
-              <Select.Item
-                key={option.value}
-                value={option.value === '' ? EMPTY : option.value}
-                className={ITEM}
-                // The highlight is the focus mark of a list row; the app's outline would double it.
-                style={{ outline: 'none' }}
-              >
-                <Select.ItemIndicator className="absolute left-2.5 top-1/2 -translate-y-1/2">
-                  <Check className="size-4 text-primary" aria-hidden="true" />
-                </Select.ItemIndicator>
-                <Select.ItemText asChild>
-                  <span className="min-w-0 flex-1 break-words font-semibold">{option.label}</span>
-                </Select.ItemText>
-                {option.hint && (
-                  <span className="shrink-0 text-xs text-muted-foreground">{option.hint}</span>
-                )}
-              </Select.Item>
-            ))}
-          </Select.Viewport>
+          <Select.Viewport className="p-1.5">{items}</Select.Viewport>
         </Select.Content>
       </Select.Portal>
     </Select.Root>

@@ -4,8 +4,7 @@
 import { type Agent, DEFAULT_PROFILE_ID } from '@bazilion/api-types'
 import { useRouter } from '@tanstack/react-router'
 import { UsersRound } from 'lucide-react'
-import { useRef, useState } from 'react'
-import { useActivity } from '../../../lib/activity'
+import { useCallback, useMemo, useRef, useState } from 'react'
 import { archiveAgent } from '../../../lib/agent-actions'
 import { RenameAgentDialog } from '../../agent/RenameAgentDialog'
 import { Button } from '../../Button'
@@ -22,16 +21,7 @@ import { TeamGroup } from './TeamGroup'
 import { useRailOrder } from './use-rail-order'
 
 export function Rail({ initialOpenGroups }: { initialOpenGroups: Record<string, boolean> }) {
-  const {
-    agents,
-    teams,
-    profiles,
-    teamTemplates,
-    agent: open,
-    team: inView,
-    search,
-  } = useWorkspace()
-  const activity = useActivity()
+  const { agents, teams, profiles, teamTemplates, agent: open, team: inView } = useWorkspace()
   const router = useRouter()
   const [spawnProfile, setSpawnProfile] = useState<string | null>(null)
   const [spawnTeam, setSpawnTeam] = useState<string | undefined>(undefined)
@@ -45,12 +35,19 @@ export function Rail({ initialOpenGroups }: { initialOpenGroups: Record<string, 
   const refocusNewButton = () => window.requestAnimationFrame(() => newButton.current?.focus())
 
   // The seeded default template and Team come first: the one-click path for a new install.
-  const sortedProfiles = sortProfiles(profiles)
+  const sortedProfiles = useMemo(() => sortProfiles(profiles), [profiles])
   // The owner's order, with a drag or a Move shown before the daemon has it.
   const order = useRailOrder(teams, agents)
   const sortedTeams = order.teams
   const template = teamTemplates.find((entry) => entry.id === spawnTemplate)
   const selectedId = open?.agent.id ?? null
+  const onOpenChange = useCallback((teamId: string, next: boolean) => {
+    setOpenGroups((current) => {
+      const merged = { ...current, [teamId]: next }
+      writeOpenGroupsCookie(merged)
+      return merged
+    })
+  }, [])
 
   return (
     <aside className="flex h-full flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-baziu-sm">
@@ -121,29 +118,30 @@ export function Rail({ initialOpenGroups }: { initialOpenGroups: Record<string, 
         )}
         {sortedTeams.map((team, index) => {
           const current = inView?.id === team.id
+          const members = order.membersOf(team.id)
+          const mine = open?.team.id === team.id
+          // A drag over this Team or one of its Agents: only this Team is drawn again.
+          const drop =
+            order.drop &&
+            (order.drop.id === team.id || members.some((agent) => agent.id === order.drop?.id))
+              ? order.drop
+              : null
           return (
             <TeamGroup
               key={team.id}
               team={team}
-              members={order.membersOf(team.id)}
+              members={members}
               current={current}
               isOpen={isGroupOpen(openGroups, team.id, current)}
-              onOpenChange={(next) => {
-                const merged = { ...openGroups, [team.id]: next }
-                writeOpenGroupsCookie(merged)
-                setOpenGroups(merged)
-              }}
-              openAgentId={open?.team.id === team.id ? open.agent.id : null}
-              selectedId={selectedId}
-              activity={activity}
-              panel={search.panel}
-              onRename={(agent) => setRenameTarget(agent)}
-              onArchive={(agent) => setArchiveTarget(agent)}
-              order={order}
-              onMoveUp={index > 0 ? () => order.moveTeam(team.id, -1) : undefined}
-              onMoveDown={
-                index < sortedTeams.length - 1 ? () => order.moveTeam(team.id, 1) : undefined
-              }
+              onOpenChange={onOpenChange}
+              openAgentId={mine ? (open?.agent.id ?? null) : null}
+              selectedId={members.some((agent) => agent.id === selectedId) ? selectedId : null}
+              drop={drop}
+              canMoveUp={index > 0}
+              canMoveDown={index < sortedTeams.length - 1}
+              actions={order.actions}
+              onRename={setRenameTarget}
+              onArchive={setArchiveTarget}
             />
           )
         })}

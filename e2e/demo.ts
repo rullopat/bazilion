@@ -685,6 +685,122 @@ export async function seedCompaction(
   return typeof first === 'string' ? first : ((first as { text?: string }[])[0]?.text ?? '')
 }
 
+/**
+ * A long conversation appended to an Agent's own, as turns write it: `turns` of a request, a few
+ * tool calls with their results, and a reply in Markdown; with `teammate`, every tenth turn also
+ * hands work to it and keeps a progress card. Its words are invented and the same every run.
+ * Returns how many replies it wrote.
+ */
+export async function seedLongConversation(
+  instance: Instance,
+  agentId: string,
+  turns: number,
+  { teammate }: { teammate?: string } = {},
+): Promise<number> {
+  const { selectedId } = await instance.api<{ selectedId: string | null }>(
+    `/api/agents/${agentId}/conversations?limit=1`,
+  )
+  if (!selectedId) throw new Error('the Agent has no conversation')
+  const file = join(instance.home, 'agents', agentId, 'sessions', `${selectedId}.jsonl`)
+  const last = readFileSync(file, 'utf8').trim().split('\n').at(-1) ?? '{}'
+  let parent = (JSON.parse(last) as { id?: string }).id ?? null
+  const words = 'launch notes sync offline release checklist theme review draft schedule'.split(' ')
+  const phrase = (n: number, from: number) =>
+    Array.from({ length: n }, (_, i) => words[(from + i * 7) % words.length]).join(' ')
+  const at = Date.now() - turns * 600_000
+  const lines: string[] = []
+  const add = (n: number, message: Record<string, unknown>) => {
+    const id = `long${n}`
+    const time = at + n * 60_000
+    lines.push(
+      JSON.stringify({
+        type: 'message',
+        id,
+        parentId: parent,
+        timestamp: new Date(time).toISOString(),
+        message: { ...message, timestamp: time },
+      }),
+    )
+    parent = id
+  }
+  const assistant = (content: unknown[], toolUse: boolean) => ({
+    role: 'assistant',
+    content,
+    api: 'openai-completions',
+    provider: 'lmstudio',
+    model: DEMO_MODEL,
+    usage: { input: 1200, output: 180, cacheRead: 0, cacheWrite: 0, totalTokens: 1380 },
+    stopReason: toolUse ? 'toolUse' : 'stop',
+  })
+  let n = 0
+  for (let turn = 0; turn < turns; turn++) {
+    add(n++, { role: 'user', content: [{ type: 'text', text: `${phrase(12, turn)}?` }] })
+    for (let call = 0; call < 2; call++) {
+      const id = `long${turn}x${call}`
+      add(
+        n++,
+        assistant(
+          [{ type: 'toolCall', id, name: 'read', arguments: { path: `notes/${turn}-${call}.md` } }],
+          true,
+        ),
+      )
+      add(n++, {
+        role: 'toolResult',
+        toolCallId: id,
+        toolName: 'read',
+        content: [{ type: 'text', text: phrase(40, turn + call) }],
+        isError: false,
+      })
+    }
+    if (teammate && turn % 10 === 0) {
+      const handoff = `long${turn}h`
+      const progress = `long${turn}p`
+      add(
+        n++,
+        assistant(
+          [
+            {
+              type: 'toolCall',
+              id: handoff,
+              name: 'send_message',
+              arguments: { to: teammate, text: `${phrase(10, turn)}.` },
+            },
+            {
+              type: 'toolCall',
+              id: progress,
+              name: 'progress',
+              arguments: {
+                task: `Launch step ${turn}`,
+                steps: [
+                  { step: 'Draft', state: 'done' },
+                  { step: 'Review', state: 'doing' },
+                  { step: 'Ship', state: 'todo' },
+                ],
+              },
+            },
+          ],
+          true,
+        ),
+      )
+      for (const [id, name] of [
+        [handoff, 'send_message'],
+        [progress, 'progress'],
+      ] as const)
+        add(n++, {
+          role: 'toolResult',
+          toolCallId: id,
+          toolName: name,
+          content: [{ type: 'text', text: 'Sent.' }],
+          isError: false,
+        })
+    }
+    const reply = `## ${phrase(3, turn)}\n\n${phrase(14, turn)}. **${phrase(2, turn + 1)}** ${phrase(9, turn + 2)}.\n\n- **${phrase(2, turn + 3)}**: ${phrase(8, turn)}\n- **${phrase(2, turn + 4)}**: ${phrase(8, turn + 1)}`
+    add(n++, assistant([{ type: 'text', text: reply }], false))
+  }
+  appendFileSync(file, `${lines.join('\n')}\n`)
+  return turns
+}
+
 export async function seedDemoHistory(instance: Instance, ids: DemoIds): Promise<void> {
   const memory = (key: string, content: string) =>
     instance.api(`/api/teams/launch/memory/${key}`, { method: 'PUT', body: { content } })

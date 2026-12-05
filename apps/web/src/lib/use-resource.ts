@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { errorMessage } from './api'
+import { same } from './kept'
 
 export interface Resource<T> {
   /** Undefined until the first load answers. */
@@ -14,7 +15,8 @@ export interface Resource<T> {
  * Load something from the daemon when a panel opens, and again whenever a dependency changes.
  * `load` gets a signal that aborts when the dependencies change or the component goes away.
  * A change of `refreshOn` (a turn ended) loads again keeping the data on screen, so the view does
- * not flash "Loading" or lose its scroll; a change of `deps` is another thing to show.
+ * not flash "Loading" or lose its scroll; a change of `deps` is another thing to show. An answer
+ * that comes back the same keeps the data as it was, so what is drawn from it is not drawn again.
  */
 export function useResource<T>(
   load: (signal: AbortSignal) => Promise<T>,
@@ -37,7 +39,7 @@ export function useResource<T>(
     try {
       const next = await loadRef.current(controller.signal)
       if (controller.signal.aborted) return
-      setData(next)
+      setData((previous) => (previous !== undefined && same(previous, next) ? previous : next))
       setError(null)
     } catch (cause) {
       if (controller.signal.aborted) return

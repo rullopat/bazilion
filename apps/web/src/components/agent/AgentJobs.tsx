@@ -4,9 +4,10 @@
 
 import type { Agent, Job, JobDetail, JobResponse, ListJobsResponse } from '@bazilion/api-types'
 import { SquareTerminal } from 'lucide-react'
-import { useState } from 'react'
-import { useActivity } from '../../lib/activity'
+import { memo, useCallback, useState } from 'react'
+import { useAgentActivity } from '../../lib/activity'
 import { api, errorMessage } from '../../lib/api'
+import { useKeptList } from '../../lib/kept'
 import type { Tone } from '../../lib/model-facts'
 import { useHydrated, useResource } from '../../lib/use-resource'
 import { Button } from '../Button'
@@ -26,9 +27,8 @@ function stateOf(job: Job): { label: string; tone: Tone } {
 }
 
 export function AgentJobs({ agent }: { agent: Agent }) {
-  const activity = useActivity()
   // A job that starts or ends changes the count, which loads the list again.
-  const running = activity.byAgent.get(agent.id)?.jobs ?? 0
+  const running = useAgentActivity(agent.id)?.jobs ?? 0
   const path = `/api/agents/${encodeURIComponent(agent.id)}/jobs`
   const data = useResource((signal) => api<ListJobsResponse>(path, { signal }), [path], {
     refreshOn: running,
@@ -60,7 +60,9 @@ export function JobsView({
   const [open, setOpen] = useState<string | null>(null)
   const [stopping, setStopping] = useState<Job | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const when = (at: number) => (hydrated ? new Date(at).toLocaleString() : '')
+  // A reload that brings a job again unchanged keeps it: its row is not drawn again.
+  const kept = useKeptList(jobs, (job) => job.id)
+  const toggle = useCallback((id: string) => setOpen((current) => (current === id ? null : id)), [])
 
   async function stop(job: Job) {
     setError(null)
@@ -94,43 +96,16 @@ export function JobsView({
           </CardEmpty>
         ) : (
           <CardList>
-            {jobs.map((job) => {
-              const state = stateOf(job)
-              return (
-                <ListRow
-                  key={job.id}
-                  title={<code className="font-mono text-[0.92em]">{job.command}</code>}
-                  chip={<Chip tone={state.tone}>{state.label}</Chip>}
-                  meta={
-                    <>
-                      <span>Started {when(job.startedAt)}</span>
-                      {job.endedAt && <span>Ended {when(job.endedAt)}</span>}
-                      <span>
-                        {job.sandbox === 'docker' ? 'In Docker' : 'On this computer'}, {job.cwd}
-                      </span>
-                    </>
-                  }
-                  actions={
-                    <>
-                      <Button
-                        variant="ghost"
-                        aria-expanded={open === job.id}
-                        onClick={() => setOpen(open === job.id ? null : job.id)}
-                      >
-                        {open === job.id ? 'Hide output' : 'Output'}
-                      </Button>
-                      {job.status === 'running' && (
-                        <Button variant="danger" onClick={() => setStopping(job)}>
-                          Stop
-                        </Button>
-                      )}
-                    </>
-                  }
-                >
-                  {open === job.id && <JobOutput id={job.id} status={job.status} />}
-                </ListRow>
-              )
-            })}
+            {kept.map((job) => (
+              <JobRow
+                key={job.id}
+                job={job}
+                open={open === job.id}
+                hydrated={hydrated}
+                onToggle={toggle}
+                onStop={setStopping}
+              />
+            ))}
           </CardList>
         )}
       </SetupCard>
@@ -192,3 +167,50 @@ function JobOutput({ id, status }: { id: string; status: Job['status'] }) {
     </div>
   )
 }
+
+/** One job, drawn again only when it or its output being shown changes. */
+const JobRow = memo(function JobRow({
+  job,
+  open,
+  hydrated,
+  onToggle,
+  onStop,
+}: {
+  job: Job
+  open: boolean
+  hydrated: boolean
+  onToggle: (id: string) => void
+  onStop: (job: Job) => void
+}) {
+  const state = stateOf(job)
+  const when = (at: number) => (hydrated ? new Date(at).toLocaleString() : '')
+  return (
+    <ListRow
+      title={<code className="font-mono text-[0.92em]">{job.command}</code>}
+      chip={<Chip tone={state.tone}>{state.label}</Chip>}
+      meta={
+        <>
+          <span>Started {when(job.startedAt)}</span>
+          {job.endedAt && <span>Ended {when(job.endedAt)}</span>}
+          <span>
+            {job.sandbox === 'docker' ? 'In Docker' : 'On this computer'}, {job.cwd}
+          </span>
+        </>
+      }
+      actions={
+        <>
+          <Button variant="ghost" aria-expanded={open} onClick={() => onToggle(job.id)}>
+            {open ? 'Hide output' : 'Output'}
+          </Button>
+          {job.status === 'running' && (
+            <Button variant="danger" onClick={() => onStop(job)}>
+              Stop
+            </Button>
+          )}
+        </>
+      }
+    >
+      {open && <JobOutput id={job.id} status={job.status} />}
+    </ListRow>
+  )
+})

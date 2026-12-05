@@ -14,8 +14,10 @@ import * as userQueue from '../../src/core/repos/user-queue.ts'
 import { registerAgent, unregisterAgent } from '../../src/lib/agent-cancel.ts'
 import {
   _resetRouterStateForTest,
+  heldUpdates,
   type ReplyApi,
   routeUpdate,
+  settleTelegramIngress,
 } from '../../src/lib/telegram/routing.ts'
 import { _resetSpawnStateForTest } from '../../src/lib/telegram/spawn-state.ts'
 import * as queueAdmission from '../../src/lib/user-queue.ts'
@@ -187,7 +189,10 @@ describe('routeUpdate classification', () => {
         { db: env.db, paths: env.paths, botToken: 'bot', api, chatId: CHAT_ID },
         update,
       )
-      expect(outcome).toMatchObject({ kind: 'agent_topic', queued: true })
+      // Downloaded off the update loop, then queued.
+      expect(outcome).toMatchObject({ kind: 'agent_topic_held' })
+      await settleTelegramIngress()
+      expect(heldUpdates(env.db)).toEqual([])
       expect(lookups).toBe(1)
       const item = userQueue.list(env.db, agent.id).items[0]
       if (!item) throw new Error('Expected retained input')
@@ -198,6 +203,58 @@ describe('routeUpdate classification', () => {
     } finally {
       vi.unstubAllGlobals()
     }
+  })
+
+  test('a slow download holds up only the messages after it in its topic', async () => {
+    const slow = spawnAgent(env.db, env.paths, { profileId: 'base', teamId: env.teamId })
+    const other = spawnAgent(env.db, env.paths, { profileId: 'base', teamId: env.teamId })
+    agentRepo.setTelegramTopicId(env.db, slow.id, 42)
+    agentRepo.setTelegramTopicId(env.db, other.id, 43)
+    const { api } = makeReplyApi()
+    api.getFile = async () => ({ file_path: 'voice/file_1.oga' })
+    // A 20 MB voice note on a slow line: its bytes come when the test says.
+    const download = Promise.withResolvers<Response>()
+    vi.stubGlobal('fetch', () => download.promise)
+    const deps = { db: env.db, paths: env.paths, botToken: 'bot', api, chatId: CHAT_ID }
+    const voice = messageUpdate({ updateId: 1, threadId: 42 })
+    ;(voice.message as never as { message_id: number }).message_id = 10
+    ;(voice.message as never as { voice: unknown }).voice = {
+      file_id: 'voice-1',
+      file_unique_id: 'v',
+      duration: 600,
+      file_size: 4,
+    }
+    const later = messageUpdate({ updateId: 3, threadId: 42, text: 'and this, after it' })
+    ;(later.message as never as { message_id: number }).message_id = 12
+
+    const routed = await Promise.race([
+      routeUpdate(deps, voice),
+      new Promise((resolve) => setTimeout(() => resolve('still downloading'), 1_000)),
+    ])
+    // The update loop goes on at once: the download is off it.
+    expect(routed).toMatchObject({ kind: 'agent_topic_held', agentId: slow.id })
+    expect(heldUpdates(env.db).map((update) => update.update_id)).toEqual([1])
+
+    // Another topic is not held up by it.
+    const elsewhere = messageUpdate({ updateId: 2, threadId: 43, text: 'meanwhile' })
+    ;(elsewhere.message as never as { message_id: number }).message_id = 11
+    expect(await routeUpdate(deps, elsewhere)).toMatchObject({
+      kind: 'agent_topic',
+      queued: true,
+    })
+    expect(userQueue.list(env.db, other.id).items.map((item) => item.text)).toEqual(['meanwhile'])
+    // A message after the voice note in its own topic waits for it, to keep their order.
+    expect(await routeUpdate(deps, later)).toMatchObject({ kind: 'agent_topic_held' })
+    expect(userQueue.list(env.db, slow.id).items).toEqual([])
+
+    download.resolve(new Response(new Uint8Array([1, 2, 3, 4])))
+    await settleTelegramIngress()
+    const queued = userQueue.list(env.db, slow.id).items
+    expect(queued.map((item) => [item.text, item.attachments.length])).toEqual([
+      ['', 1],
+      ['and this, after it', 0],
+    ])
+    expect(heldUpdates(env.db)).toEqual([])
   })
 
   test('non-message updates flow through with kind=non_message', async () => {

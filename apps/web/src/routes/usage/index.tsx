@@ -7,7 +7,7 @@ import {
 } from '@bazilion/api-types'
 import { createFileRoute, Link, useNavigate } from '@tanstack/react-router'
 import { BarChart3, Bot, Cpu, UsersRound } from 'lucide-react'
-import { type ReactNode, useEffect, useState } from 'react'
+import { memo, type ReactNode, useEffect, useState } from 'react'
 import { Button } from '../../components/Button'
 import { ManagePage } from '../../components/ManagePage'
 import { Segmented } from '../../components/Segmented'
@@ -191,81 +191,13 @@ function UsageBody({ report, period }: { report: UsageReport; period: Period }) 
                   <summary className="cursor-pointer text-muted-foreground">
                     The days as a table
                   </summary>
-                  <table className="mt-2 w-full text-left tabular-nums">
-                    <thead className="text-xs text-muted-foreground">
-                      <tr>
-                        <th className="py-1 font-medium">Day</th>
-                        <th className="py-1 font-medium">Spent</th>
-                        <th className="py-1 font-medium">Tokens</th>
-                        <th className="py-1 font-medium">Model calls</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {report.byDay.toReversed().map((day) => (
-                        <tr key={day.day} className="border-t border-border">
-                          <td className="py-1">{dayLabel(day.day, { year: 'numeric' })}</td>
-                          <td className="py-1">{formatCost(day.cost)}</td>
-                          <td className="py-1">{formatTokens(day.totalTokens)}</td>
-                          <td className="py-1">{day.calls}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                  <DaysTable days={report.byDay} />
                 </details>
                 {metric === 'cost' && peakDay(report, metric)}
               </CardBody>
             </SetupCard>
           )}
-          <Breakdown
-            id="usage-teams"
-            icon={<UsersRound className="size-5" />}
-            title="By Team"
-            description="Each Agent's use counts for the Team it is in now."
-            rows={report.byTeam.map((team) => ({
-              key: team.teamId,
-              title: (
-                <Link to="/usage" search={{ days: parseDays(period), team: team.teamId }}>
-                  {team.teamName}
-                </Link>
-              ),
-              totals: team,
-            }))}
-          />
-          <Breakdown
-            id="usage-agents"
-            icon={<Bot className="size-5" />}
-            title="By Agent"
-            description="Open one for only its use."
-            rows={report.byAgent.map((agent) => ({
-              key: agent.agentId,
-              title: (
-                <Link to="/usage" search={{ days: parseDays(period), agent: agent.agentId }}>
-                  {agent.agentName}
-                </Link>
-              ),
-              chip: agent.archived ? <Chip tone="neutral">Archived</Chip> : undefined,
-              meta: agent.teamName,
-              totals: agent,
-            }))}
-          />
-          <Breakdown
-            id="usage-models"
-            icon={<Cpu className="size-5" />}
-            title="By model"
-            description="Subscriptions and models on this computer cost nothing per use."
-            rows={report.byModel.map((model) => ({
-              key: `${model.provider}/${model.model}`,
-              title: <span className="break-all">{model.model}</span>,
-              chip:
-                model.billing === 'plan' ? (
-                  <Chip tone="neutral">Subscription</Chip>
-                ) : model.billing === 'local' ? (
-                  <Chip tone="neutral">This computer</Chip>
-                ) : undefined,
-              meta: model.providerName,
-              totals: model,
-            }))}
-          />
+          <Breakdowns report={report} period={period} />
         </>
       )}
     </>
@@ -385,3 +317,96 @@ function Breakdown({
     </SetupCard>
   )
 }
+
+/**
+ * The days as a table, drawn when the days change: not when the chart beside it switches between
+ * money and tokens.
+ */
+const DaysTable = memo(function DaysTable({ days }: { days: UsageReport['byDay'] }) {
+  return (
+    <table className="mt-2 w-full text-left tabular-nums">
+      <thead className="text-xs text-muted-foreground">
+        <tr>
+          <th className="py-1 font-medium">Day</th>
+          <th className="py-1 font-medium">Spent</th>
+          <th className="py-1 font-medium">Tokens</th>
+          <th className="py-1 font-medium">Model calls</th>
+        </tr>
+      </thead>
+      <tbody>
+        {days.toReversed().map((day) => (
+          <tr key={day.day} className="border-t border-border">
+            <td className="py-1">{dayLabel(day.day, { year: 'numeric' })}</td>
+            <td className="py-1">{formatCost(day.cost)}</td>
+            <td className="py-1">{formatTokens(day.totalTokens)}</td>
+            <td className="py-1">{day.calls}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  )
+})
+
+/** The Teams, the Agents and the models, drawn when the report changes. */
+const Breakdowns = memo(function Breakdowns({
+  report,
+  period,
+}: {
+  report: UsageReport
+  period: Period
+}) {
+  return (
+    <>
+      <Breakdown
+        id="usage-teams"
+        icon={<UsersRound className="size-5" />}
+        title="By Team"
+        description="Each Agent's use counts for the Team it is in now."
+        rows={report.byTeam.map((team) => ({
+          key: team.teamId,
+          title: (
+            <Link to="/usage" search={{ days: parseDays(period), team: team.teamId }}>
+              {team.teamName}
+            </Link>
+          ),
+          totals: team,
+        }))}
+      />
+      <Breakdown
+        id="usage-agents"
+        icon={<Bot className="size-5" />}
+        title="By Agent"
+        description="Open one for only its use."
+        rows={report.byAgent.map((agent) => ({
+          key: agent.agentId,
+          title: (
+            <Link to="/usage" search={{ days: parseDays(period), agent: agent.agentId }}>
+              {agent.agentName}
+            </Link>
+          ),
+          chip: agent.archived ? <Chip tone="neutral">Archived</Chip> : undefined,
+          meta: agent.teamName,
+          totals: agent,
+        }))}
+      />
+      <Breakdown
+        id="usage-models"
+        icon={<Cpu className="size-5" />}
+        title="By model"
+        description="Subscriptions and models on this computer cost nothing per use."
+        rows={report.byModel.map((model) => ({
+          key: `${model.provider}/${model.model}`,
+          title: <span className="break-all">{model.model}</span>,
+          chip:
+            model.billing === 'plan' ? (
+              <Chip tone="neutral">Subscription</Chip>
+            ) : model.billing === 'local' ? (
+              <Chip tone="neutral">This computer</Chip>
+            ) : undefined,
+          meta: model.providerName,
+          totals: model,
+        }))}
+      />
+    </>
+  )
+})

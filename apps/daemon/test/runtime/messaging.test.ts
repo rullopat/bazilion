@@ -175,6 +175,66 @@ test('a message sent with wake: false waits unread without waking its recipient'
   ).toEqual(['FYI: the API moved', 'please review'])
 })
 
+test('a message sent with reply: false wakes its recipient, and an answer to it waits quietly', async () => {
+  const a = makeAgent(env, 'A')
+  const b = makeAgent(env, 'B')
+  const host = createDbMessagingHost(env.db)
+  const fromA = messagingTools(host, a.agent.id)
+  const fromB = messagingTools(host, b.agent.id)
+  const sent = String(
+    await findHandler(fromA, 'send_message').invoke({
+      to: b.agent.id,
+      text: 'The owner will write to you directly about the brief.',
+      reply: false,
+    }),
+  )
+  // It is read now: its recipient wakes, told that no answer is asked.
+  expect(sent).toMatch(/^sent message \S+; the recipient reads it now; no reply asked$/)
+  expect(messageRepo.listRecipientsWithUnread(env.db)).toEqual([b.agent.id])
+  const [message] = messageRepo.drainUnreadForAgent(env.db, b.agent.id, null)
+  expect(messageRepo.deliveryOf(message?.payload ?? '')).toEqual({ wake: true, reply: false })
+
+  // Nothing will come back to wait for.
+  const id = sent.split(' ')[2]?.replace(/;$/, '') ?? ''
+  expect(id).toBe(message?.id)
+  await expect(findHandler(fromA, 'wait_for_reply').invoke({ message_id: id })).rejects.toThrow(
+    'asked for no reply',
+  )
+
+  // An answer sent anyway starts no turn of its sender's: it waits for its next one.
+  const answered = String(
+    await findHandler(fromB, 'send_message').invoke({
+      to: a.agent.id,
+      text: 'Noted, thanks.',
+      reply_to: id,
+    }),
+  )
+  expect(answered).toContain('asked for no reply, so yours waits for its sender')
+  expect(messageRepo.listRecipientsWithUnread(env.db)).toEqual([])
+  expect(messageRepo.unreadQuiet(env.db, a.agent.id).map((m) => m.replyTo)).toEqual([id])
+})
+
+test('an answer to an ordinary message still wakes its sender', async () => {
+  const a = makeAgent(env, 'A')
+  const b = makeAgent(env, 'B')
+  const host = createDbMessagingHost(env.db)
+  const sent = String(
+    await findHandler(messagingTools(host, a.agent.id), 'send_message').invoke({
+      to: b.agent.id,
+      text: 'Which CTA?',
+    }),
+  )
+  expect(sent).toMatch(/^sent message \S+; the recipient reads it now$/)
+  const id = sent.split(' ')[2]?.replace(/;$/, '') ?? ''
+  messageRepo.drainUnreadForAgent(env.db, b.agent.id, null)
+  await findHandler(messagingTools(host, b.agent.id), 'send_message').invoke({
+    to: a.agent.id,
+    text: 'The second one.',
+    reply_to: id,
+  })
+  expect(messageRepo.listRecipientsWithUnread(env.db)).toEqual([a.agent.id])
+})
+
 test('wait_for_reply waits for the replies to several messages and names the missing ones', async () => {
   const a = makeAgent(env, 'A')
   const b = makeAgent(env, 'B')

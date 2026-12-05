@@ -4,7 +4,7 @@
 
 import type { Team } from '@bazilion/api-types'
 import { Link, useRouter } from '@tanstack/react-router'
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { shortTime } from '../../lib/activity'
 import { parsePatch } from '../../lib/diff'
 import { changeSummary, unavailableMessage } from '../../lib/git-review-presentation'
@@ -56,8 +56,18 @@ export function ChangesView({ team }: { team: Team }) {
       // Storage is unavailable: the choice lasts for this page.
     }
   }
-  const select = (path: string) =>
-    void router.navigate({ to: '/', search: to({ file: path }), replace: true })
+  // The same for the life of the view: the rows of the list are not drawn again for a new one.
+  const latest = useRef({ router, to })
+  latest.current = { router, to }
+  const select = useCallback(
+    (path: string) =>
+      void latest.current.router.navigate({
+        to: '/',
+        search: latest.current.to({ file: path }),
+        replace: true,
+      }),
+    [],
+  )
   // Two columns of code need room: a narrow screen always gets one. So does a file that is only
   // on one side (new or deleted), where the other column would be empty.
   const roomy = useMediaQuery('(min-width: 768px)')
@@ -72,13 +82,26 @@ export function ChangesView({ team }: { team: Team }) {
     change?.status === 'added' || change?.status === 'untracked'
       ? /\.(md|markdown)$/i.test(change.path)
       : false
-  const added =
-    markdown && diff.data?.patch
-      ? parsePatch(diff.data.patch)
-          .lines.filter((line) => line.kind === 'add')
-          .map((line) => line.text)
-          .join('\n')
-      : null
+  const patch = diff.data?.patch
+  // Read once per file: not at each key typed in the review beside it.
+  const added = useMemo(
+    () =>
+      markdown && patch
+        ? parsePatch(patch)
+            .lines.filter((line) => line.kind === 'add')
+            .map((line) => line.text)
+            .join('\n')
+        : null,
+    [markdown, patch],
+  )
+  const preview = useMemo(
+    () => (reading && added !== null ? renderMd(added, hydrated) : ''),
+    [reading, added, hydrated],
+  )
+  const commentsHere = useMemo(
+    () => session.comments.filter((comment) => comment.path === selected),
+    [session.comments, selected],
+  )
 
   return (
     <FocusFrame
@@ -194,7 +217,8 @@ export function ChangesView({ team }: { team: Team }) {
                   <p role="alert" className="m-0 p-4 text-sm text-danger">
                     {diff.error}
                   </p>
-                ) : !diff.data ? (
+                ) : !diff.data || diff.data.path !== selected ? (
+                  // Another file's diff is not shown under this one's name while it loads.
                   <p role="status" className="m-0 p-4 text-sm text-muted-foreground">
                     Loading the diff…
                   </p>
@@ -208,12 +232,12 @@ export function ChangesView({ team }: { team: Team }) {
                   <div
                     className="md-content mx-auto max-w-[50rem] px-5 py-4 leading-[1.6] text-chocolate"
                     // biome-ignore lint/security/noDangerouslySetInnerHtml: marked output sanitized by DOMPurify.
-                    dangerouslySetInnerHTML={{ __html: renderMd(added, hydrated) }}
+                    dangerouslySetInnerHTML={{ __html: preview }}
                   />
                 ) : (
                   <Diff
                     patch={diff.data.patch}
-                    comments={session.comments.filter((comment) => comment.path === selected)}
+                    comments={commentsHere}
                     onAddComment={(line, note) =>
                       session.addComment({ path: selected, line, note })
                     }

@@ -1,5 +1,6 @@
 import { Check, Minus, X } from 'lucide-react'
-import { endpointLabel, hasEdge, OUTSIDE, type PolicyDocument } from '../../lib/team-policy'
+import { memo, useMemo, useRef } from 'react'
+import { hasEdge, labelAmong, OUTSIDE, type PolicyDocument } from '../../lib/team-policy'
 
 interface TeamPolicyMatrixProps {
   document: PolicyDocument
@@ -14,7 +15,26 @@ export function TeamPolicyMatrix({
   onSelect,
   onToggle,
 }: TeamPolicyMatrixProps) {
-  const actors = [...document.members.map((member) => member.key), OUTSIDE]
+  const actors = useMemo(
+    () => [...document.members.map((member) => member.key), OUTSIDE],
+    [document.members],
+  )
+  const members = document.members
+  const names = useMemo(
+    () => new Map(actors.map((key) => [key, labelAmong(members, key)])),
+    [actors, members],
+  )
+  // The cells hold these for good; they act with what this render has.
+  const latest = useRef({ onSelect, onToggle })
+  latest.current = { onSelect, onToggle }
+  const actions = useMemo(
+    () => ({
+      select: (id: string) => latest.current.onSelect(id),
+      toggle: (from: string, to: string, allowed: boolean) =>
+        latest.current.onToggle(from, to, allowed),
+    }),
+    [],
+  )
 
   return (
     <div className="h-full min-h-[420px] overflow-auto bg-ivory p-4 sm:p-6">
@@ -34,13 +54,13 @@ export function TeamPolicyMatrix({
               <th key={target} className="w-24 max-w-24 text-center normal-case tracking-normal">
                 <button
                   type="button"
-                  onClick={() => onSelect(target)}
+                  onClick={() => actions.select(target)}
                   className={`w-full truncate rounded-sm px-1 py-1 hover:bg-sapphire-glow ${
                     selectedId === target ? 'text-sapphire' : 'text-mocha'
                   }`}
-                  title={endpointLabel(document, target)}
+                  title={names.get(target)}
                 >
-                  {endpointLabel(document, target)}
+                  {names.get(target)}
                 </button>
               </th>
             ))}
@@ -48,51 +68,89 @@ export function TeamPolicyMatrix({
         </thead>
         <tbody>
           {actors.map((source) => (
-            <tr key={source}>
-              <th className="sticky left-0 z-10 max-w-40 bg-snow normal-case tracking-normal">
-                <button
-                  type="button"
-                  onClick={() => onSelect(source)}
-                  className={`w-full truncate rounded-sm px-1 py-1 text-left hover:bg-sapphire-glow ${
-                    selectedId === source ? 'text-sapphire' : 'text-mocha'
-                  }`}
-                  title={endpointLabel(document, source)}
-                >
-                  {endpointLabel(document, source)}
-                </button>
-              </th>
-              {actors.map((target) => {
-                const allowed = hasEdge(document, source, target)
-                const label = `${endpointLabel(document, source)} to ${endpointLabel(document, target)}`
-                return (
-                  <td key={target} className="h-14 p-1 text-center">
-                    {source !== target ? (
-                      <button
-                        type="button"
-                        onClick={() => onToggle(source, target, !allowed)}
-                        aria-pressed={allowed}
-                        aria-label={`${allowed ? 'Deny' : 'Allow'} ${label}`}
-                        title={`${allowed ? 'Allowed' : 'Not allowed'}: ${label}`}
-                        className={`mx-auto flex h-9 w-9 items-center justify-center rounded-md border transition-colors ${
-                          allowed
-                            ? 'border-sapphire bg-sapphire text-snow hover:bg-sapphire-deep'
-                            : 'border-frost bg-ivory text-mocha-light hover:border-rose-baziu hover:text-rose-baziu'
-                        }`}
-                      >
-                        {allowed ? <Check className="h-4 w-4" /> : <X className="h-4 w-4" />}
-                      </button>
-                    ) : (
-                      <span className="mx-auto flex h-9 w-9 items-center justify-center text-mocha-light">
-                        <Minus className="h-4 w-4" />
-                      </span>
-                    )}
-                  </td>
-                )
-              })}
-            </tr>
+            <MatrixRow
+              key={source}
+              source={source}
+              actors={actors}
+              names={names}
+              allowed={actors.filter((target) => hasEdge(document, source, target)).join('\n')}
+              selected={selectedId === source}
+              actions={actions}
+            />
           ))}
         </tbody>
       </table>
     </div>
   )
 }
+
+/**
+ * One sender's row, drawn again only when what it may send, its name or its being selected
+ * changes: one cell toggled draws its own row, not the whole table.
+ */
+const MatrixRow = memo(function MatrixRow({
+  source,
+  actors,
+  names,
+  allowed: allowedList,
+  selected,
+  actions,
+}: {
+  source: string
+  actors: readonly string[]
+  names: ReadonlyMap<string, string>
+  /** The receivers this row may message, one per line. */
+  allowed: string
+  selected: boolean
+  actions: {
+    select: (id: string) => void
+    toggle: (from: string, to: string, allowed: boolean) => void
+  }
+}) {
+  const allowedTo = new Set(allowedList.split('\n'))
+  const name = names.get(source) ?? source
+  return (
+    <tr>
+      <th className="sticky left-0 z-10 max-w-40 bg-snow normal-case tracking-normal">
+        <button
+          type="button"
+          onClick={() => actions.select(source)}
+          className={`w-full truncate rounded-sm px-1 py-1 text-left hover:bg-sapphire-glow ${
+            selected ? 'text-sapphire' : 'text-mocha'
+          }`}
+          title={name}
+        >
+          {name}
+        </button>
+      </th>
+      {actors.map((target) => {
+        const allowed = allowedTo.has(target)
+        const label = `${name} to ${names.get(target) ?? target}`
+        return (
+          <td key={target} className="h-14 p-1 text-center">
+            {source !== target ? (
+              <button
+                type="button"
+                onClick={() => actions.toggle(source, target, !allowed)}
+                aria-pressed={allowed}
+                aria-label={`${allowed ? 'Deny' : 'Allow'} ${label}`}
+                title={`${allowed ? 'Allowed' : 'Not allowed'}: ${label}`}
+                className={`mx-auto flex h-9 w-9 items-center justify-center rounded-md border transition-colors ${
+                  allowed
+                    ? 'border-sapphire bg-sapphire text-snow hover:bg-sapphire-deep'
+                    : 'border-frost bg-ivory text-mocha-light hover:border-rose-baziu hover:text-rose-baziu'
+                }`}
+              >
+                {allowed ? <Check className="h-4 w-4" /> : <X className="h-4 w-4" />}
+              </button>
+            ) : (
+              <span className="mx-auto flex h-9 w-9 items-center justify-center text-mocha-light">
+                <Minus className="h-4 w-4" />
+              </span>
+            )}
+          </td>
+        )
+      })}
+    </tr>
+  )
+})

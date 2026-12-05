@@ -1,5 +1,5 @@
 import type { ResultListResponse, TeamReviewResponse } from '@bazilion/api-types'
-import { useActivity } from '../../lib/activity'
+import { useTurnsEnded } from '../../lib/activity'
 import { api } from '../../lib/api'
 import { useResource } from '../../lib/use-resource'
 
@@ -12,7 +12,7 @@ export function useTeamCounts(teamId: string | undefined): {
   files: number | null
   repository: boolean | null
 } {
-  const { turnsEnded } = useActivity()
+  const turnsEnded = useTurnsEnded()
   const counts = useResource(
     async (signal) => {
       if (!teamId) return { changes: null, files: null, repository: null }
