@@ -289,35 +289,43 @@ function expiredLogin(): void {
   })
 }
 
-test('a refresh ends once no caller waits for it, and the next caller starts anew', async () => {
+test('a caller that stops leaves at once; the refresh goes on and its new token is kept', async () => {
   expiredLogin()
   const signals: AbortSignal[] = []
-  unansweredRefresh(signals)
+  let answer: ((credential: unknown) => void) | undefined
+  oauthMocks.refreshOpenAICodexToken.mockImplementation(
+    (_credential: unknown, signal: AbortSignal) =>
+      new Promise((resolve) => {
+        signals.push(signal)
+        answer = resolve
+      }),
+  )
   const turn = new AbortController()
   const search = new AbortController()
   const first = loadAccessToken(db, authToken, turn.signal)
   const second = loadAccessToken(db, authToken, search.signal)
   await vi.waitFor(() => expect(signals).toHaveLength(1))
 
-  // One caller stops: its wait ends at once, and the refresh goes on for the other.
+  // Both callers stop: their waits end at once, and the request to the token server goes on,
+  // since the server may already have rotated the refresh token it was sent.
   search.abort(new Error('search past its deadline'))
-  expect(await stateOf(second)).toBe('rejected: search past its deadline')
-  expect(signals[0]?.aborted).toBe(false)
-  expect(await stateOf(first)).toBe('pending')
-  // The last one stops: nobody needs the token, so the request to the token server ends.
   turn.abort(new Error('turn stopped'))
-  expect(signals[0]?.aborted).toBe(true)
+  expect(await stateOf(second)).toBe('rejected: search past its deadline')
   expect(await stateOf(first)).toBe('rejected: turn stopped')
+  expect(signals[0]?.aborted).toBe(false)
 
-  // A caller after that does not join the ended refresh: it starts its own.
-  const third = new AbortController()
-  const next = loadAccessToken(db, authToken, third.signal)
-  await vi.waitFor(() => expect(signals).toHaveLength(2))
-  expect(signals[1]?.aborted).toBe(false)
-  third.abort(new Error('stopped too'))
-  expect(await stateOf(next)).toBe('rejected: stopped too')
-  // Nothing was written over the stored login.
-  expect(getStatus(db, authToken).accountId).toBe('acct-expired')
+  // A caller meanwhile joins the same refresh rather than sending the old refresh token again.
+  const third = loadAccessToken(db, authToken)
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  expect(signals).toHaveLength(1)
+  // The answer comes: it is saved, and the caller still waiting gets it.
+  answer?.({
+    refresh: 'rotated-refresh-token',
+    access: fakeAccessJwt('acct-new'),
+    expires: Date.now() + 3_600_000,
+  })
+  expect(await third).toBe(fakeAccessJwt('acct-new'))
+  expect(getStatus(db, authToken).accountId).toBe('acct-new')
 })
 
 test('a caller already stopped does not start a refresh', async () => {
