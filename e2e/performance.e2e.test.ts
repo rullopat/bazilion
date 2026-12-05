@@ -13,7 +13,15 @@ import { seedLongConversation } from './demo.ts'
 import { connectStandIn, type Instance, startInstance } from './instance.ts'
 import { type LargeTeam, seedTeams } from './large.ts'
 import { type ModelServer, type Script, startModelServer } from './model-server.ts'
-import { expectNotRedrawn, installProbe, measure, measured, report, type Work } from './perf.ts'
+import {
+  expectNotRedrawn,
+  installProbe,
+  measure,
+  measured,
+  report,
+  turnOf,
+  type Work,
+} from './perf.ts'
 
 const MODEL = 'paper-coder-32b'
 /** Questions in one card, and steps in one turn: enough that drawing them all shows. */
@@ -114,8 +122,14 @@ test('the list of Agents draws only what changed: another Agent at work, choosin
   const rail = page.getByRole('navigation', { name: 'Teams and Agents' })
   await pw(rail.locator('a[aria-current="page"]')).toContainText(first.name)
 
-  const working = await measure(page, () => instance.chat(busy.id, 'Hello').then(() => {}), [RAIL])
-  expectNotRedrawn('Agent list', 'another Agent at work', items, RAIL, working)
+  const working = await measure(
+    page,
+    turnOf(page, busy.id, () => instance.chat(busy.id, 'Hello')),
+    [RAIL],
+  )
+  expectNotRedrawn('Agent list', 'another Agent at work', items, RAIL, working, {
+    perUpdate: true,
+  })
 
   const choosing = await measure(page, async () => {
     const row = rail.getByRole('link', { name: new RegExp(`^${second.name}`) })
@@ -215,10 +229,14 @@ test('a long conversation is not drawn again for each key typed, for another Age
   }, [inside])
   expectNotRedrawn('Conversation', 'typing in the composer', messages, inside, typing)
 
-  const elsewhere = await measure(page, async () => {
-    await instance.chat(other, 'Hello')
-  }, [inside])
-  expectNotRedrawn('Conversation', 'another Agent at work', messages, inside, elsewhere)
+  const elsewhere = await measure(
+    page,
+    turnOf(page, other, () => instance.chat(other, 'Hello')),
+    [inside],
+  )
+  expectNotRedrawn('Conversation', 'another Agent at work', messages, inside, elsewhere, {
+    perUpdate: true,
+  })
 
   const chat = page.waitForResponse(
     (response) => response.url().endsWith('/chat') && response.request().method() === 'POST',
@@ -263,13 +281,14 @@ test('the overview, a Team and its day, and the strip beside a view draw only th
   const overview = 'section[aria-label="Overview"] ul.grid'
   await pw(page.locator(overview)).toBeVisible()
   const shown = await page.locator(`${overview} > li`).count()
-  const atWork = () => instance.chat(busy.id, 'Hello').then(() => {})
+  const atWork = turnOf(page, busy.id, () => instance.chat(busy.id, 'Hello'))
   expectNotRedrawn(
     'Overview',
     'another Agent at work (the Teams)',
     shown,
     overview,
     await measure(page, atWork, [overview]),
+    { perUpdate: true },
   )
 
   await session.go(`/?team=${crew.id}`, 1500)
@@ -284,6 +303,7 @@ test('the overview, a Team and its day, and the strip beside a view draw only th
     events,
     day,
     await measure(page, atWork, [day]),
+    { perUpdate: true },
   )
   const members = await page.locator(`${home} > div > ul > li`).count()
   expectNotRedrawn(
@@ -292,6 +312,7 @@ test('the overview, a Team and its day, and the strip beside a view draw only th
     members,
     `${home} > div > ul`,
     await measure(page, atWork, [`${home} > div > ul`]),
+    { perUpdate: true },
   )
 
   await session.go(`/?team=${crew.id}&view=files`, 1500)
@@ -304,6 +325,7 @@ test('the overview, a Team and its day, and the strip beside a view draw only th
     avatars,
     strip,
     await measure(page, atWork, [strip]),
+    { perUpdate: true },
   )
   expect(session.problems).toEqual([])
 })
@@ -323,8 +345,14 @@ test('the conversation menu with many conversations draws only what changed', as
     await page.getByRole('menuitem', { name: /Show older/ }).click()
   const items = await page.locator(`${menu} a[role="menuitem"]`).count()
   expect(items, 'conversations listed').toBeGreaterThan(60)
-  const working = await measure(page, () => instance.chat(busy.id, 'Hello').then(() => {}), [menu])
-  expectNotRedrawn('Conversation menu', 'another Agent at work', items, menu, working)
+  const working = await measure(
+    page,
+    turnOf(page, busy.id, () => instance.chat(busy.id, 'Hello')),
+    [menu],
+  )
+  expectNotRedrawn('Conversation menu', 'another Agent at work', items, menu, working, {
+    perUpdate: true,
+  })
   const keys = await measure(page, async () => {
     for (let key = 0; key < 10; key++) await page.keyboard.press('ArrowDown')
   }, [menu])
@@ -547,6 +575,7 @@ test('a turn run elsewhere sends the open conversation only what it adds, and it
     work: {
       drawn: 0,
       within: {},
+      most: {},
       rebuilt: {},
       parsed: 0,
       interactions: [],

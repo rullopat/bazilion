@@ -23,6 +23,8 @@ const PROBE = `(() => {
     frames: [],
     events: new Map(),
     lastCommit: 0,
+    most: {},
+    heard: [],
   }
   window.__perf = perf
   const walk = (fiber, inside) => {
@@ -50,12 +52,56 @@ const PROBE = `(() => {
     inject: () => 1,
     onCommitFiberRoot: (_id, root) => {
       perf.lastCommit = performance.now()
+      const before = { ...perf.within }
       walk(root.current, [])
+      for (const selector of Object.keys(perf.within)) {
+        const now = perf.within[selector] - (before[selector] ?? 0)
+        if (now > (perf.most[selector] ?? 0)) perf.most[selector] = now
+      }
     },
     onPostCommitFiberRoot() {},
     onCommitFiberUnmount() {},
     setStrictMode() {},
   }
+  // What the live feed tells the page of each Agent, as it arrives.
+  const Source = window.EventSource
+  window.EventSource = class extends Source {
+    constructor(...args) {
+      super(...args)
+      this.addEventListener('activity', (message) => {
+        try {
+          perf.heard.push(JSON.parse(message.data).agents ?? [])
+        } catch {}
+      })
+    }
+  }
+  const heardOf = (agentId) => {
+    for (let at = perf.heard.length - 1; at >= 0; at--) {
+      const found = perf.heard[at].find((activity) => activity.agentId === agentId)
+      if (found) return found
+    }
+    return null
+  }
+  // When the Agent's conversation last moved on, once the page has heard of the Agent at all.
+  perf.lastActivity = (agentId) =>
+    new Promise((resolve) => {
+      const look = () => {
+        const now = heardOf(agentId)
+        if (now) resolve(now.lastActivityAt)
+        else setTimeout(look, 50)
+      }
+      look()
+    })
+  // The page has heard that a turn of the Agent ended: idle, its conversation moved on.
+  perf.turnEnded = (agentId, before) =>
+    new Promise((resolve) => {
+      const look = () => {
+        const now = heardOf(agentId)
+        if (now && !now.working && now.lastActivityAt !== before) resolve()
+        else setTimeout(look, 50)
+      }
+      look()
+    })
   const parse = DOMParser.prototype.parseFromString
   DOMParser.prototype.parseFromString = function (...args) {
     perf.parsed++
@@ -78,6 +124,7 @@ const PROBE = `(() => {
     perf.parsed = 0
     perf.frames = []
     perf.events = new Map()
+    perf.most = {}
   }
   // Settled: no commit for a while, and two frames painted after the last.
   perf.settled = (quietMs) =>
@@ -95,6 +142,7 @@ const PROBE = `(() => {
     parsed: perf.parsed,
     frames: [...perf.frames],
     events: [...perf.events.values()],
+    most: { ...perf.most },
   })
 })()`
 
@@ -108,6 +156,8 @@ export interface Work {
   drawn: number
   /** Components drawn inside each part of the page named by its selector. */
   within: Record<string, number>
+  /** The most components drawn inside each part in one update (one commit). */
+  most: Record<string, number>
   /**
    * Elements and texts made again inside each part, by a render above them, or new: what shows
    * the work of a list whose rows are plain markup, which `within` does not count.
@@ -142,10 +192,12 @@ export async function measure(
     parsed: number
     frames: number[]
     events: number[]
+    most: Record<string, number>
   }
   return {
     drawn: read.drawn,
     within: Object.fromEntries(within.map((selector) => [selector, read.within[selector] ?? 0])),
+    most: Object.fromEntries(within.map((selector) => [selector, read.most[selector] ?? 0])),
     rebuilt: Object.fromEntries(within.map((selector) => [selector, read.rebuilt[selector] ?? 0])),
     parsed: read.parsed,
     interactions: read.events.sort((a, b) => b - a),
@@ -177,10 +229,26 @@ export interface Measured {
 export const measured: Measured[] = []
 
 /**
+ * A turn of `agentId`, which `turn` runs through the API, until the page has heard from the live
+ * feed that it ended. What the end of a turn changes on the page (what is loaded again then) is
+ * counted on every computer, however late in the turn the feed tells it.
+ */
+export function turnOf(page: Page, agentId: string, turn: () => Promise<unknown>) {
+  return async (): Promise<void> => {
+    const id = JSON.stringify(agentId)
+    const before = await page.evaluate(`window.__perf.lastActivity(${id})`)
+    await turn()
+    await page.evaluate(`window.__perf.turnEnded(${id}, ${JSON.stringify(before)})`)
+  }
+}
+
+/**
  * Record what an interaction did beside a collection of `items`, and expect it drew fewer
  * components inside the collection than the collection has items: one item's worth, or none.
- * An interaction of several keys or moves (`times`) is counted per key or move. With `rebuilt`,
- * the elements made again count, for a list whose rows are plain markup.
+ * An interaction of several keys or moves (`times`) is counted per key or move. Another Agent at
+ * work (`perUpdate`) is counted per update the page took in: how many it hears of the turn
+ * (started, a step, ended) depends on how long the turn takes beside the feed's pace. With
+ * `rebuilt`, the elements made again count, for a list whose rows are plain markup.
  */
 export function expectNotRedrawn(
   surface: string,
@@ -188,9 +256,13 @@ export function expectNotRedrawn(
   items: number,
   inside: string,
   work: Work,
-  { times = 1, rebuilt = false }: { times?: number; rebuilt?: boolean } = {},
+  {
+    times = 1,
+    rebuilt = false,
+    perUpdate = false,
+  }: { times?: number; rebuilt?: boolean; perUpdate?: boolean } = {},
 ): void {
-  const drawnInside = (rebuilt ? work.rebuilt : work.within)[inside] ?? 0
+  const drawnInside = (rebuilt ? work.rebuilt : perUpdate ? work.most : work.within)[inside] ?? 0
   measured.push({
     surface,
     interaction,
@@ -199,7 +271,10 @@ export function expectNotRedrawn(
     rebuiltInside: work.rebuilt[inside] ?? 0,
     work,
   })
-  expect(drawnInside / times, `${surface}: drawn inside while ${interaction}`).toBeLessThan(items)
+  expect(
+    drawnInside / times,
+    `${surface}: drawn inside${perUpdate ? ' in one update' : ''} while ${interaction}`,
+  ).toBeLessThan(items)
 }
 
 /**

@@ -24,7 +24,7 @@ import {
   writeUsage,
 } from './large.ts'
 import { type ModelServer, type Script, startModelServer } from './model-server.ts'
-import { expectNotRedrawn, installProbe, measure, report } from './perf.ts'
+import { expectNotRedrawn, installProbe, measure, report, turnOf } from './perf.ts'
 
 const MODEL = 'paper-coder-32b'
 /** A local server's long list, as LM Studio lists every model it has downloaded. */
@@ -91,7 +91,8 @@ const agentOf = (index: number, at = 0) => {
 }
 
 /** Another Agent's turn: the activity it raises, and the reloads its end brings. */
-const atWork = (agentId: string) => () => instance.chat(agentId, 'Hello').then(() => {})
+const atWork = (page: Page, agentId: string) =>
+  turnOf(page, agentId, () => instance.chat(agentId, 'Hello'))
 
 async function selectedConversation(agentId: string): Promise<string> {
   const { selectedId } = await instance.api<{ selectedId: string }>(
@@ -120,7 +121,8 @@ test('Files draws only the tile that changes: another Agent at work, choosing a 
     'another Agent at work',
     tiles,
     view,
-    await measure(page, atWork(agentOf(0, 1).id), [view]),
+    await measure(page, atWork(page, agentOf(0, 1).id), [view]),
+    { perUpdate: true },
   )
   const choosing = await measure(page, async () => {
     await page.locator(`${view} figure`).nth(5).getByRole('link').first().click()
@@ -211,7 +213,8 @@ test('the requests to the model draw only the bar or row that changes', async ()
     'another Agent at work',
     REQUESTS,
     sheet,
-    await measure(page, atWork(agentOf(1, 1).id), [sheet]),
+    await measure(page, atWork(page, agentOf(1, 1).id), [sheet]),
+    { perUpdate: true },
   )
   const picking = await measure(page, async () => {
     await page.locator(`${bars} button`).nth(30).click()
@@ -241,12 +244,15 @@ test('Connections draws only what changes: another Agent at work, one permission
   await session.go(`/?team=${team.id}&view=connections`, 2000)
   const view = `section[aria-label="Connections of ${team.name}"]`
   await pw(page.locator('.react-flow__node').nth(ids.length - 1)).toBeVisible({ timeout: 20_000 })
+  // The map itself: the bar above it is drawn again when the Team's messages are read again.
+  const map = `${view} .react-flow`
   expectNotRedrawn(
     'Connections map',
     'another Agent at work',
     ids.length,
-    view,
-    await measure(page, atWork(agentOf(3).id), [view]),
+    map,
+    await measure(page, atWork(page, agentOf(3).id), [map]),
+    { perUpdate: true },
   )
   await page.getByRole('group', { name: 'Show as' }).getByRole('button', { name: 'Table' }).click()
   const table = `${view} table`
@@ -333,7 +339,7 @@ test('the shared memory, schedules, mailbox and jobs sheets draw only the row th
     read.push(Array.isArray(body) ? body.length : (body?.notes?.length ?? 0))
   }
   page.on('response', onNotes)
-  await atWork(agentOf(4, 3).id)()
+  await atWork(page, agentOf(4, 3).id)()
   await page.waitForTimeout(1_000)
   page.off('response', onNotes)
   expect(read.length, 'the notes read again after the turn').toBeGreaterThan(0)
@@ -387,7 +393,8 @@ test('the shared memory, schedules, mailbox and jobs sheets draw only the row th
     'another Agent at work',
     JOBS,
     jobs,
-    await measure(page, atWork(agentOf(4, 2).id), [jobs]),
+    await measure(page, atWork(page, agentOf(4, 2).id), [jobs]),
+    { perUpdate: true },
   )
   const output = await measure(page, async () => {
     await page.locator(jobs).getByRole('button', { name: 'Output' }).nth(2).click()

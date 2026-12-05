@@ -4,7 +4,8 @@
 
 import { useMemo, useRef } from 'react'
 
-const same = (a: unknown, b: unknown) => a === b || JSON.stringify(a) === JSON.stringify(b)
+/** Whether `b` came back as `a` was: the same object, or the same content. */
+export const same = (a: unknown, b: unknown) => a === b || JSON.stringify(a) === JSON.stringify(b)
 
 /** `items` with each one that came back the same (by `key`) kept as it was, and the list too. */
 export function useKeptList<T>(items: readonly T[], key: (item: T) => string): T[] {
