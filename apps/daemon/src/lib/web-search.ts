@@ -84,7 +84,8 @@ export interface WebSearchHostOptions {
   env: () => NodeJS.ProcessEnv
   /** The Agent's model, `provider:id`; hosted search runs on it. */
   model: string
-  codexToken: () => Promise<string>
+  /** The ChatGPT token; a refresh is waited for until `signal` aborts. */
+  codexToken: (signal?: AbortSignal) => Promise<string>
   signal: AbortSignal
   /** Tests replace the network. */
   fetch?: typeof fetch
@@ -412,7 +413,7 @@ async function hostedSearch(
   const output = await responsesStream(
     codex ? CODEX_RESPONSES_URL : OPENAI_RESPONSES_URL,
     codex
-      ? codexHeaders(await opts.codexToken())
+      ? codexHeaders(await opts.codexToken(signal))
       : { authorization: `Bearer ${env.OPENAI_API_KEY ?? ''}` },
     {
       model: parseModelString(opts.model).modelId,

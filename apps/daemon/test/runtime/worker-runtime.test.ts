@@ -288,6 +288,7 @@ describe('minimal worker runtime', () => {
       messagingHost: hosts.messagingHost,
       userMdHost: hosts.userMdHost,
       fileSink: async () => ({ resultId: 'fixture-result' }),
+      readFile: () => Buffer.alloc(0),
       env: {},
     }
     const names = createBazilionCustomTools(base).map((tool) => tool.name)

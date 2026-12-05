@@ -404,7 +404,7 @@ export function webFetchTool(opts?: WebFetchOpts): ToolHandler {
     def: {
       name: 'web_fetch',
       description:
-        'Fetch a URL and return its readable content. HTML is extracted via Readability and converted to markdown. When the primary extraction returns near-empty content from a 2xx HTML page (typical of JS-only shells), the tool automatically retries via Firecrawl if FIRECRAWL_API_KEY is configured. Results without headers are cached for 15 minutes. headers sends request headers, for an API that needs a key: write one of your secrets as {{secret:NAME}} and it is filled in, only for the hosts that secret is for.',
+        'Fetch a URL and return its readable content. HTML is extracted via Readability and converted to markdown. When the primary extraction returns near-empty content from a 2xx HTML page (typical of JS-only shells), the tool automatically retries via Firecrawl if FIRECRAWL_API_KEY is configured (never for a fetch with headers). Results without headers are cached for 15 minutes. headers sends request headers, for an API that needs a key: write one of your secrets as {{secret:NAME}} and it is filled in, only for the hosts that secret is for.',
       parameters: {
         type: 'object',
         properties: {
@@ -486,7 +486,11 @@ export function webFetchTool(opts?: WebFetchOpts): ToolHandler {
         // Firecrawl fallback: only meaningful for HTML pages where the
         // primary extractor collapsed. Skip JSON / plain-text bodies and
         // skip when extraction already produced something substantial.
+        // Never for a request with headers: its page is one that needs the
+        // Agent's key (an internal API, a login), which Firecrawl would fetch
+        // without it, a third party told the address and a credit spent.
         if (
+          cacheable &&
           isHtml &&
           extracted.text.length < FIRECRAWL_FALLBACK_THRESHOLD &&
           env.FIRECRAWL_API_KEY

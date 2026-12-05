@@ -89,13 +89,18 @@ test('hosted search returns the model’s answer and its cited sources', async (
         .join(''),
     )
   const fetcher = vi.fn<typeof fetch>(async () => stream([answer]))
+  const turn = new AbortController()
+  const tokenWaits: Array<AbortSignal | undefined> = []
   const host = (backend: 'openai' | 'openai-codex') =>
     createWebSearchHost({
       backend,
       env: () => ({ OPENAI_API_KEY: 'sk-search' }),
       model: `${backend}:gpt-6-astra`,
-      codexToken: async () => 'codex-token',
-      signal: new AbortController().signal,
+      codexToken: async (signal) => {
+        tokenWaits.push(signal)
+        return 'codex-token'
+      },
+      signal: turn.signal,
       fetch: fetcher,
     })
   const output = await host('openai').search({ query: 'Artemis II' })
@@ -124,6 +129,11 @@ test('hosted search returns the model’s answer and its cited sources', async (
   const text = await webSearchTool({ search: async () => output }).invoke({ query: 'x' })
   expect(text).toContain('Answer (openai search):')
   expect(text).toContain('Sources:\n1. NASA\n   https://www.nasa.gov/artemis-ii/')
+  // Waiting for a ChatGPT token ends with the search: the turn stopped, or past its deadline.
+  expect(tokenWaits).toHaveLength(1)
+  expect(tokenWaits[0]?.aborted).toBe(false)
+  turn.abort()
+  expect(tokenWaits[0]?.aborted).toBe(true)
 })
 
 test('a backend error carries the provider’s own status and message', async () => {

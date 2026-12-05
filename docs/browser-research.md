@@ -31,10 +31,9 @@ keep the default.
   Chrome itself, since nobody can approve that in a helper's turn.
 - Your Chrome is reached when the Agent switches, so a Chrome without Bazilion's extension
   connected says so then.
-- An Agent works in one browser at a time: switching closes the other one; its profile and logins
-  stay. While a helper has a call running in one, a call of another turn in the other is refused,
-  and the Agent tries again once it is done. **Browser** in the Agent's side panel names the one
-  it is using.
+- An Agent's own browser and its tabs in your Chrome stay open side by side: one conversation can
+  work in your Chrome while another, or a helper, works in its own browser, and moving between
+  them closes neither. **Browser** in the Agent's side panel names the one it used last.
 
 ## Which browser
 
@@ -70,18 +69,20 @@ names them, and `npx playwright install-deps chromium` installs them.
   `reset: true` or the tab closes.
 - `browser_pdf` saves the page as a PDF, and a file a page downloads is saved: both with the
   Agent's uploads (`uploads/browser/` in its folder, `/inputs/browser/` in Docker), and the result
-  says where.
+  says where. `deliver_file` sends one to you by that path.
 - [Helpers](agent-engine.md#helpers) browse at the same time as their Agent, in its one browser,
   each in tabs of its own: a helper lists, reads and acts only on the tabs it opened and those
-  their pages opened, with its own snapshot, console, requests, errors and downloads, and never on
-  another's. One's long `browser_wait` holds up no other. A helper's tabs close when it ends; the
-  Agent's own turns share theirs from turn to turn.
-- A browser idle for `BAZILION_BROWSER_IDLE_MS` is stopped. At most `BAZILION_BROWSER_MAX_SESSIONS`
-  browsers run at once; when another Agent needs one, the least recently used idle browser is
-  stopped. A call left unanswered for two minutes (a hung page) closes the tabs of the turn or
-  helper that made it, and so does stopping that turn while an action runs; the next call opens a
-  tab again, and the others go on. A browser that does not even close them in as long again is
-  stopped, and the next call starts it again.
+  their pages opened (a pop-up too whose page closed at once), with its own snapshot, console,
+  requests, errors and downloads, and never on another's. One's long `browser_wait` holds up no
+  other. A helper's tabs close when it ends; the Agent's own turns share theirs from turn to turn.
+- A browser idle for `BAZILION_BROWSER_IDLE_MS` is stopped, and an Agent's tabs in your Chrome
+  idle that long are closed. At most `BAZILION_BROWSER_MAX_SESSIONS` of the Agents' own browsers
+  run at once; when another Agent needs one, the least recently used idle browser is stopped.
+  Agents' tabs in your Chrome do not count: they start no browser. A call left unanswered for two
+  minutes (a hung page) closes the tabs of the turn or helper that made it, and so does stopping
+  that turn while an action runs; the next call opens a tab again, and the others go on. A
+  browser that does not even close them in as long again is stopped, and the next call starts it
+  again.
 
 ## Settings
 
@@ -98,12 +99,13 @@ are under **More settings**, or with `bazilion config set <KEY> <value>`:
 | `BAZILION_BROWSER_HEADLESS` | `true` | `false` opens a visible window on the desktop the daemon runs in. Not used with a running browser. |
 | `BAZILION_BROWSER_ALLOW_PRIVATE_NETWORK` | `false` | Let pages reach loopback and private addresses by turning the SSRF proxy off. Local development only. |
 | `BAZILION_BROWSER_IDLE_MS` | `900000` | Stop a browser after this much inactivity (15 minutes). |
-| `BAZILION_BROWSER_MAX_SESSIONS` | `4` | Browsers running at the same time. |
+| `BAZILION_BROWSER_MAX_SESSIONS` | `4` | Agents' own browsers running at the same time; their tabs in your Chrome do not count. |
 
-Changes apply from the Agent's next turn. A new executable, `BAZILION_BROWSER_HEADLESS`,
-`BAZILION_BROWSER`, `BAZILION_BROWSER_ATTACH_URL`, `BAZILION_BROWSER_TAB_GROUPS` or
-`BAZILION_BROWSER_ALLOW_PRIVATE_NETWORK` value restarts a running browser at its next action; the
-other settings need no restart.
+Changes apply from the Agent's next turn. A new executable, `BAZILION_BROWSER_HEADLESS` or
+`BAZILION_BROWSER_ALLOW_PRIVATE_NETWORK` value restarts an Agent's own browser at its next action,
+and a new `BAZILION_BROWSER_ATTACH_URL`, `BAZILION_BROWSER_TAB_GROUPS` or
+`BAZILION_BROWSER_ALLOW_PRIVATE_NETWORK` value reopens its tabs in your Chrome; the other settings
+need no restart.
 
 To sign an Agent in to a site in its own browser, set `BAZILION_BROWSER_HEADLESS=false`, let the
 Agent open the site, and sign in in the window that appears. The login stays in that Agent's

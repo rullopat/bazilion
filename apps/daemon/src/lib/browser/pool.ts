@@ -1,21 +1,24 @@
-// One persistent browser per agent (or, with BAZILION_BROWSER=chrome, one set of tabs per agent in a
-// browser that is already running), held in the daemon's resource registry so
-// cookies, logins and open tabs survive across turns. The worker's `browser_*`
-// tools reach it over IPC (`host.ts`); every call runs here.
+// One persistent browser per agent, and beside it one set of tabs per agent in the owner's running
+// Chrome (BAZILION_BROWSER=chrome, or a conversation switched to it), held in the daemon's resource
+// registry so cookies, logins and open tabs survive across turns. A conversation works in one of
+// the two; moving between conversations that use either closes neither. The worker's `browser_*`
+// tools reach them over IPC (`host.ts`); every call runs here.
 //
-// Inside the one browser, each helper works in tabs of its own (a lane): the tabs it opens and
-// those their pages open, with its own active tab, snapshot, console, requests, errors and
-// downloads. The Agent's own turns, one at a time, share the main lane, which also takes the tabs
-// nobody opened for a lane (the first one of a new browser, one opened by hand in its window, a
-// pop-up whose opener closed before it was reported: see `watch`). A turn never lists, reads or
-// acts on another lane's tabs. Calls run one at a time per lane, so that one helper's long
-// `browser_wait` holds up nobody else; starting the browser runs one at a time per agent. A
-// helper's tabs close when its turn ends, and a call still queued in its lane is refused.
+// Inside each, a helper works in tabs of its own (a lane): the tabs it opens and those their
+// pages open, with its own active tab, snapshot, console, requests, errors and downloads. The
+// Agent's own turns, one at a time, share the main lane, which also takes the tabs nobody opened
+// for a lane (the first one of a new browser, one opened by hand in its window). A pop-up goes to
+// the lane of the tab that opened it, also when that tab closed before the pop-up was reported
+// (`placeOpened`). A turn never lists, reads or acts on another lane's tabs. Calls run one at a
+// time per lane, so that one helper's long `browser_wait` holds up nobody else; starting the
+// browser runs one at a time per agent. A helper's tabs close when its turn ends, and a call still
+// queued in its lane is refused.
 // While the daemon stops, tabs in the owner's Chrome are left open rather than closed.
 //
 // A browser quits when idle for BAZILION_BROWSER_IDLE_MS, when the pool needs room (least
-// recently used idle browser first), when the browser settings change, on operator stop or
-// reset, and at daemon shutdown. A call that hangs, or whose turn is stopped mid-call, closes its
+// recently used idle browser first; only the Agents' own browsers count, since tabs in the owner's
+// Chrome run no process of Bazilion's), when its settings change, on operator stop or reset, and
+// at daemon shutdown. A call that hangs, or whose turn is stopped mid-call, closes its
 // lane's tabs instead, which ends what hangs in them; a browser that cannot even close them hangs
 // as a whole and quits. Its profile stays on disk until a reset or the agent's deletion.
 
@@ -88,6 +91,8 @@ export interface BrowserSession {
   agentId: string
   /** The settings the browser was launched with; a change relaunches it. */
   key: string
+  /** The Agent's tabs in the owner's Chrome, not a browser of its own. */
+  attached: boolean
   browser: AgentBrowser
   lastUsedAt: number
   idleMs: number
@@ -119,7 +124,8 @@ export interface BrowserSession {
 
 // One browser call at a time per lane (`laneKey`), and one launch, stop or reset per agent.
 const queues = new Map<string, Promise<unknown>>()
-// Browsers still quitting: a relaunch on the same profile waits for them.
+// Browsers still quitting (`slotKey`): a relaunch on the same profile, or in the same Chrome, waits
+// for them.
 const closing = new Map<string, Promise<void>>()
 /** The last failed launch of an agent's browser, for the owner's browser status. */
 interface LaunchError {
@@ -133,7 +139,23 @@ interface LaunchError {
 
 // The last failed launch per agent, reported by the browser status.
 const launchErrors = new Map<string, LaunchError>()
+/** The Agents' own browsers being started, which count against the limit as running ones do. */
 let launching = 0
+
+/** An agent's sessions of one kind: its own browser, or its tabs in the owner's Chrome. */
+function sessionsOf(attached: boolean): Map<string, BrowserSession> {
+  return attached ? resources().attached : resources().browsers
+}
+
+/** Both of an agent's sessions that exist: its own browser and its tabs in the owner's Chrome. */
+function sessionsOfAgent(agentId: string): BrowserSession[] {
+  return [resources().browsers.get(agentId), resources().attached.get(agentId)].filter(
+    (session): session is BrowserSession => session !== undefined,
+  )
+}
+
+/** Where an agent's session of one kind is waited for while it quits (`closing`). */
+const slotKey = (agentId: string, attached: boolean) => (attached ? `${agentId}\nyours` : agentId)
 
 function serialize<T>(key: string, work: () => Promise<T>): Promise<T> {
   const run = (queues.get(key) ?? Promise.resolve()).then(work)
@@ -254,10 +276,8 @@ function watch(session: BrowserSession, page: Page): void {
       },
     )
   }
-  // Playwright reports a pop-up only while its opener is open. One whose opener closed first (a
-  // page that opens a window and closes itself) has no lane, and the main lane takes it. Chrome
-  // would name its opener's target (`openerId`), but only while that target lives, and the
-  // targets of the lanes' tabs are not otherwise known here, so that is not used.
+  // Playwright reports a pop-up only while its opener is open; one whose opener closed first (a
+  // page that opens a window and closes itself) is placed by `placeOpened` instead.
   const onPopup = (popup: Page) => {
     const lane = session.laneOf.get(page)
     if (lane !== undefined && !session.laneOf.has(popup)) {
@@ -273,6 +293,32 @@ function watch(session: BrowserSession, page: Page): void {
     () => page.off('download', onDownload),
     () => page.off('popup', onPopup),
   )
+}
+
+/**
+ * Give a new tab the lane of the tab that opened it, when Playwright did not report it as that
+ * tab's pop-up because the opener had closed first. The browser says which tab opened it
+ * (`AgentBrowser.openerOf`); until it has, the main lane takes no new tab. A tab nobody opened, or
+ * one a browser cannot place, is the main lane's as before.
+ */
+async function placeOpened(session: BrowserSession, page: Page): Promise<void> {
+  const { openerOf } = session.browser
+  if (!openerOf) return
+  session.opening++
+  try {
+    const opener = await openerOf(page).catch(() => null)
+    // Reported as a pop-up meanwhile (its opener was open), or opened by no tab of the Agent's.
+    if (!opener || session.laneOf.has(page)) return
+    const lane = session.laneOf.get(opener)
+    if (lane === undefined) return
+    session.laneOf.set(page, lane)
+    // Its lane is closing or has ended, or its tabs were closed: so does the pop-up, which nobody
+    // would list or close.
+    if (laneGoing(session, lane) || (lane !== MAIN_LANE && !session.lanes.has(lane)))
+      void closeTabs(session, [page])
+  } finally {
+    session.opening--
+  }
 }
 
 /** A new tab of the lane's. */
@@ -299,7 +345,7 @@ async function openTab(session: BrowserSession, lane: string): Promise<Page> {
  * link to it ends. Those of the Agent's own browser close, as the browser quits anyway.
  */
 async function closeTabs(session: BrowserSession, pages: Page[]): Promise<void> {
-  if (isStopping() && session.key.startsWith('attach|')) return
+  if (isStopping() && session.attached) return
   await Promise.all(pages.map((page) => page.close().catch(() => {})))
 }
 
@@ -324,17 +370,19 @@ async function closeLane(session: BrowserSession, lane: string): Promise<void> {
 function startSession(
   agentId: string,
   key: string,
+  attached: boolean,
   browser: AgentBrowser,
   idleMs: number,
   /** Where downloads are saved; null in an attached browser, where they are refused. */
   downloadsDir: string | null,
 ): BrowserSession {
-  const sessions = resources().browsers
+  const sessions = sessionsOf(attached)
   const { context } = browser
   let closed: Promise<void> | undefined
   const session: BrowserSession = {
     agentId,
     key,
+    attached,
     browser,
     lastUsedAt: Date.now(),
     idleMs,
@@ -355,9 +403,10 @@ function startSession(
         for (const off of session.unlisten) off()
         const done = browser.close(options)
         closed = done
-        closing.set(agentId, done)
+        const slot = slotKey(agentId, attached)
+        closing.set(slot, done)
         void done.then(() => {
-          if (closing.get(agentId) === done) closing.delete(agentId)
+          if (closing.get(slot) === done) closing.delete(slot)
         })
       }
       return closed
@@ -368,9 +417,12 @@ function startSession(
     session.laneOf.set(page, MAIN_LANE)
     watch(session, page)
   }
-  // Tabs a page opens get tab ids too (in an attached browser, once owned: see `watch`).
+  // Tabs a page opens get tab ids too (in an attached browser, once owned: see `watch`), and the
+  // lane of the tab that opened them.
   const onPage = (page: Page) => {
-    if (browser.owns(page)) watch(session, page)
+    if (!browser.owns(page)) return
+    watch(session, page)
+    void placeOpened(session, page)
   }
   // Page-controlled text is clipped as it is kept, so the logs stay small. In an attached
   // browser only the agent's own tabs are logged.
@@ -424,13 +476,17 @@ function startSession(
   return session
 }
 
-/** The agent's running browser, launched on first use, marked busy for the caller. */
+/**
+ * The agent's running browser of the kind `config` asks for (its own, or its tabs in the owner's
+ * Chrome), launched on first use, marked busy for the caller. The other kind is left alone.
+ */
 async function claimSession(
   agentId: string,
   config: BrowserConfig,
   paths: Paths,
 ): Promise<BrowserSession> {
-  const sessions = resources().browsers
+  const attached = config.attach
+  const sessions = sessionsOf(attached)
   const key = configKey(config)
   const existing = sessions.get(agentId)
   if (existing && existing.key === key && existing.browser.running) {
@@ -438,17 +494,18 @@ async function claimSession(
     existing.busy++
     return existing
   }
-  // Another lane is in the middle of a call in that browser: starting the other one would close
-  // it under that call.
+  // Another lane is in the middle of a call in that browser: starting it again with the new
+  // settings would close it under that call.
   if (existing?.browser.running && existing.busy > 0) {
     throw new Error(
-      'Another run of you (a helper, or the turn that started it) is using your browser with other settings right now, and you work in one browser at a time: try again once it is done.',
+      'Another run of you (a helper, or the turn that started it) is using your browser with other settings right now: try again once it is done.',
     )
   }
   // Changed settings or a browser that died: start again on the same profile.
   if (existing) await existing.close()
-  await closing.get(agentId)
-  while (sessions.size + launching >= config.maxSessions) {
+  await closing.get(slotKey(agentId, attached))
+  // The limit is on browsers the daemon runs: tabs in the owner's Chrome are none.
+  while (!attached && sessions.size + launching >= config.maxSessions) {
     const idle = [...sessions.values()]
       .filter((session) => session.busy === 0)
       .sort((a, b) => a.lastUsedAt - b.lastUsedAt)[0]
@@ -459,7 +516,7 @@ async function claimSession(
     }
     await idle.close()
   }
-  launching++
+  if (!attached) launching++
   try {
     const browser = config.attach
       ? await attachBrowser({
@@ -477,9 +534,10 @@ async function claimSession(
     const session = startSession(
       agentId,
       key,
+      attached,
       browser,
       config.idleMs,
-      config.attach ? null : join(paths.agentDir(agentId), 'uploads', 'browser'),
+      attached ? null : join(paths.agentDir(agentId), 'uploads', 'browser'),
     )
     session.busy++
     return session
@@ -491,7 +549,7 @@ async function claimSession(
     })
     throw error
   } finally {
-    launching--
+    if (!attached) launching--
   }
 }
 
@@ -585,9 +643,12 @@ export async function invokeBrowserAction(
   }
 }
 
-/** Quit an agent's browser right away (a call in flight fails); the profile stays on disk. */
+/**
+ * Quit an agent's browser right away, and close its tabs in the owner's Chrome (a call in flight
+ * fails); the profile stays on disk.
+ */
 export async function closeBrowserSession(agentId: string): Promise<void> {
-  await resources().browsers.get(agentId)?.close()
+  await Promise.all(sessionsOfAgent(agentId).map((session) => session.close()))
 }
 
 /**
@@ -600,8 +661,8 @@ export async function closeBrowserLane(agentId: string, lane: string): Promise<v
   endedLanes.add(key)
   // Once the calls queued in it have been refused, the lane is forgotten: its turn sends none.
   void serialize(key, async () => {}).then(() => endedLanes.delete(key))
-  const session = resources().browsers.get(agentId)
-  if (session) await closeLane(session, lane)
+  // It worked in the browser of the conversation that started it, whichever that was.
+  await Promise.all(sessionsOfAgent(agentId).map((session) => closeLane(session, lane)))
 }
 
 /** Quit an agent's browser and delete its profile: cookies, logins, history. */
@@ -610,7 +671,7 @@ export async function removeBrowserProfile(agentId: string, paths: Paths): Promi
   // Calls already queued for the agent run first; the profile goes once they are done.
   await serialize(agentId, async () => {
     await closeBrowserSession(agentId)
-    await closing.get(agentId)
+    await closing.get(slotKey(agentId, false))
     const dir = paths.browserDir(agentId)
     // A browser a dead daemon left on the profile would outlive it: kill it first.
     await killOrphanBrowser(dir)
@@ -621,7 +682,7 @@ export async function removeBrowserProfile(agentId: string, paths: Paths): Promi
 
 /** Quit browsers idle past their timeout; called by the resource reaper. */
 export function reapIdleBrowserSessions(now = Date.now()): void {
-  for (const session of resources().browsers.values()) {
+  for (const session of [...resources().browsers.values(), ...resources().attached.values()]) {
     if (session.busy === 0 && session.lastUsedAt + session.idleMs <= now) void session.close()
   }
 }
@@ -633,13 +694,16 @@ export function browserStatus(
   paths: Paths,
   enabled: boolean,
 ): BrowserStatus {
-  const session = resources().browsers.get(agentId)
+  // The one it used last of those running: its own browser, or its tabs in the owner's Chrome.
+  // A browser that crashed or whose window was closed stays registered until its next call or the
+  // reaper, but is not running.
+  const session = sessionsOfAgent(agentId)
+    .filter((candidate) => candidate.browser.running)
+    .sort((a, b) => b.lastUsedAt - a.lastUsedAt)[0]
   const status: BrowserStatus = {
     agentId,
     enabled,
-    // A browser that crashed or whose window was closed stays registered until
-    // its next call or the reaper, but is not running.
-    running: session?.browser.running ?? false,
+    running: session !== undefined,
     profilePresent: existsSync(paths.browserDir(agentId)),
   }
   const failed = launchErrors.get(agentId)
@@ -647,7 +711,7 @@ export function browserStatus(
   if (failed?.extension && extensionState().connected) launchErrors.delete(agentId)
   // The browser it is using now, which a conversation may have switched (BAZ-102); otherwise the
   // default.
-  const attached = status.running && session ? session.key.startsWith('attach|') : config.attach
+  const attached = session ? session.attached : config.attach
   if (attached) {
     status.browser = {
       name: config.attachUrl ?? 'Your Chrome, through Bazilion’s extension',

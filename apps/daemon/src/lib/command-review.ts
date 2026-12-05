@@ -55,7 +55,7 @@ export async function reviewCommand(
     const { providerName, modelId } = parseModelString(options.model)
     const apiKey =
       providerName === 'openai-codex'
-        ? await loadAccessToken(options.db, options.authToken)
+        ? await loadAccessToken(options.db, options.authToken, options.signal)
         : undefined
     const text = await completeOnce({
       providerName,

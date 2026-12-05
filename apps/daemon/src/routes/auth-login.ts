@@ -157,7 +157,7 @@ authRouter.post('/providers/test', async (c) => {
       ...tested,
       env: mergeSecretsIntoEnv(db, authToken),
       ...(tested.providerName === 'openai-codex'
-        ? { apiKey: await loadOpenAICodexAccessToken(db, authToken) }
+        ? { apiKey: await loadOpenAICodexAccessToken(db, authToken, c.req.raw.signal) }
         : {}),
       message,
       signal: c.req.raw.signal,

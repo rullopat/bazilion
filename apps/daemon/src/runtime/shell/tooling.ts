@@ -73,9 +73,10 @@ export interface SessionShellTools {
   fileTools: ToolDefinition[]
   /**
    * A file the Agent names, read as its file tools would: a container path in Docker; on the
-   * host its workspace and uploads only. For view_image and pdf_read.
+   * host its workspace and uploads only. At most `maxBytes` when given. For view_image, pdf_read
+   * and deliver_file.
    */
-  readFile: (path: string) => Buffer
+  readFile: (path: string, maxBytes?: number) => Buffer
 }
 
 /**
@@ -214,7 +215,7 @@ export function createSessionShellTools(
   if (config.sandboxMode === 'off') {
     const fileTools = [hostApplyPatchTool(cwd)]
     const roots = [cwd, ...(options.inputsDir ? [options.inputsDir] : [])]
-    const readFile = (path: string) => readFromRoots(path, roots, cwd)
+    const readFile = (path: string, maxBytes?: number) => readFromRoots(path, roots, cwd, maxBytes)
     const base = createBashToolDefinition(cwd, {
       operations: redactedOutput(createLocalBashOperations(), options.redact ?? []),
     })
@@ -271,7 +272,7 @@ export function createSessionShellTools(
       ...dockerFileTools(workdir, containerPaths),
       dockerApplyPatchTool(workdir, containerPaths),
     ],
-    readFile: (path) => containerPaths().readFile(posix.resolve(workdir, path)),
+    readFile: (path, maxBytes) => containerPaths().readFile(posix.resolve(workdir, path), maxBytes),
     bash: withBackground(
       gatedBash as unknown as ToolDefinition,
       options.jobHost,
