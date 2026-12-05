@@ -572,6 +572,12 @@ describe.skipIf(!available)("agents in the operator's Chrome, through the extens
         '--password-store=basic',
         // The operator's own setting, which the agents' tabs must leave to theirs.
         '--force-dark-mode',
+        // Chrome runs what nobody looks at, the agents' tabs and the extension's worker, at
+        // background priority, which macOS all but stops while the rest of the suite keeps every
+        // core busy: each call through the extension then takes seconds, and a test its whole
+        // budget. What is tested here is what Bazilion does in the operator's Chrome, not how
+        // fast a starved one answers.
+        '--disable-renderer-backgrounding',
         `${origin.origin}/operator-tab`,
       ],
       {
