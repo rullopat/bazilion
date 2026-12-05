@@ -130,8 +130,11 @@ test('the ChatGPT route reads the image from the stream when the completed outpu
   expect(results.list(env.db).total).toBe(2)
 })
 
-test('the OpenRouter route goes through Pi and saves each returned image', async () => {
-  config = { BAZILION_IMAGE_MODEL: 'openrouter:openai/gpt-image-2', OPENROUTER_API_KEY: 'or-key' }
+test('Gemini on OpenRouter goes through Pi to the chat API and saves each returned image', async () => {
+  config = {
+    BAZILION_IMAGE_MODEL: 'openrouter:google/gemini-3.1-flash-image',
+    OPENROUTER_API_KEY: 'or-key',
+  }
   fetcher.mockImplementation(async () =>
     Response.json({
       id: 'gen-1',
@@ -149,13 +152,43 @@ test('the OpenRouter route goes through Pi and saves each returned image', async
   )
   const output = await host().generate({ toolCallId: 'call-1', prompt: 'Two birds', name: 'birds' })
   expect(output.files.map((file) => file.name)).toEqual(['birds-1.png', 'birds-2.png'])
-  expect(String(fetcher.mock.calls[0]?.[0])).toBe('https://openrouter.ai/api/v1/chat/completions')
+  const [url, init] = fetcher.mock.calls[0] ?? []
+  expect(String(url)).toBe('https://openrouter.ai/api/v1/chat/completions')
+  expect(new Headers(init?.headers).get('authorization')).toBe('Bearer or-key')
+  expect(JSON.parse(String(init?.body))).toMatchObject({
+    model: 'google/gemini-3.1-flash-image',
+    modalities: ['image', 'text'],
+  })
   expect(
     results
       .list(env.db)
       .results.map((result) => result.sourceIndex)
       .sort(),
   ).toEqual([0, 1])
+})
+
+test('GPT Image 2 on OpenRouter goes through Pi to OpenRouter’s images API, references too', async () => {
+  config = { BAZILION_IMAGE_MODEL: 'openrouter:openai/gpt-image-2', OPENROUTER_API_KEY: 'or-key' }
+  fetcher.mockImplementation(async () =>
+    Response.json({ data: [{ b64_json: b64, media_type: 'image/png' }] }),
+  )
+  const output = await hostWith(() => png).generate({
+    toolCallId: 'call-1',
+    prompt: 'A bird like this one',
+    name: 'bird',
+    references: ['logo.png'],
+  })
+  expect(output.files).toMatchObject([{ name: 'bird.png', mimeType: 'image/png' }])
+  const [url, init] = fetcher.mock.calls[0] ?? []
+  expect(String(url)).toBe('https://openrouter.ai/api/v1/images')
+  expect(new Headers(init?.headers).get('authorization')).toBe('Bearer or-key')
+  expect(JSON.parse(String(init?.body))).toEqual({
+    model: 'openai/gpt-image-2',
+    prompt: 'A bird like this one',
+    response_format: 'b64_json',
+    input_references: [{ type: 'image_url', image_url: { url: `data:image/png;base64,${b64}` } }],
+  })
+  expect(results.list(env.db).total).toBe(1)
 })
 
 test('an OpenRouter response is read up to 40 MiB', async () => {

@@ -111,6 +111,9 @@ where `:id` may also be the name. A server name may use letters, digits and `_`.
   next use. An HTTP server that restarted and lost the session is reconnected on next use; the
   call that found the session gone fails once and is not replayed. A server that changes its tool
   list is listed again on the next turn.
+- A server that speaks only MCP's stateless revision (2026-07-28) refuses the usual handshake; it
+  is then asked what it offers and spoken to on that revision, with no session to lose. One whose
+  tool list can change is listed again at every turn.
 - Disabling or removing a server stops running turns from calling it.
 - A tool error is returned to the Agent with the server's own message; the connection stays open.
   Calls are never retried.
@@ -133,3 +136,5 @@ where `:id` may also be the name. A server name may use letters, digits and `_`.
   connected.
 - Closing a stdio server ends its process group; a descendant that moved to another session or
   process group is not tracked.
+- A stdio server of the stateless revision that stops answering once it has refused the handshake
+  (some exit) fails to start.
