@@ -10,8 +10,8 @@ import type {
 } from '@bazilion/api-types'
 import { formatTokens } from '@bazilion/api-types'
 import { BarChart3, List, Wrench } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
-import { useActivity } from '../../lib/activity'
+import { memo, useEffect, useRef, useState } from 'react'
+import { useAgentActivity, useTurnsEndedOf } from '../../lib/activity'
 import { api } from '../../lib/api'
 import {
   counted,
@@ -100,13 +100,14 @@ function ConversationRequests({
   agentId: string
   conversationId: string
 }) {
-  const activity = useActivity()
-  const working = activity.byAgent.get(agentId)?.working ?? false
+  // This Agent's activity alone: another Agent at work draws nothing here.
+  const working = useAgentActivity(agentId)?.working ?? false
+  const ended = useTurnsEndedOf(agentId)
   const path = requestsPath(agentId, conversationId)
   // Again when a turn of this Agent starts (its first request waits for its reply) and when one
   // ends; other Agents' turns change nothing here.
   const list = useResource((signal) => api<ModelRequestListResponse>(path, { signal }), [path], {
-    refreshOn: `${activity.turnsEndedOf(agentId)}:${working}`,
+    refreshOn: `${ended}:${working}`,
   })
   if (!list.data) {
     return list.error ? (
@@ -312,7 +313,7 @@ export function RequestList({
             request={request}
             selected={request.n === selected}
             waiting={waiting(request)}
-            onSelect={() => onSelect(request.n)}
+            onSelect={onSelect}
           />
         </li>
       ))}
@@ -320,7 +321,8 @@ export function RequestList({
   )
 }
 
-function RequestRow({
+/** One request in the list, drawn again only when it or its being selected changes. */
+const RequestRow = memo(function RequestRow({
   request,
   selected,
   waiting,
@@ -329,7 +331,7 @@ function RequestRow({
   request: ModelRequestSummary
   selected: boolean
   waiting: boolean
-  onSelect: () => void
+  onSelect: (n: number) => void
 }) {
   const prompt = promptOf(request.reply?.usage)
   const reply = replyState(request, waiting)
@@ -341,7 +343,7 @@ function RequestRow({
     <button
       type="button"
       aria-current={selected ? 'true' : undefined}
-      onClick={onSelect}
+      onClick={() => onSelect(request.n)}
       className={cn(
         'grid w-full gap-0.5 px-4 py-2.5 text-left text-sm text-foreground focus-visible:outline-offset-[-2px] sm:px-5',
         selected ? 'bg-accent' : 'hover:bg-accent/40',
@@ -403,4 +405,4 @@ function RequestRow({
       </span>
     </button>
   )
-}
+})

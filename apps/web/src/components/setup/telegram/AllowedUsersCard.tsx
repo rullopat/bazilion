@@ -1,6 +1,6 @@
 import type { TelegramAllowedUser } from '@bazilion/api-types'
 import { Users } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { memo, useEffect, useState } from 'react'
 import { api, errorMessage } from '../../../lib/api'
 import { allowedName, allowedState, hasOwner } from '../../../lib/telegram-setup'
 import { Button } from '../../Button'
@@ -80,33 +80,9 @@ export function AllowedUsersCard() {
       )}
       {users && users.length > 0 && (
         <CardList>
-          {users.map((user) => {
-            const name = allowedName(user)
-            return (
-              <ListRow
-                key={user.userId}
-                title={name}
-                meta={
-                  <>
-                    <span>{user.role === 'owner' ? 'Owner' : 'Member'}</span>
-                    {name !== String(user.userId) && <code>{user.userId}</code>}
-                  </>
-                }
-                actions={
-                  user.role !== 'owner' && (
-                    <Button
-                      variant="danger"
-                      disabled={busy}
-                      aria-label={`Remove ${name}`}
-                      onClick={() => setRemoving(user)}
-                    >
-                      Remove
-                    </Button>
-                  )
-                }
-              />
-            )
-          })}
+          {users.map((user) => (
+            <AllowedUser key={user.userId} user={user} busy={busy} onRemove={setRemoving} />
+          ))}
         </CardList>
       )}
       {users && hasOwner(users) && (
@@ -170,3 +146,39 @@ export function AllowedUsersCard() {
     </SetupCard>
   )
 }
+
+/** One allowed user, drawn again only when it changes: not at each key typed in the form below. */
+const AllowedUser = memo(function AllowedUser({
+  user,
+  busy,
+  onRemove,
+}: {
+  user: TelegramAllowedUser
+  busy: boolean
+  onRemove: (user: TelegramAllowedUser) => void
+}) {
+  const name = allowedName(user)
+  return (
+    <ListRow
+      title={name}
+      meta={
+        <>
+          <span>{user.role === 'owner' ? 'Owner' : 'Member'}</span>
+          {name !== String(user.userId) && <code>{user.userId}</code>}
+        </>
+      }
+      actions={
+        user.role !== 'owner' && (
+          <Button
+            variant="danger"
+            disabled={busy}
+            aria-label={`Remove ${name}`}
+            onClick={() => onRemove(user)}
+          >
+            Remove
+          </Button>
+        )
+      }
+    />
+  )
+})

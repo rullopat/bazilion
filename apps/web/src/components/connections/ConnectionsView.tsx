@@ -5,8 +5,9 @@ import type { Message, Team, TeamPolicy, TeamPolicyMode } from '@bazilion/api-ty
 import { Link, useRouter } from '@tanstack/react-router'
 import { MessageSquare, Save } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
-import { useActivity } from '../../lib/activity'
+import { useAgentState, useAgentStates } from '../../lib/activity'
 import { api, errorMessage } from '../../lib/api'
+import { useKeptList } from '../../lib/kept'
 import {
   connectionNeedsSwitch,
   endpointLabel,
@@ -84,8 +85,7 @@ export function ConnectionsView({ team }: { team: Team }) {
 }
 
 function Editor({ team, policy }: { team: Team; policy: TeamPolicy }) {
-  const { agentById, search } = useWorkspace()
-  const activity = useActivity()
+  const { agents, search } = useWorkspace()
   const router = useRouter()
   const messages = useTeamMessages(team.id, 300)
   const [server, setServer] = useState(() => liveDocument(policy))
@@ -118,14 +118,28 @@ function Editor({ team, policy }: { team: Team; policy: TeamPolicy }) {
     [draft.members],
   )
   const memberIds = useMemo(() => new Set(active.map((member) => member.key)), [active])
-  const members: MapMember[] = active.map((member, index) => ({
-    id: member.key,
-    name: member.name,
-    identity: agentById(member.key)?.identity,
-    state: activity.stateOf(member.key),
-    problem: isolated(draft, member.key) ? 'No connections' : undefined,
-    position: layout[member.key] ?? ringPosition(index, active.length),
-  }))
+  // The members as the map draws them, each the same object while it is the same: the map is
+  // drawn again for what changed, not at every reading of the feed or every navigation.
+  const keys = useMemo(() => active.map((member) => member.key), [active])
+  const states = useAgentStates(keys)
+  const identities = useMemo(
+    () => new Map(agents.map((agent) => [agent.id, agent.identity])),
+    [agents],
+  )
+  const built = useMemo<MapMember[]>(
+    () =>
+      active.map((member, index) => ({
+        id: member.key,
+        name: member.name,
+        identity: identities.get(member.key),
+        state: states[index] ?? { kind: 'idle', text: 'Idle' },
+        problem: isolated(draft, member.key) ? 'No connections' : undefined,
+        position: layout[member.key] ?? ringPosition(index, active.length),
+      })),
+    [active, identities, states, draft, layout],
+  )
+  const members = useKeptList(built, (member) => member.id)
+  const matrixDocument = useMemo(() => ({ ...draft, members: active }), [draft, active])
 
   /** The actor of this Team a message's end stands for: a member, or everyone else. */
   const actor = (agentId: string) => actorOf(memberIds, agentId)
@@ -270,7 +284,7 @@ function Editor({ team, policy }: { team: Team; policy: TeamPolicy }) {
               />
             ) : (
               <TeamPolicyMatrix
-                document={{ ...draft, members: active }}
+                document={matrixDocument}
                 selectedId={selectedId}
                 onSelect={setSelectedId}
                 onToggle={toggle}
@@ -386,9 +400,8 @@ function ActorInspector({
   onSelectPair: (other: string) => void
 }) {
   const { agentById } = useWorkspace()
-  const activity = useActivity()
   const agent = actor === OUTSIDE ? undefined : agentById(actor)
-  const state = agent ? activity.stateOf(agent.id) : null
+  const state = useAgentState(agent?.id)
   return (
     <div>
       <div className="flex min-w-0 items-center gap-2.5">

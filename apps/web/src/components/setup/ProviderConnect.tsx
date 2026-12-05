@@ -9,7 +9,7 @@ import type {
   ServiceFieldState,
 } from '@bazilion/api-types'
 import { ChevronRight, Images, X } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api, errorMessage } from '../../lib/api'
 import { cheapest, initialPicks, matchesModel, modelName } from '../../lib/model-facts'
 import { useResource } from '../../lib/use-resource'
@@ -130,9 +130,11 @@ export function ProviderConnect({
     setShowAll((current) => current ?? (listed.length <= 6 || initialPicks(listed).length === 0))
   }, [catalog.data])
 
-  const picks = picked ?? new Set<string>()
-  const chosen = models.filter((model) => picks.has(model.id))
-  const asked = cheapest(chosen)
+  const picks = picked ?? NO_PICKS
+  // What the list shows, worked out when the list, the ticks or the search change: not at each
+  // key typed in a field beside it (the API key, the address).
+  const chosen = useMemo(() => models.filter((model) => picks.has(model.id)), [models, picks])
+  const asked = useMemo(() => cheapest(chosen), [chosen])
   const busy = phase !== 'idle'
   const local = provider.connect === 'local'
   const signin = provider.connect === 'signin'
@@ -142,26 +144,33 @@ export function ProviderConnect({
     signin ||
     provider.configured ||
     mainFields.every((field) => field.set || (values[field.envVar] ?? '').trim().length > 0)
-  const shortlist = models.filter(
-    (model) => model.suggested || model.selected || picks.has(model.id),
+  const shortlist = useMemo(
+    () => models.filter((model) => model.suggested || model.selected || picks.has(model.id)),
+    [models, picks],
   )
   const browsing = showAll === true
-  const matching = browsing
-    ? models.filter((model) =>
-        // A dated copy stays out of the way unless it is searched for or already ticked.
-        query ? matchesModel(model, query) : !model.dated || picks.has(model.id),
-      )
-    : shortlist
-  const rows = matching.slice(0, MAX_ROWS)
-
-  function toggle(id: string) {
-    setPicked((current) => {
-      const next = new Set(current)
-      if (next.has(id)) next.delete(id)
-      else next.add(id)
-      return next
-    })
-  }
+  const matching = useMemo(
+    () =>
+      browsing
+        ? models.filter((model) =>
+            // A dated copy stays out of the way unless it is searched for or already ticked.
+            query ? matchesModel(model, query) : !model.dated || picks.has(model.id),
+          )
+        : shortlist,
+    [browsing, models, query, picks, shortlist],
+  )
+  const rows = useMemo(() => matching.slice(0, MAX_ROWS), [matching])
+  // The same for the life of the form: a key typed beside the list draws none of its rows.
+  const toggle = useCallback(
+    (id: string) =>
+      setPicked((current) => {
+        const next = new Set(current)
+        if (next.has(id)) next.delete(id)
+        else next.add(id)
+        return next
+      }),
+    [],
+  )
 
   function addTyped() {
     const id = typedModel.trim()
@@ -323,22 +332,7 @@ export function ProviderConnect({
             />
           )}
           {browsing && models.length > 8 && chosen.length > 0 && (
-            <div className="mb-2 flex flex-wrap items-center gap-1.5 text-xs">
-              <span className="text-muted-foreground">Ticked:</span>
-              {chosen.map((model) => (
-                <button
-                  key={model.id}
-                  type="button"
-                  disabled={busy}
-                  onClick={() => toggle(model.id)}
-                  aria-label={`Untick ${modelName(model)}`}
-                  className="inline-flex items-center gap-1 rounded-full bg-accent px-2.5 py-1 font-semibold text-accent-foreground"
-                >
-                  {modelName(model)}
-                  <X className="size-3" aria-hidden="true" />
-                </button>
-              ))}
-            </div>
+            <Ticked chosen={chosen} busy={busy} onToggle={toggle} />
           )}
 
           <div className="max-h-72 overflow-y-auto rounded-xl border border-border">
@@ -362,7 +356,7 @@ export function ProviderConnect({
                 connect={provider.connect}
                 checked={picks.has(model.id)}
                 disabled={busy}
-                onToggle={() => toggle(model.id)}
+                onToggle={toggle}
                 className="px-3 last:border-b-0"
               />
             ))}
@@ -533,3 +527,35 @@ function FieldInput({
     </label>
   )
 }
+
+const NO_PICKS: ReadonlySet<string> = new Set()
+
+/** The ticked models, each a way to untick it: drawn again when the ticks change. */
+const Ticked = memo(function Ticked({
+  chosen,
+  busy,
+  onToggle,
+}: {
+  chosen: CatalogModel[]
+  busy: boolean
+  onToggle: (id: string) => void
+}) {
+  return (
+    <div className="mb-2 flex flex-wrap items-center gap-1.5 text-xs">
+      <span className="text-muted-foreground">Ticked:</span>
+      {chosen.map((model) => (
+        <button
+          key={model.id}
+          type="button"
+          disabled={busy}
+          onClick={() => onToggle(model.id)}
+          aria-label={`Untick ${modelName(model)}`}
+          className="inline-flex items-center gap-1 rounded-full bg-accent px-2.5 py-1 font-semibold text-accent-foreground"
+        >
+          {modelName(model)}
+          <X className="size-3" aria-hidden="true" />
+        </button>
+      ))}
+    </div>
+  )
+})

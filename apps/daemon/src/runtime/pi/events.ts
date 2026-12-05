@@ -406,6 +406,16 @@ export function piMessagesToProviderView(
   return out
 }
 
+/** Whether a message of Pi's is one the history shows: what `piMessagesToProviderView` keeps. */
+export function isShownMessage(message: AgentMessage): boolean {
+  return message.role === 'user' || message.role === 'assistant' || message.role === 'toolResult'
+}
+
+/** When Pi wrote a message, as the history shows it (`at`). */
+export function writtenTime(message: AgentMessage): number | undefined {
+  return writtenAt(message).at
+}
+
 /** When Pi wrote the message (its `timestamp`), when it says. */
 function writtenAt(message: unknown): { at?: number } {
   const at = (message as { timestamp?: unknown }).timestamp

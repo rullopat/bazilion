@@ -1,6 +1,6 @@
 import type { Attachment, ContextUse } from '@bazilion/api-types'
 import { FileText, Paperclip } from 'lucide-react'
-import { type RefObject, useLayoutEffect, useRef, useState } from 'react'
+import { memo, type RefObject, useLayoutEffect, useRef, useState } from 'react'
 import { Button } from '../Button'
 import { DictationButton } from './Dictation'
 import { isImageMime } from './entries'
@@ -29,6 +29,20 @@ function fileToAttachment(file: File): Promise<Attachment> {
 export function encodeFiles(files: FileList | File[]): Promise<Attachment[]> {
   return Promise.all(Array.from(files).map(fileToAttachment))
 }
+
+/**
+ * A picture waiting to be sent, drawn once: its address holds the whole file, and the message box
+ * is drawn again at each key typed.
+ */
+const PendingPicture = memo(function PendingPicture({ attachment }: { attachment: Attachment }) {
+  return (
+    <img
+      src={`data:${attachment.mimeType};base64,${attachment.data}`}
+      alt="pending attachment"
+      className="h-16 w-16 rounded-md border border-frost object-cover"
+    />
+  )
+})
 
 /** The message box: text, attachments, the edit banner, Send and Stop, and the window meter. */
 export function Composer({
@@ -100,11 +114,7 @@ export function Composer({
             isImageMime(attachment.mimeType) ? (
               // biome-ignore lint/suspicious/noArrayIndexKey: removal is by position.
               <div key={index} className="relative">
-                <img
-                  src={`data:${attachment.mimeType};base64,${attachment.data}`}
-                  alt="pending attachment"
-                  className="h-16 w-16 rounded-md border border-frost object-cover"
-                />
+                <PendingPicture attachment={attachment} />
                 <button
                   type="button"
                   onClick={() => onRemoveAttachment(index)}

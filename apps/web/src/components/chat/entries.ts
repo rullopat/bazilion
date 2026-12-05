@@ -44,9 +44,59 @@ export type RenderEntry =
   /** A compaction during the turn on screen; the turn's end replaces it with its divider. */
   | { type: 'compacting'; state: 'running' | 'done' | 'failed'; error?: string }
 
+/**
+ * The entries of a history loaded again, with those that came back unchanged kept as they were:
+ * the transcript draws a message again only when its entry changes, and a reload (each turn's end
+ * brings the whole history) would otherwise draw every message of a long conversation again.
+ */
+export function keepUnchanged(
+  previous: readonly RenderEntry[],
+  next: RenderEntry[],
+): RenderEntry[] {
+  let kept = 0
+  const shared = next.map((entry, index) => {
+    const before = previous[index]
+    if (before === undefined || !sameValue(before, entry)) return entry
+    kept++
+    return before
+  })
+  return kept === next.length && next.length === previous.length
+    ? (previous as RenderEntry[])
+    : shared
+}
+
+/** Whether two values read from JSON hold the same. */
+function sameValue(a: unknown, b: unknown): boolean {
+  if (a === b) return true
+  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false
+  if (Array.isArray(a)) {
+    if (!Array.isArray(b) || a.length !== b.length) return false
+    return a.every((item, index) => sameValue(item, b[index]))
+  }
+  if (Array.isArray(b)) return false
+  const keys = Object.keys(a)
+  if (keys.length !== Object.keys(b).length) return false
+  return keys.every((key) =>
+    sameValue((a as Record<string, unknown>)[key], (b as Record<string, unknown>)[key]),
+  )
+}
+
 /** A browser turn: risky shell commands and agent questions wait for the user in the chat. */
-export function interactiveChatRequest(message: string, attachments: Attachment[]): ChatRequest {
-  return { message, attachments, bashApprovalMode: 'interactive', questionMode: 'web' }
+export function interactiveChatRequest(
+  message: string,
+  attachments: Attachment[],
+  /** The messages on screen: the turn's last frame then carries only what follows them. */
+  known?: { count: number; at: number | undefined },
+): ChatRequest {
+  return {
+    message,
+    attachments,
+    bashApprovalMode: 'interactive',
+    questionMode: 'web',
+    ...(known && known.count > 0 && known.at !== undefined
+      ? { known: { count: known.count, at: known.at } }
+      : {}),
+  }
 }
 
 export function shellApprovalsUrl(agentId: string): string {
@@ -158,6 +208,13 @@ export interface Step {
   output: string
 }
 
+/** The call each step was made from: what is read of a step's arguments is kept with its call. */
+const calls = new WeakMap<Step, ToolItem>()
+
+export function callOf(step: Step): ToolItem | undefined {
+  return calls.get(step)
+}
+
 /** Pair each call with its result. A result without its call (a cut history) stands alone. */
 export function pairSteps(items: readonly ToolItem[]): Step[] {
   const steps: Step[] = []
@@ -172,6 +229,7 @@ export function pairSteps(items: readonly ToolItem[]): Step[] {
         status: 'running',
         output: '',
       }
+      calls.set(step, item)
       steps.push(step)
       byId.set(item.id, step)
     } else if (known) {
@@ -358,20 +416,35 @@ export function cancelPendingApprovals(entries: RenderEntry[]): RenderEntry[] {
 export async function* readFrames(body: ReadableStream<Uint8Array>): AsyncGenerator<ChatFrame> {
   const reader = body.getReader()
   const decoder = new TextDecoder()
-  let buffer = ''
+  // The end of a line is looked for in what arrived, not in all that was kept: the last frame of
+  // a turn carries the whole conversation, in many pieces.
+  const pending: string[] = []
   for (;;) {
     const { done, value } = await reader.read()
-    buffer += done ? decoder.decode() : decoder.decode(value, { stream: true })
-    const lines = buffer.split('\n')
-    buffer = done ? '' : (lines.pop() ?? '')
-    for (const line of lines) {
-      if (!line.trim()) continue
-      try {
-        yield JSON.parse(line) as ChatFrame
-      } catch {
-        // A partial or foreign line; the next frames still count.
-      }
+    const text = done ? decoder.decode() : decoder.decode(value, { stream: true })
+    const end = text.lastIndexOf('\n')
+    if (end >= 0) {
+      const lines = pending.join('') + text.slice(0, end)
+      pending.length = 0
+      if (end + 1 < text.length) pending.push(text.slice(end + 1))
+      yield* framesOf(lines)
+    } else if (text) {
+      pending.push(text)
     }
-    if (done) return
+    if (done) {
+      yield* framesOf(pending.join(''))
+      return
+    }
+  }
+}
+
+function* framesOf(text: string): Generator<ChatFrame> {
+  for (const line of text.split('\n')) {
+    if (!line.trim()) continue
+    try {
+      yield JSON.parse(line) as ChatFrame
+    } catch {
+      // A partial or foreign line; the next frames still count.
+    }
   }
 }

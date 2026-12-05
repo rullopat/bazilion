@@ -179,10 +179,9 @@ export function FilesView({ team }: { team: Team }) {
                   detail={[by(result), hydrated ? shortTime(result.createdAt) : null]
                     .filter(Boolean)
                     .join(' · ')}
-                  open={to({ result: result.id })}
-                  {...(comparing && result.id !== selectedId
-                    ? { onPick: () => setOtherId(result.id) }
-                    : {})}
+                  open={{ result: result.id }}
+                  merge
+                  {...(comparing && result.id !== selectedId ? { onPick: setOtherId } : {})}
                 />
               ))}
             </div>

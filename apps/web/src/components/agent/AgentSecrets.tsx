@@ -9,8 +9,9 @@ import type {
   SetAgentSecretRequest,
 } from '@bazilion/api-types'
 import { KeyRound, Plus } from 'lucide-react'
-import { type FormEvent, useState } from 'react'
+import { type FormEvent, memo, useState } from 'react'
 import { api, errorMessage } from '../../lib/api'
+import { useKeptList } from '../../lib/kept'
 import { useHydrated, useResource } from '../../lib/use-resource'
 import { Button } from '../Button'
 import { ConfirmDialog } from '../ConfirmDialog'
@@ -59,6 +60,9 @@ export function SecretsView({
   const [editing, setEditing] = useState<AgentSecret | 'new' | null>(null)
   const [removing, setRemoving] = useState<AgentSecret | null>(null)
   const hydrated = useHydrated()
+  // What a reload brings again unchanged keeps its object: its row is not drawn again, and opening
+  // a dialog draws none.
+  const kept = useKeptList(secrets, (secret) => secret.name)
   const base = `/api/agents/${encodeURIComponent(agentId)}/secrets`
   const add = (
     <Button variant="primary" onClick={() => setEditing('new')}>
@@ -82,31 +86,14 @@ export function SecretsView({
           </CardEmpty>
         ) : (
           <CardList>
-            {secrets.map((secret) => (
-              <ListRow
+            {kept.map((secret) => (
+              <SecretRow
                 key={secret.name}
-                inline
-                title={<code className="font-mono text-[0.92em]">{secret.name}</code>}
-                chip={
-                  <Chip tone="neutral">
-                    {secret.hosts.length > 0 ? secret.hosts.join(', ') : 'Commands only'}
-                  </Chip>
-                }
-                meta={hydrated && <span>Stored {new Date(secret.storedAt).toLocaleString()}</span>}
-                actions={
-                  <RowMenu
-                    label={`More for ${secret.name}`}
-                    items={[
-                      { label: 'Replace…', onSelect: () => setEditing(secret) },
-                      { label: 'Remove…', danger: true, onSelect: () => setRemoving(secret) },
-                    ]}
-                  />
-                }
-              >
-                {secret.reason && (
-                  <p className="m-0 break-words text-sm text-mocha">{secret.reason}</p>
-                )}
-              </ListRow>
+                secret={secret}
+                hydrated={hydrated}
+                onReplace={setEditing}
+                onRemove={setRemoving}
+              />
             ))}
           </CardList>
         )}
@@ -248,3 +235,40 @@ function SecretDialog({
     </Dialog>
   )
 }
+
+/** One secret, drawn again only when it changes. */
+const SecretRow = memo(function SecretRow({
+  secret,
+  hydrated,
+  onReplace,
+  onRemove,
+}: {
+  secret: AgentSecret
+  hydrated: boolean
+  onReplace: (secret: AgentSecret) => void
+  onRemove: (secret: AgentSecret) => void
+}) {
+  return (
+    <ListRow
+      inline
+      title={<code className="font-mono text-[0.92em]">{secret.name}</code>}
+      chip={
+        <Chip tone="neutral">
+          {secret.hosts.length > 0 ? secret.hosts.join(', ') : 'Commands only'}
+        </Chip>
+      }
+      meta={hydrated && <span>Stored {new Date(secret.storedAt).toLocaleString()}</span>}
+      actions={
+        <RowMenu
+          label={`More for ${secret.name}`}
+          items={[
+            { label: 'Replace…', onSelect: () => onReplace(secret) },
+            { label: 'Remove…', danger: true, onSelect: () => onRemove(secret) },
+          ]}
+        />
+      }
+    >
+      {secret.reason && <p className="m-0 break-words text-sm text-mocha">{secret.reason}</p>}
+    </ListRow>
+  )
+})

@@ -3,9 +3,9 @@
 // state of the latest call.
 
 import { CircleCheck, CircleDashed, CircleX, ListTodo, LoaderCircle } from 'lucide-react'
-import { createContext, useContext } from 'react'
+import { createContext, memo, useContext } from 'react'
 import { parseArgs } from '../../lib/tool-steps'
-import type { RenderEntry, Step } from './entries'
+import type { RenderEntry, Step, ToolItem } from './entries'
 
 export type StepState = 'todo' | 'doing' | 'done' | 'failed'
 
@@ -41,6 +41,9 @@ export interface ProgressBoard {
   latest: Map<string, ProgressCardState>
 }
 
+/** What each progress call says, read once per call: the board is made again at every event. */
+const readOnce = new WeakMap<ToolItem, ReturnType<typeof readProgress>>()
+
 export function progressBoard(entries: readonly RenderEntry[]): ProgressBoard {
   const shownAt = new Map<string, string>()
   const latest = new Map<string, ProgressCardState>()
@@ -49,7 +52,11 @@ export function progressBoard(entries: readonly RenderEntry[]): ProgressBoard {
     if (entry.type !== 'tool') continue
     for (const item of entry.items) {
       if (item.kind !== 'call' || item.name !== 'progress') continue
-      const read = readProgress(item.id, item.body)
+      let read = readOnce.get(item)
+      if (read === undefined) {
+        read = readProgress(item.id, item.body)
+        readOnce.set(item, read)
+      }
       if (!read) continue
       latest.set(read.id, read.card)
       if (!placed.has(read.id)) {
@@ -59,6 +66,14 @@ export function progressBoard(entries: readonly RenderEntry[]): ProgressBoard {
     }
   }
   return { shownAt, latest }
+}
+
+/** Whether two boards show the same cards in the same places: then the cards are left alone. */
+export function sameBoard(a: ProgressBoard, b: ProgressBoard): boolean {
+  if (a.shownAt.size !== b.shownAt.size || a.latest.size !== b.latest.size) return false
+  for (const [key, value] of a.shownAt) if (b.shownAt.get(key) !== value) return false
+  for (const [key, value] of a.latest) if (b.latest.get(key) !== value) return false
+  return true
 }
 
 export const ProgressContext = createContext<ProgressBoard>({
@@ -84,7 +99,7 @@ export function ProgressCards({ steps }: { steps: Step[] }) {
   return cards.map(({ id, card }) => <ProgressCard key={id} card={card} />)
 }
 
-function ProgressCard({ card }: { card: ProgressCardState }) {
+const ProgressCard = memo(function ProgressCard({ card }: { card: ProgressCardState }) {
   const done = card.steps.filter((step) => step.state === 'done').length
   return (
     <section
@@ -122,4 +137,4 @@ function ProgressCard({ card }: { card: ProgressCardState }) {
       </ol>
     </section>
   )
-}
+})

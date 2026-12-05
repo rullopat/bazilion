@@ -1,11 +1,11 @@
 // What the middle of the workspace shows when a Team is in view and no Agent is open: the Team's
 // members to pick from, each with what it is doing, and its day so far.
 
-import type { Team } from '@bazilion/api-types'
+import type { Agent, Team } from '@bazilion/api-types'
 import { Link } from '@tanstack/react-router'
 import { ArrowLeft, Code2, Images, Network, Plus } from 'lucide-react'
-import { useState } from 'react'
-import { teamSummary, useActivity } from '../../lib/activity'
+import { memo, useMemo, useState } from 'react'
+import { teamSummary, useAgentState, useAgentStates } from '../../lib/activity'
 import { MODE_NAME } from '../../lib/team-policy'
 import { AgentAvatar } from '../AgentAvatar'
 import { Button } from '../Button'
@@ -17,6 +17,7 @@ import { useWorkspace } from './context'
 import { useTeamCounts } from './counts'
 import { STATE_DOT } from './state-style'
 import { TeamToday } from './TeamToday'
+import { WorkspaceLink } from './WorkspaceLink'
 
 const VIEWS = [
   { view: 'connections', label: 'Connections', icon: Network },
@@ -28,11 +29,14 @@ const HEADING =
   'm-0 mb-2 mt-7 font-body text-xs font-bold uppercase tracking-[0.08em] text-muted-foreground'
 
 export function TeamHome({ team }: { team: Team }) {
-  const { agents, profiles, teams, search } = useWorkspace()
-  const activity = useActivity()
+  const { agents, profiles, teams } = useWorkspace()
   const [spawning, setSpawning] = useState(false)
-  const members = agents.filter((agent) => agent.teamId === team.id)
-  const summary = teamSummary(members.map((member) => activity.stateOf(member.id)))
+  const members = useMemo(
+    () => agents.filter((agent) => agent.teamId === team.id),
+    [agents, team.id],
+  )
+  const ids = useMemo(() => members.map((member) => member.id), [members])
+  const summary = teamSummary(useAgentStates(ids))
   const counts = useTeamCounts(team.id)
   const files = useResults(team.id, {}, 4)
   const messages = useTeamMessages(team.id, 50)
@@ -70,38 +74,9 @@ export function TeamHome({ team }: { team: Team }) {
         ) : (
           <>
             <ul className="m-0 mt-5 list-none space-y-2 p-0">
-              {members.map((member) => {
-                const state = activity.stateOf(member.id)
-                return (
-                  <li key={member.id}>
-                    <Link
-                      to="/"
-                      search={{
-                        agent: member.id,
-                        ...(search.panel ? { panel: search.panel } : {}),
-                      }}
-                      className="flex min-h-16 items-center gap-3 rounded-2xl border border-border bg-card px-3.5 py-2.5 text-foreground shadow-baziu-sm hover:border-sapphire-light hover:bg-accent/30"
-                    >
-                      <AgentAvatar identity={member.identity} size={40} />
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate text-base font-semibold">
-                          {member.name}
-                        </span>
-                        <span className="mt-0.5 flex min-w-0 items-center gap-1.5 text-xs text-mocha">
-                          <span
-                            className={`size-[7px] shrink-0 rounded-full ${STATE_DOT[state.kind]}`}
-                            aria-hidden="true"
-                          />
-                          <span className="min-w-0 truncate">{state.text}</span>
-                        </span>
-                      </span>
-                      <span className="shrink-0 text-xs font-semibold text-accent-foreground">
-                        Open
-                      </span>
-                    </Link>
-                  </li>
-                )
-              })}
+              {members.map((member) => (
+                <TeamMember key={member.id} member={member} />
+              ))}
             </ul>
             <div className="mt-4">
               <Button variant="ghost" onClick={() => setSpawning(true)}>
@@ -187,3 +162,33 @@ export function TeamHome({ team }: { team: Team }) {
     </section>
   )
 }
+
+const IDLE = { kind: 'idle', text: 'Idle' } as const
+const KEEP_PANEL = ['panel'] as const
+
+/** One member on the Team's page, drawn again only when it or its state changes. */
+const TeamMember = memo(function TeamMember({ member }: { member: Agent }) {
+  const state = useAgentState(member.id) ?? IDLE
+  return (
+    <li>
+      <WorkspaceLink
+        search={{ agent: member.id }}
+        keep={KEEP_PANEL}
+        className="flex min-h-16 items-center gap-3 rounded-2xl border border-border bg-card px-3.5 py-2.5 text-foreground shadow-baziu-sm hover:border-sapphire-light hover:bg-accent/30"
+      >
+        <AgentAvatar identity={member.identity} size={40} />
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-base font-semibold">{member.name}</span>
+          <span className="mt-0.5 flex min-w-0 items-center gap-1.5 text-xs text-mocha">
+            <span
+              className={`size-[7px] shrink-0 rounded-full ${STATE_DOT[state.kind]}`}
+              aria-hidden="true"
+            />
+            <span className="min-w-0 truncate">{state.text}</span>
+          </span>
+        </span>
+        <span className="shrink-0 text-xs font-semibold text-accent-foreground">Open</span>
+      </WorkspaceLink>
+    </li>
+  )
+})

@@ -3,7 +3,6 @@
 // a lead delegates, the work spreads over several conversations; this is where it comes together.
 
 import type { TeamDayEvent, TeamDayKind, TeamDayResponse } from '@bazilion/api-types'
-import { Link } from '@tanstack/react-router'
 import {
   ArrowRightLeft,
   CornerDownLeft,
@@ -13,10 +12,12 @@ import {
   MessageSquareWarning,
   ShieldAlert,
 } from 'lucide-react'
-import { useState } from 'react'
-import { shortTime, useActivity } from '../../lib/activity'
+import { memo, useState } from 'react'
+import { shortTime, useTurnsEnded } from '../../lib/activity'
 import { api } from '../../lib/api'
 import { useHydrated, useResource } from '../../lib/use-resource'
+import type { WorkspaceSearch } from '../../lib/workspace'
+import { WorkspaceLink } from './WorkspaceLink'
 
 const SHOWN = 12
 
@@ -30,7 +31,7 @@ const KIND: Record<TeamDayKind, { icon: LucideIcon; verb: string; tone: string }
 }
 
 /** Where an event happened: the conversation, the file, or the Agent it went to. */
-function placeOf(teamId: string, event: TeamDayEvent): Record<string, string> {
+function placeOf(teamId: string, event: TeamDayEvent): WorkspaceSearch {
   if (event.kind === 'file' && event.resultId) {
     return { team: teamId, view: 'files', result: event.resultId }
   }
@@ -44,7 +45,7 @@ function placeOf(teamId: string, event: TeamDayEvent): Record<string, string> {
 }
 
 export function TeamToday({ teamId }: { teamId: string }) {
-  const { turnsEnded } = useActivity()
+  const turnsEnded = useTurnsEnded()
   const hydrated = useHydrated()
   const [all, setAll] = useState(false)
   const day = useResource(
@@ -71,38 +72,13 @@ export function TeamToday({ teamId }: { teamId: string }) {
   return (
     <div>
       <ol className="m-0 list-none divide-y divide-border rounded-2xl border border-border bg-card p-0">
-        {shown.map((event) => {
-          const kind = KIND[event.kind]
-          const Icon = kind.icon
-          return (
-            <li
-              key={`${event.kind}:${event.at}:${event.agentId}:${event.resultId ?? event.conversationId ?? event.text}`}
-            >
-              <Link
-                to="/"
-                search={placeOf(teamId, event)}
-                className="flex min-w-0 items-start gap-2.5 px-3 py-2 text-foreground no-underline hover:bg-accent/30"
-              >
-                <Icon className={`mt-0.5 size-4 shrink-0 ${kind.tone}`} aria-hidden="true" />
-                <span className="min-w-0 flex-1">
-                  <span className="block text-sm">
-                    <strong className="font-semibold">{event.agentName}</strong> {kind.verb}
-                    {event.otherAgentName && (
-                      <>
-                        {' '}
-                        <strong className="font-semibold">{event.otherAgentName}</strong>
-                      </>
-                    )}
-                  </span>
-                  <span className="block truncate text-xs text-mocha">{event.text}</span>
-                </span>
-                <span className="shrink-0 text-xs text-muted-foreground">
-                  {shortTime(event.at)}
-                </span>
-              </Link>
-            </li>
-          )
-        })}
+        {shown.map((event) => (
+          <TodayRow
+            key={`${event.kind}:${event.at}:${event.agentId}:${event.resultId ?? event.conversationId ?? event.text}`}
+            teamId={teamId}
+            event={event}
+          />
+        ))}
       </ol>
       {(events.length > SHOWN || day.data?.truncated) && !all && (
         <button
@@ -117,3 +93,35 @@ export function TeamToday({ teamId }: { teamId: string }) {
     </div>
   )
 }
+
+/** One event of the day, drawn again only when it changes. */
+const TodayRow = memo(
+  function TodayRow({ teamId, event }: { teamId: string; event: TeamDayEvent }) {
+    const kind = KIND[event.kind]
+    const Icon = kind.icon
+    return (
+      <li>
+        <WorkspaceLink
+          search={placeOf(teamId, event)}
+          className="flex min-w-0 items-start gap-2.5 px-3 py-2 text-foreground no-underline hover:bg-accent/30"
+        >
+          <Icon className={`mt-0.5 size-4 shrink-0 ${kind.tone}`} aria-hidden="true" />
+          <span className="min-w-0 flex-1">
+            <span className="block text-sm">
+              <strong className="font-semibold">{event.agentName}</strong> {kind.verb}
+              {event.otherAgentName && (
+                <>
+                  {' '}
+                  <strong className="font-semibold">{event.otherAgentName}</strong>
+                </>
+              )}
+            </span>
+            <span className="block truncate text-xs text-mocha">{event.text}</span>
+          </span>
+          <span className="shrink-0 text-xs text-muted-foreground">{shortTime(event.at)}</span>
+        </WorkspaceLink>
+      </li>
+    )
+  },
+  (a, b) => a.teamId === b.teamId && JSON.stringify(a.event) === JSON.stringify(b.event),
+)

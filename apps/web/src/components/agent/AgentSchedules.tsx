@@ -12,8 +12,9 @@ import type {
   UpdateTriggerRequest,
 } from '@bazilion/api-types'
 import { CalendarClock, History, Plus } from 'lucide-react'
-import { type FormEvent, useState } from 'react'
+import { type FormEvent, memo, useMemo, useRef, useState } from 'react'
 import { api, errorMessage } from '../../lib/api'
+import { useKeptList } from '../../lib/kept'
 import type { Tone } from '../../lib/model-facts'
 import {
   describeSchedule,
@@ -105,6 +106,19 @@ export function SchedulesView({
   const clock = hydrated ? (at: number) => onceWords(at) : undefined
   const byId = new Map(triggers.map((trigger) => [trigger.id, trigger]))
 
+  // A reload that brings a schedule again unchanged keeps it: its row is not drawn again.
+  const kept = useKeptList(triggers, (trigger) => trigger.id)
+  // The rows hold these for good; they act with what this render has.
+  const latest = useRef({ change: (_trigger: AgentTrigger, _body: UpdateTriggerRequest) => {} })
+  const actions = useMemo<ScheduleActions>(
+    () => ({
+      change: (trigger, body) => latest.current.change(trigger, body),
+      edit: (trigger) => setChanging(trigger),
+      remove: (trigger) => setRemoving(trigger),
+    }),
+    [],
+  )
+
   async function change(trigger: AgentTrigger, body: UpdateTriggerRequest) {
     setBusyId(trigger.id)
     setError(null)
@@ -117,6 +131,8 @@ export function SchedulesView({
       setBusyId(null)
     }
   }
+
+  latest.current.change = (trigger, body) => void change(trigger, body)
 
   return (
     <div className="grid gap-5">
@@ -163,85 +179,17 @@ export function SchedulesView({
           </CardEmpty>
         ) : (
           <CardList>
-            {triggers.map((trigger) => {
-              const schedule = describeSchedule(trigger, clock)
-              // A one-time schedule has run once its last run is at or after its time.
-              const done =
-                trigger.kind === 'once' &&
-                trigger.lastFiredAt !== null &&
-                trigger.runAt !== null &&
-                trigger.lastFiredAt >= trigger.runAt
-              return (
-                <ListRow
-                  key={trigger.id}
-                  inline
-                  title={
-                    schedule.raw ? (
-                      <code className="font-mono text-[0.92em]">{schedule.text}</code>
-                    ) : (
-                      schedule.text
-                    )
-                  }
-                  chip={
-                    <>
-                      {done ? (
-                        <Chip tone="neutral">Done</Chip>
-                      ) : trigger.enabled ? (
-                        <Chip tone="success">On</Chip>
-                      ) : (
-                        <Chip tone="neutral">Paused</Chip>
-                      )}
-                      {trigger.setBy === 'agent' && <Chip tone="neutral">Set by {agentName}</Chip>}
-                      {!trigger.notify && <Chip tone="neutral">No notification</Chip>}
-                    </>
-                  }
-                  meta={
-                    <>
-                      {hydrated && typeof nextRuns[trigger.id] === 'number' && (
-                        <span>{nextRunWords(nextRuns[trigger.id] as number, Date.now())}</span>
-                      )}
-                      <span>
-                        {trigger.lastFiredAt
-                          ? `Last ran ${when(trigger.lastFiredAt)}`
-                          : 'Has not run yet'}
-                      </span>
-                      {trigger.conversationId && <span>In the conversation it was set in</span>}
-                    </>
-                  }
-                  actions={
-                    <>
-                      {!done && (
-                        <Switch
-                          label={`${schedule.text}: ${trigger.enabled ? 'on' : 'paused'}`}
-                          checked={trigger.enabled}
-                          disabled={busyId === trigger.id}
-                          onChange={() => void change(trigger, { enabled: !trigger.enabled })}
-                        />
-                      )}
-                      <RowMenu
-                        label={`More for ${schedule.text}`}
-                        items={[
-                          { label: 'Change…', onSelect: () => setChanging(trigger) },
-                          {
-                            label: trigger.notify ? 'Stop notifying me' : 'Notify me when it ends',
-                            onSelect: () => void change(trigger, { notify: !trigger.notify }),
-                          },
-                          {
-                            label: 'Delete…',
-                            danger: true,
-                            onSelect: () => setRemoving(trigger),
-                          },
-                        ]}
-                      />
-                    </>
-                  }
-                >
-                  <p className="m-0 whitespace-pre-wrap break-words rounded-xl bg-muted/50 px-3 py-2 text-sm text-foreground">
-                    {trigger.message}
-                  </p>
-                </ListRow>
-              )
-            })}
+            {kept.map((trigger) => (
+              <ScheduleRow
+                key={trigger.id}
+                trigger={trigger}
+                agentName={agentName}
+                hydrated={hydrated}
+                nextRun={nextRuns[trigger.id]}
+                busy={busyId === trigger.id}
+                actions={actions}
+              />
+            ))}
           </CardList>
         )}
       </SetupCard>
@@ -534,3 +482,99 @@ function ScheduleDialog({
     </Dialog>
   )
 }
+
+/** What a schedule's row does; the same object for the life of the list. */
+interface ScheduleActions {
+  change: (trigger: AgentTrigger, body: UpdateTriggerRequest) => void
+  edit: (trigger: AgentTrigger) => void
+  remove: (trigger: AgentTrigger) => void
+}
+
+/** One schedule, drawn again only when it, its next run or its being busy changes. */
+const ScheduleRow = memo(function ScheduleRow({
+  trigger,
+  agentName,
+  hydrated,
+  nextRun,
+  busy,
+  actions,
+}: {
+  trigger: AgentTrigger
+  agentName: string
+  hydrated: boolean
+  nextRun: number | null | undefined
+  busy: boolean
+  actions: ScheduleActions
+}) {
+  const when = (at: number) => (hydrated ? new Date(at).toLocaleString() : '')
+  const schedule = describeSchedule(trigger, hydrated ? (at: number) => onceWords(at) : undefined)
+  // A one-time schedule has run once its last run is at or after its time.
+  const done =
+    trigger.kind === 'once' &&
+    trigger.lastFiredAt !== null &&
+    trigger.runAt !== null &&
+    trigger.lastFiredAt >= trigger.runAt
+  return (
+    <ListRow
+      inline
+      title={
+        schedule.raw ? (
+          <code className="font-mono text-[0.92em]">{schedule.text}</code>
+        ) : (
+          schedule.text
+        )
+      }
+      chip={
+        <>
+          {done ? (
+            <Chip tone="neutral">Done</Chip>
+          ) : trigger.enabled ? (
+            <Chip tone="success">On</Chip>
+          ) : (
+            <Chip tone="neutral">Paused</Chip>
+          )}
+          {trigger.setBy === 'agent' && <Chip tone="neutral">Set by {agentName}</Chip>}
+          {!trigger.notify && <Chip tone="neutral">No notification</Chip>}
+        </>
+      }
+      meta={
+        <>
+          {hydrated && typeof nextRun === 'number' && (
+            <span>{nextRunWords(nextRun, Date.now())}</span>
+          )}
+          <span>
+            {trigger.lastFiredAt ? `Last ran ${when(trigger.lastFiredAt)}` : 'Has not run yet'}
+          </span>
+          {trigger.conversationId && <span>In the conversation it was set in</span>}
+        </>
+      }
+      actions={
+        <>
+          {!done && (
+            <Switch
+              label={`${schedule.text}: ${trigger.enabled ? 'on' : 'paused'}`}
+              checked={trigger.enabled}
+              disabled={busy}
+              onChange={() => actions.change(trigger, { enabled: !trigger.enabled })}
+            />
+          )}
+          <RowMenu
+            label={`More for ${schedule.text}`}
+            items={[
+              { label: 'Change…', onSelect: () => actions.edit(trigger) },
+              {
+                label: trigger.notify ? 'Stop notifying me' : 'Notify me when it ends',
+                onSelect: () => actions.change(trigger, { notify: !trigger.notify }),
+              },
+              { label: 'Delete…', danger: true, onSelect: () => actions.remove(trigger) },
+            ]}
+          />
+        </>
+      }
+    >
+      <p className="m-0 whitespace-pre-wrap break-words rounded-xl bg-muted/50 px-3 py-2 text-sm text-foreground">
+        {trigger.message}
+      </p>
+    </ListRow>
+  )
+})

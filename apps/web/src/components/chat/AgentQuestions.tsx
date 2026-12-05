@@ -5,9 +5,10 @@ import type {
   AgentQuestionItemAnswer,
   AgentQuestionListResponse,
 } from '@bazilion/api-types'
-import { useEffect, useState } from 'react'
-import { useActivityOptional } from '../../lib/activity'
+import { memo, useCallback, useEffect, useState } from 'react'
+import { useActivityRefresh, useAgentActivity } from '../../lib/activity'
 import { ApiError, api, errorMessage } from '../../lib/api'
+import { useKeptList } from '../../lib/kept'
 import { useHydrated } from '../../lib/use-resource'
 import { Button } from '../Button'
 
@@ -17,7 +18,7 @@ import { Button } from '../Button'
  * of the Agent's questions reloads them too, so a question asked or answered elsewhere (a turn
  * started from the terminal, an answer given there or in Telegram, a timeout) shows here at once.
  */
-export function AgentQuestions({
+export const AgentQuestions = memo(function AgentQuestions({
   agentId,
   agentName,
   refreshKey,
@@ -26,8 +27,11 @@ export function AgentQuestions({
   agentName: string
   refreshKey: number
 }) {
-  const [items, setItems] = useState<AgentQuestion[]>([])
-  const waiting = useActivityOptional()?.byAgent.get(agentId)?.questions ?? 0
+  const [loaded, setItems] = useState<AgentQuestion[]>([])
+  // What a reload brings again unchanged keeps its cards as they were.
+  const items = useKeptList(loaded, (item) => item.id)
+  // This Agent's count alone: another Agent at work draws nothing here.
+  const waiting = useAgentActivity(agentId)?.questions ?? 0
   // biome-ignore lint/correctness/useExhaustiveDependencies: refreshKey and waiting are reload signals.
   useEffect(() => {
     const controller = new AbortController()
@@ -51,9 +55,15 @@ export function AgentQuestions({
       ))}
     </section>
   )
-}
+})
 
-function QuestionCard({ item, agentName }: { item: AgentQuestion; agentName: string }) {
+const QuestionCard = memo(function QuestionCard({
+  item,
+  agentName,
+}: {
+  item: AgentQuestion
+  agentName: string
+}) {
   if (item.question.secret) return <SecretCard item={item} agentName={agentName} />
   if (item.question.action) return <ActionCard item={item} agentName={agentName} />
   const items = item.question.questions ?? []
@@ -63,11 +73,11 @@ function QuestionCard({ item, agentName }: { item: AgentQuestion; agentName: str
   ) : (
     <QuestionsCard item={item} agentName={agentName} />
   )
-}
+})
 
 /** Send an answer; `onAnswered` gets the line to show in the card's place. */
 function useAnswer(item: AgentQuestion) {
-  const activity = useActivityOptional()
+  const refreshActivity = useActivityRefresh()
   const [busy, setBusy] = useState(false)
   const [answered, setAnswered] = useState<string | null>(null)
   const [error, setError] = useState('')
@@ -80,7 +90,7 @@ function useAnswer(item: AgentQuestion) {
         { body: { answer } },
       )
       setAnswered(shown)
-      activity?.refresh()
+      refreshActivity()
     } catch (cause) {
       setError(
         cause instanceof ApiError && cause.status === 404
@@ -260,6 +270,75 @@ function draftWords(question: AgentQuestionItem, draft: Draft): string {
   return draft.picked.map((index) => question.choices[index]?.label ?? '').join(', ')
 }
 
+const EMPTY_DRAFT: Draft = { picked: [], text: '', skipped: false }
+
+/** One question of a card, drawn again only when its own draft changes. */
+const QuestionField = memo(function QuestionField({
+  question,
+  index,
+  numbered,
+  draft,
+  onChange,
+}: {
+  question: AgentQuestionItem
+  index: number
+  numbered: boolean
+  draft: Draft
+  onChange: (index: number, next: Partial<Draft>) => void
+}) {
+  return (
+    <div className="min-w-0">
+      <p className="m-0 break-words text-base font-semibold text-charcoal">
+        {numbered ? `${index + 1}. ` : ''}
+        {question.prompt}
+      </p>
+      {question.multiple && <p className="m-0 text-xs text-mocha">Pick as many as apply.</p>}
+      <div className="mt-2 flex flex-wrap gap-2">
+        {question.choices.map((option, at) => (
+          <ChoiceButton
+            key={option.label}
+            label={option.label}
+            description={option.description}
+            suggested={question.recommendedIndex === at}
+            pressed={draft.picked.includes(at)}
+            onClick={() =>
+              onChange(index, {
+                skipped: false,
+                text: '',
+                picked: question.multiple
+                  ? draft.picked.includes(at)
+                    ? draft.picked.filter((value) => value !== at)
+                    : [...draft.picked, at]
+                  : [at],
+              })
+            }
+          />
+        ))}
+      </div>
+      <div className="mt-2 flex flex-wrap items-center gap-2">
+        <input
+          aria-label={`Question ${index + 1} in your own words`}
+          placeholder="Or answer in your own words"
+          value={draft.text}
+          maxLength={4096}
+          onChange={(event) =>
+            onChange(index, { text: event.target.value, picked: [], skipped: false })
+          }
+          className="min-h-10 min-w-0 flex-1 basis-48 text-sm"
+        />
+        <Button
+          variant="ghost"
+          className="min-h-10"
+          aria-pressed={draft.skipped}
+          onClick={() => onChange(index, { skipped: !draft.skipped, picked: [], text: '' })}
+        >
+          {draft.skipped ? 'Skipped' : 'Skip this one'}
+        </Button>
+      </div>
+    </div>
+  )
+})
+
 /** Several questions, or one with several choices: picked first, sent together. */
 function QuestionsCard({ item, agentName }: { item: AgentQuestion; agentName: string }) {
   const questions = item.question.questions ?? []
@@ -271,75 +350,33 @@ function QuestionsCard({ item, agentName }: { item: AgentQuestion; agentName: st
     draftAnswer(question, drafts[index] ?? { picked: [], text: '', skipped: false }),
   )
   const ready = answers.every((answer) => answer !== null)
+  // One question's answer changes that question alone: the others keep their drafts as they were.
+  const change = useCallback(
+    (index: number, next: Partial<Draft>) =>
+      setDrafts((current) =>
+        current.map((draft, at) => (at === index ? { ...draft, ...next } : draft)),
+      ),
+    [],
+  )
   if (answered !== null) {
     return <Answered prompt={questions[0]?.prompt ?? 'Questions'} answered={answered} />
   }
-  const change = (index: number, next: Partial<Draft>) =>
-    setDrafts((current) =>
-      current.map((draft, at) => (at === index ? { ...draft, ...next } : draft)),
-    )
   return (
     <article className="min-w-0 rounded-2xl border border-warning/35 bg-warning/[0.07] px-4 py-3.5">
       <Waiting agentName={agentName} />
       <fieldset disabled={busy} className="m-0 mt-1.5 min-w-0 space-y-4 border-0 p-0">
         <legend className="sr-only">Answer these questions</legend>
-        {questions.map((question, index) => {
-          const draft = drafts[index] ?? { picked: [], text: '', skipped: false }
-          return (
+        {questions.map((question, index) => (
+          <QuestionField
             // biome-ignore lint/suspicious/noArrayIndexKey: a card's questions never change or reorder.
-            <div key={index} className="min-w-0">
-              <p className="m-0 break-words text-base font-semibold text-charcoal">
-                {questions.length > 1 ? `${index + 1}. ` : ''}
-                {question.prompt}
-              </p>
-              {question.multiple && (
-                <p className="m-0 text-xs text-mocha">Pick as many as apply.</p>
-              )}
-              <div className="mt-2 flex flex-wrap gap-2">
-                {question.choices.map((option, at) => (
-                  <ChoiceButton
-                    key={option.label}
-                    label={option.label}
-                    description={option.description}
-                    suggested={question.recommendedIndex === at}
-                    pressed={draft.picked.includes(at)}
-                    onClick={() =>
-                      change(index, {
-                        skipped: false,
-                        text: '',
-                        picked: question.multiple
-                          ? draft.picked.includes(at)
-                            ? draft.picked.filter((value) => value !== at)
-                            : [...draft.picked, at]
-                          : [at],
-                      })
-                    }
-                  />
-                ))}
-              </div>
-              <div className="mt-2 flex flex-wrap items-center gap-2">
-                <input
-                  aria-label={`Question ${index + 1} in your own words`}
-                  placeholder="Or answer in your own words"
-                  value={draft.text}
-                  maxLength={4096}
-                  onChange={(event) =>
-                    change(index, { text: event.target.value, picked: [], skipped: false })
-                  }
-                  className="min-h-10 min-w-0 flex-1 basis-48 text-sm"
-                />
-                <Button
-                  variant="ghost"
-                  className="min-h-10"
-                  aria-pressed={draft.skipped}
-                  onClick={() => change(index, { skipped: !draft.skipped, picked: [], text: '' })}
-                >
-                  {draft.skipped ? 'Skipped' : 'Skip this one'}
-                </Button>
-              </div>
-            </div>
-          )
-        })}
+            key={index}
+            question={question}
+            index={index}
+            numbered={questions.length > 1}
+            draft={drafts[index] ?? EMPTY_DRAFT}
+            onChange={change}
+          />
+        ))}
         <div className="flex flex-wrap gap-2">
           <Button
             variant="primary"

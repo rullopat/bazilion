@@ -61,7 +61,19 @@ export function AttentionCountProvider({
   children: ReactNode
 }) {
   const pathname = useRouterState({ select: (state) => state.location.pathname })
-  const [counts, setCounts] = useState<Counts>({ open: 0, waiting: 0, agentWaits: 0 })
+  const [counts, setAll] = useState<Counts>({ open: 0, waiting: 0, agentWaits: 0 })
+  // The same counts read again leave the same value: what shows them is not drawn again.
+  const setCounts = useCallback(
+    (next: Counts) =>
+      setAll((current) =>
+        current.open === next.open &&
+        current.waiting === next.waiting &&
+        current.agentWaits === next.agentWaits
+          ? current
+          : next,
+      ),
+    [],
+  )
   const controller = useRef<AbortController | null>(null)
   const live = useLive()
 
@@ -75,11 +87,11 @@ export function AttentionCountProvider({
       .catch(() => {
         // The count keeps its last value; the Attention page shows the error.
       })
-  }, [])
+  }, [setCounts])
 
   useEffect(
     () => live.subscribe('attention', (event) => setCounts(attentionCounts(event.summary))),
-    [live.subscribe],
+    [live.subscribe, setCounts],
   )
 
   // Without the live feed, every page change asks at once and the interval keeps it current.

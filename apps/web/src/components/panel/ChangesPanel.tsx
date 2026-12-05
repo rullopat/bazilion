@@ -4,7 +4,7 @@
 import type { Team } from '@bazilion/api-types'
 import { Link, useRouter } from '@tanstack/react-router'
 import { Columns2, MessageSquarePlus } from 'lucide-react'
-import { useState } from 'react'
+import { useCallback, useMemo, useRef, useState } from 'react'
 import { unavailableMessage } from '../../lib/git-review-presentation'
 import { Button } from '../Button'
 import { BaseBar } from '../changes/BaseBar'
@@ -26,6 +26,18 @@ export function ChangesPanel({ team }: { team: Team }) {
   const diff = useFileDiff(team.id, session.base, selected, list.data)
   const select = (path: string | undefined) =>
     void router.navigate({ to: '/', search: to({ file: path }), replace: true })
+  // Choosing the file shown again closes it. The same for the life of the panel: the rows of the
+  // list are not drawn again for a new one.
+  const latest = useRef({ select, selected })
+  latest.current = { select, selected }
+  const toggle = useCallback(
+    (path: string) => latest.current.select(path === latest.current.selected ? undefined : path),
+    [],
+  )
+  const commentsHere = useMemo(
+    () => session.comments.filter((comment) => comment.path === selected),
+    [session.comments, selected],
+  )
 
   return (
     <div>
@@ -78,7 +90,7 @@ export function ChangesPanel({ team }: { team: Team }) {
             authors={authors}
             comments={session.comments}
             selected={selected}
-            onSelect={(path) => select(path === selected ? undefined : path)}
+            onSelect={toggle}
           />
         </>
       )}
@@ -99,7 +111,8 @@ export function ChangesPanel({ team }: { team: Team }) {
               <p role="alert" className="m-0 p-3 text-sm text-danger">
                 {diff.error}
               </p>
-            ) : !diff.data ? (
+            ) : !diff.data || diff.data.path !== selected ? (
+              // Another file's diff is not shown under this one's name while it loads.
               <p role="status" className="m-0 p-3 text-sm text-muted-foreground">
                 Loading the diff…
               </p>
@@ -111,7 +124,7 @@ export function ChangesPanel({ team }: { team: Team }) {
             ) : (
               <UnifiedDiff
                 patch={diff.data.patch}
-                comments={session.comments.filter((comment) => comment.path === selected)}
+                comments={commentsHere}
                 onAddComment={(line, note) => session.addComment({ path: selected, line, note })}
                 onRemoveComment={session.removeComment}
               />

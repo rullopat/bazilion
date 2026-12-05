@@ -17,7 +17,16 @@ import {
 import { useNavigate, useRouterState } from '@tanstack/react-router'
 import { Keyboard, MessageSquarePlus, Moon, Search, Sun, UserPlus } from 'lucide-react'
 import { Dialog as DialogPrimitive } from 'radix-ui'
-import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import {
+  memo,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 import { agentState, shortTime } from '../lib/activity'
 import { api } from '../lib/api'
 import { NEW_CONVERSATION_EVENT } from '../lib/shortcuts'
@@ -143,9 +152,16 @@ export function JumpPalette({
   onShowShortcuts: () => void
 }) {
   const navigate = useNavigate()
-  const location = useRouterState({ select: (state) => state.location })
+  // Where the page is, as much as the destinations need: not every change of the location.
+  const pathname = useRouterState({ select: (state) => state.location.pathname })
+  const address = useRouterState({ select: (state) => state.location.search })
+  // The way to the shortcuts, held for good: the destinations are not made again for a new one.
+  const showShortcuts = useRef(onShowShortcuts)
+  showShortcuts.current = onShowShortcuts
   const [query, setQuery] = useState('')
-  const [active, setActive] = useState(0)
+  // The option the keyboard is on, by its key: a word typed that leaves it in the list keeps it,
+  // and the other options keep their props. None: the first.
+  const [activeKey, setActiveKey] = useState<string | null>(null)
   const [agents, setAgents] = useState<Agent[]>([])
   const [teams, setTeams] = useState<Team[]>([])
   const [profiles, setProfiles] = useState<Profile[]>([])
@@ -197,7 +213,7 @@ export function JumpPalette({
     opener.current = getDialogFocusRestoreTarget(document)
     went.current = false
     setQuery('')
-    setActive(0)
+    setActiveKey(null)
     setEnterPending(false)
     // Each opening waits for its own lists: an Agent added since counts as the one here.
     setLoaded(false)
@@ -268,8 +284,7 @@ export function JumpPalette({
     const teamName = new Map(teams.map((team) => [team.id, team.name]))
     const byAgent = new Map(activity.map((entry) => [entry.agentId, entry]))
     const agentById = new Map(agents.map((agent) => [agent.id, agent]))
-    const here =
-      location.pathname === '/' ? parseWorkspaceSearch(location.search as never) : undefined
+    const here = pathname === '/' ? parseWorkspaceSearch(address as never) : undefined
     const hereAgent = here?.agent ? agentById.get(here.agent) : undefined
     const hereTeam = here?.team ?? hereAgent?.teamId ?? undefined
     const agentDestination = (agent: Agent, group: Group): Destination => ({
@@ -328,7 +343,7 @@ export function JumpPalette({
         label: 'Keyboard shortcuts',
         hint: 'Press ? anywhere',
         icon: <Keyboard className="size-4" aria-hidden="true" />,
-        run: onShowShortcuts,
+        run: () => showShortcuts.current(),
       },
     )
 
@@ -387,7 +402,7 @@ export function JumpPalette({
       list.push({ key: `page:${path}`, group: 'Manage', label, hint, path })
     }
     return list
-  }, [agents, teams, activity, recent, location, dark, onShowShortcuts])
+  }, [agents, teams, activity, recent, pathname, address, dark])
 
   const found = useMemo<Destination[]>(() => {
     if (!hits || hits.query !== trimmed) return []
@@ -407,14 +422,21 @@ export function JumpPalette({
       },
     }))
   }, [hits, trimmed, agents])
-  const shown = [...filterDestinations(destinations, query), ...found]
-  const current = Math.min(active, Math.max(shown.length - 1, 0))
-  const hereTeam =
-    location.pathname === '/'
-      ? (parseWorkspaceSearch(location.search as never).team ??
-        agents.find((agent) => agent.id === parseWorkspaceSearch(location.search as never).agent)
-          ?.teamId)
-      : undefined
+  const shown = useMemo(
+    () => [...filterDestinations(destinations, query), ...found],
+    [destinations, query, found],
+  )
+  const current = Math.max(
+    shown.findIndex((destination) => destination.key === activeKey),
+    0,
+  )
+  const step = (by: number) =>
+    setActiveKey(shown[Math.min(Math.max(current + by, 0), shown.length - 1)]?.key ?? null)
+  const hereTeam = useMemo(() => {
+    if (pathname !== '/') return undefined
+    const place = parseWorkspaceSearch(address as never)
+    return place.team ?? agents.find((agent) => agent.id === place.agent)?.teamId
+  }, [pathname, address, agents])
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: runs when the lists arrive.
   useEffect(() => {
@@ -422,6 +444,11 @@ export function JumpPalette({
     setEnterPending(false)
     go(shown[current])
   }, [open, enterPending, loaded])
+
+  // The rows hold this for good; it goes with what this render has.
+  const goRef = useRef<(destination: Destination | undefined) => void>(() => {})
+  goRef.current = go
+  const choose = useCallback((destination: Destination) => goRef.current(destination), [])
 
   function go(destination: Destination | undefined) {
     if (!destination) return
@@ -465,15 +492,15 @@ export function JumpPalette({
                 placeholder="An Agent, a Team, a page, words from a conversation, or something to do"
                 onChange={(event) => {
                   setQuery(event.target.value)
-                  setActive(0)
+                  setActiveKey(null)
                 }}
                 onKeyDown={(event) => {
                   if (event.key === 'ArrowDown') {
                     event.preventDefault()
-                    setActive(Math.min(current + 1, shown.length - 1))
+                    step(1)
                   } else if (event.key === 'ArrowUp') {
                     event.preventDefault()
-                    setActive(Math.max(current - 1, 0))
+                    step(-1)
                   } else if (event.key === 'Enter') {
                     event.preventDefault()
                     if (loaded) go(shown[current])
@@ -509,57 +536,14 @@ export function JumpPalette({
                 </p>
               )}
               {shown.map((destination, index) => (
-                <div key={destination.key}>
-                  {destination.group !== shown[index - 1]?.group && (
-                    <div
-                      className={`px-2.5 pb-1 pt-2 text-xs font-bold uppercase tracking-[0.08em] ${
-                        destination.group === 'Waiting for you'
-                          ? 'text-warning'
-                          : 'text-muted-foreground'
-                      }`}
-                    >
-                      {destination.group}
-                    </div>
-                  )}
-                  <button
-                    type="button"
-                    id={`jump-${destination.key}`}
-                    role="option"
-                    aria-selected={index === current}
-                    onMouseMove={() => setActive(index)}
-                    onClick={() => go(destination)}
-                    className={`unstyled flex min-h-10 w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left text-sm ${
-                      index === current ? 'bg-accent text-accent-foreground' : 'text-foreground'
-                    }`}
-                  >
-                    {destination.agent ? (
-                      <AgentAvatar identity={destination.agent.identity} size={24} />
-                    ) : destination.icon ? (
-                      <span className="flex size-6 shrink-0 items-center justify-center text-mocha">
-                        {destination.icon}
-                      </span>
-                    ) : null}
-                    {destination.found ? (
-                      // What was found has the row's width, on up to two lines, and where it is
-                      // goes under it: beside it, it would cut the words found.
-                      <span className="flex min-w-0 flex-1 flex-col">
-                        <span className="line-clamp-2 text-muted-foreground">
-                          {markWords(destination.label, destination.found)}
-                        </span>
-                        <span className="truncate text-xs text-muted-foreground">
-                          {destination.hint}
-                        </span>
-                      </span>
-                    ) : (
-                      <>
-                        <span className="min-w-0 truncate font-semibold">{destination.label}</span>
-                        <span className="ml-auto min-w-0 shrink truncate pl-3 text-xs text-muted-foreground">
-                          {destination.hint}
-                        </span>
-                      </>
-                    )}
-                  </button>
-                </div>
+                <PaletteOption
+                  key={destination.key}
+                  destination={destination}
+                  selected={index === current}
+                  heading={destination.group !== shown[index - 1]?.group}
+                  onActive={setActiveKey}
+                  onChoose={choose}
+                />
               ))}
             </div>
           </DialogPrimitive.Content>
@@ -576,3 +560,72 @@ export function JumpPalette({
     </>
   )
 }
+
+/**
+ * One destination, drawn again only when it or its being the selected one changes: a key typed,
+ * an arrow or the pointer moving over the list draws the two options that change.
+ */
+const PaletteOption = memo(function PaletteOption({
+  destination,
+  selected,
+  heading,
+  onActive,
+  onChoose,
+}: {
+  destination: Destination
+  selected: boolean
+  /** The first of its group: the group's name goes above it. */
+  heading: boolean
+  onActive: (key: string) => void
+  onChoose: (destination: Destination) => void
+}) {
+  return (
+    <div>
+      {heading && (
+        <div
+          className={`px-2.5 pb-1 pt-2 text-xs font-bold uppercase tracking-[0.08em] ${
+            destination.group === 'Waiting for you' ? 'text-warning' : 'text-muted-foreground'
+          }`}
+        >
+          {destination.group}
+        </div>
+      )}
+      <button
+        type="button"
+        id={`jump-${destination.key}`}
+        role="option"
+        aria-selected={selected}
+        onMouseMove={() => onActive(destination.key)}
+        onClick={() => onChoose(destination)}
+        className={`unstyled flex min-h-10 w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left text-sm ${
+          selected ? 'bg-accent text-accent-foreground' : 'text-foreground'
+        }`}
+      >
+        {destination.agent ? (
+          <AgentAvatar identity={destination.agent.identity} size={24} />
+        ) : destination.icon ? (
+          <span className="flex size-6 shrink-0 items-center justify-center text-mocha">
+            {destination.icon}
+          </span>
+        ) : null}
+        {destination.found ? (
+          // What was found has the row's width, on up to two lines, and where it is goes under
+          // it: beside it, it would cut the words found.
+          <span className="flex min-w-0 flex-1 flex-col">
+            <span className="line-clamp-2 text-muted-foreground">
+              {markWords(destination.label, destination.found)}
+            </span>
+            <span className="truncate text-xs text-muted-foreground">{destination.hint}</span>
+          </span>
+        ) : (
+          <>
+            <span className="min-w-0 truncate font-semibold">{destination.label}</span>
+            <span className="ml-auto min-w-0 shrink truncate pl-3 text-xs text-muted-foreground">
+              {destination.hint}
+            </span>
+          </>
+        )}
+      </button>
+    </div>
+  )
+})

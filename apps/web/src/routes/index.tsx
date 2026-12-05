@@ -49,13 +49,14 @@ import { FocusFrame } from '../components/workspace/FocusFrame'
 import { Overview } from '../components/workspace/Overview'
 import { SIDEBAR_OPEN_GROUPS_COOKIE } from '../components/workspace/rail/open-groups'
 import { Rail } from '../components/workspace/rail/Rail'
-import { RailResizer } from '../components/workspace/rail/RailResizer'
+import { RAIL_GRID, RailResizer, railWidthStyle } from '../components/workspace/rail/RailResizer'
 import { SlimRail } from '../components/workspace/rail/SlimRail'
 import { Sheets } from '../components/workspace/Sheets'
 import { TeamHome } from '../components/workspace/TeamHome'
 import { WaitingStrip } from '../components/workspace/WaitingStrip'
 import { ActivityProvider } from '../lib/activity'
 import { daemonClient } from '../lib/daemon-client'
+import { useKept, useKeptList } from '../lib/kept'
 import { recordsRequests } from '../lib/model-requests'
 import { usePageTitle } from '../lib/page-title'
 import { isTyping, neighbour } from '../lib/shortcuts'
@@ -175,8 +176,13 @@ function WorkspacePage() {
   const data = Route.useLoaderData()
   const search = Route.useSearch()
   const router = useRouter()
-  const { agents, teams, selected } = data
-  const open = selected?.resolved ?? null
+  // What the loader brings again unchanged keeps its objects: the lists draw only what changed.
+  const agents = useKeptList(data.agents, (agent) => agent.id)
+  const teams = useKeptList(data.teams, (entry) => entry.id)
+  const profiles = useKeptList(data.profiles, (profile) => profile.id)
+  const teamTemplates = useKeptList(data.teamTemplates, (template) => template.id)
+  const selected = data.selected
+  const open = useKept(selected?.resolved ?? null)
   const team = open?.team ?? teams.find((entry) => entry.id === search.team) ?? null
   // A full-width view is about a Team: without one there is nothing to show.
   const view = team ? search.view : undefined
@@ -340,8 +346,8 @@ function WorkspacePage() {
     () => ({
       agents,
       teams,
-      profiles: data.profiles,
-      teamTemplates: data.teamTemplates,
+      profiles,
+      teamTemplates,
       agent: open,
       team,
       conversationId,
@@ -352,8 +358,8 @@ function WorkspacePage() {
     [
       agents,
       teams,
-      data.profiles,
-      data.teamTemplates,
+      profiles,
+      teamTemplates,
       open,
       team,
       conversationId,
@@ -417,7 +423,8 @@ function WorkspacePage() {
           ) : (
             <div
               // The list keeps at most a third of the window, whatever width it was given.
-              style={{ '--rail-width': `min(${railWidth}rem, 33vw)` } as CSSProperties}
+              {...{ [RAIL_GRID]: '' }}
+              style={{ '--rail-width': railWidthStyle(railWidth) } as CSSProperties}
               className={`grid h-full min-h-0 grid-cols-1 gap-3 py-3 lg:grid-cols-[var(--rail-width)_minmax(0,1fr)] ${
                 panel === 'none'
                   ? ''

@@ -2,6 +2,7 @@ import type { Profile, TeamPolicyMode, TeamTemplate } from '@bazilion/api-types'
 import { Plus } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { api, errorMessage } from '../../lib/api'
+import { useKeptList } from '../../lib/kept'
 import {
   connectionNeedsSwitch,
   endpointLabel,
@@ -78,19 +79,28 @@ export function TeamPolicyEditor({
     [profiles],
   )
 
+  // What the map and the table draw: the roster and its connections, the same object while they
+  // are the same. Typing the template's name or its notes about you draws neither again.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the map reads the roster and the connections alone.
+  const shape = useMemo(() => draft, [draft.mode, draft.members, draft.edges])
   // Laid out as the workspace's Connections map lays out a Team: what nobody placed goes on a ring.
-  const members = draft.members.map<MapMember>((member, index) => ({
-    id: member.key,
-    name: member.name || 'Agent',
-    identity: null,
-    detail: templateNames[member.profileId] ?? 'No template',
-    problem: incomplete.has(member.key)
-      ? 'No template'
-      : isolated(draft, member.key)
-        ? 'No connections'
-        : undefined,
-    position: member.position ?? ringPosition(index, draft.members.length),
-  }))
+  const built = useMemo(
+    () =>
+      shape.members.map<MapMember>((member, index) => ({
+        id: member.key,
+        name: member.name || 'Agent',
+        identity: null,
+        detail: templateNames[member.profileId] ?? 'No template',
+        problem: incomplete.has(member.key)
+          ? 'No template'
+          : isolated(shape, member.key)
+            ? 'No connections'
+            : undefined,
+        position: member.position ?? ringPosition(index, shape.members.length),
+      })),
+    [shape, templateNames, incomplete],
+  )
+  const members = useKeptList(built, (member) => member.id)
 
   // In an open template a teammate connection does nothing: drawing one asks to switch first.
   const [proposed, setProposed] = useState<{ from: string; to: string } | null>(null)
@@ -173,7 +183,7 @@ export function TeamPolicyEditor({
           <div className="min-h-[480px] overflow-hidden">
             {view === 'map' ? (
               <ConnectionsMap
-                document={draft}
+                document={shape}
                 members={members}
                 traffic={NO_TRAFFIC}
                 selectedId={selectedId}
@@ -194,7 +204,7 @@ export function TeamPolicyEditor({
               />
             ) : (
               <TeamPolicyMatrix
-                document={draft}
+                document={shape}
                 selectedId={selectedId}
                 onSelect={setSelectedId}
                 onToggle={toggle}

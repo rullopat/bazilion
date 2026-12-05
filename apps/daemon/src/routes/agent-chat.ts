@@ -9,6 +9,7 @@ import type {
   ChatCompactRequest,
   ChatCompactResponse,
   ChatContextResponse,
+  ChatFrame,
   ChatRequest,
   ContextFileEntry,
   ContextSkillEntry,
@@ -20,6 +21,7 @@ import type {
   TruncateChatRequest,
   TruncateChatResponse,
 } from '@bazilion/api-types'
+import type { AgentMessage } from '@earendil-works/pi-agent-core'
 import type { Context } from 'hono'
 import { DomainError } from '../core/errors.ts'
 import { imageRoute } from '../core/image-generation-config.ts'
@@ -45,12 +47,14 @@ import {
   conversationWindow,
   createBazilionSession,
   describeTurn,
+  isShownMessage,
   loadConversation,
   loadSessionHead,
   openConversation,
   type PromptSection,
   piMessagesToProviderView,
   qmdBackend,
+  writtenTime,
 } from '../runtime/index.ts'
 import { envSecretValues } from '../runtime/worker/runtime.ts'
 import { jsonBody, newRouter, routeAgent } from './http.ts'
@@ -117,12 +121,16 @@ agentChatRouter.get('/:id/sessions/messages', (c) => {
   const conversationId = target?.id ?? null
   try {
     const { messages, compactions, context } = loadConversation(resolved, paths, target)
+    // The messages the page already has, when they are still the conversation's first: only what
+    // follows them is made and sent (`from`).
+    const from = knownStart(messages, c.req.query('after'), c.req.query('at'))
     return c.json({
       messages: piMessagesToProviderView(
-        messages,
+        from === undefined ? messages : messages.filter(isShownMessage).slice(from),
         envSecretValues(mergeSecretsIntoEnv(db, authToken)),
         conversationId ? conversationImageUrl(resolved.agent.id, conversationId) : undefined,
       ),
+      ...(from === undefined ? {} : { from }),
       compactions,
       context,
       head: { ...loadSessionHead(resolved, paths, target), conversationId },
@@ -136,6 +144,44 @@ agentChatRouter.get('/:id/sessions/messages', (c) => {
     } satisfies SessionMessagesResponse)
   }
 })
+
+/**
+ * How many shown messages a request says it has (`after`), when the last of them is still at that
+ * place, written at `at`: then only what follows is sent. Undefined sends the whole conversation.
+ */
+function knownStart(
+  messages: AgentMessage[],
+  after: string | undefined,
+  at: string | undefined,
+): number | undefined {
+  const count = Number(after)
+  const time = Number(at)
+  if (!Number.isInteger(count) || count <= 0 || !Number.isFinite(time)) return undefined
+  const shown = messages.filter(isShownMessage)
+  const last = shown[count - 1]
+  return last !== undefined && writtenTime(last) === time ? count : undefined
+}
+
+/** The messages a chat request says its client shows, when it says it well. */
+function shownToClient(known: unknown): { count: number; at: number } | null {
+  if (!known || typeof known !== 'object') return null
+  const { count, at } = known as { count?: unknown; at?: unknown }
+  return typeof count === 'number' && Number.isInteger(count) && count > 0 && typeof at === 'number'
+    ? { count, at }
+    : null
+}
+
+/**
+ * A turn's last frame without the messages its client shows, when they are still the
+ * conversation's first (the last of them written at `known.at`): a long conversation is not sent
+ * whole again at the end of each turn.
+ */
+function afterKnown(frame: ChatFrame, known: { count: number; at: number } | null): ChatFrame {
+  if (frame.kind !== 'done' || !known) return frame
+  const last = frame.messages[known.count - 1]
+  if (!last || last.at !== known.at) return frame
+  return { ...frame, messages: frame.messages.slice(known.count), from: known.count }
+}
 
 function unavailableHead(
   target: ConversationTarget | null,
@@ -153,6 +199,7 @@ agentChatRouter.post('/:id/chat', async (c) => {
   const body = await jsonBody<ChatRequest>(c)
   if (!body) return c.json({ error: 'invalid JSON body' }, 400)
   const { message, questionMode, bashApprovalMode } = body
+  const known = shownToClient(body.known)
   if (questionMode !== undefined && questionMode !== 'web' && questionMode !== 'tty') {
     return c.json({ error: 'questionMode must be "web" or "tty"' }, 400)
   }
@@ -190,7 +237,7 @@ agentChatRouter.post('/:id/chat', async (c) => {
       try {
         for await (const frame of runAgentTurn(preparedTurn)) {
           try {
-            controller.enqueue(encoder.encode(`${JSON.stringify(frame)}\n`))
+            controller.enqueue(encoder.encode(`${JSON.stringify(afterKnown(frame, known))}\n`))
           } catch {
             // client disconnected: keep draining so state gets saved
           }

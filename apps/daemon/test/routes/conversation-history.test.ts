@@ -298,3 +298,27 @@ test("a conversation's pictures are where the daemon serves them, never inside i
   expect((await fetchImage(newest)).bytes.equals(later)).toBe(true)
   expect((await fetchImage(shownPhoto?.url ?? '')).bytes.equals(photo)).toBe(true)
 })
+
+test('a page that has the first messages is sent only those after them, while they are still the first', async () => {
+  await compactedConversation()
+  const read = async (query: string) =>
+    (await (await request(`/sessions/messages${query}`)).json()) as SessionMessagesResponse
+  const whole = await read('')
+  expect(whole.from).toBeUndefined()
+
+  const after = await read(`?after=6&at=${AT}`)
+  expect(after.from).toBe(6)
+  expect(after.messages.map((message) => message.content)).toEqual([
+    'Make it warmer.',
+    'Meet the new Paperboat.',
+  ])
+  // Where the summary starts is said whole, as the page counts it over all its messages.
+  expect(after.compactions).toEqual(whole.compactions)
+
+  // The sixth message is not the one the page has, or the page says more than there is: all of it.
+  for (const query of [`?after=6&at=${AT + 1}`, `?after=20&at=${AT}`, '?after=0', '?after=6']) {
+    const body = await read(query)
+    expect(body.from, query).toBeUndefined()
+    expect(body.messages, query).toHaveLength(whole.messages.length)
+  }
+})

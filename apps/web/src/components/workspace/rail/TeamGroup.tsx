@@ -2,17 +2,21 @@
 // then a row per Agent.
 
 import type { Agent, Team } from '@bazilion/api-types'
-import { Link } from '@tanstack/react-router'
 import { ArrowDown, ArrowUp, ChevronRight, Ellipsis, GripVertical, PanelRight } from 'lucide-react'
 import { DropdownMenu } from 'radix-ui'
-import { teamLine, type useActivity } from '../../../lib/activity'
+import { memo, useMemo } from 'react'
+import { teamLine, useAgentStates } from '../../../lib/activity'
 import { useMenuFocus } from '../../menu-focus'
-import type { useWorkspace } from '../context'
+import { WorkspaceLink } from '../WorkspaceLink'
 import { AgentRow } from './AgentRow'
 import { MENU_ITEM } from './menu'
-import { DROP_MARK_CLASS, type useRailOrder } from './use-rail-order'
+import { DROP_MARK_CLASS, dropMarkOf, type RailActions } from './use-rail-order'
 
-export function TeamGroup({
+/**
+ * Drawn again only when the Team, its Agents, what they are doing as a whole or its part of the
+ * selection changes.
+ */
+export const TeamGroup = memo(function TeamGroup({
   team,
   members,
   current,
@@ -20,13 +24,12 @@ export function TeamGroup({
   onOpenChange,
   openAgentId,
   selectedId,
-  activity,
-  panel,
+  drop,
+  canMoveUp,
+  canMoveDown,
+  actions,
   onRename,
   onArchive,
-  order,
-  onMoveUp,
-  onMoveDown,
 }: {
   team: Team
   members: Agent[]
@@ -34,29 +37,30 @@ export function TeamGroup({
   current: boolean
   isOpen: boolean
   /** The user opened or closed the fold. */
-  onOpenChange: (open: boolean) => void
+  onOpenChange: (teamId: string, open: boolean) => void
   /** The open Agent when it belongs to this Team: opening the Team keeps it open. */
   openAgentId: string | null
+  /** The selected Agent when it belongs to this Team. */
   selectedId: string | null
-  activity: ReturnType<typeof useActivity>
-  panel: ReturnType<typeof useWorkspace>['search']['panel']
+  /** Where a dragged row would land, when that is in this Team. */
+  drop: { id: string; after: boolean } | null
+  canMoveUp: boolean
+  canMoveDown: boolean
+  /** Dragging and moving rows (BAZ-098). */
+  actions: RailActions
   onRename: (agent: Agent) => void
   onArchive: (agent: Agent) => void
-  /** Dragging and moving rows (BAZ-098). */
-  order: ReturnType<typeof useRailOrder>
-  /** Move the Team one place up or down; absent at that end of the list. */
-  onMoveUp?: () => void
-  onMoveDown?: () => void
 }) {
-  const line = teamLine(members.map((agent) => activity.stateOf(agent.id)))
-  const mark = order.dropMark(team.id)
+  const ids = useMemo(() => members.map((agent) => agent.id), [members])
+  const line = teamLine(useAgentStates(ids))
+  const mark = dropMarkOf(drop, team.id)
   const focus = useMenuFocus({ modal: false })
   return (
     // The way into the Team sits over the fold's line, not inside it: a control inside a
     // <summary> is a control inside a control.
     <div
       className={`group/team relative mb-1 rounded-lg last:mb-0 ${mark ? DROP_MARK_CLASS[mark] : ''}`}
-      {...order.dropTarget(team.id)}
+      {...actions.dropTarget(team.id)}
     >
       {/* Dragging the header moves the Team; the grip says so when pointed at. */}
       <GripVertical
@@ -68,12 +72,12 @@ export function TeamGroup({
         onToggle={(event) => {
           const next = event.currentTarget.open
           if (next === isOpen) return
-          onOpenChange(next)
+          onOpenChange(team.id, next)
         }}
         className="group/details"
       >
         <summary
-          {...order.dragSource({ kind: 'team', id: team.id })}
+          {...actions.dragSource({ kind: 'team', id: team.id })}
           title="Drag to move the Team"
           className={`flex min-h-9 cursor-pointer list-none items-center gap-1.5 rounded-lg py-1 pl-2 pr-16 text-sm transition-colors hover:bg-accent/60 [&::-webkit-details-marker]:hidden ${
             current ? 'bg-muted text-foreground' : 'text-mocha'
@@ -97,19 +101,13 @@ export function TeamGroup({
               <AgentRow
                 key={agent.id}
                 agent={agent}
-                order={order}
-                onMoveUp={index > 0 ? () => order.moveAgent(team.id, agent.id, -1) : undefined}
-                onMoveDown={
-                  index < members.length - 1
-                    ? () => order.moveAgent(team.id, agent.id, 1)
-                    : undefined
-                }
                 selected={agent.id === selectedId}
-                state={activity.stateOf(agent.id)}
-                lastActivityAt={activity.byAgent.get(agent.id)?.lastActivityAt ?? null}
-                panel={panel}
-                onRename={() => onRename(agent)}
-                onArchive={() => onArchive(agent)}
+                mark={dropMarkOf(drop, agent.id)}
+                canMoveUp={index > 0}
+                canMoveDown={index < members.length - 1}
+                actions={actions}
+                onRename={onRename}
+                onArchive={onArchive}
               />
             ))}
           </div>
@@ -132,19 +130,26 @@ export function TeamGroup({
             sideOffset={4}
             className="z-50 w-44 rounded-xl border border-border bg-popover p-1.5 text-popover-foreground shadow-baziu-lg outline-none"
           >
-            <DropdownMenu.Item className={MENU_ITEM} disabled={!onMoveUp} onSelect={onMoveUp}>
+            <DropdownMenu.Item
+              className={MENU_ITEM}
+              disabled={!canMoveUp}
+              onSelect={() => actions.moveTeam(team.id, -1)}
+            >
               <ArrowUp className="size-3.5" aria-hidden="true" />
               Move up
             </DropdownMenu.Item>
-            <DropdownMenu.Item className={MENU_ITEM} disabled={!onMoveDown} onSelect={onMoveDown}>
+            <DropdownMenu.Item
+              className={MENU_ITEM}
+              disabled={!canMoveDown}
+              onSelect={() => actions.moveTeam(team.id, 1)}
+            >
               <ArrowDown className="size-3.5" aria-hidden="true" />
               Move down
             </DropdownMenu.Item>
           </DropdownMenu.Content>
         </DropdownMenu.Portal>
       </DropdownMenu.Root>
-      <Link
-        to="/"
+      <WorkspaceLink
         search={{
           ...(openAgentId !== null ? { agent: openAgentId } : {}),
           team: team.id,
@@ -155,7 +160,7 @@ export function TeamGroup({
         className="absolute right-1 top-1 flex size-7 items-center justify-center rounded-lg text-muted-foreground hover:bg-card hover:text-primary"
       >
         <PanelRight className="size-3.5" aria-hidden="true" />
-      </Link>
+      </WorkspaceLink>
     </div>
   )
-}
+})

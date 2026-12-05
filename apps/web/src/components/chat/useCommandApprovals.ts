@@ -93,8 +93,9 @@ export function useCommandApprovals({
     decide,
     /** A turn starts or ends: no approval is being decided or failed any more. */
     resetApprovals: () => {
-      setApprovalBusy({})
-      setApprovalErrors({})
+      // Nothing to reset leaves the same objects: the approval cards are not drawn again.
+      setApprovalBusy((current) => (Object.keys(current).length > 0 ? {} : current))
+      setApprovalErrors((current) => (Object.keys(current).length > 0 ? {} : current))
     },
   }
 }

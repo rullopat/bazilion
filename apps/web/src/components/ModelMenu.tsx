@@ -4,7 +4,7 @@
 import type { ChatModelEntry } from '@bazilion/api-types'
 import { Check, ChevronDown } from 'lucide-react'
 import { Select } from 'radix-ui'
-import { useId, useRef } from 'react'
+import { memo, useId, useMemo, useRef } from 'react'
 import { menuFacts, menuGroups, modelName } from '../lib/model-facts'
 import { cn } from '../lib/utils'
 import { restoreDialogFocus } from './Dialog'
@@ -18,7 +18,19 @@ const INHERITED = ':inherited'
 const ITEM =
   'relative flex cursor-pointer select-none items-baseline gap-x-3 rounded-lg py-2 pl-8 pr-3 text-sm outline-none data-[highlighted]:bg-accent data-[highlighted]:text-accent-foreground'
 
-export function ModelMenu({
+type ModelMenuProps = Parameters<typeof ModelMenuView>[0]
+
+/**
+ * Drawn again when what it shows changes: not at each key typed in a form beside it, whatever new
+ * function the form passes for a choice.
+ */
+export const ModelMenu = memo(ModelMenuView, (a: ModelMenuProps, b: ModelMenuProps) =>
+  (Object.keys({ ...a, ...b }) as (keyof ModelMenuProps)[]).every(
+    (key) => key === 'onChange' || JSON.stringify(a[key]) === JSON.stringify(b[key]),
+  ),
+)
+
+function ModelMenuView({
   label,
   value,
   onChange,
@@ -43,6 +55,8 @@ export function ModelMenu({
 }) {
   const id = useId()
   const trigger = useRef<HTMLButtonElement>(null)
+  const latest = useRef(onChange)
+  latest.current = onChange
   const find = (candidate: string | undefined) => models.find((model) => model.value === candidate)
   const named = (candidate: string) => {
     const model = find(candidate)
@@ -50,7 +64,35 @@ export function ModelMenu({
   }
   const chosen = find(value)
   const unlisted = value !== '' && !chosen
-  const groups = menuGroups(models)
+  // The list renders its options while closed too: they are made again only when the models
+  // change, so a key typed in a field beside the menu does not draw every model again.
+  const groups = useMemo(() => menuGroups(models), [models])
+  const listed = useMemo(
+    () =>
+      groups.map((group) => (
+        <Select.Group key={group.provider}>
+          <Select.Label className="flex items-baseline gap-2 px-3 pb-1 pt-2.5 text-xs font-bold uppercase tracking-[0.08em] text-muted-foreground">
+            {group.name}
+            {group.trouble && (
+              <span className="font-semibold normal-case tracking-normal text-warning">
+                {group.trouble}
+              </span>
+            )}
+          </Select.Label>
+          {group.models.map((model) => (
+            <Option
+              key={model.value}
+              value={model.value}
+              name={modelName(model)}
+              mono={!model.name}
+            >
+              {menuFacts(model)}
+            </Option>
+          ))}
+        </Select.Group>
+      )),
+    [groups],
+  )
   const empty = models.length === 0 && !inherited
 
   return (
@@ -67,7 +109,7 @@ export function ModelMenu({
       </span>
       <Select.Root
         value={value === '' ? (inherited ? INHERITED : '') : value}
-        onValueChange={(next) => onChange(next === INHERITED ? '' : next)}
+        onValueChange={(next) => latest.current(next === INHERITED ? '' : next)}
         required={required}
         disabled={empty || disabled}
       >
@@ -129,28 +171,7 @@ export function ModelMenu({
                   not in Chat
                 </Option>
               )}
-              {groups.map((group) => (
-                <Select.Group key={group.provider}>
-                  <Select.Label className="flex items-baseline gap-2 px-3 pb-1 pt-2.5 text-xs font-bold uppercase tracking-[0.08em] text-muted-foreground">
-                    {group.name}
-                    {group.trouble && (
-                      <span className="font-semibold normal-case tracking-normal text-warning">
-                        {group.trouble}
-                      </span>
-                    )}
-                  </Select.Label>
-                  {group.models.map((model) => (
-                    <Option
-                      key={model.value}
-                      value={model.value}
-                      name={modelName(model)}
-                      mono={!model.name}
-                    >
-                      {menuFacts(model)}
-                    </Option>
-                  ))}
-                </Select.Group>
-              ))}
+              {listed}
               {models.length === 0 && (
                 <p className="m-0 px-3 py-2 text-sm text-muted-foreground">
                   No chat model is in use yet.

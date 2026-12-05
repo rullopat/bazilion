@@ -5,7 +5,7 @@ import type {
   ProviderConfigEntry,
   SetProviderModelsResponse,
 } from '@bazilion/api-types'
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { api, errorMessage } from '../../lib/api'
 import { matchesModel, modelName } from '../../lib/model-facts'
 import { useResource } from '../../lib/use-resource'
@@ -85,14 +85,23 @@ export function ModelPicker({
 
   const picks = picked ?? {}
   const isPicked = (provider: string, model: string) => picks[provider]?.includes(model) ?? false
-  const toggle = (provider: string, model: string) =>
-    setPicked((current) => {
-      const list = current?.[provider] ?? []
-      return {
-        ...current,
-        [provider]: list.includes(model) ? list.filter((id) => id !== model) : [...list, model],
-      }
-    })
+  // One for each provider, for good: a key typed in the search draws none of the rows again.
+  const togglers = useRef(new Map<string, (model: string) => void>())
+  const togglerOf = (provider: string) => {
+    let toggler = togglers.current.get(provider)
+    if (!toggler) {
+      toggler = (model: string) =>
+        setPicked((current) => {
+          const list = current?.[provider] ?? []
+          return {
+            ...current,
+            [provider]: list.includes(model) ? list.filter((id) => id !== model) : [...list, model],
+          }
+        })
+      togglers.current.set(provider, toggler)
+    }
+    return toggler
+  }
 
   const shown = (model: CatalogModel, provider: ProviderConfigEntry) => {
     if (query) return matchesModel(model, query)
@@ -201,11 +210,12 @@ export function ModelPicker({
               {rows.map((model) => (
                 <ModelRow
                   key={model.id}
-                  model={{ ...model, suggested: false }}
+                  model={model}
+                  plain
                   connect={provider.connect}
                   checked={isPicked(provider.id, model.id)}
                   disabled={saving}
-                  onToggle={() => toggle(provider.id, model.id)}
+                  onToggle={togglerOf(provider.id)}
                   className="px-4 hover:bg-accent/30"
                 />
               ))}

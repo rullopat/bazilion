@@ -10,8 +10,9 @@ import type {
   SendMessageRequest,
 } from '@bazilion/api-types'
 import { Inbox, OctagonX, Send } from 'lucide-react'
-import { type FormEvent, useState } from 'react'
+import { type FormEvent, memo, useCallback, useMemo, useRef, useState } from 'react'
 import { api, errorMessage } from '../../lib/api'
+import { useKeptList } from '../../lib/kept'
 import { messageText as decodeText } from '../../lib/messages'
 import { useHydrated, useResource } from '../../lib/use-resource'
 import { AgentAvatar } from '../AgentAvatar'
@@ -108,11 +109,20 @@ export function MailboxView({
   const [markError, setMarkError] = useState<string | null>(null)
   const hydrated = useHydrated()
   const when = (at: number) => (hydrated ? new Date(at).toLocaleString() : '')
-  const unread = all.filter((message) => message.readAt === null)
-  const messages = show === 'unread' ? unread : all
-  const byId = new Map(agents.map((entry) => [entry.id, entry]))
-  const nameOf = agentNamer(agents)
+  // A reload that brings a message again unchanged keeps it: its row is not drawn again.
+  const kept = useKeptList(all, (message) => message.id)
+  const unread = kept.filter((message) => message.readAt === null)
+  const messages = show === 'unread' ? unread : kept
+  // The Agents read again with each reload keep their objects: the rows they send are not drawn
+  // again for a new copy of the same Agent.
+  const known = useKeptList(agents, (entry) => entry.id)
+  const byId = useMemo(() => new Map(known.map((entry) => [entry.id, entry])), [known])
+  const nameOf = agentNamer(known)
   const senders = mailSenders(agent.id, agents)
+
+  // The rows hold this for good; it marks with what this render has.
+  const latest = useRef<(message: Message) => void>(() => {})
+  const markReadOf = useCallback((message: Message) => latest.current(message), [])
 
   async function markRead(message: Message) {
     setBusyId(message.id)
@@ -129,6 +139,8 @@ export function MailboxView({
       setBusyId(null)
     }
   }
+
+  latest.current = (message) => void markRead(message)
 
   return (
     <div className="grid gap-5">
@@ -174,41 +186,17 @@ export function MailboxView({
           </CardEmpty>
         ) : (
           <CardList>
-            {messages.map((message) => {
-              const from = byId.get(message.fromAgentId)
-              const isUnread = message.readAt === null
-              return (
-                <ListRow
-                  key={message.id}
-                  inline
-                  leading={<AgentAvatar identity={from?.identity} size={32} />}
-                  title={`From ${nameOf(message.fromAgentId)}`}
-                  chip={isUnread && <Chip tone="warning">Unread</Chip>}
-                  meta={
-                    <>
-                      <span>{when(message.createdAt)}</span>
-                      {message.replyTo && <span>A reply</span>}
-                    </>
-                  }
-                  actions={
-                    isUnread && (
-                      <Button
-                        variant="ghost"
-                        disabled={busyId === message.id}
-                        aria-label={`Mark the message from ${nameOf(message.fromAgentId)} read`}
-                        onClick={() => void markRead(message)}
-                      >
-                        Mark read
-                      </Button>
-                    )
-                  }
-                >
-                  <p className="m-0 whitespace-pre-wrap break-words rounded-xl bg-muted/50 px-3 py-2 text-sm text-foreground">
-                    {decodeText(message.payload)}
-                  </p>
-                </ListRow>
-              )
-            })}
+            {messages.map((message) => (
+              <MailRow
+                key={message.id}
+                message={message}
+                from={byId.get(message.fromAgentId)}
+                fromName={nameOf(message.fromAgentId)}
+                hydrated={hydrated}
+                busy={busyId === message.id}
+                onMarkRead={markReadOf}
+              />
+            ))}
           </CardList>
         )}
       </SetupCard>
@@ -342,3 +330,54 @@ function SendMessage({
     </SetupCard>
   )
 }
+
+/** One message, drawn again only when it or its being marked changes. */
+const MailRow = memo(function MailRow({
+  message,
+  from,
+  fromName,
+  hydrated,
+  busy,
+  onMarkRead,
+}: {
+  message: Message
+  from: Known | undefined
+  fromName: string
+  hydrated: boolean
+  busy: boolean
+  onMarkRead: (message: Message) => void
+}) {
+  const isUnread = message.readAt === null
+  // Its text read once, not at each drawing of the list.
+  const text = useMemo(() => decodeText(message.payload), [message.payload])
+  return (
+    <ListRow
+      inline
+      leading={<AgentAvatar identity={from?.identity} size={32} />}
+      title={`From ${fromName}`}
+      chip={isUnread && <Chip tone="warning">Unread</Chip>}
+      meta={
+        <>
+          <span>{hydrated ? new Date(message.createdAt).toLocaleString() : ''}</span>
+          {message.replyTo && <span>A reply</span>}
+        </>
+      }
+      actions={
+        isUnread && (
+          <Button
+            variant="ghost"
+            disabled={busy}
+            aria-label={`Mark the message from ${fromName} read`}
+            onClick={() => onMarkRead(message)}
+          >
+            Mark read
+          </Button>
+        )
+      }
+    >
+      <p className="m-0 whitespace-pre-wrap break-words rounded-xl bg-muted/50 px-3 py-2 text-sm text-foreground">
+        {text}
+      </p>
+    </ListRow>
+  )
+})

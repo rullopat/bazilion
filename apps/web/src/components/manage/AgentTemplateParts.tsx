@@ -9,7 +9,7 @@ import type {
   SkillsMode,
 } from '@bazilion/api-types'
 import { useNavigate } from '@tanstack/react-router'
-import { useState } from 'react'
+import { memo, useRef, useState } from 'react'
 import { api, errorMessage } from '../../lib/api'
 import { slugify, slugProblem } from '../../lib/manage'
 import { Button } from '../Button'
@@ -59,22 +59,39 @@ const SKILL_MODES = [
   { value: 'selected', label: 'Chosen skills', hint: 'Only the ones ticked below.' },
 ] as const
 
-/** Which skills a template attaches at spawn: all of them, or the ticked ones. */
-export function SkillsChoice({
-  mode,
-  picked,
-  skills,
-  disabled,
-  onModeChange,
-  onPickedChange,
-}: {
+interface SkillsChoiceProps {
   mode: SkillsMode
   picked: ReadonlySet<string>
   skills: readonly SkillInfo[]
   disabled?: boolean
   onModeChange: (mode: SkillsMode) => void
   onPickedChange: (picked: Set<string>) => void
-}) {
+}
+
+/**
+ * Which skills a template attaches at spawn: all of them, or the ticked ones. Drawn again when the
+ * choice or the skills change: not at each key typed in the template's name beside it, whatever
+ * new functions the form passes.
+ */
+export const SkillsChoice = memo(
+  SkillsChoiceView,
+  (a, b) =>
+    a.mode === b.mode &&
+    a.picked === b.picked &&
+    a.skills === b.skills &&
+    a.disabled === b.disabled,
+)
+
+function SkillsChoiceView({
+  mode,
+  picked,
+  skills,
+  disabled,
+  onModeChange,
+  onPickedChange,
+}: SkillsChoiceProps) {
+  const latest = useRef({ onModeChange, onPickedChange })
+  latest.current = { onModeChange, onPickedChange }
   return (
     <div className="grid gap-3">
       <ChoiceCards
@@ -83,7 +100,7 @@ export function SkillsChoice({
         value={mode}
         options={SKILL_MODES}
         disabled={disabled}
-        onChange={onModeChange}
+        onChange={(value) => latest.current.onModeChange(value)}
       />
       {mode === 'selected' &&
         (skills.length === 0 ? (
@@ -110,7 +127,7 @@ export function SkillsChoice({
                   const next = new Set(picked)
                   if (checked) next.add(skill.name)
                   else next.delete(skill.name)
-                  onPickedChange(next)
+                  latest.current.onPickedChange(next)
                 }}
               />
             ))}

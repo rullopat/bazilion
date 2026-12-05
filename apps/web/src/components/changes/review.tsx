@@ -15,7 +15,7 @@ import {
   useRef,
   useState,
 } from 'react'
-import { useActivity } from '../../lib/activity'
+import { useTurnsEnded } from '../../lib/activity'
 import { ApiError, api, errorMessage } from '../../lib/api'
 import { type Resource, useResource } from '../../lib/use-resource'
 
@@ -104,7 +104,7 @@ export interface ReviewList {
 
 /** The changed files since the base, with who wrote each; loaded again when a turn ends. */
 export function useReviewList(teamId: string, base: string): Resource<ReviewList> {
-  const { turnsEnded } = useActivity()
+  const turnsEnded = useTurnsEnded()
   return useResource(
     async (signal): Promise<ReviewList> => {
       try {

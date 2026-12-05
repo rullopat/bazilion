@@ -8,6 +8,12 @@ export interface MemoryEntry {
   updatedAt: number
 }
 
+/** `GET /api/teams/:id/memory/newest`: the notes changed last, and how many there are in all. */
+export interface MemoryNewestResponse {
+  notes: MemoryEntry[]
+  total: number
+}
+
 export interface MemoryHit {
   key: string
   snippet: string

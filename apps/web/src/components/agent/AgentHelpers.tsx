@@ -6,7 +6,7 @@ import type { Agent, Helper, ListHelpersResponse } from '@bazilion/api-types'
 import { Link } from '@tanstack/react-router'
 import { Users } from 'lucide-react'
 import { useState } from 'react'
-import { useActivity } from '../../lib/activity'
+import { useAgentActivity } from '../../lib/activity'
 import { api, errorMessage } from '../../lib/api'
 import type { Tone } from '../../lib/model-facts'
 import { useHydrated, useResource } from '../../lib/use-resource'
@@ -24,9 +24,8 @@ function stateOf(helper: Helper): { label: string; tone: Tone } {
 }
 
 export function AgentHelpers({ agent }: { agent: Agent }) {
-  const activity = useActivity()
   // A helper that starts or ends changes the count, which loads the list again.
-  const running = activity.byAgent.get(agent.id)?.helpers ?? 0
+  const running = useAgentActivity(agent.id)?.helpers ?? 0
   const path = `/api/agents/${encodeURIComponent(agent.id)}/helpers`
   const data = useResource((signal) => api<ListHelpersResponse>(path, { signal }), [path], {
     refreshOn: running,

@@ -10,13 +10,14 @@ import type {
   ProviderMessage,
   SessionHeadResponse,
 } from '@bazilion/api-types'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { ApiError, api, apiFetch, errorMessage } from '../../lib/api'
 import {
   applyEvent,
   cancelPendingApprovals,
   draftEntry,
   interactiveChatRequest,
+  keepUnchanged,
   projectMessages,
   type RenderEntry,
   readFrames,
@@ -59,6 +60,9 @@ export function useChatSession({
 }) {
   const base = `/api/agents/${encodeURIComponent(agentId)}`
   const [messages, setMessages] = useState(initialMessages)
+  // The messages on screen, for what is asked of the daemon between renders.
+  const messagesRef = useRef(messages)
+  messagesRef.current = messages
   const [compactions, setCompactions] = useState(initialCompactions)
   const [context, setContext] = useState(initialContext)
   const [live, setLive] = useState<RenderEntry[]>([])
@@ -100,18 +104,27 @@ export function useChatSession({
     streamingRef,
     hold: editing,
     pushNote,
+    onScreen: () => ({ count: messagesRef.current.length, at: messagesRef.current.at(-1)?.at }),
     onHistory: (saved, arrived) => {
+      // Only what came after the messages on screen, when the daemon says so: joined to them.
+      const all =
+        saved.from === undefined
+          ? saved.messages
+          : [...messagesRef.current.slice(0, saved.from), ...saved.messages]
       // A note made before the next render (what /compact did) goes after what was just loaded.
-      entryCountRef.current = projectMessages(saved.messages, saved.compactions ?? []).length
-      setMessages(saved.messages)
+      entryCountRef.current = projectMessages(all, saved.compactions ?? []).length
+      messagesRef.current = all
+      setMessages(all)
       setCompactions(saved.compactions ?? [])
       setContext(saved.context ?? null)
       // A turn from elsewhere still waiting on a command keeps its card.
-      setLive((entries) =>
-        entries.filter(
+      setLive((entries) => {
+        const kept = entries.filter(
           (entry) => entry.type === 'command_approval' && entry.approval.status === 'pending',
-        ),
-      )
+        )
+        // Nothing went: the same list, and nothing to draw again.
+        return kept.length === entries.length ? entries : kept
+      })
       setEditing(false)
       if (arrived) setArrival((count) => count + 1)
     },
@@ -150,7 +163,13 @@ export function useChatSession({
     }
     if (frame.kind === 'done') {
       approvalTurnRef.current = false
-      setMessages(frame.messages)
+      // Only what followed the messages on screen, when the daemon says so: joined to them.
+      const all =
+        frame.from === undefined
+          ? frame.messages
+          : [...messagesRef.current.slice(0, frame.from), ...frame.messages]
+      messagesRef.current = all
+      setMessages(all)
       if (frame.compactions) setCompactions(frame.compactions)
       if (frame.context) setContext(frame.context)
       setLive([])
@@ -231,10 +250,13 @@ export function useChatSession({
         pushNote(`Could not replace the last turn: ${errorMessage(error)}`)
         return draft
       }
+      messagesRef.current = messagesRef.current.slice(0, keepCount)
       setMessages((current) => current.slice(0, keepCount))
       setCompactions((current) => current.filter((mark) => mark.index < keepCount))
       setEditing(false)
     }
+    // What is on screen before the turn: its last frame brings what follows.
+    const known = { count: messagesRef.current.length, at: messagesRef.current.at(-1)?.at }
 
     setLive([draftEntry(draft.text, draft.attachments)])
     setRecoveredTurn(false)
@@ -249,7 +271,7 @@ export function useChatSession({
     let restore: Draft | null = null
     try {
       const response = await apiFetch(`${base}/chat`, {
-        body: interactiveChatRequest(draft.text, draft.attachments),
+        body: interactiveChatRequest(draft.text, draft.attachments, known),
         signal: abort.signal,
       })
       if (!response.body) throw new Error('the chat response has no body')
@@ -320,10 +342,28 @@ export function useChatSession({
     return messages[index]?.content ?? null
   }
 
-  const history = projectMessages(messages, compactions)
-  const entries = [...history, ...live]
+  // Kept while only something else changes (a key typed in the composer): a long conversation
+  // takes a while to project, and a new list draws the whole transcript again.
+  const shown = useRef<RenderEntry[]>([])
+  const history = useMemo(() => {
+    shown.current = keepUnchanged(shown.current, projectMessages(messages, compactions))
+    return shown.current
+  }, [messages, compactions])
+  const entries = useMemo(() => [...history, ...live], [history, live])
   entryCountRef.current = entries.length
   const lastUserEntry = history.findLastIndex((entry) => entry.type === 'user')
+
+  // The same object while no approval is being decided, so the transcript is not drawn again.
+  const decideRef = useRef(decide)
+  decideRef.current = decide
+  const approvals = useMemo(
+    () => ({
+      busy: approvalBusy,
+      errors: approvalErrors,
+      decide: (...args: Parameters<typeof decide>) => decideRef.current(...args),
+    }),
+    [approvalBusy, approvalErrors],
+  )
 
   return {
     entries,
@@ -344,7 +384,7 @@ export function useChatSession({
     historyUnavailable: sync.historyUnavailable,
     queue: sync.queue,
     questionsKey,
-    approvals: { busy: approvalBusy, errors: approvalErrors, decide },
+    approvals,
     send,
     stop,
     startEdit,

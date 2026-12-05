@@ -311,7 +311,11 @@ These run in the daemon, not in a worker.
   compaction summarized included, with `compactions` (where each summary starts and what it says)
   and `context` (the tokens the model reported for its last reply after the latest compaction, and
   the window). The model's own view is only the latest summary and what follows it
-  (`runtime/pi/history.ts`).
+  (`runtime/pi/history.ts`). A client that shows the first messages already says so (`?after=N&at=`
+  the time the Nth was written, or `known` in the chat request) and gets only what follows them,
+  with `from: N`, while they are still the conversation's first; the whole history otherwise. The
+  web chat asks that way when another source adds to the conversation on screen, and at the end
+  of each of its turns, so a long conversation is not sent whole at every step.
 - **Context** (`GET /api/agents/:id/chat/context[?detail=1]`, `bazilion agent chat-context <id>`,
   `/context`): the prompt sections, tool schemas, skills, About the User and history size the next turn
   would carry, computed by `describeTurn` without starting a model, and how full the window is.

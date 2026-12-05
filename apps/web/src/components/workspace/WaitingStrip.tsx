@@ -4,7 +4,8 @@
 import type { Agent } from '@bazilion/api-types'
 import { Link } from '@tanstack/react-router'
 import { BellRing } from 'lucide-react'
-import { useActivity } from '../../lib/activity'
+import { useCallback } from 'react'
+import { useActivitySelect } from '../../lib/activity'
 import { AgentAvatar } from '../AgentAvatar'
 import { useWorkspace } from './context'
 
@@ -13,10 +14,18 @@ const SHOWN = 3
 
 export function WaitingStrip({ className = '' }: { className?: string }) {
   const { agents, teams } = useWorkspace()
-  const activity = useActivity()
-  const waiting = agents
-    .map((agent) => ({ agent, state: activity.stateOf(agent.id) }))
-    .filter((entry) => entry.state.kind === 'needs')
+  // Drawn again when who waits, or for what, changes: not at every reading of the feed.
+  const waiting = useActivitySelect(
+    useCallback(
+      (activity) =>
+        agents
+          .map((agent) => ({ agent, state: activity.stateOf(agent.id) }))
+          .filter((entry) => entry.state.kind === 'needs'),
+      [agents],
+    ),
+    sameWaiting,
+    NONE,
+  )
   if (waiting.length === 0) return null
   const teamName = new Map(teams.map((team) => [team.id, team.name]))
   const more = waiting.length - SHOWN
@@ -45,6 +54,13 @@ export function WaitingStrip({ className = '' }: { className?: string }) {
     </section>
   )
 }
+
+const NONE: { agent: Agent; state: { text: string } }[] = []
+const sameWaiting = (a: typeof NONE, b: typeof NONE) =>
+  a.length === b.length &&
+  a.every(
+    (entry, index) => entry.agent === b[index]?.agent && entry.state.text === b[index]?.state.text,
+  )
 
 function WaitingRow({ agent, team, text }: { agent: Agent; team?: string; text: string }) {
   return (

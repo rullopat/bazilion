@@ -21,6 +21,11 @@ export interface ChatRequest {
   bashApprovalMode?: BashApprovalMode
   /** Live clarification support, independent of shell approvals. Omit for piped clients. */
   questionMode?: 'web' | 'tty'
+  /**
+   * The messages the client shows: how many, and when the last was written. The turn's last frame
+   * then carries only what follows them (its `from`), not the whole conversation again.
+   */
+  known?: { count: number; at: number }
 }
 
 export interface CommandApprovalDecisionRequest {
@@ -89,8 +94,17 @@ export interface ContextUse {
 }
 
 export interface SessionMessagesResponse {
-  /** Every message of the conversation, those a compaction summarized included. */
+  /**
+   * Every message of the conversation, those a compaction summarized included; with `from`, those
+   * after the ones the request said it had.
+   */
   messages: ProviderMessage[]
+  /**
+   * Where `messages` start: the request named the messages it had (`after`, and `at`, when the
+   * last of them was written) and they are still the conversation's first. A long conversation
+   * that another source adds to is not sent whole at each of its steps.
+   */
+  from?: number
   compactions: CompactionMark[]
   context: ContextUse
   head: SessionHeadResponse

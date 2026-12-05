@@ -10,8 +10,16 @@ import type {
   SessionHeadResponse,
 } from '@bazilion/api-types'
 import { useNavigate } from '@tanstack/react-router'
-import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { useActivityOptional } from '../../lib/activity'
+import {
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
+import { useActivityRefresh, useAgentState } from '../../lib/activity'
 import { useFindInTranscript } from '../../lib/find-in-transcript'
 import { NEW_CONVERSATION_EVENT } from '../../lib/shortcuts'
 import { isAtEnd, markArrived, placeKey, useTranscriptPlace } from '../../lib/transcript-scroll'
@@ -96,7 +104,9 @@ function AgentChat({
   onConversationChange,
 }: ChatPaneProps) {
   const markdownReady = useMarkdownReady()
-  const activity = useActivityOptional()
+  // This Agent's state alone: another Agent at work draws nothing here.
+  const agentState = useAgentState(agentId)
+  const refreshActivity = useActivityRefresh()
   const [conversationsOpen, setConversationsOpen] = useState(false)
   const chat = useChatSession({
     agentId,
@@ -172,6 +182,7 @@ function AgentChat({
   const [unseen, setUnseen] = useState(false)
   const messageCount = useRef(-1)
   const arrivalSeen = useRef(chat.arrival)
+  // biome-ignore lint/correctness/useExhaustiveDependencies: counted when the messages change, not at every key typed.
   useLayoutEffect(() => {
     const log = logRef.current
     if (!log) return
@@ -183,7 +194,7 @@ function AgentChat({
     }
     arrivalSeen.current = chat.arrival
     messageCount.current = messages.length
-  })
+  }, [chat.entries, chat.notes, chat.arrival])
 
   async function addFiles(files: FileList | File[]) {
     // Encoding takes a while for a large file; a removal, another add or a send may happen
@@ -202,7 +213,7 @@ function AgentChat({
     setInput(earlier)
     setAttachments([])
     const restore = await chat.send(draft)
-    activity?.refresh()
+    refreshActivity()
     if (restore) {
       setInput((current) => (current && current !== earlier ? current : restore.text))
       setAttachments((current) => (current.length > 0 ? current : restore.attachments))
@@ -218,10 +229,56 @@ function AgentChat({
     inputRef.current?.focus()
   }
 
+  // The transcript is drawn again only when it changes, not for each key typed in the composer:
+  // a long conversation takes longer to draw than a key may take to show.
+  const editRef = useRef(edit)
+  editRef.current = edit
+  const onEdit = useCallback(() => editRef.current(), [])
+  const transcript = useMemo(
+    () => (
+      <TranscriptBlocks
+        entries={chat.entries}
+        notes={chat.notes}
+        markdownReady={markdownReady}
+        editableEntry={chat.editableEntry}
+        replacedFrom={chat.replacedFrom}
+        onEdit={onEdit}
+        approvals={chat.approvals}
+      />
+    ),
+    [
+      chat.entries,
+      chat.notes,
+      markdownReady,
+      chat.editableEntry,
+      chat.replacedFrom,
+      chat.approvals,
+      onEdit,
+    ],
+  )
+
+  // What the parts around the transcript are given stays the same while a key is typed: the bar,
+  // the follow-ups and the questions are drawn again only when what they show changes.
+  const latest = useRef({ chat, onViewConversation })
+  latest.current = { chat, onViewConversation }
+  const reload = useCallback(() => latest.current.chat.refreshHistory(), [])
+  const refreshQueue = useCallback(() => void latest.current.chat.refreshQueue(), [])
+  const viewConversation = useCallback((id: string) => latest.current.onViewConversation?.(id), [])
+  const bar = useMemo(
+    () =>
+      header?.({
+        agentBusy: chat.agentBusy,
+        reload,
+        conversationsOpen,
+        setConversationsOpen,
+      }),
+    [header, chat.agentBusy, reload, conversationsOpen],
+  )
+
   const empty = !chat.historyUnavailable && chat.entries.length === 0 && chat.notes.length === 0
   // A turn this tab does not stream (a follow-up, Telegram, a schedule) still shows as work.
   const elsewhere = chat.agentBusy && !chat.turnBusy
-  const state = activity?.stateOf(agentId)
+  const state = agentState
   const working = state?.kind === 'working' ? state.text.replace(/^Working:?\s*/, '') : ''
   // A turn blocked on a question or a command to approve is not working: it waits for you.
   const waiting = state?.kind === 'needs'
@@ -252,12 +309,7 @@ function AgentChat({
         </div>
       )}
       {header ? (
-        header({
-          agentBusy: chat.agentBusy,
-          reload: chat.refreshHistory,
-          conversationsOpen,
-          setConversationsOpen,
-        })
+        bar
       ) : (
         <div className="border-b border-frost px-4 py-2.5">
           <h1 className="m-0 truncate font-display text-xl text-charcoal">{agentName}</h1>
@@ -288,15 +340,7 @@ function AgentChat({
               Say what you need. {agentName} keeps this conversation between turns.
             </p>
           )}
-          <TranscriptBlocks
-            entries={chat.entries}
-            notes={chat.notes}
-            markdownReady={markdownReady}
-            editableEntry={chat.editableEntry}
-            replacedFrom={chat.replacedFrom}
-            onEdit={edit}
-            approvals={chat.approvals}
-          />
+          {transcript}
           {(chat.thinking || elsewhere) && (
             <div
               role="status"
@@ -338,8 +382,8 @@ function AgentChat({
       <FollowUps
         agentId={agentId}
         queue={chat.queue}
-        onChanged={() => void chat.refreshQueue()}
-        onViewConversation={(id) => onViewConversation?.(id)}
+        onChanged={refreshQueue}
+        onViewConversation={viewConversation}
         conversationId={chat.conversationId()}
       />
       <AgentQuestions agentId={agentId} agentName={agentName} refreshKey={chat.questionsKey} />

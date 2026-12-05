@@ -5,7 +5,7 @@
 // selects it. Every request has its bar: past the width they scroll sideways.
 
 import { formatTokens, type ModelRequestSummary } from '@bazilion/api-types'
-import { type KeyboardEvent, useEffect, useRef, useState } from 'react'
+import { type KeyboardEvent, memo, useEffect, useMemo, useRef, useState } from 'react'
 import {
   cacheLine,
   percent,
@@ -76,7 +76,6 @@ export function RequestBars({
   waiting,
   onSelect,
 }: {
-  /** Oldest first. */
   requests: readonly ModelRequestSummary[]
   /** The `n` of the request shown in detail. */
   selected: number | null
@@ -84,11 +83,16 @@ export function RequestBars({
   waiting: boolean
   onSelect: (n: number) => void
 }) {
+  // The bar pointed at or moved to names itself above the bars; the others are dimmed by the
+  // style sheet. A bar is drawn again only when it changes, not as the pointer moves.
   const [active, setActive] = useState<number | null>(null)
   const [focused, setFocused] = useState<number | null>(null)
   const buttons = useRef<(HTMLButtonElement | null)[]>([])
   const strip = useRef<HTMLDivElement | null>(null)
-  const prompts = requests.map((request) => promptOf(request.reply?.usage))
+  const prompts = useMemo(
+    () => requests.map((request) => promptOf(request.reply?.usage)),
+    [requests],
+  )
   const most = Math.max(0, ...prompts.map((prompt) => prompt?.total ?? 0))
   const selectedAt = requests.findIndex((request) => request.n === selected)
   const last = requests.length - 1
@@ -110,21 +114,40 @@ export function RequestBars({
     }
   }, [selectedAt])
 
-  function move(event: KeyboardEvent<HTMLButtonElement>, index: number) {
-    const next =
-      event.key === 'ArrowLeft' || event.key === 'ArrowDown'
-        ? Math.max(index - 1, 0)
-        : event.key === 'ArrowRight' || event.key === 'ArrowUp'
-          ? Math.min(index + 1, last)
-          : event.key === 'Home'
-            ? 0
-            : event.key === 'End'
-              ? last
-              : null
-    if (next === null) return
-    event.preventDefault()
-    buttons.current[next]?.focus()
-  }
+  // The bars hold these for good; they act with what this render has.
+  const latest = useRef({ last, onSelect })
+  latest.current = { last, onSelect }
+  const actions = useMemo<BarActions>(
+    () => ({
+      select: (n) => latest.current.onSelect(n),
+      point: (index) => setActive(index),
+      focus: (index) => {
+        setFocused(index)
+        setActive(index)
+      },
+      leave: () => setActive(null),
+      ref: (index, element) => {
+        buttons.current[index] = element
+      },
+      move: (event, index) => {
+        const end = latest.current.last
+        const next =
+          event.key === 'ArrowLeft' || event.key === 'ArrowDown'
+            ? Math.max(index - 1, 0)
+            : event.key === 'ArrowRight' || event.key === 'ArrowUp'
+              ? Math.min(index + 1, end)
+              : event.key === 'Home'
+                ? 0
+                : event.key === 'End'
+                  ? end
+                  : null
+        if (next === null) return
+        event.preventDefault()
+        buttons.current[next]?.focus()
+      },
+    }),
+    [],
+  )
 
   return (
     <div className="grid gap-2">
@@ -142,8 +165,8 @@ export function RequestBars({
         <div
           role="toolbar"
           aria-label="Prompt tokens of each request, oldest first"
-          onPointerLeave={() => setActive(null)}
-          className="relative flex w-max min-w-full items-end border-b border-border"
+          onPointerLeave={actions.leave}
+          className="group/bars relative flex w-max min-w-full items-end border-b border-border"
           style={{ height: PLOT + MARK_ROOM }}
         >
           {/* The top of the scale, a hairline behind the bars. */}
@@ -156,71 +179,20 @@ export function RequestBars({
             const prompt = prompts[index]
             const scale = (value: number) =>
               most > 0 && value > 0 ? Math.max((value / most) * PLOT, GAP) : 0
-            const processed = scale(prompt?.processed ?? 0)
-            const cached = scale(prompt?.cached ?? 0)
-            const isSelected = index === selectedAt
             return (
-              <button
+              <Bar
                 key={request.n}
-                ref={(element) => {
-                  buttons.current[index] = element
-                }}
-                type="button"
-                tabIndex={index === stop ? 0 : -1}
-                aria-label={barWords(request, waitingFor(index))}
-                aria-current={isSelected ? 'true' : undefined}
-                onClick={() => onSelect(request.n)}
-                onKeyDown={(event) => move(event, index)}
-                onFocus={() => {
-                  setFocused(index)
-                  setActive(index)
-                }}
-                onBlur={() => setActive(null)}
-                onPointerEnter={() => setActive(index)}
-                className={cn(
-                  'relative flex h-full min-w-3.5 flex-1 basis-0 cursor-pointer flex-col items-center justify-end px-px focus-visible:outline-offset-[-2px]',
-                  active !== null && active !== index && 'opacity-55',
-                )}
-              >
-                {startBroken(request.start) && <StartMark className="mb-0.5" />}
-                {prompt && prompt.total > 0 ? (
-                  <span
-                    className="flex w-full max-w-6 flex-col"
-                    style={{ gap: processed && cached ? GAP : 0 }}
-                  >
-                    {processed > 0 && (
-                      <span
-                        className="block rounded-t-[4px] bg-chart-processed"
-                        style={{ height: processed }}
-                      />
-                    )}
-                    {cached > 0 && (
-                      <span
-                        className={cn('block bg-chart-cache', processed === 0 && 'rounded-t-[4px]')}
-                        style={{ height: cached }}
-                      />
-                    )}
-                  </span>
-                ) : (
-                  // No reply, or none that said its tokens: a stub on the baseline.
-                  <span className="block h-1 w-full max-w-6 rounded-t-[2px] bg-fawn" />
-                )}
-                {isSelected && (
-                  <span
-                    aria-hidden="true"
-                    className="absolute -bottom-[7px] h-[3px] w-full max-w-6 rounded-full bg-foreground"
-                  />
-                )}
-                {/* The first and the last are numbered under their bars, and scroll with them. */}
-                {(index === 0 || index === last) && (
-                  <span
-                    aria-hidden="true"
-                    className="absolute top-full mt-3 whitespace-nowrap text-xs tabular-nums text-muted-foreground"
-                  >
-                    #{request.n}
-                  </span>
-                )}
-              </button>
+                request={request}
+                index={index}
+                processed={scale(prompt?.processed ?? 0)}
+                cached={scale(prompt?.cached ?? 0)}
+                reply={Boolean(prompt && prompt.total > 0)}
+                selected={index === selectedAt}
+                stop={index === stop}
+                numbered={index === 0 || index === last}
+                waiting={waitingFor(index)}
+                actions={actions}
+              />
             )
           })}
         </div>
@@ -228,3 +200,98 @@ export function RequestBars({
     </div>
   )
 }
+
+/** What a bar does; the same object for the life of the bars. */
+interface BarActions {
+  select: (n: number) => void
+  point: (index: number) => void
+  focus: (index: number) => void
+  leave: () => void
+  ref: (index: number, element: HTMLButtonElement | null) => void
+  move: (event: KeyboardEvent<HTMLButtonElement>, index: number) => void
+}
+
+/**
+ * One request's bar, drawn again only when it changes. While one bar is pointed at or has the
+ * focus, the others are dimmed by the style sheet, not drawn again.
+ */
+const Bar = memo(function Bar({
+  request,
+  index,
+  processed,
+  cached,
+  reply,
+  selected,
+  stop,
+  numbered,
+  waiting,
+  actions,
+}: {
+  request: ModelRequestSummary
+  index: number
+  processed: number
+  cached: number
+  /** Its reply said its tokens. */
+  reply: boolean
+  selected: boolean
+  /** The one the Tab key stops at. */
+  stop: boolean
+  /** The first and the last are numbered under their bars. */
+  numbered: boolean
+  waiting: boolean
+  actions: BarActions
+}) {
+  return (
+    <button
+      ref={(element) => actions.ref(index, element)}
+      type="button"
+      tabIndex={stop ? 0 : -1}
+      aria-label={barWords(request, waiting)}
+      aria-current={selected ? 'true' : undefined}
+      onClick={() => actions.select(request.n)}
+      onKeyDown={(event) => actions.move(event, index)}
+      onFocus={() => actions.focus(index)}
+      onBlur={actions.leave}
+      onPointerEnter={() => actions.point(index)}
+      className="relative flex h-full min-w-3.5 flex-1 basis-0 cursor-pointer flex-col items-center justify-end px-px focus-visible:outline-offset-[-2px] group-has-[button:focus]/bars:opacity-55 group-has-[button:hover]/bars:opacity-55 hover:opacity-100! focus:opacity-100!"
+    >
+      {startBroken(request.start) && <StartMark className="mb-0.5" />}
+      {reply ? (
+        <span
+          className="flex w-full max-w-6 flex-col"
+          style={{ gap: processed && cached ? GAP : 0 }}
+        >
+          {processed > 0 && (
+            <span
+              className="block rounded-t-[4px] bg-chart-processed"
+              style={{ height: processed }}
+            />
+          )}
+          {cached > 0 && (
+            <span
+              className={cn('block bg-chart-cache', processed === 0 && 'rounded-t-[4px]')}
+              style={{ height: cached }}
+            />
+          )}
+        </span>
+      ) : (
+        // No reply, or none that said its tokens: a stub on the baseline.
+        <span className="block h-1 w-full max-w-6 rounded-t-[2px] bg-fawn" />
+      )}
+      {selected && (
+        <span
+          aria-hidden="true"
+          className="absolute -bottom-[7px] h-[3px] w-full max-w-6 rounded-full bg-foreground"
+        />
+      )}
+      {numbered && (
+        <span
+          aria-hidden="true"
+          className="absolute top-full mt-3 whitespace-nowrap text-xs tabular-nums text-muted-foreground"
+        >
+          #{request.n}
+        </span>
+      )}
+    </button>
+  )
+})

@@ -201,8 +201,12 @@ export type ChatFrame =
   | { kind: 'event'; event: SessionEvent }
   | {
       kind: 'done'
-      /** The whole conversation after the turn, as `GET …/sessions/messages` gives it. */
+      /**
+       * The whole conversation after the turn, as `GET …/sessions/messages` gives it; with `from`,
+       * what follows the messages the request said it shows (`ChatRequest.known`).
+       */
       messages: ProviderMessage[]
+      from?: number
       compactions?: CompactionMark[]
       context?: ContextUse
     }

@@ -22,7 +22,7 @@ import {
 import '@xyflow/react/dist/style.css'
 import type { AgentIdentityFile } from '@bazilion/api-types'
 import { Globe2 } from 'lucide-react'
-import { useEffect, useMemo } from 'react'
+import { memo, useEffect, useMemo, useRef } from 'react'
 import type { AgentState } from '../../lib/activity'
 import { pairKey } from '../../lib/messages'
 import { hasEdge, OUTSIDE, type PolicyDocument, type PolicyPosition } from '../../lib/team-policy'
@@ -155,7 +155,15 @@ function facing(a: MapNode, b: MapNode): { from: string; to: string } {
   return dy > 0 ? { from: 'b', to: 't' } : { from: 't', to: 'b' }
 }
 
-export function ConnectionsMap({
+/**
+ * Drawn again when the members, the connections, the traffic or the selection change: not for
+ * the new functions a page around it makes each time it is drawn (a key typed in a name).
+ */
+export const ConnectionsMap = memo(MapView, (a, b) =>
+  (['document', 'members', 'traffic', 'selectedId'] as const).every((key) => a[key] === b[key]),
+)
+
+function MapView({
   document,
   members,
   traffic,
@@ -270,9 +278,12 @@ export function ConnectionsMap({
     return out
   }, [nodes, document, traffic, selectedId])
 
+  // What the page wants done, as it is now: the map is not drawn again for new functions.
+  const latest = useRef({ onSelect, onConnect, onMove, onOpenMember })
+  latest.current = { onSelect, onConnect, onMove, onOpenMember }
   const connect = (connection: Connection) => {
     if (connection.source && connection.target && connection.source !== connection.target) {
-      onConnect(connection.source, connection.target)
+      latest.current.onConnect(connection.source, connection.target)
     }
   }
 
@@ -285,14 +296,14 @@ export function ConnectionsMap({
         connectionMode={ConnectionMode.Loose}
         onConnect={connect}
         onNodesChange={onNodesChange}
-        onNodeClick={(_event, node) => onSelect(node.id)}
+        onNodeClick={(_event, node) => latest.current.onSelect(node.id)}
         onNodeDoubleClick={(_event, node) => {
-          if (node.type === 'member') onOpenMember(node.id)
+          if (node.type === 'member') latest.current.onOpenMember(node.id)
         }}
-        onEdgeClick={(_event, edge) => onSelect(edge.id)}
-        onPaneClick={() => onSelect(null)}
+        onEdgeClick={(_event, edge) => latest.current.onSelect(edge.id)}
+        onPaneClick={() => latest.current.onSelect(null)}
         onNodeDragStop={(_event, node) => {
-          if (node.type === 'member') onMove(node.id, node.position)
+          if (node.type === 'member') latest.current.onMove(node.id, node.position)
         }}
         deleteKeyCode={null}
         minZoom={0.35}

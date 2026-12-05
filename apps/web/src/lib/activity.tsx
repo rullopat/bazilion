@@ -9,9 +9,11 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from 'react'
 import { api } from './api'
 import { useLive } from './live'
@@ -141,6 +143,128 @@ interface ActivityValue {
 
 const ActivityContext = createContext<ActivityValue | null>(null)
 
+/**
+ * The same value as a store, for the parts of the page that read one thing from it: an Agent's
+ * state, or how many turns ended. The feed changes about once a second while any Agent works, and
+ * a long list whose every row read the whole value would be drawn again each time.
+ */
+interface ActivityStore {
+  get: () => ActivityValue
+  subscribe: (listener: () => void) => () => void
+}
+
+const ActivityStoreContext = createContext<ActivityStore | null>(null)
+
+function createActivityStore(initial: ActivityValue): ActivityStore & {
+  set: (value: ActivityValue) => void
+} {
+  let current = initial
+  const listeners = new Set<() => void>()
+  return {
+    get: () => current,
+    set: (value) => {
+      if (value === current) return
+      current = value
+      for (const listener of listeners) listener()
+    },
+    subscribe: (listener) => {
+      listeners.add(listener)
+      return () => listeners.delete(listener)
+    },
+  }
+}
+
+const noSubscription = () => () => {}
+
+/**
+ * What `select` reads from the feed, drawn again only when it changes (`same` says when two
+ * readings are alike); `fallback` where there is no feed.
+ */
+export function useActivitySelect<T>(
+  select: (value: ActivityValue) => T,
+  same: (a: T, b: T) => boolean,
+  fallback: T,
+): T {
+  const store = useContext(ActivityStoreContext)
+  const last = useRef<{ value: ActivityValue; select: unknown; result: T } | null>(null)
+  const read = () => {
+    if (!store) return fallback
+    const value = store.get()
+    const before = last.current
+    if (before && before.value === value && before.select === select) return before.result
+    const next = select(value)
+    const result = before && same(before.result, next) ? before.result : next
+    last.current = { value, select, result }
+    return result
+  }
+  return useSyncExternalStore(store?.subscribe ?? noSubscription, read, read)
+}
+
+const sameState = (a: AgentState | null, b: AgentState | null) =>
+  a === b || (a !== null && b !== null && a.kind === b.kind && a.text === b.text)
+
+/** One Agent's state, drawn again only when it changes. */
+export function useAgentState(agentId: string | null | undefined): AgentState | null {
+  const select = useCallback(
+    (value: ActivityValue) => (agentId ? value.stateOf(agentId) : null),
+    [agentId],
+  )
+  return useActivitySelect(select, sameState, null)
+}
+
+/** The states of several Agents, in their order, drawn again only when one of them changes. */
+export function useAgentStates(agentIds: readonly string[]): readonly AgentState[] {
+  const key = agentIds.join(' ')
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the ids are read through their key.
+  const select = useCallback(
+    (value: ActivityValue) => agentIds.map((id) => value.stateOf(id)),
+    [key],
+  )
+  return useActivitySelect(select, sameStates, NO_STATES)
+}
+
+const NO_STATES: readonly AgentState[] = []
+const sameStates = (a: readonly AgentState[], b: readonly AgentState[]) =>
+  a.length === b.length && a.every((state, index) => sameState(state, b[index] ?? null))
+
+const readTurnsEnded = (value: ActivityValue) => value.turnsEnded
+
+/** Goes up each time any Agent's turn ends; 0 without a feed. */
+export function useTurnsEnded(): number {
+  return useActivitySelect(readTurnsEnded, Object.is, 0)
+}
+
+/** Goes up each time this Agent's turn ends; 0 without a feed. */
+export function useTurnsEndedOf(agentId: string | null | undefined): number {
+  const select = useCallback(
+    (value: ActivityValue) => (agentId ? value.turnsEndedOf(agentId) : 0),
+    [agentId],
+  )
+  return useActivitySelect(select, Object.is, 0)
+}
+
+/** One Agent's raw activity, drawn again only when it changes. */
+export function useAgentActivity(agentId: string | null | undefined): AgentActivity | null {
+  const select = useCallback(
+    (value: ActivityValue) => (agentId ? (value.byAgent.get(agentId) ?? null) : null),
+    [agentId],
+  )
+  return useActivitySelect(select, Object.is, null)
+}
+
+/** Ask the daemon for the feed now, as after a change made here. */
+export function useActivityRefresh(): () => void {
+  const store = useContext(ActivityStoreContext)
+  return store ? store.get().refresh : noRefresh
+}
+
+const noRefresh = () => {}
+
+/** Whether two readings of one Agent's activity say the same. */
+function sameActivity(a: AgentActivity, b: AgentActivity): boolean {
+  return JSON.stringify(a) === JSON.stringify(b)
+}
+
 function readSeen(): Record<string, Seen> {
   try {
     const parsed: unknown = JSON.parse(window.localStorage.getItem(SEEN_KEY) ?? '{}')
@@ -170,8 +294,23 @@ export function ActivityProvider({
   const lastRef = useRef(initial)
   const live = useLive()
 
-  const apply = useCallback((next: AgentActivity[]) => {
-    const ended = turnsEndedBetween(lastRef.current, next)
+  const apply = useCallback((incoming: AgentActivity[]) => {
+    // What did not change keeps its object, and a reading that changed nothing changes nothing:
+    // the parts that read one Agent are drawn again only for that Agent.
+    const before = lastRef.current
+    const known = new Map(before.map((activity) => [activity.agentId, activity]))
+    let changed = incoming.length !== before.length
+    const next = incoming.map((activity, index) => {
+      const was = known.get(activity.agentId)
+      if (was && sameActivity(was, activity)) {
+        if (before[index] !== was) changed = true
+        return was
+      }
+      changed = true
+      return activity
+    })
+    if (!changed) return
+    const ended = turnsEndedBetween(before, next)
     lastRef.current = next
     setAgents(next)
     if (ended.length === 0) return
@@ -252,7 +391,14 @@ export function ActivityProvider({
     }
   }, [agents, seen, openAgentId, names, turnsEnded, endedOf, refresh])
 
-  return <ActivityContext.Provider value={value}>{children}</ActivityContext.Provider>
+  const [store] = useState(() => createActivityStore(value))
+  useLayoutEffect(() => store.set(value), [store, value])
+
+  return (
+    <ActivityStoreContext.Provider value={store}>
+      <ActivityContext.Provider value={value}>{children}</ActivityContext.Provider>
+    </ActivityStoreContext.Provider>
+  )
 }
 
 export function useActivity(): ActivityValue {
