@@ -1,5 +1,47 @@
 # bazilion
 
+## 0.80.0
+
+### Minor Changes
+
+- [#182](https://github.com/rullopat/bazilion/pull/182) [`10e0df5`](https://github.com/rullopat/bazilion/commit/10e0df5d6b8e2d07d90c348a530d8a823418ddd3) Thanks [@rullopat](https://github.com/rullopat)! - Fixed: **a message passed on without asking for an answer is read**. Asked to pass something on to a teammate without asking it to answer, an Agent had only `wake: false`, which also meant "do not deliver it now": the message waited for the teammate's next turn, which then said only that something was in its inbox, so it could stay unread for good.
+
+  - `send_message` takes `reply: false`: the teammate reads the message now, and its wake marks it "no reply asked". An answer sent anyway starts no turn of the sender's and comes with its next one, and `wait_for_reply` says no answer will come instead of waiting.
+  - A message sent with `wake: false` now comes in full with the recipient's next turn, whatever starts it, and is read once that turn has run.
+  - What `send_message` answers says what happens to the message (read now, waiting for the next turn, no reply asked), so the Agent can tell you.
+
+### Patch Changes
+
+- [#182](https://github.com/rullopat/bazilion/pull/182) [`10e0df5`](https://github.com/rullopat/bazilion/commit/10e0df5d6b8e2d07d90c348a530d8a823418ddd3) Thanks [@rullopat](https://github.com/rullopat)! - Fixed: **a long reply in Telegram stays in one piece.** An Agent's reply too long for one Telegram message is sent in parts, and a file it delivered, a question, a screenshot or a verbose tool line that came right after could land between them. The parts of a reply now go out together and in order, before what the turn sent after it.
+
+  Fixed: **disconnecting Telegram, and stopping Bazilion, no longer wait for the bot.** Each stop waited for the bot's current request to Telegram to end, up to 25 seconds: **Disconnect Telegram** spun that long, every stop and update of Bazilion waited for it, and a new token or group started its bot that much later. The bot now stops at once; the messages Telegram had not yet handed over come again at the next start.
+
+  Fixed: **a slow attachment no longer holds up the whole Telegram group.** While a large voice note, video or file downloaded, the bot handled nothing else: button taps on approvals and questions, commands and messages in other topics waited, minutes on a slow line. A file now downloads while the bot goes on with the rest; only the messages sent after it in the same topic wait for it, so they still reach the queue in the order they were sent. A download that stops receiving bytes ends and the bot says so, however long one that keeps receiving takes; a download cut short by Bazilion stopping is taken up again at the next start.
+
+  Fixed: **the bot keeps to Telegram's pace, and no reply is dropped when Telegram asks it to slow down.** The bot posted up to five messages a second in a group where Telegram allows a bot 20 a minute, and verbose mode alone allowed 30 tool lines a minute per Agent. When Telegram refused a message for going too fast, everything else waited, and a second refusal dropped the message, even an Agent's reply. The bot now posts at most one message a second and 20 a minute in the group, waits as long as Telegram says when it asks, and then sends the message. Replies, questions, commands waiting for approval and files go ahead of verbose tool lines; the lines that wait meanwhile arrive together in one message instead of being dropped.
+
+- [#182](https://github.com/rullopat/bazilion/pull/182) [`10e0df5`](https://github.com/rullopat/bazilion/commit/10e0df5d6b8e2d07d90c348a530d8a823418ddd3) Thanks [@rullopat](https://github.com/rullopat)! - Fixed: **the page stays quick with a lot in it** (BAZ-121). With a long conversation, many Agents, files, changes or requests, much of the page was drawn again for things that changed one item or none:
+
+  - **Typing beside a long conversation** drew the whole conversation again and parsed every reply's Markdown once more: a key beside a few hundred messages took over a tenth of a second to show. A key now draws the message box alone, a reply parses its own Markdown, and a turn of many steps draws each step once.
+  - **Another Agent at work** drew again every row of the list of Agents, the Overview, a Team's page and day, the side panel's tab, Files, the requests to the model, the Connections map and the conversation's steps, about once a second. Now only what that Agent's state changes is drawn.
+  - **A choice or a key typed beside a long list** drew the list again: choosing an Agent or a file, a side panel tab, the review note in Changes, a note's text in the shared memory, a follow-up or a question being answered, a search in Manage, Jump to, or a provider's models, a template's name beside its models, skills or connections. Now the rows that change are drawn.
+  - **Dragging the list's width** drew the whole page at each move; it is drawn once, when you let go.
+  - **Pointing at an Agent in the list** loaded its whole conversation in advance; it loads nothing now.
+  - **A long conversation was sent whole again** at each step of a turn that Telegram, a schedule or another tab ran, and at the end of each turn sent from the page: about 10 MB at a time for a conversation of a few thousand messages. The page now says which messages it has, and gets only what follows them. The Team tab reads the notes it shows, not every note of the shared memory, after each turn.
+  - The sheets of an Agent's secrets and skills, MCP servers with many tools, and Telegram's allowed users draw only what changes too.
+
+  `pnpm test:perf` checks all of this against a home grown large: each check fails on 0.79.0.
+
+- [#182](https://github.com/rullopat/bazilion/pull/182) [`10e0df5`](https://github.com/rullopat/bazilion/commit/10e0df5d6b8e2d07d90c348a530d8a823418ddd3) Thanks [@rullopat](https://github.com/rullopat)! - Fixed: **a page fetched with a key no longer goes to Firecrawl.** When `web_fetch` with `headers` (an internal API, a `{{secret:…}}`) got back a short HTML page, such as a sign-in or error page, its address was sent to Firecrawl to be fetched again without the key: a third party told the address, and a credit spent on a page nobody could read. A fetch with headers now never falls back to Firecrawl; one without still does.
+
+  Fixed: **`deliver_file` sends the files Bazilion's own tools saved.** A page saved as a PDF, a download, a long page from `web_fetch` and a file an MCP tool returned are saved with the Agent's uploads, and the Agent is told that path, but `deliver_file` took files of the workspace alone and refused any absolute path, so the Agent had to copy the file first or give up. It now reads a file as the Agent's file tools do: in the workspace or the uploads, by the path a tool gave (`/inputs/…` and `/workspace/…` in Docker), with links and `..` leading anywhere else still refused.
+
+  Fixed: **a ChatGPT sign-in server that does not answer no longer holds up every ChatGPT call.** One token refresh serves every turn, search and picture that needs it, and it had no end of its own: a refresh left unanswered kept them all waiting for about five minutes, then failed them all. Now each stops waiting when it is stopped or past its own deadline, and a refresh left unanswered for 45 seconds, what OpenAI's own Codex client allows one, ends with an error that says so, so the next call asks again. A refresh nobody waits for any more still runs to its answer and keeps the new sign-in, since ChatGPT replaces the old one when it answers.
+
+  Fixed: **an Agent's tabs in your Chrome stay open beside its own browser.** An Agent had one browser at a time: a conversation in your Chrome and another in its own browser closed each other's at every move between them, the Agent's tabs in your Chrome included. Both now stay open side by side. `BAZILION_BROWSER_MAX_SESSIONS` counts only the browsers Bazilion runs: a fifth Agent working in your Chrome no longer closed another Agent's tabs there, or was told that all 4 browser sessions were in use.
+
+  Fixed: **a pop-up whose page closed at once stays with the helper that opened it.** In an Agent's own browser, a pop-up whose opener closed before the pop-up was reported (a page that opens a window and closes itself) went to the Agent's own turns instead of the helper whose page opened it: the helper could not see it, and it stayed open after the helper ended. The browser now notes which tab opened which as each new tab appears, and such a pop-up goes to its helper, and closes with its tabs.
+
 ## 0.79.0
 
 ### Minor Changes
