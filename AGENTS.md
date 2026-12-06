@@ -229,7 +229,10 @@ Daemon paths are again relative to `apps/daemon/`.
   is removed after the run, and keeps the daemons tests boot from asking the npm registry for
   releases. Never point a test or a manual run at the real `~/.bazilion`; use a scratch home and
   a free port when you start a daemon by hand.
-- CLI tests boot the real daemon from source on a free port.
+- CLI tests boot the real daemon from source on a free port. One that opens the home's database
+  beside it waits for the daemon's writes, because a transaction takes the write at its start
+  (`BEGIN IMMEDIATE` in `apps/daemon/src/core/db/client.ts`): begun as a read, it would be
+  refused at once.
 - Opt-in suite: `BAZILION_TEST_DOCKER=1` (Docker sandbox).
 - `scripts/install.sh` is the one-line installer that bazilion.com serves (copy it to the website
   when it changes). `bash scripts/install-check.sh <packed .tgz>` runs it in a scratch HOME and
