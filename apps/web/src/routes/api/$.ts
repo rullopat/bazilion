@@ -2,7 +2,7 @@
 // (chat NDJSON included). The middleware in src/start.ts has already checked the authority,
 // Origin and CSRF; the daemon authenticates the request.
 
-import { ADDRESS_HEADER, ADDRESS_PUBLIC } from '@bazilion/api-types'
+import { ADDRESS_HEADER, ADDRESS_PUBLIC, type ApiError } from '@bazilion/api-types'
 import { createFileRoute } from '@tanstack/react-router'
 import { admittedAddress } from '../../lib/address'
 import { readCookie } from '../../lib/cookies'
@@ -91,6 +91,34 @@ function untilTheBrowserLeaves(
   })
 }
 
+/** What a page is told while the daemon cannot be asked. */
+const DAEMON_AWAY = 'Bazilion is starting, or its daemon does not answer. Try again in a moment.'
+
+/**
+ * Whether asking the daemon failed because it is not there: nothing listens at its address, or
+ * it closed the connection before it answered (it stopped). Any other failure is this server's.
+ */
+function daemonIsAway(error: unknown): boolean {
+  const code = (error as { cause?: { code?: unknown } } | null)?.cause?.code
+  return (
+    code === 'ECONNREFUSED' ||
+    code === 'ECONNRESET' ||
+    code === 'EPIPE' ||
+    code === 'UND_ERR_SOCKET'
+  )
+}
+
+/**
+ * The answer to a request that found no daemon, in the daemon's own kind of error so that a page
+ * shows its words. Left to fail, it is a 500 that says nothing, and the server prints the failure
+ * with its stack: once for every request of every open page until the daemon is back, and for
+ * the one that arrives as the daemon stops for an update.
+ */
+function daemonAway(): Response {
+  const body: ApiError = { error: DAEMON_AWAY }
+  return Response.json(body, { status: 502, headers: { 'cache-control': 'no-store' } })
+}
+
 async function forward(request: Request): Promise<Response> {
   const url = new URL(request.url)
   const headers = new Headers()
@@ -124,7 +152,14 @@ async function forward(request: Request): Promise<Response> {
     init.body = body
   }
 
-  const upstream = await fetch(`${DAEMON_BASE_URL}${url.pathname}${url.search}`, init)
+  let upstream: Response
+  try {
+    upstream = await fetch(`${DAEMON_BASE_URL}${url.pathname}${url.search}`, init)
+  } catch (error) {
+    // A browser that left before the daemon answered has nobody to tell: that fails as it did.
+    if (request.signal.aborted || !daemonIsAway(error)) throw error
+    return daemonAway()
+  }
   const responseHeaders = new Headers()
   for (const [name, value] of upstream.headers) {
     if (!STRIP_RESPONSE.has(name)) responseHeaders.set(name, value)
