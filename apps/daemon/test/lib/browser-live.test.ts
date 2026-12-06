@@ -480,33 +480,6 @@ describe.skipIf(!available)('launch controls', () => {
     rmSync(scratch, { recursive: true, force: true })
   })
 
-  // An Agent's own turns and each of its helpers work in tabs of their own, and one tab at most
-  // is in front: the others must not be slowed for it.
-  test('a tab that is not in front keeps the pace of its timers', { timeout: 60_000 }, async () => {
-    const browser = await launch('not-in-front', false)
-    const behind = await pageOf(browser.context)
-    const inFront = await browser.context.newPage()
-    await inFront.bringToFront()
-    // How often a timer of 50 ms runs in three seconds.
-    const count = `new Promise((resolve) => {
-      let ticks = 0
-      const started = performance.now()
-      const timer = setInterval(() => {
-        ticks++
-        if (performance.now() - started < 3000) return
-        clearInterval(timer)
-        resolve(ticks)
-      }, 50)
-    })`
-    const [ticksBehind, ticksInFront] = (await Promise.all([
-      behind.evaluate(count),
-      inFront.evaluate(count),
-    ])) as [number, number]
-    // Slowed, the tab behind ran its timer less than half as often (26 times against 60).
-    expect(ticksBehind).toBeGreaterThan(ticksInFront * 0.8)
-    await closed(browser, 'not-in-front')
-  })
-
   test('behind the proxy, loopback fetch, iframe, WebSocket and popup reach nothing', {
     timeout: 60_000,
   }, async () => {
@@ -671,5 +644,32 @@ describe.skipIf(!available)('launch controls', () => {
     void browser.context.browser()?.close()
     await vi.waitFor(() => expect(browser.running).toBe(false), { timeout: 20_000, interval: 200 })
     await vi.waitFor(() => expect(browserProcesses(userDataDir)).toEqual([]), { timeout: 8_000 })
+  })
+
+  // An Agent's own turns and each of its helpers work in tabs of their own, and one tab at most
+  // is in front: the others must not be slowed for it.
+  test('a tab that is not in front keeps the pace of its timers', { timeout: 60_000 }, async () => {
+    const browser = await launch('not-in-front', false)
+    const behind = await pageOf(browser.context)
+    const inFront = await browser.context.newPage()
+    await inFront.bringToFront()
+    // How often a timer of 50 ms runs in three seconds.
+    const count = `new Promise((resolve) => {
+      let ticks = 0
+      const started = performance.now()
+      const timer = setInterval(() => {
+        ticks++
+        if (performance.now() - started < 3000) return
+        clearInterval(timer)
+        resolve(ticks)
+      }, 50)
+    })`
+    const [ticksBehind, ticksInFront] = (await Promise.all([
+      behind.evaluate(count),
+      inFront.evaluate(count),
+    ])) as [number, number]
+    // Slowed, the tab behind ran its timer less than half as often (26 times against 60).
+    expect(ticksBehind).toBeGreaterThan(ticksInFront * 0.8)
+    await closed(browser, 'not-in-front')
   })
 })
