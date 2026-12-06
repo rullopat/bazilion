@@ -4,20 +4,24 @@
 
 import { join } from 'node:path'
 import {
+  type AgentCountsResponse,
   agentNameProblem,
   type MoveAgentRequest,
   REASONING_LEVELS,
   type ReasoningLevel,
   type SpawnAgentRequest,
 } from '@bazilion/api-types'
+import { listAgentSecrets } from '../core/agent-secrets.ts'
 import {
   agentRepo,
   archiveAgent,
   deleteAgent,
   loadIdentityFromFile,
+  messageRepo,
   moveAgent,
   resolveAgent,
   spawnAgent,
+  triggerRepo,
   unarchiveAgent,
 } from '../core/index.ts'
 import { runAgentLifecycleMutation } from '../lib/agent-cancel.ts'
@@ -70,6 +74,18 @@ agentsRouter.post('/', async (c) => {
 agentsRouter.get('/:id', (c) => {
   const { db, paths } = getCtx()
   return c.json(resolveAgent(db, paths, c.req.param('id')))
+})
+
+agentsRouter.get('/:id/counts', (c) => {
+  const { db, authToken } = getCtx()
+  const { id } = routeAgent(c)
+  const schedules = triggerRepo.countForAgent(db, id)
+  return c.json({
+    schedules: schedules.on,
+    schedulesOff: schedules.off,
+    unread: messageRepo.unreadCount(db, id),
+    secrets: listAgentSecrets(db, authToken, id).length,
+  } satisfies AgentCountsResponse)
 })
 
 agentsRouter.patch('/:id', async (c) => {

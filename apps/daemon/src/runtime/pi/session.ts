@@ -96,6 +96,7 @@ import {
   toolReachExtensions,
 } from './tool-reach.ts'
 import { createBazilionCustomTools } from './tools.ts'
+import { readIndexedTranscript, readShownAfter } from './transcript-index.ts'
 
 export interface CreateBazilionSessionOptions {
   agent: ResolvedAgent
@@ -655,6 +656,29 @@ export function loadConversation(
   const branch = branchOf(
     readSessionFile(join(paths.agentDir(agent.agent.id), 'sessions'), target.id),
   )
+  return { ...conversationHistory(branch), context: contextUse(branch, window) }
+}
+
+/**
+ * The conversation a page shows, as `loadConversation` reads it. When the page says it has the
+ * first `known.count` messages the history shows, the last written at `known.at`, and they still
+ * are the conversation's first, only what follows them is read and given (`from`).
+ */
+export function loadShownConversation(
+  agent: ResolvedAgent,
+  paths: Paths,
+  target: ConversationTarget | null,
+  known: { count: number; at: number } | null,
+): LoadedConversation & { from?: number } {
+  const window = turnContextWindow(agent.model, agent.contextWindowSetting)
+  if (!target) return { messages: [], compactions: [], context: { tokens: null, window } }
+  const directory = join(paths.agentDir(agent.agent.id), 'sessions')
+  const after = known && readShownAfter(directory, target.id, known.count, known.at)
+  if (known && after) {
+    const { messages, compactions, tokens } = after
+    return { messages, compactions, context: { tokens, window }, from: known.count }
+  }
+  const branch = branchOf(readIndexedTranscript(directory, target.id))
   return { ...conversationHistory(branch), context: contextUse(branch, window) }
 }
 

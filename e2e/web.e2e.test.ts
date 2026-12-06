@@ -1230,7 +1230,14 @@ test('connecting two teammates of an open Team asks to switch it to Connections 
 })
 
 test("a Team's overview shows its day so far", async () => {
+  // The day starts at the page's midnight: the page's clock is put at the demo history's end, so a
+  // run that crosses midnight after the history was written still has it today.
+  const { messages } = await instance.api<{ messages: Array<{ createdAt: number }> }>(
+    '/api/teams/launch/messages',
+  )
+  const written = Math.max(...messages.map((message) => message.createdAt))
   const session = await open()
+  await session.page.clock.setFixedTime(written)
   await session.go('/?team=launch', 1500)
   const home = session.page.getByRole('region', { name: 'Launch' })
   await pw(home.getByRole('heading', { name: 'Today' })).toBeVisible()

@@ -24,8 +24,8 @@ afterEach(async () => {
   for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true })
   vi.restoreAllMocks()
 })
-async function setup() {
-  const f = await mcpHttpFixture()
+async function setup(options: { stateless?: boolean } = {}) {
+  const f = await mcpHttpFixture(options)
   fixtures.push(f)
   const server: McpServerConfig = {
     id: f.url,
@@ -103,6 +103,27 @@ test('tools are listed again after the server reports a change', async () => {
     expect((await listMcpTools(server, bearer))[0]?.description).toBe('changed contract'),
   )
   expect(count(f, 'initialize')).toBe(1)
+})
+
+test('a server of the stateless revision alone is spoken to on it, and listed at each use', async () => {
+  const { f, server } = await setup({ stateless: true })
+  expect((await listMcpTools(server, bearer)).map((tool) => tool.toolName)).toEqual([
+    'mcp__fixture__foo',
+  ])
+  expect(count(f, 'initialize')).toBe(1)
+  expect(count(f, 'server/discover')).toBe(1)
+  expect(await callMcpTool(server, 'foo', {}, { connect: bearer })).toEqual([
+    { type: 'text', text: 'hello' },
+  ])
+  expect(f.requests.find((r) => r.method === 'tools/call')).toMatchObject({
+    methodHeader: 'tools/call',
+    session: undefined,
+    authorization: 'Bearer SYNTHETIC_BEARER',
+  })
+  // It tells of a changed tool list only on a subscription: each use lists the tools again.
+  await f.changeTools([{ ...fixtureTool, description: 'changed contract' }])
+  expect((await listMcpTools(server, bearer))[0]?.description).toBe('changed contract')
+  expect(count(f, 'server/discover')).toBe(1)
 })
 
 test('a tool name a model API would reject is skipped with a warning', async () => {

@@ -1,5 +1,31 @@
 # bazilion
 
+## 0.81.0
+
+### Minor Changes
+
+- [#184](https://github.com/rullopat/bazilion/pull/184) [`b1e87dd`](https://github.com/rullopat/bazilion/commit/b1e87dd1319f7785082a25a2bd8c8c3eb48b1d26) Thanks [@rullopat](https://github.com/rullopat)! - Changed: **quick with a lot in it, part two** (BAZ-122). What 0.80.0 left on the daemon's side of long conversations and busy Agents:
+
+  - **What follows is read without the rest.** A page that has a conversation's first messages already got only what follows them, but the daemon still read the whole conversation file to find them, at each step of a turn Telegram, a schedule or another tab ran: with a few thousand messages, most of every refresh. The daemon now keeps where each message of an Agent's conversation ends in its file, and reads only what was appended and what follows the page's messages. A file Pi wrote again, one that shrank, or a conversation that went on from an earlier message is read whole, as before.
+  - **The Agent tab counts without reading the lists.** After each turn, of any Agent, the tab read the Agent's schedules (with their last runs), unread messages and secrets to count them. It asks for the counts alone now (`GET /api/agents/:id/counts`); each list is read when its sheet opens.
+
+  A daemon test counts what is read for what follows, and `pnpm test:perf` checks what the Agent tab asks for after a turn: both fail on 0.80.0.
+
+### Patch Changes
+
+- [#184](https://github.com/rullopat/bazilion/pull/184) [`b1e87dd`](https://github.com/rullopat/bazilion/commit/b1e87dd1319f7785082a25a2bd8c8c3eb48b1d26) Thanks [@rullopat](https://github.com/rullopat)! - **Embedded Pi 1.8.0:** the AI, agent, coding-agent and MCP packages move together to 1.8.0. With it:
+
+  - **More passing provider failures are tried again instead of failing the turn:** Gemini's `MALFORMED_RESPONSE` stop on Google Gemini and Vertex AI, Amazon Bedrock's "Too many tokens" throttling, and a gateway's "upstream SSE stream failed". On OpenCode Go, a request larger than it takes now compacts the conversation instead of being sent again as it was.
+  - **A long conversation on ChatGPT no longer sends its whole history at every step of a turn.** Once the conversation was long enough that the room left for the reply shrank as it grew, each step of a turn sent everything again instead of only what was new.
+  - **Connecting ChatGPT a second time without restarting Bazilion works.** It could fail with "State mismatch." when the browser had kept a connection open from the first sign-in.
+  - **Groq no longer refuses a tool call that leaves out an optional argument** with HTTP 400 `missing properties`.
+  - **Gemini 3 and later keep working after a tool call on hosts that return their thought signatures in URL-safe form;** the next request failed with `400 INVALID_ARGUMENT`.
+  - **Claude's thinking is kept on OpenRouter's Claude models of the OpenAI-style API** (the `:batch` ones): its signatures were dropped or merged.
+  - **DeepSeek gets changed instructions the way each model takes them.** When an Agent's instructions change during a conversation, DeepSeek Flash keeps its prompt cache, and DeepSeek V4 Pro gets them in one prompt at the start.
+  - **A `codemode` script that declares its own `tools` or `console` runs.** It failed with `SyntaxError: invalid redefinition of parameter name` before it started.
+  - **MCP servers that speak only the stateless revision (2026-07-28) connect.** Such a server refuses the usual handshake; Bazilion now asks it what it offers and speaks that revision with it, and lists its tools again at every turn when they can change.
+  - **GPT Image 2 through OpenRouter (`openrouter:openai/gpt-image-2`) is asked on OpenRouter's images API,** the one OpenRouter serves it on, instead of its chat API. Gemini 3.1 Flash Image stays on the chat API.
+
 ## 0.80.0
 
 ### Minor Changes
