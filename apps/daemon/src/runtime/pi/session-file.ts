@@ -29,6 +29,13 @@ function openSession(directory: string, id: string): { fd: number; size: number;
   }
 }
 
+/** Which file a conversation's transcript is now (Pi rewrites one into a new file now and then), and its size. */
+export function sessionFileState(directory: string, id: string): { ino: number; size: number } {
+  const { fd, size, ino } = openSession(directory, id)
+  closeSync(fd)
+  return { ino, size }
+}
+
 /** The first `limit` bytes of a session file, and its size. */
 function readStart(directory: string, id: string, limit: number): { bytes: Buffer; size: number } {
   const { fd, size } = openSession(directory, id)
@@ -51,7 +58,7 @@ function readStart(directory: string, id: string, limit: number): { bytes: Buffe
  * being appended is left out. Lines are read a chunk at a time, so a transcript is never held
  * whole, whatever its size.
  */
-function* sessionLines(
+export function* sessionLines(
   directory: string,
   id: string,
   from = 0,
@@ -118,7 +125,7 @@ export function withImageRefs<T extends FileEntry>(entry: T): T {
 }
 
 /** A line of a transcript as `readSessionText` gives it: its pictures' bytes left out. */
-function lineWithoutImages(line: string): string {
+export function lineWithoutImages(line: string): string {
   if (!line.includes('"type":"image"')) return line
   try {
     return JSON.stringify(withImageRefs(JSON.parse(line) as FileEntry))
@@ -128,7 +135,7 @@ function lineWithoutImages(line: string): string {
   }
 }
 
-function checkHeader(entry: FileEntry | undefined, id: string): void {
+export function checkHeader(entry: FileEntry | undefined, id: string): void {
   if (entry?.type !== 'session' || entry.id !== id)
     throw new Error('Session file does not belong to this conversation')
 }

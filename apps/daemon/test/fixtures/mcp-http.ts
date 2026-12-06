@@ -13,7 +13,12 @@ export const fixtureTool: FixtureTool = {
   description: 'fixture',
   inputSchema: { type: 'object', properties: {} },
 }
-export async function mcpHttpFixture() {
+/**
+ * `stateless`: a server of MCP's stateless revision (2026-07-28) alone. It refuses `initialize`,
+ * tells what it offers through `server/discover` and hands out no session.
+ */
+export async function mcpHttpFixture(options: { stateless?: boolean } = {}) {
+  const stateless = options.stateless === true
   let tools = [fixtureTool]
   let response: unknown = { content: [{ type: 'text', text: 'hello' }] }
   let status = 200
@@ -30,6 +35,8 @@ export async function mcpHttpFixture() {
     params?: Record<string, unknown>
     authorization?: string
     session?: string
+    /** The `Mcp-Method` header, which requests of the stateless revision carry. */
+    methodHeader?: string
   }> = []
   // A restarted server no longer knows the session it handed out before.
   const unknownSession = (req: IncomingMessage) =>
@@ -60,6 +67,7 @@ export async function mcpHttpFixture() {
       params: msg.params,
       authorization: req.headers.authorization,
       session: req.headers['mcp-session-id'] as string | undefined,
+      methodHeader: req.headers['mcp-method'] as string | undefined,
     })
     // A held request waits before its session is looked at, so a test decides which of two
     // requests learns of a lost session first.
@@ -77,7 +85,20 @@ export async function mcpHttpFixture() {
       return
     }
     let result: unknown
-    if (msg.method === 'initialize') {
+    if (stateless && msg.method === 'initialize') {
+      // The revision's error for a protocol version it does not speak.
+      const error = { code: -32022, message: 'Unsupported protocol version' }
+      res.writeHead(400, { 'content-type': 'application/json' })
+      res.end(JSON.stringify({ jsonrpc: '2.0', id: msg.id, error }))
+      return
+    }
+    if (stateless && msg.method === 'server/discover') {
+      result = {
+        supportedVersions: ['2026-07-28'],
+        capabilities: { tools: { listChanged: true } },
+        _meta: { 'io.modelcontextprotocol/serverInfo': { name: 'fixture', version: '1' } },
+      }
+    } else if (msg.method === 'initialize') {
       result = {
         protocolVersion: msg.params.protocolVersion,
         capabilities: { tools: { listChanged: true } },
@@ -102,7 +123,10 @@ export async function mcpHttpFixture() {
     } else {
       result = {}
     }
-    res.writeHead(200, { 'content-type': 'application/json', 'mcp-session-id': session })
+    res.writeHead(200, {
+      'content-type': 'application/json',
+      ...(stateless ? {} : { 'mcp-session-id': session }),
+    })
     res.end(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result }))
   })
   server.listen(0, '127.0.0.1')

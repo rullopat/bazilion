@@ -13,6 +13,7 @@ import {
   type McpOutputSaver,
   McpSessionExpiredError,
   type McpTransport as PiTransport,
+  STATELESS_PROTOCOL_VERSION,
   StdioTransport,
   StreamableHttpTransport,
   toMcpModelContent,
@@ -100,7 +101,10 @@ export interface McpConnection {
   client: McpClient
   /** Resolves once the server is initialized; rejects if it fails to start or is closed first. */
   ready: Promise<McpConnection>
-  /** The server's tools, listed on first use and again after `notifications/tools/list_changed`. */
+  /**
+   * The server's tools, listed on first use and again after `notifications/tools/list_changed`;
+   * see `toolsMayHaveChanged` for a server on the stateless revision.
+   */
   tools?: InjectedMcpTool[]
   toolsStale: boolean
   /** Why the connection closed, when the server-to-client stream found the session gone. */
@@ -245,6 +249,20 @@ function failureOf(conn: McpConnection, error: unknown): unknown {
   return conn.sessionLost && error instanceof McpConnectionClosedError ? conn.sessionLost : error
 }
 
+/**
+ * Whether the tools listed before may be out of date. A server on MCP's stateless revision
+ * (2026-07-28) sends no `notifications/tools/list_changed` outside a `subscriptions/listen` stream,
+ * so one whose tool list can change is listed again at each use instead.
+ */
+function toolsMayHaveChanged(conn: McpConnection): boolean {
+  if (conn.toolsStale) return true
+  const { client } = conn
+  return (
+    client.protocolVersion === STATELESS_PROTOCOL_VERSION &&
+    client.serverCapabilities?.tools?.listChanged === true
+  )
+}
+
 /** The server's tools as `mcp__<server>__<tool>`; names a model API would reject are skipped. */
 export async function listMcpTools(
   server: McpServerConfig,
@@ -252,7 +270,7 @@ export async function listMcpTools(
   signal?: AbortSignal,
 ): Promise<InjectedMcpTool[]> {
   const conn = await connection(server, connect, signal)
-  if (conn.tools && !conn.toolsStale) return conn.tools
+  if (conn.tools && !toolsMayHaveChanged(conn)) return conn.tools
   conn.toolsStale = false
   conn.busy++
   try {
