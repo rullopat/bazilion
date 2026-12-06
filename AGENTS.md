@@ -53,7 +53,9 @@ There is no build step for development: `tsx` runs the TypeScript directly.
   `src/linux-service.ts` make the background service.
 - `apps/web`: TanStack Start and React. `src/start.ts` checks Host/Origin and CSRF for every
   request; `src/routes/api/$.ts` forwards `/api/*` to the daemon and caps request bodies (64 KiB
-  without a credential, 64 MiB with one); `src/lib/daemon-client.ts` is server-only.
+  without a credential, 64 MiB with one); while the daemon is away it answers 502 in the
+  daemon's kind of error, which is not the 503 of an address nobody can vouch for
+  (`src/start.ts`): keep the two apart. `src/lib/daemon-client.ts` is server-only.
   Every response says which build of the web UI answered, and an open page of another build
   offers a reload (`src/lib/build.ts`); it believes only an answer the browser may not keep
   (`no-store`), since a kept one names the build that answered when it was kept.
