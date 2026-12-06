@@ -46,9 +46,9 @@ where commands run, which a new installation is asked on its first-run page.
   to any server on 127.0.0.1 it visits, whatever its port. A program of another user on this
   computer that serves a page there, and that you open, could take it: on a computer you share,
   open no page on 127.0.0.1 you do not know, and no page that user sends you to. That includes
-  the address `bazilion open` starts your browser with on Linux, once it has stopped answering
-  (the sign-in took more than two minutes, or was stopped): its port is free for anyone. Close
-  a tab that could not reach it, and run `bazilion open` again.
+  the address `bazilion open` and `bazilion dashboard` start your browser with on Linux, once
+  it has stopped answering (the sign-in took more than two minutes, or was stopped): its port
+  is free for anyone. Close a tab that could not reach it, and run `bazilion open` again.
 
 Not there: a limit on sign-in attempts (the tokens are too long to guess), rights per token, more
 than one person.

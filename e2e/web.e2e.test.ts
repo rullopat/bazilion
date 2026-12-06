@@ -276,6 +276,8 @@ function withBrowser(args: string[], browserCommand: string, env: Record<string,
   const cli = join(import.meta.dirname, '..', 'apps', 'cli', 'dist', 'cli.js')
   const child = spawn(process.execPath, [cli, ...args], {
     env: { ...process.env, BAZILION_HOME: instance.home, BROWSER: browserCommand, ...env },
+    // A group of its own, so that all it started can be ended with it.
+    detached: true,
   })
   const heard = { said: '' }
   child.stdout.on('data', (text) => {
@@ -409,8 +411,15 @@ test.skipIf(!onLinux).each([
     const running = withBrowser(
       ['dashboard', '--port', web, '--daemon-port', await freePort()],
       command,
-      { BAZILION_HOME: join(folder, 'home'), BAZILION_SCHEDULER: 'off' },
+      {
+        BAZILION_HOME: join(folder, 'home'),
+        BAZILION_SCHEDULER: 'off',
+        // As the instance's own daemon: it asks nothing of the world outside.
+        BAZILION_UPDATE_CHECK: 'false',
+        PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1',
+      },
     )
+    let stopped: number | null | undefined
     try {
       // A new home's first start, on whatever CI has left of its machine.
       await pw.poll(() => running.heard.said, { timeout: 150_000 }).toContain(says)
@@ -419,9 +428,20 @@ test.skipIf(!onLinux).each([
       // It goes on running, with or without a browser.
       expect(running.child.exitCode, running.heard.said).toBeNull()
       expect((await fetch(`http://127.0.0.1:${web}/login`)).status).toBe(200)
-    } finally {
+      // Until it is told to stop.
       running.child.kill('SIGTERM')
-      expect(await running.ended, running.heard.said).toBe(0)
+      stopped = await Promise.race([
+        running.ended,
+        new Promise<undefined>((late) => setTimeout(() => late(undefined), 30_000)),
+      ])
+      expect(stopped, running.heard.said).toBe(0)
+    } finally {
+      // Whatever went wrong above, nothing of it is left running.
+      if (stopped === undefined && running.child.pid) {
+        try {
+          process.kill(-running.child.pid, 'SIGKILL')
+        } catch {}
+      }
       rmSync(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
     }
   },

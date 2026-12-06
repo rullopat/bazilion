@@ -488,7 +488,8 @@ export const dashboardCommand = defineCommand({
           // A dashboard that goes on running waits for nothing: it says how opening went once
           // that is known.
           void opening.started.then((how) => {
-            if (!signalled) say(how)
+            // Not into what a stop or an update says.
+            if (!signalled && !updating) say(how)
           })
         } else {
           // One that started nothing (Bazilion was running) ends below: it waits until the

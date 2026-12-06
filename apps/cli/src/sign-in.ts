@@ -103,6 +103,8 @@ function known(how: 'opened' | 'unopened'): Opening {
 export async function openBrowser(target: SignIn, options: OpenOptions = {}): Promise<Opening> {
   const platform = options.platform ?? process.platform
   const { signal } = options
+  // Stopped already: nothing is started, and the link is told to nobody.
+  if (signal?.aborted) return known('unopened')
   if (platform === 'darwin') {
     // osascript ends once the system has taken the address, or could not.
     const script = `open location ${appleScriptString(target.url)}\n`

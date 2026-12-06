@@ -68,8 +68,8 @@ export function socketOwner(
   order: 'BE' | 'LE' = endianness(),
 ): number | null | undefined {
   // A row: `  12: <local> <remote> <st> <tx>:<rx> <tr>:<when> <retrnsmt> <uid> <timeout> <inode> …`.
-  // Looked for as text: the table has a row for every socket of the computer, and is read for
-  // every connection anyone makes.
+  // Looked for as text, in the capitals the kernel writes: the table has a row for every
+  // socket of the computer, and is read for every connection anyone makes.
   const ends = `: ${procEndpoint(from, order)} ${procEndpoint(to, order)} `
   const at = table.indexOf(ends)
   if (at < 0) return undefined

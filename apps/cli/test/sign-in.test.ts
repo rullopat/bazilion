@@ -23,7 +23,10 @@ const hereInSource = onLinux ? '' : 'ownerOf: () => process.getuid(),'
 /** A command a test started writes its files a moment after it was started. */
 const patient = { timeout: 15_000 }
 
-/** A command that writes down what it was started with and what it was told, then takes `seconds`. */
+/**
+ * A command that writes down what it was started with and what it was told, then takes
+ * `seconds`: as one process, so that whoever ends it leaves nothing of it behind.
+ */
 function recorder(
   name: string,
   exit = 0,
@@ -33,7 +36,9 @@ function recorder(
   const command = `${out}.sh`
   writeFileSync(
     command,
-    `#!/bin/sh\nprintf '%s\\n' "$@" > ${out}.args\ncat > ${out}.told\nsleep ${seconds}\nexit ${exit}\n`,
+    `#!/bin/sh\nprintf '%s\\n' "$@" > ${out}.args\ncat > ${out}.told\n${
+      exit === 0 ? `exec sleep ${seconds}` : `sleep ${seconds}\nexit ${exit}`
+    }\n`,
   )
   chmodSync(command, 0o755)
   const read = (file: string) => () => readFileSync(file, 'utf8')
@@ -324,16 +329,15 @@ test('on a Mac the link is told to osascript, and is no argument of any command'
   await vi.waitFor(() => expect(hanging.told()).toContain('open location'), patient)
   stopping.abort()
   expect(await hung.ended).toBe('unopened')
-  // Stopped before it began.
+  // Stopped before it began: osascript is not started, and the link is told to nobody.
+  const unstarted = recorder('osascript-never')
   const never = await openBrowser(
     { url: LINK, expiresAt: soon() },
-    {
-      platform: 'darwin',
-      osascript: recorder('osascript-never', 0, 60).command,
-      signal: stopping.signal,
-    },
+    { platform: 'darwin', osascript: unstarted.command, signal: stopping.signal },
   )
   expect(await never.ended).toBe('unopened')
+  await new Promise((resolve) => setTimeout(resolve, 300))
+  expect(() => unstarted.told()).toThrow(/ENOENT/)
 })
 
 test('on Linux the browser is started with the hand-off’s address, never the link', async () => {
@@ -400,7 +404,7 @@ test('a browser that cannot be started is said, and one that fails or is not wai
     {
       ...here,
       platform: 'linux',
-      opener: recorder('opener-stopped', 0, 60).command,
+      opener: recorder('opener-stopped', 0, 3).command,
       signal: stopping.signal,
     },
   )
@@ -463,24 +467,27 @@ test('a process that goes on with other work is not kept running for the browser
 }, async () => {
   // A dashboard that keeps running opens the browser and goes on. Here nothing else is left
   // to do, so the process ends, while the command it started runs on: a browser command is
-  // often the browser itself, open for as long as its windows are.
-  const noted = join(root, 'browser-staying.pid')
-  const staying = join(root, 'browser-staying.sh')
-  writeFileSync(
-    staying,
-    `#!/bin/sh\necho $$ > ${noted}.part && mv ${noted}.part ${noted}\nexec sleep 600\n`,
-  )
-  chmodSync(staying, 0o755)
-  const ended = await inAProcessOfItsOwn(
-    `{ ${hereInSource} platform: 'linux', background: true, opener: ${JSON.stringify(staying)} }`,
-    false,
-  )
-  expect(ended).toEqual({ said: 'started\n', code: 0 })
-  const browser = await vi.waitFor(() => Number(readFileSync(noted, 'utf8')), patient)
-  try {
-    // Still there: signal 0 asks only whether it is.
-    expect(process.kill(browser, 0)).toBe(true)
-  } finally {
-    process.kill(browser)
+  // often the browser itself, open for as long as its windows are; osascript may take long.
+  const cases = [
+    ['osascript', `{ platform: 'darwin', background: true, osascript: `],
+    ['browser', `{ ${hereInSource} platform: 'linux', background: true, opener: `],
+  ] as const
+  for (const [name, options] of cases) {
+    const noted = join(root, `${name}-staying.pid`)
+    const staying = join(root, `${name}-staying.sh`)
+    writeFileSync(
+      staying,
+      `#!/bin/sh\necho $$ > ${noted}.part && mv ${noted}.part ${noted}\nexec sleep 600\n`,
+    )
+    chmodSync(staying, 0o755)
+    const ended = await inAProcessOfItsOwn(`${options}${JSON.stringify(staying)} }`, false)
+    expect(ended, name).toEqual({ said: 'started\n', code: 0 })
+    const command = await vi.waitFor(() => Number(readFileSync(noted, 'utf8')), patient)
+    try {
+      // Still there: signal 0 asks only whether it is.
+      expect(process.kill(command, 0), name).toBe(true)
+    } finally {
+      process.kill(command)
+    }
   }
 })
