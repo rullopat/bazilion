@@ -2,20 +2,17 @@
 // sign-in link and opens that, so nobody pastes a token into the browser.
 //
 // The link signs in whoever opens it first, and every user of the computer can read the command
-// line of every process. So the link of a web UI on this computer is not the argument of a
-// command:
+// line of every process. So the link is not the argument of a command:
 // - on a Mac, `osascript` is told on its standard input to open it;
-// - elsewhere a browser is started with its address as an argument, so it is given the address
-//   of a hand-off (hand-off.ts), which answers once with the link, and only a connection of
-//   this user's.
-// A web UI told to listen at another address than this computer's own is opened as before, with
-// its link as the argument (see `openBrowser`).
+// - on Linux a browser is started with its address as an argument, so it is given the address
+//   of a hand-off (hand-off.ts), which answers once with the link, and only a connection the
+//   kernel says is this user's.
+// On any other system, none of which Bazilion supports, the link is the argument.
 
 import { spawn } from 'node:child_process'
-import type { Socket } from 'node:net'
 import type { SignInLinkResponse } from '@bazilion/api-types'
 import { readAuthFile } from './auth-file.ts'
-import { type ConnectionOwner, handOff } from './hand-off.ts'
+import { type HandOffOptions, handOff } from './hand-off.ts'
 import { resolveCliPaths } from './paths.ts'
 
 /** What a browser is to open. */
@@ -58,7 +55,7 @@ function start(
   command: string,
   args: string[],
   { input, held = false }: { input?: string; held?: boolean } = {},
-): Promise<{ exited: Promise<number> }> {
+): Promise<{ exited: Promise<number>; stop: () => void }> {
   return new Promise((resolve, reject) => {
     const child = spawn(command, args, {
       detached: true,
@@ -69,61 +66,56 @@ function start(
     child.once('spawn', () => {
       if (input !== undefined) child.stdin?.end(input)
       if (!held) child.unref()
-      resolve({ exited })
+      resolve({ exited, stop: () => void child.kill() })
     })
   })
 }
 
-export interface OpenOptions {
-  /**
-   * The caller goes on running whatever comes of this: nothing started here keeps its process
-   * running, and it does not wait for `ended`.
-   */
-  background?: boolean
+export interface OpenOptions extends HandOffOptions {
   platform?: NodeJS.Platform
   /** The commands that open an address, for a test to name its own. */
   osascript?: string
   opener?: string
-  ownerOf?: (socket: Socket) => ConnectionOwner
 }
 
 /** A browser being opened. */
 export interface Opening {
   /**
-   * How it went, once that is known: `opened`, or `unopened` when the system could not open
-   * the address, or no browser asked for the sign-in link while it worked. Never rejects.
-   * Unless `background`, the process lives until then.
+   * How it went, once that is known: `opened`, or `unopened` when no browser asked for the
+   * sign-in link while it worked, or the wait was ended (`signal`). Never rejects. Unless
+   * `background`, the process lives until then.
    */
   ended: Promise<'opened' | 'unopened'>
-  /** Stop waiting for a browser: `ended` then says `unopened`. */
-  close: () => void
 }
 
-const LOOPBACK = new Set(['127.0.0.1', '[::1]', 'localhost'])
+const OPENED: Opening = { ended: Promise.resolve('opened') }
 
-/** Open the web UI in the owner's browser. Throws when no command that opens one could be started. */
+/**
+ * Open the web UI in the owner's browser. Throws when no command that opens one could be
+ * started, or when the system says it could not open it.
+ */
 export async function openBrowser(target: SignIn, options: OpenOptions = {}): Promise<Opening> {
   const platform = options.platform ?? process.platform
   if (platform === 'darwin') {
+    // It ends once the system has taken the address, or says why it did not: that is waited
+    // for, whoever asks.
     const script = `open location ${appleScriptString(target.url)}\n`
-    const { exited } = await start(options.osascript ?? '/usr/bin/osascript', [], {
+    const telling = await start(options.osascript ?? '/usr/bin/osascript', [], {
       input: script,
-      held: !options.background,
+      held: true,
     })
-    return {
-      ended: exited.then((code) => (code === 0 ? 'opened' : 'unopened')),
-      close: () => {},
-    }
+    options.signal?.addEventListener('abort', telling.stop, { once: true })
+    if (options.signal?.aborted) telling.stop()
+    const code = await telling.exited
+    options.signal?.removeEventListener('abort', telling.stop)
+    if (code !== 0) throw new Error('osascript could not open the browser')
+    return OPENED
   }
   const opener = options.opener ?? (process.env.BROWSER || 'xdg-open')
-  // The plain address has nothing to keep from anyone. A web UI at another address than this
-  // computer's own is opened as it is, with its link as the argument: sent there by a hand-off
-  // at this computer's address, the browser would arrive from another site than the web UI's,
-  // and may then hold the session's cookie back from the page that follows. Bazilion warns
-  // against listening there in the first place.
-  if (target.expiresAt === undefined || !LOOPBACK.has(new URL(target.url).hostname)) {
+  // The plain address has nothing to keep from anyone.
+  if (platform !== 'linux' || target.expiresAt === undefined) {
     await start(opener, [target.url])
-    return { ended: Promise.resolve('opened'), close: () => {} }
+    return OPENED
   }
   const serving = await handOff(target.url, target.expiresAt, options)
   try {
@@ -134,8 +126,5 @@ export async function openBrowser(target: SignIn, options: OpenOptions = {}): Pr
     serving.close()
     throw error
   }
-  return {
-    ended: serving.ended.then((how) => (how === 'given' ? 'opened' : 'unopened')),
-    close: serving.close,
-  }
+  return { ended: serving.ended.then((how) => (how === 'given' ? 'opened' : 'unopened')) }
 }

@@ -6,15 +6,21 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { afterAll, expect, test, vi } from 'vitest'
-import { type ConnectionOwner, handOff, peerOwner, socketOwner } from '../src/hand-off.ts'
+import { apartFrom, handOff, peerOwner, socketOwner } from '../src/hand-off.ts'
 import { openBrowser } from '../src/sign-in.ts'
 
 const root = mkdtempSync(join(tmpdir(), 'baz-sign-in-'))
-afterAll(() => rmSync(root, { recursive: true, force: true }))
+// A command a test started may still be writing down what it was started with.
+afterAll(() => rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }))
 
 const LINK = 'http://127.0.0.1:22945/api/login/link?code=the-one-time-code'
 const me = process.getuid?.() ?? 0
 const soon = () => Date.now() + 60_000
+// Linux has every address that begins with 127 and says whose a connection is. A Mac has
+// 127.0.0.1 alone and no such table: there the hand-off is told both.
+const onLinux = process.platform === 'linux'
+const here = onLinux ? {} : { host: '127.0.0.1', ownerOf: () => me }
+const hereInSource = onLinux ? '' : "host: '127.0.0.1', ownerOf: () => process.getuid(),"
 
 /** A command that writes down what it was started with and what it was told, then takes `seconds`. */
 function recorder(
@@ -40,29 +46,27 @@ function recorder(
 function inAProcessOfItsOwn(
   options: string,
   waits = true,
-): Promise<{ said: string; code: number | null; ms: number }> {
+): Promise<{ said: string; code: number | null }> {
   const script = join(root, `open-${Math.random().toString(36).slice(2)}.mjs`)
   const source = pathToFileURL(join(import.meta.dirname, '..', 'src', 'sign-in.ts')).href
   writeFileSync(
     script,
     `import { openBrowser } from ${JSON.stringify(source)}
-const opening = await openBrowser({ url: ${JSON.stringify(LINK)}, expiresAt: Date.now() + 60_000 }, ${options})
-console.log('started')
-${waits ? 'console.log(await opening.ended)' : 'void opening'}
+try {
+  const opening = await openBrowser({ url: ${JSON.stringify(LINK)}, expiresAt: Date.now() + 60_000 }, ${options})
+  console.log('started')
+  ${waits ? 'console.log(await opening.ended)' : 'void opening'}
+} catch (error) {
+  console.log('failed: ' + error.message)
+}
 `,
   )
-  const began = Date.now()
-  const child = spawn(process.execPath, [script], { stdio: ['ignore', 'pipe', 'pipe'] })
+  const child = spawn(process.execPath, [script], { stdio: ['ignore', 'pipe', 'inherit'] })
   let said = ''
   child.stdout.on('data', (text) => {
     said += text
   })
-  child.stderr.on('data', (text) => {
-    said += text
-  })
-  return new Promise((resolve) =>
-    child.once('close', (code) => resolve({ said, code, ms: Date.now() - began })),
-  )
+  return new Promise((resolve) => child.once('close', (code) => resolve({ said, code })))
 }
 
 /** One request, without following where it is sent. */
@@ -97,6 +101,8 @@ test('the kernel’s table says whose a connection is', () => {
    0: 0100007F:1F90 00000000:0000 0A 00000000:00000000 00:00000000 00000000  1000        0 31017 1 0000000000000000 100 0 0 10 0
    1: 0100007F:9C4A 0100007F:1F90 01 00000000:00000000 02:000003E8 00000000  1001        0 31021 2 0000000000000000 20 4 30 10 -1
    2: 0100007F:1F90 0100007F:9C4A 01 00000000:00000000 02:000003E8 00000000  1000        0 31022 2 0000000000000000 20 4 30 10 -1
+   3: 0100007F:9C4C 0100007F:1F90 04 00000000:00000000 00:00000000 00000000     0        0 0 1 0000000000000000 20 4 30 10 -1
+   4: 0100007F:9C4D 0100007F:1F90 01 00000000:00000000 00:00000000 00000000
 `
   const client = { address: '127.0.0.1', port: 0x9c4a }
   const server = { address: '127.0.0.1', port: 0x1f90 }
@@ -104,6 +110,11 @@ test('the kernel’s table says whose a connection is', () => {
   expect(socketOwner(tcp, server, client, 'LE')).toBe(1000)
   expect(socketOwner(tcp, { ...client, port: 1 }, server, 'LE')).toBeUndefined()
   expect(socketOwner('', client, server, 'LE')).toBeUndefined()
+  // A socket its program has closed is listed as root's, without an inode: nobody's, or
+  // closing a connection at once would pass for root.
+  expect(socketOwner(tcp, { ...client, port: 0x9c4c }, server, 'LE')).toBeNull()
+  // So is a row that does not say.
+  expect(socketOwner(tcp, { ...client, port: 0x9c4d }, server, 'LE')).toBeNull()
   // The same connection as a processor that keeps the first byte first writes it.
   expect(socketOwner(tcp.replaceAll('0100007F', '7F000001'), client, server, 'BE')).toBe(1001)
 
@@ -123,7 +134,7 @@ test('the kernel’s table says whose a connection is', () => {
   ).toBe(1002)
 })
 
-test('a connection is looked for in both of the kernel’s tables, and one in neither is nobody’s', () => {
+test('a connection is looked for in both of the kernel’s tables, and one the kernel does not say is nobody’s', () => {
   // On this machine's processor, whichever it is: the tables are written as it writes them.
   const word = (bytes: number[]) =>
     (new Uint8Array(new Uint32Array([1]).buffer)[0] === 1 ? [...bytes].reverse() : bytes)
@@ -132,9 +143,8 @@ test('a connection is looked for in both of the kernel’s tables, and one in ne
       .toUpperCase()
   const four = word([127, 0, 0, 1])
   const mapped = `0000000000000000${word([0, 0, 0xff, 0xff])}${four}`
-  const row = (local: string, remote: string, uid: number) =>
-    `   1: ${local} ${remote} 01 00000000:00000000 00:00000000 00000000  ${uid}        0 31031 1 0000000000000000 20 4 30 10 -1\n`
-  // The hand-off listens at an IPv4 address: whoever connects reads as 127.0.0.1 there.
+  const row = (local: string, remote: string, uid: number, inode = 31031) =>
+    `   1: ${local} ${remote} 01 00000000:00000000 00:00000000 00000000  ${uid}        0 ${inode} 1 0000000000000000 20 4 30 10 -1\n`
   const socket = {
     remoteAddress: '127.0.0.1',
     remotePort: 0x9c4b,
@@ -146,11 +156,10 @@ test('a connection is looked for in both of the kernel’s tables, and one in ne
     if (table === undefined) throw new Error(`ENOENT: ${file}`)
     return table
   }
+  const mine = row(`${four}:9C4B`, `${four}:1F90`, 1000)
 
   // A program that connected through an IPv4 socket.
-  expect(
-    peerOwner(socket, tables({ '/proc/net/tcp': row(`${four}:9C4B`, `${four}:1F90`, 1000) })),
-  ).toBe(1000)
+  expect(peerOwner(socket, tables({ '/proc/net/tcp': mine }))).toBe(1000)
   // One that connected through an IPv6 socket to the same address is listed in the other
   // table alone, under the address written as IPv6: it is found there, and is not let in for
   // being absent from the first.
@@ -163,16 +172,30 @@ test('a connection is looked for in both of the kernel’s tables, and one in ne
       }),
     ),
   ).toBe(1001)
-  // Listed in neither table the kernel keeps: nobody's.
+  // Listed in neither table: nobody's.
   expect(peerOwner(socket, tables({ '/proc/net/tcp': '', '/proc/net/tcp6': '' }))).toBeNull()
   expect(peerOwner(socket, tables({ '/proc/net/tcp': '' }))).toBeNull()
-  expect(peerOwner({ ...socket, remotePort: undefined }, tables({ '/proc/net/tcp': '' }))).toBe(
-    undefined,
-  )
-  // No table at all (not Linux): the kernel does not say.
-  expect(peerOwner(socket, tables({}))).toBeUndefined()
+  // No table at all, or one that cannot be read just now (a program that holds every file
+  // this process may open sees to that): the kernel has not said, and nobody is let in.
+  expect(peerOwner(socket, tables({}))).toBeNull()
+  expect(
+    peerOwner(socket, () => {
+      throw Object.assign(new Error('EMFILE: too many open files'), { code: 'EMFILE' })
+    }),
+  ).toBeNull()
+  // A connection that was reset names no ends any more: not looked up, and nobody's, even
+  // where a row would say otherwise.
+  for (const gone of ['remoteAddress', 'remotePort', 'localAddress', 'localPort'] as const) {
+    expect(
+      peerOwner({ ...socket, [gone]: undefined }, tables({ '/proc/net/tcp': mine })),
+    ).toBeNull()
+  }
+  // One its program closed at once is listed as root's, without an inode.
+  expect(
+    peerOwner(socket, tables({ '/proc/net/tcp': row(`${four}:9C4B`, `${four}:1F90`, 0, 0) })),
+  ).toBeNull()
 
-  // A hand-off at an IPv6 address has its connections in the IPv6 table.
+  // A server at an IPv6 address has its connections in the IPv6 table.
   const one = `000000000000000000000000${word([0, 0, 0, 1])}`
   expect(
     peerOwner(
@@ -182,20 +205,27 @@ test('a connection is looked for in both of the kernel’s tables, and one in ne
   ).toBe(1000)
 })
 
+test('the hand-off is at an address the browser holds no cookie for', async () => {
+  expect(apartFrom(LINK)).toBe('127.0.0.2')
+  expect(apartFrom('http://localhost:22945/api/login/link?code=c')).toBe('127.0.0.2')
+  expect(apartFrom('http://192.168.1.20:22945/api/login/link?code=c')).toBe('127.0.0.2')
+  expect(apartFrom('http://127.0.0.2:22945/api/login/link?code=c')).toBe('127.0.0.3')
+})
+
 test('the hand-off gives the link once, to a connection of this user’s', async () => {
-  let owner: ConnectionOwner = me + 1
-  const serving = await handOff(LINK, soon(), { ownerOf: () => owner })
-  expect(serving.address).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/$/)
+  let owner: number | null = me + 1
+  const serving = await handOff(LINK, soon(), { ...here, ownerOf: () => owner })
+  expect(serving.address).toMatch(/^http:\/\/127\.0\.0\.\d:\d+\/$/)
   expect(serving.address).not.toContain('code')
 
-  // Another user of the computer read the address in the list of processes, and asks first.
-  const other = await ask(serving.address)
-  expect(other.status).toBe(403)
-  expect(other.location).toBeUndefined()
-  expect(other.body).not.toContain('code')
-  // So does a connection the kernel's tables do not list.
+  // Another user of the computer read the address in the list of processes, and asks first,
+  // and again: closed unanswered each time, and nothing of it is kept.
+  for (let times = 0; times < 20; times++) {
+    await expect(ask(serving.address)).rejects.toThrow(/socket hang up|ECONNRESET/)
+  }
+  // So is a connection the kernel does not say whose it is.
   owner = null
-  expect(await ask(serving.address)).toMatchObject({ status: 403, location: undefined })
+  await expect(ask(serving.address)).rejects.toThrow(/socket hang up|ECONNRESET/)
 
   // What a browser asks beside the page, and anything that is not a visit, takes nothing.
   owner = me
@@ -222,40 +252,51 @@ test('the hand-off gives the link once, to a connection of this user’s', async
   await expect(ask(serving.address)).rejects.toThrow(/ECONNREFUSED/)
 })
 
-test('where the kernel keeps no table of connections, the hand-off answers', async () => {
-  const serving = await handOff(LINK, soon(), { ownerOf: () => undefined })
-  expect(await ask(serving.address)).toMatchObject({ status: 302, location: LINK })
-})
-
-test('a hand-off nobody asks ends when its link does', async () => {
-  const serving = await handOff(LINK, Date.now() + 150, { ownerOf: () => me })
+test('a hand-off nobody asks ends when its link does, or when it is told to', async () => {
+  const serving = await handOff(LINK, Date.now() + 150, here)
   expect(await serving.ended).toBe('expired')
   await expect(ask(serving.address)).rejects.toThrow(/ECONNREFUSED/)
+
+  const stopping = new AbortController()
+  const stopped = await handOff(LINK, soon(), { ...here, signal: stopping.signal })
+  stopping.abort()
+  expect(await stopped.ended).toBe('expired')
+  await expect(ask(stopped.address)).rejects.toThrow(/ECONNREFUSED/)
+  // Told before it began.
+  const never = await handOff(LINK, soon(), { ...here, signal: stopping.signal })
+  expect(await never.ended).toBe('expired')
 })
 
-test.skipIf(process.platform !== 'linux')(
+test.skipIf(!onLinux)(
   'on Linux the kernel says that a connection of this process is this user’s, through either kind of socket',
   async () => {
     const serving = await handOff(LINK, soon())
-    // Through an IPv6 socket to the same address: listed in the IPv6 table alone, and found.
+    expect(serving.address).toMatch(/^http:\/\/127\.0\.0\.2:\d+\/$/)
     const { port } = new URL(serving.address)
-    const answer = await new Promise<string>((resolve, reject) => {
-      const socket = connect({ host: '::ffff:127.0.0.1', port: Number(port), family: 6 })
-      let text = ''
-      socket.setEncoding('utf8')
-      socket.on('data', (part) => {
-        text += part
+    /** What a socket of this process is answered, after it sent `request` (nothing: it closes at once). */
+    const through = (host: string, family: 4 | 6, request: string) =>
+      new Promise<string>((resolve, reject) => {
+        const socket = connect({ host, port: Number(port), family })
+        let text = ''
+        socket.setEncoding('utf8')
+        socket.on('data', (part) => {
+          text += part
+        })
+        socket.on('close', () => resolve(text))
+        socket.on('error', reject)
+        if (request) socket.write(request)
+        else socket.on('connect', () => socket.destroy())
       })
-      socket.on('end', () => resolve(text))
-      socket.on('error', reject)
-      socket.write(
-        `GET /favicon.ico HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\nConnection: close\r\n\r\n`,
-      )
-    })
-    // Not refused as another user's or nobody's (403): it is this user's, asking for no page.
-    expect(answer).toMatch(/^HTTP\/1\.1 404 /)
+    const favicon = `GET /favicon.ico HTTP/1.1\r\nHost: 127.0.0.2:${port}\r\nConnection: close\r\n\r\n`
+    // Through an IPv6 socket to the same address: listed in the IPv6 table alone, and found
+    // there as this user's, so it is answered (there is no such page).
+    expect(await through('::ffff:127.0.0.2', 6, favicon)).toMatch(/^HTTP\/1\.1 404 /)
+    expect(await through('127.0.0.2', 4, favicon)).toMatch(/^HTTP\/1\.1 404 /)
+    // Connections that are closed at once use nothing up.
+    for (let times = 0; times < 20; times++) await through('127.0.0.2', 4, '')
     // Through an IPv4 socket, as a browser does.
     expect(await ask(serving.address)).toMatchObject({ status: 302, location: LINK })
+    expect(await serving.ended).toBe('given')
   },
 )
 
@@ -269,69 +310,94 @@ test('on a Mac the link is told to osascript, and is no argument of any command'
   expect(osascript.args().trim()).toBe('')
   expect(osascript.told()).toBe(`open location "${LINK}"\n`)
 
-  const failing = recorder('osascript-failing', 1)
-  const failed = await openBrowser(
+  // The system says when it could not open it, to whoever asked, waiting or not.
+  for (const background of [false, true]) {
+    const failing = recorder(`osascript-failing-${background}`, 1)
+    await expect(
+      openBrowser(
+        { url: LINK, expiresAt: soon() },
+        { platform: 'darwin', osascript: failing.command, background },
+      ),
+    ).rejects.toThrow('osascript could not open the browser')
+  }
+  // One that never ends is ended by whoever stops waiting.
+  const stopping = new AbortController()
+  const hanging = openBrowser(
     { url: LINK, expiresAt: soon() },
-    { platform: 'darwin', osascript: failing.command },
+    {
+      platform: 'darwin',
+      osascript: recorder('osascript-hanging', 0, 30).command,
+      signal: stopping.signal,
+    },
   )
-  expect(await failed.ended).toBe('unopened')
+  stopping.abort()
+  await expect(hanging).rejects.toThrow('osascript could not open the browser')
 })
 
-test('elsewhere the browser is started with the hand-off’s address, never the link', async () => {
-  const opener = recorder('opener')
-  const opening = await openBrowser(
-    { url: LINK, expiresAt: soon() },
-    { platform: 'linux', opener: opener.command, ownerOf: () => me },
-  )
-  const address = await vi.waitFor(() => {
-    const given = opener.args().trim()
-    expect(given).toMatch(/^http:/)
-    return given
-  })
-  expect(address).not.toContain('code')
-  // The browser it started asks.
-  expect(await ask(address)).toMatchObject({ status: 302, location: LINK })
-  expect(await opening.ended).toBe('opened')
+test('on Linux the browser is started with the hand-off’s address, never the link', async () => {
+  for (const link of [LINK, 'http://192.168.1.20:22945/api/login/link?code=the-one-time-code']) {
+    const opener = recorder(`opener-${new URL(link).hostname}`)
+    const opening = await openBrowser(
+      { url: link, expiresAt: soon() },
+      { ...here, platform: 'linux', opener: opener.command, ownerOf: () => me },
+    )
+    const address = await vi.waitFor(() => {
+      const given = opener.args().trim()
+      expect(given).toMatch(/^http:/)
+      return given
+    })
+    expect(address).not.toContain('code')
+    // (On a Mac this test has one address to listen at.)
+    if (onLinux) expect(new URL(address).hostname).toBe('127.0.0.2')
+    // The browser it started asks.
+    expect(await ask(address)).toMatchObject({ status: 302, location: link })
+    expect(await opening.ended).toBe('opened')
+  }
 })
 
-test('the plain address, and a web UI at another address than this computer’s, are opened as they are', async () => {
+test('the plain address is opened as it is, and so is a link on a system that is neither', async () => {
   const plain = recorder('opener-plain')
   const url = 'http://127.0.0.1:22945'
   const opening = await openBrowser({ url }, { platform: 'linux', opener: plain.command })
   expect(await opening.ended).toBe('opened')
   await vi.waitFor(() => expect(plain.args().trim()).toBe(url))
 
-  // The one case in which the link is still an argument (see openBrowser).
+  // Bazilion supports Linux and macOS: elsewhere nothing says whose a connection is.
   const elsewhere = recorder('opener-elsewhere')
-  const link = 'http://192.168.1.20:22945/api/login/link?code=the-one-time-code'
   await openBrowser(
-    { url: link, expiresAt: soon() },
-    { platform: 'linux', opener: elsewhere.command },
+    { url: LINK, expiresAt: soon() },
+    { platform: 'freebsd', opener: elsewhere.command },
   )
-  await vi.waitFor(() => expect(elsewhere.args().trim()).toBe(link))
+  await vi.waitFor(() => expect(elsewhere.args().trim()).toBe(LINK))
 })
 
 test('a browser that cannot be started is said, and one that fails or is not waited for opens nothing', async () => {
   await expect(
     openBrowser(
       { url: LINK, expiresAt: soon() },
-      { platform: 'linux', opener: join(root, 'no-such-opener') },
+      { ...here, platform: 'linux', opener: join(root, 'no-such-opener') },
     ),
   ).rejects.toThrow(/no-such-opener: .*ENOENT/)
 
   const failing = recorder('opener-failing', 3)
   const failed = await openBrowser(
     { url: LINK, expiresAt: soon() },
-    { platform: 'linux', opener: failing.command },
+    { ...here, platform: 'linux', opener: failing.command },
   )
   expect(await failed.ended).toBe('unopened')
 
   // Whoever stops waiting (a dashboard that is stopped) ends the hand-off.
+  const stopping = new AbortController()
   const waiting = await openBrowser(
     { url: LINK, expiresAt: soon() },
-    { platform: 'linux', opener: recorder('opener-stopped').command, ownerOf: () => me },
+    {
+      ...here,
+      platform: 'linux',
+      opener: recorder('opener-stopped').command,
+      signal: stopping.signal,
+    },
   )
-  waiting.close()
+  stopping.abort()
   expect(await waiting.ended).toBe('unopened')
 })
 
@@ -345,15 +411,15 @@ test('a process that opens the browser lives until it knows how that went', {
   const mac = await inAProcessOfItsOwn(
     `{ platform: 'darwin', osascript: ${JSON.stringify(slow.command)} }`,
   )
-  expect(mac).toMatchObject({ said: 'started\nopened\n', code: 0 })
+  expect(mac).toEqual({ said: 'started\nopened\n', code: 0 })
   const broken = recorder('osascript-broken', 1, 1)
   expect(
     await inAProcessOfItsOwn(
       `{ platform: 'darwin', osascript: ${JSON.stringify(broken.command)} }`,
     ),
-  ).toMatchObject({ said: 'started\nunopened\n', code: 0 })
+  ).toEqual({ said: 'failed: osascript could not open the browser\n', code: 0 })
 
-  // Elsewhere: until the browser it started has asked for the link, which this one does after
+  // On Linux: until the browser it started has asked for the link, which this one does after
   // a second, like a browser that takes its time to start.
   const browser = join(root, 'browser-slow.sh')
   writeFileSync(
@@ -362,27 +428,42 @@ test('a process that opens the browser lives until it knows how that went', {
   )
   chmodSync(browser, 0o755)
   expect(
-    await inAProcessOfItsOwn(`{ platform: 'linux', opener: ${JSON.stringify(browser)} }`),
-  ).toMatchObject({ said: 'started\nopened\n', code: 0 })
+    await inAProcessOfItsOwn(
+      `{ ${hereInSource} platform: 'linux', opener: ${JSON.stringify(browser)} }`,
+    ),
+  ).toEqual({ said: 'started\nopened\n', code: 0 })
+  // And no longer than the browser command, when that fails.
+  const none = recorder('opener-none', 3, 1)
+  expect(
+    await inAProcessOfItsOwn(
+      `{ ${hereInSource} platform: 'linux', opener: ${JSON.stringify(none.command)} }`,
+    ),
+  ).toEqual({ said: 'started\nunopened\n', code: 0 })
 })
 
 test('a process that goes on with other work is not kept running for the browser it opened', {
   timeout: 30_000,
 }, async () => {
-  // A dashboard that keeps running opens the browser and goes on: here nothing else is left
-  // to do, so the process ends, long before the commands it started (five seconds each).
-  const slow = recorder('osascript-background', 0, 5)
-  const mac = await inAProcessOfItsOwn(
-    `{ platform: 'darwin', background: true, osascript: ${JSON.stringify(slow.command)} }`,
+  // A dashboard that keeps running opens the browser and goes on. Here nothing else is left
+  // to do, so the process ends, while the command it started runs on: a browser command is
+  // often the browser itself, open for as long as its windows are.
+  const noted = join(root, 'browser-staying.pid')
+  const staying = join(root, 'browser-staying.sh')
+  writeFileSync(
+    staying,
+    `#!/bin/sh\necho $$ > ${noted}.part && mv ${noted}.part ${noted}\nexec sleep 600\n`,
+  )
+  chmodSync(staying, 0o755)
+  const ended = await inAProcessOfItsOwn(
+    `{ ${hereInSource} platform: 'linux', background: true, opener: ${JSON.stringify(staying)} }`,
     false,
   )
-  expect(mac.said).toBe('started\n')
-  expect(mac.ms).toBeLessThan(4_000)
-  const opener = recorder('opener-background', 0, 5)
-  const linux = await inAProcessOfItsOwn(
-    `{ platform: 'linux', background: true, opener: ${JSON.stringify(opener.command)} }`,
-    false,
-  )
-  expect(linux.said).toBe('started\n')
-  expect(linux.ms).toBeLessThan(4_000)
+  expect(ended).toEqual({ said: 'started\n', code: 0 })
+  const browser = await vi.waitFor(() => Number(readFileSync(noted, 'utf8')))
+  try {
+    // Still there: signal 0 asks only whether it is.
+    expect(process.kill(browser, 0)).toBe(true)
+  } finally {
+    process.kill(browser)
+  }
 })

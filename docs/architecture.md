@@ -106,10 +106,13 @@ bootstrap token cannot be revoked; it can be replaced (below).
   once, for two minutes, while its token is active, and lives only in the daemon's memory
   (`lib/sign-in-links.ts`). `bazilion open` and `bazilion dashboard` open one
   ([installing](install.md#signing-in)), and not as the argument of a command
-  (`apps/cli/src/sign-in.ts`): `osascript` reads it on a Mac, and elsewhere the browser is
+  (`apps/cli/src/sign-in.ts`): `osascript` reads it on a Mac, and on Linux the browser is
   started with the address of a hand-off (`hand-off.ts`) that answers once, and only a
-  connection the kernel says is this user's. The link of a web UI told to listen at another
-  address than this computer's own is still opened as an argument.
+  connection the kernel says is this user's; any other is closed unanswered. The hand-off is
+  at `127.0.0.2`, for which the browser holds no cookie: its port is anyone's once it has
+  ended. The link answers with a page that goes on to the workspace by itself, not with a
+  redirect: sent to it from another site, a browser would hold the new session's cookie back
+  from the page a redirect leads to.
 - Without a token only `POST /api/login`, `GET /api/login/link` and a minimal `GET /api/health`
   answer. Until an
   enabled provider has a saved model and it has been said where commands run

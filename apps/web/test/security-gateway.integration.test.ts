@@ -800,14 +800,29 @@ test('production gateway takes a large body only for a credential the daemon kno
   }
 }, 30_000)
 
-test.each([
-  ['GET', undefined],
-  ['POST', '{}'],
-  // A body large enough for the daemon to be asked about the credential first: away then too.
-  ['POST', JSON.stringify({ pad: 'x'.repeat(64 * 1024) })],
+/** A body larger than an anonymous request may send, of a known length or made while it is sent. */
+const LARGE = new Uint8Array(64 * 1024 + 1).fill(0x20)
+function inPieces(): ReadableStream<Uint8Array> {
+  return new ReadableStream<Uint8Array>({
+    start(controller) {
+      for (let at = 0; at < LARGE.byteLength; at += 16 * 1024) {
+        controller.enqueue(LARGE.subarray(at, at + 16 * 1024))
+      }
+      controller.close()
+    },
+  })
+}
+
+test.each<[string, string, () => BodyInit | undefined]>([
+  ['GET', 'no body', () => undefined],
+  ['POST', 'a small body', () => '{}'],
+  // Large enough for the daemon to be asked about the credential first: away then too,
+  // whether the body says its length or is read piece by piece until that question.
+  ['POST', 'a large body', () => LARGE],
+  ['POST', 'a large body in pieces', inPieces],
 ])(
-  'production gateway says that the daemon is away, and prints nothing (%s)',
-  async (method, body) => {
+  'production gateway says that the daemon is away, and prints nothing (%s, %s)',
+  async (method, _what, body) => {
     const upstream = await startFakeUpstream()
     const proxy = await startWeb(upstream.url)
     try {
@@ -816,8 +831,9 @@ test.each([
       const response = await fetch(`${proxy.url}/api/agents`, {
         method,
         headers: { authorization: 'Bearer native-fixture', 'content-type': 'application/json' },
-        body,
-      })
+        body: body(),
+        ...(method === 'POST' ? { duplex: 'half' } : {}),
+      } as RequestInit)
       // The daemon's kind of error, in words a page can show; not this server's own failure.
       expect(response.status).toBe(502)
       expect(response.headers.get('cache-control')).toBe('no-store')
@@ -1050,7 +1066,7 @@ test.each([
 
     // A signed-in page sends a large body at either address: the daemon is asked about the
     // session with the cookies of the address the request came by, says it knows it, and the
-    // body reaches it (which has no such route). A session of the other address is refused.
+    // body reaches it (which has no such route).
     const large = JSON.stringify({ pad: 'x'.repeat(64 * 1024) })
     const upload = (
       headers: Record<string, string>,
@@ -1071,9 +1087,9 @@ test.each([
       })
     expect((await upload(remote, PUBLIC_ORIGIN, device.cookies, '__Host-bz_csrf')).status).toBe(404)
     expect((await upload(local, site.url, computer.cookies, 'bz_csrf_dev')).status).toBe(404)
-    expect((await upload(remote, PUBLIC_ORIGIN, computer.cookies, 'bz_csrf_dev')).status).not.toBe(
-      404,
-    )
+    const other = await upload(remote, PUBLIC_ORIGIN, computer.cookies, 'bz_csrf_dev')
+    // The cookies of the other address are not a credential here: an anonymous body's cap.
+    expect([other.status, await other.text()]).toEqual([413, 'request body too large'])
 
     // A device of the tailnet that names this computer through the gateway is not this
     // computer: what the gateway passes on always says it was passed on.

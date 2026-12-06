@@ -88,11 +88,12 @@ export const openCommand = defineCommand({
       console.log(target.url)
       return
     }
-    const opening = await openBrowser(target)
+    const byHand = 'Open it yourself, with the link of `bazilion open --print`.'
+    const opening = await openBrowser(target).catch((error: Error) => {
+      throw new Error(`No browser could be started (${error.message}). ${byHand}`)
+    })
     if ((await opening.ended) === 'unopened') {
-      throw new Error(
-        `No browser opened ${webUrl} to sign in. Open it yourself, with the link of \`bazilion open --print\`.`,
-      )
+      throw new Error(`No browser opened ${webUrl} to sign in. ${byHand}`)
     }
     console.log(`opened ${webUrl}${target.expiresAt === undefined ? '' : ', signed in'}`)
   },

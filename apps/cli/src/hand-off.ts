@@ -1,14 +1,19 @@
 // The hand-off of a one-time sign-in link to a browser that is started with its address as an
 // argument (see sign-in.ts): a server of this process, on a port of its own, that answers once
-// with the link, and only a connection of this user's. The kernel says whose a connection is
-// (/proc/net/tcp and tcp6): one it does not list is refused, and only where it keeps no such
-// table at all does the hand-off answer whoever asks. It answers a visit to its own address,
-// not what a page in the browser asks for: a page could not read the link, but it could use it
-// up.
+// with the link, and only a connection the kernel says is this user's (/proc/net/tcp and tcp6).
+// Whose a connection is is settled before a byte of it is read, and every other one is closed
+// unanswered: one the tables do not list, one whose program has closed it, one that cannot be
+// looked up. It answers a visit to its own address, not what a page in the browser asks for: a
+// page could not read the link, but it could use it up.
+//
+// Its address is not the web UI's. A port belongs to whoever listens on it, and this one is
+// free again once the hand-off has ended: a browser that came late, or came back, would bring
+// the cookies it holds for that host to whoever listens there then. So the hand-off is at an
+// address of this computer for which the browser holds none.
 
 import { readFileSync } from 'node:fs'
-import { createServer } from 'node:http'
-import { isIPv6, type Socket } from 'node:net'
+import { createServer as createHttpServer } from 'node:http'
+import { createServer, isIPv6, type Socket } from 'node:net'
 import { endianness } from 'node:os'
 
 /** A host and a port, as `net.Socket` names them. */
@@ -51,22 +56,26 @@ function procEndpoint({ address, port }: Endpoint, order: 'BE' | 'LE'): string {
 
 /**
  * The user whose socket goes from `from` to `to`, read in a table of the kernel's
- * (/proc/net/tcp, or tcp6 for IPv6 addresses); undefined when the table does not have it.
+ * (/proc/net/tcp, or tcp6 for IPv6 addresses): `undefined` when the table does not have it,
+ * `null` when it has it as nobody's. A socket its program has closed stays listed for a while,
+ * as root's and without an inode: that one is nobody's, or whoever closes a connection at once
+ * would pass for root.
  */
 export function socketOwner(
   table: string,
   from: Endpoint,
   to: Endpoint,
   order: 'BE' | 'LE' = endianness(),
-): number | undefined {
+): number | null | undefined {
   const local = procEndpoint(from, order)
   const remote = procEndpoint(to, order)
   for (const line of table.split('\n')) {
-    // sl, local, remote, st, tx:rx, tr:when, retrnsmt, uid, …
+    // sl, local, remote, st, tx:rx, tr:when, retrnsmt, uid, timeout, inode, …
     const fields = line.trim().split(/\s+/)
     if (fields[1]?.toUpperCase() !== local || fields[2]?.toUpperCase() !== remote) continue
-    const uid = Number(fields[7])
-    return Number.isInteger(uid) ? uid : undefined
+    const uid = Number(fields[7] ?? Number.NaN)
+    const inode = Number(fields[9] ?? Number.NaN)
+    return Number.isInteger(uid) && Number.isInteger(inode) && inode !== 0 ? uid : null
   }
   return undefined
 }
@@ -78,41 +87,46 @@ function asIPv4(address: string): string | undefined {
 }
 
 /**
- * Whose a connection is: a user's number; `null` when the kernel's tables do not list it, so
- * that it is nobody's that could be trusted; `undefined` where the kernel keeps no such table.
- */
-export type ConnectionOwner = number | null | undefined
-
-/**
- * The user at the other end of a connection this process accepted. A program reaches an IPv4
- * address through an IPv4 socket, listed in /proc/net/tcp, or through an IPv6 one, listed in
- * tcp6 under the address written as IPv6 (`::ffff:…`): both are read, each for its form.
+ * The user at the other end of a connection this process accepted, or `null` when the kernel
+ * does not say: nobody's that could be trusted. A program reaches an IPv4 address through an
+ * IPv4 socket, listed in /proc/net/tcp, or through an IPv6 one, listed in tcp6 under the
+ * address written as IPv6 (`::ffff:…`): both are read, each for its form.
  */
 export function peerOwner(
   socket: Pick<Socket, 'remoteAddress' | 'remotePort' | 'localAddress' | 'localPort'>,
   read: (file: string) => string = (file) => readFileSync(file, 'utf8'),
-): ConnectionOwner {
+): number | null {
   const { remoteAddress, remotePort, localAddress, localPort } = socket
-  let listed = false
-  const lookUp = (file: string, from: string | undefined, to: string | undefined) => {
-    if (!from || !to || !remotePort || !localPort) return undefined
-    let table: string
-    try {
-      table = read(file)
-    } catch {
-      return undefined
-    }
-    listed = true
-    return socketOwner(table, { address: from, port: remotePort }, { address: to, port: localPort })
+  // A connection that has ended names no ends any more.
+  if (!remoteAddress || !remotePort || !localAddress || !localPort) return null
+  const four = [asIPv4(remoteAddress), asIPv4(localAddress)] as const
+  const six = (address: string, v4: string | undefined) =>
+    isIPv6(address) ? address : v4 && `::ffff:${v4}`
+  const lookUp = (file: string, from: string | undefined, to: string | undefined) =>
+    from && to
+      ? socketOwner(
+          read(file),
+          { address: from, port: remotePort },
+          { address: to, port: localPort },
+        )
+      : undefined
+  try {
+    const owner =
+      lookUp('/proc/net/tcp', four[0], four[1]) ??
+      lookUp('/proc/net/tcp6', six(remoteAddress, four[0]), six(localAddress, four[1]))
+    return owner ?? null
+  } catch {
+    // A table that is not there, or that cannot be read just now, says nothing.
+    return null
   }
-  const four = [asIPv4(remoteAddress ?? ''), asIPv4(localAddress ?? '')] as const
-  const six = (address: string | undefined, v4: string | undefined) =>
-    address && isIPv6(address) ? address : v4 && `::ffff:${v4}`
-  const owner =
-    lookUp('/proc/net/tcp', four[0], four[1]) ??
-    lookUp('/proc/net/tcp6', six(remoteAddress, four[0]), six(localAddress, four[1]))
-  if (owner !== undefined) return owner
-  return listed ? null : undefined
+}
+
+/**
+ * An address of this computer, which only this computer reaches, and another than the web UI's:
+ * the browser holds no cookie for it (see the head of this file).
+ */
+export function apartFrom(link: string): string {
+  return new URL(link).hostname === '127.0.0.2' ? '127.0.0.3' : '127.0.0.2'
 }
 
 /** How a hand-off ended: the browser was given the link, or nobody of this user asked in time. */
@@ -126,32 +140,37 @@ export interface HandOff {
   close: () => void
 }
 
+export interface HandOffOptions {
+  /** Whose a connection is, for a test to say. */
+  ownerOf?: (socket: Socket) => number | null
+  /** Where to listen, for a test on a system with one address of its own. */
+  host?: string
+  /** The caller goes on running, and is not kept running for a browser that never asks. */
+  background?: boolean
+  /** Ends it, as if it had expired. */
+  signal?: AbortSignal
+}
+
 /**
- * Serve `link` once at an address of its own, on the host the link names, until `expiresAt`. A
- * connection of another user's is refused, and the link stays for the browser it is meant for.
+ * Serve `link` once at an address of its own until `expiresAt`. A connection that is not this
+ * user's is closed, and the link stays for the browser it is meant for.
  */
 export function handOff(
   link: string,
   expiresAt: number,
-  options: { ownerOf?: (socket: Socket) => ConnectionOwner; background?: boolean } = {},
+  options: HandOffOptions = {},
 ): Promise<HandOff> {
   const ownerOf = options.ownerOf ?? peerOwner
-  const { hostname } = new URL(link)
-  const host = hostname.replace(/^\[|\]$/g, '')
+  const host = options.host ?? apartFrom(link)
   return new Promise((resolve, reject) => {
     let end: (how: HandOffEnd) => void = () => {}
     const ended = new Promise<HandOffEnd>((done) => {
       end = done
     })
     let authority = ''
-    const server = createServer((request, response) => {
+    // It never listens: it is handed the connections that were let in.
+    const http = createHttpServer((request, response) => {
       const plain = { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' }
-      const owner = ownerOf(request.socket)
-      if (owner !== undefined && owner !== process.getuid?.()) {
-        response.writeHead(403, plain)
-        response.end('This sign-in was started by another user of this computer.\n')
-        return
-      }
       // A browser says where a request comes from (`none`: the address was opened, not asked
       // for by a page), and under which name it reached this server.
       const from = request.headers['sec-fetch-site']
@@ -173,14 +192,26 @@ export function handOff(
       })
       response.end(() => finish('given'))
     })
+    const letIn = new Set<Socket>()
+    const server = createServer({ allowHalfOpen: true }, (socket) => {
+      // Closed before anything of it is read: it holds nothing here, however many are made.
+      if (ownerOf(socket) !== process.getuid?.()) {
+        socket.destroy()
+        return
+      }
+      letIn.add(socket)
+      socket.once('close', () => letIn.delete(socket))
+      http.emit('connection', socket)
+    })
     const timer = setTimeout(() => finish('expired'), Math.max(0, expiresAt - Date.now()))
+    const stop = (): void => finish('expired')
     function finish(how: HandOffEnd): void {
       clearTimeout(timer)
+      options.signal?.removeEventListener('abort', stop)
       server.close()
-      server.closeAllConnections()
+      for (const socket of letIn) socket.destroy()
       end(how)
     }
-    // A caller that goes on running is not kept running for a browser that never asks.
     if (options.background) {
       server.unref()
       timer.unref()
@@ -191,8 +222,10 @@ export function handOff(
     })
     server.listen(0, host, () => {
       const address = server.address()
-      authority = `${hostname}:${typeof address === 'object' && address ? address.port : 0}`
-      resolve({ address: `http://${authority}/`, ended, close: () => finish('expired') })
+      authority = `${host}:${typeof address === 'object' && address ? address.port : 0}`
+      resolve({ address: `http://${authority}/`, ended, close: stop })
+      if (options.signal?.aborted) stop()
+      else options.signal?.addEventListener('abort', stop, { once: true })
     })
   })
 }

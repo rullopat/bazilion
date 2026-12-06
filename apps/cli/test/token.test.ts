@@ -241,9 +241,17 @@ test('a one-time sign-in link signs a browser in once, for a token that is still
   expect(expiresAt - Date.now()).toBeGreaterThan(60_000)
   expect(expiresAt - Date.now()).toBeLessThanOrEqual(120_000)
 
+  // A page of this site that goes on by itself, not a redirect: a browser sent here from
+  // another site keeps the session's cookie from the page a redirect leads to.
   const opened = await open(path)
-  expect(opened.status).toBe(302)
-  expect(opened.headers.get('location')).toMatch(/^\/(welcome)?$/)
+  expect(opened.status).toBe(200)
+  expect(opened.headers.get('location')).toBeNull()
+  expect(opened.headers.get('content-type')).toMatch(/^text\/html/)
+  expect(opened.headers.get('cache-control')).toBe('no-store')
+  const page = await opened.text()
+  expect(page).toMatch(/<meta http-equiv="refresh" content="0; url=\/(welcome)?">/)
+  expect(page).toMatch(/<a href="\/(welcome)?">/)
+  expect(page).not.toContain('<script')
   const setCookies = opened.headers.getSetCookie().join('\n')
   expect(setCookies).not.toContain(server.token)
   const session = /bz_session_dev=([^;]+)/.exec(setCookies)?.[1]

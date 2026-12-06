@@ -95,7 +95,11 @@ signed_in_since() { [ "$(browser_sessions)" -gt "$1" ]; }
 check_link() {
   local link="$1" jar="${scratch}/cookies"
   case "$link" in "${web}/api/login/link?code="*) ;; *) fail "no sign-in link: $link" ;; esac
-  [ "$(curl -s -o /dev/null -c "$jar" -w '%{http_code} %{redirect_url}' "$link")" = "302 ${web}/welcome" ] ||
+  # It answers with a page that goes on to the first page by itself.
+  curl -s -c "$jar" -w '\n%{http_code}\n' "$link" >"${scratch}/signed-in" ||
+    fail "the sign-in link did not answer"
+  [ "$(tail -n 1 "${scratch}/signed-in")" = 200 ] &&
+    grep -q '<meta http-equiv="refresh" content="0; url=/welcome">' "${scratch}/signed-in" ||
     fail "the sign-in link did not sign in"
   [ "$(curl -s -o /dev/null -b "$jar" -w '%{http_code}' "${web}/welcome")" = 200 ] ||
     fail "the session from the link did not open /welcome"
