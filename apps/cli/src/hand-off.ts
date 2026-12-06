@@ -6,10 +6,10 @@
 // looked up. It answers a visit to its own address, not what a page in the browser asks for: a
 // page could not read the link, but it could use it up.
 //
-// Its address is not the web UI's. A port belongs to whoever listens on it, and this one is
-// free again once the hand-off has ended: a browser that came late, or came back, would bring
-// the cookies it holds for that host to whoever listens there then. So the hand-off is at an
-// address of this computer for which the browser holds none.
+// It is at 127.0.0.1, which a browser reaches also where this computer's ports are forwarded
+// to it (the terminal of a remote editor). Its port is anyone's once it has ended, and a
+// browser that comes later, or again, meets whoever listens there then (docs/security.md): so
+// nothing but its own user's visit, its link's end or its caller ends it.
 
 import { readFileSync } from 'node:fs'
 import { createServer as createHttpServer } from 'node:http'
@@ -67,17 +67,20 @@ export function socketOwner(
   to: Endpoint,
   order: 'BE' | 'LE' = endianness(),
 ): number | null | undefined {
-  const local = procEndpoint(from, order)
-  const remote = procEndpoint(to, order)
-  for (const line of table.split('\n')) {
-    // sl, local, remote, st, tx:rx, tr:when, retrnsmt, uid, timeout, inode, …
-    const fields = line.trim().split(/\s+/)
-    if (fields[1]?.toUpperCase() !== local || fields[2]?.toUpperCase() !== remote) continue
-    const uid = Number(fields[7] ?? Number.NaN)
-    const inode = Number(fields[9] ?? Number.NaN)
-    return Number.isInteger(uid) && Number.isInteger(inode) && inode !== 0 ? uid : null
-  }
-  return undefined
+  // A row: `  12: <local> <remote> <st> <tx>:<rx> <tr>:<when> <retrnsmt> <uid> <timeout> <inode> …`.
+  // Looked for as text: the table has a row for every socket of the computer, and is read for
+  // every connection anyone makes.
+  const ends = `: ${procEndpoint(from, order)} ${procEndpoint(to, order)} `
+  const at = table.indexOf(ends)
+  if (at < 0) return undefined
+  const until = table.indexOf('\n', at)
+  const fields = table
+    .slice(at + ends.length, until < 0 ? undefined : until)
+    .trim()
+    .split(/\s+/)
+  const uid = Number(fields[4] ?? Number.NaN)
+  const inode = Number(fields[6] ?? Number.NaN)
+  return Number.isInteger(uid) && Number.isInteger(inode) && inode !== 0 ? uid : null
 }
 
 /** The IPv4 address `address` is or stands for (`::ffff:127.0.0.1`), if any. */
@@ -121,14 +124,6 @@ export function peerOwner(
   }
 }
 
-/**
- * An address of this computer, which only this computer reaches, and another than the web UI's:
- * the browser holds no cookie for it (see the head of this file).
- */
-export function apartFrom(link: string): string {
-  return new URL(link).hostname === '127.0.0.2' ? '127.0.0.3' : '127.0.0.2'
-}
-
 /** How a hand-off ended: the browser was given the link, or nobody of this user asked in time. */
 export type HandOffEnd = 'given' | 'expired'
 
@@ -143,8 +138,6 @@ export interface HandOff {
 export interface HandOffOptions {
   /** Whose a connection is, for a test to say. */
   ownerOf?: (socket: Socket) => number | null
-  /** Where to listen, for a test on a system with one address of its own. */
-  host?: string
   /** The caller goes on running, and is not kept running for a browser that never asks. */
   background?: boolean
   /** Ends it, as if it had expired. */
@@ -161,7 +154,7 @@ export function handOff(
   options: HandOffOptions = {},
 ): Promise<HandOff> {
   const ownerOf = options.ownerOf ?? peerOwner
-  const host = options.host ?? apartFrom(link)
+  const host = '127.0.0.1'
   return new Promise((resolve, reject) => {
     let end: (how: HandOffEnd) => void = () => {}
     const ended = new Promise<HandOffEnd>((done) => {
@@ -216,11 +209,16 @@ export function handOff(
       server.unref()
       timer.unref()
     }
-    server.once('error', (error) => {
+    let listening = false
+    server.on('error', (error) => {
+      // Once it listens, an error is one connection that could not be taken (a computer out
+      // of files): the next may be.
+      if (listening) return
       clearTimeout(timer)
       reject(error)
     })
     server.listen(0, host, () => {
+      listening = true
       const address = server.address()
       authority = `${host}:${typeof address === 'object' && address ? address.port : 0}`
       resolve({ address: `http://${authority}/`, ended, close: stop })

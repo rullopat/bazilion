@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { afterAll, expect, test, vi } from 'vitest'
-import { apartFrom, handOff, peerOwner, socketOwner } from '../src/hand-off.ts'
+import { handOff, peerOwner, socketOwner } from '../src/hand-off.ts'
 import { openBrowser } from '../src/sign-in.ts'
 
 const root = mkdtempSync(join(tmpdir(), 'baz-sign-in-'))
@@ -16,11 +16,12 @@ afterAll(() => rmSync(root, { recursive: true, force: true, maxRetries: 10, retr
 const LINK = 'http://127.0.0.1:22945/api/login/link?code=the-one-time-code'
 const me = process.getuid?.() ?? 0
 const soon = () => Date.now() + 60_000
-// Linux has every address that begins with 127 and says whose a connection is. A Mac has
-// 127.0.0.1 alone and no such table: there the hand-off is told both.
+// Linux says whose a connection is; on a Mac the hand-off is told.
 const onLinux = process.platform === 'linux'
-const here = onLinux ? {} : { host: '127.0.0.1', ownerOf: () => me }
-const hereInSource = onLinux ? '' : "host: '127.0.0.1', ownerOf: () => process.getuid(),"
+const here = onLinux ? {} : { ownerOf: () => me }
+const hereInSource = onLinux ? '' : 'ownerOf: () => process.getuid(),'
+/** A command a test started writes its files a moment after it was started. */
+const patient = { timeout: 15_000 }
 
 /** A command that writes down what it was started with and what it was told, then takes `seconds`. */
 function recorder(
@@ -205,17 +206,10 @@ test('a connection is looked for in both of the kernel’s tables, and one the k
   ).toBe(1000)
 })
 
-test('the hand-off is at an address the browser holds no cookie for', async () => {
-  expect(apartFrom(LINK)).toBe('127.0.0.2')
-  expect(apartFrom('http://localhost:22945/api/login/link?code=c')).toBe('127.0.0.2')
-  expect(apartFrom('http://192.168.1.20:22945/api/login/link?code=c')).toBe('127.0.0.2')
-  expect(apartFrom('http://127.0.0.2:22945/api/login/link?code=c')).toBe('127.0.0.3')
-})
-
 test('the hand-off gives the link once, to a connection of this user’s', async () => {
   let owner: number | null = me + 1
   const serving = await handOff(LINK, soon(), { ...here, ownerOf: () => owner })
-  expect(serving.address).toMatch(/^http:\/\/127\.0\.0\.\d:\d+\/$/)
+  expect(serving.address).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/$/)
   expect(serving.address).not.toContain('code')
 
   // Another user of the computer read the address in the list of processes, and asks first,
@@ -271,7 +265,6 @@ test.skipIf(!onLinux)(
   'on Linux the kernel says that a connection of this process is this user’s, through either kind of socket',
   async () => {
     const serving = await handOff(LINK, soon())
-    expect(serving.address).toMatch(/^http:\/\/127\.0\.0\.2:\d+\/$/)
     const { port } = new URL(serving.address)
     /** What a socket of this process is answered, after it sent `request` (nothing: it closes at once). */
     const through = (host: string, family: 4 | 6, request: string) =>
@@ -287,13 +280,13 @@ test.skipIf(!onLinux)(
         if (request) socket.write(request)
         else socket.on('connect', () => socket.destroy())
       })
-    const favicon = `GET /favicon.ico HTTP/1.1\r\nHost: 127.0.0.2:${port}\r\nConnection: close\r\n\r\n`
+    const favicon = `GET /favicon.ico HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\nConnection: close\r\n\r\n`
     // Through an IPv6 socket to the same address: listed in the IPv6 table alone, and found
     // there as this user's, so it is answered (there is no such page).
-    expect(await through('::ffff:127.0.0.2', 6, favicon)).toMatch(/^HTTP\/1\.1 404 /)
-    expect(await through('127.0.0.2', 4, favicon)).toMatch(/^HTTP\/1\.1 404 /)
+    expect(await through('::ffff:127.0.0.1', 6, favicon)).toMatch(/^HTTP\/1\.1 404 /)
+    expect(await through('127.0.0.1', 4, favicon)).toMatch(/^HTTP\/1\.1 404 /)
     // Connections that are closed at once use nothing up.
-    for (let times = 0; times < 20; times++) await through('127.0.0.2', 4, '')
+    for (let times = 0; times < 20; times++) await through('127.0.0.1', 4, '')
     // Through an IPv4 socket, as a browser does.
     expect(await ask(serving.address)).toMatchObject({ status: 302, location: LINK })
     expect(await serving.ended).toBe('given')
@@ -307,34 +300,44 @@ test('on a Mac the link is told to osascript, and is no argument of any command'
     { platform: 'darwin', osascript: osascript.command },
   )
   expect(await opening.ended).toBe('opened')
+  expect(await opening.started).toBe('opened')
   expect(osascript.args().trim()).toBe('')
   expect(osascript.told()).toBe(`open location "${LINK}"\n`)
 
-  // The system says when it could not open it, to whoever asked, waiting or not.
+  // The system could not open it: said to whoever asked, waiting for it or not.
   for (const background of [false, true]) {
     const failing = recorder(`osascript-failing-${background}`, 1)
-    await expect(
-      openBrowser(
-        { url: LINK, expiresAt: soon() },
-        { platform: 'darwin', osascript: failing.command, background },
-      ),
-    ).rejects.toThrow('osascript could not open the browser')
+    const failed = await openBrowser(
+      { url: LINK, expiresAt: soon() },
+      { platform: 'darwin', osascript: failing.command, background },
+    )
+    expect(await failed.started).toBe('unopened')
+    expect(await failed.ended).toBe('unopened')
   }
-  // One that never ends is ended by whoever stops waiting.
+  // One that does not end is ended by whoever stops waiting: this one would take a minute.
   const stopping = new AbortController()
-  const hanging = openBrowser(
+  const hanging = recorder('osascript-hanging', 0, 60)
+  const hung = await openBrowser(
+    { url: LINK, expiresAt: soon() },
+    { platform: 'darwin', osascript: hanging.command, signal: stopping.signal },
+  )
+  await vi.waitFor(() => expect(hanging.told()).toContain('open location'), patient)
+  stopping.abort()
+  expect(await hung.ended).toBe('unopened')
+  // Stopped before it began.
+  const never = await openBrowser(
     { url: LINK, expiresAt: soon() },
     {
       platform: 'darwin',
-      osascript: recorder('osascript-hanging', 0, 30).command,
+      osascript: recorder('osascript-never', 0, 60).command,
       signal: stopping.signal,
     },
   )
-  stopping.abort()
-  await expect(hanging).rejects.toThrow('osascript could not open the browser')
+  expect(await never.ended).toBe('unopened')
 })
 
 test('on Linux the browser is started with the hand-off’s address, never the link', async () => {
+  // Wherever the web UI listens: the hand-off is at this computer's own address.
   for (const link of [LINK, 'http://192.168.1.20:22945/api/login/link?code=the-one-time-code']) {
     const opener = recorder(`opener-${new URL(link).hostname}`)
     const opening = await openBrowser(
@@ -345,10 +348,12 @@ test('on Linux the browser is started with the hand-off’s address, never the l
       const given = opener.args().trim()
       expect(given).toMatch(/^http:/)
       return given
-    })
-    expect(address).not.toContain('code')
-    // (On a Mac this test has one address to listen at.)
-    if (onLinux) expect(new URL(address).hostname).toBe('127.0.0.2')
+    }, patient)
+    expect(address).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/$/)
+    // The command that opens it has ended well: that much is known, before a browser asks.
+    expect(await opening.started).toBe('opened')
+    const sooner = await Promise.race([opening.ended, Promise.resolve('not yet')])
+    expect(sooner).toBe('not yet')
     // The browser it started asks.
     expect(await ask(address)).toMatchObject({ status: 302, location: link })
     expect(await opening.ended).toBe('opened')
@@ -360,7 +365,7 @@ test('the plain address is opened as it is, and so is a link on a system that is
   const url = 'http://127.0.0.1:22945'
   const opening = await openBrowser({ url }, { platform: 'linux', opener: plain.command })
   expect(await opening.ended).toBe('opened')
-  await vi.waitFor(() => expect(plain.args().trim()).toBe(url))
+  await vi.waitFor(() => expect(plain.args().trim()).toBe(url), patient)
 
   // Bazilion supports Linux and macOS: elsewhere nothing says whose a connection is.
   const elsewhere = recorder('opener-elsewhere')
@@ -368,7 +373,7 @@ test('the plain address is opened as it is, and so is a link on a system that is
     { url: LINK, expiresAt: soon() },
     { platform: 'freebsd', opener: elsewhere.command },
   )
-  await vi.waitFor(() => expect(elsewhere.args().trim()).toBe(LINK))
+  await vi.waitFor(() => expect(elsewhere.args().trim()).toBe(LINK), patient)
 })
 
 test('a browser that cannot be started is said, and one that fails or is not waited for opens nothing', async () => {
@@ -379,11 +384,13 @@ test('a browser that cannot be started is said, and one that fails or is not wai
     ),
   ).rejects.toThrow(/no-such-opener: .*ENOENT/)
 
+  // As `xdg-open` on a computer without a browser: known as soon as it has ended.
   const failing = recorder('opener-failing', 3)
   const failed = await openBrowser(
     { url: LINK, expiresAt: soon() },
     { ...here, platform: 'linux', opener: failing.command },
   )
+  expect(await failed.started).toBe('unopened')
   expect(await failed.ended).toBe('unopened')
 
   // Whoever stops waiting (a dashboard that is stopped) ends the hand-off.
@@ -393,12 +400,22 @@ test('a browser that cannot be started is said, and one that fails or is not wai
     {
       ...here,
       platform: 'linux',
-      opener: recorder('opener-stopped').command,
+      opener: recorder('opener-stopped', 0, 60).command,
       signal: stopping.signal,
     },
   )
   stopping.abort()
   expect(await waiting.ended).toBe('unopened')
+  expect(await waiting.started).toBe('unopened')
+  // Stopped before it began: no browser is started for an address that answers nobody.
+  const unstarted = recorder('opener-unstarted')
+  const never = await openBrowser(
+    { url: LINK, expiresAt: soon() },
+    { ...here, platform: 'linux', opener: unstarted.command, signal: stopping.signal },
+  )
+  expect(await never.ended).toBe('unopened')
+  await new Promise((resolve) => setTimeout(resolve, 300))
+  expect(() => unstarted.args()).toThrow(/ENOENT/)
 })
 
 // The tests above run inside the test runner, which keeps their process running whatever they
@@ -417,7 +434,7 @@ test('a process that opens the browser lives until it knows how that went', {
     await inAProcessOfItsOwn(
       `{ platform: 'darwin', osascript: ${JSON.stringify(broken.command)} }`,
     ),
-  ).toEqual({ said: 'failed: osascript could not open the browser\n', code: 0 })
+  ).toEqual({ said: 'started\nunopened\n', code: 0 })
 
   // On Linux: until the browser it started has asked for the link, which this one does after
   // a second, like a browser that takes its time to start.
@@ -459,7 +476,7 @@ test('a process that goes on with other work is not kept running for the browser
     false,
   )
   expect(ended).toEqual({ said: 'started\n', code: 0 })
-  const browser = await vi.waitFor(() => Number(readFileSync(noted, 'utf8')))
+  const browser = await vi.waitFor(() => Number(readFileSync(noted, 'utf8')), patient)
   try {
     // Still there: signal 0 asks only whether it is.
     expect(process.kill(browser, 0)).toBe(true)

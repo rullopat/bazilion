@@ -94,7 +94,7 @@ device token from `bazilion token create`).
 
 The link is not in the command line of any program, where another user of the computer could
 read it and sign in first. On Linux the browser is started with a local address that leads to it
-(`http://127.0.0.2:<a port>/`), so `bazilion open` ends once your browser has asked for it, and
+(`http://127.0.0.1:<a port>/`), so `bazilion open` ends once your browser has asked for it, and
 says so when none did. A browser set with `BROWSER` is started the same way. That address
 answers a program of yours only, once, and stops answering when `bazilion open` ends.
 

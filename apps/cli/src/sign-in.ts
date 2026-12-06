@@ -81,50 +81,61 @@ export interface OpenOptions extends HandOffOptions {
 /** A browser being opened. */
 export interface Opening {
   /**
-   * How it went, once that is known: `opened`, or `unopened` when no browser asked for the
-   * sign-in link while it worked, or the wait was ended (`signal`). Never rejects. Unless
+   * How it went in the end: `opened` once the browser has the sign-in link (on a Mac, once the
+   * system has taken the address), or `unopened`: nobody asked while the link worked, the
+   * system could not open it, or the wait was ended (`signal`). Never rejects. Unless
    * `background`, the process lives until then.
    */
   ended: Promise<'opened' | 'unopened'>
+  /**
+   * What can be said sooner, for a caller that goes on with other work: `unopened` once the
+   * command that opens the browser has failed, `opened` once it has ended well or the browser
+   * has asked.
+   */
+  started: Promise<'opened' | 'unopened'>
 }
 
-const OPENED: Opening = { ended: Promise.resolve('opened') }
+function known(how: 'opened' | 'unopened'): Opening {
+  return { ended: Promise.resolve(how), started: Promise.resolve(how) }
+}
 
-/**
- * Open the web UI in the owner's browser. Throws when no command that opens one could be
- * started, or when the system says it could not open it.
- */
+/** Open the web UI in the owner's browser. Throws when no command that opens one could be started. */
 export async function openBrowser(target: SignIn, options: OpenOptions = {}): Promise<Opening> {
   const platform = options.platform ?? process.platform
+  const { signal } = options
   if (platform === 'darwin') {
-    // It ends once the system has taken the address, or says why it did not: that is waited
-    // for, whoever asks.
+    // osascript ends once the system has taken the address, or could not.
     const script = `open location ${appleScriptString(target.url)}\n`
     const telling = await start(options.osascript ?? '/usr/bin/osascript', [], {
       input: script,
-      held: true,
+      held: !options.background,
     })
-    options.signal?.addEventListener('abort', telling.stop, { once: true })
-    if (options.signal?.aborted) telling.stop()
-    const code = await telling.exited
-    options.signal?.removeEventListener('abort', telling.stop)
-    if (code !== 0) throw new Error('osascript could not open the browser')
-    return OPENED
+    if (signal?.aborted) telling.stop()
+    else signal?.addEventListener('abort', telling.stop, { once: true })
+    const ended = telling.exited.then((code) => {
+      signal?.removeEventListener('abort', telling.stop)
+      return code === 0 ? 'opened' : 'unopened'
+    })
+    return { ended, started: ended }
   }
   const opener = options.opener ?? (process.env.BROWSER || 'xdg-open')
   // The plain address has nothing to keep from anyone.
   if (platform !== 'linux' || target.expiresAt === undefined) {
     await start(opener, [target.url])
-    return OPENED
+    return known('opened')
   }
   const serving = await handOff(target.url, target.expiresAt, options)
-  try {
-    const { exited } = await start(opener, [serving.address])
-    // An opener that fails has started no browser: nobody will ask.
-    void exited.then((code) => code !== 0 && serving.close())
-  } catch (error) {
+  // Stopped meanwhile: no browser is started for an address that answers nobody.
+  if (signal?.aborted) return known('unopened')
+  const { exited } = await start(opener, [serving.address]).catch((error) => {
     serving.close()
     throw error
+  })
+  // An opener that fails has started no browser: nobody will ask.
+  void exited.then((code) => code !== 0 && serving.close())
+  const ended = serving.ended.then((how) => (how === 'given' ? 'opened' : 'unopened'))
+  return {
+    ended,
+    started: Promise.race([ended, exited.then((code) => (code === 0 ? 'opened' : ended))]),
   }
-  return { ended: serving.ended.then((how) => (how === 'given' ? 'opened' : 'unopened')) }
 }

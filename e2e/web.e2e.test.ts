@@ -271,21 +271,12 @@ test('`bazilion open` signs a browser in without a token, once per link', async 
 // whoever runs the tests: there the hand-off is tested apart (apps/cli/test/sign-in.test.ts).
 const onLinux = process.platform === 'linux'
 
-/** `bazilion <command>` of the built package beside the instance, with `browserCommand` as the browser. */
-function withBrowser(command: string, browserCommand: string) {
+/** `bazilion <args>` of the built package, with `browserCommand` as the browser; beside the instance unless `env` names another home. */
+function withBrowser(args: string[], browserCommand: string, env: Record<string, string> = {}) {
   const cli = join(import.meta.dirname, '..', 'apps', 'cli', 'dist', 'cli.js')
-  const child = spawn(
-    process.execPath,
-    [
-      cli,
-      command,
-      '--port',
-      new URL(instance.web).port,
-      '--daemon-port',
-      new URL(instance.daemon).port,
-    ],
-    { env: { ...process.env, BAZILION_HOME: instance.home, BROWSER: browserCommand } },
-  )
+  const child = spawn(process.execPath, [cli, ...args], {
+    env: { ...process.env, BAZILION_HOME: instance.home, BROWSER: browserCommand, ...env },
+  })
   const heard = { said: '' }
   child.stdout.on('data', (text) => {
     heard.said += text
@@ -293,14 +284,20 @@ function withBrowser(command: string, browserCommand: string) {
   child.stderr.on('data', (text) => {
     heard.said += text
   })
-  const ended = new Promise<number | null>((done) => child.once('exit', done))
+  // Once all it said has been read.
+  const ended = new Promise<number | null>((done) => child.once('close', done))
   return { child, heard, ended }
+}
+
+/** The ports of the instance, as the CLI is told them. */
+function besideTheInstance(): string[] {
+  return ['--port', new URL(instance.web).port, '--daemon-port', new URL(instance.daemon).port]
 }
 
 /** A browser command that writes down what it was started with, then ends with `exit`. */
 function browserCommandIn(folder: string, exit = 0): { command: string; started: string } {
   const started = join(folder, 'started')
-  const command = join(folder, 'browser.sh')
+  const command = join(folder, `browser-${exit}.sh`)
   writeFileSync(
     command,
     `#!/bin/sh\nprintf '%s' "$1" > ${started}.part && mv ${started}.part ${started}\nexit ${exit}\n`,
@@ -309,41 +306,24 @@ function browserCommandIn(folder: string, exit = 0): { command: string; started:
   return { command, started }
 }
 
-/** A server that writes down the cookies it is sent. */
-async function cookieJarAt(
-  host: string,
-): Promise<{ address: string; got: string[]; stop(): void }> {
-  const got: string[] = []
-  const server = createServer((request, response) => {
-    got.push(request.headers.cookie ?? '')
-    response.writeHead(200, { 'content-type': 'text/html' })
-    response.end('<!doctype html><link rel="icon" href="data:,"><title>elsewhere</title>')
-  })
-  await new Promise<void>((done) => server.listen(0, host, done))
-  const { port } = server.address() as AddressInfo
-  return { address: `http://${host}:${port}/`, got, stop: () => void server.close() }
-}
-
 // `bazilion dashboard` beside a Bazilion that runs starts nothing and ends, like `open`.
 test.skipIf(!onLinux).each(['open', 'dashboard'])(
   '`bazilion %s` starts the browser with an address that holds no code, and that signs it in',
   async (command) => {
     const folder = mkdtempSync(join(tmpdir(), 'baz-open-'))
     const context = await browser.newContext()
-    const jars: { stop(): void }[] = []
     try {
       const { command: browserCommand, started } = browserCommandIn(folder)
-      const { child, heard, ended } = withBrowser(command, browserCommand)
+      const { child, heard, ended } = withBrowser([command, ...besideTheInstance()], browserCommand)
       await pw.poll(() => existsSync(started), { timeout: 15_000 }).toBe(true)
-      // An address of this computer that is not the web UI's.
       const address = readFileSync(started, 'utf8')
-      expect(address).toMatch(/^http:\/\/127\.0\.0\.2:\d+\/$/)
+      expect(address).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/$/)
+      expect(new URL(address).port).not.toBe(new URL(instance.web).port)
       // It waits for the browser it started: it has not ended, and the address answers.
       await new Promise((resolve) => setTimeout(resolve, 1_000))
       expect(child.exitCode, heard.said).toBeNull()
 
-      // The browser that was started opens it, and is signed in: it came from another site, and
-      // the workspace is shown all the same.
+      // The browser that was started opens it, and is signed in.
       const page = await context.newPage()
       await page.goto(address)
       await page.waitForURL(`${instance.web}/`)
@@ -352,20 +332,7 @@ test.skipIf(!onLinux).each(['open', 'dashboard'])(
       expect(heard.said).toContain('signed in')
       // Once: the address answers nobody after that.
       await expect(fetch(address)).rejects.toThrow()
-
-      // Why the hand-off is at an address of its own: its port is free now, for anyone. What
-      // listens at that address is sent no cookie of Bazilion's, where another port of the web
-      // UI's own address is sent the session.
-      const apart = await cookieJarAt('127.0.0.2')
-      const beside = await cookieJarAt(new URL(instance.web).hostname)
-      jars.push(apart, beside)
-      await page.goto(apart.address)
-      await page.goto(beside.address)
-      expect(apart.got).toEqual([''])
-      expect(beside.got).toHaveLength(1)
-      expect(beside.got[0]).toContain('bz_session_dev=')
     } finally {
-      for (const jar of jars) jar.stop()
       await context.close()
       rmSync(folder, { recursive: true, force: true })
     }
@@ -378,18 +345,24 @@ test.skipIf(!onLinux)(
     const folder = mkdtempSync(join(tmpdir(), 'baz-open-'))
     try {
       // A browser command that fails, as `xdg-open` does on a computer without a browser.
-      const failing = withBrowser('open', browserCommandIn(folder, 3).command)
+      const failing = withBrowser(
+        ['open', ...besideTheInstance()],
+        browserCommandIn(folder, 3).command,
+      )
       expect(await failing.ended, failing.heard.said).not.toBe(0)
       expect(failing.heard.said).toContain('No browser opened')
       expect(failing.heard.said).toContain('bazilion open --print')
       expect(failing.heard.said).not.toContain('signed in')
       // And one that is not there.
-      const missing = withBrowser('open', join(folder, 'no-such-browser'))
+      const missing = withBrowser(['open', ...besideTheInstance()], join(folder, 'no-such-browser'))
       expect(await missing.ended, missing.heard.said).not.toBe(0)
       expect(missing.heard.said).toContain('No browser could be started')
       expect(missing.heard.said).toContain('bazilion open --print')
       // A dashboard goes on without one, and says how to sign in.
-      const without = withBrowser('dashboard', browserCommandIn(folder, 3).command)
+      const without = withBrowser(
+        ['dashboard', ...besideTheInstance()],
+        browserCommandIn(folder, 3).command,
+      )
       expect(await without.ended, without.heard.said).toBe(0)
       expect(without.heard.said).toContain('sign in:   bazilion open --print')
       expect(without.heard.said).not.toContain('signed in')
@@ -397,7 +370,7 @@ test.skipIf(!onLinux)(
       // A browser that never asks: the dashboard waits for it, until it is stopped.
       rmSync(join(folder, 'started'), { force: true })
       const { command, started } = browserCommandIn(folder)
-      const waiting = withBrowser('dashboard', command)
+      const waiting = withBrowser(['dashboard', ...besideTheInstance()], command)
       await pw.poll(() => existsSync(started), { timeout: 15_000 }).toBe(true)
       await new Promise((resolve) => setTimeout(resolve, 500))
       expect(waiting.child.exitCode, waiting.heard.said).toBeNull()
@@ -411,6 +384,48 @@ test.skipIf(!onLinux)(
     }
   },
   60_000,
+)
+
+/** A port nothing listens on. */
+async function freePort(): Promise<string> {
+  const server = createServer()
+  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done))
+  const { port } = server.address() as AddressInfo
+  await new Promise((done) => server.close(done))
+  return String(port)
+}
+
+// A dashboard that starts Bazilion goes on running, and does not wait for the browser: it
+// says how opening went once the command that opens it has ended.
+test.skipIf(!onLinux).each([
+  [3, 'sign in:   bazilion open --print', 'signed in'],
+  [0, 'sign in:   opened in your browser, signed in', 'bazilion open --print'],
+])(
+  'a `bazilion dashboard` that starts Bazilion says how opening the browser went (its command ends with %i)',
+  async (exit, says, not) => {
+    const folder = mkdtempSync(join(tmpdir(), 'baz-dashboard-'))
+    const web = await freePort()
+    const { command, started } = browserCommandIn(folder, exit)
+    const running = withBrowser(
+      ['dashboard', '--port', web, '--daemon-port', await freePort()],
+      command,
+      { BAZILION_HOME: join(folder, 'home'), BAZILION_SCHEDULER: 'off' },
+    )
+    try {
+      // A new home's first start, on whatever CI has left of its machine.
+      await pw.poll(() => running.heard.said, { timeout: 150_000 }).toContain(says)
+      expect(running.heard.said).not.toContain(not)
+      expect(readFileSync(started, 'utf8')).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/$/)
+      // It goes on running, with or without a browser.
+      expect(running.child.exitCode, running.heard.said).toBeNull()
+      expect((await fetch(`http://127.0.0.1:${web}/login`)).status).toBe(200)
+    } finally {
+      running.child.kill('SIGTERM')
+      expect(await running.ended, running.heard.said).toBe(0)
+      rmSync(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
+    }
+  },
+  240_000,
 )
 
 test('every page renders without errors in another language and time zone', async () => {

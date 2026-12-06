@@ -22,8 +22,8 @@ where commands run, which a new installation is asked on its first-run page.
   minutes. It is handed to your browser without being the argument of a command, which every
   user of the computer could read: on a Mac the system is told to open it; on Linux the browser
   is started with a local address that gives the link once, and only to a connection the
-  kernel says is yours. That address is not Bazilion's own (`127.0.0.2`), so your browser has
-  no cookie to send to whatever listens there later.
+  kernel says is yours (a program of yours that connects for other users, such as a proxy
+  without a password, would pass it on).
 - **Every token has full access.** There are no partial rights: whoever signs in can do what you
   can, running commands through an Agent included. Give each other device a token of its own, so
   that it can be revoked alone. The CLI, `bazilion open` and `bazilion dashboard` send the token
@@ -45,7 +45,10 @@ where commands run, which a new installation is asked on its first-run page.
 - **Cookies on 127.0.0.1 are not tied to a port.** Your browser sends Bazilion's session cookie
   to any server on 127.0.0.1 it visits, whatever its port. A program of another user on this
   computer that serves a page there, and that you open, could take it: on a computer you share,
-  open no page on 127.0.0.1 you do not know.
+  open no page on 127.0.0.1 you do not know, and no page that user sends you to. That includes
+  the address `bazilion open` starts your browser with on Linux, once it has stopped answering
+  (the sign-in took more than two minutes, or was stopped): its port is free for anyone. Close
+  a tab that could not reach it, and run `bazilion open` again.
 
 Not there: a limit on sign-in attempts (the tokens are too long to guess), rights per token, more
 than one person.

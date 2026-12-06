@@ -464,8 +464,12 @@ export const dashboardCommand = defineCommand({
       // The browser opens signed in. Another one, or a later visit, signs in with a new link from
       // `bazilion open`, or with the token.
       if (args.open) {
-        // A dashboard that started nothing (Bazilion was running) ends below: it waits until
-        // the browser has what it was sent for. One that goes on running does not wait.
+        const say = (how: 'opened' | 'unopened'): void =>
+          console.log(
+            how === 'opened'
+              ? 'sign in:   opened in your browser, signed in'
+              : 'sign in:   bazilion open --print (or the token: bazilion token show-local)',
+          )
         const staying = children.length > 0
         // A computer without a browser to start still runs Bazilion.
         const opening = await openBrowser(await signIn(webUrl, daemonUrl), {
@@ -477,13 +481,22 @@ export const dashboardCommand = defineCommand({
           }
           return null
         })
-        const opened = opening !== null && (staying || (await opening.ended) === 'opened')
-        stillWanted()
-        console.log(
-          opened
-            ? 'sign in:   opened in your browser, signed in'
-            : 'sign in:   bazilion open --print (or the token: bazilion token show-local)',
-        )
+        if (!opening) {
+          stillWanted()
+          say('unopened')
+        } else if (staying) {
+          // A dashboard that goes on running waits for nothing: it says how opening went once
+          // that is known.
+          void opening.started.then((how) => {
+            if (!signalled) say(how)
+          })
+        } else {
+          // One that started nothing (Bazilion was running) ends below: it waits until the
+          // browser has what it was sent for.
+          const how = await opening.ended
+          stillWanted()
+          say(how)
+        }
       } else {
         console.log('sign in:   bazilion open (or the token: bazilion token show-local)')
       }
