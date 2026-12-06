@@ -37,7 +37,7 @@ import { HELD_UPDATES_KEY, MIGRATED_CHAT_KEY, readServiceTopicId, redactToken } 
 import { htmlEscape } from './html.ts'
 import { downloadMediaBytes, extractMedia } from './media.ts'
 import { isTelegramSenderAllowed } from './origin.ts'
-import { enqueueOutbound, OutboundDropped } from './outbound-queue.ts'
+import { enqueueOutbound, isFloodWait, OutboundDropped } from './outbound-queue.ts'
 import {
   answerActionFromTelegram,
   answerFromTelegram,
@@ -205,7 +205,7 @@ export async function routeUpdate(deps: RouterDeps, update: Update): Promise<Rou
 
   // A reply to a request for a secret may hold it: it is removed and never reaches the Agent.
   if (isSecretPromptReply(m)) {
-    await deps.api.deleteMessage?.(deps.chatId, m.message_id).catch(() => undefined)
+    await removeAtOnce(deps, m.message_id)
     reply(
       deps,
       threadId ?? undefined,
@@ -629,7 +629,7 @@ async function routeCallback(deps: RouterDeps, q: CallbackQuery): Promise<RouteO
       // back to a fresh prompt message so the user still sees it.
       console.warn(
         'telegram: editMessageText for spawn picker failed, sending fresh prompt:',
-        e instanceof Error ? e.message : String(e),
+        redactToken(e instanceof Error ? e.message : String(e)),
       )
       send(deps, namePrompt(profile), {
         ...(picker.message_thread_id !== undefined
@@ -642,6 +642,21 @@ async function routeCallback(deps: RouterDeps, q: CallbackQuery): Promise<RouteO
 
   await deps.api.answerCallbackQuery(q.id, {}).catch(() => undefined)
   return { kind: 'callback_spawn_profile', profileId: profile.id }
+}
+
+/**
+ * Remove a message that may hold a secret: at once, ahead of whatever waits to be sent. When
+ * Telegram refuses that for the pace, it is removed in the group's queue once Telegram allows,
+ * so that it is not left there.
+ */
+async function removeAtOnce(deps: RouterDeps, messageId: number): Promise<void> {
+  const remove = async (): Promise<unknown> => deps.api.deleteMessage?.(deps.chatId, messageId)
+  try {
+    await remove()
+  } catch (e) {
+    // Any other refusal stands: the bot may not have the right to delete messages.
+    if (isFloodWait(e)) void enqueueOutbound(deps.chatId, remove).catch(() => undefined)
+  }
 }
 
 /**
