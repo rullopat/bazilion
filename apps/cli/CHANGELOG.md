@@ -1,5 +1,13 @@
 # bazilion
 
+## 0.81.2
+
+### Patch Changes
+
+- [#190](https://github.com/rullopat/bazilion/pull/190) [`297768c`](https://github.com/rullopat/bazilion/commit/297768ca6bc74ecfc8c6def358d246c233421fdd) Thanks [@rullopat](https://github.com/rullopat)! - Fixed: **a request that finds no daemon is told so.** While the daemon was away (stopped, starting again, or in the instant it stops for an update), the web UI answered every request of a page with a 500 whose only text was `{"status":500,"unhandled":true,"message":"HTTPError"}`, and the web server printed the failure with its stack each time: for as long as the daemon was away when the web UI runs beside a daemon started with `bazilion serve`, since an open page keeps asking. It now answers 502 with "Bazilion is starting, or its daemon does not answer. Try again in a moment.", and prints nothing.
+
+- [#188](https://github.com/rullopat/bazilion/pull/188) [`2504ed5`](https://github.com/rullopat/bazilion/commit/2504ed5d1b6c69b5d79da11c47d733a8c8112be9) Thanks [@rullopat](https://github.com/rullopat)! - Fixed: **an update no longer prints a stack for every open page.** When the daemon stopped while pages held the live feed or the answer of a turn, as it does in every update, the web server printed `TypeError: terminated` with its stack, once for each of them, where `bazilion dashboard` runs and in the log of the background service. It prints nothing now. The page's answer is cut as before, so the page connects again once Bazilion is back. The stacks come from the release that is left, so the update to this one still prints them, one last time.
+
 ## 0.81.1
 
 ### Patch Changes
