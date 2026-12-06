@@ -36,19 +36,38 @@ const STRIP_RESPONSE = new Set([...HOP_BY_HOP, 'set-cookie'])
 
 /**
  * Fits a 25 MB chat attachment sent as base64 JSON and a 50 MB skill ZIP; the daemon applies its
- * own per-route limits. Only a request carrying a credential (the session cookie or a bearer) gets
- * it: the gateway buffers bodies before the daemon authenticates, and an anonymous request can
- * only log in.
+ * own per-route limits. Only a request whose credential the daemon knows gets it: the gateway
+ * buffers bodies before the daemon authenticates, and an anonymous request can only log in.
  */
 const MAX_BODY = 64 * 1024 * 1024
 const MAX_ANONYMOUS_BODY = 64 * 1024
 
+const tooLarge = () => new Response('request body too large', { status: 413 })
+
 /**
  * The request body, buffered (an upstream 401 on a one-shot stream body surfaced as a gateway
- * 500), or null when it is larger than `limit`.
+ * 500), or the answer that refuses it. A body grows past an anonymous one only once `larger`
+ * lets it: it answers with a refusal, or with nothing when the body may be as large as a
+ * credentialed one.
  */
-async function readBody(request: Request, limit: number): Promise<Blob | null> {
-  if (Number(request.headers.get('content-length') ?? 0) > limit) return null
+async function readBody(
+  request: Request,
+  larger: (() => Promise<Response | null>) | null,
+): Promise<Blob | Response> {
+  let limit = MAX_ANONYMOUS_BODY
+  const grow = async (): Promise<Response | null> => {
+    if (!larger || limit === MAX_BODY) return tooLarge()
+    const refusal = await larger()
+    if (!refusal) limit = MAX_BODY
+    return refusal
+  }
+  const declared = Number(request.headers.get('content-length') ?? 0)
+  if (declared > MAX_BODY) return tooLarge()
+  // A body that says how large it is is asked about before any of it is read.
+  if (declared > limit) {
+    const refusal = await grow()
+    if (refusal) return refusal
+  }
   const chunks: Uint8Array<ArrayBuffer>[] = []
   if (!request.body) return new Blob(chunks)
   const reader = request.body.getReader()
@@ -57,9 +76,11 @@ async function readBody(request: Request, limit: number): Promise<Blob | null> {
     const { done, value } = await reader.read()
     if (done) return new Blob(chunks)
     size += value.byteLength
-    if (size > limit) {
-      await reader.cancel('request body exceeds the gateway limit')
-      return null
+    while (size > limit) {
+      const refusal = await grow()
+      if (!refusal) continue
+      await reader.cancel('request body refused by the gateway')
+      return refusal
     }
     chunks.push(value as Uint8Array<ArrayBuffer>)
   }
@@ -119,6 +140,40 @@ function daemonAway(): Response {
   return Response.json(body, { status: 502, headers: { 'cache-control': 'no-store' } })
 }
 
+/** The daemon's answer as this server passes it on. */
+function passedOn(upstream: Response, left: AbortSignal): Response {
+  const headers = new Headers()
+  for (const [name, value] of upstream.headers) {
+    if (!STRIP_RESPONSE.has(name)) headers.set(name, value)
+  }
+  for (const value of upstream.headers.getSetCookie()) headers.append('set-cookie', value)
+  const body = upstream.body && untilTheBrowserLeaves(upstream.body, left)
+  return new Response(body, { status: upstream.status, statusText: upstream.statusText, headers })
+}
+
+/**
+ * The daemon's refusal of the credential a request carries, or nothing when it knows it. Asked
+ * before a body larger than an anonymous one is taken. The daemon authenticates a request once
+ * its body is here; were a credential's presence enough, whoever reaches this server could have
+ * it hold 64 MiB for every request by naming any.
+ */
+async function credentialRefused(forwarded: Headers, left: AbortSignal): Promise<Response | null> {
+  const headers = new Headers()
+  for (const name of ['authorization', 'cookie', ADDRESS_HEADER]) {
+    const value = forwarded.get(name)
+    if (value) headers.set(name, value)
+  }
+  const answer = await fetch(`${DAEMON_BASE_URL}/api/auth/whoami`, {
+    headers,
+    redirect: 'manual',
+    signal: left,
+  })
+  if (answer.status === 401) return passedOn(answer, left)
+  // Anything else is for the request itself to be told.
+  await answer.body?.cancel()
+  return null
+}
+
 async function forward(request: Request): Promise<Response> {
   const url = new URL(request.url)
   const headers = new Headers()
@@ -145,32 +200,24 @@ async function forward(request: Request): Promise<Response> {
     // release their work instead of waiting for a timeout.
     signal: request.signal,
   }
-  if (request.method !== 'GET' && request.method !== 'HEAD') {
-    const credentialed = Boolean(session) || request.headers.has('authorization')
-    const body = await readBody(request, credentialed ? MAX_BODY : MAX_ANONYMOUS_BODY)
-    if (!body) return new Response('request body too large', { status: 413 })
-    init.body = body
-  }
-
   let upstream: Response
   try {
+    if (request.method !== 'GET' && request.method !== 'HEAD') {
+      const credentialed = Boolean(session) || request.headers.has('authorization')
+      const body = await readBody(
+        request,
+        credentialed ? () => credentialRefused(headers, request.signal) : null,
+      )
+      if (body instanceof Response) return body
+      init.body = body
+    }
     upstream = await fetch(`${DAEMON_BASE_URL}${url.pathname}${url.search}`, init)
   } catch (error) {
     // A browser that left before the daemon answered has nobody to tell: that fails as it did.
     if (request.signal.aborted || !daemonIsAway(error)) throw error
     return daemonAway()
   }
-  const responseHeaders = new Headers()
-  for (const [name, value] of upstream.headers) {
-    if (!STRIP_RESPONSE.has(name)) responseHeaders.set(name, value)
-  }
-  for (const value of upstream.headers.getSetCookie()) responseHeaders.append('set-cookie', value)
-  const body = upstream.body && untilTheBrowserLeaves(upstream.body, request.signal)
-  return new Response(body, {
-    status: upstream.status,
-    statusText: upstream.statusText,
-    headers: responseHeaders,
-  })
+  return passedOn(upstream, request.signal)
 }
 
 export const Route = createFileRoute('/api/$')({

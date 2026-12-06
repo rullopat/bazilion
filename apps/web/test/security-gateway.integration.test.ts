@@ -530,6 +530,11 @@ async function startFakeUpstream(): Promise<FakeUpstream> {
         res.destroy()
         return
       }
+      if (req.url === '/api/auth/whoami' && req.headers.authorization === 'Bearer made-up') {
+        res.writeHead(401, { 'content-type': 'application/json' })
+        res.end(JSON.stringify({ error: 'unauthorized' }))
+        return
+      }
       if (req.url === '/api/download') {
         res.writeHead(200, { 'content-type': 'application/octet-stream' })
         res.end('download-proof')
@@ -722,6 +727,59 @@ test('production gateway passes an answer the daemon breaks off on as a broken o
     // too, it would be a stack for every page that held the live feed.
     await proxy.stop()
     expect(proxy.said()).not.toMatch(/terminated|error/i)
+  } finally {
+    await proxy.stop()
+    await upstream.stop()
+  }
+}, 30_000)
+
+test('production gateway takes a large body only for a credential the daemon knows', async () => {
+  const upstream = await startFakeUpstream()
+  const proxy = await startWeb(upstream.url)
+  const large = new Uint8Array(64 * 1024 + 1)
+  // The same bytes without a declared length, as a body that is made while it is sent.
+  const inPieces = () =>
+    new ReadableStream<Uint8Array>({
+      start(controller) {
+        for (let at = 0; at < large.byteLength; at += 16 * 1024) {
+          controller.enqueue(large.subarray(at, at + 16 * 1024))
+        }
+        controller.close()
+      },
+    })
+  const upload = (authorization: string, body: BodyInit) =>
+    fetch(`${proxy.url}/api/upload`, {
+      method: 'POST',
+      headers: { authorization, 'content-type': 'application/octet-stream' },
+      body,
+      duplex: 'half',
+    } as RequestInit)
+  const taken = () => upstream.seen.filter((request) => request.path === '/api/upload')
+  const asked = () => upstream.seen.filter((request) => request.path === '/api/auth/whoami')
+  try {
+    // Naming a credential is not enough: the daemon is asked, and what it refuses is not taken.
+    for (const body of [large, inPieces()]) {
+      const refused = await upload('Bearer made-up', body)
+      expect(refused.status).toBe(401)
+      expect(await refused.json()).toEqual({ error: 'unauthorized' })
+    }
+    expect(taken()).toEqual([])
+    expect(asked()).toHaveLength(2)
+
+    // One the daemon knows is asked about once, then its body goes to the daemon whole.
+    for (const body of [large, inPieces()]) {
+      const sent = await upload('Bearer native-fixture', body)
+      expect(sent.status).toBe(200)
+      expect(await sent.json()).toEqual({ bytes: large.byteLength })
+    }
+    expect(taken().map((request) => request.bytes)).toEqual([large.byteLength, large.byteLength])
+    expect(asked()).toHaveLength(4)
+    expect(asked().at(-1)?.headers.authorization).toBe('Bearer native-fixture')
+
+    // A body an anonymous request may send costs no question, whatever credential it names.
+    const small = await upload('Bearer made-up', new Uint8Array(64 * 1024))
+    expect(small.status).toBe(200)
+    expect(asked()).toHaveLength(4)
   } finally {
     await proxy.stop()
     await upstream.stop()
