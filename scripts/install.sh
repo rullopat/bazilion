@@ -137,14 +137,14 @@ if [ "$os" = darwin ]; then
   say "Adding the Bazilion app and starting Bazilion (the first start can take a minute)"
   "$NODE" "$CLI" app install ${ports[@]+"${ports[@]}"} ||
     fail "Bazilion was installed but did not start; what it printed above says why."
-  if [ "${BAZILION_NO_OPEN:-}" = 1 ]; then
+  # A browser that could not be opened leaves the link to open by hand.
+  if [ "${BAZILION_NO_OPEN:-}" != 1 ] && "$NODE" "$CLI" open ${ports[@]+"${ports[@]}"} >/dev/null; then
+    opened="installed and open in your browser."
+  else
     link="$("$NODE" "$CLI" open --print ${ports[@]+"${ports[@]}"})"
     opened="installed. Open this link once, within two minutes, to sign in:
 
   ${link}"
-  else
-    opened="installed and open in your browser."
-    "$NODE" "$CLI" open ${ports[@]+"${ports[@]}"} >/dev/null
   fi
   cat <<DONE
 
@@ -160,9 +160,9 @@ elif has_user_services; then
     fail "Bazilion was installed but did not start; what it printed above says why."
   # A browser to open only where there is a desktop; a server prints the link.
   if [ "${BAZILION_NO_OPEN:-}" != 1 ] && [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ] &&
-    command -v xdg-open >/dev/null 2>&1; then
+    command -v xdg-open >/dev/null 2>&1 &&
+    "$NODE" "$CLI" open ${ports[@]+"${ports[@]}"} >/dev/null; then
     opened="installed and open in your browser."
-    "$NODE" "$CLI" open ${ports[@]+"${ports[@]}"} >/dev/null
   else
     link="$("$NODE" "$CLI" open --print ${ports[@]+"${ports[@]}"})"
     opened="installed. Open this link once, within two minutes, on this computer, to sign in:

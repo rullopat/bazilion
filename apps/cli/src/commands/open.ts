@@ -4,7 +4,7 @@ import { runningDaemonPort } from '../../../daemon/src/lib/daemon-liveness.ts'
 import { ensureUnitStarted, serviceLayout, unitPorts } from '../linux-service.ts'
 import { appLayout, DEFAULT_PORTS, installedPorts, servicePorts, startService } from '../mac-app.ts'
 import { requestedHome } from '../paths.ts'
-import { openBrowser, signInUrl } from '../sign-in.ts'
+import { openBrowser, signIn } from '../sign-in.ts'
 import { responds, waitFor } from './dashboard.ts'
 
 /** A first start after an install or a restart reads a cold disk: give it time. */
@@ -83,12 +83,16 @@ export const openCommand = defineCommand({
         `${daemonUrl} answers, but it is not the Bazilion of ${requestedHome()}: pass the ports it was started with (--port, --daemon-port).`,
       )
     }
-    const url = await signInUrl(webUrl, daemonUrl)
+    const target = await signIn(webUrl, daemonUrl)
     if (args.print) {
-      console.log(url)
+      console.log(target.url)
       return
     }
-    openBrowser(url)
-    console.log(`opened ${webUrl}${url === webUrl ? '' : ', signed in'}`)
+    if ((await openBrowser(target)) === 'unclaimed') {
+      throw new Error(
+        `No browser opened ${webUrl} to sign in. Open it yourself, with the link of \`bazilion open --print\`.`,
+      )
+    }
+    console.log(`opened ${webUrl}${target.expiresAt === undefined ? '' : ', signed in'}`)
   },
 })

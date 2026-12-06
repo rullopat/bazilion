@@ -19,7 +19,9 @@ where commands run, which a new installation is asked on its first-run page.
   bytes, stored as a hash. A browser trades it for a session cookie (HttpOnly, SameSite=Strict)
   with a CSRF token; a session ends after 30 days without use, or with its token, and a browser
   that signs in again ends the one it had. A sign-in link (`bazilion open`) works once, for two
-  minutes.
+  minutes. It is handed to your browser without being the argument of a command, which every
+  user of the computer could read: on a Mac the system is told to open it; on Linux the browser
+  is started with a local address that gives the link once, to a program of yours alone.
 - **Every token has full access.** There are no partial rights: whoever signs in can do what you
   can, running commands through an Agent included. Give each other device a token of its own, so
   that it can be revoked alone. The CLI, `bazilion open` and `bazilion dashboard` send the token

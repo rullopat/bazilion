@@ -105,7 +105,10 @@ bootstrap token cannot be revoked; it can be replaced (below).
   `GET /api/login/link?code=…`, that gives a browser such a session. The code is random, works
   once, for two minutes, while its token is active, and lives only in the daemon's memory
   (`lib/sign-in-links.ts`). `bazilion open` and `bazilion dashboard` open one
-  ([installing](install.md#signing-in)).
+  ([installing](install.md#signing-in)), and never as the argument of a command
+  (`apps/cli/src/sign-in.ts`): `osascript` reads it on a Mac, and elsewhere the browser is
+  started with the address of a hand-off (`hand-off.ts`) that answers once, and only a
+  connection the kernel says is this user's.
 - Without a token only `POST /api/login`, `GET /api/login/link` and a minimal `GET /api/health`
   answer. Until an
   enabled provider has a saved model and it has been said where commands run
@@ -114,8 +117,8 @@ bootstrap token cannot be revoked; it can be replaced (below).
   `/welcome`. The first working provider creates the `default` Agent template and the `default` Team.
   A home that already has Agents is past that question (`core/setup.ts`).
 - The web gateway checks Host and Origin, drops forwarding headers it does not expect, caps
-  request bodies (64 KiB without a credential, 64 MiB with one) and requires the CSRF header for
-  writes made with a session.
+  request bodies (64 KiB without a credential, 64 MiB with one the daemon knows) and requires the
+  CSRF header for writes made with a session.
 
 Settings are environment-variable-shaped keys. Plain values (URLs, ids) are in `config`; secrets
 are AES-256-GCM envelopes in `secrets`, with the key derived from the bootstrap token (PBKDF2).

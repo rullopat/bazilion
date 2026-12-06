@@ -92,6 +92,11 @@ which says so. `bazilion open --print` prints the link instead of opening it. An
 a browser without the link, signs in with a token, as before (`bazilion token show-local`, or a
 device token from `bazilion token create`).
 
+The link is not in the command line of any program, where another user of the computer could
+read it and sign in first. On Linux the browser is started with a local address that leads to it
+(`http://127.0.0.1:<a port>/`), so `bazilion open` ends once your browser has asked for it. A
+browser set with `BROWSER` is started the same way.
+
 ## Removing Bazilion
 
 ```sh
