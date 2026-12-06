@@ -728,6 +728,34 @@ test('production gateway passes an answer the daemon breaks off on as a broken o
   }
 }, 30_000)
 
+test.each([
+  'GET',
+  'POST',
+])('production gateway says that the daemon is away, and prints nothing (%s)', async (method) => {
+  const upstream = await startFakeUpstream()
+  const proxy = await startWeb(upstream.url)
+  try {
+    // Nothing listens at the daemon's address any more: it stopped, or it is starting again.
+    await upstream.stop()
+    const response = await fetch(`${proxy.url}/api/agents`, {
+      method,
+      headers: { authorization: 'Bearer native-fixture', 'content-type': 'application/json' },
+      body: method === 'POST' ? '{}' : undefined,
+    })
+    // The daemon's kind of error, in words a page can show; not this server's own failure.
+    expect(response.status).toBe(502)
+    expect(response.headers.get('cache-control')).toBe('no-store')
+    expect(await response.json()).toEqual({
+      error: 'Bazilion is starting, or its daemon does not answer. Try again in a moment.',
+    })
+    // An open page asks again and again until the daemon is back: each time would be a stack.
+    await proxy.stop()
+    expect(proxy.said()).not.toMatch(/fetch failed|ECONNREFUSED|error/i)
+  } finally {
+    await proxy.stop()
+  }
+}, 30_000)
+
 test('fresh install exchanges the bootstrap credential for a session without a CLI prerequisite', async () => {
   const port = await findFreePort()
   const origin = `https://127.0.0.1:${port}`
@@ -1034,20 +1062,20 @@ test('while the daemon is away, the address it last confirmed goes on being let 
     expect((await health(PUBLIC_HOST)).status).toBe(200)
     // As during an update: the daemon is gone for a while.
     await own.stop({ keepHome: true })
-    // The page of a device gets the forwarder's failure, not a refusal of its address.
+    // The page of a device is told that the daemon is away, not refused its address.
     const away = await health(PUBLIC_HOST)
-    expect([403, 503]).not.toContain(away.status)
+    expect(away.status).toBe(502)
     // A name the daemon never said yes to stays out, and is not told that the address is not
     // set: nobody can say that now.
     const unknown = await health('other.example.ts.net')
     expect(unknown.status).toBe(503)
     expect(await unknown.text()).toContain('Try again in a moment')
-    // This computer is let in as ever, to the same failure.
+    // This computer is let in as ever, to the same answer.
     const here = await rawRequest(site, '/api/health', {
       method: 'GET',
       headers: { host: localHost(site) },
     })
-    expect([403, 503]).not.toContain(here.status)
+    expect(here.status).toBe(502)
   } finally {
     await site.stop()
     await own.stop().catch(() => {})
