@@ -23,11 +23,11 @@ import { useActivityRefresh, useAgentState } from '../../lib/activity'
 import { useFindInTranscript } from '../../lib/find-in-transcript'
 import { NEW_CONVERSATION_EVENT } from '../../lib/shortcuts'
 import { isAtEnd, markArrived, placeKey, useTranscriptPlace } from '../../lib/transcript-scroll'
-import { Button } from '../Button'
 import { useWorkspaceOptional } from '../workspace/context'
 import { AgentQuestions } from './AgentQuestions'
 import { Composer, encodeFiles, MAX_ATTACHMENTS } from './Composer'
 import { FollowUps } from './FollowUps'
+import { ToTheEnd, type ToTheEndHandle } from './ToTheEnd'
 import { TranscriptBlocks, useMarkdownReady } from './Transcript'
 import { type Draft, useChatSession } from './useChatSession'
 
@@ -178,8 +178,8 @@ function AgentChat({
   })
 
   // What another source added is marked for a moment. A reader who had scrolled up stays where
-  // they are, with a way down to it.
-  const [unseen, setUnseen] = useState(false)
+  // they are, with a way down to it (ToTheEnd), which hears how many messages there are.
+  const toTheEnd = useRef<ToTheEndHandle>(null)
   const messageCount = useRef(-1)
   const arrivalSeen = useRef(chat.arrival)
   // biome-ignore lint/correctness/useExhaustiveDependencies: counted when the messages change, not at every key typed.
@@ -190,10 +190,10 @@ function AgentChat({
     if (chat.arrival !== arrivalSeen.current && messageCount.current >= 0) {
       const fresh = Array.from(messages).slice(messageCount.current)
       markArrived(fresh)
-      if (fresh.length > 0 && !nearBottomRef.current) setUnseen(true)
     }
     arrivalSeen.current = chat.arrival
     messageCount.current = messages.length
+    toTheEnd.current?.counted(messages.length)
   }, [chat.entries, chat.notes, chat.arrival])
 
   async function addFiles(files: FileList | File[]) {
@@ -206,6 +206,8 @@ function AgentChat({
   async function submit() {
     const draft: Draft = { text: input, attachments }
     if (!draft.text.trim() && draft.attachments.length === 0) return
+    // What you send goes to the end, and you with it: it is not a message that came in below.
+    nearBottomRef.current = true
     // An edit sent gives the composer back what was typed before it.
     const earlier = editingRef.current ? beforeEdit.current : ''
     editingRef.current = false
@@ -325,7 +327,6 @@ function AgentChat({
         ref={logRef}
         onScroll={(event) => {
           nearBottomRef.current = isAtEnd(event.currentTarget)
-          if (nearBottomRef.current) setUnseen(false)
         }}
         role="log"
         aria-label={`Conversation with ${agentName}`}
@@ -359,22 +360,7 @@ function AgentChat({
           )}
         </div>
       </div>
-      {unseen && (
-        <div className="pointer-events-none relative z-10 -mt-12 mb-2 flex justify-center">
-          <Button
-            variant="primary"
-            className="pointer-events-auto shadow-baziu-sm"
-            onClick={() => {
-              const log = logRef.current
-              if (log) log.scrollTo({ top: log.scrollHeight, behavior: 'smooth' })
-              nearBottomRef.current = true
-              setUnseen(false)
-            }}
-          >
-            New messages ↓
-          </Button>
-        </div>
-      )}
+      <ToTheEnd ref={toTheEnd} log={logRef} atEnd={nearBottomRef} />
       <p className="sr-only" role="status" aria-live="polite" aria-atomic="true">
         {chat.turnBusy ? `${agentName} is responding.` : 'Conversation ready.'}
       </p>

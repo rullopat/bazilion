@@ -122,9 +122,15 @@ restarting) the pages ask every few seconds instead, and the stream is tried aga
 What another source adds to the open conversation (a teammate's message, Telegram, a schedule, a
 follow-up, the terminal, another tab) shows at once, also while that turn still runs, and is
 marked for a few seconds. If you were at the end you follow it; if you had scrolled up you stay
-where you are, and **New messages ↓** takes you down. Nothing you are writing changes: the draft
+where you are. Nothing you are writing changes: the draft
 and its attachments stay, and an open **Edit** holds what arrives until you send or cancel it;
 sending it then replaces nothing, the new messages show, and your text stays in the field.
+
+Scrolled up, a round button over the end of the conversation takes you back down. It shows once
+the end is more than one view away, and whenever messages came in below you, whoever added them:
+it then says how many (**2 new messages ↓**) and goes to the first of them, and once more to the
+end. What counts as new is what arrived since you were last at the end, in this page; sending a
+message takes you to the end.
 
 The stream also carries a digest of the Teams, Agents and templates. When it changes, because a
 Team or an Agent was added, renamed, moved or archived from the CLI, by an Agent or in another

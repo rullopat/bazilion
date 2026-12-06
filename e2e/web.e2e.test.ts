@@ -4,8 +4,16 @@
 // question answered in the conversation, dropdowns, shortcuts, the phone layout and the
 // notifications switch. Run with `pnpm build && pnpm test:e2e`.
 
-import { spawnSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { spawn, spawnSync } from 'node:child_process'
+import {
+  chmodSync,
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect as pw } from '@playwright/test'
@@ -234,6 +242,66 @@ test('`bazilion open` signs a browser in without a token, once per link', async 
     await context.close()
   }
 })
+
+// On a Mac `bazilion open` tells the system to open the link, which would open the browser of
+// whoever runs the tests: there the hand-off is tested apart (apps/cli/test/sign-in.test.ts).
+test.skipIf(process.platform !== 'linux')(
+  '`bazilion open` starts the browser with an address that holds no code, and that signs it in',
+  async () => {
+    const cli = join(import.meta.dirname, '..', 'apps', 'cli', 'dist', 'cli.js')
+    const folder = mkdtempSync(join(tmpdir(), 'baz-open-'))
+    const context = await browser.newContext()
+    try {
+      // A browser command that writes down what it was started with.
+      const started = join(folder, 'started')
+      const command = join(folder, 'browser.sh')
+      writeFileSync(
+        command,
+        `#!/bin/sh\nprintf '%s' "$1" > ${started}.part && mv ${started}.part ${started}\n`,
+      )
+      chmodSync(command, 0o755)
+      const opening = spawn(
+        process.execPath,
+        [
+          cli,
+          'open',
+          '--port',
+          new URL(instance.web).port,
+          '--daemon-port',
+          new URL(instance.daemon).port,
+        ],
+        { env: { ...process.env, BAZILION_HOME: instance.home, BROWSER: command } },
+      )
+      let said = ''
+      opening.stdout.on('data', (text) => {
+        said += text
+      })
+      opening.stderr.on('data', (text) => {
+        said += text
+      })
+      const ended = new Promise<number | null>((done) => opening.once('exit', done))
+      await pw.poll(() => existsSync(started), { timeout: 15_000 }).toBe(true)
+      const address = readFileSync(started, 'utf8')
+      expect(address).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/$/)
+      expect(new URL(address).port).not.toBe(new URL(instance.web).port)
+
+      // The browser that was started opens it, and is signed in.
+      const page = await context.newPage()
+      await page.goto(address)
+      await page.waitForLoadState('load')
+      expect(new URL(page.url()).origin).toBe(instance.web)
+      expect(new URL(page.url()).pathname).toBe('/')
+      await pw(page.locator('main')).toBeVisible()
+      expect(await ended, said).toBe(0)
+      expect(said).toContain('signed in')
+      // Once: the address answers nobody after that.
+      await expect(fetch(address)).rejects.toThrow()
+    } finally {
+      await context.close()
+      rmSync(folder, { recursive: true, force: true })
+    }
+  },
+)
 
 test('every page renders without errors in another language and time zone', async () => {
   // Times written on the server in its zone and again in the browser in another: React #418.
@@ -832,6 +900,75 @@ test('going to another Agent and back keeps where you were in the conversation',
   expect(
     await devLog.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop),
   ).toBeLessThan(40)
+  expect(session.problems).toEqual([])
+})
+
+test('a reader who scrolled up is offered the way down: to the end, or to the first message that came in below', async () => {
+  // A view short enough for the end of Mira's conversation to be more than a view away.
+  const session = await open({ width: 1280, height: 420 })
+  await session.go(`/?agent=${ids.mira}`)
+  const page = session.page
+  const log = page.getByRole('log', { name: 'Conversation with Mira' })
+  const left = () => log.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop)
+  const view = await log.evaluate((el) => el.clientHeight)
+  expect(await log.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeGreaterThan(view)
+  // Half a view above the end: away from it, and not far.
+  expect(view / 2).toBeGreaterThan(40)
+  const aLittleUp = () =>
+    log.evaluate((el) => {
+      el.scrollTop = el.scrollHeight - el.clientHeight - el.clientHeight / 2
+    })
+  const toTheEnd = page.getByRole('button', { name: 'Go to the latest message' })
+  const toTheNew = page.getByRole('button', { name: /new messages?$/ })
+
+  // At the end, and a little above it, there is nothing to offer.
+  await pw(toTheEnd).toHaveCount(0)
+  await aLittleUp()
+  await page.waitForTimeout(200)
+  await pw(toTheEnd).toHaveCount(0)
+
+  // More than a view above it: the way back.
+  await log.evaluate((el) => {
+    el.scrollTop = 0
+  })
+  await pw(toTheEnd).toBeVisible()
+  await pw(toTheNew).toHaveCount(0)
+  await toTheEnd.click()
+  await pw.poll(left, { timeout: 5_000 }).toBeLessThan(40)
+  await pw(toTheEnd).toHaveCount(0)
+
+  // A turn elsewhere adds messages below a reader who is a little above the end: they are
+  // counted, and the reader stays where they are.
+  await aLittleUp()
+  await page.waitForTimeout(200)
+  const before = await log.locator('[data-message]').count()
+  const stayedAt = await log.evaluate((el) => el.scrollTop)
+  await instance.chat(ids.mira, 'A note for later: the printer wants the files by Friday.')
+  await pw(toTheNew).toBeVisible({ timeout: 10_000 })
+  const added = (await log.locator('[data-message]').count()) - before
+  expect(added).toBeGreaterThan(0)
+  await pw(toTheNew).toHaveText(added === 1 ? '1 new message' : `${added} new messages`)
+  // (The browser keeps what is in view where it was while a message above it changes height.)
+  expect(Math.abs((await log.evaluate((el) => el.scrollTop)) - stayedAt)).toBeLessThan(30)
+  expect(await left()).toBeGreaterThan(view / 2)
+
+  // It goes to the first of them, which is then at the top of what the reader sees.
+  await toTheNew.click()
+  const first = log.locator('[data-message]').nth(before)
+  await pw(first).toContainText('the printer wants the files by Friday')
+  await pw
+    .poll(
+      async () => {
+        const [message, around] = await Promise.all([first.boundingBox(), log.boundingBox()])
+        if (!message || !around) return 'not shown'
+        // At the top of the view, or as near to it as the end of the conversation lets it come.
+        return message.y >= around.y && ((await left()) < 40 || message.y - around.y < 40)
+      },
+      { timeout: 5_000 },
+    )
+    .toBe(true)
+  // They are read now: nothing is counted any more.
+  await pw(toTheNew).toHaveCount(0)
   expect(session.problems).toEqual([])
 })
 
