@@ -15,6 +15,8 @@ interface RunningWeb {
   process: ChildProcess
   url: string
   origin: string
+  /** What it has printed so far, on either stream. */
+  said(): string
   stop(): Promise<void>
 }
 
@@ -82,6 +84,7 @@ async function startWeb(
     process,
     url,
     origin,
+    said: () => diagnostics,
     stop: () =>
       new Promise((resolve) => {
         if (process.exitCode !== null) return resolve()
@@ -520,6 +523,13 @@ async function startFakeUpstream(): Promise<FakeUpstream> {
         res.end(`${JSON.stringify({ kind: 'done' })}\n`)
         return
       }
+      if (req.url === '/api/broken') {
+        res.writeHead(200, { 'content-type': 'application/x-ndjson' })
+        res.write(`${JSON.stringify({ kind: 'event', value: 1 })}\n`)
+        await streamBarrier
+        res.destroy()
+        return
+      }
       if (req.url === '/api/download') {
         res.writeHead(200, { 'content-type': 'application/octet-stream' })
         res.end('download-proof')
@@ -629,7 +639,11 @@ test('production gateway preserves streaming, downloads, and uploads while strip
   }
 }, 30_000)
 
-test('production gateway propagates client disconnects to the upstream daemon request', async () => {
+// A GET is the live feed a closed tab held, a POST the answer of a turn it was reading.
+test.each([
+  'GET',
+  'POST',
+])('production gateway propagates a client disconnect to the upstream daemon request, and prints nothing (%s)', async (method) => {
   const upstream = await startFakeUpstream()
   const proxy = await startWeb(upstream.url)
   try {
@@ -640,8 +654,8 @@ test('production gateway propagates client disconnects to the upstream daemon re
           hostname: target.hostname,
           port: target.port,
           path: '/api/abort',
-          method: 'GET',
-          headers: { authorization: 'Bearer native-fixture' },
+          method,
+          headers: { authorization: 'Bearer native-fixture', 'content-type': 'application/json' },
         },
         (res) => {
           res.once('data', () => {
@@ -654,7 +668,7 @@ test('production gateway propagates client disconnects to the upstream daemon re
       req.once('error', (error) => {
         if ((error as NodeJS.ErrnoException).code !== 'ECONNRESET') reject(error)
       })
-      req.end()
+      req.end(method === 'POST' ? '{}' : undefined)
     })
 
     let abortTimeout: ReturnType<typeof setTimeout> | undefined
@@ -674,6 +688,36 @@ test('production gateway propagates client disconnects to the upstream daemon re
     expect(upstream.seen.find((entry) => entry.path === '/api/abort')).toMatchObject({
       headers: expect.objectContaining({ authorization: 'Bearer native-fixture' }),
     })
+    // Nobody is left to be told, and the server prints a body that fails as an error: a line
+    // for every stream a closed tab held. Stopped, it has said all it had to say.
+    await proxy.stop()
+    expect(proxy.said()).not.toMatch(/abort|closed|error/i)
+  } finally {
+    await proxy.stop()
+    await upstream.stop()
+  }
+}, 30_000)
+
+test('production gateway passes an answer the daemon breaks off on as a broken one', async () => {
+  const upstream = await startFakeUpstream()
+  const proxy = await startWeb(upstream.url)
+  try {
+    const response = await request(
+      proxy,
+      '/api/broken',
+      {},
+      { authorization: 'Bearer native-fixture' },
+    )
+    const reader = response.body?.getReader()
+    if (!reader) throw new Error('the response has no body')
+    const first = await reader.read()
+    expect(new TextDecoder().decode(first.value)).toContain('"kind":"event"')
+    upstream.releaseStream()
+    // Ended whole, the answer of a turn would look complete to the page that reads it.
+    const rest = async () => {
+      while (!(await reader.read()).done);
+    }
+    await expect(rest()).rejects.toThrow()
   } finally {
     await proxy.stop()
     await upstream.stop()

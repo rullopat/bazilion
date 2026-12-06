@@ -229,6 +229,11 @@ async function bootTestServer(
   let url: string
   try {
     url = await waitForListening(proc)
+    // The daemon says it listens, and in the same step writes what a first start makes (the key
+    // of Bazilion's extension for Chrome, the one notifications are signed with). It answers once
+    // that step is over. A test that writes to the database itself must not meet those writes:
+    // SQLite refuses a transaction that has read to write while another connection does, at once.
+    await fetch(`${url}/api/health`)
   } catch (err) {
     proc.kill()
     await closed

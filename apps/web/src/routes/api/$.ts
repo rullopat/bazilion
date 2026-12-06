@@ -65,6 +65,32 @@ async function readBody(request: Request, limit: number): Promise<Blob | null> {
   }
 }
 
+/**
+ * The daemon's answer as it arrives. Once the browser has left, reading it fails with the reason
+ * the request was cut for; the body then ends instead of failing: nobody is left to be told, and
+ * the packaged server prints a body that fails as an error, a line for every stream a closed tab
+ * held (the live feed, the answer of a turn). An answer the daemon breaks off still fails.
+ */
+function untilTheBrowserLeaves(
+  body: ReadableStream<Uint8Array>,
+  left: AbortSignal,
+): ReadableStream<Uint8Array> {
+  const reader = body.getReader()
+  return new ReadableStream({
+    async pull(controller) {
+      try {
+        const { done, value } = await reader.read()
+        if (done) controller.close()
+        else controller.enqueue(value)
+      } catch (error) {
+        if (left.aborted) controller.close()
+        else controller.error(error)
+      }
+    },
+    cancel: (reason) => reader.cancel(reason),
+  })
+}
+
 async function forward(request: Request): Promise<Response> {
   const url = new URL(request.url)
   const headers = new Headers()
@@ -104,7 +130,8 @@ async function forward(request: Request): Promise<Response> {
     if (!STRIP_RESPONSE.has(name)) responseHeaders.set(name, value)
   }
   for (const value of upstream.headers.getSetCookie()) responseHeaders.append('set-cookie', value)
-  return new Response(upstream.body, {
+  const body = upstream.body && untilTheBrowserLeaves(upstream.body, request.signal)
+  return new Response(body, {
     status: upstream.status,
     statusText: upstream.statusText,
     headers: responseHeaders,
