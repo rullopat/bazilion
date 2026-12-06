@@ -72,11 +72,14 @@ function wrap(rawDb: DatabaseSync): QueryableDatabase {
       rawDb.exec(sql)
     },
     // node:sqlite has no callable `transaction` wrapper; use manual BEGIN/COMMIT/ROLLBACK.
+    // A transaction takes the write at its start. Begun as a read, one that reads and then
+    // writes is refused at once, without waiting, when another connection has written in
+    // between: what it read is no longer the database. Asked for first, the write is waited for.
     transaction<T>(fn: () => T): () => T {
       return () => {
         const outermost = transactionDepth === 0
         const savepoint = outermost ? null : `bazilion_nested_${++savepointSequence}`
-        if (outermost) rawDb.exec('BEGIN')
+        if (outermost) rawDb.exec('BEGIN IMMEDIATE')
         else rawDb.exec(`SAVEPOINT ${savepoint}`)
         transactionDepth++
         try {

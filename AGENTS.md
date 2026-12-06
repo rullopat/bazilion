@@ -19,6 +19,7 @@ pnpm test:docker               # the Docker sandbox suite (needs Docker and debi
 pnpm test:e2e                  # browser tests of the built package (pnpm build first; needs Chrome)
 pnpm test:perf                 # the performance suite alone (BAZILION_PERF_REPORT=<file> for times)
 pnpm check:real [--list]       # each provider and paid tool once, with the real keys in your env
+pnpm after-publish <from> <to> # the releases npm serves: one updates itself to the other
 pnpm site-pictures <dir>       # the website's product pictures (pnpm build first; needs cwebp)
 pnpm pictures:accept [run]     # take a CI run's differing pictures as the references (needs gh)
 pnpm build                     # web build, then the CLI bundle
@@ -44,7 +45,10 @@ There is no build step for development: `tsx` runs the TypeScript directly.
     prompt), `providers/` (Pi model runtime), `auth/` (ChatGPT OAuth), `tools/`, `shell/` (host
     and Docker bash, approval), `memory/` (qmd), `worker/` (the per-turn process and its IPC).
 - `apps/cli`: the citty CLI (`src/index.ts`, `src/commands/`); its tsup build bundles the daemon,
-  the worker and the web UI into the published `bazilion` package. `bazilion dashboard` starts
+  the worker and the web UI into the published `bazilion` package. `src/web-server.ts` serves the
+  web UI there, and prints whatever fails in it: a forwarded answer the daemon broke off by
+  stopping is no failure of its own, so it cuts the browser's answer and says nothing.
+  `bazilion dashboard` starts
   the daemon and the web server and carries updates out (`src/update.ts`); `src/mac-app.ts` and
   `src/linux-service.ts` make the background service.
 - `apps/web`: TanStack Start and React. `src/start.ts` checks Host/Origin and CSRF for every
@@ -264,6 +268,13 @@ Daemon paths are again relative to `apps/daemon/`.
   whose environment holds the keys, so none is saved; each paid tool is called through its
   adapter; music and video only with `--only`. ChatGPT is never checked (its sign-in is in a
   home's database). Every line goes through `redact`; `scripts/real-check/plan.test.ts` tests it.
+- `pnpm after-publish <from> <to> [checks.mjs]` (`scripts/after-publish.mjs`) is run once a
+  release is on npm, on the packages npm serves; the registry is all it reaches outside this
+  computer. The new release passes the pack smoke test. The previous one, a dashboard on free
+  ports with a scratch home and a stand-in model, updates itself to it as **Update now** does;
+  the new one then answers a turn and prints nothing for readers that leave or for a daemon
+  that stops, and the previous release opens the home again when the schema is the same.
+  `checks.mjs` is what that one release says it does: written for it, and not kept here.
 
 ## Conventions
 

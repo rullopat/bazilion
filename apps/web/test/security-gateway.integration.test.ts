@@ -698,7 +698,7 @@ test.each([
   }
 }, 30_000)
 
-test('production gateway passes an answer the daemon breaks off on as a broken one', async () => {
+test('production gateway passes an answer the daemon breaks off on as a broken one, and prints nothing', async () => {
   const upstream = await startFakeUpstream()
   const proxy = await startWeb(upstream.url)
   try {
@@ -718,6 +718,10 @@ test('production gateway passes an answer the daemon breaks off on as a broken o
       while (!(await reader.read()).done);
     }
     await expect(rest()).rejects.toThrow()
+    // The daemon stopped, as it does for an update: that is said where it happens. Printed here
+    // too, it would be a stack for every page that held the live feed.
+    await proxy.stop()
+    expect(proxy.said()).not.toMatch(/terminated|error/i)
   } finally {
     await proxy.stop()
     await upstream.stop()

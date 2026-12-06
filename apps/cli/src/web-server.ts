@@ -1,4 +1,5 @@
 import { existsSync } from 'node:fs'
+import type { ServerResponse } from 'node:http'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { DEFAULT_WEB_PORT } from '@bazilion/api-types'
@@ -28,7 +29,46 @@ const serverModule = (await import(pathToFileURL(serverEntry).href)) as {
   default: { fetch: (request: Request) => Promise<Response> }
 }
 
-const app = new Hono()
+/**
+ * Whether reading a forwarded answer failed because the daemon closed the connection in the
+ * middle of it, which it does when it stops. Any other failure (a read that timed out) is one.
+ */
+function closedByTheDaemon(error: unknown): boolean {
+  const code = (error as { cause?: { code?: unknown } } | null)?.cause?.code
+  return code === 'UND_ERR_SOCKET' || code === 'ECONNRESET'
+}
+
+/**
+ * A forwarded answer, as it comes. One the daemon broke off (it stopped, as for an update) is cut
+ * for the browser too, which must not take it for a whole one. That is all there is to do: the
+ * daemon's stop is said where it happens, and a body that fails is printed by this server with
+ * its stack, once for every page that held the live feed.
+ */
+function cutWithTheDaemon(
+  body: ReadableStream<Uint8Array>,
+  outgoing: ServerResponse,
+): ReadableStream<Uint8Array> {
+  const reader = body.getReader()
+  return new ReadableStream({
+    async pull(controller) {
+      try {
+        const { done, value } = await reader.read()
+        if (done) controller.close()
+        else controller.enqueue(value)
+      } catch (error) {
+        if (!closedByTheDaemon(error)) {
+          controller.error(error)
+          return
+        }
+        outgoing.destroy()
+        controller.close()
+      }
+    },
+    cancel: (reason) => reader.cancel(reason),
+  })
+}
+
+const app = new Hono<{ Bindings: { outgoing: ServerResponse } }>()
 
 // TanStack Start emits browser assets under dist/client. Serve those directly,
 // then hand every app/API route to the bundled Start fetch handler.
@@ -45,6 +85,16 @@ for (const file of [
   '/apple-touch-icon.png',
 ])
   app.use(file, serveStatic({ root: clientDir }))
+// What the web UI forwards to the daemon, then every page and server function.
+app.all('/api/*', async (c) => {
+  const answer = await serverModule.default.fetch(c.req.raw)
+  if (!answer.body) return answer
+  return new Response(cutWithTheDaemon(answer.body, c.env.outgoing), {
+    status: answer.status,
+    statusText: answer.statusText,
+    headers: answer.headers,
+  })
+})
 app.all('*', (c) => serverModule.default.fetch(c.req.raw))
 
 const server = serve({ fetch: app.fetch, hostname: host, port }, (info) => {
