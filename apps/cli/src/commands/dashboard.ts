@@ -371,9 +371,12 @@ export const dashboardCommand = defineCommand({
         } catch {}
       }
     }
+    /** Stops waiting for the browser this dashboard opened, when it waits for one. */
+    let stopOpening = (): void => {}
     const onSignal = (): void => {
       signalled = true
       terminateChildren()
+      stopOpening()
     }
     // Before anything is started: a stop that comes while Bazilion starts stops what was
     // started so far.
@@ -461,16 +464,18 @@ export const dashboardCommand = defineCommand({
       // The browser opens signed in. Another one, or a later visit, signs in with a new link from
       // `bazilion open`, or with the token.
       if (args.open) {
+        // A dashboard that started nothing (Bazilion was running) ends below: it waits until
+        // the browser has what it was sent for. One that goes on running does not wait.
+        const staying = children.length > 0
         // A computer without a browser to start still runs Bazilion.
-        const opened = await openBrowser(await signIn(webUrl, daemonUrl), {
-          background: true,
-        }).then(
-          () => true,
-          (error: Error) => {
-            console.error(`sign in:   no browser could be started (${error.message})`)
-            return false
-          },
-        )
+        const opening = await openBrowser(await signIn(webUrl, daemonUrl), {
+          background: staying,
+        }).catch((error: Error) => {
+          console.error(`sign in:   no browser could be started (${error.message})`)
+          return null
+        })
+        if (opening) stopOpening = opening.close
+        const opened = opening !== null && (staying || (await opening.ended) === 'opened')
         console.log(
           opened
             ? 'sign in:   opened in your browser, signed in'

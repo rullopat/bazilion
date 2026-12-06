@@ -72,17 +72,23 @@ async function readBody(
   if (!request.body) return new Blob(chunks)
   const reader = request.body.getReader()
   let size = 0
-  for (;;) {
-    const { done, value } = await reader.read()
-    if (done) return new Blob(chunks)
-    size += value.byteLength
-    while (size > limit) {
-      const refusal = await grow()
-      if (!refusal) continue
-      await reader.cancel('request body refused by the gateway')
-      return refusal
+  try {
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) return new Blob(chunks)
+      size += value.byteLength
+      while (size > limit) {
+        const refusal = await grow()
+        if (!refusal) continue
+        await reader.cancel('request body refused by the gateway')
+        return refusal
+      }
+      chunks.push(value as Uint8Array<ArrayBuffer>)
     }
-    chunks.push(value as Uint8Array<ArrayBuffer>)
+  } catch (error) {
+    // Whatever ends the reading (the daemon is away when asked) leaves no body half read.
+    await reader.cancel(error).catch(() => {})
+    throw error
   }
 }
 
@@ -152,7 +158,8 @@ function passedOn(upstream: Response, left: AbortSignal): Response {
 }
 
 /**
- * The daemon's refusal of the credential a request carries, or nothing when it knows it. Asked
+ * Nothing when the daemon knows the credential a request carries; otherwise the daemon's own
+ * answer to it, which the request gets (a refusal, or whatever keeps it from saying). Asked
  * before a body larger than an anonymous one is taken. The daemon authenticates a request once
  * its body is here; were a credential's presence enough, whoever reaches this server could have
  * it hold 64 MiB for every request by naming any.
@@ -168,8 +175,7 @@ async function credentialRefused(forwarded: Headers, left: AbortSignal): Promise
     redirect: 'manual',
     signal: left,
   })
-  if (answer.status === 401) return passedOn(answer, left)
-  // Anything else is for the request itself to be told.
+  if (!answer.ok) return passedOn(answer, left)
   await answer.body?.cancel()
   return null
 }

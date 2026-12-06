@@ -88,7 +88,8 @@ export const openCommand = defineCommand({
       console.log(target.url)
       return
     }
-    if ((await openBrowser(target)) === 'unclaimed') {
+    const opening = await openBrowser(target)
+    if ((await opening.ended) === 'unopened') {
       throw new Error(
         `No browser opened ${webUrl} to sign in. Open it yourself, with the link of \`bazilion open --print\`.`,
       )

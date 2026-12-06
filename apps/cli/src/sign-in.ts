@@ -2,17 +2,20 @@
 // sign-in link and opens that, so nobody pastes a token into the browser.
 //
 // The link signs in whoever opens it first, and every user of the computer can read the command
-// line of every process. So the link is never the argument of a command:
+// line of every process. So the link of a web UI on this computer is not the argument of a
+// command:
 // - on a Mac, `osascript` is told on its standard input to open it;
 // - elsewhere a browser is started with its address as an argument, so it is given the address
 //   of a hand-off (hand-off.ts), which answers once with the link, and only a connection of
 //   this user's.
+// A web UI told to listen at another address than this computer's own is opened as before, with
+// its link as the argument (see `openBrowser`).
 
 import { spawn } from 'node:child_process'
 import type { Socket } from 'node:net'
 import type { SignInLinkResponse } from '@bazilion/api-types'
 import { readAuthFile } from './auth-file.ts'
-import { handOff } from './hand-off.ts'
+import { type ConnectionOwner, handOff } from './hand-off.ts'
 import { resolveCliPaths } from './paths.ts'
 
 /** What a browser is to open. */
@@ -46,11 +49,15 @@ function appleScriptString(text: string): string {
   return `"${text.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`
 }
 
-/** Run `command`, with `input` on its standard input when given; rejects when it cannot start. */
+/**
+ * Run `command`; rejects when it cannot start. `input` is written to its standard input. Unless
+ * `held`, this process may end before it does: a command that opens a browser may be the
+ * browser itself, which runs for as long as its windows are open.
+ */
 function start(
   command: string,
   args: string[],
-  input?: string,
+  { input, held = false }: { input?: string; held?: boolean } = {},
 ): Promise<{ exited: Promise<number> }> {
   return new Promise((resolve, reject) => {
     const child = spawn(command, args, {
@@ -61,59 +68,74 @@ function start(
     child.once('error', (error) => reject(new Error(`${command}: ${error.message}`)))
     child.once('spawn', () => {
       if (input !== undefined) child.stdin?.end(input)
-      child.unref()
+      if (!held) child.unref()
       resolve({ exited })
     })
   })
 }
 
 export interface OpenOptions {
-  /** The caller goes on running: it does not wait for the browser, and is not kept running for it. */
+  /**
+   * The caller goes on running whatever comes of this: nothing started here keeps its process
+   * running, and it does not wait for `ended`.
+   */
   background?: boolean
   platform?: NodeJS.Platform
   /** The commands that open an address, for a test to name its own. */
   osascript?: string
   opener?: string
-  ownerOf?: (socket: Socket) => number | undefined
+  ownerOf?: (socket: Socket) => ConnectionOwner
+}
+
+/** A browser being opened. */
+export interface Opening {
+  /**
+   * How it went, once that is known: `opened`, or `unopened` when the system could not open
+   * the address, or no browser asked for the sign-in link while it worked. Never rejects.
+   * Unless `background`, the process lives until then.
+   */
+  ended: Promise<'opened' | 'unopened'>
+  /** Stop waiting for a browser: `ended` then says `unopened`. */
+  close: () => void
 }
 
 const LOOPBACK = new Set(['127.0.0.1', '[::1]', 'localhost'])
 
-/**
- * Open the web UI in the owner's browser. Says how it went: `opened`, or `unclaimed` when the
- * browser never asked for the sign-in link (it has expired by then). Throws when no browser
- * could be started.
- */
-export async function openBrowser(
-  target: SignIn,
-  options: OpenOptions = {},
-): Promise<'opened' | 'unclaimed'> {
+/** Open the web UI in the owner's browser. Throws when no command that opens one could be started. */
+export async function openBrowser(target: SignIn, options: OpenOptions = {}): Promise<Opening> {
   const platform = options.platform ?? process.platform
   if (platform === 'darwin') {
     const script = `open location ${appleScriptString(target.url)}\n`
-    const { exited } = await start(options.osascript ?? '/usr/bin/osascript', [], script)
-    if ((await exited) !== 0) throw new Error('osascript could not open the browser')
-    return 'opened'
+    const { exited } = await start(options.osascript ?? '/usr/bin/osascript', [], {
+      input: script,
+      held: !options.background,
+    })
+    return {
+      ended: exited.then((code) => (code === 0 ? 'opened' : 'unopened')),
+      close: () => {},
+    }
   }
   const opener = options.opener ?? (process.env.BROWSER || 'xdg-open')
   // The plain address has nothing to keep from anyone. A web UI at another address than this
-  // computer's own is opened as it is: the hand-off has to be at the web UI's host for the
-  // browser to keep the session it is given there, and it knows whose a connection is only when
-  // it comes from this computer.
+  // computer's own is opened as it is, with its link as the argument: sent there by a hand-off
+  // at this computer's address, the browser would arrive from another site than the web UI's,
+  // and may then hold the session's cookie back from the page that follows. Bazilion warns
+  // against listening there in the first place.
   if (target.expiresAt === undefined || !LOOPBACK.has(new URL(target.url).hostname)) {
     await start(opener, [target.url])
-    return 'opened'
+    return { ended: Promise.resolve('opened'), close: () => {} }
   }
   const serving = await handOff(target.url, target.expiresAt, options)
-  let started: { exited: Promise<number> }
   try {
-    started = await start(opener, [serving.address])
+    const { exited } = await start(opener, [serving.address])
+    // An opener that fails has started no browser: nobody will ask.
+    void exited.then((code) => code !== 0 && serving.close())
   } catch (error) {
     serving.close()
     throw error
   }
-  // An opener that fails has started no browser: nobody will ask.
-  void started.exited.then((code) => code !== 0 && serving.close())
-  if (options.background) return 'opened'
-  return (await serving.ended) === 'given' ? 'opened' : 'unclaimed'
+  return {
+    ended: serving.ended.then((how) => (how === 'given' ? 'opened' : 'unopened')),
+    close: serving.close,
+  }
 }

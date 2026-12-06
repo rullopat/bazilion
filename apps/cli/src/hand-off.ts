@@ -1,9 +1,10 @@
 // The hand-off of a one-time sign-in link to a browser that is started with its address as an
 // argument (see sign-in.ts): a server of this process, on a port of its own, that answers once
 // with the link, and only a connection of this user's. The kernel says whose a connection is
-// (/proc/net/tcp); where it does not, the hand-off answers whoever asks. It answers a visit to
-// its own address, not what a page in the browser asks for: a page could not read the link, but
-// it could use it up.
+// (/proc/net/tcp and tcp6): one it does not list is refused, and only where it keeps no such
+// table at all does the hand-off answer whoever asks. It answers a visit to its own address,
+// not what a page in the browser asks for: a page could not read the link, but it could use it
+// up.
 
 import { readFileSync } from 'node:fs'
 import { createServer } from 'node:http'
@@ -70,21 +71,48 @@ export function socketOwner(
   return undefined
 }
 
-/** The user at the other end of a connection this process accepted, where the kernel says. */
-function peerOwner(socket: Socket): number | undefined {
+/** The IPv4 address `address` is or stands for (`::ffff:127.0.0.1`), if any. */
+function asIPv4(address: string): string | undefined {
+  if (!isIPv6(address)) return address
+  return /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(address)?.[1]
+}
+
+/**
+ * Whose a connection is: a user's number; `null` when the kernel's tables do not list it, so
+ * that it is nobody's that could be trusted; `undefined` where the kernel keeps no such table.
+ */
+export type ConnectionOwner = number | null | undefined
+
+/**
+ * The user at the other end of a connection this process accepted. A program reaches an IPv4
+ * address through an IPv4 socket, listed in /proc/net/tcp, or through an IPv6 one, listed in
+ * tcp6 under the address written as IPv6 (`::ffff:…`): both are read, each for its form.
+ */
+export function peerOwner(
+  socket: Pick<Socket, 'remoteAddress' | 'remotePort' | 'localAddress' | 'localPort'>,
+  read: (file: string) => string = (file) => readFileSync(file, 'utf8'),
+): ConnectionOwner {
   const { remoteAddress, remotePort, localAddress, localPort } = socket
-  if (!remoteAddress || !remotePort || !localAddress || !localPort) return undefined
-  let table: string
-  try {
-    table = readFileSync(isIPv6(remoteAddress) ? '/proc/net/tcp6' : '/proc/net/tcp', 'utf8')
-  } catch {
-    return undefined
+  let listed = false
+  const lookUp = (file: string, from: string | undefined, to: string | undefined) => {
+    if (!from || !to || !remotePort || !localPort) return undefined
+    let table: string
+    try {
+      table = read(file)
+    } catch {
+      return undefined
+    }
+    listed = true
+    return socketOwner(table, { address: from, port: remotePort }, { address: to, port: localPort })
   }
-  return socketOwner(
-    table,
-    { address: remoteAddress, port: remotePort },
-    { address: localAddress, port: localPort },
-  )
+  const four = [asIPv4(remoteAddress ?? ''), asIPv4(localAddress ?? '')] as const
+  const six = (address: string | undefined, v4: string | undefined) =>
+    address && isIPv6(address) ? address : v4 && `::ffff:${v4}`
+  const owner =
+    lookUp('/proc/net/tcp', four[0], four[1]) ??
+    lookUp('/proc/net/tcp6', six(remoteAddress, four[0]), six(localAddress, four[1]))
+  if (owner !== undefined) return owner
+  return listed ? null : undefined
 }
 
 /** How a hand-off ended: the browser was given the link, or nobody of this user asked in time. */
@@ -105,7 +133,7 @@ export interface HandOff {
 export function handOff(
   link: string,
   expiresAt: number,
-  options: { ownerOf?: (socket: Socket) => number | undefined; background?: boolean } = {},
+  options: { ownerOf?: (socket: Socket) => ConnectionOwner; background?: boolean } = {},
 ): Promise<HandOff> {
   const ownerOf = options.ownerOf ?? peerOwner
   const { hostname } = new URL(link)

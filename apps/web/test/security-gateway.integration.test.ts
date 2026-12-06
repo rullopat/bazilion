@@ -535,6 +535,12 @@ async function startFakeUpstream(): Promise<FakeUpstream> {
         res.end(JSON.stringify({ error: 'unauthorized' }))
         return
       }
+      // A daemon that cannot say whether it knows a credential.
+      if (req.url === '/api/auth/whoami' && req.headers.authorization === 'Bearer unsure') {
+        res.writeHead(500, { 'content-type': 'application/json' })
+        res.end(JSON.stringify({ error: 'the database is locked' }))
+        return
+      }
       if (req.url === '/api/download') {
         res.writeHead(200, { 'content-type': 'application/octet-stream' })
         res.end('download-proof')
@@ -780,6 +786,14 @@ test('production gateway takes a large body only for a credential the daemon kno
     const small = await upload('Bearer made-up', new Uint8Array(64 * 1024))
     expect(small.status).toBe(200)
     expect(asked()).toHaveLength(4)
+
+    // A daemon that cannot say whether it knows the credential has not said that it does:
+    // its answer is the request's, and the body is not taken.
+    const takenSoFar = taken().length
+    const unsure = await upload('Bearer unsure', large)
+    expect(unsure.status).toBe(500)
+    expect(await unsure.json()).toEqual({ error: 'the database is locked' })
+    expect(taken()).toHaveLength(takenSoFar)
   } finally {
     await proxy.stop()
     await upstream.stop()
@@ -787,32 +801,38 @@ test('production gateway takes a large body only for a credential the daemon kno
 }, 30_000)
 
 test.each([
-  'GET',
-  'POST',
-])('production gateway says that the daemon is away, and prints nothing (%s)', async (method) => {
-  const upstream = await startFakeUpstream()
-  const proxy = await startWeb(upstream.url)
-  try {
-    // Nothing listens at the daemon's address any more: it stopped, or it is starting again.
-    await upstream.stop()
-    const response = await fetch(`${proxy.url}/api/agents`, {
-      method,
-      headers: { authorization: 'Bearer native-fixture', 'content-type': 'application/json' },
-      body: method === 'POST' ? '{}' : undefined,
-    })
-    // The daemon's kind of error, in words a page can show; not this server's own failure.
-    expect(response.status).toBe(502)
-    expect(response.headers.get('cache-control')).toBe('no-store')
-    expect(await response.json()).toEqual({
-      error: 'Bazilion is starting, or its daemon does not answer. Try again in a moment.',
-    })
-    // An open page asks again and again until the daemon is back: each time would be a stack.
-    await proxy.stop()
-    expect(proxy.said()).not.toMatch(/fetch failed|ECONNREFUSED|error/i)
-  } finally {
-    await proxy.stop()
-  }
-}, 30_000)
+  ['GET', undefined],
+  ['POST', '{}'],
+  // A body large enough for the daemon to be asked about the credential first: away then too.
+  ['POST', JSON.stringify({ pad: 'x'.repeat(64 * 1024) })],
+])(
+  'production gateway says that the daemon is away, and prints nothing (%s)',
+  async (method, body) => {
+    const upstream = await startFakeUpstream()
+    const proxy = await startWeb(upstream.url)
+    try {
+      // Nothing listens at the daemon's address any more: it stopped, or it is starting again.
+      await upstream.stop()
+      const response = await fetch(`${proxy.url}/api/agents`, {
+        method,
+        headers: { authorization: 'Bearer native-fixture', 'content-type': 'application/json' },
+        body,
+      })
+      // The daemon's kind of error, in words a page can show; not this server's own failure.
+      expect(response.status).toBe(502)
+      expect(response.headers.get('cache-control')).toBe('no-store')
+      expect(await response.json()).toEqual({
+        error: 'Bazilion is starting, or its daemon does not answer. Try again in a moment.',
+      })
+      // An open page asks again and again until the daemon is back: each time would be a stack.
+      await proxy.stop()
+      expect(proxy.said()).not.toMatch(/fetch failed|ECONNREFUSED|error/i)
+    } finally {
+      await proxy.stop()
+    }
+  },
+  30_000,
+)
 
 test('fresh install exchanges the bootstrap credential for a session without a CLI prerequisite', async () => {
   const port = await findFreePort()
@@ -1027,6 +1047,33 @@ test.each([
     // A session of one address is not read at the other.
     expect((await whoami(local, device.cookies)).status).toBe(401)
     expect((await whoami(remote, computer.cookies)).status).toBe(401)
+
+    // A signed-in page sends a large body at either address: the daemon is asked about the
+    // session with the cookies of the address the request came by, says it knows it, and the
+    // body reaches it (which has no such route). A session of the other address is refused.
+    const large = JSON.stringify({ pad: 'x'.repeat(64 * 1024) })
+    const upload = (
+      headers: Record<string, string>,
+      origin: string,
+      cookies: string[],
+      csrfCookie: string,
+    ) =>
+      rawRequest(site, '/api/no-such-route', {
+        method: 'POST',
+        headers: {
+          ...headers,
+          origin,
+          cookie: sent(cookies),
+          'x-bazilion-csrf': cookieValue(cookies, csrfCookie),
+          'content-type': 'application/json',
+        },
+        body: large,
+      })
+    expect((await upload(remote, PUBLIC_ORIGIN, device.cookies, '__Host-bz_csrf')).status).toBe(404)
+    expect((await upload(local, site.url, computer.cookies, 'bz_csrf_dev')).status).toBe(404)
+    expect((await upload(remote, PUBLIC_ORIGIN, computer.cookies, 'bz_csrf_dev')).status).not.toBe(
+      404,
+    )
 
     // A device of the tailnet that names this computer through the gateway is not this
     // computer: what the gateway passes on always says it was passed on.

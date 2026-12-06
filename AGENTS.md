@@ -50,8 +50,10 @@ There is no build step for development: `tsx` runs the TypeScript directly.
   stopping is no failure of its own, so it cuts the browser's answer and says nothing.
   `bazilion dashboard` starts
   the daemon and the web server and carries updates out (`src/update.ts`); `src/mac-app.ts` and
-  `src/linux-service.ts` make the background service. A one-time sign-in link is never the
-  argument of a command, which every user of the computer reads (`src/sign-in.ts`): keep it so.
+  `src/linux-service.ts` make the background service. The one-time sign-in link of a web UI
+  on this computer is not the argument of a command, which every user of the computer reads
+  (`src/sign-in.ts`, `src/hand-off.ts`): keep it so, and keep the hand-off refusing a
+  connection the kernel does not say is this user's.
 - `apps/web`: TanStack Start and React. `src/start.ts` checks Host/Origin and CSRF for every
   request; `src/routes/api/$.ts` forwards `/api/*` to the daemon and caps request bodies (64 KiB
   without a credential, 64 MiB with one the daemon knows, which it asks before it takes the

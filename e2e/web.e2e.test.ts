@@ -245,32 +245,33 @@ test('`bazilion open` signs a browser in without a token, once per link', async 
 
 // On a Mac `bazilion open` tells the system to open the link, which would open the browser of
 // whoever runs the tests: there the hand-off is tested apart (apps/cli/test/sign-in.test.ts).
-test.skipIf(process.platform !== 'linux')(
-  '`bazilion open` starts the browser with an address that holds no code, and that signs it in',
-  async () => {
+// `bazilion dashboard` beside a Bazilion that runs starts nothing and ends, like `open`.
+test.skipIf(process.platform !== 'linux').each(['open', 'dashboard'])(
+  '`bazilion %s` starts the browser with an address that holds no code, and that signs it in',
+  async (command) => {
     const cli = join(import.meta.dirname, '..', 'apps', 'cli', 'dist', 'cli.js')
     const folder = mkdtempSync(join(tmpdir(), 'baz-open-'))
     const context = await browser.newContext()
     try {
       // A browser command that writes down what it was started with.
       const started = join(folder, 'started')
-      const command = join(folder, 'browser.sh')
+      const browserCommand = join(folder, 'browser.sh')
       writeFileSync(
-        command,
+        browserCommand,
         `#!/bin/sh\nprintf '%s' "$1" > ${started}.part && mv ${started}.part ${started}\n`,
       )
-      chmodSync(command, 0o755)
+      chmodSync(browserCommand, 0o755)
       const opening = spawn(
         process.execPath,
         [
           cli,
-          'open',
+          command,
           '--port',
           new URL(instance.web).port,
           '--daemon-port',
           new URL(instance.daemon).port,
         ],
-        { env: { ...process.env, BAZILION_HOME: instance.home, BROWSER: command } },
+        { env: { ...process.env, BAZILION_HOME: instance.home, BROWSER: browserCommand } },
       )
       let said = ''
       opening.stdout.on('data', (text) => {
@@ -284,6 +285,9 @@ test.skipIf(process.platform !== 'linux')(
       const address = readFileSync(started, 'utf8')
       expect(address).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/$/)
       expect(new URL(address).port).not.toBe(new URL(instance.web).port)
+      // It waits for the browser it started: it has not ended, and the address answers.
+      await new Promise((resolve) => setTimeout(resolve, 1_000))
+      expect(opening.exitCode, said).toBeNull()
 
       // The browser that was started opens it, and is signed in.
       const page = await context.newPage()
