@@ -948,10 +948,9 @@ test('a reader who scrolled up is offered the way down: to the end, or to the fi
   const before = await log.locator('[data-message]').count()
   const stayedAt = await log.evaluate((el) => el.scrollTop)
   await instance.chat(ids.mira, 'A note for later: the printer wants the files by Friday.')
-  await pw(toTheNew).toBeVisible({ timeout: 10_000 })
-  const added = (await log.locator('[data-message]').count()) - before
-  expect(added).toBeGreaterThan(0)
-  await pw(toTheNew).toHaveText(added === 1 ? '1 new message' : `${added} new messages`)
+  // The message and its answer: the page may hear of them one after the other.
+  await pw(toTheNew).toHaveText('2 new messages', { timeout: 10_000 })
+  expect(await log.locator('[data-message]').count()).toBe(before + 2)
   // (The browser keeps what is in view where it was while a message above it changes height.)
   expect(Math.abs((await log.evaluate((el) => el.scrollTop)) - stayedAt)).toBeLessThan(30)
   expect(await left()).toBeGreaterThan(view / 2)
