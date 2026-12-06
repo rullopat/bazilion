@@ -88,6 +88,9 @@ wait_until() { # seconds, description, command…
 answers() { curl -sf -o /dev/null "$web/login"; }
 down() { ! curl -s -o /dev/null "$web/login"; }
 daemon_down() { ! curl -s -o /dev/null "http://127.0.0.1:${daemon_port}/api/health"; }
+# How many browsers are signed in, and whether one more is than before.
+browser_sessions() { bazilion session list | grep -c 'last seen' || true; }
+signed_in_since() { [ "$(browser_sessions)" -gt "$1" ]; }
 # A sign-in link signs a browser in once: then it is refused.
 check_link() {
   local link="$1" jar="${scratch}/cookies"
@@ -212,10 +215,16 @@ if [ "$(uname -s)" = Darwin ]; then
 
   if [ "${SKIP_OPENING_APP:-}" != 1 ]; then
     step "the app starts a stopped Bazilion"
+    sessions_before="$(browser_sessions)"
     launchctl kill SIGTERM "$service"
     wait_until 30 "Bazilion did not stop" down
     open -a "$app"
     wait_until 120 "opening the app did not start Bazilion" answers
+
+    # The app runs `bazilion open`, which has the system open the sign-in link: the browser that
+    # opens trades it for a session.
+    step "the app opens the browser signed in"
+    wait_until 120 "the browser the app opened was not signed in" signed_in_since "$sessions_before"
   fi
 
   step "a crash is restarted"
