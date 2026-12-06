@@ -1961,6 +1961,16 @@ test('an Agent writes a skill for itself: its next turn has it, Skills says who 
     // It is Scout's, and nobody else's; the instructions of its next turn hold it.
     expect(await attachedTo(ids.scout)).toContain(DEMO_WRITTEN_SKILL)
     expect(await attachedTo(ids.sage)).not.toContain(DEMO_WRITTEN_SKILL)
+    // Its last words are on the page before its turn is over, and the daemon says nothing of a
+    // next turn while one runs.
+    await pw
+      .poll(async () => {
+        const { agents } = await instance.api<{ agents: { agentId: string; working: boolean }[] }>(
+          '/api/activity',
+        )
+        return agents.find((agent) => agent.agentId === ids.scout)?.working
+      })
+      .toBe(false)
     const context = await instance.api<{ skills: { entries: { name: string }[] } }>(
       `/api/agents/${ids.scout}/chat/context`,
     )
