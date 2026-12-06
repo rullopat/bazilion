@@ -11,7 +11,8 @@ import * as results from '../../src/core/repos/results.ts'
 import { questionRegistry } from '../../src/lib/questions.ts'
 import { setTelegramLive } from '../../src/lib/telegram/live.ts'
 import { _resetMirrorForTest, mirrorAgentTurnFrame } from '../../src/lib/telegram/mirror.ts'
-import { _resetOutboundQueueForTest } from '../../src/lib/telegram/outbound-queue.ts'
+import { _resetOutboundQueueForTest, outboundSent } from '../../src/lib/telegram/outbound-queue.ts'
+import { _resetReactionsForTest, reactSeen } from '../../src/lib/telegram/reactions.ts'
 import { makeTestEnv, type TestEnv } from '../core/helpers.ts'
 
 const CHAT_ID = -1003964430972
@@ -88,6 +89,7 @@ afterEach(() => {
   vi.restoreAllMocks()
   setTelegramLive(null)
   _resetMirrorForTest()
+  _resetReactionsForTest()
   _resetOutboundQueueForTest()
 })
 
@@ -114,6 +116,33 @@ describe('mirrorAgentTurnFrame', () => {
       event: { type: 'assistant_message', text: 'hello' },
     })
     expect(sends.length).toBe(0)
+  })
+
+  test('the reply goes out before the 👀 on the message it answers is taken off', async () => {
+    const order: string[] = []
+    const api = {
+      ...makeApi().api,
+      async sendMessage(_chatId: number, text: string) {
+        order.push(`reply: ${text}`)
+        return { message_id: 1 }
+      },
+      async setMessageReaction(_chatId: number, messageId: number, reaction: unknown[]) {
+        order.push(`${reaction.length > 0 ? '👀 on' : '👀 off'} ${messageId}`)
+        return true
+      },
+    }
+    useLive(api)
+    const a = spawnAgent(env.db, env.paths, { profileId: 'base', teamId: env.teamId, name: 'r1' })
+    agentRepo.setTelegramTopicId(env.db, a.id, 42)
+
+    reactSeen(a.id, CHAT_ID, 7)
+    await outboundSent()
+    await mirrorAgentTurnFrame(a.id, {
+      kind: 'event',
+      event: { type: 'assistant_message', text: 'done' },
+    })
+    await outboundSent()
+    expect(order).toEqual(['👀 on 7', 'reply: done', '👀 off 7'])
   })
 
   test('nothing is sent once the bot has stopped', async () => {

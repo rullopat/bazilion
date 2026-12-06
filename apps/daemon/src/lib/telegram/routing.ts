@@ -13,6 +13,13 @@
 // it, so an Agent's queue takes its messages in the order they were sent. Until such a message
 // has joined the queue its update is kept (HELD_UPDATES_KEY), and the bot takes it up again when
 // it starts, as Telegram would have sent it again.
+//
+// What the router posts itself (the answer to a command, a notice) joins the group's outbound
+// queue, and the update loop does not wait for it there: while the queue is long, or held by a
+// 429, the next tap, command or message is taken at once. Only a command that makes or closes a
+// topic waits for that call's turn, as its answer says how it went. The answer to a button tap
+// (`answerCallbackQuery`) posts nothing in the group and is expected within seconds: it goes
+// straight to Telegram.
 
 import type { Agent, Attachment } from '@bazilion/api-types'
 import type { CallbackQuery, InlineKeyboardMarkup, Message, Update, User } from 'grammy/types'
@@ -26,10 +33,11 @@ import { dispatchCommand, parseCommand } from './commands/index.ts'
 import { namePrompt, SPAWN_PROFILE_CALLBACK_PREFIX, spawnAndBind } from './commands/spawn.ts'
 import { SPAWN_TEAM_CALLBACK_PREFIX, spawnTeamAndBind } from './commands/spawn-team.ts'
 import type { CommandApi, CommandResult } from './commands/types.ts'
-import { HELD_UPDATES_KEY, MIGRATED_CHAT_KEY, readServiceTopicId } from './config.ts'
+import { HELD_UPDATES_KEY, MIGRATED_CHAT_KEY, readServiceTopicId, redactToken } from './config.ts'
 import { htmlEscape } from './html.ts'
 import { downloadMediaBytes, extractMedia } from './media.ts'
 import { isTelegramSenderAllowed } from './origin.ts'
+import { enqueueOutbound, OutboundDropped } from './outbound-queue.ts'
 import {
   answerActionFromTelegram,
   answerFromTelegram,
@@ -186,8 +194,8 @@ export async function routeUpdate(deps: RouterDeps, update: Update): Promise<Rou
   }
   if (!allowedSender(deps.db, m.from)) {
     if (shouldNotifyUnauthorized(m.from.id)) {
-      await deps.api.sendMessage(
-        deps.chatId,
+      send(
+        deps,
         `You're not authorized to use this bot. Ask the owner to run /allow ${m.from.id}.`,
         { message_thread_id: threadId ?? undefined },
       )
@@ -198,7 +206,7 @@ export async function routeUpdate(deps: RouterDeps, update: Update): Promise<Rou
   // A reply to a request for a secret may hold it: it is removed and never reaches the Agent.
   if (isSecretPromptReply(m)) {
     await deps.api.deleteMessage?.(deps.chatId, m.message_id).catch(() => undefined)
-    await reply(
+    reply(
       deps,
       threadId ?? undefined,
       'That reply was not passed on, and it was deleted if the bot could: a Telegram message is not private. Store the secret in Bazilion or with bazilion agent secret set.',
@@ -208,7 +216,7 @@ export async function routeUpdate(deps: RouterDeps, update: Update): Promise<Rou
   // A reply to a waiting question answers it instead of queueing behind the turn that asks.
   const replied = questionReply(m)
   if (replied && m.text && !parseCommand(m.text)) {
-    await reply(
+    reply(
       deps,
       threadId ?? undefined,
       answerFromTelegram(
@@ -227,8 +235,8 @@ export async function routeUpdate(deps: RouterDeps, update: Update): Promise<Rou
 
   const agent = agentRepo.findByTelegramTopicId(deps.db, threadId)
   if (!agent) {
-    await deps.api.sendMessage(
-      deps.chatId,
+    send(
+      deps,
       "This topic isn't bound to a bazilion agent. Run /talk &lt;agent&gt; in the ⚙ bazilion topic to bind one.",
       { message_thread_id: threadId, parse_mode: 'HTML' },
     )
@@ -260,8 +268,8 @@ async function handleUnpaired(
         username: from.username ?? null,
         label,
       })
-    await deps.api.sendMessage(
-      deps.chatId,
+    send(
+      deps,
       paired
         ? '🔐 Telegram owner paired. Other people need /allow from you before they can use the bot.'
         : 'Pairing was not accepted. Generate a fresh code in authenticated Bazilion settings.',
@@ -270,8 +278,8 @@ async function handleUnpaired(
     return paired ? { kind: 'paired_owner', userId: from.id } : { kind: 'pairing_required' }
   }
   if (shouldNotifyUnauthorized(from.id)) {
-    await deps.api.sendMessage(
-      deps.chatId,
+    send(
+      deps,
       'Telegram is not paired. Generate a one-time owner code in authenticated Bazilion settings.',
       { message_thread_id: threadId ?? undefined },
     )
@@ -342,7 +350,7 @@ async function takeIn(
       : null
     if (downloaded && !downloaded.ok && downloaded.stopped) return false
     if (!downloaded?.ok) {
-      await reply(
+      reply(
         deps,
         topicId,
         'The attachment could not be downloaded, so this message was not queued. Send it again.',
@@ -372,7 +380,7 @@ async function takeIn(
       deps,
     )
   } catch (error) {
-    await reply(
+    reply(
       deps,
       topicId,
       error instanceof userQueue.QueueCapacityError
@@ -432,7 +440,7 @@ async function handleServiceChat(deps: RouterDeps, m: Message, from: User): Prom
   }
 
   if (!parsed) {
-    await deps.api.sendMessage(deps.chatId, 'Run /help for the command list.', {
+    send(deps, 'Run /help for the command list.', {
       message_thread_id: m.message_thread_id ?? undefined,
       parse_mode: 'HTML',
     })
@@ -446,15 +454,15 @@ async function handleServiceChat(deps: RouterDeps, m: Message, from: User): Prom
   )
 
   if ('unknown' in result) {
-    await deps.api.sendMessage(
-      deps.chatId,
+    send(
+      deps,
       `Unknown command <code>/${htmlEscape(parsed.name)}</code>. Run /help for the command list.`,
       { message_thread_id: m.message_thread_id ?? undefined, parse_mode: 'HTML' },
     )
     return { kind: 'service_unknown_command', name: parsed.name }
   }
 
-  await sendCommandResult(deps, m.message_thread_id ?? undefined, result)
+  sendCommandResult(deps, m.message_thread_id ?? undefined, result)
   return { kind: 'service_command', name: parsed.name, handled: true }
 }
 
@@ -481,15 +489,15 @@ async function handleAgentTopicCommand(
   )
 
   if ('unknown' in result) {
-    await deps.api.sendMessage(
-      deps.chatId,
+    send(
+      deps,
       `Unknown command <code>/${htmlEscape(name)}</code> for this topic. Run /help for the command list.`,
       { message_thread_id: topicId, parse_mode: 'HTML' },
     )
     return { kind: 'agent_topic_unknown_command', agentId: agent.id, topicId, name }
   }
 
-  await sendCommandResult(deps, topicId, result)
+  sendCommandResult(deps, topicId, result)
   return { kind: 'agent_topic_command', agentId: agent.id, topicId, name, handled: true }
 }
 
@@ -500,8 +508,8 @@ async function handleGeneral(deps: RouterDeps): Promise<RouteOutcome> {
     return { kind: 'general_redirect', suppressed: true }
   }
   _lastGeneralRedirectByChat.set(deps.chatId, now)
-  await deps.api.sendMessage(
-    deps.chatId,
+  send(
+    deps,
     'Commands run in the ⚙ bazilion topic, not in General. Pop over there and try /help.',
     // No message_thread_id — Telegram rejects message_thread_id=1 for General.
     {},
@@ -521,8 +529,8 @@ async function resumePendingSpawn(
 ): Promise<RouteOutcome> {
   const profile = profileRepo.get(deps.db, profileId)
   if (!profile) {
-    await deps.api.sendMessage(
-      deps.chatId,
+    send(
+      deps,
       `Agent template <code>${htmlEscape(profileId)}</code> was removed while waiting for the name — start over with /spawn.`,
       { message_thread_id: m.message_thread_id ?? undefined, parse_mode: 'HTML' },
     )
@@ -538,7 +546,7 @@ async function resumePendingSpawn(
     profile,
     rawName.trim(),
   )
-  await sendCommandResult(deps, m.message_thread_id ?? undefined, result)
+  sendCommandResult(deps, m.message_thread_id ?? undefined, result)
   return { kind: 'spawn_name_input', profileId, spawned: true }
 }
 
@@ -584,7 +592,7 @@ async function routeCallback(deps: RouterDeps, q: CallbackQuery): Promise<RouteO
       templateId,
       null,
     )
-    await sendCommandResult(deps, q.message?.message_thread_id ?? undefined, result)
+    sendCommandResult(deps, q.message?.message_thread_id ?? undefined, result)
     return { kind: 'callback_spawn_team', templateId }
   }
 
@@ -610,42 +618,60 @@ async function routeCallback(deps: RouterDeps, q: CallbackQuery): Promise<RouteO
 
   // Update the picker message in place — buttons go away, prompt appears.
   if (q.message) {
-    await deps.api
-      .editMessageText(deps.chatId, q.message.message_id, namePrompt(profile), {
+    const picker = q.message
+    void enqueueOutbound(deps.chatId, () =>
+      deps.api.editMessageText(deps.chatId, picker.message_id, namePrompt(profile), {
+        parse_mode: 'HTML',
+      }),
+    ).catch((e) => {
+      if (e instanceof OutboundDropped) return
+      // Editing can fail if the message was deleted or is too old; fall
+      // back to a fresh prompt message so the user still sees it.
+      console.warn(
+        'telegram: editMessageText for spawn picker failed, sending fresh prompt:',
+        e instanceof Error ? e.message : String(e),
+      )
+      send(deps, namePrompt(profile), {
+        ...(picker.message_thread_id !== undefined
+          ? { message_thread_id: picker.message_thread_id }
+          : {}),
         parse_mode: 'HTML',
       })
-      .catch((e) => {
-        // Editing can fail if the message was deleted or is too old; fall
-        // back to a fresh prompt message so the user still sees it.
-        console.warn(
-          'telegram: editMessageText for spawn picker failed, sending fresh prompt:',
-          e instanceof Error ? e.message : String(e),
-        )
-        return deps.api.sendMessage(deps.chatId, namePrompt(profile), {
-          ...(q.message?.message_thread_id !== undefined
-            ? { message_thread_id: q.message.message_thread_id }
-            : {}),
-          parse_mode: 'HTML',
-        })
-      })
+    })
   }
 
   await deps.api.answerCallbackQuery(q.id, {}).catch(() => undefined)
   return { kind: 'callback_spawn_profile', profileId: profile.id }
 }
 
-function reply(deps: RouterDeps, threadId: number | undefined, text: string): Promise<unknown> {
-  return deps.api
-    .sendMessage(deps.chatId, text, threadId !== undefined ? { message_thread_id: threadId } : {})
-    .catch(() => undefined)
+/**
+ * Post a message of the router's own. It joins the group's outbound queue, ahead of verbose
+ * lines and behind what was queued before it, keeps to Telegram's pace there and goes again
+ * after a 429. Nobody waits for it here; one Telegram refuses is logged.
+ */
+function send(deps: RouterDeps, text: string, opts: Parameters<ReplyApi['sendMessage']>[2]): void {
+  void enqueueOutbound(deps.chatId, () => deps.api.sendMessage(deps.chatId, text, opts)).catch(
+    (e) => {
+      // One still waiting when the bot stopped was never sent; that is no failure.
+      if (e instanceof OutboundDropped) return
+      console.error(
+        'telegram: a message of the bot could not be sent:',
+        redactToken(e instanceof Error ? e.message : String(e)),
+      )
+    },
+  )
 }
 
-async function sendCommandResult(
+function reply(deps: RouterDeps, threadId: number | undefined, text: string): void {
+  send(deps, text, threadId !== undefined ? { message_thread_id: threadId } : {})
+}
+
+function sendCommandResult(
   deps: RouterDeps,
   threadId: number | undefined,
   result: CommandResult,
-): Promise<void> {
-  await deps.api.sendMessage(deps.chatId, result.text, {
+): void {
+  send(deps, result.text, {
     ...(threadId !== undefined ? { message_thread_id: threadId } : {}),
     ...(result.parseMode ? { parse_mode: result.parseMode } : {}),
     ...(result.disableWebPagePreview ? { disable_web_page_preview: true } : {}),

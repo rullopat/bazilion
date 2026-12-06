@@ -8,8 +8,17 @@
 //
 // Several messages can wait in the queue while a turn runs; each gets its own 👀 and they all
 // clear on the next reply. Reaction failures are silent — the indicator is cosmetic.
+//
+// A reaction is a call in the group like any other, so it goes through the group's outbound
+// queue: it counts in Telegram's pace, and after a 429 it is made again rather than lost, since
+// a removal that never went out would leave its 👀 on the message for good. It waits like a
+// verbose line (`background`), so it never takes the place of a reply, a prompt or an answer.
+// When the bot stops it goes the way of everything that waits: dropped on a disconnect, sent
+// while the daemon stops.
 
-import { telegramLive } from './live.ts'
+import type { ReactionType } from 'grammy/types'
+import { type TelegramLive, telegramLive } from './live.ts'
+import { enqueueOutbound } from './outbound-queue.ts'
 
 const SEEN_EMOJI = '👀'
 
@@ -23,10 +32,6 @@ const _pendingByAgent = new Map<string, Pending[]>()
 /**
  * React with 👀 to the user's message + track it so `clearReactionsFor`
  * can remove it when the reply lands. No-op when the bot isn't running.
- *
- * Fired directly (not through the per-supergroup outbound queue) because
- * reactions are cheap, cosmetic, and shouldn't compete with sendMessage
- * for the per-chat rate budget. Failures are silently swallowed.
  */
 export function reactSeen(agentId: string, chatId: number, messageId: number): void {
   const live = telegramLive()
@@ -34,15 +39,12 @@ export function reactSeen(agentId: string, chatId: number, messageId: number): v
   const list = _pendingByAgent.get(agentId) ?? []
   list.push({ chatId, messageId })
   _pendingByAgent.set(agentId, list)
-  void live.api
-    .setMessageReaction(chatId, messageId, [{ type: 'emoji', emoji: SEEN_EMOJI }])
-    .catch(() => undefined)
+  react(live, chatId, messageId, [{ type: 'emoji', emoji: SEEN_EMOJI }])
 }
 
 /**
- * Clear every pending 👀 for this agent. Called by the mirror when the
- * first assistant_message / error / fatal frame goes out, so the user sees
- * their reaction clear at the same moment the reply appears.
+ * Clear every pending 👀 for this agent. Called by the mirror once the first
+ * assistant_message / error / fatal frame is queued, so each goes after the reply it waited for.
  */
 export function clearReactionsFor(agentId: string): void {
   const list = _pendingByAgent.get(agentId)
@@ -50,9 +52,19 @@ export function clearReactionsFor(agentId: string): void {
   _pendingByAgent.delete(agentId)
   const live = telegramLive()
   if (!live) return
-  for (const { chatId, messageId } of list) {
-    void live.api.setMessageReaction(chatId, messageId, []).catch(() => undefined)
-  }
+  for (const { chatId, messageId } of list) react(live, chatId, messageId, [])
+}
+
+/** Queue a message's reactions behind everything else that waits. Never rejects. */
+function react(
+  live: TelegramLive,
+  chatId: number,
+  messageId: number,
+  reaction: ReactionType[],
+): void {
+  void enqueueOutbound(chatId, () => live.api.setMessageReaction(chatId, messageId, reaction), {
+    background: true,
+  }).catch(() => undefined)
 }
 
 /** Drop all pending reactions (test cleanup). */

@@ -89,9 +89,6 @@ export function mirrorAgentTurnFrame(agentId: string, frame: ChatFrame): Promise
     return settled(sends)
   }
 
-  // The agent is replying: the reply replaces the 👀 on the user's messages.
-  if (isReplyFrame(frame)) clearReactionsFor(agent.id)
-
   // Only the agent's own reply is Markdown (rendered to Telegram HTML like the web UI).
   // Scaffolding lines may contain bare `<`/`>`, so they go out as plain text.
   const isAssistant = frame.kind === 'event' && frame.event.type === 'assistant_message'
@@ -124,6 +121,9 @@ export function mirrorAgentTurnFrame(agentId: string, frame: ChatFrame): Promise
       ),
     )
   }
+  // The agent is replying: the reply replaces the 👀 on the user's messages. They are taken off
+  // once the reply is queued, so that it goes out first.
+  if (isReplyFrame(frame)) clearReactionsFor(agent.id)
   return settled(sends)
 }
 

@@ -1,7 +1,8 @@
 // Per-supergroup outbound queue.
 //
-// Everything the bot posts in the group (replies, files, prompts, edits, topic renames) goes
-// through here, one call at a time per chat, at the pace Telegram gives bots in its FAQ
+// What the bot posts or changes in the group (replies, files, prompts, edits, the answers to
+// commands, new topics and topic renames, reactions) goes through here, one call at a time per
+// chat, at the pace Telegram gives bots in its FAQ
 // (https://core.telegram.org/bots/faq#my-bot-is-hitting-limits-how-do-i-avoid-this): no more
 // than one message a second in a chat, and no more than 20 messages a minute in a group.
 //
@@ -9,9 +10,10 @@
 // until the `retry_after` it gives has passed, and the call that got it goes again first. It is
 // never dropped. A call that fails any other way rejects to its caller.
 //
-// Verbose lines (`background`) give way: a waiting reply, prompt, file or edit goes first, and
-// they take at most an even share of the group's minute (one every 60 s / 20 = 3 s), so verbose
-// lines alone never keep a reply waiting longer than that for a place in the group's budget.
+// Verbose lines and reactions (`background`) give way: a waiting reply, prompt, file, edit or
+// answer goes first, and they take at most an even share of the group's minute (one every
+// 60 s / 20 = 3 s), so they alone never keep a reply waiting longer than that for a place in the
+// group's budget.
 
 /** How fast the bot may post: Telegram's limits, given in the FAQ above. */
 interface OutboundPace {
@@ -70,8 +72,8 @@ function getQueue(chatId: number): ChatQueue {
  *
  *   await enqueueOutbound(chatId, () => bot.api.sendMessage(chatId, body, opts))
  *
- * Calls for the same chat run one at a time, in the order they were queued, verbose lines
- * (`background: true`) after every other call that waits.
+ * Calls for the same chat run one at a time, in the order they were queued, verbose lines and
+ * reactions (`background: true`) after every other call that waits.
  */
 export function enqueueOutbound<T>(
   chatId: number,

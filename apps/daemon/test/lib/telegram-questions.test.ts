@@ -9,7 +9,7 @@ import * as acl from '../../src/core/repos/telegram-acl.ts'
 import * as userQueue from '../../src/core/repos/user-queue.ts'
 import { questionRegistry } from '../../src/lib/questions.ts'
 import { setTelegramLive, type TelegramLive } from '../../src/lib/telegram/live.ts'
-import { _resetOutboundQueueForTest } from '../../src/lib/telegram/outbound-queue.ts'
+import { _resetOutboundQueueForTest, outboundSent } from '../../src/lib/telegram/outbound-queue.ts'
 import {
   _resetQuestionPromptsForTest,
   sendQuestionPrompt,
@@ -141,6 +141,7 @@ test('a question goes to its topic with one button per choice and settles into t
 test('a reply to the prompt answers with text instead of queueing', async () => {
   const { result } = await ask()
   expect(await route(text('YAML, please', 50))).toEqual({ kind: 'question_answer' })
+  await outboundSent()
   expect(await result).toMatchObject({
     kind: 'answer',
     answers: [{ kind: 'text', text: 'YAML, please' }],
@@ -285,6 +286,7 @@ test('a secret request asks for no value here, says its hosts, and a reply to it
     ...text('ghp_pasted_here', 50),
   } as Update)
   expect(outcome).toEqual({ kind: 'question_answer' })
+  await outboundSent()
   expect(deleted).toEqual([70])
   expect(replies.at(-1)?.text).toMatch(/not passed on/)
   expect(userQueue.list(env.db, agentId).items).toEqual([])
