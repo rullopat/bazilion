@@ -1,5 +1,0 @@
----
-"bazilion": minor
----
-
-Changed: **a conversation that was summarized opens at what was kept, and the messages before it are a line each time.** Until now a conversation showed every message it ever held, the summarized ones above a divider: a long one took long to open, and what the Agent still reads as it was written started somewhere in the middle. It now opens with the messages the latest summary kept, under the line with **Show the summary**. What came before is one line for each time older messages were summarized, **Earlier messages** with from when to when and how many, and **Show them** reads those messages then and puts them under their line, with the summary that replaced them at their end; **Hide them** takes them away. Nothing is lost: they stay in the conversation's file, the Agent rereads them as before, and search finds them and opens the conversation on the message found, with the earlier ones shown. An earlier conversation you read opens the same way. **Edit** is offered on your last message when it is among the messages the conversation opened with. The terminal is unchanged: `bazilion conversation show` prints the whole conversation.
