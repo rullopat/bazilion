@@ -100,6 +100,35 @@ export const ToTheEnd = memo(function ToTheEnd({
     }
   }, [log, measure])
 
+  // On its way to the end after the button was pressed, the transcript follows it already. A
+  // reader who stops it on the way (the wheel, a finger put down, the scroll bar taken) is where
+  // they stopped, and follows nothing from there.
+  const onTheWay = useRef<(() => void) | null>(null)
+  useEffect(() => () => onTheWay.current?.(), [])
+  function watchTheWay(element: HTMLElement) {
+    onTheWay.current?.()
+    const over = () => {
+      element.removeEventListener('wheel', stopped)
+      element.removeEventListener('touchstart', stopped)
+      element.removeEventListener('pointerdown', stopped)
+      element.removeEventListener('scroll', arrived)
+      onTheWay.current = null
+    }
+    const stopped = () => {
+      over()
+      atEnd.current = isAtEnd(element)
+      measure()
+    }
+    const arrived = () => {
+      if (isAtEnd(element)) over()
+    }
+    element.addEventListener('wheel', stopped, { passive: true })
+    element.addEventListener('touchstart', stopped, { passive: true })
+    element.addEventListener('pointerdown', stopped)
+    element.addEventListener('scroll', arrived, { passive: true })
+    onTheWay.current = over
+  }
+
   if (!shown.away && shown.unread === 0) return null
 
   function go() {
@@ -117,9 +146,11 @@ export const ToTheEnd = memo(function ToTheEnd({
       const top = first.getBoundingClientRect().top - element.getBoundingClientRect().top - above
       element.scrollTo({ top: element.scrollTop + top, behavior: 'smooth' })
     } else {
-      // From here on they follow the end, also while the transcript is on its way there.
+      // From here on they follow the end, also while the transcript is on its way there: what
+      // comes in meanwhile is not left below them.
       atEnd.current = true
       element.scrollTo({ top: element.scrollHeight, behavior: 'smooth' })
+      watchTheWay(element)
     }
     measure()
   }

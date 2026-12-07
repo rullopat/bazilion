@@ -1,8 +1,8 @@
-// When a reader follows the end of a conversation: they are there, or on their way down; they
-// leave it by going up, by however little.
+// When a reader follows the end of a conversation: they are in its reach, or on their way down;
+// they leave it by going up out of its reach.
 
 import { expect, test } from 'vitest'
-import { followsAfterMove, isAtEnd, topAfterMove } from '../src/lib/transcript-scroll.ts'
+import { followsAfterMove, isAtEnd, topAfterMove, wentUp } from '../src/lib/transcript-scroll.ts'
 
 /** A view 600 high over a transcript, scrolled to `top`: its end is at `height - 600`. */
 const log = (height: number, top: number) =>
@@ -15,12 +15,18 @@ test('arriving at the end, a reader follows it, whatever they did before', () =>
   expect(followsAfterMove(log(2_000, 1_380), 1_300, false)).toBe(true)
 })
 
-test('going up is leaving the end, by however little', () => {
+test('going up out of reach of the end is leaving it', () => {
   expect(followsAfterMove(log(2_000, 1_200), 1_400, true)).toBe(false)
-  // Ten pixels: still in reach of the end, and no longer following it. What comes in next
-  // would otherwise take them back down, and they could not go up while a reply is written.
-  expect(followsAfterMove(log(2_000, 1_390), 1_400, true)).toBe(false)
   expect(followsAfterMove(log(2_000, 300), 1_200, false)).toBe(false)
+})
+
+test('a few lines up, still in reach of the end, a reader has not left it', () => {
+  // A hand that brushed the trackpad is not a reader who went away: what comes in an hour
+  // later is still followed. It is a move up all the same, which nothing undoes while it lasts.
+  expect(followsAfterMove(log(2_000, 1_390), 1_400, true)).toBe(true)
+  expect(wentUp(log(2_000, 1_390), 1_400)).toBe(true)
+  expect(wentUp(log(2_000, 1_400), 1_400)).toBe(false)
+  expect(wentUp(log(2_000, 1_450), 1_400)).toBe(false)
 })
 
 test('a view that went up with the end itself has left nothing', () => {
@@ -49,8 +55,9 @@ test('a step up of less than a pixel is no move, and the next one adds to it', (
   expect(topAfterMove(log(2_000, 1_399.5), 1_400)).toBe(1_400)
   expect(followsAfterMove(log(2_000, 1_399), 1_400, true)).toBe(true)
   expect(topAfterMove(log(2_000, 1_399), 1_400)).toBe(1_400)
-  // A third half: a pixel and a half from where they were, and they have left.
-  expect(followsAfterMove(log(2_000, 1_398.5), 1_400, true)).toBe(false)
+  expect(wentUp(log(2_000, 1_399), 1_400)).toBe(false)
+  // A third half: a pixel and a half from where they were, and that is a move up.
+  expect(wentUp(log(2_000, 1_398.5), 1_400)).toBe(true)
   expect(topAfterMove(log(2_000, 1_398.5), 1_400)).toBe(1_398.5)
 })
 

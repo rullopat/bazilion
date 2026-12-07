@@ -75,11 +75,12 @@ beforeAll(async () => {
         match: /write the plan out at length/i,
         steps: () => [{ text: WRITTEN_OUT, every: 40, words: 40 }],
       },
-      // Longer and slower: time for a reader to do something while it is written.
+      // Longer, and a few words in every frame: time for a reader to do something while it is
+      // written, with the page drawn again all the while.
       {
         match: /write the plan out three times/i,
         steps: () => [
-          { text: [WRITTEN_OUT, WRITTEN_OUT, WRITTEN_OUT].join('\n\n'), every: 60, words: 30 },
+          { text: [WRITTEN_OUT, WRITTEN_OUT, WRITTEN_OUT].join('\n\n'), every: 15, words: 8 },
         ],
       },
       // A step with thirty lines to show when it is opened.
@@ -1186,24 +1187,42 @@ test('a reader who scrolled up is offered the way down: to the end, or to the fi
   expect(session.problems).toEqual([])
 })
 
-/** An Agent of the Launch Team that has said nothing yet, its conversation open (in a tall window unless said). */
-async function newWriter(name: string, window = { width: 1440, height: 900 }) {
+/**
+ * An Agent of the Launch Team that has said nothing yet, its conversation open (in a tall window
+ * unless said), for `run`. It is gone afterwards, whatever `run` did: a turn still running is
+ * stopped first, since an Agent at work is not removed.
+ */
+async function withWriter(
+  name: string,
+  run: (writer: {
+    session: Session
+    page: Session['page']
+    log: ReturnType<Session['page']['getByRole']>
+    way: ReturnType<Session['page']['getByRole']>
+    say: (words: string) => Promise<void>
+  }) => Promise<void>,
+  window = { width: 1440, height: 900 },
+) {
   const { agent } = await instance.api<{ agent: { id: string } }>('/api/agents', {
     body: { profileId: 'default', name, teamId: 'launch' },
   })
-  const session = await open(window)
-  await session.go(`/?agent=${agent.id}`)
-  const page = session.page
-  return {
-    id: agent.id,
-    session,
-    page,
-    log: page.getByRole('log', { name: `Conversation with ${name}` }),
-    way: page.getByRole('button', { name: 'Go to the latest message' }),
-    say: async (words: string) => {
-      await page.getByPlaceholder(`Message ${name}`).fill(words)
-      await page.keyboard.press('Enter')
-    },
+  try {
+    const session = await open(window)
+    await session.go(`/?agent=${agent.id}`)
+    const page = session.page
+    await run({
+      session,
+      page,
+      log: page.getByRole('log', { name: `Conversation with ${name}` }),
+      way: page.getByRole('button', { name: 'Go to the latest message' }),
+      say: async (words: string) => {
+        await page.getByPlaceholder(`Message ${name}`).fill(words)
+        await page.keyboard.press('Enter')
+      },
+    })
+  } finally {
+    await instance.api(`/api/agents/${agent.id}/cancel`, { method: 'POST' }).catch(() => {})
+    await removeAgent(agent.id)
   }
 }
 
@@ -1214,9 +1233,7 @@ const LEFT = `(() => {
 })()`
 
 test('a reader at the end stays there while a long reply is written, and is offered no way down', async () => {
-  const scribe = await newWriter('Scribe')
-  try {
-    const { page, log, way } = scribe
+  await withWriter('Scribe', async ({ session, page, log, way, say }) => {
     // Looked at while the reply is written. In every frame: is the way down offered? The reader
     // never scrolls, so it never should be. And each time the conversation changes its size,
     // once the page has answered that (an observer made after the page's own hears of it after
@@ -1235,7 +1252,7 @@ test('a reader at the end stays there while a long reply is written, and is offe
         seen.farthest = Math.max(seen.farthest, log.scrollHeight - log.scrollTop - log.clientHeight)
       }).observe(log.firstElementChild)
     })()`)
-    await scribe.say('Write the plan out at length.')
+    await say('Write the plan out at length.')
     await pw(log).toContainText('That is the whole plan.', { timeout: 60_000 })
     await pw(log).toHaveAttribute('aria-busy', 'false', { timeout: 20_000 })
     await page.waitForTimeout(500)
@@ -1250,9 +1267,9 @@ test('a reader at the end stays there while a long reply is written, and is offe
       views: number
       left: number
     }
-    // Several views were written, and they came a piece at a time.
+    // Several views were written, and not in one piece (a slow computer draws several at once).
     expect(seen.views).toBeGreaterThan(2)
-    expect(seen.sizes).toBeGreaterThan(10)
+    expect(seen.sizes).toBeGreaterThan(3)
     // No frame showed the reader anywhere but at the end of what was written by then, they are
     // at the end of it all, and were never offered a way there.
     expect(seen.farthest).toBeLessThan(2)
@@ -1267,34 +1284,63 @@ test('a reader at the end stays there while a long reply is written, and is offe
     await way.click()
     await pw(way).toHaveCount(0)
     await pw.poll(() => page.evaluate(LEFT), { timeout: 5_000 }).toBeLessThan(40)
-    expect(scribe.session.problems).toEqual([])
-  } finally {
-    await removeAgent(scribe.id)
-  }
+    expect(session.problems).toEqual([])
+  })
 })
 
-test('a reader who goes up a little while a reply is written is left there, with the way down', async () => {
-  const copyist = await newWriter('Copyist')
-  try {
-    const { page, log, way } = copyist
-    await copyist.say('Write the plan out three times.')
+test('a reader who goes up while a reply is written is not taken back down, and is offered the way', async () => {
+  await withWriter('Copyist', async ({ session, page, log, way, say }) => {
+    await say('Write the plan out three times.')
     // Well into the reply, and following it.
     await pw
       .poll(() => log.evaluate((el) => el.scrollHeight / el.clientHeight), { timeout: 60_000 })
       .toBeGreaterThan(2.5)
     await pw(way).toHaveCount(0)
-    // A few lines up, less than what counts as the end. (A turn of the wheel can be lost to a
-    // piece that is drawn before the page hears of it, as it can under a reader's hand: they
-    // turn it on.)
-    await log.hover()
-    let turns = 0
-    while (turns < 4 && !(await way.isVisible())) {
-      await page.mouse.wheel(0, -8)
-      turns++
-      await page.waitForTimeout(150)
-    }
+    // A hand going up at an easy pace, a few pixels in each frame, while the reply is drawn
+    // again in each: between two drawings it covers far less than what counts as the end. Were
+    // each drawing to take the reader back there, they would never leave it.
+    const box = await log.boundingBox()
+    if (!box) throw new Error('the conversation is not on the page')
+    // Looked at in every frame, from their first move up to their last: was the view higher
+    // than in the frame before, and was it ever put back down? (By more than the browser moves
+    // it to keep a reader's place.)
+    await page.evaluate(`(() => {
+      const seen = (window.__hand = { up: 0, back: 0, frames: 0 })
+      const log = document.querySelector('[role="log"]')
+      let last = log.scrollTop
+      let since = 0
+      const look = () => {
+        const top = log.scrollTop
+        if (seen.up > 0) since++
+        if (top < last - 1) {
+          seen.up++
+          seen.frames = since + 1
+        } else if (seen.up > 0 && top > last + 4) seen.back++
+        last = top
+        requestAnimationFrame(look)
+      }
+      look()
+    })()`)
+    const hand = await session.context.newCDPSession(page)
+    await hand.send('Input.synthesizeScrollGesture', {
+      x: Math.round(box.x + box.width / 2),
+      y: Math.round(box.y + box.height / 2),
+      yDistance: 240,
+      speed: 300,
+      gestureSourceType: 'mouse',
+    })
     // What is written from then on is below them: the way down is offered, and they stay.
     await pw(way).toBeVisible()
+    // The hand's way up shows in the frames, most of them a step higher (a move that is undone
+    // before its frame shows in none), and no frame shows the view put back.
+    const hands = (await page.evaluate('window.__hand')) as {
+      up: number
+      back: number
+      frames: number
+    }
+    expect(hands.up).toBeGreaterThan(3)
+    expect(hands.up / hands.frames).toBeGreaterThan(0.5)
+    expect(hands.back).toBe(0)
     const top = await log.evaluate((el) => el.scrollTop)
     await pw(log.getByText('That is the whole plan.')).toHaveCount(3, { timeout: 60_000 })
     await pw(log).toHaveAttribute('aria-busy', 'false', { timeout: 20_000 })
@@ -1307,49 +1353,49 @@ test('a reader who goes up a little while a reply is written is left there, with
     await way.click()
     await pw(way).toHaveCount(0)
     await pw.poll(() => page.evaluate(LEFT), { timeout: 5_000 }).toBeLessThan(40)
-    expect(copyist.session.problems).toEqual([])
-  } finally {
-    await removeAgent(copyist.id)
-  }
+    expect(session.problems).toEqual([])
+  })
 })
 
 test('what a reader opens at the end of a conversation stays where it is, and they are offered the way down', async () => {
-  // A window in which thirty lines are more than a view.
-  const teller = await newWriter('Teller', { width: 1280, height: 520 })
-  try {
-    const { page, log, way } = teller
-    await teller.say('Count to thirty.')
-    await pw(log).toContainText('Counted to thirty.', { timeout: 60_000 })
-    await pw(log).toHaveAttribute('aria-busy', 'false', { timeout: 20_000 })
-    await page.waitForTimeout(500)
-    expect(await page.evaluate(LEFT)).toBeLessThan(2)
-    // The step, closed: its thirty lines show when it is opened.
-    const step = log.locator('li > button[aria-expanded="false"]')
-    await pw(step).toHaveCount(1)
-    const place = async () => ({
-      y: (await step.or(log.locator('li > button[aria-expanded="true"]')).boundingBox())?.y,
-      height: await log.evaluate((el) => el.firstElementChild?.getBoundingClientRect().height ?? 0),
-    })
-    const closed = await place()
-    await step.click()
-    const opened = log.locator('li > button[aria-expanded="true"]')
-    await pw(opened).toHaveCount(1)
-    await page.waitForTimeout(300)
-    const shown = await place()
-    // It made the conversation longer by more than counts as its end, below where they read:
-    // the step has not moved, and the way to the end is offered.
-    expect(shown.height - closed.height).toBeGreaterThan(40)
-    expect(Math.abs((shown.y ?? 0) - (closed.y ?? -100))).toBeLessThan(2)
-    await pw(way).toBeVisible()
-    // Closed again, they are at the end as before, with nothing offered.
-    await opened.click()
-    await pw(step).toHaveCount(1)
-    await pw(way).toHaveCount(0)
-    expect(await page.evaluate(LEFT)).toBeLessThan(2)
-    expect(teller.session.problems).toEqual([])
-  } finally {
-    await removeAgent(teller.id)
-  }
+  await withWriter(
+    'Teller',
+    async ({ session, page, log, way, say }) => {
+      await say('Count to thirty.')
+      await pw(log).toContainText('Counted to thirty.', { timeout: 60_000 })
+      await pw(log).toHaveAttribute('aria-busy', 'false', { timeout: 20_000 })
+      await page.waitForTimeout(500)
+      expect(await page.evaluate(LEFT)).toBeLessThan(2)
+      // The step, closed: its thirty lines show when it is opened.
+      const step = log.locator('li > button[aria-expanded="false"]')
+      const opened = log.locator('li > button[aria-expanded="true"]')
+      await pw(step).toHaveCount(1)
+      const place = async () => ({
+        y: (await step.or(opened).boundingBox())?.y,
+        height: await log.evaluate(
+          (el) => el.firstElementChild?.getBoundingClientRect().height ?? 0,
+        ),
+      })
+      const closed = await place()
+      await step.click()
+      await pw(opened).toHaveCount(1)
+      await page.waitForTimeout(300)
+      const shown = await place()
+      // It made the conversation longer by more than counts as its end, below where they read:
+      // the step has not moved, and the way to the end is offered.
+      expect(shown.height - closed.height).toBeGreaterThan(40)
+      expect(Math.abs((shown.y ?? 0) - (closed.y ?? -100))).toBeLessThan(2)
+      await pw(way).toBeVisible()
+      // Closed again, they are at the end as before, with nothing offered.
+      await opened.click()
+      await pw(step).toHaveCount(1)
+      await pw(way).toHaveCount(0)
+      expect(await page.evaluate(LEFT)).toBeLessThan(2)
+      expect(session.problems).toEqual([])
+    },
+    // A window in which thirty lines are more than a view.
+    { width: 1280, height: 520 },
+  )
 })
 
 test('a question asked and answered elsewhere comes and goes in the open conversation', async () => {

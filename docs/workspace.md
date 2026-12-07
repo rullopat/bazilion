@@ -129,9 +129,10 @@ and its attachments stay, and an open **Edit** holds what arrives until you send
 sending it then replaces nothing, the new messages show, and your text stays in the field.
 
 At the end of a conversation you follow it: what comes in, a reply as it is written included,
-keeps you there. You leave the end by going up, by however little, also while a reply is written.
-What you open in the conversation (an Agent's steps, a summary) stays where you opened it: when
-that puts the end out of view, you have left it too.
+keeps you there. You leave the end by going up more than a couple of lines, and nothing takes you
+back down while you scroll up, also while a reply is written. What you open in the conversation
+(an Agent's steps, a summary) stays where you opened it: when that puts the end out of view, you
+have left it too.
 
 Scrolled up, a round button over the end of the conversation takes you back down. It shows as
 soon as the end is more than a couple of lines below you and stays until you are back there or
