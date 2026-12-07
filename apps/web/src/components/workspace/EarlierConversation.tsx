@@ -1,7 +1,12 @@
 // An earlier conversation of the Agent, to read. Messages still go to the active one until the
 // operator continues this one.
 
-import type { CompactionMark, Conversation, ProviderMessage } from '@bazilion/api-types'
+import type {
+  CompactionMark,
+  Conversation,
+  EarlierPart,
+  ProviderMessage,
+} from '@bazilion/api-types'
 import { Link, useNavigate, useRouter } from '@tanstack/react-router'
 import { type ReactNode, useRef, useState } from 'react'
 import { ApiError, api, errorMessage } from '../../lib/api'
@@ -10,15 +15,22 @@ import { placeKey, useTranscriptPlace } from '../../lib/transcript-scroll'
 import { useResource } from '../../lib/use-resource'
 import { Button } from '../Button'
 import { CHAT_FRAME } from '../chat/ChatPane'
-import { ReadOnlyTranscript } from '../chat/Transcript'
+import { useEarlierParts } from '../chat/parts'
+import { Timeline } from '../chat/Timeline'
+import { EarlierParts, ReadOnlyTranscript } from '../chat/Transcript'
 import { useWorkspace } from './context'
 
 interface Opened {
   conversation: Conversation | null
-  /** Null when the history cannot be read. */
+  /** From the latest compaction on; null when the history cannot be read. */
   messages: ProviderMessage[] | null
+  /** The parts before those messages, read when asked for. */
+  earlier?: EarlierPart[]
   compactions?: CompactionMark[]
 }
+
+const NO_PARTS: EarlierPart[] = []
+const NO_MARKS: CompactionMark[] = []
 
 export function EarlierConversation({
   agentId,
@@ -31,20 +43,17 @@ export function EarlierConversation({
   conversationId: string
   header: ReactNode
 }) {
-  const { search, to } = useWorkspace()
+  const { search, to, timeline } = useWorkspace()
   const router = useRouter()
   const navigate = useNavigate()
   const logRef = useRef<HTMLDivElement | null>(null)
-  useFindInTranscript(logRef, search.find, search.match, () => {
-    void navigate({ to: '/', search: to({ find: undefined, match: undefined }), replace: true })
-  })
   const path = `/api/agents/${encodeURIComponent(agentId)}/conversations/${encodeURIComponent(conversationId)}`
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const opened = useResource<Opened>(
     async (signal) => {
       try {
-        return await api<Opened>(path, { signal })
+        return await api<Opened>(`${path}?part=latest`, { signal })
       } catch (cause) {
         // An unreadable history still names its conversation.
         if (cause instanceof ApiError && cause.status === 409) {
@@ -56,10 +65,25 @@ export function EarlierConversation({
     },
     [path],
   )
+  // The parts before the one the conversation opened with, shown when asked for. A search counts
+  // over the whole conversation, so it shows them first.
+  const parts = opened.data?.earlier ?? NO_PARTS
+  const reloadOpened = opened.reload
+  const finding = Boolean(search.find)
+  const earlier = useEarlierParts(path, parts, () => void reloadOpened(), finding)
+  useFindInTranscript(
+    logRef,
+    search.find,
+    search.match,
+    () => {
+      void navigate({ to: '/', search: to({ find: undefined, match: undefined }), replace: true })
+    },
+    opened.data !== undefined && earlier.whole,
+  )
   // Back at this conversation: where the reader was (it opens at its start otherwise).
   useTranscriptPlace(logRef, () => placeKey(agentId, conversationId), {
     ready: opened.data !== undefined,
-    skip: Boolean(search.find),
+    skip: finding,
   })
 
   async function continueHere() {
@@ -109,34 +133,53 @@ export function EarlierConversation({
           {error}
         </p>
       )}
-      <div ref={logRef} className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
-        <div className="mx-auto max-w-[50rem]">
-          {opened.error && (
-            <p role="alert" className="text-sm text-danger">
-              {opened.error}
-            </p>
-          )}
-          {!opened.data && !opened.error && (
-            <p role="status" className="text-sm text-mocha">
-              Loading the conversation…
-            </p>
-          )}
-          {opened.data &&
-            (opened.data.messages === null ? (
-              <p role="alert" className="text-sm">
-                This conversation's history is unavailable, so it cannot be read or continued.
+      <div className="flex min-h-0 flex-1">
+        <div
+          ref={logRef}
+          className={`min-h-0 min-w-0 flex-1 overflow-y-auto px-5 py-4 ${timeline ? 'sm:pr-2' : ''}`}
+        >
+          <div className="mx-auto max-w-[50rem]">
+            {opened.error && (
+              <p role="alert" className="text-sm text-danger">
+                {opened.error}
               </p>
-            ) : opened.data.messages.length > 0 ? (
-              <ReadOnlyTranscript
-                messages={opened.data.messages}
-                compactions={opened.data.compactions}
-              />
-            ) : (
-              <p className="py-12 text-center italic text-mocha-light">
-                This conversation is empty.
+            )}
+            {!opened.data && !opened.error && (
+              <p role="status" className="text-sm text-mocha">
+                Loading the conversation…
               </p>
-            ))}
+            )}
+            {opened.data &&
+              (opened.data.messages === null ? (
+                <p role="alert" className="text-sm">
+                  This conversation's history is unavailable, so it cannot be read or continued.
+                </p>
+              ) : opened.data.messages.length > 0 || parts.length > 0 ? (
+                <>
+                  {parts.length > 0 && (
+                    <EarlierParts
+                      parts={parts}
+                      shown={earlier.shown}
+                      start={parts.at(-1)?.to ?? 0}
+                      compactions={opened.data.compactions ?? NO_MARKS}
+                      onShow={earlier.show}
+                      onHide={earlier.hide}
+                    />
+                  )}
+                  <ReadOnlyTranscript
+                    messages={opened.data.messages}
+                    compactions={opened.data.compactions}
+                    start={parts.at(-1)?.to ?? 0}
+                  />
+                </>
+              ) : (
+                <p className="py-12 text-center italic text-mocha-light">
+                  This conversation is empty.
+                </p>
+              ))}
+          </div>
         </div>
+        {timeline && <Timeline log={logRef} />}
       </div>
     </section>
   )

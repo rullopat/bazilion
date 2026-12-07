@@ -105,10 +105,10 @@ test('/compact says what it did in words', () => {
   }
   const text = formatCompaction(result)
   expect(text).toBe(
-    'Summarized the older messages: the Agent now reads the summary in their place, and the latest 11 messages as they are. They stay on this page, above the line that says so. The conversation went from about 24,000 tokens to about 3,000 tokens.',
+    'Summarized the older messages: the Agent now reads the summary in their place, and the latest 11 messages as they are. You can still read them: Earlier messages, where the conversation starts, shows them. The conversation went from about 24,000 tokens to about 3,000 tokens.',
   )
   expect(formatCompaction({ ...result, keptTail: 0, tokensAfter: 0 })).toBe(
-    'Summarized the older messages: the Agent now reads the summary in their place. They stay on this page, above the line that says so. It was about 24,000 tokens.',
+    'Summarized the older messages: the Agent now reads the summary in their place. You can still read them: Earlier messages, where the conversation starts, shows them. It was about 24,000 tokens.',
   )
   for (const debug of ['→', 'tok)', 'reloading', 'entries']) expect(text).not.toContain(debug)
 })

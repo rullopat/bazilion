@@ -45,3 +45,15 @@ export function dayLabel(at: number, now: number = Date.now()): string {
     ...(sameYear ? {} : { year: 'numeric' }),
   })
 }
+
+/**
+ * From when to when a run of messages was written: "Yesterday, 14:10 – 17:32", or with the day
+ * of its end when that is another one.
+ */
+export function timeRange(firstAt: number, lastAt: number, now: number = Date.now()): string {
+  const from = `${dayLabel(firstAt, now)}, ${timeOfDay(firstAt)}`
+  if (dayKey(firstAt) === dayKey(lastAt)) {
+    return timeOfDay(firstAt) === timeOfDay(lastAt) ? from : `${from} – ${timeOfDay(lastAt)}`
+  }
+  return `${from} – ${dayLabel(lastAt, now)}, ${timeOfDay(lastAt)}`
+}

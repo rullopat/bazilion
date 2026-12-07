@@ -14,12 +14,14 @@ export {
   piMessagesToProviderView,
   writtenTime,
 } from './pi/events.ts'
+export { earlierParts, latestPart } from './pi/history.ts'
 export {
   conversationUsage,
   conversationWindow,
   createBazilionSession,
   describeTurn,
   loadConversation,
+  loadConversationRange,
   loadInitialMessages,
   loadSessionHead,
   loadSessionMessages,

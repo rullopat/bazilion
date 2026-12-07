@@ -13,7 +13,7 @@ import {
   piMessagesToProviderView,
   translatePiEvent,
 } from '../pi/events.ts'
-import { conversationHistory } from '../pi/history.ts'
+import { conversationHistory, latestPart } from '../pi/history.ts'
 import { type BazilionSessionHandle, createBazilionSession } from '../pi/session.ts'
 import type { BashApprovalHost } from '../shell/approval.ts'
 import { workerFailureMessage } from './cancellation.ts'
@@ -344,7 +344,8 @@ main().catch(async (error) => {
 
 /**
  * The end of a turn: the whole conversation as people read it (a compaction during the turn
- * leaves its earlier messages there, with a mark), and how full the window now is.
+ * leaves its earlier messages there, with a mark), where its earlier parts are, and how full the
+ * window now is. The daemon cuts it to what the client asked for (`afterKnown`).
  */
 function finishedFrame(
   session: AgentSession,
@@ -352,11 +353,15 @@ function finishedFrame(
   imageUrl: (ref: string) => string,
 ): ChatFrame {
   // Pictures by where they are: a conversation's would not fit one frame.
-  const { messages, compactions } = conversationHistory(session.sessionManager.getBranch())
+  const history = conversationHistory(session.sessionManager.getBranch())
+  const { messages, compactions } = history
+  // None when a message is one the history does not show: positions are not a reader's then.
+  const { earlier } = latestPart(history)
   const usage = session.getContextUsage()
   return {
     kind: 'done',
     messages: piMessagesToProviderView(messages, secrets, imageUrl),
+    ...(earlier.length > 0 ? { earlier } : {}),
     compactions,
     context: {
       tokens: usage?.tokens ?? null,

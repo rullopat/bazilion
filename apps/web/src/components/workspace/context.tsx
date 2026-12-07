@@ -30,6 +30,9 @@ export interface WorkspaceValue {
    * conversation on screen keeps some recorded before they were turned off.
    */
   requestsShown: boolean
+  /** A conversation has its timeline at the right; kept for this browser. */
+  timeline: boolean
+  setTimeline: (shown: boolean) => void
   agentById: (id: string) => Agent | undefined
   /** The address with some of its parts changed; `undefined` drops a part. */
   to: (patch: Partial<WorkspaceSearch>) => WorkspaceSearch

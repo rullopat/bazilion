@@ -1,6 +1,8 @@
 import { join } from 'node:path'
 import type {
   ConversationListResponse,
+  ConversationMessagesResponse,
+  ConversationReadResponse,
   ConversationSearchResponse,
   ConversationUsage,
   ModelRequestDeleteResponse,
@@ -25,7 +27,9 @@ import {
 import { conversationUsage, planProviders } from '../lib/usage.ts'
 import {
   conversationImageUrl,
+  latestPart,
   loadConversation,
+  loadConversationRange,
   piMessagesToProviderView,
   readSessionImage,
 } from '../runtime/index.ts'
@@ -118,6 +122,41 @@ conversationsRouter.get('/:agentId/conversations/:id/images/:ref', (c) => {
   })
 })
 
+/**
+ * The messages of a conversation from position `from` up to `to`: an earlier part of it, which
+ * its reader was told of and not sent (`earlier`). 404 when the conversation holds no such
+ * positions: it is not the one the reader was told of any more.
+ */
+conversationsRouter.get('/:agentId/conversations/:id/messages', (c) => {
+  const { db, paths, authToken } = getCtx()
+  const agentId = c.get('agentId')
+  const id = c.req.param('id')
+  if (!conversations.get(db, agentId, id)) return c.json({ error: 'Conversation not found' }, 404)
+  const from = Number(c.req.query('from'))
+  const to = Number(c.req.query('to'))
+  if (!Number.isInteger(from) || !Number.isInteger(to) || from < 0 || to <= from) {
+    return c.json({ error: 'from and to are positions in the conversation, from before to' }, 400)
+  }
+  let part: ReturnType<typeof loadConversationRange>
+  try {
+    part = loadConversationRange(resolveAgent(db, paths, agentId), paths, { id }, from, to)
+  } catch {
+    return c.json({ error: 'Conversation history is missing, corrupt or unavailable' }, 409)
+  }
+  if (!part) return c.json({ error: 'The conversation has no such messages' }, 404)
+  return c.json({
+    messages: piMessagesToProviderView(
+      part,
+      envSecretValues(mergeSecretsIntoEnv(db, authToken)),
+      conversationImageUrl(agentId, id),
+    ),
+  } satisfies ConversationMessagesResponse)
+})
+
+/**
+ * A conversation, to read: whole, or with `part=latest` from its latest compaction on, with where
+ * its earlier parts are.
+ */
 conversationsRouter.get('/:agentId/conversations/:id', (c) => {
   const { db, paths, authToken } = getCtx()
   const agentId = c.get('agentId')
@@ -126,8 +165,12 @@ conversationsRouter.get('/:agentId/conversations/:id', (c) => {
   if (!conversation) return c.json({ error: 'Conversation not found' }, 404)
   try {
     const history = loadConversation(resolveAgent(db, paths, agentId), paths, { id })
+    const shown =
+      c.req.query('part') === 'latest'
+        ? latestPart(history)
+        : { messages: history.messages, earlier: [] }
     const messages = piMessagesToProviderView(
-      history.messages,
+      shown.messages,
       envSecretValues(mergeSecretsIntoEnv(db, authToken)),
       conversationImageUrl(agentId, id),
     )
@@ -135,7 +178,13 @@ conversationsRouter.get('/:agentId/conversations/:id', (c) => {
       conversationUsage(paths, agentId, planProviders(mergeSecretsIntoEnv(db, authToken))).get(
         id,
       ) ?? null
-    return c.json({ conversation, messages, compactions: history.compactions, usage })
+    return c.json({
+      conversation,
+      messages,
+      ...(shown.earlier.length > 0 ? { earlier: shown.earlier } : {}),
+      compactions: history.compactions,
+      usage,
+    } satisfies ConversationReadResponse)
   } catch {
     return c.json(
       {

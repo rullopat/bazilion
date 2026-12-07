@@ -324,10 +324,23 @@ These run in the daemon, not in a worker.
   the time the Nth was written, or `known` in the chat request) and gets only what follows them,
   with `from: N`, while they are still the conversation's first; the whole history otherwise. The
   web chat asks that way when another source adds to the conversation on screen, and at the end
-  of each of its turns, so a long conversation is not sent whole at every step. The daemon keeps,
+  of each of its turns, so a long conversation is not sent whole at every step. A client that
+  asks for `?part=latest` is given a compacted conversation from its latest compaction on, with
+  `earlier`: the parts before it, oldest first (the messages before the first compaction kept
+  it from, then from one compaction to the next), each with its positions `from` and `to` and
+  when its first and last message were written. `GET …/conversations/:id/messages?from=&to=`
+  reads one of them (404 when the conversation holds no such positions). Positions count over
+  the whole conversation everywhere: `after`, `known`, `from`, a compaction's `index`, and what
+  truncate keeps. A `done` frame whose client's messages are not the conversation's any more is
+  cut to the latest part the same way: the worker sends the conversation whole and says where
+  its parts are, and the daemon cuts it for its client (`afterKnown`). A conversation that holds
+  a message the history does not show is always given whole. The web chat opens every
+  conversation that way, and reads an earlier part when its reader asks for it; the CLI reads
+  conversations whole. The daemon keeps,
   for each Agent's conversation it last read, where each shown message ends in the file
   (`runtime/pi/transcript-index.ts`): such a read reads only what was appended and what follows
-  the client's messages. A transcript Pi wrote again into a new file, one that shrank or one that
+  the client's messages, the latest part is read from where it starts, and an earlier part from
+  where it is. A transcript Pi wrote again into a new file, one that shrank or one that
   went on from an earlier message is read again from its start.
 - **Context** (`GET /api/agents/:id/chat/context[?detail=1]`, `bazilion agent chat-context <id>`,
   `/context`): the prompt sections, tool schemas, skills, About the User and history size the next turn

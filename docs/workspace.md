@@ -49,12 +49,14 @@ Teams have no pages of their own: what used to be the Agent and Team pages is he
   ([speech](speech.md)). A teammate's message that woke the Agent shows open: who wrote it, a
   request or a reply, and its text, with what Bazilion told the Agent folded under it. Going to another Agent and back opens the conversation where you
   left it (at the end if you were at the end), for as long as the page is open. When a
-  conversation nears the model's window, older messages are summarized to make room: they stay
-  on the page, above a line that says so, and **Show the summary** shows what the Agent reads in
-  their place. The Agent can still search and reread them
-  ([conversations](conversations.md)). Under the message box, at the right, a meter says how
-  full the model's window is (`41k / 272k`, amber past 80%; just the window until the first reply
-  after a summary); its figures are never cut, on a phone too.
+  conversation nears the model's window, older messages are summarized to make room. The
+  conversation then opens at what was kept, under a line that says so (**Show the summary**
+  shows what the Agent reads in place of the rest). What came before is one line for each time
+  it happened: **Earlier messages**, from when to when, and how many. **Show them** reads them
+  then and puts them under that line; **Hide them** takes them away again. The Agent can still
+  search and reread them ([conversations](conversations.md)). Under the message box, at the
+  right, a meter says how full the model's window is (`41k / 272k`, amber past 80%; just the
+  window until the first reply after a summary); its figures are never cut, on a phone too.
 - **The bar above it** names the Agent, its Team and its model, and holds the conversation menu:
   read an earlier conversation, continue it, start a new one, rename one, and **Requests to the
   model** while Developer tools are on or the conversation has some recorded. It lists the newest
@@ -131,6 +133,15 @@ the end is more than one view away, and whenever messages came in below you, who
 it then says how many (**2 new messages ↓**) and goes to the first of them, and once more to the
 end. What counts as new is what arrived since you were last at the end, in this page; sending a
 message takes you to the end.
+
+At the right of a conversation, its **timeline** stands for all of it that is on the page, as a
+scrollbar does: a mark for each message of yours, a line where a day starts, a ring where
+earlier messages were summarized, and a band for what is in view. Point at a mark and it says
+when the message was written and how it starts; click, and you are there. By keyboard, Tab
+reaches the timeline, the arrow keys (and Home and End) go from mark to mark, and Enter goes to
+the one that has the focus. An earlier conversation you are reading has its timeline too.
+**Timeline** in the conversation menu hides it and brings it back, for this browser. A phone
+does not show it, and a conversation that fits its view has no marks.
 
 The stream also carries a digest of the Teams, Agents and templates. When it changes, because a
 Team or an Agent was added, renamed, moved or archived from the CLI, by an Agent or in another

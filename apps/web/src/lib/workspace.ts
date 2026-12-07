@@ -155,3 +155,18 @@ export function writeRailWidthCookie(rem: number): void {
   // biome-ignore lint/suspicious/noDocumentCookie: a plain UI preference shared with SSR.
   document.cookie = `${RAIL_WIDTH_COOKIE}=${rem}; Path=/; Max-Age=31536000; SameSite=Lax`
 }
+
+/**
+ * Cookie that keeps, per browser, whether a conversation has its timeline at the right, so the
+ * first paint has it or not. Shown until someone hides it.
+ */
+export const TIMELINE_COOKIE = 'bz_timeline'
+
+export function parseTimelineCookie(raw: string | undefined): boolean {
+  return raw !== 'off'
+}
+
+export function writeTimelineCookie(shown: boolean): void {
+  // biome-ignore lint/suspicious/noDocumentCookie: a plain UI preference shared with SSR.
+  document.cookie = `${TIMELINE_COOKIE}=${shown ? 'on' : 'off'}; Path=/; Max-Age=31536000; SameSite=Lax`
+}

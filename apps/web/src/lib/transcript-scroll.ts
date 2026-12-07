@@ -2,13 +2,34 @@
 // place is the first message in view and how far its top was from the top of the view: unlike a
 // pixel offset, it holds when messages above it render to another height. Kept for this page
 // only: a reload opens every conversation at its end, as before.
+//
+// A compacted conversation opens with its latest part (`[data-tail]`, which says where it starts
+// in the conversation), and each earlier part is a line (`[data-earlier]`, likewise) that shows
+// its messages when asked. A place is one of those lines or a message of the latest part: an
+// earlier part's messages are not there when the reader is back. A place in a latest part that
+// started elsewhere (older messages were summarized since) is not kept: its message is no longer
+// where it was counted.
 
 import { type RefObject, useEffect, useLayoutEffect, useRef } from 'react'
 
-/** A reader at the end follows new output; otherwise they are at a message. */
-export type TranscriptPlace = { atEnd: true } | { atEnd: false; index: number; offset: number }
+/** A reader at the end follows new output; otherwise they are at a line or a message. */
+export type TranscriptPlace =
+  | { atEnd: true }
+  /** At the line of the earlier part that starts at message `earlier` of the conversation. */
+  | { atEnd: false; earlier: number; offset: number }
+  /** At message `index` of the latest part, which starts at message `start` of the conversation. */
+  | { atEnd: false; start: number; index: number; offset: number }
 
-const MESSAGE = '[data-message]'
+/** A message of the part a conversation opens with: those that come in below are among them. */
+export const TAIL_MESSAGE = '[data-tail] [data-message]'
+const TAIL = '[data-tail]'
+const EARLIER = '[data-earlier]'
+const PLACE = `${EARLIER}, ${TAIL_MESSAGE}`
+
+/** Where in the conversation a part says it starts. */
+const startOf = (part: HTMLElement | null | undefined, name: 'tail' | 'earlier') =>
+  Number(part?.dataset[name]) || 0
+
 /** Closer than this to the end counts as at the end. */
 export const AT_END_PX = 40
 /** Enough for every conversation one sitting opens; the oldest place is dropped past it. */
@@ -36,10 +57,21 @@ export function isFarFromEnd(log: HTMLElement): boolean {
 export function readPlace(log: HTMLElement): TranscriptPlace {
   if (isAtEnd(log)) return { atEnd: true }
   const top = log.getBoundingClientRect().top
-  const messages = log.querySelectorAll<HTMLElement>(MESSAGE)
-  for (let index = 0; index < messages.length; index++) {
-    const box = messages[index]?.getBoundingClientRect()
-    if (box && box.bottom > top) return { atEnd: false, index, offset: box.top - top }
+  // How many messages of the latest part are above the one looked at.
+  let index = 0
+  for (const place of log.querySelectorAll<HTMLElement>(PLACE)) {
+    const line = place.matches(EARLIER)
+    const box = place.getBoundingClientRect()
+    if (box.bottom > top) {
+      const offset = box.top - top
+      // Inside an earlier part that is shown, the place is its line: back here it is closed.
+      if (line) {
+        return { atEnd: false, earlier: startOf(place, 'earlier'), offset: Math.max(0, offset) }
+      }
+      const start = startOf(place.closest<HTMLElement>(TAIL), 'tail')
+      return { atEnd: false, start, index, offset }
+    }
+    if (!line) index++
   }
   return { atEnd: true }
 }
@@ -50,7 +82,15 @@ export function applyPlace(log: HTMLElement, place: TranscriptPlace): boolean {
     log.scrollTop = log.scrollHeight
     return true
   }
-  const message = log.querySelectorAll<HTMLElement>(MESSAGE)[place.index]
+  let message: HTMLElement | null | undefined
+  if ('earlier' in place) {
+    message = log.querySelector<HTMLElement>(`[data-earlier="${place.earlier}"]`)
+  } else {
+    const tail = log.querySelector<HTMLElement>(TAIL)
+    if (tail && startOf(tail, 'tail') === place.start) {
+      message = tail.querySelectorAll<HTMLElement>('[data-message]')[place.index]
+    }
+  }
   if (!message) return false
   const top = log.getBoundingClientRect().top
   log.scrollTop += message.getBoundingClientRect().top - top - place.offset

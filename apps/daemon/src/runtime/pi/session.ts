@@ -8,7 +8,12 @@
 
 import { existsSync, mkdirSync, statSync } from 'node:fs'
 import { basename, join } from 'node:path'
-import type { ContextUse, ConversationTarget, ResolvedAgent } from '@bazilion/api-types'
+import type {
+  ContextUse,
+  ConversationTarget,
+  EarlierPart,
+  ResolvedAgent,
+} from '@bazilion/api-types'
 import type { AgentMessage, ThinkingLevel } from '@earendil-works/pi-agent-core'
 import {
   type AgentSession,
@@ -96,7 +101,12 @@ import {
   toolReachExtensions,
 } from './tool-reach.ts'
 import { createBazilionCustomTools } from './tools.ts'
-import { readIndexedTranscript, readShownAfter } from './transcript-index.ts'
+import {
+  readIndexedTranscript,
+  readLatestPart,
+  readShownAfter,
+  readShownRange,
+} from './transcript-index.ts'
 
 export interface CreateBazilionSessionOptions {
   agent: ResolvedAgent
@@ -661,15 +671,18 @@ export function loadConversation(
 
 /**
  * The conversation a page shows, as `loadConversation` reads it. When the page says it has the
- * first `known.count` messages the history shows, the last written at `known.at`, and they still
- * are the conversation's first, only what follows them is read and given (`from`).
+ * conversation's messages up to the `known.count`-th, written at `known.at`, and that still is
+ * the conversation's, only what follows them is read and given (`from`). Otherwise, when the page
+ * asks for the `latest` part, a compacted conversation is given from its latest compaction on,
+ * with where its earlier parts are (`earlier`).
  */
 export function loadShownConversation(
   agent: ResolvedAgent,
   paths: Paths,
   target: ConversationTarget | null,
   known: { count: number; at: number } | null,
-): LoadedConversation & { from?: number } {
+  latest = false,
+): LoadedConversation & { from?: number; earlier?: EarlierPart[] } {
   const window = turnContextWindow(agent.model, agent.contextWindowSetting)
   if (!target) return { messages: [], compactions: [], context: { tokens: null, window } }
   const directory = join(paths.agentDir(agent.agent.id), 'sessions')
@@ -678,8 +691,36 @@ export function loadShownConversation(
     const { messages, compactions, tokens } = after
     return { messages, compactions, context: { tokens, window }, from: known.count }
   }
+  if (latest) {
+    const { messages, earlier, compactions, tokens } = readLatestPart(directory, target.id)
+    return {
+      messages,
+      compactions,
+      context: { tokens, window },
+      ...(earlier.length > 0 ? { earlier } : {}),
+    }
+  }
   const branch = branchOf(readIndexedTranscript(directory, target.id))
   return { ...conversationHistory(branch), context: contextUse(branch, window) }
+}
+
+/**
+ * The messages of an Agent's conversation from position `from` up to `to`: an earlier part of it
+ * (`EarlierPart`). Read alone from the conversation a page shows; any other is read whole for it.
+ * Null when the conversation holds no such positions.
+ */
+export function loadConversationRange(
+  agent: ResolvedAgent,
+  paths: Paths,
+  target: ConversationTarget,
+  from: number,
+  to: number,
+): AgentMessage[] | null {
+  const directory = join(paths.agentDir(agent.agent.id), 'sessions')
+  const read = readShownRange(directory, target.id, from, to)
+  if (read) return read
+  const { messages } = conversationHistory(branchOf(readSessionFile(directory, target.id)))
+  return to <= messages.length ? messages.slice(from, to) : null
 }
 
 /**

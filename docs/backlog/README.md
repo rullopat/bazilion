@@ -115,3 +115,7 @@ shipped in 0.75.0.
 | [BAZ-117](done/BAZ-117-scheduled-backups.md) | Backups on a schedule | 0.71.0 | [backup](../backup.md#on-a-schedule) |
 | [BAZ-118](done/BAZ-118-browser-without-open-port.md) | An Agent's browser without an open debugging port | 0.71.0 | [security](../security.md#who-can-reach-bazilion) |
 | [BAZ-119](done/BAZ-119-chrome-extension.md) | Your Chrome, allowed once: the Bazilion extension | 0.75.0 | [browser](../browser-research.md#your-running-browser) |
+| [BAZ-120](done/BAZ-120-requests-to-the-model.md) | Requests to the model, in Developer tools | 0.79.0 | [developer tools](../developer-tools.md) |
+| [BAZ-121](done/BAZ-121-the-page-stays-quick.md) | The page stays quick with a lot in it | 0.80.0 | [workspace](../workspace.md) |
+| [BAZ-122](done/BAZ-122-quick-with-a-lot-part-two.md) | Quick with a lot in it, part two | 0.81.0 | [agent engine](../agent-engine.md) |
+| [BAZ-123](done/BAZ-123-finding-your-way-in-a-long-conversation.md) | Finding your way in a long conversation: a timeline, and earlier messages a line each | 0.83.0 | [workspace](../workspace.md), [conversations](../conversations.md) |

@@ -6,6 +6,7 @@ import type {
   Attachment,
   CompactionMark,
   ContextUse,
+  EarlierPart,
   ProviderMessage,
   SessionHeadResponse,
 } from '@bazilion/api-types'
@@ -22,13 +23,21 @@ import {
 import { useActivityRefresh, useAgentState } from '../../lib/activity'
 import { useFindInTranscript } from '../../lib/find-in-transcript'
 import { NEW_CONVERSATION_EVENT } from '../../lib/shortcuts'
-import { isAtEnd, markArrived, placeKey, useTranscriptPlace } from '../../lib/transcript-scroll'
+import {
+  isAtEnd,
+  markArrived,
+  placeKey,
+  TAIL_MESSAGE,
+  useTranscriptPlace,
+} from '../../lib/transcript-scroll'
 import { useWorkspaceOptional } from '../workspace/context'
 import { AgentQuestions } from './AgentQuestions'
 import { Composer, encodeFiles, MAX_ATTACHMENTS } from './Composer'
 import { FollowUps } from './FollowUps'
+import { useEarlierParts } from './parts'
+import { Timeline } from './Timeline'
 import { ToTheEnd, type ToTheEndHandle } from './ToTheEnd'
-import { TranscriptBlocks, useMarkdownReady } from './Transcript'
+import { EarlierParts, TranscriptBlocks, useMarkdownReady } from './Transcript'
 import { type Draft, useChatSession } from './useChatSession'
 
 /** What the bar above the conversation can do to it. */
@@ -45,7 +54,10 @@ export interface ChatControls {
 export interface ChatPaneProps {
   agentId: string
   agentName: string
+  /** The conversation, or its latest part when `initialEarlier` tells of parts before it. */
   initialMessages: ProviderMessage[]
+  /** The parts of a compacted conversation before `initialMessages`: read when asked for. */
+  initialEarlier?: EarlierPart[]
   /** Where compactions summarized the conversation. */
   initialCompactions?: CompactionMark[]
   initialContext?: ContextUse | null
@@ -96,6 +108,7 @@ function AgentChat({
   agentId,
   agentName,
   initialMessages,
+  initialEarlier,
   initialCompactions,
   initialContext,
   initialSessionHead,
@@ -112,6 +125,7 @@ function AgentChat({
     agentId,
     agentName,
     initialMessages,
+    ...(initialEarlier ? { initialEarlier } : {}),
     ...(initialCompactions ? { initialCompactions } : {}),
     ...(initialContext !== undefined ? { initialContext } : {}),
     initialSessionHead,
@@ -149,23 +163,55 @@ function AgentChat({
   const logRef = useRef<HTMLDivElement | null>(null)
   const nearBottomRef = useRef(true)
 
-  // Opened from a search: go to the message found, and stop following the end.
+  // The parts of a compacted conversation before the one it opened with, shown when asked for,
+  // and all of them for a search: it counts over the whole conversation.
   const workspace = useWorkspaceOptional()
+  const finding = Boolean(workspace?.search.find)
+  const latest = useRef({ chat, onViewConversation })
+  latest.current = { chat, onViewConversation }
+  const reload = useCallback(() => latest.current.chat.refreshHistory(), [])
+  const conversationId = chat.conversationId()
+  const earlier = useEarlierParts(
+    conversationId
+      ? `/api/agents/${encodeURIComponent(agentId)}/conversations/${encodeURIComponent(conversationId)}`
+      : null,
+    chat.earlier,
+    reload,
+    finding,
+  )
+  const { show: showPart } = earlier
+  const showEarlier = useCallback(
+    (part: EarlierPart) => {
+      // They read from that line down: the end is not followed while they do.
+      nearBottomRef.current = false
+      void showPart(part)
+    },
+    [showPart],
+  )
+
+  // Opened from a search: go to the message found, once the earlier parts are shown, and stop
+  // following the end.
   const navigate = useNavigate()
-  useFindInTranscript(logRef, workspace?.search.find, workspace?.search.match, () => {
-    nearBottomRef.current = false
-    if (workspace)
-      void navigate({
-        to: '/',
-        search: workspace.to({ find: undefined, match: undefined }),
-        replace: true,
-      })
-  })
+  useFindInTranscript(
+    logRef,
+    workspace?.search.find,
+    workspace?.search.match,
+    () => {
+      nearBottomRef.current = false
+      if (workspace)
+        void navigate({
+          to: '/',
+          search: workspace.to({ find: undefined, match: undefined }),
+          replace: true,
+        })
+    },
+    earlier.whole,
+  )
 
   // Back at this Agent: where the reader was. Before the effect below, so it does not jump to the end.
   useTranscriptPlace(logRef, () => placeKey(agentId, chat.conversationId()), {
     ready: true,
-    skip: Boolean(workspace?.search.find),
+    skip: finding,
     onRestored: () => {
       nearBottomRef.current = false
     },
@@ -178,7 +224,9 @@ function AgentChat({
   })
 
   // What another source added is marked for a moment. A reader who had scrolled up stays where
-  // they are, with a way down to it (ToTheEnd), which hears how many messages there are.
+  // they are, with a way down to it (ToTheEnd), which hears how many messages there are. Those
+  // are the messages of the part the conversation opened with: an earlier part that is shown
+  // adds none below.
   const toTheEnd = useRef<ToTheEndHandle>(null)
   const messageCount = useRef(-1)
   const arrivalSeen = useRef(chat.arrival)
@@ -186,7 +234,7 @@ function AgentChat({
   useLayoutEffect(() => {
     const log = logRef.current
     if (!log) return
-    const messages = log.querySelectorAll<HTMLElement>('[data-message]')
+    const messages = log.querySelectorAll<HTMLElement>(TAIL_MESSAGE)
     if (chat.arrival !== arrivalSeen.current && messageCount.current >= 0) {
       const fresh = Array.from(messages).slice(messageCount.current)
       markArrived(fresh)
@@ -261,9 +309,6 @@ function AgentChat({
 
   // What the parts around the transcript are given stays the same while a key is typed: the bar,
   // the follow-ups and the questions are drawn again only when what they show changes.
-  const latest = useRef({ chat, onViewConversation })
-  latest.current = { chat, onViewConversation }
-  const reload = useCallback(() => latest.current.chat.refreshHistory(), [])
   const refreshQueue = useCallback(() => void latest.current.chat.refreshQueue(), [])
   const viewConversation = useCallback((id: string) => latest.current.onViewConversation?.(id), [])
   const bar = useMemo(
@@ -277,7 +322,12 @@ function AgentChat({
     [header, chat.agentBusy, reload, conversationsOpen],
   )
 
-  const empty = !chat.historyUnavailable && chat.entries.length === 0 && chat.notes.length === 0
+  const empty =
+    !chat.historyUnavailable &&
+    chat.entries.length === 0 &&
+    chat.notes.length === 0 &&
+    chat.earlier.length === 0
+  const timeline = workspace?.timeline ?? true
   // A turn this tab does not stream (a follow-up, Telegram, a schedule) still shows as work.
   const elsewhere = chat.agentBusy && !chat.turnBusy
   const state = agentState
@@ -323,42 +373,57 @@ function AgentChat({
           earlier conversations and their files stay listed.
         </p>
       )}
-      <div
-        ref={logRef}
-        onScroll={(event) => {
-          nearBottomRef.current = isAtEnd(event.currentTarget)
-        }}
-        role="log"
-        aria-label={`Conversation with ${agentName}`}
-        aria-live="polite"
-        aria-relevant="additions"
-        aria-busy={chat.turnBusy}
-        className="min-h-0 flex-1 overflow-y-auto px-5 py-4"
-      >
-        <div className="mx-auto max-w-[50rem]">
-          {empty && (
-            <p className="py-12 text-center italic text-mocha-light">
-              Say what you need. {agentName} keeps this conversation between turns.
-            </p>
-          )}
-          {transcript}
-          {(chat.thinking || elsewhere) && (
-            <div
-              role="status"
-              className={`flex items-center gap-2 px-1 py-1.5 text-[0.85em] ${waiting ? 'text-warning' : 'text-success'}`}
-            >
-              <span
-                className={`size-[7px] rounded-full ${waiting ? 'bg-warning' : 'animate-pulse bg-success'}`}
-                aria-hidden="true"
+      <div className="flex min-h-0 flex-1">
+        <div
+          ref={logRef}
+          onScroll={(event) => {
+            nearBottomRef.current = isAtEnd(event.currentTarget)
+          }}
+          role="log"
+          aria-label={`Conversation with ${agentName}`}
+          aria-live="polite"
+          aria-relevant="additions"
+          aria-busy={chat.turnBusy}
+          // The timeline stands in the margin at the right, where there is one.
+          className={`min-h-0 min-w-0 flex-1 overflow-y-auto px-5 py-4 ${timeline ? 'sm:pr-2' : ''}`}
+        >
+          <div className="mx-auto max-w-[50rem]">
+            {empty && (
+              <p className="py-12 text-center italic text-mocha-light">
+                Say what you need. {agentName} keeps this conversation between turns.
+              </p>
+            )}
+            {chat.earlier.length > 0 && (
+              <EarlierParts
+                parts={chat.earlier}
+                shown={earlier.shown}
+                start={chat.start}
+                compactions={chat.compactions}
+                onShow={showEarlier}
+                onHide={earlier.hide}
               />
-              <span>
-                {waiting
-                  ? `${agentName} is waiting for you`
-                  : `${agentName} is working${working ? `: ${working}` : ''}`}
-              </span>
-            </div>
-          )}
+            )}
+            {/* The part the conversation opened with, and where it starts in it. */}
+            <div data-tail={chat.start}>{transcript}</div>
+            {(chat.thinking || elsewhere) && (
+              <div
+                role="status"
+                className={`flex items-center gap-2 px-1 py-1.5 text-[0.85em] ${waiting ? 'text-warning' : 'text-success'}`}
+              >
+                <span
+                  className={`size-[7px] rounded-full ${waiting ? 'bg-warning' : 'animate-pulse bg-success'}`}
+                  aria-hidden="true"
+                />
+                <span>
+                  {waiting
+                    ? `${agentName} is waiting for you`
+                    : `${agentName} is working${working ? `: ${working}` : ''}`}
+                </span>
+              </div>
+            )}
+          </div>
         </div>
+        {timeline && <Timeline log={logRef} following={nearBottomRef} />}
       </div>
       <ToTheEnd ref={toTheEnd} log={logRef} atEnd={nearBottomRef} />
       <p className="sr-only" role="status" aria-live="polite" aria-atomic="true">
@@ -370,7 +435,7 @@ function AgentChat({
         queue={chat.queue}
         onChanged={refreshQueue}
         onViewConversation={viewConversation}
-        conversationId={chat.conversationId()}
+        conversationId={conversationId}
       />
       <AgentQuestions agentId={agentId} agentName={agentName} refreshKey={chat.questionsKey} />
       <Composer

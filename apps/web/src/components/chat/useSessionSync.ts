@@ -54,8 +54,9 @@ export function useSessionSync({
    */
   onHistory: (history: SessionMessagesResponse, arrived: boolean) => void
   /**
-   * The messages on screen: how many, and when the last was written. What another source added
-   * is asked for alone (`from`), not the whole conversation again.
+   * The messages on screen: how many the conversation holds up to the last of them, and when
+   * that one was written. What another source added is asked for alone (`from`), not the whole
+   * conversation again.
    */
   onScreen: () => { count: number; at: number | undefined }
 }) {
@@ -67,6 +68,8 @@ export function useSessionSync({
   const [queue, setQueue] = useState<UserQueueListResponse | null>(null)
 
   const knownHeadRef = useRef(initialSessionHead ?? EMPTY_HEAD)
+  /** How many times the conversation was asked for: the answer to the last one is taken. */
+  const askedRef = useRef(0)
   const queueRef = useRef<UserQueueListResponse | null>(null)
   const holdRef = useRef(hold)
   holdRef.current = hold
@@ -86,18 +89,25 @@ export function useSessionSync({
   }
 
   /** Load the conversation again; `arrived` when another source added to the one on screen. */
-  async function refreshHistory(arrived = false) {
+  async function refreshHistory(arrived = false): Promise<void> {
     if (streamingRef.current) return
+    // The answer to the latest asking is the one taken: an earlier one says less.
+    const asking = ++askedRef.current
     try {
       // What arrived in the conversation on screen comes after what it shows: only that is asked
-      // for. The daemon sends the whole conversation when those are not its first any more.
+      // for. Otherwise, and when those are not the conversation's messages any more, the daemon
+      // sends the conversation as it opens: from its latest compaction on.
       const shown = onScreen()
-      const query =
+      const after =
         arrived && shown.count > 0 && shown.at !== undefined
-          ? `?after=${shown.count}&at=${shown.at}`
+          ? `&after=${shown.count}&at=${shown.at}`
           : ''
-      const body = await api<SessionMessagesResponse>(`${base}/sessions/messages${query}`)
-      if (streamingRef.current) return
+      const body = await api<SessionMessagesResponse>(
+        `${base}/sessions/messages?part=latest${after}`,
+      )
+      if (streamingRef.current || asking !== askedRef.current) return
+      // What follows the messages on screen is joined to them, so it must follow them still.
+      if (body.from !== undefined && body.from !== onScreen().count) return refreshHistory()
       setHistoryUnavailable(body.head.unavailable ?? false)
       // The same conversation, or the first one, which another source just began: what it holds
       // arrived. Another conversation selected elsewhere is shown, not marked.
@@ -107,7 +117,10 @@ export function useSessionSync({
       know(body.head)
       setBehind(false)
     } catch {
-      pushNote('Conversation history is unavailable. Your draft is preserved.')
+      // Said for the latest asking only: an earlier one that failed is answered by a later one.
+      if (asking === askedRef.current) {
+        pushNote('Conversation history is unavailable. Your draft is preserved.')
+      }
     }
   }
 

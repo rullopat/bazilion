@@ -24,20 +24,23 @@ export function findMessage(root: ParentNode, find: string, nth = 0): HTMLElemen
 
 /**
  * Scroll to the message `find` and `nth` name, then call `done` (found or not) to drop them from
- * the address. `done` is the latest one passed: what was opened meanwhile stays open.
+ * the address. `done` is the latest one passed: what was opened meanwhile stays open. `nth`
+ * counts over the whole conversation, so the search waits until `whole`: the earlier parts of a
+ * compacted conversation are shown too.
  */
 export function useFindInTranscript(
   container: RefObject<HTMLElement | null>,
   find: string | undefined,
   nth: number | undefined,
   done: () => void,
+  whole = true,
 ): void {
   const latest = useRef(done)
   latest.current = done
   // biome-ignore lint/correctness/useExhaustiveDependencies: runs once per search.
   useEffect(() => {
     const root = container.current
-    if (!find || !root) return
+    if (!find || !root || !whole) return
     let finished = false
     const finish = () => {
       finished = true
@@ -63,5 +66,5 @@ export function useFindInTranscript(
       observer.disconnect()
       window.clearTimeout(giveUp)
     }
-  }, [find, nth])
+  }, [find, nth, whole])
 }

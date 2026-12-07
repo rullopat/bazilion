@@ -2,13 +2,15 @@
 // shows a conversation reads it whole once, then asks only for what follows the messages it has,
 // at each step of a turn and at its end. Kept here: where each message the page shows ends in the
 // file, its time, the compactions and how full the window is. A read then reads what was appended
-// since the last one, and what follows the page's messages; nothing before them.
+// since the last one, and what follows the page's messages; nothing before them. A compacted
+// conversation opens with its latest part (what the latest compaction kept), and an earlier part
+// is read alone when its reader asks for it.
 //
 // A transcript only grows, each entry the child of the one before. One that was replaced (Pi
 // rewrites a transcript into a new file now and then), that shrank, or that went on from an
 // earlier entry (a branch) is read again from its start, as is one never read before.
 
-import type { CompactionMark } from '@bazilion/api-types'
+import type { CompactionMark, EarlierPart } from '@bazilion/api-types'
 import type { AgentMessage } from '@earendil-works/pi-agent-core'
 import {
   calculateContextTokens,
@@ -16,7 +18,7 @@ import {
   type SessionEntry,
 } from '@earendil-works/pi-coding-agent'
 import { isShownMessage, writtenTime } from './events.ts'
-import { branchOf } from './history.ts'
+import { branchOf, conversationHistory, earlierParts } from './history.ts'
 import {
   checkHeader,
   lineWithoutImages,
@@ -100,18 +102,104 @@ export function readShownAfter(
     }
     const messages: AgentMessage[] = []
     for (const read of path.reverse()) {
-      const entry = withImageRefs(read)
-      if (entry.type !== 'message' || !isShownMessage(entry.message)) continue
-      const message = entry.message
-      // Session files are read without validation; a message without content still counts.
-      messages.push(
-        'content' in message && message.content == null ? { ...message, content: [] } : message,
-      )
+      const message = shownMessage(read)
+      if (message) messages.push(message)
     }
     return { messages, compactions: [...index.compactions], tokens: index.tokens }
   } catch {
     return null
   }
+}
+
+/** The message of an entry, as the history shows it; null for an entry it does not show. */
+function shownMessage(read: SessionEntry): AgentMessage | null {
+  const entry = withImageRefs(read)
+  if (entry.type !== 'message' || !isShownMessage(entry.message)) return null
+  const message = entry.message
+  // Session files are read without validation; a message without content still counts.
+  return 'content' in message && message.content == null ? { ...message, content: [] } : message
+}
+
+/** A conversation as its reader is given it first. */
+export interface LatestPart {
+  /** The messages from the latest compaction on, oldest first; all of them when there is none. */
+  messages: AgentMessage[]
+  /** The parts before them, which were not read here; none when the conversation is whole. */
+  earlier: EarlierPart[]
+  compactions: CompactionMark[]
+  tokens: number | null
+}
+
+/**
+ * A conversation from its latest compaction on, and where its earlier parts are. With the index
+ * of an earlier read, only that part of the transcript is read; the conversation's index is kept
+ * from this read. Throws when the transcript cannot be read.
+ */
+export function readLatestPart(directory: string, id: string): LatestPart {
+  const { index, entries } = upToDate(directory, id)
+  const rest = { compactions: [...index.compactions], tokens: index.tokens }
+  // A position counts every message, and the history shows these: with a message it does not
+  // show among them, a position is not the reader's, and the conversation is given whole.
+  if (index.shown.length !== index.messages) {
+    const { messages } = conversationHistory(branchOf(entries ?? build(directory, id).entries))
+    return { messages, earlier: [], ...rest }
+  }
+  const earlier = earlierParts(
+    index.shown.length,
+    index.compactions,
+    (position) => index.shown[position]?.at,
+  )
+  const from = earlier.at(-1)?.to ?? 0
+  const messages = entries
+    ? conversationHistory(branchOf(entries)).messages.slice(from)
+    : readRange(index, directory, id, from, index.shown.length)
+  return { messages, earlier, ...rest }
+}
+
+/**
+ * The messages of the conversation from position `from` up to `to`, read without the rest; null
+ * when this conversation is not the one whose index is kept (it is then read whole elsewhere),
+ * or does not hold those positions.
+ */
+export function readShownRange(
+  directory: string,
+  id: string,
+  from: number,
+  to: number,
+): AgentMessage[] | null {
+  if (indexes.get(directory)?.id !== id) return null
+  try {
+    const { index } = upToDate(directory, id)
+    if (index.shown.length !== index.messages || to > index.shown.length) return null
+    return readRange(index, directory, id, from, to)
+  } catch {
+    return null
+  }
+}
+
+/** The branch's shown messages from position `from` up to `to`, read from where they are. */
+function readRange(
+  index: TranscriptIndex,
+  directory: string,
+  id: string,
+  from: number,
+  to: number,
+): AgentMessage[] {
+  const messages: AgentMessage[] = []
+  const last = index.shown[to - 1]
+  if (from >= to || !last) return messages
+  const wanted = new Set(index.shown.slice(from, to).map((shown) => shown.id))
+  // Between them a transcript may hold entries of a branch that was left: only theirs are taken.
+  for (const { line, end } of sessionLines(directory, id, index.shown[from - 1]?.end ?? 0)) {
+    if (end > last.end) break
+    bytesRead += line.length + 1
+    if (!line.trim()) continue
+    const entry = JSON.parse(lineWithoutImages(line)) as FileEntry
+    if (entry.type === 'session' || !wanted.has(entry.id)) continue
+    const message = shownMessage(entry)
+    if (message) messages.push(message)
+  }
+  return messages
 }
 
 /**
@@ -126,14 +214,25 @@ export function readIndexedTranscript(directory: string, id: string): FileEntry[
 
 /** The conversation's index, brought up to date with what was appended since it was read. */
 function currentIndex(directory: string, id: string): TranscriptIndex {
+  return upToDate(directory, id).index
+}
+
+/**
+ * The conversation's index, up to date, and the transcript's entries when it had to be read from
+ * its start for that.
+ */
+function upToDate(
+  directory: string,
+  id: string,
+): { index: TranscriptIndex; entries: FileEntry[] | null } {
   const file = sessionFileState(directory, id)
   const kept = indexes.get(directory)
   if (kept && kept.id === id && kept.ino === file.ino && file.size >= kept.size) {
-    if (extend(kept, directory, id)) return kept
+    if (extend(kept, directory, id)) return { index: kept, entries: null }
   }
-  const { index } = build(directory, id)
-  indexes.set(directory, index)
-  return index
+  const read = build(directory, id)
+  indexes.set(directory, read.index)
+  return read
 }
 
 /** Read what was appended; false when it does not continue the branch the index holds. */

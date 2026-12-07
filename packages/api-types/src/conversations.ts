@@ -1,3 +1,5 @@
+import type { CompactionMark, EarlierPart } from './chat.ts'
+import type { ProviderMessage } from './events.ts'
 import type { ConversationUsage } from './usage.ts'
 
 /** Conversation metadata. Pi's session file `<id>.jsonl` holds the transcript. */
@@ -21,6 +23,20 @@ export interface ConversationListResponse {
   limit: number
   /** What each listed conversation used, by id; one no model call was made in is left out. */
   usage: Record<string, ConversationUsage>
+}
+
+/**
+ * `GET /api/agents/:id/conversations/:conversationId`: a conversation, to read. With
+ * `part=latest`, a compacted one is given from its latest compaction on, and `earlier` says where
+ * the parts before `messages` are (`EarlierPart`).
+ */
+export interface ConversationReadResponse {
+  conversation: Conversation
+  messages: ProviderMessage[]
+  earlier?: EarlierPart[]
+  compactions: CompactionMark[]
+  /** What the conversation used; null when no model call was made in it. */
+  usage: ConversationUsage | null
 }
 
 /** A message holding every word searched for, in what a conversation shows. */

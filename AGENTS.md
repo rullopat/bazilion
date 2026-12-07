@@ -69,6 +69,16 @@ There is no build step for development: `tsx` runs the TypeScript directly.
   what it shows is its query string (`src/lib/workspace.ts`). Agents and Teams have no pages of
   their own: their parts are panel tabs (`src/components/panel/`) and sheets
   (`src/components/workspace/Sheets.tsx`).
+  A page holds a compacted conversation from its latest compaction on
+  (`src/components/chat/parts.ts`), and reads an earlier part when its reader asks for it. What
+  the daemon is asked or told counts over the whole conversation (`known`, `from`, what truncate
+  keeps, a compaction's `index`); the page's own entries count from where its part starts. An
+  earlier part that is shown is a section of its own above that part, so what counts or places
+  messages (the way down, arrivals, the place kept) reads the latest part alone
+  (`TAIL_MESSAGE`): keep the two apart. A page whose parts are no longer the conversation's
+  (`fits`) opens it again. The timeline (`src/components/chat/Timeline.tsx`) reads
+  its marks from what the transcript drew (`data-mark`), and draws nothing again while output
+  grows below them.
 - `packages/api-types` (wire types; no dependencies, no `node:` imports) and `packages/client`
   (fetch client used by the CLI and the web server): private workspace packages.
 - `docs/` holds the guides and `docs/backlog/` the user stories.

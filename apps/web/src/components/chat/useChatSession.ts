@@ -7,6 +7,7 @@ import type {
   ChatFrame,
   CompactionMark,
   ContextUse,
+  EarlierPart,
   ProviderMessage,
   SessionHeadResponse,
 } from '@bazilion/api-types'
@@ -22,6 +23,7 @@ import {
   type RenderEntry,
   readFrames,
 } from './entries'
+import { countOf, fits, type Held, lastOf, opened, taken } from './parts'
 import { parseSlashCommand, runSlashCommand } from './slash-commands'
 import type { TranscriptNote } from './Transcript'
 import { useCommandApprovals } from './useCommandApprovals'
@@ -39,6 +41,7 @@ export function useChatSession({
   agentId,
   agentName,
   initialMessages,
+  initialEarlier,
   initialCompactions = [],
   initialContext = null,
   initialSessionHead,
@@ -47,7 +50,10 @@ export function useChatSession({
 }: {
   agentId: string
   agentName: string
+  /** The conversation, or its latest part when `initialEarlier` tells of parts before it. */
   initialMessages: ProviderMessage[]
+  /** The parts of a compacted conversation before `initialMessages`, which were not sent. */
+  initialEarlier?: EarlierPart[]
   /** Where compactions summarized the conversation; dividers in the transcript. */
   initialCompactions?: CompactionMark[]
   initialContext?: ContextUse | null
@@ -59,10 +65,14 @@ export function useChatSession({
   onConversation?: (conversationId: string | null) => void
 }) {
   const base = `/api/agents/${encodeURIComponent(agentId)}`
-  const [messages, setMessages] = useState(initialMessages)
-  // The messages on screen, for what is asked of the daemon between renders.
-  const messagesRef = useRef(messages)
-  messagesRef.current = messages
+  // What the page holds of the conversation: its messages from `start` on.
+  const [held, setHeld] = useState(() =>
+    opened({ messages: initialMessages, ...(initialEarlier ? { earlier: initialEarlier } : {}) }),
+  )
+  const { messages } = held
+  // What is held, for what is asked of the daemon between renders.
+  const heldRef = useRef(held)
+  heldRef.current = held
   const [compactions, setCompactions] = useState(initialCompactions)
   const [context, setContext] = useState(initialContext)
   const [live, setLive] = useState<RenderEntry[]>([])
@@ -87,6 +97,15 @@ export function useChatSession({
     setNotes((current) => [...current, note])
   }
 
+  /** What the page holds from now on. */
+  function hold(next: Held) {
+    // A note stands after an entry of the part on the page: once that is another part (older
+    // messages were summarized), the place it was made at is no longer here.
+    if (next.start !== heldRef.current.start) setNotes([])
+    heldRef.current = next
+    setHeld(next)
+  }
+
   // Abort the chat request when the pane goes away (another Agent, another page).
   useEffect(() => () => abortRef.current?.abort(), [])
 
@@ -104,17 +123,17 @@ export function useChatSession({
     streamingRef,
     hold: editing,
     pushNote,
-    onScreen: () => ({ count: messagesRef.current.length, at: messagesRef.current.at(-1)?.at }),
+    onScreen: () => lastOf(heldRef.current),
     onHistory: (saved, arrived) => {
       // Only what came after the messages on screen, when the daemon says so: joined to them.
-      const all =
-        saved.from === undefined
-          ? saved.messages
-          : [...messagesRef.current.slice(0, saved.from), ...saved.messages]
+      const all = taken(heldRef.current, saved)
       // A note made before the next render (what /compact did) goes after what was just loaded.
-      entryCountRef.current = projectMessages(all, saved.compactions ?? []).length
-      messagesRef.current = all
-      setMessages(all)
+      entryCountRef.current = projectMessages(
+        all.messages,
+        saved.compactions ?? [],
+        all.start,
+      ).length
+      hold(all)
       setCompactions(saved.compactions ?? [])
       setContext(saved.context ?? null)
       // A turn from elsewhere still waiting on a command keeps its card.
@@ -164,12 +183,7 @@ export function useChatSession({
     if (frame.kind === 'done') {
       approvalTurnRef.current = false
       // Only what followed the messages on screen, when the daemon says so: joined to them.
-      const all =
-        frame.from === undefined
-          ? frame.messages
-          : [...messagesRef.current.slice(0, frame.from), ...frame.messages]
-      messagesRef.current = all
-      setMessages(all)
+      hold(taken(heldRef.current, frame))
       if (frame.compactions) setCompactions(frame.compactions)
       if (frame.context) setContext(frame.context)
       setLive([])
@@ -208,7 +222,7 @@ export function useChatSession({
       (await runSlashCommand(slash.command, slash.rest, {
         base,
         agentName,
-        messageCount: messages.length,
+        messageCount: countOf(held),
         pushNote,
         onNewConversation,
         setCompacting: (compacting) => {
@@ -241,7 +255,10 @@ export function useChatSession({
       return draft
     }
     if (editing) {
-      const keepCount = lastUserMessage()
+      // The messages kept: those before the last one of the reader's, counted over the
+      // conversation, as the daemon counts them.
+      const kept = lastUserMessage()
+      const keepCount = heldRef.current.start + kept
       try {
         await api(`${base}/chat/truncate`, {
           body: { keepCount, conversationId: sync.knownConversationId() ?? undefined },
@@ -250,13 +267,12 @@ export function useChatSession({
         pushNote(`Could not replace the last turn: ${errorMessage(error)}`)
         return draft
       }
-      messagesRef.current = messagesRef.current.slice(0, keepCount)
-      setMessages((current) => current.slice(0, keepCount))
+      hold({ ...heldRef.current, messages: heldRef.current.messages.slice(0, kept) })
       setCompactions((current) => current.filter((mark) => mark.index < keepCount))
       setEditing(false)
     }
     // What is on screen before the turn: its last frame brings what follows.
-    const known = { count: messagesRef.current.length, at: messagesRef.current.at(-1)?.at }
+    const known = lastOf(heldRef.current)
 
     setLive([draftEntry(draft.text, draft.attachments)])
     setRecoveredTurn(false)
@@ -342,13 +358,22 @@ export function useChatSession({
     return messages[index]?.content ?? null
   }
 
+  // The parts the page was told of are no longer the conversation's (an edit took a compaction
+  // away, and the next one starts elsewhere): it is opened again, once nothing is on its way.
+  const outdated = !fits(held, compactions)
+  const reopen = useRef(sync.refreshHistory)
+  reopen.current = sync.refreshHistory
+  useEffect(() => {
+    if (outdated && !turnBusy && !editing) void reopen.current()
+  }, [outdated, turnBusy, editing])
+
   // Kept while only something else changes (a key typed in the composer): a long conversation
   // takes a while to project, and a new list draws the whole transcript again.
   const shown = useRef<RenderEntry[]>([])
   const history = useMemo(() => {
-    shown.current = keepUnchanged(shown.current, projectMessages(messages, compactions))
+    shown.current = keepUnchanged(shown.current, projectMessages(messages, compactions, held.start))
     return shown.current
-  }, [messages, compactions])
+  }, [messages, compactions, held.start])
   const entries = useMemo(() => [...history, ...live], [history, live])
   entryCountRef.current = entries.length
   const lastUserEntry = history.findLastIndex((entry) => entry.type === 'user')
@@ -366,7 +391,12 @@ export function useChatSession({
   )
 
   return {
+    /** The messages the page holds, as the transcript draws them, and the turn on its way. */
     entries,
+    /** Where those messages start in the conversation, and the parts before them. */
+    start: held.start,
+    earlier: held.earlier,
+    compactions,
     notes,
     /** While editing, history from this entry on is about to be replaced (-1 otherwise). */
     replacedFrom: editing ? lastUserEntry : -1,

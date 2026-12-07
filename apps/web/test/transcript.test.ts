@@ -76,6 +76,8 @@ function render(inWorkspace: boolean): string {
         search: { agent: 'dev' },
         speech: { speech: false, transcription: false },
         requestsShown: false,
+        timeline: true,
+        setTimeline: () => {},
       },
       // biome-ignore lint/correctness/noChildrenProp: createElement types want it in the props.
       children: blocks,
