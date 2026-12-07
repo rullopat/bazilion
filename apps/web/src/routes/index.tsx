@@ -7,6 +7,7 @@ import type {
   Agent,
   CompactionMark,
   ContextUse,
+  EarlierPart,
   Profile,
   ProviderMessage,
   ResolvedAgent,
@@ -25,6 +26,7 @@ import {
   type CSSProperties,
   lazy,
   Suspense,
+  useCallback,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -68,10 +70,13 @@ import {
   type PanelTab,
   parsePanelCookie,
   parseRailWidthCookie,
+  parseTimelineCookie,
   parseWorkspaceSearch,
   RAIL_WIDTH_COOKIE,
+  TIMELINE_COOKIE,
   withoutAgent,
   writePanelCookie,
+  writeTimelineCookie,
 } from '../lib/workspace'
 
 // The map brings a graph library with it: it loads when the map is first opened.
@@ -83,7 +88,9 @@ const ConnectionsView = lazy(() =>
 
 interface SelectedAgent {
   resolved: ResolvedAgent
+  /** The conversation from its latest compaction on, and where its earlier parts are. */
   messages: ProviderMessage[]
+  earlier: EarlierPart[]
   compactions: CompactionMark[]
   context: ContextUse
   head: SessionHeadResponse
@@ -134,11 +141,12 @@ const fetchWorkspace = createServerFn({ method: 'GET' })
           `/api/agents/${encodeURIComponent(data.agentId)}`,
         )
         const history = await client.get<SessionMessagesResponse>(
-          `/api/agents/${encodeURIComponent(resolved.agent.id)}/sessions/messages`,
+          `/api/agents/${encodeURIComponent(resolved.agent.id)}/sessions/messages?part=latest`,
         )
         selected = {
           resolved,
           messages: history.messages,
+          earlier: history.earlier ?? [],
           compactions: history.compactions,
           context: history.context,
           head: history.head,
@@ -162,6 +170,7 @@ const fetchWorkspace = createServerFn({ method: 'GET' })
       openGroups: parseOpenGroupsCookie(getCookie(SIDEBAR_OPEN_GROUPS_COOKIE)),
       panel: parsePanelCookie(getCookie(PANEL_COOKIE)),
       railWidth: parseRailWidthCookie(getCookie(RAIL_WIDTH_COOKIE)),
+      timeline: parseTimelineCookie(getCookie(TIMELINE_COOKIE)),
     }
   })
 
@@ -216,6 +225,12 @@ function WorkspacePage() {
 
   // The list on the left at the width this browser left it (BAZ-098).
   const [railWidth, setRailWidth] = useState(data.railWidth)
+  // A conversation's timeline, shown or not as this browser left it.
+  const [timeline, setTimelineState] = useState(data.timeline)
+  const setTimeline = useCallback((shown: boolean) => {
+    setTimelineState(shown)
+    writeTimelineCookie(shown)
+  }, [])
   // The side panel opens on the tab it was last on; the address, when it says, wins.
   const [memory, setMemory] = useState<PanelMemory>(data.panel)
   useEffect(() => {
@@ -354,6 +369,8 @@ function WorkspacePage() {
       search,
       speech: data.speech,
       requestsShown,
+      timeline,
+      setTimeline,
     }),
     [
       agents,
@@ -366,6 +383,8 @@ function WorkspacePage() {
       search,
       data.speech,
       requestsShown,
+      timeline,
+      setTimeline,
     ],
   )
 
@@ -475,6 +494,7 @@ function WorkspacePage() {
                       agentId={open.agent.id}
                       agentName={open.agent.name}
                       initialMessages={selected.messages}
+                      initialEarlier={selected.earlier}
                       initialCompactions={selected.compactions}
                       initialContext={selected.context}
                       initialSessionHead={selected.head}

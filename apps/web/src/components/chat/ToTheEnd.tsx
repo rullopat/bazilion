@@ -16,14 +16,12 @@ import {
   useRef,
   useState,
 } from 'react'
-import { isFarFromEnd } from '../../lib/transcript-scroll'
+import { isFarFromEnd, TAIL_MESSAGE } from '../../lib/transcript-scroll'
 import { Button } from '../Button'
-
-const MESSAGE = '[data-message]'
 
 /** What the pane that draws the transcript tells the pill. */
 export interface ToTheEndHandle {
-  /** The transcript changed, and holds this many messages now. */
+  /** The transcript changed, and its latest part (`TAIL_MESSAGE`) holds this many messages now. */
   counted(messages: number): void
 }
 
@@ -104,7 +102,9 @@ export const ToTheEnd = memo(function ToTheEnd({
     const element = log.current
     if (!element) return
     const first =
-      shown.unread > 0 ? element.querySelectorAll<HTMLElement>(MESSAGE)[read.current] : undefined
+      shown.unread > 0
+        ? element.querySelectorAll<HTMLElement>(TAIL_MESSAGE)[read.current]
+        : undefined
     // They are read from here on: the pill then offers the end.
     read.current = count.current
     if (first) {

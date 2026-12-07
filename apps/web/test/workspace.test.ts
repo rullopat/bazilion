@@ -3,6 +3,7 @@ import {
   isAgentSection,
   isTeamSection,
   parsePanelCookie,
+  parseTimelineCookie,
   parseWorkspaceSearch,
   withoutAgent,
 } from '../src/lib/workspace.ts'
@@ -76,4 +77,11 @@ test('the side panel is remembered as its last tab, open or hidden', () => {
   expect(parsePanelCookie('none:changes')).toEqual({ open: false, tab: 'changes' })
   expect(parsePanelCookie('none:bogus')).toEqual({ open: false, tab: 'team' })
   expect(parsePanelCookie('<script>')).toEqual({ open: true, tab: 'team' })
+})
+
+test('a conversation has its timeline until this browser hid it', () => {
+  expect(parseTimelineCookie(undefined)).toBe(true)
+  expect(parseTimelineCookie('on')).toBe(true)
+  expect(parseTimelineCookie('off')).toBe(false)
+  expect(parseTimelineCookie('<script>')).toBe(true)
 })

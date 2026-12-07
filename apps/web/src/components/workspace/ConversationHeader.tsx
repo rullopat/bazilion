@@ -21,6 +21,7 @@ import {
   BarChart3,
   Check,
   ChevronDown,
+  GitCommitVertical,
   History,
   MessageSquare,
   PanelRight,
@@ -155,7 +156,7 @@ const shownCount = new Map<string, number>()
 /** The Agent's conversations: read an earlier one, continue it, start a new one, rename. */
 function ConversationMenu({ agentId, chat }: { agentId: string; chat?: ChatControls }) {
   const focus = useMenuFocus()
-  const { search, to, requestsShown } = useWorkspace()
+  const { search, to, requestsShown, timeline, setTimeline } = useWorkspace()
   // A turn of this Agent may have named a conversation; another Agent's turn names none of these.
   const turnsEnded = useTurnsEndedOf(agentId)
   const router = useRouter()
@@ -342,6 +343,19 @@ function ConversationMenu({ agentId, chat }: { agentId: string; chat?: ChatContr
                 </Link>
               </DropdownMenu.Item>
             )}
+            <DropdownMenu.Separator className="my-1.5 h-px bg-border" />
+            {/* The rail at the right of a conversation, for this browser. */}
+            <DropdownMenu.CheckboxItem
+              className={MENU_ITEM}
+              checked={timeline}
+              onCheckedChange={setTimeline}
+            >
+              <GitCommitVertical className="size-3.5" aria-hidden="true" />
+              <span className="flex-1">Timeline</span>
+              <DropdownMenu.ItemIndicator>
+                <Check className="size-4 text-sapphire" aria-hidden="true" />
+              </DropdownMenu.ItemIndicator>
+            </DropdownMenu.CheckboxItem>
           </DropdownMenu.Content>
         </DropdownMenu.Portal>
       </DropdownMenu.Root>

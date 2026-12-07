@@ -9,7 +9,7 @@ import { expect as pw } from '@playwright/test'
 import type { Browser } from 'playwright'
 import { afterAll, afterEach, beforeAll, expect, test } from 'vitest'
 import { closeBrowser, launchBrowser, type Session, signIn } from './browser.ts'
-import { seedLongConversation } from './demo.ts'
+import { seedCompaction, seedLongConversation } from './demo.ts'
 import { connectStandIn, type Instance, startInstance } from './instance.ts'
 import { type LargeTeam, seedTeams } from './large.ts'
 import { type ModelServer, type Script, startModelServer } from './model-server.ts'
@@ -259,6 +259,61 @@ test('a long conversation is not drawn again for each key typed, for another Age
     .find((frame) => frame.kind === 'done')
   expect(done?.from, 'where the last frame starts').toBeGreaterThan(0)
   expect(done?.messages?.length ?? 0, 'messages in the last frame').toBeLessThan(messages)
+  expect(session.problems).toEqual([])
+})
+
+test('showing the earlier messages of a conversation draws them, not the part it opened with, and the timeline is not drawn for each key', async () => {
+  const annals = await newAgent('Annals')
+  await instance.chat(annals, 'Hello')
+  await seedLongConversation(instance, annals, 80)
+  // Half of it summarized: the conversation opens with the other half.
+  await seedCompaction(instance, annals, 'The first forty briefs.', { summarized: 240 })
+  const session = await open()
+  const page = session.page
+  await session.go(`/?agent=${annals}`, 1500)
+  const log = page.getByRole('log', { name: 'Conversation with Annals' })
+  const latest = '[data-tail]'
+  const timeline = '[data-timeline]'
+  await pw(log.locator(`${latest} [data-message]`).last()).toBeVisible()
+  const messages = await log.locator(`${latest} [data-message]`).count()
+  const marksOf = () => page.locator(`${timeline} button`).count()
+  const opened = await marksOf()
+  expect(opened, 'marks on the timeline').toBeGreaterThan(30)
+
+  const showing = await measure(page, async () => {
+    await log.getByRole('button', { name: 'Show them' }).click()
+    await pw(log.locator('[data-earlier] [data-message]').first()).toBeAttached()
+  }, [latest])
+  expectNotRedrawn('Conversation', 'showing its earlier messages', messages, latest, showing)
+  expect(
+    await log.locator('[data-earlier] [data-message]').count(),
+    'earlier messages shown',
+  ).toBeGreaterThan(messages / 2)
+
+  // With them shown, and twice the marks on the timeline, a key typed draws neither.
+  await pw.poll(marksOf).toBeGreaterThan(opened * 1.5)
+  const marks = await marksOf()
+  const composer = page.getByPlaceholder('Message Annals')
+  await composer.click()
+  const text = 'Where are the launch notes?'
+  const typing = await measure(page, async () => {
+    await page.keyboard.type(text, { delay: 30 })
+    await pw(composer).toHaveValue(text)
+  }, [latest, timeline])
+  expectNotRedrawn('Conversation', 'typing beside earlier messages', messages, latest, typing)
+  expectNotRedrawn('Timeline', 'typing in the composer', marks, timeline, typing, {
+    rebuilt: true,
+  })
+
+  // A reply moves no mark: the timeline makes the new message's mark, not every mark again.
+  const reply = await measure(page, async () => {
+    await composer.press('Enter')
+    await pw(log.getByText('Noted. Tell me what you would like me to do next.')).toBeVisible({
+      timeout: 20_000,
+    })
+  }, [latest, timeline])
+  expectNotRedrawn('Conversation', 'a reply beside earlier messages', messages, latest, reply)
+  expectNotRedrawn('Timeline', 'a reply arriving', marks, timeline, reply, { rebuilt: true })
   expect(session.problems).toEqual([])
 })
 

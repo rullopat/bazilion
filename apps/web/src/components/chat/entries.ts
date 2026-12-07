@@ -123,11 +123,13 @@ export function draftEntry(text: string, attachments: Attachment[]): RenderEntry
 /**
  * Persisted messages as entries: assistant text, then its tool calls and the tool results that
  * answer them grouped into one tool box. Saved results and images are deliverables, so they stand
- * outside the box.
+ * outside the box. `start` is where `messages` begin in their conversation (a page holds a
+ * compacted one from its latest compaction on): the dividers are those that stand among them.
  */
 export function projectMessages(
   messages: ProviderMessage[],
   compactions: readonly CompactionMark[] = [],
+  start = 0,
 ): RenderEntry[] {
   const entries: RenderEntry[] = []
   let openTool: { type: 'tool'; items: ToolItem[] } | null = null
@@ -138,16 +140,16 @@ export function projectMessages(
     }
     return openTool
   }
-  /** The dividers that stand before message `index`, in the order they happened. */
-  const dividersAt = (index: number) => {
+  /** The dividers that stand before the message at `position`, in the order they happened. */
+  const dividersAt = (position: number) => {
     for (const mark of compactions) {
-      if (mark.index !== index) continue
+      if (mark.index !== position) continue
       openTool = null
       entries.push({ type: 'compacted', mark })
     }
   }
   messages.forEach((message, index) => {
-    dividersAt(index)
+    dividersAt(start + index)
     if (message.role === 'user') {
       openTool = null
       entries.push({
@@ -193,7 +195,7 @@ export function projectMessages(
     }
   })
   // A compaction that kept nothing verbatim stands after everything.
-  dividersAt(messages.length)
+  dividersAt(start + messages.length)
   return entries
 }
 

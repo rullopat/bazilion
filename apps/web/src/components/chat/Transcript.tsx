@@ -1,6 +1,7 @@
 import type {
   CommandApproval,
   CompactionMark,
+  EarlierPart,
   ProviderMessage,
   ToolResultImage,
 } from '@bazilion/api-types'
@@ -17,7 +18,7 @@ import {
 } from 'react'
 import { type InboxNote, inboxUpdateLabel, parseInboxWake } from '../../lib/inbox-presentation'
 import { renderMd } from '../../lib/md'
-import { dayKey, dayLabel, fullTime, timeOfDay } from '../../lib/message-time'
+import { dayKey, dayLabel, fullTime, timeOfDay, timeRange } from '../../lib/message-time'
 import { formatContext } from '../../lib/model-facts'
 import { AgentAvatar } from '../AgentAvatar'
 import { ResultTile } from '../files/ResultTile'
@@ -25,6 +26,7 @@ import { useWorkspaceOptional } from '../workspace/context'
 import { CommandApprovalCard } from './CommandApprovalCard'
 import { groupEntries, projectMessages, type RenderEntry, type TranscriptBlock } from './entries'
 import { type ProgressBoard, ProgressContext, progressBoard, sameBoard } from './Progress'
+import { type EarlierShown, summariesAfter } from './parts'
 import { ReadAloud } from './ReadAloud'
 import { StepsBlock } from './Steps'
 import { SurroundingsProvider, useSurroundings } from './surroundings'
@@ -103,7 +105,11 @@ function MessageTime({ at, ready }: { at: number | undefined; ready: boolean }) 
 /** The line before a day's first message: Today, Yesterday, a weekday or a date. */
 function DayDivider({ at }: { at: number }) {
   return (
-    <div className="my-5 flex items-center gap-3 text-[0.78rem] text-mocha">
+    <div
+      data-mark="day"
+      data-mark-at={at}
+      className="my-5 flex items-center gap-3 text-[0.78rem] text-mocha"
+    >
       <span className="h-px flex-1 bg-frost" aria-hidden="true" />
       <p className="m-0 rounded-full border border-frost bg-card px-2.5 py-0.5 font-medium">
         {dayLabel(at)}
@@ -235,7 +241,13 @@ function MessageBubble({
         )
       }
       return (
-        <div data-message="" className={`group relative my-4 flex flex-col items-end ${dropClass}`}>
+        <div
+          data-message=""
+          // The timeline has a mark for each of the reader's own messages.
+          data-mark="turn"
+          data-mark-at={entry.at}
+          className={`group relative my-4 flex flex-col items-end ${dropClass}`}
+        >
           <span className="sr-only">you</span>
           {entry.images && entry.images.length > 0 && (
             <div className="mb-1 flex max-w-[85%] flex-wrap justify-end gap-1">
@@ -384,7 +396,7 @@ function CompactedDivider({
 }) {
   const size = formatContext(mark.tokensBefore)
   return (
-    <details className="group my-5 text-[0.85em] text-mocha">
+    <details data-mark="summary" className="group my-5 text-[0.85em] text-mocha">
       <summary className="flex cursor-pointer list-none items-center gap-3 rounded-md [&::-webkit-details-marker]:hidden">
         <span className="h-px flex-1 bg-fawn" aria-hidden="true" />
         <span className="min-w-0 text-center">
@@ -426,7 +438,7 @@ function UserText({ content }: { content: string }) {
           .slice(0, LONG_CHARS / 2)
   return (
     <div className="bubble-content max-w-[85%] rounded-[14px_14px_4px_14px] border border-sapphire-light bg-sapphire-glow px-3 py-2 text-chocolate">
-      <div className="whitespace-pre-wrap break-words">
+      <div data-mark-text="" className="whitespace-pre-wrap break-words">
         {shown}
         {long && !open ? '…' : ''}
       </div>
@@ -591,20 +603,139 @@ function noteEntry(
 
 /**
  * A conversation's messages, read-only (an earlier conversation). Drawn again only when they
- * change: not when the page around it is (a navigation, the list's width).
+ * change: not when the page around it is (a navigation, the list's width). `start` is where they
+ * begin in the conversation, when its earlier parts stand before them (`EarlierParts`).
  */
 export const ReadOnlyTranscript = memo(function ReadOnlyTranscript({
   messages,
   compactions,
+  start = 0,
 }: {
   messages: ProviderMessage[]
   compactions?: CompactionMark[]
+  start?: number
 }) {
   const markdownReady = useMarkdownReady()
-  const entries = useMemo(() => projectMessages(messages, compactions), [messages, compactions])
+  const entries = useMemo(
+    () => projectMessages(messages, compactions, start),
+    [messages, compactions, start],
+  )
   return (
-    <section aria-label="Conversation history">
+    <section aria-label="Conversation history" data-tail={start}>
       <TranscriptBlocks entries={entries} markdownReady={markdownReady} />
+    </section>
+  )
+})
+
+/**
+ * The parts of a conversation before the messages its page holds: one line each, which says from
+ * when to when its messages were written, and shows them when asked. The Agent reads a summary in
+ * their place; they are kept for the reader, and read from the daemon when they are shown.
+ */
+export const EarlierParts = memo(function EarlierParts({
+  parts,
+  shown,
+  start,
+  compactions,
+  onShow,
+  onHide,
+}: {
+  parts: readonly EarlierPart[]
+  /** The parts that are shown, or on their way, by where each starts. */
+  shown: ReadonlyMap<number, EarlierShown>
+  /** Where the page's own messages start. */
+  start: number
+  compactions: readonly CompactionMark[]
+  onShow: (part: EarlierPart) => void
+  onHide: (part: EarlierPart) => void
+}) {
+  const markdownReady = useMarkdownReady()
+  return parts.map((part) => (
+    <EarlierMessages
+      key={part.from}
+      part={part}
+      state={shown.get(part.from)}
+      start={start}
+      compactions={compactions}
+      markdownReady={markdownReady}
+      onShow={onShow}
+      onHide={onHide}
+    />
+  ))
+})
+
+const EarlierMessages = memo(function EarlierMessages({
+  part,
+  state,
+  start,
+  compactions,
+  markdownReady,
+  onShow,
+  onHide,
+}: {
+  part: EarlierPart
+  state: EarlierShown | undefined
+  start: number
+  compactions: readonly CompactionMark[]
+  markdownReady: boolean
+  onShow: (part: EarlierPart) => void
+  onHide: (part: EarlierPart) => void
+}) {
+  const messages = state?.status === 'shown' ? state.messages : null
+  const entries = useMemo(
+    () => (messages ? projectMessages(messages, [], part.from) : []),
+    [messages, part.from],
+  )
+  const summaries = useMemo(
+    () => (messages ? summariesAfter(part, { start }, compactions) : []),
+    [messages, part, start, compactions],
+  )
+  const count = part.to - part.from
+  // The times are the browser's: said once the page runs there.
+  const when =
+    markdownReady && part.firstAt && part.lastAt ? timeRange(part.firstAt, part.lastAt) : ''
+  const label = `Earlier messages${when ? `, ${when}` : ''}`
+  return (
+    <section
+      aria-label={label}
+      // Inside the conversation's live region: messages shown here are old, and not read out as
+      // if they had just come in.
+      aria-live="off"
+      // Where it starts in the conversation: the place kept for a reader names it.
+      data-earlier={part.from}
+      data-mark="earlier"
+      data-mark-at={part.firstAt}
+      data-mark-end={part.lastAt}
+    >
+      <div className="my-2 flex items-center gap-3 text-[0.85em] text-mocha">
+        <span className="h-px flex-1 bg-fawn" aria-hidden="true" />
+        <p className="m-0 min-w-0 text-center">
+          Earlier messages{when ? ` · ${when}` : ''} · {count} message{count === 1 ? '' : 's'} ·{' '}
+          <button
+            type="button"
+            aria-expanded={messages !== null}
+            disabled={state?.status === 'loading'}
+            onClick={() => (messages ? onHide(part) : onShow(part))}
+            className="unstyled font-semibold text-sapphire-deep hover:underline disabled:text-mocha disabled:no-underline"
+          >
+            {state?.status === 'loading' ? 'Loading…' : messages ? 'Hide them' : 'Show them'}
+          </button>
+        </p>
+        <span className="h-px flex-1 bg-fawn" aria-hidden="true" />
+      </div>
+      {state?.status === 'failed' && (
+        <p role="alert" className="m-0 mb-2 text-center text-sm text-danger">
+          These messages could not be read: {state.error}
+        </p>
+      )}
+      {messages && (
+        <>
+          <TranscriptBlocks entries={entries} markdownReady={markdownReady} />
+          {summaries.map((mark) => (
+            <CompactedDivider key={mark.at} mark={mark} markdownReady={markdownReady} />
+          ))}
+        </>
+      )}
     </section>
   )
 })

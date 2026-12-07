@@ -93,7 +93,7 @@ export function formatCompaction(result: ChatCompactResponse): string {
     result.tokensAfter > 0
       ? ` The conversation went from ${tokens(result.tokensBefore)} to ${tokens(result.tokensAfter)}.`
       : ` It was ${tokens(result.tokensBefore)}.`
-  return `Summarized the older messages: the Agent now reads the summary in their place${kept}. They stay on this page, above the line that says so.${figures}`
+  return `Summarized the older messages: the Agent now reads the summary in their place${kept}. You can still read them: Earlier messages, where the conversation starts, shows them.${figures}`
 }
 
 /** What a slash command needs from the chat it runs in. */

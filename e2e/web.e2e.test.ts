@@ -19,7 +19,7 @@ import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect as pw } from '@playwright/test'
-import type { Browser } from 'playwright'
+import type { Browser, Locator } from 'playwright'
 import { afterAll, afterEach, beforeAll, expect, test } from 'vitest'
 import { accessibilityProblems } from './accessibility.ts'
 import { closeBrowser, launchBrowser, type Session, signIn } from './browser.ts'
@@ -34,6 +34,7 @@ import {
   seedCompaction,
   seedDemoBase,
   seedDemoHistory,
+  seedLongConversation,
 } from './demo.ts'
 import { startGateway } from './gateway.ts'
 import {
@@ -1997,8 +1998,17 @@ test('a compacted conversation keeps its earlier messages under a divider, the A
   const log = page.getByRole('log', { name: 'Conversation with Dev' })
   const divider = log.getByText(/Older messages summarized to make room \(24k tokens\)/)
   await pw(divider).toBeVisible()
-  // The summarized messages are still there to read.
-  await pw(log).toContainText(firstText)
+  // The summarized messages are one line above it, and are read when they are asked for. (The
+  // part kept starts at a message of yours or the Agent's: the third is a tool's result.)
+  const earlier = log.getByRole('region', { name: /^Earlier messages/ })
+  await pw(earlier).toContainText('3 messages')
+  await pw(log).not.toContainText(firstText)
+  await earlier.getByRole('button', { name: 'Show them' }).click()
+  await pw(earlier).toContainText(firstText)
+  await pw(earlier.getByRole('button', { name: 'Hide them' })).toHaveAttribute(
+    'aria-expanded',
+    'true',
+  )
   await log.getByText('Show the summary').click()
   await pw(log).toContainText('Dev and Mira agreed on the dark-mode release checklist.')
   // The model has not replied since: only the window is known.
@@ -2010,13 +2020,16 @@ test('a compacted conversation keeps its earlier messages under a divider, the A
   await pw(log.getByText('Noted. Tell me what you would like me to do next.')).toBeVisible({
     timeout: 15_000,
   })
-  // The turn's end keeps the divider, and the meter has the model's own count.
+  // The turn's end keeps the divider and the earlier messages that were shown, and the meter has
+  // the model's own count.
   await pw(divider).toBeVisible()
+  await pw(earlier).toContainText(firstText)
   await pw(page.getByRole('meter', { name: 'Conversation size' })).toHaveAttribute(
     'aria-valuetext',
     /^\d+(\.\d)?k \/ 33k tokens$/,
   )
-  // The summary opened above is still open: the divider, its summary and the meter, checked.
+  // The summary opened above is still open: the earlier messages, the divider, its summary and
+  // the meter, checked.
   await pw(log.getByText('Hide the summary')).toBeVisible()
   expect(await accessibilityProblems(page, 'a compacted conversation')).toEqual([])
 
@@ -2079,6 +2092,358 @@ test('a compacted conversation keeps its earlier messages under a divider, the A
     }
   }
   expect(session.problems).toEqual([])
+})
+
+/** One of the parts a compacted conversation had before the one it opens with. */
+interface Part {
+  from: number
+  to: number
+}
+
+/**
+ * An Agent in Launch whose conversation was compacted twice: a first exchange with a word found
+ * nowhere else, a long run of work, a compaction a third of the way and another after two
+ * thirds. Remove it with `removeAgent` when the test is over.
+ */
+async function compactedTwice(name: string) {
+  const { agent } = await instance.api<{ agent: { id: string } }>('/api/agents', {
+    body: { profileId: 'default', name, teamId: 'launch' },
+  })
+  await instance.chat(agent.id, 'Keep the harbour codeword in mind: zanzibar-quince.')
+  await seedLongConversation(instance, agent.id, 30)
+  await seedCompaction(instance, agent.id, 'The codeword, and the first notes.', {
+    summarized: 40,
+  })
+  await seedCompaction(instance, agent.id, 'The codeword, and two thirds of the notes.', {
+    summarized: 110,
+  })
+  const opened = await instance.api<{
+    messages: unknown[]
+    earlier?: Part[]
+    head: { conversationId: string }
+  }>(`/api/agents/${agent.id}/sessions/messages?part=latest`)
+  const earlier = opened.earlier ?? []
+  const [first, second] = earlier
+  if (!first || !second || earlier.length !== 2) throw new Error('not compacted twice')
+  return {
+    id: agent.id,
+    conversationId: opened.head.conversationId,
+    first,
+    second,
+    /** How many messages the conversation holds. */
+    count: second.to + opened.messages.length,
+  }
+}
+
+const removeAgent = (id: string) =>
+  instance.api(`/api/agents/${id}`, { method: 'DELETE' }).catch(() => {})
+
+test('a conversation compacted more than once opens at what the latest compaction kept, and each earlier part is a line read when asked for', async () => {
+  const ledger = await compactedTwice('Ledger')
+  try {
+    const session = await open({ width: 1280, height: 700 })
+    const page = session.page
+    // What the page asks of the daemon about the earlier parts.
+    const asked: string[] = []
+    page.on('request', (request) => {
+      const url = new URL(request.url())
+      if (/\/conversations\/[^/]+\/messages$/.test(url.pathname)) asked.push(url.search)
+    })
+    await session.go(`/?agent=${ledger.id}`)
+    const log = page.getByRole('log', { name: 'Conversation with Ledger' })
+    const lines = log.getByRole('region', { name: /^Earlier messages/ })
+    await pw(lines).toHaveCount(2)
+    await pw(lines.nth(0)).toContainText(`${ledger.first.to - ledger.first.from} messages`)
+    await pw(lines.nth(1)).toContainText(`${ledger.second.to - ledger.second.from} messages`)
+    // Nothing of them is on the page, and nothing was asked for: it opens at its end, as ever.
+    await pw(log).not.toContainText('zanzibar-quince')
+    await pw(log.getByText(/Older messages summarized/)).toHaveCount(1)
+    expect(asked).toEqual([])
+    const left = () => log.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop)
+    expect(await left()).toBeLessThan(40)
+
+    // The second part, asked for: it alone is read, and its messages follow its line, which
+    // stays where it was.
+    await log.evaluate((el) => {
+      el.scrollTop = 0
+    })
+    const second = lines.nth(1)
+    const before = await second.getByRole('button', { name: 'Show them' }).boundingBox()
+    await second.getByRole('button', { name: 'Show them' }).click()
+    await pw(second.locator('[data-message]').first()).toBeVisible()
+    expect(asked).toEqual([`?from=${ledger.second.from}&to=${ledger.second.to}`])
+    const after = await second.getByRole('button', { name: 'Hide them' }).boundingBox()
+    expect(Math.abs((after?.y ?? 0) - (before?.y ?? -100))).toBeLessThan(2)
+    // The summary that replaced it stands where the latest part starts, once.
+    await pw(log.getByText(/Older messages summarized/)).toHaveCount(1)
+
+    // The first part ends with the summary that replaced it, and goes when it is hidden.
+    const first = lines.nth(0)
+    await first.getByRole('button', { name: 'Show them' }).click()
+    await pw(first).toContainText('zanzibar-quince')
+    await pw(first.getByText(/Older messages summarized/)).toHaveCount(1)
+    await first.getByText('Show the summary').click()
+    await pw(first).toContainText('The codeword, and the first notes.')
+    expect(await accessibilityProblems(page, 'earlier parts of a conversation')).toEqual([])
+    await first.getByRole('button', { name: 'Hide them' }).click()
+    await pw(log).not.toContainText('zanzibar-quince')
+    await pw(first.getByRole('button', { name: 'Show them' })).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    )
+
+    // With a part shown above them, the messages that come in below are counted as before, and
+    // the first of them is where the reader is taken.
+    const tail = log.locator('[data-tail] [data-message]')
+    const had = await tail.count()
+    await log.evaluate((el) => {
+      el.scrollTop = el.scrollHeight - el.clientHeight - el.clientHeight / 2
+    })
+    await page.waitForTimeout(200)
+    await instance.chat(ledger.id, 'One more note: the harbour opens at six.')
+    const toTheNew = page.getByRole('button', { name: /new messages?$/ })
+    await pw(toTheNew).toHaveText('2 new messages', { timeout: 10_000 })
+    await toTheNew.click()
+    await pw(tail.nth(had)).toContainText('the harbour opens at six')
+    await pw(tail.nth(had)).toBeInViewport()
+    await pw(toTheNew).toHaveCount(0)
+
+    // A turn from this page says how many messages the conversation holds up to the page's last
+    // one, and is sent only what follows them.
+    const composer = page.getByPlaceholder('Message Ledger')
+    const reply = log.getByText('Noted. Tell me what you would like me to do next.')
+    const replies = await reply.count()
+    const turn = async (text: string) => {
+      const chat = page.waitForResponse(
+        (response) => response.url().endsWith('/chat') && response.request().method() === 'POST',
+      )
+      await composer.fill(text)
+      await composer.press('Enter')
+      const answer = await chat
+      const known = (answer.request().postDataJSON() as { known?: { count: number } }).known
+      const done = (await answer.text())
+        .split('\n')
+        .filter((line) => line.trim())
+        .map((line) => JSON.parse(line) as { kind: string; from?: number; earlier?: unknown })
+        .find((frame) => frame.kind === 'done')
+      return { known, done }
+    }
+    const asking = await turn('And the tide?')
+    await pw(reply).toHaveCount(replies + 1, { timeout: 20_000 })
+    expect(asking.known?.count).toBe(ledger.count + 2)
+    expect(asking.done?.from).toBe(ledger.count + 2)
+    expect(asking.done?.earlier).toBeUndefined()
+    await pw(lines).toHaveCount(2)
+    await pw(second.locator('[data-message]').first()).toBeAttached()
+    const marks = page.getByRole('toolbar', { name: 'Timeline of the conversation' })
+    await pw(marks.getByRole('button', { name: /And the tide\?/ })).toHaveCount(1)
+
+    // The last message, edited: what is kept is counted over the conversation, not over the part
+    // on the page, so the turn before it stays.
+    await log.getByText('And the tide?').hover()
+    await log.getByRole('button', { name: 'Edit' }).click()
+    await pw(composer).toHaveValue('And the tide?')
+    await turn('And the moon?')
+    await pw(log.getByText('And the moon?')).toBeVisible({ timeout: 20_000 })
+    await pw(reply).toHaveCount(replies + 1, { timeout: 20_000 })
+    await pw(log.getByText('And the tide?')).toHaveCount(0)
+    const whole = await instance.api<{ messages: { role: string; content: string }[] }>(
+      `/api/agents/${ledger.id}/sessions/messages`,
+    )
+    expect(whole.messages).toHaveLength(ledger.count + 4)
+    expect(whole.messages.filter((message) => message.role === 'user').at(-2)?.content).toBe(
+      'One more note: the harbour opens at six.',
+    )
+    // The new message stands where the old one did, and the timeline's mark says the new words.
+    await pw(marks.getByRole('button', { name: /And the moon\?/ })).toHaveCount(1)
+    await pw(marks.getByRole('button', { name: /And the tide\?/ })).toHaveCount(0)
+
+    // Older messages are summarized once more while the reader is at another Agent. Back here,
+    // the page they had is the one that opens, and it reads what it missed.
+    const rail = page.getByRole('navigation', { name: 'Teams and Agents' })
+    const toMira = rail.getByRole('link').filter({ hasText: 'Mira' }).first()
+    const toLedger = rail.getByRole('link').filter({ hasText: 'Ledger' }).first()
+    /** The page's data for Ledger, read again: what the next visit opens with. */
+    const readAgain = () =>
+      page.waitForResponse(
+        (response) =>
+          response.url().includes('/_serverFn/') &&
+          `${response.url()} ${response.request().postData() ?? ''}`.includes(ledger.id),
+      )
+    await toMira.click()
+    await pw(page.getByPlaceholder('Message Mira')).toBeVisible()
+    await seedCompaction(instance, ledger.id, 'The codeword, and nearly all the notes.', {
+      summarized: ledger.second.to + 30,
+    })
+    const again = readAgain()
+    await toLedger.click()
+    await pw(composer).toBeVisible()
+    await again
+    // A place kept now is counted in the part this page holds, which the next visit does not
+    // open with: its latest part starts further on.
+    await pw
+      .poll(async () => {
+        await tail.nth(2).evaluate((element) => element.scrollIntoView({ block: 'start' }))
+        await page.waitForTimeout(200)
+        return left()
+      })
+      .toBeGreaterThan(400)
+    await toMira.click()
+    await pw(page.getByPlaceholder('Message Mira')).toBeVisible()
+    await toLedger.click()
+    await pw(composer).toBeVisible()
+    await pw(lines).toHaveCount(3)
+    // So it is not put back on whichever message now stands at that count: the conversation
+    // opens at its end.
+    await page.waitForTimeout(200)
+    expect(await log.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeGreaterThan(400)
+    expect(await left()).toBeLessThan(40)
+
+    // A search result in an earlier part: the parts are shown, and the message is found there.
+    await session.go(`/?agent=${ledger.id}&find=zanzibar-quince&match=0`)
+    await pw(page.locator('.found-message')).toContainText('zanzibar-quince')
+    await pw(page).not.toHaveURL(/find=/)
+    await pw(lines.nth(0).getByRole('button', { name: 'Hide them' })).toBeVisible()
+
+    // Read as an earlier conversation, it opens the same way.
+    await instance.api(`/api/agents/${ledger.id}/conversations`, { body: {} })
+    await session.go(`/?agent=${ledger.id}&conversation=${ledger.conversationId}`)
+    const reading = page.getByRole('region', { name: 'An earlier conversation with Ledger' })
+    const read = reading.getByRole('region', { name: /^Earlier messages/ })
+    await pw(read).toHaveCount(3)
+    // (Its title, above, is its first message: the transcript is what does not hold it.)
+    await pw(read.nth(0)).not.toContainText('zanzibar-quince')
+    await pw(reading.getByText('And the moon?')).toBeVisible()
+    await read.nth(0).getByRole('button', { name: 'Show them' }).click()
+    await pw(read.nth(0)).toContainText('zanzibar-quince')
+    expect(await accessibilityProblems(page, 'an earlier conversation in parts')).toEqual([])
+    expect(session.problems).toEqual([])
+  } finally {
+    await removeAgent(ledger.id)
+  }
+})
+
+test('the timeline at the right of a conversation marks your messages, the days and the earlier parts, goes to the one chosen, and can be hidden', async () => {
+  const almanac = await compactedTwice('Almanac')
+  try {
+    const session = await open({ width: 1280, height: 700 })
+    const page = session.page
+    await session.go(`/?agent=${almanac.id}`)
+    const log = page.getByRole('log', { name: 'Conversation with Almanac' })
+    const rail = page.locator('[data-timeline]')
+    const timeline = page.getByRole('toolbar', { name: 'Timeline of the conversation' })
+    await pw(timeline).toBeVisible()
+    // A mark for each thing the conversation marks: your messages, the days, the earlier parts
+    // and the summary.
+    const marks = timeline.getByRole('button')
+    const yours = await log.locator('[data-mark="turn"]').count()
+    expect(yours).toBeGreaterThan(5)
+    await pw(marks).toHaveCount(await log.locator('[data-mark]').count())
+    await pw(timeline.getByRole('button', { name: /^Your message/ })).toHaveCount(yours)
+    await pw(timeline.getByRole('button', { name: /^Earlier messages, / })).toHaveCount(2)
+    await pw(timeline.getByRole('button', { name: 'Older messages summarized' })).toHaveCount(1)
+
+    // Where a mark of the conversation is among the timeline's, and how far its message is from
+    // the top of the view.
+    const markOf = (message: Locator) =>
+      message.evaluate((element) =>
+        Array.from(element.closest('[role="log"]')?.querySelectorAll('[data-mark]') ?? []).indexOf(
+          element,
+        ),
+      )
+    const fromTop = async (message: Locator) => {
+      const [box, around] = await Promise.all([message.boundingBox(), log.boundingBox()])
+      return box && around ? box.y - around.y : Number.NaN
+    }
+    const left = () => log.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop)
+    /** At the top of the view, with the air above it, or as near as the end lets it come. */
+    const arrived = async (message: Locator) => {
+      const top = await fromTop(message)
+      return top >= 0 && (top < 40 || (await left()) < 40)
+    }
+
+    // Pointing at a mark says which message it is; choosing it goes there, from the end at once.
+    const third = log.locator('[data-mark="turn"]').nth(2)
+    const words = (await third.locator('[data-mark-text]').innerText()).split('\n')[0] ?? ''
+    expect(words.length).toBeGreaterThan(10)
+    const thirdMark = marks.nth(await markOf(third))
+    const at = await thirdMark.boundingBox()
+    if (!at) throw new Error('no mark')
+    expect(await left()).toBeLessThan(40)
+    await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2)
+    await pw(rail).toContainText(words)
+    await page.mouse.click(at.x + at.width / 2, at.y + at.height / 2)
+    await pw.poll(() => arrived(third), { timeout: 5_000 }).toBe(true)
+    await page.mouse.move(0, 0)
+    await pw(rail).not.toContainText(words)
+
+    // By keyboard: the Tab key stops at the mark last chosen, the arrows go from mark to mark,
+    // and a mark that has the focus says what it is.
+    await pw(timeline.locator('button[tabindex="0"]')).toHaveCount(1)
+    await pw(timeline.locator('button[tabindex="0"]')).toHaveAccessibleName(
+      await thirdMark.getAttribute('aria-label').then((name) => name ?? ''),
+    )
+    await thirdMark.focus()
+    await pw(rail).toContainText(words)
+    const fifth = log.locator('[data-mark="turn"]').nth(4)
+    const fifthMark = marks.nth(await markOf(fifth))
+    const steps = (await markOf(fifth)) - (await markOf(third))
+    for (let step = 0; step < steps; step++) await page.keyboard.press('ArrowDown')
+    expect(await page.evaluate(FOCUSED_ON)).toBe(await fifthMark.getAttribute('aria-label'))
+    const focus = (await page.evaluate(FOCUSED)) as { marked: boolean } | null
+    expect(focus?.marked, 'the mark with the focus shows it').toBe(true)
+    await page.keyboard.press('Enter')
+    await pw.poll(() => arrived(fifth), { timeout: 5_000 }).toBe(true)
+    await page.keyboard.press('Home')
+    expect(await page.evaluate(FOCUSED_ON)).toMatch(/^Earlier messages, /)
+    expect(await accessibilityProblems(page, 'a conversation with its timeline')).toEqual([])
+
+    // An earlier part that is shown has its messages on the timeline too.
+    await log.evaluate((el) => {
+      el.scrollTop = 0
+    })
+    const part = log.getByRole('region', { name: /^Earlier messages/ }).nth(1)
+    await part.getByRole('button', { name: 'Show them' }).click()
+    await pw(part.locator('[data-mark="turn"]').first()).toBeVisible()
+    await pw(marks).toHaveCount(await log.locator('[data-mark]').count())
+    expect(await log.locator('[data-mark="turn"]').count()).toBeGreaterThan(yours)
+
+    // Hidden from the conversation menu, for this browser: a reload does not bring it back.
+    const menu = page.getByRole('button', { name: /conversations$/i })
+    const item = page.getByRole('menuitemcheckbox', { name: 'Timeline' })
+    await menu.click()
+    await pw(item).toHaveAttribute('aria-checked', 'true')
+    await item.click()
+    await pw(rail).toHaveCount(0)
+    const kept = async () =>
+      (await session.context.cookies()).find((cookie) => cookie.name === 'bz_timeline')?.value
+    expect(await kept()).toBe('off')
+    await page.reload()
+    await pw(page.getByPlaceholder('Message Almanac')).toBeVisible()
+    await pw(rail).toHaveCount(0)
+    await menu.click()
+    await pw(item).toHaveAttribute('aria-checked', 'false')
+    await item.click()
+    await pw(timeline).toBeVisible()
+    expect(await kept()).toBe('on')
+
+    // A phone has no room for it; a conversation that fits its view has nowhere to go.
+    await page.setViewportSize({ width: 390, height: 844 })
+    await pw(rail).toBeHidden()
+    await page.setViewportSize({ width: 1280, height: 700 })
+    await pw(timeline).toBeVisible()
+    await instance.api(`/api/agents/${almanac.id}/conversations`, { body: {} })
+    await session.go(`/?agent=${almanac.id}`)
+    await pw(page.getByText('Say what you need.')).toBeVisible()
+    await pw(timeline).toHaveCount(0)
+    // The earlier conversation, read: it has its timeline too.
+    await session.go(`/?agent=${almanac.id}&conversation=${almanac.conversationId}`)
+    await pw(timeline).toBeVisible()
+    await pw(timeline.getByRole('button', { name: /^Earlier messages, / })).toHaveCount(2)
+    expect(session.problems).toEqual([])
+  } finally {
+    await removeAgent(almanac.id)
+  }
 })
 
 test('the bar above a conversation keeps every control whole with long names, at every width', async () => {

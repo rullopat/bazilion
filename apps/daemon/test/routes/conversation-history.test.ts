@@ -5,7 +5,10 @@ import { appendFileSync, mkdirSync, readFileSync, renameSync, writeFileSync } fr
 import { join } from 'node:path'
 import type {
   ChatContextResponse,
+  ChatFrame,
   Conversation,
+  ConversationMessagesResponse,
+  ConversationReadResponse,
   SessionMessagesResponse,
 } from '@bazilion/api-types'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
@@ -18,6 +21,7 @@ import * as providerModels from '../../src/core/repos/providerModels.ts'
 import * as providerState from '../../src/core/repos/providerState.ts'
 import * as webTokens from '../../src/core/repos/webTokens.ts'
 import { unregisterAgent } from '../../src/lib/agent-cancel.ts'
+import { afterKnown } from '../../src/routes/agent-chat.ts'
 import { _transcriptBytesReadForTest } from '../../src/runtime/pi/transcript-index.ts'
 import { turnContextWindow } from '../../src/runtime/providers/pi-runtime.ts'
 import { makeTestEnv, type TestEnv } from '../core/helpers.ts'
@@ -426,4 +430,206 @@ test('what follows the messages a page has is read without the rest of the trans
   const replaced = await read(fourth.query)
   expect(replaced.from).toBe(fourth.whole.messages.length)
   expect(replaced.messages.map((message) => message.content)).toEqual(['Again.', 'Again., done.'])
+})
+
+/**
+ * A conversation compacted twice: six exchanges, a minute apart; the first compaction kept it
+ * from the third, the second from the fifth. `aside` puts a message the history does not show
+ * after its third one.
+ */
+async function twiceCompacted(
+  aside = false,
+): Promise<{ conversation: Conversation; file: string }> {
+  const conversation = (await (await request('/conversations', 'POST', {})).json()) as Conversation
+  const file = join(env.paths.agentDir(agentId), 'sessions', `${conversation.id}.jsonl`)
+  let parent: string | null = null
+  let n = 0
+  let written = 0
+  let text = ''
+  const entry = (fields: Record<string, unknown>) => {
+    const id = `t${++n}`
+    text += `${JSON.stringify({ id, parentId: parent, timestamp: new Date(AT + n).toISOString(), ...fields })}\n`
+    parent = id
+    return id
+  }
+  const message = (fields: Record<string, unknown>) =>
+    entry({ type: 'message', message: { ...fields, timestamp: AT + ++written * 60_000 } })
+  const exchange = (number: number) => {
+    const first = message({ role: 'user', content: `Question ${number}` })
+    if (number === 2 && aside) message({ role: 'bashExecution', command: 'ls', output: '' })
+    message({
+      role: 'assistant',
+      content: [{ type: 'text', text: `Answer ${number}` }],
+      provider: 'lmstudio',
+      model: 'test',
+      usage: usage(1_000 * number),
+      stopReason: 'stop',
+    })
+    return first
+  }
+  const compaction = (summary: string, firstKeptEntryId: string) =>
+    entry({ type: 'compaction', summary, firstKeptEntryId, tokensBefore: 9_000 })
+  exchange(1)
+  exchange(2)
+  compaction('One and two.', exchange(3))
+  exchange(4)
+  compaction('One to four.', exchange(5))
+  exchange(6)
+  appendFileSync(file, text)
+  return { conversation, file }
+}
+
+const minute = (n: number) => AT + n * 60_000
+const texts = (body: { messages: { content: string }[] }) =>
+  body.messages.map((message) => message.content)
+
+test('a compacted conversation opens at its latest compaction, and an earlier part is read when asked for', async () => {
+  const { conversation, file } = await twiceCompacted()
+  const read = async (query: string) =>
+    (await (await request(`/sessions/messages${query}`)).json()) as SessionMessagesResponse
+  const latest = await read('?part=latest')
+  expect(texts(latest)).toEqual(['Question 5', 'Answer 5', 'Question 6', 'Answer 6'])
+  // The parts before it, oldest first, each with when its first and last message were written.
+  expect(latest.earlier).toEqual([
+    { from: 0, to: 4, firstAt: minute(1), lastAt: minute(4) },
+    { from: 4, to: 8, firstAt: minute(5), lastAt: minute(8) },
+  ])
+  expect(latest.from).toBeUndefined()
+  // Where the summaries start is said over the whole conversation, as before.
+  expect(latest.compactions.map((mark) => mark.index)).toEqual([4, 8])
+  expect(latest.context).toEqual({ tokens: 6_100, window: 32_768 })
+
+  // Whoever does not ask for a part is given the whole conversation, with no word of parts.
+  const whole = await read('')
+  expect(whole.messages).toHaveLength(12)
+  expect(whole.earlier).toBeUndefined()
+  expect(whole.messages.slice(8)).toEqual(latest.messages)
+  expect(whole.context).toEqual(latest.context)
+
+  // An earlier part, by its positions: read alone, from where it is in the transcript.
+  const part = async (query: string) => {
+    const before = _transcriptBytesReadForTest()
+    const response = await request(`/conversations/${conversation.id}/messages${query}`)
+    return {
+      status: response.status,
+      body: (await response.json()) as ConversationMessagesResponse,
+      bytes: _transcriptBytesReadForTest() - before,
+    }
+  }
+  const second = await part('?from=4&to=8')
+  expect(second.status).toBe(200)
+  expect(second.body.messages).toEqual(whole.messages.slice(4, 8))
+  const first = await part('?from=0&to=4')
+  expect(first.body.messages).toEqual(whole.messages.slice(0, 4))
+  const size = readFileSync(file).length
+  for (const read of [first, second]) {
+    expect(read.bytes).toBeGreaterThan(0)
+    expect(read.bytes).toBeLessThan(size / 2)
+  }
+
+  // Positions the conversation does not hold, and ones that are no positions.
+  expect((await part('?from=8&to=40')).status).toBe(404)
+  for (const query of ['', '?from=4', '?from=4&to=4', '?from=-1&to=2', '?from=1.5&to=3']) {
+    expect((await part(query)).status, query).toBe(400)
+  }
+  expect((await request('/conversations/nothing/messages?from=0&to=4')).status).toBe(404)
+
+  // A page that holds the latest part asks for what follows it, counted over the conversation.
+  const last = latest.messages.at(-1)
+  appendFileSync(
+    file,
+    `${JSON.stringify({
+      id: 'more',
+      parentId: 't14',
+      timestamp: new Date(AT).toISOString(),
+      type: 'message',
+      message: { role: 'user', content: 'Question 7', timestamp: minute(13) },
+    })}\n`,
+  )
+  const after = await read(`?part=latest&after=12&at=${last?.at}`)
+  expect(after.from).toBe(12)
+  expect(after.earlier).toBeUndefined()
+  expect(texts(after)).toEqual(['Question 7'])
+  // Those are not the conversation's messages: its latest part again, with where the rest is.
+  const again = await read(`?part=latest&after=12&at=${minute(99)}`)
+  expect(again.from).toBeUndefined()
+  expect(again.earlier).toEqual(latest.earlier)
+  expect(texts(again)).toEqual([...texts(latest), 'Question 7'])
+})
+
+test('an earlier conversation opens the same way, and is read whole by whoever asks for it whole', async () => {
+  const { conversation } = await twiceCompacted()
+  // Another conversation is the selected one now.
+  await request('/conversations', 'POST', {})
+  const read = async (query: string) =>
+    (await (
+      await request(`/conversations/${conversation.id}${query}`)
+    ).json()) as ConversationReadResponse
+  const whole = await read('')
+  expect(whole.messages).toHaveLength(12)
+  expect(whole.earlier).toBeUndefined()
+  const latest = await read('?part=latest')
+  expect(latest.conversation.id).toBe(conversation.id)
+  expect(latest.messages).toEqual(whole.messages.slice(8))
+  expect(latest.earlier).toEqual([
+    { from: 0, to: 4, firstAt: minute(1), lastAt: minute(4) },
+    { from: 4, to: 8, firstAt: minute(5), lastAt: minute(8) },
+  ])
+  expect(latest.compactions).toEqual(whole.compactions)
+  const part = (await (
+    await request(`/conversations/${conversation.id}/messages?from=4&to=8`)
+  ).json()) as ConversationMessagesResponse
+  expect(part.messages).toEqual(whole.messages.slice(4, 8))
+  expect((await request(`/conversations/${conversation.id}/messages?from=8&to=13`)).status).toBe(
+    404,
+  )
+})
+
+test('a conversation with a message the history does not show is given whole', async () => {
+  // Positions count every message; with one the page does not show, they are not the page's.
+  const { conversation } = await twiceCompacted(true)
+  const latest = (await (
+    await request('/sessions/messages?part=latest')
+  ).json()) as SessionMessagesResponse
+  expect(latest.earlier).toBeUndefined()
+  expect(latest.messages).toHaveLength(12)
+  const earlier = (await (
+    await request(`/conversations/${conversation.id}?part=latest`)
+  ).json()) as ConversationReadResponse
+  expect(earlier.earlier).toBeUndefined()
+  expect(earlier.messages).toHaveLength(12)
+})
+
+test("a turn's last frame carries what follows the page's messages, or the latest part when they are not the conversation's", () => {
+  const messages = Array.from({ length: 6 }, (_, index) => ({
+    role: index % 2 ? ('assistant' as const) : ('user' as const),
+    content: `m${index}`,
+    at: minute(index),
+  }))
+  const mark = { index: 2, summary: 'The first exchange.', tokensBefore: 900, at: minute(3) }
+  const earlier = [{ from: 0, to: 2, firstAt: minute(0), lastAt: minute(1) }]
+  // As the worker sends it: the conversation whole, and where its earlier part is.
+  const done: ChatFrame = { kind: 'done', messages, earlier, compactions: [mark] }
+  const whole: ChatFrame = { kind: 'done', messages, compactions: [mark] }
+  // The page's fourth message is the conversation's fourth: what follows it.
+  expect(afterKnown(done, { count: 4, at: minute(3) })).toEqual({
+    ...whole,
+    messages: messages.slice(4),
+    from: 4,
+  })
+  // It is not (the transcript was cut, or written anew): the conversation as a reader opens it.
+  expect(afterKnown(done, { count: 4, at: minute(9) })).toEqual({
+    ...whole,
+    messages: messages.slice(2),
+    earlier,
+  })
+  // A client that names no messages (the terminal, Telegram) reads it whole, as before.
+  expect(afterKnown(done, null)).toEqual(whole)
+  // Never compacted, or holding a message the history does not show (the worker then names no
+  // part, since positions are not a reader's): whole, and the frame itself.
+  expect(afterKnown(whole, { count: 9, at: minute(9) })).toBe(whole)
+  expect(afterKnown(whole, null)).toBe(whole)
+  // Frames that are not the last are left alone.
+  const event: ChatFrame = { kind: 'fatal', error: 'no' }
+  expect(afterKnown(event, { count: 4, at: minute(3) })).toBe(event)
 })

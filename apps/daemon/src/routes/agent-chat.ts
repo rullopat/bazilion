@@ -110,20 +110,26 @@ agentChatRouter.get('/:id/sessions/head', (c) => {
   }
 })
 
-/** The selected conversation's transcript as ProviderMessage[], for the chat's first paint. */
+/**
+ * The selected conversation's transcript as ProviderMessage[], for the chat's first paint. With
+ * `part=latest` a compacted conversation is given from its latest compaction on, with where its
+ * earlier parts are: its reader asks for one of those when they want it
+ * (`GET …/conversations/:id/messages`).
+ */
 agentChatRouter.get('/:id/sessions/messages', (c) => {
   const { db, paths, authToken } = getCtx()
   const resolved = resolveAgent(db, paths, c.req.param('id'))
   const target = selectedConversationTarget(db, resolved.agent.id)
   const conversationId = target?.id ?? null
   try {
-    // The messages the page already has, when they are still the conversation's first: only what
+    // The messages the page already has, when they are still the conversation's: only what
     // follows them is read, made and sent (`from`).
-    const { messages, compactions, context, from } = loadShownConversation(
+    const { messages, compactions, context, from, earlier } = loadShownConversation(
       resolved,
       paths,
       target,
       shownToClient(knownQuery(c.req.query('after'), c.req.query('at'))),
+      c.req.query('part') === 'latest',
     )
     return c.json({
       messages: piMessagesToProviderView(
@@ -132,6 +138,7 @@ agentChatRouter.get('/:id/sessions/messages', (c) => {
         conversationId ? conversationImageUrl(resolved.agent.id, conversationId) : undefined,
       ),
       ...(from === undefined ? {} : { from }),
+      ...(earlier ? { earlier } : {}),
       compactions,
       context,
       head: { ...loadSessionHead(resolved, paths, target), conversationId },
@@ -161,15 +168,29 @@ function shownToClient(known: unknown): { count: number; at: number } | null {
 }
 
 /**
- * A turn's last frame without the messages its client shows, when they are still the
- * conversation's first (the last of them written at `known.at`): a long conversation is not sent
- * whole again at the end of each turn.
+ * A turn's last frame as its client is to have it. The worker sends the whole conversation, with
+ * where its earlier parts are (`earlier`). A client that named the messages it shows (`known`)
+ * is sent what follows them, when they are still the conversation's (the last of them written
+ * at `known.at`): a long conversation is not sent whole again at the end of each turn. When they
+ * are not (the transcript was cut or written anew), it is given the conversation as its reader
+ * opens it: from its latest compaction on, with the earlier parts. A client that named none is
+ * given the conversation whole, as before.
  */
-function afterKnown(frame: ChatFrame, known: { count: number; at: number } | null): ChatFrame {
-  if (frame.kind !== 'done' || !known) return frame
-  const last = frame.messages[known.count - 1]
-  if (!last || last.at !== known.at) return frame
-  return { ...frame, messages: frame.messages.slice(known.count), from: known.count }
+export function afterKnown(
+  frame: ChatFrame,
+  known: { count: number; at: number } | null,
+): ChatFrame {
+  if (frame.kind !== 'done') return frame
+  const { earlier, ...rest } = frame
+  // Whole: the frame itself when it says nothing of parts.
+  const whole = earlier ? rest : frame
+  if (!known) return whole
+  const last = whole.messages[known.count - 1]
+  if (last && last.at === known.at) {
+    return { ...whole, messages: whole.messages.slice(known.count), from: known.count }
+  }
+  const start = earlier?.at(-1)?.to ?? 0
+  return earlier && start > 0 ? { ...whole, messages: whole.messages.slice(start), earlier } : whole
 }
 
 function unavailableHead(

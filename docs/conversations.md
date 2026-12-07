@@ -57,8 +57,11 @@ failed.`, in the conversation and in its history.
 
 A conversation that nears the model's [window](models-and-providers.md#context-windows) is summarized during a turn: older messages become
 one summary the Agent reads in their place, and the last 20,000 tokens or so stay as they are. It
-stays one conversation, with its files and follow-ups; the summarized messages stay in its file
-and on the page, above a line with **Show the summary**, and are found by search. The Agent can
+stays one conversation, with its files and follow-ups; the summarized messages stay in its file.
+On the page it opens at what was kept, under a line with **Show the summary**; what came before
+is one line for each summary, **Earlier messages**, and **Show them** reads those messages then
+([the workspace](workspace.md)). Search finds them, and a result opens the conversation on its
+message with the earlier ones shown. The Agent can
 reread them too: when the summary leaves out a detail it needs, such as an exact value, a link or
 your own words, it searches and reads them with `recall`, a step that shows as **Searched older
 messages for …** or **Reread older messages**. The same tool searches the Agent's other

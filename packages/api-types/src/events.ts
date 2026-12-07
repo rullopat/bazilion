@@ -3,7 +3,7 @@
 // renders the contained `SessionEvent`s. `ProviderMessage` is the shape both
 // the worker (in `done` frames) and clients (when displaying history) speak.
 
-import type { CompactionMark, ContextUse } from './chat.ts'
+import type { CompactionMark, ContextUse, EarlierPart } from './chat.ts'
 import type { AgentQuestion } from './questions.ts'
 import type { ResultReference } from './results.ts'
 
@@ -203,10 +203,13 @@ export type ChatFrame =
       kind: 'done'
       /**
        * The whole conversation after the turn, as `GET …/sessions/messages` gives it; with `from`,
-       * what follows the messages the request said it shows (`ChatRequest.known`).
+       * what follows the messages the request said it shows (`ChatRequest.known`); with `earlier`,
+       * its latest part, when those messages are not the conversation's any more. (From the
+       * worker to the daemon it is always whole, and `earlier` says where its parts are.)
        */
       messages: ProviderMessage[]
       from?: number
+      earlier?: EarlierPart[]
       compactions?: CompactionMark[]
       context?: ContextUse
     }

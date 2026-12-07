@@ -22,8 +22,9 @@ export interface ChatRequest {
   /** Live clarification support, independent of shell approvals. Omit for piped clients. */
   questionMode?: 'web' | 'tty'
   /**
-   * The messages the client shows: how many, and when the last was written. The turn's last frame
-   * then carries only what follows them (its `from`), not the whole conversation again.
+   * The messages the client shows: how many the conversation holds up to its last one, and when
+   * that one was written. The turn's last frame then carries only what follows them (its `from`),
+   * not the whole conversation again.
    */
   known?: { count: number; at: number }
 }
@@ -70,7 +71,6 @@ export interface SessionHeadResponse {
   size: number
 }
 
-/** `GET /api/agents/:id/sessions/messages`: the selected conversation for the chat's first paint. */
 /**
  * Where a compaction summarized a conversation: the messages before `index` became `summary`. The
  * model reads that summary in their place; people still read them.
@@ -93,21 +93,49 @@ export interface ContextUse {
   window: number | null
 }
 
+/**
+ * A part of a conversation that a compaction summarized: the messages between two compactions,
+ * or before the first. A reader is sent it when they ask (`ConversationMessagesResponse`).
+ */
+export interface EarlierPart {
+  /** Its messages: those from position `from` up to `to`, which is not one of them. */
+  from: number
+  to: number
+  /** When its first and its last message were written, when they say. */
+  firstAt?: number
+  lastAt?: number
+}
+
+/** `GET /api/agents/:id/sessions/messages`: the selected conversation for the chat's first paint. */
 export interface SessionMessagesResponse {
   /**
-   * Every message of the conversation, those a compaction summarized included; with `from`, those
-   * after the ones the request said it had.
+   * Every message of the conversation, those a compaction summarized included. With `from`, those
+   * after the ones the request said it had. With `earlier`, the ones from the latest compaction
+   * on: what the Agent still reads as it was written.
    */
   messages: ProviderMessage[]
   /**
    * Where `messages` start: the request named the messages it had (`after`, and `at`, when the
-   * last of them was written) and they are still the conversation's first. A long conversation
-   * that another source adds to is not sent whole at each of its steps.
+   * last of them was written) and they are still the conversation's. A long conversation that
+   * another source adds to is not sent whole at each of its steps.
    */
   from?: number
+  /**
+   * Asked with `part=latest`, and the conversation was compacted: the parts before `messages`,
+   * oldest first, which were not sent. `messages` start where the last of them ends.
+   */
+  earlier?: EarlierPart[]
   compactions: CompactionMark[]
   context: ContextUse
   head: SessionHeadResponse
+}
+
+/**
+ * `GET /api/agents/:agentId/conversations/:id/messages?from=&to=`: the messages of a conversation
+ * from position `from` up to `to`, an earlier part of it (`EarlierPart`).
+ */
+export interface ConversationMessagesResponse {
+  messages: ProviderMessage[]
 }
 
 export interface ContextFileEntry {

@@ -2,13 +2,14 @@
 // included, with where each compaction happened. The model's view (Pi's buildSessionContext)
 // keeps only the latest summary and what follows it; the session file keeps everything.
 
-import type { CompactionMark, ContextUse } from '@bazilion/api-types'
+import type { CompactionMark, ContextUse, EarlierPart } from '@bazilion/api-types'
 import type { AgentMessage } from '@earendil-works/pi-agent-core'
 import {
   calculateContextTokens,
   type FileEntry,
   type SessionEntry,
 } from '@earendil-works/pi-coding-agent'
+import { isShownMessage, writtenTime } from './events.ts'
 import { withImageRefs } from './session-file.ts'
 
 export interface ConversationHistory {
@@ -60,6 +61,54 @@ export function conversationHistory(branch: readonly SessionEntry[]): Conversati
     }
   }
   return { messages, compactions }
+}
+
+/**
+ * The parts of a conversation of `count` messages that its compactions summarized, oldest first:
+ * the messages before the first compaction kept the conversation from, then those from one
+ * compaction to the next. What follows the last part is what the latest compaction kept, which
+ * the model still reads as it was written. `at` says when the message at a position was written.
+ */
+export function earlierParts(
+  count: number,
+  compactions: readonly CompactionMark[],
+  at: (position: number) => number | undefined,
+): EarlierPart[] {
+  const ends = [...new Set(compactions.map((mark) => Math.min(mark.index, count)))]
+    .filter((end) => end > 0)
+    .sort((a, b) => a - b)
+  const parts: EarlierPart[] = []
+  let from = 0
+  for (const to of ends) {
+    const firstAt = at(from)
+    const lastAt = at(to - 1)
+    parts.push({
+      from,
+      to,
+      ...(firstAt === undefined ? {} : { firstAt }),
+      ...(lastAt === undefined ? {} : { lastAt }),
+    })
+    from = to
+  }
+  return parts
+}
+
+/**
+ * A conversation from its latest compaction on, with where its earlier parts are: what a reader
+ * is given first. Whole, with no earlier part, when it was never compacted, and when it holds a
+ * message the history does not show: positions then are not the reader's.
+ */
+export function latestPart(history: ConversationHistory): {
+  messages: AgentMessage[]
+  earlier: EarlierPart[]
+} {
+  const { messages, compactions } = history
+  if (!messages.every(isShownMessage)) return { messages, earlier: [] }
+  const earlier = earlierParts(messages.length, compactions, (position) => {
+    const message = messages[position]
+    return message && writtenTime(message)
+  })
+  return { messages: messages.slice(earlier.at(-1)?.to ?? 0), earlier }
 }
 
 /**
