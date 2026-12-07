@@ -141,7 +141,10 @@ test('along a connection for answers only, each message is answered once and not
     ]),
   )
   expect(messageReach(env.db, lead.id, worker.id)).toEqual({ may: 'message' })
-  expect(messageReach(env.db, worker.id, lead.id)).toEqual({ may: 'answer' })
+  expect(messageReach(env.db, worker.id, lead.id)).toEqual({
+    may: 'answer',
+    since: expect.any(Number),
+  })
 
   // Nothing was asked yet: nothing to answer, whatever the message says it answers.
   expect(() => send(worker, lead, 'May I start?')).toThrow(/can only answer .+ has sent it nothing/)
@@ -174,14 +177,115 @@ test('along a connection for answers only, each message is answered once and not
   ])
 })
 
-test('an open Team does not use its connections, answers only or not', () => {
-  const a = spawn()
-  const b = spawn()
+test('an open Team needs no connection, and one for answers only holds in it', () => {
+  const lead = spawn()
+  const worker = spawn()
+  const other = spawn()
   teamPolicyRepo.update(env.db, env.teamId, {
-    edges: [{ from: a.id, to: b.id, answersOnly: true }],
+    edges: [
+      // A connection for any message says nothing an open Team does not say already.
+      { from: lead.id, to: other.id },
+      { from: worker.id, to: lead.id, answersOnly: true },
+    ],
   })
-  expect(messageReach(env.db, a.id, b.id)).toEqual({ may: 'message' })
-  expect(send(a, b, 'Hello.').replyTo).toBeNull()
+  expect(teamPolicyRepo.mode(env.db, env.teamId)).toBe('open')
+  expect(messageReach(env.db, lead.id, worker.id)).toEqual({ may: 'message' })
+  expect(messageReach(env.db, other.id, lead.id)).toEqual({ may: 'message' })
+  expect(messageReach(env.db, worker.id, other.id)).toEqual({ may: 'message' })
+  expect(messageReach(env.db, worker.id, lead.id)).toMatchObject({ may: 'answer' })
+  expect(() => send(worker, lead, 'May I start?')).toThrow(/can only answer/)
+  const asked = send(lead, worker, 'Start, and tell me when it is done.')
+  expect(send(worker, lead, 'It is done.', asked.id).replyTo).toBe(asked.id)
+})
+
+/** Move what was sent so far a minute back: it was sent before what happens next. */
+function earlier() {
+  env.db.raw.run('UPDATE messages SET created_at = created_at - 60000')
+}
+
+const since = (from: { id: string }, to: { id: string }) =>
+  teamPolicyRepo.edge(env.db, env.teamId, from.id, to.id)?.answersOnlySince ?? null
+
+test('what was sent before a connection became one for answers only is not there to answer', () => {
+  const lead = spawn()
+  const worker = spawn()
+  // An open Team with a past: the lead wrote three times, and the worker answered once, without
+  // saying which message.
+  const old = send(lead, worker, 'An old question.')
+  send(lead, worker, 'Another old question.')
+  send(lead, worker, 'A third.')
+  send(worker, lead, 'An old answer.')
+  earlier()
+  const only = [
+    { from: lead.id, to: worker.id },
+    { from: worker.id, to: lead.id, answersOnly: true },
+  ]
+  teamPolicyRepo.update(env.db, env.teamId, { mode: 'restricted', edges: only })
+  // The refusal names no message of the past, and none of them is taken as answered.
+  expect(() => send(worker, lead, 'A word of my own.')).toThrow(
+    /has sent it nothing that waits for an answer/,
+  )
+  expect(() => send(worker, lead, 'A word of my own.', old.id)).toThrow(
+    new RegExp(`sent message ${old.id} before that was so`),
+  )
+  expect(messageRepo.listInbox(env.db, lead.id).map((message) => message.payload)).toEqual([
+    'An old answer.',
+  ])
+
+  // A save of something else keeps the moment: it gives nothing more to answer, and takes
+  // nothing away.
+  const asked = send(lead, worker, 'A new question.')
+  const set = since(worker, lead)
+  expect(set).toEqual(expect.any(Number))
+  teamPolicyRepo.update(env.db, env.teamId, { edges: [...only, { from: lead.id, to: 'outside' }] })
+  teamPolicyRepo.update(env.db, env.teamId, { mode: 'open' })
+  expect(since(worker, lead)).toBe(set)
+  expect(send(worker, lead, 'Its answer.', asked.id).replyTo).toBe(asked.id)
+
+  // Made one for any message and one for answers only again, it starts anew.
+  const again = send(lead, worker, 'One more question.')
+  earlier()
+  teamPolicyRepo.update(env.db, env.teamId, { edges: [{ from: worker.id, to: lead.id }] })
+  expect(since(worker, lead)).toBeNull()
+  teamPolicyRepo.update(env.db, env.teamId, { edges: only })
+  expect(since(worker, lead)).toBeGreaterThanOrEqual(set as number)
+  expect(() => send(worker, lead, 'Its late answer.', again.id)).toThrow(/before that was so/)
+})
+
+test('a message that asked for no reply is none to answer', () => {
+  const lead = spawn()
+  const worker = spawn()
+  teamPolicyRepo.update(env.db, env.teamId, {
+    edges: [{ from: worker.id, to: lead.id, answersOnly: true }],
+  })
+  const told = send(lead, worker, JSON.stringify({ text: 'For your notes.', reply: false }))
+  expect(() => send(worker, lead, 'Noted.', told.id)).toThrow(
+    new RegExp(`asked for no reply to message ${told.id}`),
+  )
+  // It is not the message a refusal points at either.
+  expect(() => send(worker, lead, 'Noted.')).toThrow(/has sent it nothing that waits/)
+  const asked = send(lead, worker, 'And what do you make of it?')
+  expect(() => send(worker, lead, 'It reads well.')).toThrow(
+    new RegExp(`that waits for an answer is ${asked.id}`),
+  )
+  expect(send(worker, lead, 'It reads well.', asked.id).replyTo).toBe(asked.id)
+})
+
+test('an answer given to another Agent does not use up the one its asker waits for', () => {
+  const lead = spawn()
+  const worker = spawn()
+  const other = spawn()
+  teamPolicyRepo.update(env.db, env.teamId, {
+    edges: [{ from: worker.id, to: lead.id, answersOnly: true }],
+  })
+  const asked = send(lead, worker, 'Who knows the launch date?')
+  // The worker passes the question on, naming the message it came with.
+  send(worker, other, 'The lead asks for the launch date.', asked.id)
+  expect(() => send(worker, lead, 'Asking around.')).toThrow(
+    new RegExp(`that waits for an answer is ${asked.id}`),
+  )
+  expect(send(worker, lead, 'It is on Monday.', asked.id).replyTo).toBe(asked.id)
+  expect(() => send(worker, lead, 'Or Tuesday.', asked.id)).toThrow(/has answered message/)
 })
 
 test('between Teams, answers only on either side leaves the sender answers only', () => {
@@ -202,7 +306,7 @@ test('between Teams, answers only on either side leaves the sender answers only'
   })
   // Its own Team lets `b` only answer the Agents of other Teams.
   expect(messageReach(env.db, a.id, b.id)).toEqual({ may: 'message' })
-  expect(messageReach(env.db, b.id, a.id)).toEqual({ may: 'answer' })
+  expect(messageReach(env.db, b.id, a.id)).toMatchObject({ may: 'answer' })
   expect(() => send(b, a, 'Hello from the other Team.')).toThrow(/can only answer/)
   const asked = send(a, b, 'A question across Teams.')
   expect(send(b, a, 'Its answer.', asked.id).replyTo).toBe(asked.id)
@@ -221,8 +325,20 @@ test('between Teams, answers only on either side leaves the sender answers only'
       { from: 'outside', to: a.id, answersOnly: true },
     ],
   })
-  expect(messageReach(env.db, b.id, a.id)).toEqual({ may: 'answer' })
+  expect(messageReach(env.db, b.id, a.id)).toMatchObject({ may: 'answer' })
   expect(messageReach(env.db, a.id, b.id)).toEqual({ may: 'message' })
+
+  // Both sides say answers only: it is so since the later of the two.
+  teamPolicyRepo.update(env.db, other.id, {
+    edges: [
+      { from: b.id, to: 'outside', answersOnly: true },
+      { from: 'outside', to: b.id },
+    ],
+  })
+  env.db.raw.run(
+    "UPDATE team_policy_edges SET answers_only_since = CASE team_id WHEN 'other' THEN 5000 ELSE 9000 END WHERE answers_only_since IS NOT NULL",
+  )
+  expect(messageReach(env.db, b.id, a.id)).toEqual({ may: 'answer', since: 9000 })
 })
 
 test('an edge says once what it allows: answersOnly is true or false, and not both', () => {

@@ -1,11 +1,12 @@
 -- 0.84.0: a connection can let its sender only answer (BAZ-125): one message for each message
--- the other end sent it. Every connection there is goes on allowing any message, as it did. The
--- column stands before the tables' own constraints, which only a table made anew can have.
+-- the other end has sent it since. Every connection there is goes on allowing any message, as it
+-- did. The columns stand before the tables' own constraints, which only a table made anew can
+-- have. A Team's edge keeps since when it is one for answers only; a template's only that it is.
 CREATE TABLE team_policy_edges_new (
   team_id TEXT NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
   source TEXT NOT NULL,
   target TEXT NOT NULL,
-  answers_only INTEGER NOT NULL DEFAULT 0 CHECK (answers_only IN (0, 1)),
+  answers_only_since INTEGER,
   CHECK (source <> target),
   PRIMARY KEY (team_id, source, target)
 );

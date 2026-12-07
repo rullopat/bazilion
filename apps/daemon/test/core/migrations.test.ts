@@ -329,8 +329,10 @@ test('the connections there are go on allowing any message, in Teams and in temp
   seed.raw.exec(`
     INSERT INTO agents (id, profile_id, name, status, team_id, created_at)
       VALUES ('other', 'profile', 'Other', 'idle', 'team', 2);
+    INSERT INTO teams (id, name, created_at) VALUES ('closing', 'Closing', 2);
     INSERT INTO team_policy_edges (team_id, source, target) VALUES
-      ('team', 'agent', 'other'), ('team', 'other', 'agent'), ('team', 'outside', 'agent');
+      ('team', 'agent', 'other'), ('team', 'other', 'agent'), ('team', 'outside', 'agent'),
+      ('closing', 'left', 'outside');
     INSERT INTO team_templates (id, name, user_md, policy_mode, created_at, updated_at)
       VALUES ('review', 'Review', NULL, 'restricted', 1, 2);
     INSERT INTO team_template_slots (template_id, position, profile_id, agent_name)
@@ -346,9 +348,10 @@ test('the connections there are go on allowing any message, in Teams and in temp
   try {
     initSchema(db, { copyDir: join(home, 'upgrades') })
     expect(db.raw.query('SELECT * FROM team_policy_edges ORDER BY source, target').all()).toEqual([
-      { team_id: 'team', source: 'agent', target: 'other', answers_only: 0 },
-      { team_id: 'team', source: 'other', target: 'agent', answers_only: 0 },
-      { team_id: 'team', source: 'outside', target: 'agent', answers_only: 0 },
+      { team_id: 'team', source: 'agent', target: 'other', answers_only_since: null },
+      { team_id: 'closing', source: 'left', target: 'outside', answers_only_since: null },
+      { team_id: 'team', source: 'other', target: 'agent', answers_only_since: null },
+      { team_id: 'team', source: 'outside', target: 'agent', answers_only_since: null },
     ])
     expect(db.raw.query('SELECT * FROM team_template_edges ORDER BY source, target').all()).toEqual(
       [
@@ -364,16 +367,26 @@ test('the connections there are go on allowing any message, in Teams and in temp
     ).toThrow()
     expect(() =>
       db.raw.run(
-        "INSERT INTO team_policy_edges (team_id, source, target, answers_only) VALUES ('team', 'agent', 'outside', 2)",
+        "INSERT INTO team_policy_edges (team_id, source, target) VALUES ('team', 'agent', 'other')",
+      ),
+    ).toThrow()
+    expect(() =>
+      db.raw.run(
+        "INSERT INTO team_template_edges (template_id, source, target, answers_only) VALUES ('review', '0', 'outside', 2)",
       ),
     ).toThrow()
     db.raw.run("DELETE FROM team_templates WHERE id = 'review'")
     expect(db.raw.query('SELECT * FROM team_template_edges').all()).toEqual([])
+    // A Team's edges go with it.
+    db.raw.run("DELETE FROM teams WHERE id = 'closing'")
+    expect(db.raw.query("SELECT * FROM team_policy_edges WHERE team_id = 'closing'").all()).toEqual(
+      [],
+    )
     // The answers there are are found by the message they answer.
     expect(
       db.raw
         .query<{ detail: string }, []>(
-          "EXPLAIN QUERY PLAN SELECT 1 FROM messages WHERE reply_to = 'asked' AND from_agent_id = 'other'",
+          "EXPLAIN QUERY PLAN SELECT 1 FROM messages WHERE reply_to = 'asked' AND from_agent_id = 'other' AND to_agent_id = 'agent'",
         )
         .all()
         .map((row) => row.detail)

@@ -25,37 +25,47 @@ export function mode(db: BazilionDb, teamId: string): TeamPolicyMode | null {
   )
 }
 
-export function edges(db: BazilionDb, teamId: string): TeamPolicyEdge[] {
+interface EdgeRow {
+  source: string
+  target: string
+  answers_only_since: number | null
+}
+
+function edgeRows(db: BazilionDb, teamId: string): EdgeRow[] {
   return db.raw
-    .query<{ source: string; target: string; answers_only: number }, [string]>(
-      'SELECT source, target, answers_only FROM team_policy_edges WHERE team_id = ? ORDER BY source, target',
+    .query<EdgeRow, [string]>(
+      'SELECT source, target, answers_only_since FROM team_policy_edges WHERE team_id = ? ORDER BY source, target',
     )
     .all(teamId)
-    .map((row) => ({
-      from: row.source,
-      to: row.target,
-      ...(row.answers_only === 1 ? { answersOnly: true } : {}),
-    }))
 }
 
-/** What an edge lets its sender write: any message, or only answers. */
-export type EdgeReach = 'message' | 'answer'
+export function edges(db: BazilionDb, teamId: string): TeamPolicyEdge[] {
+  return edgeRows(db, teamId).map((row) => ({
+    from: row.source,
+    to: row.target,
+    ...(row.answers_only_since === null ? {} : { answersOnly: true }),
+  }))
+}
 
-/** What the Team's edge from `from` to `to` allows, or null when it has none. */
-export function edgeReach(
-  db: BazilionDb,
-  teamId: string,
-  from: string,
-  to: string,
-): EdgeReach | null {
+/**
+ * One edge as policy reads it. `answersOnlySince` is when it became one for answers only, null
+ * while it allows any message.
+ */
+export interface StoredEdge {
+  answersOnlySince: number | null
+}
+
+/** The Team's edge from `from` to `to`, or null when it has none. */
+export function edge(db: BazilionDb, teamId: string, from: string, to: string): StoredEdge | null {
   const row = db.raw
-    .query<{ answers_only: number }, [string, string, string]>(
-      'SELECT answers_only FROM team_policy_edges WHERE team_id = ? AND source = ? AND target = ?',
+    .query<{ answers_only_since: number | null }, [string, string, string]>(
+      'SELECT answers_only_since FROM team_policy_edges WHERE team_id = ? AND source = ? AND target = ?',
     )
     .get(teamId, from, to)
-  if (!row) return null
-  return row.answers_only === 1 ? 'answer' : 'message'
+  return row ? { answersOnlySince: row.answers_only_since } : null
 }
+
+const pairKey = (from: string, to: string) => JSON.stringify([from, to])
 
 export function get(db: BazilionDb, teamId: string): TeamPolicy | null {
   const teamMode = mode(db, teamId)
@@ -86,8 +96,18 @@ export function update(
     }
     if (input.edges !== undefined) {
       const valid = validateEdges(db, teamId, input.edges)
+      // The edges are written anew. One that was for answers only and stays so keeps the moment
+      // it became it: a save of something else gives its sender nothing more to answer, and
+      // takes nothing from it.
+      const since = new Map(
+        edgeRows(db, teamId).flatMap((row) =>
+          row.answers_only_since === null
+            ? []
+            : [[pairKey(row.source, row.target), row.answers_only_since] as const],
+        ),
+      )
       db.raw.run('DELETE FROM team_policy_edges WHERE team_id = ?', [teamId])
-      insertEdges(db, teamId, valid)
+      insertEdges(db, teamId, valid, since)
     }
     const updated = get(db, teamId)
     if (!updated) throw new Error(`team not found: ${teamId}`)
@@ -95,12 +115,26 @@ export function update(
   })()
 }
 
-/** Add edges whose endpoints were already checked against the Team's members. */
-export function insertEdges(db: BazilionDb, teamId: string, list: TeamPolicyEdge[]): void {
+/**
+ * Add edges whose endpoints were already checked against the Team's members. One for answers
+ * only is so from now on, or since the moment `since` holds for it.
+ */
+export function insertEdges(
+  db: BazilionDb,
+  teamId: string,
+  list: TeamPolicyEdge[],
+  since: ReadonlyMap<string, number> = new Map(),
+): void {
+  const now = Date.now()
   for (const edge of list) {
     db.raw.run(
-      'INSERT OR IGNORE INTO team_policy_edges (team_id, source, target, answers_only) VALUES (?, ?, ?, ?)',
-      [teamId, edge.from, edge.to, edge.answersOnly ? 1 : 0],
+      'INSERT OR IGNORE INTO team_policy_edges (team_id, source, target, answers_only_since) VALUES (?, ?, ?, ?)',
+      [
+        teamId,
+        edge.from,
+        edge.to,
+        edge.answersOnly ? (since.get(pairKey(edge.from, edge.to)) ?? now) : null,
+      ],
     )
   }
 }
@@ -141,7 +175,7 @@ function validateEdges(db: BazilionDb, teamId: string, list: unknown): TeamPolic
       throw new InvalidTeamPolicyError(`edge ${index}: answersOnly must be true or false`)
     }
     const answersOnly = edge.answersOnly === true
-    const pair = JSON.stringify([edge.from, edge.to])
+    const pair = pairKey(edge.from, edge.to)
     if (said.has(pair) && said.get(pair) !== answersOnly) {
       throw new InvalidTeamPolicyError(
         `edge ${index} is given twice: once for any message and once for answers only`,

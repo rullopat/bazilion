@@ -408,7 +408,11 @@ function timeSection(): string {
 
 /** What an Agent is told about the Agents Team Policy lets it only answer. */
 const ANSWERS_ONLY =
-  "A message to one of them is delivered only as the reply to a message it sent you (`reply_to` with that message's id), and once for each of its messages: do not write to them first. What you need from one, ask in your answer; what cannot wait for its next message, tell the human:"
+  "A message to one of them is delivered only as the reply to a message it sent you that asked for one (`reply_to` with that message's id), and once for each such message: do not write to them first, and do not spend the reply on an acknowledgement when a result was asked for. What you need from one, ask in your answer; what cannot wait for its next message, tell the human:"
+
+/** What an Agent is told about the Agents that can only answer it, marked in its lists. */
+const ONLY_ANSWERS_YOU =
+  'One marked "can only answer you" writes to you only in reply, one message for each message you send it: say in your message all you want back, and write to it again to hear more.'
 
 /** Who the Agent can message, by name and id, so it never needs the operator to look them up. */
 function teammateLines(agent: ResolvedAgent, options: BuildSystemPromptOptions): string[] {
@@ -417,7 +421,7 @@ function teammateLines(agent: ResolvedAgent, options: BuildSystemPromptOptions):
   // start a line of these instructions.
   const line = (text: string) => text.replace(/[\p{Cc}\p{Cf}\u2028\u2029\s]+/gu, ' ').trim()
   const entry = (contact: AgentContact, team: boolean) =>
-    `- ${line(contact.name)}${contact.calledName ? ` (calls itself ${line(contact.calledName)})` : ''}: id ${contact.id}${team ? '' : `, Team ${line(contact.teamName)}`} (template ${line(contact.template)})`
+    `- ${line(contact.name)}${contact.calledName ? ` (calls itself ${line(contact.calledName)})` : ''}: id ${contact.id}${team ? '' : `, Team ${line(contact.teamName)}`} (template ${line(contact.template)})${contact.onlyAnswers ? ' (can only answer you)' : ''}`
   const listed = (list: readonly AgentContact[], max: number, team: boolean) => [
     ...list.slice(0, max).map((contact) => entry(contact, team)),
     ...(list.length > max ? [`- and ${list.length - max} more`] : []),
@@ -440,6 +444,7 @@ function teammateLines(agent: ResolvedAgent, options: BuildSystemPromptOptions):
       `Message an Agent with \`send_message\`: put its id (or its exact name) in \`to\`. These are current; do not ask the human for ids.${create}`,
     )
     if (reachable.length > 0) lines.push('', ...listed(reachable, MAX_LISTED_TEAMMATES, true))
+    if (reachable.some((contact) => contact.onlyAnswers)) lines.push('', ONLY_ANSWERS_YOU)
     if (answered.length > 0) {
       lines.push(
         '',
@@ -461,6 +466,13 @@ function teammateLines(agent: ResolvedAgent, options: BuildSystemPromptOptions):
       'Team Policy also lets you message these Agents of other Teams:',
       ...listed(outside, MAX_LISTED_OUTSIDE, false),
     )
+    // Said once: under the teammates when one of them is marked, else here.
+    if (
+      outside.some((contact) => contact.onlyAnswers) &&
+      !reachable.some((contact) => contact.onlyAnswers)
+    ) {
+      lines.push('', ONLY_ANSWERS_YOU)
+    }
   }
   if (answeredOutside.length > 0) {
     lines.push(

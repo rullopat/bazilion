@@ -41,7 +41,7 @@ import { Direction, type DirectionActions, PairInspector } from './PairInspector
 import { TeamThread, useTeamMessages } from './TeamThread'
 
 const MODE_HELP: Record<TeamPolicyMode, string> = {
-  open: 'Every member can message every other member, with no connections needed. Connections here only matter for other Teams, or if you switch the Team to Connections only.',
+  open: 'Every member can message every other member, with no connections needed. A connection here matters for other Teams, when it is for answers only, or if you switch the Team to Connections only.',
   restricted: 'A member can message a teammate only along a connection.',
 }
 

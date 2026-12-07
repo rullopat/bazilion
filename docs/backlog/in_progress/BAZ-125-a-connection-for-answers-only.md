@@ -18,41 +18,43 @@ sender only answer. Added to 0.84.0 the same day.
 
 ## As built
 
-- **An edge allows any message, or answers only** (`answers_only` on `team_policy_edges` and
-  `team_template_edges`, `answersOnly` on the wire, said only where it is so). Migration 014
-  makes both tables anew, since the column stands before their own constraints, and keeps every
-  edge as one for any message; it adds an index on `messages.reply_to`.
+- **An edge allows any message, or answers only.** `team_policy_edges.answers_only_since` is
+  when it became so (null: any message); `team_template_edges.answers_only` says only that it
+  is. `answersOnly` on the wire, said only where it is so. Migration 014 makes both tables anew
+  and keeps every edge as one for any message; it adds an index on `messages.reply_to`.
 - **The rule** (`core/team-policy/authorization.ts`): `messageReach` says what policy lets one
-  Agent write another (any message, answers, nothing), and `mayMessage` takes the message it
-  answers. Along answers only a message is allowed as the first reply to a message its
-  recipient sent the sender; without `reply_to` it is refused with the latest message that
-  waits, and an answered message gives no further say. It is asked in the transaction that
-  stores the message (`lib/communication.ts`), so two answers at once are one after the other.
-- **Between Teams** an edge for answers only on either side (`sender -> outside`,
-  `outside -> recipient`) leaves the sender answers only. An open Team does not use its
-  teammates' edges, of either kind.
-- **The Agent is told** (`lib/team-host.ts`, `runtime/session/prompt.ts`): its teammates and
-  the Agents of other Teams it can only answer are listed apart, with how an answer is sent.
-- **CLI**: `team policy allow <team> <from> <to> --answers-only`; without the switch the edge
-  is for any message again. `team policy show` and `team-template show` say what each edge may
-  send; a template, a Team made from one, a Team saved as one and an exported file keep it.
-- **Web** (`components/connections/PairInspector.tsx`): under a connected direction, a tick
-  "… only answers …", which says when there is nothing to answer because the other end cannot
-  write first. The map draws an open arrowhead for answers only; the table shows it in the cell
-  and selects the pair a cell changed; the side panel names the members that only answer.
+  Agent write another, `mayMessage` takes the message it answers. Along answers only a message
+  is allowed as the first reply to a message its recipient sent the sender since the edge
+  became so, and that asked for a reply. Without `reply_to` it is refused with the latest
+  message that waits. Asked in the transaction that stores the message.
+- **In both modes.** An edge for answers only holds between teammates of an open Team too.
+  Between Teams one on either side leaves the sender answers only, since the later of the two.
+  A save keeps the moment of an edge that stays for answers only.
+- **Both Agents are told** (`lib/team-host.ts`, `runtime/session/prompt.ts`,
+  `lib/scheduler.ts`): the one that only answers in its instructions and in the wake prompt
+  (its reply is its one message: the result, not an acknowledgement); the one that asks sees
+  the other marked "can only answer you".
+- **CLI**: `team policy allow <team> <from> <to> --answers-only`, `--no-answers-only` for any
+  message again; with neither, an edge there is stays as it is. It checks what the daemon
+  stored. `show` says what each edge may send; templates and their files keep it.
+- **Web**: a tick "… only answers …" under each direction a message can go, which says when
+  there is nothing to answer. An open arrowhead on the map, the kind in the table's cell, and
+  the members that only answer in the side panel, also in a Team where everyone can message.
 
 ## Checks
 
-`team-authorization.test.ts` (the rule, between Teams, what an edit refuses), `team-host.test.ts`
-(what a turn is told), `team-templates.test.ts` (templates, a Team made and saved, over HTTP),
-`migrations.test.ts` (every edge kept, the index used), the CLI's `team-policy.test.ts`, the
-web's `team-policy.test.ts`, and in the browser a connection made one for answers only, saved,
-and found to refuse a first message.
+`team-authorization.test.ts` (the rule: one answer, messages from before, no reply asked, an
+answer given elsewhere, both modes, between Teams), `team-host.test.ts` and `scheduler.test.ts`
+(what both Agents are told), `team-templates.test.ts`, `migrations.test.ts` (every edge kept),
+the CLI's and the web's `team-policy.test.ts`, and in the browser a connection made one for
+answers only, saved, and found to refuse a first message. An independent review found the
+first rule let old messages be answered; the points above about "since" came from it.
 
 ## Limits
 
 - One answer for each message: an Agent that acknowledged a task cannot report on it later
-  until it is written to again. It is told so, and to say in its answer what it still owes.
+  until it is written to again. Both Agents are told so.
 - A message that was never answered can be answered at any later time.
+- A page of the web UI from before 0.84.0, left open, saves connections without their kind.
 - Nothing warns when a template or the CLI leaves answers only without a way to be asked; the
   Connections view does.

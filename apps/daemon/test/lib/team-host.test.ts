@@ -91,6 +91,33 @@ describe('agentContacts', () => {
     const back = agentContacts(env.db, researcher)[0]
     expect(back).toMatchObject({ id: sally, canMessage: false })
     expect(back).not.toHaveProperty('answersOnly')
+    expect(back).not.toHaveProperty('onlyAnswers')
+  })
+
+  test('the Agent that writes to one that can only answer it is told so too', () => {
+    // An open Team: the one connection says who only answers.
+    teamPolicyRepo.update(env.db, env.teamId, {
+      edges: [{ from: sally, to: researcher, answersOnly: true }],
+    })
+    const asker = agentContacts(env.db, researcher)[0]
+    expect(asker).toMatchObject({ id: sally, canMessage: true, onlyAnswers: true })
+    expect(asker).not.toHaveProperty('answersOnly')
+    const answerer = agentContacts(env.db, sally)[0]
+    expect(answerer).toMatchObject({ id: researcher, canMessage: true, answersOnly: true })
+    expect(answerer).not.toHaveProperty('onlyAnswers')
+
+    const prompt = buildSystemPrompt(resolveAgent(env.db, env.paths, researcher), {
+      contacts: agentContacts(env.db, researcher),
+    })
+    expect(prompt).toContain(`id ${sally} (template Coder) (can only answer you)`)
+    expect(prompt).toContain('One marked "can only answer you" writes to you only in reply')
+    // Nothing of it where nobody only answers.
+    teamPolicyRepo.update(env.db, env.teamId, { edges: [] })
+    expect(
+      buildSystemPrompt(resolveAgent(env.db, env.paths, researcher), {
+        contacts: agentContacts(env.db, researcher),
+      }),
+    ).not.toContain('can only answer you')
   })
 })
 
@@ -147,7 +174,10 @@ describe('the prompt names whom the Agent can message', () => {
     expect(after('These Agents of other Teams you can only answer.')).toBe(
       `- Marketing Lead: id ${lead}, Team Marketing (template Writer)`,
     )
-    expect(prompt).toContain('only as the reply to a message it sent you (`reply_to`')
+    expect(prompt).toContain(
+      'only as the reply to a message it sent you that asked for one (`reply_to`',
+    )
+    expect(prompt).toContain('do not spend the reply on an acknowledgement')
     expect(prompt).toContain('do not write to them first')
     // The one it may write to freely is listed with the others, and no Agent twice.
     expect(prompt.split(`id ${qualifier}`)).toHaveLength(2)

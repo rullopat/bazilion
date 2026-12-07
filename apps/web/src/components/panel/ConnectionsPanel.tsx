@@ -44,13 +44,18 @@ export function ConnectionsPanel({ team }: { team: Team }) {
   const { mode, edges } = policy.data
   const members = policy.data.members.filter((member) => member.status !== 'archived')
   const traffic = trafficByPair(messages.data ?? [])
+  const memberIds = new Set(members.map((member) => member.id))
+  // What holds from one end to another: what their connection allows, and without one any
+  // message between teammates of an open Team.
   const allows = (from: string, target: string): Reach => {
     const edge = edges.find((candidate) => candidate.from === from && candidate.to === target)
-    return edge ? (edge.answersOnly ? 'answer' : 'message') : 'none'
+    if (edge) return edge.answersOnly ? 'answer' : 'message'
+    return mode === 'open' && memberIds.has(from) && memberIds.has(target) ? 'message' : 'none'
   }
-  // Connections between teammates, which an open Team keeps but does not use.
-  const memberIds = new Set(members.map((member) => member.id))
-  const saved = edges.filter((edge) => memberIds.has(edge.from) && memberIds.has(edge.to)).length
+  // Connections for any message between teammates, which an open Team keeps but does not use.
+  const saved = edges.filter(
+    (edge) => memberIds.has(edge.from) && memberIds.has(edge.to) && !edge.answersOnly,
+  ).length
 
   return (
     <div>
@@ -58,7 +63,7 @@ export function ConnectionsPanel({ team }: { team: Team }) {
         <p className="m-0 text-sm font-semibold text-foreground">{MODE_SENTENCE[mode]}</p>
         <p className="m-0 mt-0.5 text-xs leading-relaxed text-mocha">
           {mode === 'open'
-            ? `Every member can message every other member, with no connections needed. Connections here only matter for messages to and from other Teams, or if you switch the Team to Connections only.${
+            ? `Every member can message every other member, with no connections needed. A connection here matters for messages to and from other Teams, when it is for answers only, or if you switch the Team to Connections only.${
                 saved > 0
                   ? ` ${saved} ${saved === 1 ? 'connection between teammates is' : 'connections between teammates are'} saved; ${saved === 1 ? 'it applies' : 'they apply'} then.`
                   : ''
@@ -89,8 +94,9 @@ export function ConnectionsPanel({ team }: { team: Team }) {
                 const id = other?.id ?? OUTSIDE_TEAM
                 const out = allows(member.id, id)
                 const back = allows(id, member.id)
-                // In an open Team teammates need no connection: only other Teams are listed.
-                if (mode === 'open' && other) return []
+                // In an open Team teammates need no connection: only the ones held to answers
+                // are listed, with other Teams.
+                if (mode === 'open' && other && out !== 'answer' && back !== 'answer') return []
                 if (out === 'none' && back === 'none') return []
                 return [{ id, name: other?.name ?? 'Other Teams', out, back }]
               },
@@ -115,7 +121,9 @@ export function ConnectionsPanel({ team }: { team: Team }) {
                 <div className="mt-1.5 flex flex-wrap gap-1.5 pl-[30px]">
                   {mode === 'open' && (
                     <span className="rounded-full bg-frost px-2 py-0.5 text-xs text-chocolate">
-                      Everyone in the Team
+                      {reach.some((entry) => entry.id !== OUTSIDE_TEAM && entry.out === 'answer')
+                        ? 'Everyone else in the Team'
+                        : 'Everyone in the Team'}
                     </span>
                   )}
                   {reach.map((entry) => (

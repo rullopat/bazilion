@@ -1,6 +1,8 @@
 import type { Agent, Profile, TeamPolicy, TeamTemplate } from '@bazilion/api-types'
 import { describe, expect, test } from 'vitest'
 import {
+  connectionNeedsSwitch,
+  inForce,
   isolated,
   liveDocument,
   liveEdges,
@@ -225,8 +227,9 @@ describe('team policy editor document', () => {
       true,
     )
     expect(nothingToAnswer(both, 'agent-b', 'agent-a')).toBe(true)
-    // In an open Team teammates write to each other whatever the connections.
+    // In an open Team a teammate writes first without a connection, unless it only answers too.
     expect(nothingToAnswer({ ...only, mode: 'open' }, 'agent-b', 'agent-a')).toBe(false)
+    expect(nothingToAnswer({ ...both, mode: 'open' }, 'agent-b', 'agent-a')).toBe(true)
     // Other Teams reach a member only along its connection from them.
     const outward = setAnswersOnly(open, 'agent-a', 'outside', true)
     expect(nothingToAnswer(outward, 'agent-a', 'outside')).toBe(true)
@@ -236,6 +239,35 @@ describe('team policy editor document', () => {
     // A connection for any message, or none, has nothing to say here.
     expect(nothingToAnswer(restricted, 'agent-a', 'outside')).toBe(false)
     expect(nothingToAnswer(restricted, 'agent-b', 'agent-a')).toBe(false)
+  })
+
+  test('in an open Team teammates need no connection, and answers only draws the one that says it', () => {
+    const open = liveDocument(livePolicy())
+    expect(inForce(open, 'agent-b', 'agent-a')).toBe('message')
+    expect(inForce(open, 'outside', 'agent-a')).toBe('none')
+    // A connection for any message would change nothing there, and asks to switch the Team.
+    expect(connectionNeedsSwitch(open, 'agent-b', 'agent-a', true)).toBe(true)
+    const only = setAnswersOnly(open, 'agent-b', 'agent-a', true)
+    expect(only.mode).toBe('open')
+    expect(liveEdges(only)).toEqual([
+      { from: 'agent-a', to: 'outside' },
+      { from: 'agent-b', to: 'agent-a', answersOnly: true },
+    ])
+    expect(inForce(only, 'agent-b', 'agent-a')).toBe('answer')
+    expect(inForce(only, 'agent-a', 'agent-b')).toBe('message')
+    expect(nothingToAnswer(only, 'agent-b', 'agent-a')).toBe(false)
+    expect(sameDocument(open, only)).toBe(false)
+    // For any message again, the connection stays: it is what the two had.
+    expect(liveEdges(setAnswersOnly(only, 'agent-b', 'agent-a', false))).toEqual([
+      { from: 'agent-a', to: 'outside' },
+      { from: 'agent-b', to: 'agent-a' },
+    ])
+    // Where a connection is needed, there is none to make one for answers only.
+    const restricted = { ...open, mode: 'restricted' as const }
+    expect(inForce(restricted, 'agent-b', 'agent-a')).toBe('none')
+    expect(setAnswersOnly(restricted, 'agent-b', 'agent-a', true)).toBe(restricted)
+    expect(setAnswersOnly(open, 'outside', 'agent-a', true)).toBe(open)
+    expect(setAnswersOnly(open, 'agent-b', 'agent-a', false)).toBe(open)
   })
 
   test('what two ends may write each other is said in a sentence', () => {
@@ -260,6 +292,16 @@ describe('team policy editor document', () => {
       'Peer only answers Lead, which cannot message it',
     )
     expect(pairSentence('Lead', 'Peer', 'none', 'none')).toBe(null)
+    // The other Teams are many.
+    expect(pairSentence('Lead', 'Other Teams', 'message', 'answer')).toBe(
+      'Lead can message Other Teams, which only answer',
+    )
+    expect(pairSentence('Lead', 'Other Teams', 'none', 'answer')).toBe(
+      'Other Teams only answer Lead, which cannot message them',
+    )
+    expect(pairSentence('Lead', 'Other Teams', 'answer', 'none')).toBe(
+      'Lead only answers Other Teams, which cannot message it',
+    )
     expect(onlyAnswersLabel('Peer', 'Lead')).toBe('Peer only answers Lead')
     expect(onlyAnswersLabel('Other Teams', 'Lead')).toBe('Other Teams only answer Lead')
   })

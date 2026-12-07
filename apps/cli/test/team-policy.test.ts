@@ -130,11 +130,18 @@ test('team policy allow --answers-only lets a member only answer, and a template
   ) as TeamTemplate
   expect(again.edges).toEqual(exported.edges)
 
-  // Allowed again without the switch, it is for any message.
+  // Allowed again without the switch, as a script run twice does, it stays as narrow as it is.
   expect(await ok(['team', 'policy', 'allow', 'desk', 'peer', 'lead'])).toContain(
-    'allowed peer -> lead',
+    'peer -> lead is already allowed, in answer only (--no-answers-only allows any message)',
   )
+  expect((await policy('desk')).edges).toContainEqual({ from: peer, to: lead, answersOnly: true })
+  expect(
+    await ok(['team', 'policy', 'allow', 'desk', 'peer', 'lead', '--no-answers-only']),
+  ).toContain('allowed peer -> lead')
   expect((await policy('desk')).edges).toEqual(expect.arrayContaining([{ from: peer, to: lead }]))
+  expect(await ok(['team', 'policy', 'allow', 'desk', 'peer', 'lead'])).toContain(
+    'peer -> lead is already allowed',
+  )
   expect(await ok(['team', 'policy', 'deny', 'desk', 'peer', 'lead'])).toContain(
     'removed peer -> lead',
   )

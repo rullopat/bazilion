@@ -8,6 +8,7 @@ import {
   endpointLabel,
   isolated,
   MODE_NAME,
+  needsNoConnection,
   OUTSIDE,
   onlyAnswersLabel,
   type PolicyDocument,
@@ -36,7 +37,7 @@ import { TeamPolicyMatrix } from './TeamPolicyMatrix'
 const NO_TRAFFIC: ReadonlyMap<string, number> = new Map()
 
 const MODE_HELP: Record<TeamPolicyMode, string> = {
-  open: 'Every member can message every other member, with no connections needed; connections only matter for messages to and from other Teams, or if the Team is set to Connections only.',
+  open: 'Every member can message every other member, with no connections needed; a connection matters for messages to and from other Teams, when it is for answers only, or if the Team is set to Connections only.',
   restricted: 'Members message each other only along connections.',
 }
 
@@ -449,7 +450,7 @@ function Inspector({
                 checked={reach !== 'none'}
                 onChange={(allowed) => onToggle(selected, target, allowed)}
                 notes={
-                  reach !== 'none' && (
+                  (reach !== 'none' || needsNoConnection(document, selected, target)) && (
                     <div className="mt-1.5">
                       <CheckboxRow
                         label={onlyAnswersLabel(

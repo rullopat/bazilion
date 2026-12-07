@@ -260,7 +260,9 @@ CREATE TABLE team_policy_edges (
   team_id TEXT NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
   source TEXT NOT NULL,
   target TEXT NOT NULL,
-  answers_only INTEGER NOT NULL DEFAULT 0 CHECK (answers_only IN (0, 1)),
+  -- When the edge became one for answers only: what its other end sent before is not there to
+  -- answer. NULL while it allows any message.
+  answers_only_since INTEGER,
   CHECK (source <> target),
   PRIMARY KEY (team_id, source, target)
 );

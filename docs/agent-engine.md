@@ -195,8 +195,8 @@ can reconcile its view. The JSONL file is the only record of the conversation.
   stopped (`lib/agent-loop-guard.ts`), recording the stop; an inbox wake shows the exchange so far
   (`lib/exchanges.ts`). See [Team Policy](team-policy.md#exchanges-between-agents). Along a
   connection for [answers only](team-policy.md#answers-only) a message is delivered as the first
-  reply (`reply_to`) to a message its recipient sent, and refused otherwise with the reason
-  (`core/team-policy/authorization.ts`).
+  reply (`reply_to`) to a message its recipient sent it since the connection is so and that asked
+  for a reply, and refused otherwise with the reason (`core/team-policy/authorization.ts`).
 - `agent_create`: adds an Agent to the Agent's own Team (name, role, optional template and model,
   by default its own), only in a turn you started and at most six per turn
   (`lib/team-host.ts`). The new Agent's `SOUL.md` starts with its role and who made it, it gets

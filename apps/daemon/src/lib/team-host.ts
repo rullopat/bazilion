@@ -51,6 +51,9 @@ export function agentContacts(db: BazilionDb, agentId: string): AgentContact[] {
     .filter((agent) => agent.id !== self.id)
     .map((agent) => {
       const reach = messageReach(db, self.id, agent.id).may
+      // One this Agent writes to freely, and that can only answer it.
+      const onlyAnswers =
+        reach === 'message' && messageReach(db, agent.id, self.id).may === 'answer'
       return {
         id: agent.id,
         name: agent.name,
@@ -61,6 +64,7 @@ export function agentContacts(db: BazilionDb, agentId: string): AgentContact[] {
         template: templates.get(agent.profileId) ?? agent.profileId,
         canMessage: reach !== 'nothing',
         ...(reach === 'answer' ? { answersOnly: true } : {}),
+        ...(onlyAnswers ? { onlyAnswers: true } : {}),
       }
     })
   const own = contacts.filter((contact) => contact.teamId === self.teamId)

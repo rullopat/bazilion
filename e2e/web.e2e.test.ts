@@ -2077,6 +2077,46 @@ test('a connection is made one for answers only beside the table, and saved it r
       'Answerer',
       'only answers Asker',
     ])
+
+    // In a Team where everyone can message everyone no connection is needed, and the tick is
+    // there all the same: it asks for no switch of the Team, and it holds.
+    await instance.api('/api/teams/desk/policy', {
+      method: 'PATCH',
+      body: { mode: 'open', edges: [] },
+    })
+    await session.go(`/?agent=${asker}&view=connections`, 1500)
+    await page
+      .getByRole('group', { name: 'Show as' })
+      .getByRole('button', { name: 'Table' })
+      .click()
+    await page.getByRole('button', { name: 'Answerer', exact: true }).first().click()
+    const free = about.getByRole('switch', { name: /Answerer.*Asker/ })
+    await pw(free).toContainText('No connection needed')
+    await about.getByRole('checkbox', { name: 'Answerer only answers Asker' }).check()
+    await pw(free).toContainText('Answers only')
+    await pw(about).toContainText('One message for each message Asker sent, and none first.')
+    await pw(about).not.toContainText('nothing to answer')
+    await pw(page.getByRole('dialog')).toHaveCount(0)
+    await page.getByRole('button', { name: 'Save', exact: true }).click()
+    await pw
+      .poll(async () => (await saved()).edges, { timeout: 5_000 })
+      .toEqual([{ from: answerer, to: asker, answersOnly: true }])
+    expect((await instance.api<{ mode: string }>('/api/teams/desk/policy')).mode).toBe('open')
+    // What the Asker sent before is not there to answer: the rule starts when it is set.
+    await expect(send(answerer, asker, 'About the report again.', asked.id)).rejects.toThrow(
+      /403 .*before that was so/,
+    )
+    await expect(send(answerer, asker, 'May I start?')).rejects.toThrow(
+      /403 .*Answerer can only answer Asker/,
+    )
+    const again = await send(asker, answerer, 'And the rest?')
+    await send(answerer, asker, 'Tomorrow.', again.id)
+    await session.go(`/?agent=${asker}&panel=connections`, 1500)
+    await pw(page.getByTitle('Asker can message Answerer, which only answers')).toHaveText([
+      'Answerer',
+      'only answers Asker',
+    ])
+    await pw(page.getByText('Everyone else in the Team')).toHaveCount(1)
     expect(session.problems).toEqual([])
   } finally {
     await instance.api(`/api/agents/${asker}/cancel`, { method: 'POST' }).catch(() => {})

@@ -239,6 +239,8 @@ export interface AgentContact {
   canMessage: boolean
   /** It does, in answer only: one message for each message this one sent the turn's Agent. */
   answersOnly?: boolean
+  /** The other way round: it can only answer the turn's Agent, which writes to it freely. */
+  onlyAnswers?: boolean
 }
 
 /** A teammate an Agent adds with `agent_create`; the daemon binds it to the Agent's Team. */

@@ -108,20 +108,35 @@ const allow = defineCommand({
     'answers-only': {
       type: 'boolean',
       description:
-        'The sender writes only in answer: one message for each message the recipient sent it',
+        'The sender writes only in answer: one message for each message the recipient sent it. --no-answers-only makes such an edge one for any message again; with neither, an edge there is stays as it is',
     },
   },
   async run({ args }) {
     const { client, from, to, shown, now, others } = await named(args)
-    const answersOnly = args['answers-only'] === true
+    const asked = typeof args['answers-only'] === 'boolean' ? args['answers-only'] : null
+    // An edge there is changes only when the command says which kind: run again without the
+    // switch, it does not widen what was narrowed.
+    const answersOnly = asked ?? now?.answersOnly === true
     const kind = answersOnly ? ', in answer only' : ''
     if (now && (now.answersOnly === true) === answersOnly) {
-      return console.log(`${shown} is already allowed${kind}`)
+      return console.log(
+        `${shown} is already allowed${kind}${answersOnly && asked === null ? ' (--no-answers-only allows any message)' : ''}`,
+      )
     }
     const body: UpdateTeamPolicyRequest = {
       edges: [...others, { from, to, ...(answersOnly ? { answersOnly } : {}) }],
     }
-    await client.patch(apiPath('teams', args.team, 'policy'), body)
+    const saved = await client.patch<TeamPolicy>(apiPath('teams', args.team, 'policy'), body)
+    // A daemon from before 0.84.0 keeps the edge and not its kind: it would allow any message.
+    // The edges are put back as they were, which that daemon stores as it is given them.
+    const kept = saved.edges.find((edge) => edge.from === from && edge.to === to)
+    if (answersOnly && kept?.answersOnly !== true) {
+      const before: UpdateTeamPolicyRequest = { edges: now ? [...others, now] : others }
+      await client.patch(apiPath('teams', args.team, 'policy'), before)
+      throw new Error(
+        `nothing was changed: this server runs a release before 0.84.0, which has no edges for answers only. Update Bazilion.`,
+      )
+    }
     console.log(`allowed ${shown}${kind}`)
   },
 })

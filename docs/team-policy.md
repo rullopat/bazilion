@@ -20,7 +20,7 @@ along connections).
 
 | Message | Allowed when |
 | --- | --- |
-| Between members of an **open** Team (the default) | always |
+| Between members of an **open** Team (the default) | always; in answer only where an edge `sender -> recipient` is for answers only |
 | Between members of a **restricted** Team | an edge `sender -> recipient` exists |
 | From a member of Team A to a member of Team B | Team A has `sender -> outside` and Team B has `outside -> recipient`, whatever the modes |
 
@@ -35,34 +35,42 @@ A denied message is an error returned to the `send_message` tool or the HTTP req
 reason, and a `team_policy_denied` line in the daemon log. Nothing is stored and nothing is queued.
 An Agent that moves to another Team loses its edges and joins the new Team with none; in a restricted
 Team a new member starts isolated until you add edges. Edits take effect immediately and the last
-write wins. Edges between members of an open Team are kept but unused: the Connections panel says
-how many are saved, and they apply once the Team is restricted. Drawing a connection between two
-teammates of an open Team asks first whether to switch the Team to **Connections only**, since
-the connection would otherwise change nothing; a connection to or from `outside` needs no switch.
+write wins. Edges for any message between members of an open Team are kept but unused: the
+Connections panel says how many are saved, and they apply once the Team is restricted. Drawing a
+connection between two teammates of an open Team asks first whether to switch the Team to
+**Connections only**, since the connection would otherwise change nothing; a connection to or
+from `outside` needs no switch, and neither does one for answers only.
 
 ## Answers only
 
 A connection can let its sender **only answer**: one Agent asks, the other answers and never
-writes first. Connect the one that asks to the other for any message, and the other back for
-answers only.
+writes first. It holds in both modes. In a Team where everyone can message everyone, tick it for
+the Agent that should only answer; in a Team set to Connections only, connect the one that asks
+to the other for any message, and the other back for answers only.
 
 - **An answer is the reply to a message.** The Agent names the message it answers (`reply_to`),
-  which must be one the other Agent sent it. A message that names none, or another one, is
-  refused with the reason, and with the latest message that still waits for an answer.
+  which must be one the other Agent sent it. A message that names none is refused with the
+  latest message that waits for an answer; one that names another message is refused too.
 - **Each message is answered once.** A second answer to the same message is refused: the Agent
   writes again when the other next writes to it. What it needs meanwhile it asks in its answer,
-  or tells you.
+  or tells you. An answer it gave some other Agent does not count.
+- **Only what was sent since counts.** What the other Agent sent before the connection became
+  one for answers only is not there to answer, so the rule starts clean in a Team with a past.
+  Saving the Team's connections again keeps that moment; making the connection one for any
+  message and one for answers only again starts anew.
+- **A message that asked for no reply is none to answer** (`reply: false`, below).
 - **Whoever asks stays free.** The Agent that asks writes whenever it wants, also in reply to an
   answer, and each of its messages can be answered in turn.
 - **Between Teams** either side decides: an Agent only answers the Agents of other Teams when its
   own Team's edge to `outside` says so, or when the other Team's edge from `outside` does.
-- **The Agent knows.** Its instructions list the Agents it can only answer, apart from the ones
-  it can message, and say how an answer is sent.
+- **Both Agents know.** The one that only answers has the Agents it can only answer listed apart
+  in its instructions, with how an answer is sent, and is told when a message wakes it that its
+  reply is the one message it has, to be sent with the result. The one that asks sees the other
+  marked "can only answer you".
 
-In an open Team teammates message each other whatever the connections, so answers only applies
-once the Team is restricted, and to other Teams in either mode. Without a connection the other
-way there is nothing to answer, which the Connections view says. A connection saved before 0.84.0
-allows any message, as it did.
+Without a way for the other Agent to write first there is nothing to answer, which the
+Connections view says. A message that was never answered can be answered at any later time. A
+connection saved before 0.84.0 allows any message, as it did.
 
 ## Exchanges between Agents
 
@@ -102,7 +110,7 @@ This is separate from policy, which says who may message whom.
 | Show a Team's policy | `bazilion team policy show <team>` | **Connections** in the side panel |
 | Open or restrict a Team | `bazilion team policy mode <team> open\|restricted` | **Who can message whom** in the Connections view: Everyone or Connections only |
 | Add or remove an edge | `bazilion team policy allow\|deny <team> <from> <to>` | Connections view: the map or the table |
-| Let an Agent only answer | `bazilion team policy allow <team> <from> <to> --answers-only` (without the switch: any message again) | Connections view: select the pair or the Agent, then tick **… only answers …** under its connection |
+| Let an Agent only answer | `bazilion team policy allow <team> <from> <to> --answers-only` (`--no-answers-only`: any message again; with neither, an edge there is stays as it is) | Connections view: select the pair or the Agent, then tick **… only answers …** under its connection |
 | See what Agents said to each other | `bazilion team messages <team>` | Connections: recent messages |
 | See and stop the exchanges going on | `bazilion team exchange list <team>`, `bazilion team exchange stop <exchange>` | Connections: **Going on now** |
 | See the exchanges that stopped | `bazilion inbox stopped <agent>` | An Agent's mailbox: **Stopped exchanges** |

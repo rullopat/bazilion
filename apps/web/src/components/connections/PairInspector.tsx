@@ -6,6 +6,7 @@ import { ArrowRight } from 'lucide-react'
 import {
   endpointLabel,
   hasEdge,
+  needsNoConnection,
   nothingToAnswer,
   OUTSIDE,
   onlyAnswersLabel,
@@ -22,8 +23,8 @@ export interface DirectionActions {
 }
 
 /**
- * One direction between two actors: a switch, and once it is connected a tick that leaves its
- * sender answers only.
+ * One direction between two actors: a switch, and where a message can go (along a connection, or
+ * between teammates of an open Team, who need none) a tick that leaves its sender answers only.
  */
 export function Direction({
   document,
@@ -39,7 +40,7 @@ export function Direction({
   const reach = reachOf(document, from, to)
   const allowed = reach !== 'none'
   // In an open Team teammates need no connection to message each other.
-  const implied = document.mode === 'open' && from !== OUTSIDE && to !== OUTSIDE
+  const implied = needsNoConnection(document, from, to)
   const sender = endpointLabel(document, from)
   const receiver = endpointLabel(document, to)
   return (
@@ -70,7 +71,7 @@ export function Direction({
                 : 'Not connected'}
         </span>
       </button>
-      {allowed && (
+      {(allowed || implied) && (
         <div className="mt-1.5 px-2.5">
           <CheckboxRow
             label={onlyAnswersLabel(sender, receiver)}

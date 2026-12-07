@@ -57,9 +57,12 @@ export interface PolicyEdge {
 /** What one end may write to another: nothing, any message, or answers only. */
 export type Reach = 'none' | 'message' | 'answer'
 
+/** "answers" after one Agent's name, "answer" after the other Teams. */
+const answers = (name: string) => (name === 'Other Teams' ? 'answer' : 'answers')
+
 /** The tick that makes a connection one for answers only, named by its two ends. */
 export function onlyAnswersLabel(from: string, to: string): string {
-  return `${from} only ${from === 'Other Teams' ? 'answer' : 'answers'} ${to}`
+  return `${from} only ${answers(from)} ${to}`
 }
 
 export interface PolicyDocument {
@@ -112,7 +115,24 @@ export function reachOf(document: PolicyDocument, from: string, to: string): Rea
   return index.answers.has(key) ? 'answer' : 'message'
 }
 
-/** Make a connection there is one for answers only, or for any message again. */
+/** Two teammates of an open Team: they need no connection to message each other. */
+export function needsNoConnection(document: PolicyDocument, from: string, to: string): boolean {
+  return document.mode === 'open' && from !== OUTSIDE && to !== OUTSIDE
+}
+
+/**
+ * What holds from one end to another: what their connection allows, and without one any message
+ * between teammates of an open Team. A connection for answers only holds in either mode.
+ */
+export function inForce(document: PolicyDocument, from: string, to: string): Reach {
+  const reach = reachOf(document, from, to)
+  return reach === 'none' && needsNoConnection(document, from, to) ? 'message' : reach
+}
+
+/**
+ * Make a connection one for answers only, or for any message again. Teammates of an open Team
+ * have none to make so: answers only draws the one that says it.
+ */
 export function setAnswersOnly(
   document: PolicyDocument,
   from: string,
@@ -120,7 +140,12 @@ export function setAnswersOnly(
   only: boolean,
 ): PolicyDocument {
   const now = reachOf(document, from, to)
-  if (now === 'none' || (now === 'answer') === only) return document
+  if (now === 'none') {
+    return only && from !== to && needsNoConnection(document, from, to)
+      ? { ...document, edges: [...document.edges, { from, to, answersOnly: true }] }
+      : document
+  }
+  if ((now === 'answer') === only) return document
   return {
     ...document,
     edges: document.edges.map((edge) =>
@@ -132,27 +157,30 @@ export function setAnswersOnly(
 }
 
 /**
- * An answers-only connection has something to answer only where its other end can write first.
- * Teammates of an open Team can, whatever the connections.
+ * An answers-only connection has something to answer only where its other end can write first:
+ * along a connection for any message, or as a teammate of an open Team that is not held to
+ * answers itself.
  */
 export function nothingToAnswer(document: PolicyDocument, from: string, to: string): boolean {
-  if (reachOf(document, from, to) !== 'answer') return false
-  if (document.mode === 'open' && from !== OUTSIDE && to !== OUTSIDE) return false
-  return reachOf(document, to, from) !== 'message'
+  return reachOf(document, from, to) === 'answer' && inForce(document, to, from) !== 'message'
 }
 
-/** What two ends may write each other, in a sentence; null when neither may write. */
+/** What two ends may write each other (`inForce`), in a sentence; null when neither may write. */
 export function pairSentence(a: string, b: string, out: Reach, back: Reach): string | null {
+  const answering = (asker: string, answerer: string) =>
+    `${asker} can message ${answerer}, which only ${answers(answerer)}`
+  const unasked = (answerer: string, other: string) =>
+    `${answerer} only ${answers(answerer)} ${other}, which cannot message ${answerer === 'Other Teams' ? 'them' : 'it'}`
   if (out === 'message' && back === 'message') return `${a} and ${b} can message each other`
-  if (out === 'message' && back === 'answer') return `${a} can message ${b}, which only answers`
-  if (out === 'answer' && back === 'message') return `${b} can message ${a}, which only answers`
+  if (out === 'message' && back === 'answer') return answering(a, b)
+  if (out === 'answer' && back === 'message') return answering(b, a)
   if (out === 'answer' && back === 'answer') {
     return `${a} and ${b} only answer each other, so neither writes first`
   }
   if (out === 'message') return `${a} can message ${b}`
   if (back === 'message') return `${b} can message ${a}`
-  if (out === 'answer') return `${a} only answers ${b}, which cannot message it`
-  if (back === 'answer') return `${b} only answers ${a}, which cannot message it`
+  if (out === 'answer') return unasked(a, b)
+  if (back === 'answer') return unasked(b, a)
   return null
 }
 
@@ -171,8 +199,9 @@ export function setEdge(
 }
 
 /**
- * A connection between two teammates of an open Team would change nothing: drawing one asks to
- * switch the Team to Connections only first. One to or from other Teams applies in either mode.
+ * A connection for any message between two teammates of an open Team would change nothing:
+ * drawing one asks to switch the Team to Connections only first. One to or from other Teams
+ * applies in either mode, and so does one for answers only (`setAnswersOnly`).
  */
 export function connectionNeedsSwitch(
   document: PolicyDocument,
@@ -180,7 +209,7 @@ export function connectionNeedsSwitch(
   to: string,
   allowed: boolean,
 ): boolean {
-  return allowed && document.mode === 'open' && from !== OUTSIDE && to !== OUTSIDE
+  return allowed && needsNoConnection(document, from, to)
 }
 
 /** The draft with the Team switched to Connections only and the connection drawn. */
@@ -195,7 +224,7 @@ export function switchAndConnect(
 export const SWITCH_QUESTION = {
   title: 'Switch the Team to Connections only?',
   description:
-    'Everyone in this Team can already message everyone, so a connection between two teammates would change nothing. With Connections only, connections decide who can message whom: a teammate without one can then only talk to you. Nothing changes until you save.',
+    'Everyone in this Team can already message everyone, so a connection between two teammates would change nothing. With Connections only, connections decide who can message whom: a teammate without one can then only talk to you. To have one teammate only answer another you need no switch: tick it beside the map. Nothing changes until you save.',
   confirm: 'Switch and connect',
 } as const
 
