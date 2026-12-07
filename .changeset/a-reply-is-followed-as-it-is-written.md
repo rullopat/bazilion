@@ -1,5 +1,0 @@
----
-"bazilion": patch
----
-
-Fixed: **a conversation stays at its end while a reply is written, and lets you go up.** Since 0.80.0 a reply's words are laid out a moment after the rest of the conversation is drawn, so that a long conversation stays quick. When a reply came in a few lines at a time, as it does from a fast model, that moment was enough: the conversation had already gone to what was its end, the new lines came in below it, and Bazilion took that for you scrolling up and stopped following. You were left in the middle of the reply, or a few lines short of its end, without having touched anything. The conversation now goes to its end whenever it gets longer while you are there, whatever made it longer and whenever it is drawn. Nothing takes you back down while you scroll up, so you can leave the end while a reply is written, at any pace. What you open yourself at the end of a conversation (an Agent's steps, one step, a summary) stays where you opened it instead of being followed, and the round button offers the way to the end.
