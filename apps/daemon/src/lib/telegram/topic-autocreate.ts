@@ -5,7 +5,9 @@
 //   1. If `agents.telegram_topic_id` is already set → return it (no-op).
 //   2. Allocate the team's icon color if not yet allocated.
 //   3. Compose the topic name via `topicNameFor`.
-//   4. Call `bot.api.createForumTopic(chatId, name, { icon_color })`.
+//   4. Call `bot.api.createForumTopic(chatId, name, { icon_color })`, in the group's outbound
+//      queue: a new topic keeps to Telegram's pace as a message does, and is made again after
+//      a 429.
 //   5. Persist the returned `message_thread_id` to `agents.telegram_topic_id`.
 //
 // Topic icons: resolved per-agent at creation via emojiForAgent (per-agent
@@ -18,6 +20,7 @@ import { agentRepo, profileRepo, teamRepo } from '../../core/index.ts'
 import type { Paths } from '../../core/paths.ts'
 import { notifyDirectoryDirty } from './directory.ts'
 import { allocateTeamColor, topicDeepLink, topicNameFor } from './naming.ts'
+import { enqueueOutbound } from './outbound-queue.ts'
 import { emojiForAgent, resolveStickerId } from './profile-emojis.ts'
 
 /**
@@ -75,18 +78,25 @@ export async function ensureAgentTopic(args: EnsureTopicArgs): Promise<EnsureTop
   const name = topicNameFor(agent, team)
   const profile = profileRepo.get(args.db, agent.profileId)
   const stickerId = await resolveStickerId(emojiForAgent(agent, profile?.name ?? ''))
-  const result = await args.api.createForumTopic(args.chatId, name, {
-    icon_color: color,
-    ...(stickerId ? { icon_custom_emoji_id: stickerId } : {}),
+  // Its turn may come seconds later, and the topic may have been asked for again by then: the
+  // second call takes the topic the first made.
+  const topic = await enqueueOutbound(args.chatId, async () => {
+    const bound = agentRepo.getTelegramTopicId(args.db, agent.id)
+    if (bound !== null) return { id: bound, created: false }
+    const made = await args.api.createForumTopic(args.chatId, name, {
+      icon_color: color,
+      ...(stickerId ? { icon_custom_emoji_id: stickerId } : {}),
+    })
+    agentRepo.setTelegramTopicId(args.db, agent.id, made.message_thread_id)
+    return { id: made.message_thread_id, created: true }
   })
-  agentRepo.setTelegramTopicId(args.db, agent.id, result.message_thread_id)
-  notifyDirectoryDirty()
+  if (topic.created) notifyDirectoryDirty()
 
   return {
     kind: 'ok',
-    topicId: result.message_thread_id,
-    deepLink: topicDeepLink(args.chatId, result.message_thread_id),
-    created: true,
+    topicId: topic.id,
+    deepLink: topicDeepLink(args.chatId, topic.id),
+    created: topic.created,
     agent,
   }
 }

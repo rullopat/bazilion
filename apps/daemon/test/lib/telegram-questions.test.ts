@@ -9,7 +9,7 @@ import * as acl from '../../src/core/repos/telegram-acl.ts'
 import * as userQueue from '../../src/core/repos/user-queue.ts'
 import { questionRegistry } from '../../src/lib/questions.ts'
 import { setTelegramLive, type TelegramLive } from '../../src/lib/telegram/live.ts'
-import { _resetOutboundQueueForTest } from '../../src/lib/telegram/outbound-queue.ts'
+import { _resetOutboundQueueForTest, outboundSent } from '../../src/lib/telegram/outbound-queue.ts'
 import {
   _resetQuestionPromptsForTest,
   sendQuestionPrompt,
@@ -141,6 +141,7 @@ test('a question goes to its topic with one button per choice and settles into t
 test('a reply to the prompt answers with text instead of queueing', async () => {
   const { result } = await ask()
   expect(await route(text('YAML, please', 50))).toEqual({ kind: 'question_answer' })
+  await outboundSent()
   expect(await result).toMatchObject({
     kind: 'answer',
     answers: [{ kind: 'text', text: 'YAML, please' }],
@@ -259,6 +260,59 @@ test("an action comes with Done and Can't; Done wakes the Agent and closes the b
   expect(String(editMessageText.mock.calls[0]?.[2])).toMatch(/Done\.$/)
 })
 
+test('a reply that may hold a secret is removed once Telegram allows, when it refused at first for the pace', async () => {
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+  const question = questionRegistry.askSecret(
+    { agentId, conversationId },
+    { name: 'GITHUB_TOKEN', reason: 'Open the pull request', hosts: ['api.github.com'] },
+  )
+  await sendQuestionPrompt(live, 42, question)
+  const asked: number[] = []
+  const deleted: number[] = []
+  const slowedDown = (after: number) =>
+    Object.assign(new Error('Too Many Requests: retry after'), {
+      error_code: 429,
+      parameters: { retry_after: after },
+    })
+  const guarded = {
+    ...api,
+    async deleteMessage(_chat: number, id: number) {
+      asked.push(id)
+      // Refused at once, and once more in the queue, which then waits as long as Telegram says.
+      if (asked.length <= 2) throw slowedDown(0.05)
+      deleted.push(id)
+      return true
+    },
+  } as ReplyApi
+  const outcome = await routeUpdate({ db: env.db, paths: env.paths, api: guarded, chatId: CHAT }, {
+    update_id: 2,
+    ...text('ghp_pasted_here', 50),
+  } as Update)
+  expect(outcome).toEqual({ kind: 'question_answer' })
+  await outboundSent()
+  expect(asked).toEqual([70, 70, 70])
+  expect(deleted).toEqual([70])
+  // Removed before the notice about it is posted.
+  expect(replies.at(-1)?.text).toMatch(/not passed on/)
+  expect(userQueue.list(env.db, agentId).items).toEqual([])
+
+  // A bot without the right to delete messages is refused for good: it is not asked again.
+  asked.length = 0
+  const refused = {
+    ...api,
+    async deleteMessage(_chat: number, id: number) {
+      asked.push(id)
+      throw Object.assign(new Error("Bad Request: message can't be deleted"), { error_code: 400 })
+    },
+  } as ReplyApi
+  await routeUpdate({ db: env.db, paths: env.paths, api: refused, chatId: CHAT }, {
+    update_id: 3,
+    ...text('ghp_pasted_again', 50),
+  } as Update)
+  await outboundSent()
+  expect(asked).toEqual([70])
+})
+
 test('a secret request asks for no value here, says its hosts, and a reply to it goes nowhere', async () => {
   const question = questionRegistry.askSecret(
     { agentId, conversationId },
@@ -285,6 +339,7 @@ test('a secret request asks for no value here, says its hosts, and a reply to it
     ...text('ghp_pasted_here', 50),
   } as Update)
   expect(outcome).toEqual({ kind: 'question_answer' })
+  await outboundSent()
   expect(deleted).toEqual([70])
   expect(replies.at(-1)?.text).toMatch(/not passed on/)
   expect(userQueue.list(env.db, agentId).items).toEqual([])

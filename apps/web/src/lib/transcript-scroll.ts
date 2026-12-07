@@ -24,6 +24,14 @@ export function isAtEnd(log: HTMLElement): boolean {
   return log.scrollHeight - log.scrollTop - log.clientHeight < AT_END_PX
 }
 
+/**
+ * The end is more than a view away: far enough for the reader to be offered the way back. The
+ * measure is the view itself, so a tall window and a phone each decide by what they show.
+ */
+export function isFarFromEnd(log: HTMLElement): boolean {
+  return log.scrollHeight - log.scrollTop - log.clientHeight > log.clientHeight
+}
+
 /** Where the reader is in `log`. */
 export function readPlace(log: HTMLElement): TranscriptPlace {
   if (isAtEnd(log)) return { atEnd: true }

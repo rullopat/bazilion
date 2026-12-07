@@ -530,6 +530,17 @@ async function startFakeUpstream(): Promise<FakeUpstream> {
         res.destroy()
         return
       }
+      if (req.url === '/api/auth/whoami' && req.headers.authorization === 'Bearer made-up') {
+        res.writeHead(401, { 'content-type': 'application/json' })
+        res.end(JSON.stringify({ error: 'unauthorized' }))
+        return
+      }
+      // A daemon that cannot say whether it knows a credential.
+      if (req.url === '/api/auth/whoami' && req.headers.authorization === 'Bearer unsure') {
+        res.writeHead(500, { 'content-type': 'application/json' })
+        res.end(JSON.stringify({ error: 'the database is locked' }))
+        return
+      }
       if (req.url === '/api/download') {
         res.writeHead(200, { 'content-type': 'application/octet-stream' })
         res.end('download-proof')
@@ -728,33 +739,116 @@ test('production gateway passes an answer the daemon breaks off on as a broken o
   }
 }, 30_000)
 
-test.each([
-  'GET',
-  'POST',
-])('production gateway says that the daemon is away, and prints nothing (%s)', async (method) => {
+test('production gateway takes a large body only for a credential the daemon knows', async () => {
   const upstream = await startFakeUpstream()
   const proxy = await startWeb(upstream.url)
+  const large = new Uint8Array(64 * 1024 + 1)
+  // The same bytes without a declared length, as a body that is made while it is sent.
+  const inPieces = () =>
+    new ReadableStream<Uint8Array>({
+      start(controller) {
+        for (let at = 0; at < large.byteLength; at += 16 * 1024) {
+          controller.enqueue(large.subarray(at, at + 16 * 1024))
+        }
+        controller.close()
+      },
+    })
+  const upload = (authorization: string, body: BodyInit) =>
+    fetch(`${proxy.url}/api/upload`, {
+      method: 'POST',
+      headers: { authorization, 'content-type': 'application/octet-stream' },
+      body,
+      duplex: 'half',
+    } as RequestInit)
+  const taken = () => upstream.seen.filter((request) => request.path === '/api/upload')
+  const asked = () => upstream.seen.filter((request) => request.path === '/api/auth/whoami')
   try {
-    // Nothing listens at the daemon's address any more: it stopped, or it is starting again.
-    await upstream.stop()
-    const response = await fetch(`${proxy.url}/api/agents`, {
-      method,
-      headers: { authorization: 'Bearer native-fixture', 'content-type': 'application/json' },
-      body: method === 'POST' ? '{}' : undefined,
-    })
-    // The daemon's kind of error, in words a page can show; not this server's own failure.
-    expect(response.status).toBe(502)
-    expect(response.headers.get('cache-control')).toBe('no-store')
-    expect(await response.json()).toEqual({
-      error: 'Bazilion is starting, or its daemon does not answer. Try again in a moment.',
-    })
-    // An open page asks again and again until the daemon is back: each time would be a stack.
-    await proxy.stop()
-    expect(proxy.said()).not.toMatch(/fetch failed|ECONNREFUSED|error/i)
+    // Naming a credential is not enough: the daemon is asked, and what it refuses is not taken.
+    for (const body of [large, inPieces()]) {
+      const refused = await upload('Bearer made-up', body)
+      expect(refused.status).toBe(401)
+      expect(await refused.json()).toEqual({ error: 'unauthorized' })
+    }
+    expect(taken()).toEqual([])
+    expect(asked()).toHaveLength(2)
+
+    // One the daemon knows is asked about once, then its body goes to the daemon whole.
+    for (const body of [large, inPieces()]) {
+      const sent = await upload('Bearer native-fixture', body)
+      expect(sent.status).toBe(200)
+      expect(await sent.json()).toEqual({ bytes: large.byteLength })
+    }
+    expect(taken().map((request) => request.bytes)).toEqual([large.byteLength, large.byteLength])
+    expect(asked()).toHaveLength(4)
+    expect(asked().at(-1)?.headers.authorization).toBe('Bearer native-fixture')
+
+    // A body an anonymous request may send costs no question, whatever credential it names.
+    const small = await upload('Bearer made-up', new Uint8Array(64 * 1024))
+    expect(small.status).toBe(200)
+    expect(asked()).toHaveLength(4)
+
+    // A daemon that cannot say whether it knows the credential has not said that it does:
+    // its answer is the request's, and the body is not taken.
+    const takenSoFar = taken().length
+    const unsure = await upload('Bearer unsure', large)
+    expect(unsure.status).toBe(500)
+    expect(await unsure.json()).toEqual({ error: 'the database is locked' })
+    expect(taken()).toHaveLength(takenSoFar)
   } finally {
     await proxy.stop()
+    await upstream.stop()
   }
 }, 30_000)
+
+/** A body larger than an anonymous request may send, of a known length or made while it is sent. */
+const LARGE = new Uint8Array(64 * 1024 + 1).fill(0x20)
+function inPieces(): ReadableStream<Uint8Array> {
+  return new ReadableStream<Uint8Array>({
+    start(controller) {
+      for (let at = 0; at < LARGE.byteLength; at += 16 * 1024) {
+        controller.enqueue(LARGE.subarray(at, at + 16 * 1024))
+      }
+      controller.close()
+    },
+  })
+}
+
+test.each<[string, string, () => BodyInit | undefined]>([
+  ['GET', 'no body', () => undefined],
+  ['POST', 'a small body', () => '{}'],
+  // Large enough for the daemon to be asked about the credential first: away then too,
+  // whether the body says its length or is read piece by piece until that question.
+  ['POST', 'a large body', () => LARGE],
+  ['POST', 'a large body in pieces', inPieces],
+])(
+  'production gateway says that the daemon is away, and prints nothing (%s, %s)',
+  async (method, _what, body) => {
+    const upstream = await startFakeUpstream()
+    const proxy = await startWeb(upstream.url)
+    try {
+      // Nothing listens at the daemon's address any more: it stopped, or it is starting again.
+      await upstream.stop()
+      const response = await fetch(`${proxy.url}/api/agents`, {
+        method,
+        headers: { authorization: 'Bearer native-fixture', 'content-type': 'application/json' },
+        body: body(),
+        ...(method === 'POST' ? { duplex: 'half' } : {}),
+      } as RequestInit)
+      // The daemon's kind of error, in words a page can show; not this server's own failure.
+      expect(response.status).toBe(502)
+      expect(response.headers.get('cache-control')).toBe('no-store')
+      expect(await response.json()).toEqual({
+        error: 'Bazilion is starting, or its daemon does not answer. Try again in a moment.',
+      })
+      // An open page asks again and again until the daemon is back: each time would be a stack.
+      await proxy.stop()
+      expect(proxy.said()).not.toMatch(/fetch failed|ECONNREFUSED|error/i)
+    } finally {
+      await proxy.stop()
+    }
+  },
+  30_000,
+)
 
 test('fresh install exchanges the bootstrap credential for a session without a CLI prerequisite', async () => {
   const port = await findFreePort()
@@ -969,6 +1063,33 @@ test.each([
     // A session of one address is not read at the other.
     expect((await whoami(local, device.cookies)).status).toBe(401)
     expect((await whoami(remote, computer.cookies)).status).toBe(401)
+
+    // A signed-in page sends a large body at either address: the daemon is asked about the
+    // session with the cookies of the address the request came by, says it knows it, and the
+    // body reaches it (which has no such route).
+    const large = JSON.stringify({ pad: 'x'.repeat(64 * 1024) })
+    const upload = (
+      headers: Record<string, string>,
+      origin: string,
+      cookies: string[],
+      csrfCookie: string,
+    ) =>
+      rawRequest(site, '/api/no-such-route', {
+        method: 'POST',
+        headers: {
+          ...headers,
+          origin,
+          cookie: sent(cookies),
+          'x-bazilion-csrf': cookieValue(cookies, csrfCookie),
+          'content-type': 'application/json',
+        },
+        body: large,
+      })
+    expect((await upload(remote, PUBLIC_ORIGIN, device.cookies, '__Host-bz_csrf')).status).toBe(404)
+    expect((await upload(local, site.url, computer.cookies, 'bz_csrf_dev')).status).toBe(404)
+    const other = await upload(remote, PUBLIC_ORIGIN, computer.cookies, 'bz_csrf_dev')
+    // The cookies of the other address are not a credential here: an anonymous body's cap.
+    expect([other.status, await other.text()]).toEqual([413, 'request body too large'])
 
     // A device of the tailnet that names this computer through the gateway is not this
     // computer: what the gateway passes on always says it was passed on.

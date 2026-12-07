@@ -274,6 +274,30 @@ authRouter.post('/auth/sign-in-link', (c) => {
 })
 
 /**
+ * What a sign-in link answers once it has signed the browser in: a page that goes on to `to`
+ * by itself. Not a redirect: a browser keeps the session's cookie from a page it was sent to
+ * from another site, through however many redirects, and a link is opened from anywhere (a
+ * terminal, a message, the hand-off of `bazilion open`). A page of this site that goes on is
+ * this site asking, and the cookie goes with it.
+ */
+function signedIn(to: string): string {
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="color-scheme" content="light dark">
+<meta http-equiv="refresh" content="0; url=${to}">
+<link rel="icon" href="data:,">
+<title>Bazilion</title>
+</head>
+<body>
+<p>Signed in. <a href="${to}">Go on to Bazilion</a></p>
+</body>
+</html>
+`
+}
+
+/**
  * Opening a sign-in link: a used, expired or unknown code, or one whose token was revoked
  * meanwhile, goes to the login page, which says so.
  */
@@ -285,7 +309,9 @@ authRouter.get('/login/link', (c) => {
     token && token.revokedAt === null && (token.expiresAt === null || token.expiresAt > Date.now())
   if (!token || !active) return c.redirect('/login?error=link', 302)
   startSession(c, token.id)
-  return c.redirect(firstPage(), 302)
+  // The address holds the code, used up by now: the page is not kept.
+  c.header('cache-control', 'no-store')
+  return c.html(signedIn(firstPage()))
 })
 
 authRouter.post('/logout', (c) => {

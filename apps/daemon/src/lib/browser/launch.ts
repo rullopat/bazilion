@@ -79,6 +79,12 @@ function launchArgs(opts: LaunchOptions): string[] {
     '--password-store=basic',
     '--use-mock-keychain',
     '--disable-dev-shm-usage',
+    // An Agent's turns and its helpers each work in tabs of their own, and one tab at most is in
+    // front: Chrome would slow the timers of the others and give their pages what is left of the
+    // processor.
+    '--disable-background-timer-throttling',
+    '--disable-backgrounding-occluded-windows',
+    '--disable-renderer-backgrounding',
     // The proxy carries TCP only: keep QUIC and WebRTC UDP from going around it.
     '--disable-quic',
     '--force-webrtc-ip-handling-policy=disable_non_proxied_udp',

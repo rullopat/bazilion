@@ -1,7 +1,8 @@
 // Router classification + side-effect tests. Each test feeds a Telegram-
 // shaped Update object to routeUpdate(); the mock ReplyApi records every
 // sendMessage / createForumTopic call so we can assert the right thing was
-// sent in reply.
+// sent in reply. What the router posts goes through the group's outbound queue: without
+// Telegram's pace here, except in the tests of the pace.
 
 import type { Update } from 'grammy/types'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
@@ -13,10 +14,19 @@ import * as telegramAclRepo from '../../src/core/repos/telegram-acl.ts'
 import * as userQueue from '../../src/core/repos/user-queue.ts'
 import { registerAgent, unregisterAgent } from '../../src/lib/agent-cancel.ts'
 import {
+  _resetOutboundQueueForTest,
+  dropWaitingOutbound,
+  enqueueOutbound,
+  OutboundDropped,
+  outboundSent,
+} from '../../src/lib/telegram/outbound-queue.ts'
+import {
   _resetRouterStateForTest,
   heldUpdates,
   type ReplyApi,
-  routeUpdate,
+  type RouteOutcome,
+  type RouterDeps,
+  routeUpdate as routeUpdateAlone,
   settleTelegramIngress,
 } from '../../src/lib/telegram/routing.ts'
 import { _resetSpawnStateForTest } from '../../src/lib/telegram/spawn-state.ts'
@@ -25,6 +35,20 @@ import { makeTestEnv, type TestEnv } from '../core/helpers.ts'
 
 const CHAT_ID = -1003964430972
 const SERVICE_TOPIC = 100
+
+/** Route an update, then let what the router queued for the group go out: it does not wait. */
+async function routeUpdate(deps: RouterDeps, update: Update): Promise<RouteOutcome> {
+  const outcome = await routeUpdateAlone(deps, update)
+  await outboundSent()
+  return outcome
+}
+
+function tooManyRequests(retryAfter: number): Error {
+  return Object.assign(new Error(`Too Many Requests: retry after ${retryAfter}`), {
+    error_code: 429,
+    parameters: { retry_after: retryAfter },
+  })
+}
 
 function makeReplyApi(): {
   api: ReplyApi
@@ -109,11 +133,14 @@ beforeEach(() => {
   })
   _resetRouterStateForTest()
   _resetSpawnStateForTest()
+  _resetOutboundQueueForTest({ paced: false })
   // Seed the default sender (user 11) as the paired owner. ACL-specific tests
   // clear the list to exercise pairing and denial.
   telegramAclRepo.add(env.db, { userId: 11, role: 'owner', label: 'P' })
 })
 afterEach(() => {
+  vi.useRealTimers()
+  _resetOutboundQueueForTest()
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
   vi.unstubAllEnvs()
@@ -688,5 +715,177 @@ describe('routeUpdate classification', () => {
     const outcome = await routeUpdate({ db: env.db, paths: env.paths, api, chatId: CHAT_ID }, u)
     expect(outcome.kind).toBe('service_unknown_command')
     expect(sends[0]?.text).toMatch(/Unknown command/)
+  })
+})
+
+describe("what the router posts keeps Telegram's pace", () => {
+  /** How the answer to /whoami begins. */
+  const WHOAMI = '<b>Your Telegram identity</b>'
+
+  /** The group's queue at Telegram's pace, on a clock the test moves; `order` is what went out. */
+  function paced(): { api: ReplyApi; deps: RouterDeps; order: string[] } {
+    vi.useFakeTimers()
+    _resetOutboundQueueForTest()
+    const { api } = makeReplyApi()
+    const order: string[] = []
+    api.sendMessage = async (_chatId, text) => {
+      order.push(text.split('\n')[0] ?? '')
+      return { message_id: 1 }
+    }
+    return { api, deps: { db: env.db, paths: env.paths, api, chatId: CHAT_ID }, order }
+  }
+
+  test("a command's answer goes out in its turn, ahead of verbose lines, and the next update is not kept waiting", async () => {
+    const { deps, order } = paced()
+    // An Agent's reply in three parts and its verbose lines are on their way.
+    for (const part of ['part 1', 'part 2', 'part 3'])
+      void enqueueOutbound(CHAT_ID, async () => order.push(part))
+    void enqueueOutbound(CHAT_ID, async () => order.push('verbose lines'), { background: true })
+
+    // The clock stands still: the router is done with the update before its answer is sent.
+    expect(
+      await routeUpdateAlone(deps, messageUpdate({ threadId: SERVICE_TOPIC, text: '/whoami' })),
+    ).toMatchObject({ kind: 'service_command', name: 'whoami' })
+    expect(order).toEqual(['part 1'])
+
+    // One message a second: the reply's parts, then the answer.
+    await vi.advanceTimersByTimeAsync(2_000)
+    expect(order).toEqual(['part 1', 'part 2', 'part 3'])
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(order).toEqual(['part 1', 'part 2', 'part 3', WHOAMI])
+    await vi.advanceTimersByTimeAsync(3_000)
+    expect(order.at(-1)).toBe('verbose lines')
+  })
+
+  test("an answer Telegram's flood control refuses is sent again after its retry_after", async () => {
+    const { api, deps, order } = paced()
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const send = api.sendMessage
+    const attempts: number[] = []
+    const start = Date.now()
+    api.sendMessage = async (...args) => {
+      attempts.push(Date.now() - start)
+      if (attempts.length === 1) throw tooManyRequests(7)
+      return send(...args)
+    }
+
+    await expect(
+      routeUpdateAlone(deps, messageUpdate({ threadId: SERVICE_TOPIC, text: '/whoami' })),
+    ).resolves.toMatchObject({ kind: 'service_command' })
+    await vi.advanceTimersByTimeAsync(6_999)
+    expect(attempts).toEqual([0])
+    await vi.advanceTimersByTimeAsync(1)
+    expect(attempts).toEqual([0, 7_000])
+    expect(order).toEqual([WHOAMI])
+  })
+
+  test('a notice goes the same way as an answer', async () => {
+    const { deps, order } = paced()
+    void enqueueOutbound(CHAT_ID, async () => order.push('reply'))
+    expect(
+      await routeUpdateAlone(deps, messageUpdate({ threadId: 9999, text: 'lost' })),
+    ).toMatchObject({ kind: 'unknown_topic' })
+    expect(order).toEqual(['reply'])
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(order).toHaveLength(2)
+    expect(order[1]).toMatch(/isn.+t bound/)
+  })
+
+  test('/close closes the topic in its turn, and its answer follows', async () => {
+    const { api, deps, order } = paced()
+    const agent = spawnAgent(env.db, env.paths, { profileId: 'base', teamId: env.teamId })
+    agentRepo.setTelegramTopicId(env.db, agent.id, 42)
+    api.closeForumTopic = async () => {
+      order.push('closed')
+      return true
+    }
+    void enqueueOutbound(CHAT_ID, async () => order.push('reply'))
+
+    const routed = routeUpdateAlone(deps, messageUpdate({ threadId: 42, text: '/close' }))
+    await vi.advanceTimersByTimeAsync(999)
+    expect(order).toEqual(['reply'])
+    await vi.advanceTimersByTimeAsync(1)
+    expect(order).toEqual(['reply', 'closed'])
+    expect(await routed).toMatchObject({ kind: 'agent_topic_command', name: 'close' })
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(order).toHaveLength(3)
+    expect(order[2]).toMatch(/^Topic closed/)
+  })
+
+  test('a /close still waiting when the bot stops closes nothing and answers nothing', async () => {
+    const { api, deps, order } = paced()
+    const agent = spawnAgent(env.db, env.paths, { profileId: 'base', teamId: env.teamId })
+    agentRepo.setTelegramTopicId(env.db, agent.id, 42)
+    api.closeForumTopic = async () => {
+      order.push('closed')
+      return true
+    }
+    void enqueueOutbound(CHAT_ID, async () => order.push('reply'))
+
+    const routed = routeUpdateAlone(deps, messageUpdate({ threadId: 42, text: '/close' }))
+    routed.catch(() => undefined) // looked at below
+    await vi.advanceTimersByTimeAsync(500)
+    dropWaitingOutbound()
+    await expect(routed).rejects.toBeInstanceOf(OutboundDropped)
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(order).toEqual(['reply'])
+  })
+
+  test('the picker a tap answers is edited in its turn, and the tap is answered at once', async () => {
+    const { api, deps, order } = paced()
+    const acks: string[] = []
+    api.answerCallbackQuery = async (id) => {
+      acks.push(id)
+      return true
+    }
+    api.editMessageText = async () => {
+      order.push('picker edited')
+      return true
+    }
+    void enqueueOutbound(CHAT_ID, async () => order.push('reply'))
+
+    const tap = {
+      update_id: 9000,
+      callback_query: {
+        id: 'cb1',
+        from: { id: 11, is_bot: false, first_name: 'P' },
+        chat_instance: 'x',
+        message: { message_id: 555, date: 0, chat: { id: CHAT_ID, type: 'supergroup' } },
+        data: 'spawn:profile:base',
+      },
+    } as unknown as Update
+    expect(await routeUpdateAlone(deps, tap)).toMatchObject({ kind: 'callback_spawn_profile' })
+    expect(acks).toEqual(['cb1'])
+    expect(order).toEqual(['reply'])
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(order).toEqual(['reply', 'picker edited'])
+  })
+
+  test('an answer still waiting when the bot stops is dropped without a word', async () => {
+    const { deps, order } = paced()
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    void enqueueOutbound(CHAT_ID, async () => order.push('reply'))
+    await routeUpdateAlone(deps, messageUpdate({ threadId: SERVICE_TOPIC, text: '/whoami' }))
+
+    dropWaitingOutbound()
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(order).toEqual(['reply'])
+    expect(error).not.toHaveBeenCalled()
+  })
+
+  test('an answer Telegram refuses is logged without the token, and the update is done', async () => {
+    const { api, deps } = paced()
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    api.sendMessage = async () => {
+      throw new Error("Call to 'sendMessage' failed! (https://api.telegram.org/bot123456:AbC-dEf/)")
+    }
+    await expect(
+      routeUpdateAlone(deps, messageUpdate({ threadId: SERVICE_TOPIC, text: '/whoami' })),
+    ).resolves.toMatchObject({ kind: 'service_command' })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(error).toHaveBeenCalledOnce()
+    const line = error.mock.calls[0]?.join(' ') ?? ''
+    expect(line).toContain('bot[redacted]')
+    expect(line).not.toContain('AbC-dEf')
   })
 })

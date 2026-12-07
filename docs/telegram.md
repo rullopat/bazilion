@@ -88,10 +88,12 @@ send. A progress card of the Agent's (`progress`) is one message, edited as its 
 adds short tool-call lines in verbose mode.
 
 The bot posts at the pace Telegram allows a bot in a group: one message a second, and no more than
-20 a minute. A long reply's parts go out together and in order, before what the turn sent after it.
-Replies, questions, commands waiting for approval and files go ahead of verbose tool lines; the
-lines that wait meanwhile arrive together in one message. When Telegram asks the bot to slow down,
-it waits as long as Telegram says and sends the message then: nothing is dropped.
+20 a minute; the answers to commands, new topics and 👀 reactions count in it too. A long reply's
+parts go out together and in order, before what the turn sent after it. Replies, questions,
+commands waiting for approval, files and the answers to commands go ahead of verbose tool lines
+and reactions; the lines that wait meanwhile arrive together in one message. When Telegram asks
+the bot to slow down, it waits as long as Telegram says and sends the message then: nothing is
+dropped.
 
 When an Agent asks questions (see [questions](questions.md)), each appears in its topic with one
 button per choice and **Skip**; a question that allows several choices is answered by replying

@@ -7,10 +7,12 @@
 // repeat calls are safe.
 
 import { htmlEscape } from '../html.ts'
+import { enqueueOutbound, OutboundDropped } from '../outbound-queue.ts'
 import type { CommandHandler } from './types.ts'
 
 export const handle: CommandHandler = async (ctx) => {
-  if (!ctx.agent || ctx.topicId === undefined) {
+  const { topicId } = ctx
+  if (!ctx.agent || topicId === undefined) {
     // Defensive — the router should never call /close outside a bound
     // agent topic. If it ever happens (e.g. future routing change), reply
     // gracefully instead of crashing.
@@ -20,8 +22,11 @@ export const handle: CommandHandler = async (ctx) => {
     }
   }
   try {
-    await ctx.api.closeForumTopic(ctx.chatId, ctx.topicId)
+    // In the group's outbound queue, as every call that changes the group.
+    await enqueueOutbound(ctx.chatId, () => ctx.api.closeForumTopic(ctx.chatId, topicId))
   } catch (e) {
+    // The bot stopped while it waited: there is nothing to answer, and nobody to answer to.
+    if (e instanceof OutboundDropped) throw e
     return {
       text: `Couldn't close the topic: ${htmlEscape(e instanceof Error ? e.message : String(e))}`,
       parseMode: 'HTML',

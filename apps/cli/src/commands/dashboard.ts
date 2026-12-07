@@ -7,7 +7,7 @@ import { defineCommand } from 'citty'
 import { runningDaemonPort } from '../../../daemon/src/lib/daemon-liveness.ts'
 import pkg from '../../package.json' with { type: 'json' }
 import { resolveCliPaths } from '../paths.ts'
-import { openBrowser, signInUrl } from '../sign-in.ts'
+import { openBrowser, signIn } from '../sign-in.ts'
 import {
   carryOutUpdate,
   describeInstall,
@@ -371,9 +371,12 @@ export const dashboardCommand = defineCommand({
         } catch {}
       }
     }
+    /** Ends the wait for the browser this dashboard opened, when it waits for one. */
+    const stopped = new AbortController()
     const onSignal = (): void => {
       signalled = true
       terminateChildren()
+      stopped.abort()
     }
     // Before anything is started: a stop that comes while Bazilion starts stops what was
     // started so far.
@@ -461,8 +464,40 @@ export const dashboardCommand = defineCommand({
       // The browser opens signed in. Another one, or a later visit, signs in with a new link from
       // `bazilion open`, or with the token.
       if (args.open) {
-        openBrowser(await signInUrl(webUrl, daemonUrl))
-        console.log('sign in:   opened in your browser, signed in')
+        const say = (how: 'opened' | 'unopened'): void =>
+          console.log(
+            how === 'opened'
+              ? 'sign in:   opened in your browser, signed in'
+              : 'sign in:   bazilion open --print (or the token: bazilion token show-local)',
+          )
+        const staying = children.length > 0
+        // A computer without a browser to start still runs Bazilion.
+        const opening = await openBrowser(await signIn(webUrl, daemonUrl), {
+          background: staying,
+          signal: stopped.signal,
+        }).catch((error: Error) => {
+          if (!signalled) {
+            console.error(`sign in:   no browser could be started (${error.message})`)
+          }
+          return null
+        })
+        if (!opening) {
+          stillWanted()
+          say('unopened')
+        } else if (staying) {
+          // A dashboard that goes on running waits for nothing: it says how opening went once
+          // that is known.
+          void opening.started.then((how) => {
+            // Not into what a stop or an update says.
+            if (!signalled && !updating) say(how)
+          })
+        } else {
+          // One that started nothing (Bazilion was running) ends below: it waits until the
+          // browser has what it was sent for.
+          const how = await opening.ended
+          stillWanted()
+          say(how)
+        }
       } else {
         console.log('sign in:   bazilion open (or the token: bazilion token show-local)')
       }

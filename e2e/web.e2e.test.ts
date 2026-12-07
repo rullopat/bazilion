@@ -4,8 +4,18 @@
 // question answered in the conversation, dropdowns, shortcuts, the phone layout and the
 // notifications switch. Run with `pnpm build && pnpm test:e2e`.
 
-import { spawnSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { spawn, spawnSync } from 'node:child_process'
+import {
+  chmodSync,
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
+import { createServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect as pw } from '@playwright/test'
@@ -212,9 +222,9 @@ test('`bazilion open` signs a browser in without a token, once per link', async 
     page.on('console', (message) => {
       if (message.type() === 'error') errors.push(message.text())
     })
+    // The link answers with a page that goes on to the workspace by itself.
     await page.goto(url)
-    await page.waitForLoadState('load')
-    expect(new URL(page.url()).pathname).toBe('/')
+    await page.waitForURL(`${instance.web}/`)
     await pw(page.locator('main')).toBeVisible()
 
     // The same link again, in a browser that is not signed in, leads to the login page, which
@@ -229,11 +239,214 @@ test('`bazilion open` signs a browser in without a token, once per link', async 
     } finally {
       await other.close()
     }
+
+    // A link clicked in a page of another site (a message it was sent in): that browser is
+    // signed in too, and is shown the workspace, not the login page.
+    const elsewhere = createServer((_request, response) => {
+      response.writeHead(200, { 'content-type': 'text/html' })
+      response.end(
+        `<!doctype html><link rel="icon" href="data:,"><title>elsewhere</title><a href="${link()}">Sign in</a>`,
+      )
+    })
+    await new Promise<void>((done) => elsewhere.listen(0, 'localhost', done))
+    const reader = await browser.newContext()
+    try {
+      expect(new URL(instance.web).hostname).not.toBe('localhost')
+      const clicked = await reader.newPage()
+      await clicked.goto(`http://localhost:${(elsewhere.address() as AddressInfo).port}/`)
+      await clicked.getByRole('link', { name: 'Sign in' }).click()
+      await clicked.waitForURL(`${instance.web}/`)
+      await pw(clicked.locator('main')).toBeVisible()
+    } finally {
+      await reader.close()
+      elsewhere.close()
+    }
     expect(errors).toEqual([])
   } finally {
     await context.close()
   }
 })
+
+// On a Mac `bazilion open` tells the system to open the link, which would open the browser of
+// whoever runs the tests: there the hand-off is tested apart (apps/cli/test/sign-in.test.ts).
+const onLinux = process.platform === 'linux'
+
+/** `bazilion <args>` of the built package, with `browserCommand` as the browser; beside the instance unless `env` names another home. */
+function withBrowser(args: string[], browserCommand: string, env: Record<string, string> = {}) {
+  const cli = join(import.meta.dirname, '..', 'apps', 'cli', 'dist', 'cli.js')
+  const child = spawn(process.execPath, [cli, ...args], {
+    env: { ...process.env, BAZILION_HOME: instance.home, BROWSER: browserCommand, ...env },
+    // A group of its own, so that all it started can be ended with it.
+    detached: true,
+  })
+  const heard = { said: '' }
+  child.stdout.on('data', (text) => {
+    heard.said += text
+  })
+  child.stderr.on('data', (text) => {
+    heard.said += text
+  })
+  // Once all it said has been read.
+  const ended = new Promise<number | null>((done) => child.once('close', done))
+  return { child, heard, ended }
+}
+
+/** The ports of the instance, as the CLI is told them. */
+function besideTheInstance(): string[] {
+  return ['--port', new URL(instance.web).port, '--daemon-port', new URL(instance.daemon).port]
+}
+
+/** A browser command that writes down what it was started with, then ends with `exit`. */
+function browserCommandIn(folder: string, exit = 0): { command: string; started: string } {
+  const started = join(folder, 'started')
+  const command = join(folder, `browser-${exit}.sh`)
+  writeFileSync(
+    command,
+    `#!/bin/sh\nprintf '%s' "$1" > ${started}.part && mv ${started}.part ${started}\nexit ${exit}\n`,
+  )
+  chmodSync(command, 0o755)
+  return { command, started }
+}
+
+// `bazilion dashboard` beside a Bazilion that runs starts nothing and ends, like `open`.
+test.skipIf(!onLinux).each(['open', 'dashboard'])(
+  '`bazilion %s` starts the browser with an address that holds no code, and that signs it in',
+  async (command) => {
+    const folder = mkdtempSync(join(tmpdir(), 'baz-open-'))
+    const context = await browser.newContext()
+    try {
+      const { command: browserCommand, started } = browserCommandIn(folder)
+      const { child, heard, ended } = withBrowser([command, ...besideTheInstance()], browserCommand)
+      await pw.poll(() => existsSync(started), { timeout: 15_000 }).toBe(true)
+      const address = readFileSync(started, 'utf8')
+      expect(address).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/$/)
+      expect(new URL(address).port).not.toBe(new URL(instance.web).port)
+      // It waits for the browser it started: it has not ended, and the address answers.
+      await new Promise((resolve) => setTimeout(resolve, 1_000))
+      expect(child.exitCode, heard.said).toBeNull()
+
+      // The browser that was started opens it, and is signed in.
+      const page = await context.newPage()
+      await page.goto(address)
+      await page.waitForURL(`${instance.web}/`)
+      await pw(page.locator('main')).toBeVisible()
+      expect(await ended, heard.said).toBe(0)
+      expect(heard.said).toContain('signed in')
+      // Once: the address answers nobody after that.
+      await expect(fetch(address)).rejects.toThrow()
+    } finally {
+      await context.close()
+      rmSync(folder, { recursive: true, force: true })
+    }
+  },
+)
+
+test.skipIf(!onLinux)(
+  '`bazilion open` says when no browser opened, and a stopped `bazilion dashboard` stops waiting for one',
+  async () => {
+    const folder = mkdtempSync(join(tmpdir(), 'baz-open-'))
+    try {
+      // A browser command that fails, as `xdg-open` does on a computer without a browser.
+      const failing = withBrowser(
+        ['open', ...besideTheInstance()],
+        browserCommandIn(folder, 3).command,
+      )
+      expect(await failing.ended, failing.heard.said).not.toBe(0)
+      expect(failing.heard.said).toContain('No browser opened')
+      expect(failing.heard.said).toContain('bazilion open --print')
+      expect(failing.heard.said).not.toContain('signed in')
+      // And one that is not there.
+      const missing = withBrowser(['open', ...besideTheInstance()], join(folder, 'no-such-browser'))
+      expect(await missing.ended, missing.heard.said).not.toBe(0)
+      expect(missing.heard.said).toContain('No browser could be started')
+      expect(missing.heard.said).toContain('bazilion open --print')
+      // A dashboard goes on without one, and says how to sign in.
+      const without = withBrowser(
+        ['dashboard', ...besideTheInstance()],
+        browserCommandIn(folder, 3).command,
+      )
+      expect(await without.ended, without.heard.said).toBe(0)
+      expect(without.heard.said).toContain('sign in:   bazilion open --print')
+      expect(without.heard.said).not.toContain('signed in')
+
+      // A browser that never asks: the dashboard waits for it, until it is stopped.
+      rmSync(join(folder, 'started'), { force: true })
+      const { command, started } = browserCommandIn(folder)
+      const waiting = withBrowser(['dashboard', ...besideTheInstance()], command)
+      await pw.poll(() => existsSync(started), { timeout: 15_000 }).toBe(true)
+      await new Promise((resolve) => setTimeout(resolve, 500))
+      expect(waiting.child.exitCode, waiting.heard.said).toBeNull()
+      waiting.child.kill('SIGTERM')
+      expect(await waiting.ended, waiting.heard.said).toBe(0)
+      expect(waiting.heard.said).not.toContain('signed in')
+      // The address it started the browser with answers nobody any more.
+      await expect(fetch(readFileSync(started, 'utf8'))).rejects.toThrow()
+    } finally {
+      rmSync(folder, { recursive: true, force: true })
+    }
+  },
+  60_000,
+)
+
+/** A port nothing listens on. */
+async function freePort(): Promise<string> {
+  const server = createServer()
+  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done))
+  const { port } = server.address() as AddressInfo
+  await new Promise((done) => server.close(done))
+  return String(port)
+}
+
+// A dashboard that starts Bazilion goes on running, and does not wait for the browser: it
+// says how opening went once the command that opens it has ended.
+test.skipIf(!onLinux).each([
+  [3, 'sign in:   bazilion open --print', 'signed in'],
+  [0, 'sign in:   opened in your browser, signed in', 'bazilion open --print'],
+])(
+  'a `bazilion dashboard` that starts Bazilion says how opening the browser went (its command ends with %i)',
+  async (exit, says, not) => {
+    const folder = mkdtempSync(join(tmpdir(), 'baz-dashboard-'))
+    const web = await freePort()
+    const { command, started } = browserCommandIn(folder, exit)
+    const running = withBrowser(
+      ['dashboard', '--port', web, '--daemon-port', await freePort()],
+      command,
+      {
+        BAZILION_HOME: join(folder, 'home'),
+        BAZILION_SCHEDULER: 'off',
+        // As the instance's own daemon: it asks nothing of the world outside.
+        BAZILION_UPDATE_CHECK: 'false',
+        PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1',
+      },
+    )
+    let stopped: number | null | undefined
+    try {
+      // A new home's first start, on whatever CI has left of its machine.
+      await pw.poll(() => running.heard.said, { timeout: 150_000 }).toContain(says)
+      expect(running.heard.said).not.toContain(not)
+      expect(readFileSync(started, 'utf8')).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/$/)
+      // It goes on running, with or without a browser.
+      expect(running.child.exitCode, running.heard.said).toBeNull()
+      expect((await fetch(`http://127.0.0.1:${web}/login`)).status).toBe(200)
+      // Until it is told to stop.
+      running.child.kill('SIGTERM')
+      stopped = await Promise.race([
+        running.ended,
+        new Promise<undefined>((late) => setTimeout(() => late(undefined), 30_000)),
+      ])
+      expect(stopped, running.heard.said).toBe(0)
+    } finally {
+      // Whatever went wrong above, nothing of it is left running.
+      if (stopped === undefined && running.child.pid) {
+        try {
+          process.kill(-running.child.pid, 'SIGKILL')
+        } catch {}
+      }
+      rmSync(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
+    }
+  },
+  240_000,
+)
 
 test('every page renders without errors in another language and time zone', async () => {
   // Times written on the server in its zone and again in the browser in another: React #418.
@@ -832,6 +1045,74 @@ test('going to another Agent and back keeps where you were in the conversation',
   expect(
     await devLog.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop),
   ).toBeLessThan(40)
+  expect(session.problems).toEqual([])
+})
+
+test('a reader who scrolled up is offered the way down: to the end, or to the first message that came in below', async () => {
+  // A view short enough for the end of Mira's conversation to be more than a view away.
+  const session = await open({ width: 1280, height: 420 })
+  await session.go(`/?agent=${ids.mira}`)
+  const page = session.page
+  const log = page.getByRole('log', { name: 'Conversation with Mira' })
+  const left = () => log.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop)
+  const view = await log.evaluate((el) => el.clientHeight)
+  expect(await log.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeGreaterThan(view)
+  // Half a view above the end: away from it, and not far.
+  expect(view / 2).toBeGreaterThan(40)
+  const aLittleUp = () =>
+    log.evaluate((el) => {
+      el.scrollTop = el.scrollHeight - el.clientHeight - el.clientHeight / 2
+    })
+  const toTheEnd = page.getByRole('button', { name: 'Go to the latest message' })
+  const toTheNew = page.getByRole('button', { name: /new messages?$/ })
+
+  // At the end, and a little above it, there is nothing to offer.
+  await pw(toTheEnd).toHaveCount(0)
+  await aLittleUp()
+  await page.waitForTimeout(200)
+  await pw(toTheEnd).toHaveCount(0)
+
+  // More than a view above it: the way back.
+  await log.evaluate((el) => {
+    el.scrollTop = 0
+  })
+  await pw(toTheEnd).toBeVisible()
+  await pw(toTheNew).toHaveCount(0)
+  await toTheEnd.click()
+  await pw.poll(left, { timeout: 5_000 }).toBeLessThan(40)
+  await pw(toTheEnd).toHaveCount(0)
+
+  // A turn elsewhere adds messages below a reader who is a little above the end: they are
+  // counted, and the reader stays where they are.
+  await aLittleUp()
+  await page.waitForTimeout(200)
+  const before = await log.locator('[data-message]').count()
+  const stayedAt = await log.evaluate((el) => el.scrollTop)
+  await instance.chat(ids.mira, 'A note for later: the printer wants the files by Friday.')
+  // The message and its answer: the page may hear of them one after the other.
+  await pw(toTheNew).toHaveText('2 new messages', { timeout: 10_000 })
+  expect(await log.locator('[data-message]').count()).toBe(before + 2)
+  // (The browser keeps what is in view where it was while a message above it changes height.)
+  expect(Math.abs((await log.evaluate((el) => el.scrollTop)) - stayedAt)).toBeLessThan(30)
+  expect(await left()).toBeGreaterThan(view / 2)
+
+  // It goes to the first of them, which is then at the top of what the reader sees.
+  await toTheNew.click()
+  const first = log.locator('[data-message]').nth(before)
+  await pw(first).toContainText('the printer wants the files by Friday')
+  await pw
+    .poll(
+      async () => {
+        const [message, around] = await Promise.all([first.boundingBox(), log.boundingBox()])
+        if (!message || !around) return 'not shown'
+        // At the top of the view, or as near to it as the end of the conversation lets it come.
+        return message.y >= around.y && ((await left()) < 40 || message.y - around.y < 40)
+      },
+      { timeout: 5_000 },
+    )
+    .toBe(true)
+  // They are read now: nothing is counted any more.
+  await pw(toTheNew).toHaveCount(0)
   expect(session.problems).toEqual([])
 })
 

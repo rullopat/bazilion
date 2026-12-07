@@ -1,6 +1,8 @@
 // The bot's update loop against a stand-in for grammY: nothing reaches Telegram. Stopping ends the
 // long poll at once, a slow attachment download holds up no other topic, and a message whose
-// download the stop cut short is taken up again at the next start.
+// download the stop cut short is taken up again at the next start. The answers to commands wait
+// their turn in the group's outbound queue: those still waiting go out when Bazilion stops, and
+// are dropped on a disconnect.
 
 import type { Update } from 'grammy/types'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
@@ -12,7 +14,13 @@ import { openSecrets } from '../../src/core/repos/secrets.ts'
 import * as telegramAclRepo from '../../src/core/repos/telegram-acl.ts'
 import * as userQueue from '../../src/core/repos/user-queue.ts'
 import { maybeStartTelegramBot, stopTelegramBot } from '../../src/lib/telegram/bot.ts'
-import { BOT_TOKEN_KEY, CHAT_ID_KEY, LAST_UPDATE_KEY } from '../../src/lib/telegram/config.ts'
+import {
+  BOT_TOKEN_KEY,
+  CHAT_ID_KEY,
+  LAST_UPDATE_KEY,
+  SERVICE_TOPIC_KEY,
+} from '../../src/lib/telegram/config.ts'
+import { _resetOutboundQueueForTest, outboundSent } from '../../src/lib/telegram/outbound-queue.ts'
 import { _resetRouterStateForTest, heldUpdates } from '../../src/lib/telegram/routing.ts'
 import { makeTestEnv, type TestEnv } from '../core/helpers.ts'
 
@@ -23,6 +31,8 @@ const PASSWORD = 'the bootstrap token'
 const telegram = vi.hoisted(() => ({
   getUpdates: async (_params: { offset?: number }, _signal?: AbortSignal): Promise<unknown[]> => [],
   offsets: [] as number[],
+  /** The first line of each message the bot sent. */
+  sent: [] as string[],
 }))
 
 vi.mock('grammy', async (importOriginal) => {
@@ -44,6 +54,11 @@ vi.mock('grammy', async (importOriginal) => {
               }
             if (name === 'deleteWebhook') return async () => true
             if (name === 'getFile') return async () => ({ file_path: 'voice/file_1.oga' })
+            if (name === 'sendMessage')
+              return async (_chatId: number, text: string) => {
+                telegram.sent.push(text.split('\n')[0] ?? '')
+                return { message_id: telegram.sent.length }
+              }
             // Activation, reactions and the like fail at once: these tests do not need them.
             return async () => {
               throw new Error(`the stand-in Bot API has no ${String(name)}`)
@@ -95,7 +110,9 @@ beforeEach(() => {
     defaultSkills: [],
   })
   telegram.offsets = []
+  telegram.sent = []
   _resetRouterStateForTest()
+  _resetOutboundQueueForTest()
   vi.spyOn(console, 'log').mockImplementation(() => {})
   vi.spyOn(console, 'warn').mockImplementation(() => {})
   vi.spyOn(console, 'error').mockImplementation(() => {})
@@ -118,6 +135,39 @@ test('stopping does not wait for the long poll', async () => {
     new Promise((resolve) => setTimeout(() => resolve('still polling'), 2_000)),
   ])
   expect(stopped).toBe('stopped')
+})
+
+test("answers still waiting for Telegram's pace go out when Bazilion stops, not on a disconnect", async () => {
+  const SERVICE_TOPIC = 100
+  openConfig(env.db).set(SERVICE_TOPIC_KEY, String(SERVICE_TOPIC))
+  const answer = '<b>Your Telegram identity</b>'
+  /** A bot that was sent /whoami twice in one batch; resolves once both are handled. */
+  const start = async (): Promise<void> => {
+    telegram.sent = []
+    let batches = 0
+    telegram.getUpdates = async (params, signal) => {
+      batches += 1
+      if (batches === 1) return [1, 2].map((id) => message(id, SERVICE_TOPIC, { text: '/whoami' }))
+      return longPoll(params, signal)
+    }
+    await maybeStartTelegramBot(env.db, PASSWORD)
+    await vi.waitFor(() => expect(batches).toBe(2))
+  }
+  const answers = (): string[] => telegram.sent.filter((line) => line === answer)
+
+  // One message a second in the group: the second answer waits behind the first.
+  await start()
+  expect(answers()).toHaveLength(1)
+  await stopTelegramBot({ finishSending: true })
+  expect(answers()).toHaveLength(2)
+
+  // The same again, ended by a disconnect: the answer that waits is never sent.
+  _resetOutboundQueueForTest()
+  await start()
+  expect(answers()).toHaveLength(1)
+  await stopTelegramBot()
+  await outboundSent()
+  expect(answers()).toHaveLength(1)
 })
 
 test('a slow download holds up no other topic, and a stop cuts it short without losing it', async () => {
