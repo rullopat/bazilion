@@ -136,7 +136,8 @@ export function EarlierConversation({
       <div className="flex min-h-0 flex-1">
         <div
           ref={logRef}
-          className={`min-h-0 min-w-0 flex-1 overflow-y-auto px-5 py-4 ${timeline ? 'sm:pr-2' : ''}`}
+          // With its timeline, that is the scroll bar: the browser's own is not drawn beside it.
+          className={`min-h-0 min-w-0 flex-1 overflow-y-auto px-5 py-4 ${timeline ? 'sm:scrollbar-none sm:pr-2' : ''}`}
         >
           <div className="mx-auto max-w-[50rem]">
             {opened.error && (

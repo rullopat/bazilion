@@ -379,8 +379,9 @@ function AgentChat({
           aria-live="polite"
           aria-relevant="additions"
           aria-busy={chat.turnBusy}
-          // The timeline stands in the margin at the right, where there is one.
-          className={`min-h-0 min-w-0 flex-1 overflow-y-auto px-5 py-4 ${timeline ? 'sm:pr-2' : ''}`}
+          // The timeline stands in the margin at the right, where there is one, and is the scroll
+          // bar there: the browser's own is not drawn beside it.
+          className={`min-h-0 min-w-0 flex-1 overflow-y-auto px-5 py-4 ${timeline ? 'sm:scrollbar-none sm:pr-2' : ''}`}
         >
           <div className="mx-auto max-w-[50rem]">
             {empty && (

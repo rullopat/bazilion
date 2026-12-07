@@ -1,7 +1,10 @@
 // The timeline of a conversation: a rail at its right that stands for all the conversation shows,
 // from its first line to its last. It has a mark where each of the reader's own messages is,
-// where a day starts and where earlier messages were summarized, and a band for the stretch in
+// where a day starts and where earlier messages were summarized, and a handle for the stretch in
 // view. Pointing at a mark says what it is; choosing it goes there.
+//
+// It is the conversation's scroll bar too, the only one while it shows (the pane hides the
+// browser's own): the handle is dragged, and a press beside it brings it there.
 //
 // The marks are read from what the transcript drew (`data-mark`), so the rail knows nothing of
 // messages, and whatever draws a conversation can have one. Where a mark stands is its place in
@@ -10,6 +13,7 @@
 import {
   type KeyboardEvent,
   memo,
+  type PointerEvent,
   type RefObject,
   useCallback,
   useEffect,
@@ -18,6 +22,8 @@ import {
   useState,
 } from 'react'
 import { dayLabel, timeOfDay, timeRange } from '../../lib/message-time'
+import { gone, HANDLE_MIN, markAt, scrolledTo } from '../../lib/timeline-bar'
+import { isAtEnd } from '../../lib/transcript-scroll'
 
 type MarkKind = 'turn' | 'day' | 'earlier' | 'summary'
 
@@ -70,6 +76,24 @@ const TICK: Record<MarkKind, string> = {
 
 /** Where on the rail a mark `top` pixels down stands; the rail knows how long it all is. */
 const placed = (top: number) => ({ top: `calc(${top} / var(--total) * 100%)` })
+
+// The handle is as long as the view's share of the conversation, no shorter than a pointer can
+// take and no longer than the rail; it has gone as much of its way along the rail as the view
+// has of its own.
+const HANDLE_LENGTH = `min(100%, max(calc(var(--share) * 100%), ${HANDLE_MIN}))`
+const HANDLE = {
+  height: HANDLE_LENGTH,
+  top: `calc(var(--gone) * (100% - ${HANDLE_LENGTH}))`,
+}
+
+/** A press on the rail that is not over yet. */
+interface Held {
+  pointer: number
+  /** The mark it came down on and has not left: let go there, it is a choice of that mark. */
+  mark: number | null
+  /** How far below the handle's top the pointer holds it, once it has the handle. */
+  grip: number
+}
 
 /**
  * One mark, as a button for the keyboard. Drawn again when it moved or takes the Tab key, not
@@ -126,6 +150,7 @@ export const Timeline = memo(function Timeline({
   /** Whether the transcript follows its end: going to a mark stops that. */
   following?: RefObject<boolean>
 }) {
+  const held = useRef<Held | null>(null)
   const [marks, setMarks] = useState(NO_MARKS)
   /** The mark pointed at, or focused: its words are shown. */
   const [pointed, setPointed] = useState<number | null>(null)
@@ -148,8 +173,8 @@ export const Timeline = memo(function Timeline({
     if (!element || !view) return
     const total = element.scrollHeight
     view.hidden = total <= element.clientHeight
-    view.style.top = `${(element.scrollTop / total) * 100}%`
-    view.style.height = `${(element.clientHeight / total) * 100}%`
+    view.style.setProperty('--share', String(element.clientHeight / total))
+    view.style.setProperty('--gone', String(gone(element.scrollTop, total, element.clientHeight)))
   }, [log])
 
   const measure = useCallback(() => {
@@ -236,18 +261,102 @@ export const Timeline = memo(function Timeline({
     [log, following],
   )
 
-  /** The mark nearest to a height of the rail. */
-  function nearest(clientY: number): number | null {
+  /** The mark the pointer is on at a height of the window: within what the mark takes of the rail. */
+  function markUnder(clientY: number): number | null {
     const rail = track.current
     const element = log.current
     if (!rail || !element || marks.length === 0) return null
     const box = rail.getBoundingClientRect()
-    const at = ((clientY - box.top) / box.height) * element.scrollHeight
-    let best = 0
-    marks.forEach((mark, index) => {
-      if (Math.abs(mark.top - at) < Math.abs((marks[best]?.top ?? 0) - at)) best = index
+    const scale = box.height / element.scrollHeight
+    const reach = (buttons.current.find(Boolean)?.offsetHeight ?? 0) / 2
+    return markAt(
+      marks.map((mark) => mark.top * scale),
+      clientY - box.top,
+      reach,
+    )
+  }
+
+  /** Whether a height of the window is on the handle, and how far below its top. */
+  function onHandle(clientY: number): { on: boolean; below: number; length: number } {
+    const box = band.current?.getBoundingClientRect()
+    if (!box) return { on: false, below: 0, length: 0 }
+    return {
+      on: clientY >= box.top && clientY <= box.bottom,
+      below: clientY - box.top,
+      length: box.height,
+    }
+  }
+
+  /** The handle goes where the pointer holds it, and the conversation with it. */
+  function drag(clientY: number, grip: number) {
+    const element = log.current
+    const rail = track.current
+    const handle = band.current
+    if (!element || !rail || !handle) return
+    const box = rail.getBoundingClientRect()
+    const top = scrolledTo({
+      top: clientY - box.top - grip,
+      rail: box.height,
+      handle: handle.getBoundingClientRect().height,
+      total: element.scrollHeight,
+      view: element.clientHeight,
     })
-    return best
+    if (top !== null) element.scrollTop = top
+  }
+
+  /**
+   * The press has the handle from here on: where the pointer is on it, or, beside it, by its
+   * middle, which brings it to the pointer.
+   */
+  function take(press: Held, clientY: number) {
+    const handle = onHandle(clientY)
+    press.mark = null
+    press.grip = handle.on ? handle.below : handle.length / 2
+    setPointed(null)
+    if (!handle.on) drag(clientY, press.grip)
+  }
+
+  function onPointerDown(event: PointerEvent<HTMLDivElement>) {
+    const element = log.current
+    const handle = band.current
+    if (event.button !== 0 || held.current || !element || !handle || handle.hidden) return
+    // The rail takes neither the focus from where it is nor a selection of text with it.
+    event.preventDefault()
+    event.currentTarget.setPointerCapture(event.pointerId)
+    // Whoever takes the bar is where they are: on its way to the end (the round button), the
+    // conversation follows the end no longer. At the end it goes on following.
+    if (following) following.current = isAtEnd(element)
+    const press: Held = { pointer: event.pointerId, mark: markUnder(event.clientY), grip: 0 }
+    held.current = press
+    if (press.mark === null) take(press, event.clientY)
+    else setPointed(press.mark)
+  }
+
+  function onPointerMove(event: PointerEvent<HTMLDivElement>) {
+    const press = held.current
+    if (!press) {
+      setPointed(markUnder(event.clientY))
+      return
+    }
+    if (press.pointer !== event.pointerId) return
+    if (press.mark !== null) {
+      // Still on the mark it came down on: a choice of it, if let go here. Off it, a drag.
+      if (markUnder(event.clientY) === press.mark) return
+      take(press, event.clientY)
+    }
+    drag(event.clientY, press.grip)
+  }
+
+  function onPointerUp(event: PointerEvent<HTMLDivElement>) {
+    const press = held.current
+    if (press?.pointer !== event.pointerId) return
+    held.current = null
+    if (press.mark !== null) go(press.mark)
+  }
+
+  /** The press ended without being let go (the browser took the pointer): nothing is chosen. */
+  function onPointerLost(event: PointerEvent<HTMLDivElement>) {
+    if (held.current?.pointer === event.pointerId) held.current = null
   }
 
   const last = marks.length - 1
@@ -297,7 +406,7 @@ export const Timeline = memo(function Timeline({
   return (
     // Not on a phone: the conversation needs its width there, and nothing points without a pointer.
     <div className="relative hidden w-5 shrink-0 sm:block" data-timeline="">
-      {/* biome-ignore lint/a11y/noStaticElementInteractions: the pointer's way to the marks, which are buttons of their own for the keyboard. */}
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: the pointer's way to the marks, which are buttons of their own for the keyboard, and to the handle, as a scroll bar's is; the keys scroll the conversation itself. */}
       <div
         ref={track}
         {...(marks.length > 0
@@ -307,12 +416,24 @@ export const Timeline = memo(function Timeline({
               'aria-label': 'Timeline of the conversation',
             }
           : {})}
-        className={`absolute inset-x-0 inset-y-3 ${marks.length > 0 ? 'cursor-pointer' : ''}`}
-        onPointerMove={(event) => setPointed(nearest(event.clientY))}
-        onPointerLeave={() => setPointed(null)}
-        onClick={(event) => {
-          const index = nearest(event.clientY)
-          if (index !== null) go(index)
+        // A finger on the rail drags the handle, not the page.
+        className={`group/rail absolute inset-x-0 inset-y-3 touch-none ${pointed === null ? '' : 'cursor-pointer'}`}
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={onPointerUp}
+        onPointerCancel={onPointerLost}
+        onLostPointerCapture={onPointerLost}
+        onPointerLeave={() => {
+          if (!held.current) setPointed(null)
+        }}
+        onWheel={(event) => {
+          // The wheel over the bar scrolls what the bar is for, as over a browser's own (with
+          // Ctrl it is the browser's zoom). Turned on the way to the end, it is where the reader
+          // is from then on, as a press is.
+          const element = log.current
+          if (!element || event.ctrlKey) return
+          if (following) following.current = isAtEnd(element)
+          element.scrollTop += event.deltaY
         }}
         onKeyDown={onKeyDown}
       >
@@ -320,7 +441,9 @@ export const Timeline = memo(function Timeline({
           ref={band}
           hidden
           aria-hidden="true"
-          className="pointer-events-none absolute inset-x-0.5 rounded-sm bg-sapphire-glow"
+          data-timeline-handle=""
+          style={HANDLE}
+          className="pointer-events-none absolute inset-x-0.5 rounded-md border border-sapphire bg-sapphire/15 group-hover/rail:bg-sapphire/25 group-active/rail:bg-sapphire/30"
         />
         {ticks}
         {shown && (

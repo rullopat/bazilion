@@ -300,6 +300,15 @@
   --xy-minimap-background-color: var(--color-snow);
 }
 
+/* What scrolls without the browser's bar, because the page draws one that does more (the
+   timeline of a conversation). The wheel, the keys and a finger scroll it as before. */
+@utility scrollbar-none {
+  scrollbar-width: none;
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
+
 @layer components {
   /* --- forms --- */
   label {

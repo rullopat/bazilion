@@ -1232,6 +1232,62 @@ const LEFT = `(() => {
   return log.scrollHeight - log.scrollTop - log.clientHeight
 })()`
 
+/** The timeline's rail as it stands in the window: its handle, its marks, and the conversation. */
+interface Rail {
+  /** The middle of the rail, across. */
+  x: number
+  top: number
+  bottom: number
+  handle: { top: number; bottom: number }
+  marks: { top: number; bottom: number }[]
+  scrollTop: number
+  total: number
+  view: number
+}
+const RAIL = `(() => {
+  const handle = document.querySelector('[data-timeline-handle]')
+  const rail = handle.parentElement
+  const log = document.querySelector('[role="log"]')
+  const box = rail.getBoundingClientRect()
+  const at = handle.getBoundingClientRect()
+  return {
+    x: box.left + box.width / 2,
+    top: box.top,
+    bottom: box.bottom,
+    handle: { top: at.top, bottom: at.bottom },
+    marks: Array.from(rail.querySelectorAll('button')).map((mark) => {
+      const around = mark.getBoundingClientRect()
+      return { top: around.top, bottom: around.bottom }
+    }),
+    scrollTop: log.scrollTop,
+    total: log.scrollHeight,
+    view: log.clientHeight,
+  }
+})()`
+const middleOf = (rail: Rail) => (rail.handle.top + rail.handle.bottom) / 2
+/** How far of its way along the rail the handle has gone, from 0 to 1. */
+const wayOf = (rail: Rail) =>
+  (rail.handle.top - rail.top) / (rail.bottom - rail.top - (rail.handle.bottom - rail.handle.top))
+/**
+ * A height of the rail between two others that is on no mark, with room around it: the middle
+ * of the widest stretch the marks leave free there.
+ */
+function besideTheMarks(rail: Rail, from: number, to: number): number {
+  let best = { from: 0, to: 0 }
+  let start: number | null = null
+  for (let y = Math.ceil(from); y <= Math.floor(to) + 1; y++) {
+    const free =
+      y <= Math.floor(to) && !rail.marks.some((mark) => y >= mark.top - 2 && y <= mark.bottom + 2)
+    if (free && start === null) start = y
+    if (!free && start !== null) {
+      if (y - 1 - start > best.to - best.from) best = { from: start, to: y - 1 }
+      start = null
+    }
+  }
+  if (best.to - best.from < 2) throw new Error('the marks leave no place free on the rail there')
+  return Math.round((best.from + best.to) / 2)
+}
+
 test('a reader at the end stays there while a long reply is written, and is offered no way down', async () => {
   await withWriter('Scribe', async ({ session, page, log, way, say }) => {
     // Looked at while the reply is written. In every frame: is the way down offered? The reader
@@ -1353,6 +1409,92 @@ test('a reader who goes up while a reply is written is not taken back down, and 
     await way.click()
     await pw(way).toHaveCount(0)
     await pw.poll(() => page.evaluate(LEFT), { timeout: 5_000 }).toBeLessThan(40)
+    expect(session.problems).toEqual([])
+  })
+})
+
+test('the handle of the timeline while a reply is written: dragged up, the reader is not taken back down, and taken on the way to the end, they stay where they put it', async () => {
+  await withWriter('Scrivener', async ({ session, page, log, way, say }) => {
+    await say('Write the plan out three times.')
+    // Well into the reply, and following it.
+    await pw
+      .poll(() => log.evaluate((el) => el.scrollHeight / el.clientHeight), { timeout: 60_000 })
+      .toBeGreaterThan(2.5)
+    await pw(way).toHaveCount(0)
+    const railNow = () => page.evaluate(RAIL) as Promise<Rail>
+    const frame = () =>
+      page.evaluate('new Promise((done) => requestAnimationFrame(() => done(null)))')
+    const sizes = () => log.evaluate((el) => ({ top: el.scrollTop, total: el.scrollHeight }))
+    // The handle is at the end of the rail. Taken near its lower end and dragged up, a few
+    // pixels in each frame, while the reply is drawn again in each.
+    const rail = await railNow()
+    const grip = rail.handle.bottom - 6
+    await page.mouse.move(rail.x, grip)
+    await page.mouse.down()
+    for (let step = 1; step <= 24; step++) {
+      await page.mouse.move(rail.x, grip - step * 5)
+      await frame()
+    }
+    // They have left the end: the way down is offered. Held still, the handle keeps the
+    // conversation where it is, while what is written goes on below.
+    await pw(way).toBeVisible()
+    const held = await sizes()
+    await page.waitForTimeout(400)
+    const later = await sizes()
+    expect(later.total, 'the reply is still being written').toBeGreaterThan(held.total + 40)
+    expect(Math.abs(later.top - held.top)).toBeLessThan(2)
+    // Dragged to the top of the rail and let go: the start of the conversation.
+    await page.mouse.move(rail.x, rail.top - 40, { steps: 4 })
+    await pw.poll(() => log.evaluate((el) => el.scrollTop)).toBe(0)
+    await page.mouse.up()
+
+    // The round button takes them to the end, which the conversation follows from the press
+    // on. On its way there they press the rail below the handle: the handle comes to the
+    // pointer, short of the end, and that is where they are. The two presses are sent
+    // together, so the second finds the conversation on its way.
+    const top = await railNow()
+    const below = Math.round(top.handle.bottom + 60)
+    expect(below, 'room on the rail below the handle').toBeLessThan(top.bottom - 60)
+    const button = await way.boundingBox()
+    if (!button) throw new Error('no way down is offered')
+    const hand = await session.context.newCDPSession(page)
+    const mouse = (type: string, x: number, y: number) =>
+      hand.send('Input.dispatchMouseEvent', {
+        type: type as 'mousePressed',
+        x,
+        y,
+        button: type === 'mouseMoved' ? 'none' : 'left',
+        buttons: type === 'mousePressed' ? 1 : 0,
+        clickCount: type === 'mouseMoved' ? 0 : 1,
+      })
+    const onButton = [button.x + button.width / 2, button.y + button.height / 2] as const
+    await Promise.all([
+      mouse('mouseMoved', ...onButton),
+      mouse('mousePressed', ...onButton),
+      mouse('mouseReleased', ...onButton),
+      mouse('mouseMoved', top.x, below),
+      mouse('mousePressed', top.x, below),
+      mouse('mouseReleased', top.x, below),
+    ])
+    await page.mouse.move(0, 0)
+    // The handle came to the pointer, by its middle (give or take what was written since).
+    await pw.poll(async () => Math.abs(middleOf(await railNow()) - below)).toBeLessThan(12)
+    const put = await sizes()
+    await page.waitForTimeout(400)
+    const after = await sizes()
+    expect(after.total, 'the reply is still being written').toBeGreaterThan(put.total + 40)
+    // Not taken to the end by what was written: where they put the handle, and offered the way.
+    expect(Math.abs(after.top - put.top)).toBeLessThan(2)
+    expect(await page.evaluate(LEFT)).toBeGreaterThan(await log.evaluate((el) => el.clientHeight))
+    await pw(way).toBeVisible()
+    // Pressed and left alone, it takes them to the end, which they follow to the reply's last
+    // word.
+    await way.click()
+    await page.mouse.move(0, 0)
+    await pw(log.getByText('That is the whole plan.')).toHaveCount(3, { timeout: 60_000 })
+    await pw(log).toHaveAttribute('aria-busy', 'false', { timeout: 20_000 })
+    await pw.poll(() => page.evaluate(LEFT)).toBeLessThan(2)
+    await pw(way).toHaveCount(0)
     expect(session.problems).toEqual([])
   })
 })
@@ -2656,6 +2798,87 @@ test('the timeline at the right of a conversation marks your messages, the days 
       return top >= 0 && (top < 40 || (await left()) < 40)
     }
 
+    // It is the conversation's scroll bar, and the only one: the browser draws none beside it.
+    const barOfTheBrowser = () =>
+      page.evaluate(`getComputedStyle(document.querySelector('[role="log"]')).scrollbarWidth`)
+    expect(await barOfTheBrowser()).toBe('none')
+    const way = page.getByRole('button', { name: 'Go to the latest message' })
+    const railNow = () => page.evaluate(RAIL) as Promise<Rail>
+    const atEnd = await railNow()
+    expect(await left()).toBeLessThan(40)
+    // At the end the handle is at the end of the rail, as long as the view's share of it all.
+    expect(Math.abs(atEnd.handle.bottom - atEnd.bottom)).toBeLessThan(1.5)
+    const length = atEnd.handle.bottom - atEnd.handle.top
+    expect(
+      Math.abs(length / (atEnd.bottom - atEnd.top) - atEnd.view / atEnd.total),
+      'the handle is the share of the conversation that is in view',
+    ).toBeLessThan(0.01)
+    // A press on the rail beside the handle and the marks brings the handle there, by its
+    // middle, and the conversation with it.
+    const beside = besideTheMarks(atEnd, atEnd.top + length / 2 + 4, atEnd.handle.top - 4)
+    await page.getByPlaceholder('Message Almanac').focus()
+    const focused = await page.evaluate(FOCUSED_ON)
+    await page.mouse.click(atEnd.x, beside)
+    await pw.poll(async () => Math.abs(middleOf(await railNow()) - beside)).toBeLessThan(2)
+    const brought = await railNow()
+    expect(
+      Math.abs(brought.scrollTop / (brought.total - brought.view) - wayOf(brought)),
+      'the conversation has gone as much of its way as the handle of its own',
+    ).toBeLessThan(0.01)
+    await pw(way).toBeVisible()
+    // Held, it is dragged: it stays under the pointer, a move at a time.
+    await page.mouse.move(atEnd.x, beside)
+    await page.mouse.down()
+    for (let step = 1; step <= 6; step++) await page.mouse.move(atEnd.x, beside + step * 4)
+    await pw.poll(async () => Math.abs(middleOf(await railNow()) - (beside + 24))).toBeLessThan(2)
+    const dragged = await railNow()
+    expect(dragged.scrollTop).toBeGreaterThan(brought.scrollTop)
+    expect(
+      Math.abs(dragged.scrollTop / (dragged.total - dragged.view) - wayOf(dragged)),
+    ).toBeLessThan(0.01)
+    // Dragged past the end of the rail, it is the end of the conversation, where no way down is
+    // offered; let go, it stays.
+    await page.mouse.move(atEnd.x, atEnd.bottom + 80, { steps: 4 })
+    await pw.poll(left).toBeLessThan(2)
+    await pw(way).toHaveCount(0)
+    await page.mouse.up()
+    expect(await left()).toBeLessThan(2)
+    // Neither took the focus from where it was, in the message being written.
+    expect(await page.evaluate(FOCUSED_ON)).toBe(focused)
+    // The wheel over the rail scrolls the conversation, as over a browser's bar.
+    await page.mouse.move(atEnd.x, beside)
+    const wheeled = await log.evaluate((el) => el.scrollTop)
+    await page.mouse.wheel(0, -150)
+    await pw.poll(() => log.evaluate((el) => el.scrollTop)).toBe(wheeled - 150)
+    await page.mouse.wheel(0, 400)
+    await pw.poll(left).toBeLessThan(2)
+    await page.mouse.move(0, 0)
+    // In a window so low that the view's share of the rail is a few pixels, the handle is kept
+    // long enough to take hold of, and still goes from one end of the conversation to the other.
+    await page.setViewportSize({ width: 1280, height: 420 })
+    await pw
+      .poll(async () => {
+        const low = await railNow()
+        return (low.view / low.total) * (low.bottom - low.top)
+      })
+      .toBeLessThan(12)
+    await pw.poll(left).toBeLessThan(2)
+    const low = await railNow()
+    expect(low.bottom - low.top, 'a rail with room for its handle to move').toBeGreaterThan(60)
+    expect(Math.round(low.handle.bottom - low.handle.top)).toBe(24)
+    await page.mouse.move(low.x, low.handle.top + 12)
+    await page.mouse.down()
+    await page.mouse.move(low.x, low.top - 30, { steps: 3 })
+    await pw.poll(() => log.evaluate((el) => el.scrollTop)).toBe(0)
+    expect(Math.abs((await railNow()).handle.top - low.top)).toBeLessThan(1.5)
+    await page.mouse.move(low.x, low.bottom + 30, { steps: 3 })
+    await pw.poll(left).toBeLessThan(2)
+    expect(Math.abs((await railNow()).handle.bottom - low.bottom)).toBeLessThan(1.5)
+    await page.mouse.up()
+    await page.mouse.move(0, 0)
+    await page.setViewportSize({ width: 1280, height: 700 })
+    await pw.poll(left).toBeLessThan(40)
+
     // Pointing at a mark says which message it is; choosing it goes there, from the end at once.
     const third = log.locator('[data-mark="turn"]').nth(2)
     const words = (await third.locator('[data-mark-text]').innerText()).split('\n')[0] ?? ''
@@ -2670,6 +2893,23 @@ test('the timeline at the right of a conversation marks your messages, the days 
     await pw.poll(() => arrived(third), { timeout: 5_000 }).toBe(true)
     await page.mouse.move(0, 0)
     await pw(rail).not.toContainText(words)
+    // The message is in view now, so its mark is under the handle. A press that leaves the
+    // mark has the handle, and chooses nothing when it is let go: the conversation goes down
+    // with it, and stays.
+    expect((await railNow()).handle.top).toBeLessThan(at.y + at.height / 2)
+    const chosen = await log.evaluate((el) => el.scrollTop)
+    await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2)
+    await page.mouse.down()
+    await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2 + 30, { steps: 5 })
+    await pw.poll(() => log.evaluate((el) => el.scrollTop)).toBeGreaterThan(chosen + 20)
+    await page.mouse.up()
+    const letGo = await log.evaluate((el) => el.scrollTop)
+    await page.waitForTimeout(400)
+    expect(await log.evaluate((el) => el.scrollTop)).toBe(letGo)
+    // Let go on the mark it came down on, it is a choice of it, as before.
+    await page.mouse.click(at.x + at.width / 2, at.y + at.height / 2)
+    await pw.poll(() => arrived(third), { timeout: 5_000 }).toBe(true)
+    await page.mouse.move(0, 0)
 
     // By keyboard: the Tab key stops at the mark last chosen, the arrows go from mark to mark,
     // and a mark that has the focus says what it is.
@@ -2709,6 +2949,8 @@ test('the timeline at the right of a conversation marks your messages, the days 
     await pw(item).toHaveAttribute('aria-checked', 'true')
     await item.click()
     await pw(rail).toHaveCount(0)
+    // Without its timeline the conversation has the browser's bar again.
+    expect(await barOfTheBrowser()).toBe('auto')
     const kept = async () =>
       (await session.context.cookies()).find((cookie) => cookie.name === 'bz_timeline')?.value
     expect(await kept()).toBe('off')
@@ -2724,6 +2966,7 @@ test('the timeline at the right of a conversation marks your messages, the days 
     // A phone has no room for it; a conversation that fits its view has nowhere to go.
     await page.setViewportSize({ width: 390, height: 844 })
     await pw(rail).toBeHidden()
+    expect(await barOfTheBrowser(), 'a phone scrolls with the bar of its browser').toBe('auto')
     await page.setViewportSize({ width: 1280, height: 700 })
     await pw(timeline).toBeVisible()
     await instance.api(`/api/agents/${almanac.id}/conversations`, { body: {} })

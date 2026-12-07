@@ -140,14 +140,20 @@ press it. When messages came in below you, whoever added them, it says how many
 (**2 new messages ↓**) and goes to the first of them, and once more to the end. What counts as new is what arrived since you were last at the
 end, in this page; sending a message takes you to the end.
 
-At the right of a conversation, its **timeline** stands for all of it that is on the page, as a
-scrollbar does: a mark for each message of yours, a line where a day starts, a ring where
-earlier messages were summarized, and a band for what is in view. Point at a mark and it says
-when the message was written and how it starts; click, and you are there. By keyboard, Tab
-reaches the timeline, the arrow keys (and Home and End) go from mark to mark, and Enter goes to
-the one that has the focus. An earlier conversation you are reading has its timeline too.
-**Timeline** in the conversation menu hides it and brings it back, for this browser. A phone
-does not show it, and a conversation that fits its view has no marks.
+At the right of a conversation, its **timeline** stands for all of it that is on the page: a
+mark for each message of yours, a line where a day starts, a ring where earlier messages were
+summarized, and a handle for what is in view. Point at a mark and it says when the message was
+written and how it starts; click, and you are there. By keyboard, Tab reaches the timeline, the
+arrow keys (and Home and End) go from mark to mark, and Enter goes to the one that has the
+focus. An earlier conversation you are reading has its timeline too.
+
+The timeline is the conversation's scroll bar, and the only one beside it: drag the handle, or
+press the rail beside the handle and the marks, and the handle comes to the pointer. A press
+that starts on a mark and leaves it drags the handle too. The wheel scrolls the conversation
+over the timeline as over the text, and the keys and a finger scroll it as in any page.
+**Timeline** in the conversation menu hides it and brings it back, for this browser. Hidden, and
+on a phone, which does not show it, the conversation has the browser's own scroll bar. A
+conversation that fits its view has neither marks nor handle.
 
 The stream also carries a digest of the Teams, Agents and templates. When it changes, because a
 Team or an Agent was added, renamed, moved or archived from the CLI, by an Agent or in another
