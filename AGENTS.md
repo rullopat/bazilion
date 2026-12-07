@@ -210,6 +210,14 @@ Paths in this section are relative to `apps/daemon/`.
   WebSocket server on loopback, one per browser, that lets in one client on a secret path. The
   address holds the secret: keep it out of arguments, environment variables, files, logs and
   error messages.
+- A page is given files by `browser_upload` (`src/runtime/tools/browser.ts`, `upload` in
+  `src/lib/browser/pool.ts`). A browser handed a path reads the file when the page sends it, so
+  it is never handed a path the Agent can still change: the worker copies each file as the
+  file tools read it (`copyFile` of the shell tooling, `copyContainedFile`) into a folder of
+  `browsers/uploads/` in the home, which no sandbox mounts, and the daemon takes only such
+  copies, keeps them while the page is open and empties the folder when it starts. The owner's
+  Chrome is sent the bytes (`AgentBrowser.takesFilesByPath`, which says what `isLocal` says).
+  Keep it that way: a link swapped in for the file must lead nowhere.
 - In a source checkout the worker runs under Node's type stripping, so code it reaches must be
   erasable TypeScript: no enums, no parameter properties.
 
@@ -221,6 +229,7 @@ agents/<id>/        SOUL.md IDENTITY.md [BOOTSTRAP.md] sessions/ uploads/ [reque
 chrome-extension/   Bazilion's extension for Chrome, and its connection.json
 teams/<slug>/       the Team workspace (or a symlink to a project), with memory/ (qmd notes)
 profiles/<id>/  skills/<name>/  browsers/<agent-id>/
+browsers/uploads/   copies of files on their way to a page (browser_upload)
 ```
 
 ## Adding things

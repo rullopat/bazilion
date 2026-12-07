@@ -22,8 +22,8 @@
 // lane's tabs instead, which ends what hangs in them; a browser that cannot even close them hangs
 // as a whole and quits. Its profile stays on disk until a reset or the agent's deletion.
 
-import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
-import { basename, join } from 'node:path'
+import { existsSync, lstatSync, mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { basename, dirname, join } from 'node:path'
 import type { BrowserStatus } from '@bazilion/api-types'
 import {
   type Request as BrowserRequest,
@@ -36,6 +36,7 @@ import {
   type WebError,
 } from 'playwright'
 import type { Paths } from '../../core/index.ts'
+import { isContained } from '../../runtime/safe-files.ts'
 import type { ToolResultPart } from '../../runtime/tools/types.ts'
 import { extractReadable } from '../../runtime/tools/web-extract.ts'
 import { isStopping } from '../agent-cancel.ts'
@@ -115,6 +116,12 @@ export interface BrowserSession {
   unlisten: Array<() => void>
   /** The DevTools sessions that hold a tab's emulation (`browser_emulate`). */
   emulation: WeakMap<Page, CDPSession>
+  /**
+   * The folders of files given to pages by their path (`browser_upload` in a browser that
+   * `takesFilesByPath`), each kept while its page is open: the browser reads a file when the
+   * page sends it.
+   */
+  uploadFolders: Set<string>
   /**
    * Remove the session from the pool and quit its browser. Never throws. With `leaveTabs`, an
    * attached browser's tabs are let go of instead of closed: the daemon is stopping.
@@ -397,11 +404,15 @@ function startSession(
     watched: new WeakSet(),
     unlisten: [],
     emulation: new WeakMap(),
+    uploadFolders: new Set(),
     close(options) {
       if (sessions.get(agentId) === session) sessions.delete(agentId)
       if (!closed) {
         for (const off of session.unlisten) off()
-        const done = browser.close(options)
+        // The files its pages were given go once nothing reads them any more.
+        const done = browser.close(options).finally(() => {
+          for (const folder of session.uploadFolders) removeUploadFolder(session, folder)
+        })
         closed = done
         const slot = slotKey(agentId, attached)
         closing.set(slot, done)
@@ -626,7 +637,11 @@ export async function invokeBrowserAction(
         })
         const view: View = { session, lane, state: laneState(session, lane) }
         const result = await Promise.race([
-          runAction(view, action, args, config, { dir: uploads, shown }),
+          runAction(view, action, args, config, {
+            dir: uploads,
+            shown,
+            toPages: paths.browserUploadsDir,
+          }),
           stopped,
         ])
         return withDownloads(view.state, result, shown)
@@ -853,6 +868,85 @@ async function act(
   return text(await freshSnapshot(view, page))
 }
 
+/** Never throws: it runs as a page closes and as a browser quits, where nobody would hear it. */
+function removeUploadFolder(session: BrowserSession, folder: string): void {
+  session.uploadFolders.delete(folder)
+  try {
+    rmSync(folder, { recursive: true, force: true })
+  } catch {
+    // What could not be removed now goes when the daemon next starts.
+  }
+}
+
+/**
+ * The files of one `browser_upload`, as the worker's tool made them: copies, each under its own
+ * name, in a folder of their own among the home's uploads to pages (`Paths.browserUploadsDir`).
+ * Only such files are given to a browser by their path: one the Agent could still change, or
+ * replace by a link, would be read as it is when the page sends it.
+ */
+function uploadCopies(
+  args: Record<string, unknown>,
+  uploadsDir: string,
+): { folder: string; files: string[] } {
+  const said = 'browser_upload takes the files its own tool copied'
+  if (typeof args.folder !== 'string' || !Array.isArray(args.files) || args.files.length === 0) {
+    throw new Error(said)
+  }
+  let folder: string
+  let files: string[]
+  try {
+    folder = realpathSync(args.folder)
+    files = args.files.map((file) => realpathSync(String(file)))
+    if (dirname(folder) !== realpathSync(uploadsDir) || !lstatSync(folder).isDirectory()) {
+      throw new Error(said)
+    }
+  } catch {
+    throw new Error(said)
+  }
+  for (const file of files) {
+    if (file === folder || !isContained(folder, file) || !lstatSync(file).isFile()) {
+      throw new Error(said)
+    }
+  }
+  return { folder, files }
+}
+
+/**
+ * Give the page the files: set on a file field, or handed to the file dialog that pressing the
+ * element opens, which is answered here and never shows. Playwright sends them as the browser
+ * can take them (`AgentBrowser.takesFilesByPath`): by their path to the Agent's own browser, by
+ * their bytes through the extension to the owner's Chrome, which cannot be handed a path.
+ */
+async function giveFiles(page: Page, ref: string, files: string[], byPath: boolean): Promise<void> {
+  const target = page.locator(`aria-ref=${ref}`)
+  // Bytes take the time their size asks for, within the call's own allowance; a path takes none.
+  const options = byPath ? {} : { timeout: 0 }
+  try {
+    const field = await target.evaluate(
+      (element) =>
+        element.tagName === 'INPUT' && (element as unknown as { type?: string }).type === 'file',
+    )
+    if (field) return await target.setInputFiles(files, options)
+    const opened = page.waitForEvent('filechooser')
+    // A press that fails is what is told, not the dialog that then never opens.
+    opened.catch(() => {})
+    await target.click()
+    const dialog = await opened.catch(() => {
+      throw new Error(
+        `pressing ${ref} opened no file dialog: give the ref of the file field, or of what opens the dialog`,
+      )
+    })
+    await dialog.setFiles(files, options)
+  } catch (error) {
+    // Playwright's limit for a browser it cannot hand a path, in its own words for the size.
+    const limit = /larger than (\S+) to a browser not co-located/.exec(errorMessage(error))?.[1]
+    if (!limit) throw error
+    throw new Error(
+      `the files come to ${limit} or more together, which the user's Chrome does not take through Bazilion's extension. Your own browser takes files of any size`,
+    )
+  }
+}
+
 /** How long `browser_wait` may wait, as the Agent asked. */
 function waitSeconds(args: Record<string, unknown>): number {
   const seconds = Number(args.seconds)
@@ -973,7 +1067,7 @@ async function runAction(
   action: string,
   args: Record<string, unknown>,
   config: BrowserConfig,
-  files: { dir: string; shown: (path: string) => string },
+  files: { dir: string; shown: (path: string) => string; toPages: string },
 ): Promise<ToolResultPart[]> {
   switch (action) {
     case 'errors': {
@@ -1092,6 +1186,27 @@ async function runAction(
     case 'click': {
       const ref = elementRef(args.ref)
       return act(view, [ref], (page) => page.locator(`aria-ref=${ref}`).click())
+    }
+    case 'upload': {
+      const { session } = view
+      const { folder, files: copies } = uploadCopies(args, files.toPages)
+      session.uploadFolders.add(folder)
+      let reader: Page | null = null
+      try {
+        const ref = elementRef(args.ref)
+        return await act(view, [ref], async (page) => {
+          const byPath = session.browser.takesFilesByPath
+          await giveFiles(page, ref, copies, byPath)
+          // A browser given paths reads a file when the page sends it: the copies stay while
+          // that page is open. The owner's Chrome was sent the bytes.
+          if (byPath) reader = page
+        })
+      } finally {
+        const page = reader as Page | null
+        if (page && !page.isClosed() && session.uploadFolders.has(folder)) {
+          page.once('close', () => removeUploadFolder(session, folder))
+        } else removeUploadFolder(session, folder)
+      }
     }
     case 'type': {
       const ref = elementRef(args.ref)

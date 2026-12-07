@@ -3,8 +3,8 @@
 Each Agent has a browser of its own: the Chrome, Brave, Edge or Chromium installed on the machine,
 running on a persistent profile, so cookies and logins carry over from turn to turn. Agents use it
 through the `browser_*` tools: they read pages as accessibility snapshots, click, type, fill forms,
-switch tabs and take screenshots. Every Agent turn gets these tools while `BAZILION_BROWSER_ENABLED`
-is on (the default).
+give pages files, switch tabs and take screenshots. Every Agent turn gets these tools while
+`BAZILION_BROWSER_ENABLED` is on (the default).
 
 Agents can work in the browser you already have open instead, with your logins: see
 [Your running browser](#your-running-browser). The setting is the default, and you can tell an
@@ -70,6 +70,13 @@ names them, and `npx playwright install-deps chromium` installs them.
 - `browser_pdf` saves the page as a PDF, and a file a page downloads is saved: both with the
   Agent's uploads (`uploads/browser/` in its folder, `/inputs/browser/` in Docker), and the result
   says where. `deliver_file` sends one to you by that path.
+- `browser_upload` gives a page files: an attachment, a picture, a document to import. The Agent
+  names the file field, or the button or area that opens the file dialog, and one or more files
+  of its workspace or uploads; the dialog is answered for it and never shows, so nobody has to
+  pick the file by hand. What the browser gets is a copy made when the tool is called, kept in
+  `~/.bazilion/browsers/uploads/` while the page that was given it is open: what stands at the
+  file's place afterwards is not what the page sends. In [your running
+  browser](#your-running-browser) the page is sent the bytes instead, and no copy is kept.
 - [Helpers](agent-engine.md#helpers) browse at the same time as their Agent, in its one browser,
   each in tabs of its own: a helper lists, reads and acts only on the tabs it opened and those
   their pages opened (a pop-up too whose page closed at once), with its own snapshot, console,
@@ -181,6 +188,9 @@ What changes in this mode:
   does not say which tab started a download, so a download of yours from the same address, started
   within moments of an Agent's, is taken for the Agent's. A download that a page starts in a tab
   it has just opened can get through before Bazilion knows the tab is the Agent's.
+- Files an Agent gives a page (`browser_upload`) go through the extension as it is, without an
+  update: less than 50 MB for one call, Playwright's limit for a browser it cannot hand a file
+  by its path. The Agent is told when its files are larger; its own browser takes any size.
 - Chrome lets no extension open a `data:` address as a page, so an Agent cannot open one there.
 - `BAZILION_BROWSER_HEADLESS` and `BAZILION_BROWSER_EXECUTABLE_PATH` are not used, and an Agent's
   saved profile is left as it is for when it works in its own browser again.
@@ -201,7 +211,9 @@ pages open too; WebRTC and QUIC stay off.
 `~/.bazilion/browsers/<agent-id>/` holds the profile (`user-data/`) and the browser's own home
 directory (`home/`). It contains the Agent's cookies, logins and site data. It is separate from the
 Agent's and the Team's files, is never mounted into the Docker sandbox and is left out of backups.
-Saved passwords stay in the profile, not in your desktop keyring.
+Saved passwords stay in the profile, not in your desktop keyring. Beside the profiles,
+`~/.bazilion/browsers/uploads/` holds the copies of files given to pages that are still open
+(`browser_upload`); it is emptied when Bazilion starts.
 
 - **Stop** quits the browser and keeps the profile. Archiving the Agent does the same.
 - **Reset** quits the browser and deletes the profile. Deleting the Agent deletes it too.
@@ -234,6 +246,12 @@ Stop and reset are refused while the Agent has a turn running.
   on a changed page. A failed action may still have taken effect, and the Agent is told to check the
   fresh snapshot before trying again.
 - Screenshots larger than 4 MB are refused; take one of the visible area instead of `full_page`.
+- `browser_upload` gives files to a file field or to a file dialog. An area that takes files only
+  when they are dragged onto it, with no dialog behind it, is not served. A file is taken from
+  the Agent's workspace or uploads, never from elsewhere on the computer; a copy of a large one
+  takes its room on the disk while its page is open. An Agent that presses such a button with
+  `browser_click` instead still opens the dialog, in your Chrome on your screen: it is told to
+  use `browser_upload`.
 - `browser_pdf` needs the Agent's own browser running headless: a visible window
   (`BAZILION_BROWSER_HEADLESS=false`) and your running browser cannot print to PDF.
 - A call that waits longer than `browser_wait` was asked to, by two minutes, closes its tabs as a

@@ -2,6 +2,9 @@
 // agent's persistent browser in the daemon (`lib/browser/pool.ts`), which answers
 // with text (snapshots, tab lists, logs) or, for screenshots, an image.
 
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
+import { basename, join, sep } from 'node:path'
+import { ContainedFileError } from '../safe-files.ts'
 import type { BrowserChoice, BrowserHost } from '../worker/ipc-protocol.ts'
 import type { ToolHandler } from './types.ts'
 
@@ -67,9 +70,106 @@ export function browserUseTool(host: BrowserHost): ToolHandler | null {
 
 const REF = { type: 'string', description: 'Element ref from the latest snapshot, e.g. "e5".' }
 
-export function browserTools(host: BrowserHost, agentId: string): ToolHandler[] {
+/** How `browser_upload` gets at the Agent's files. */
+export interface BrowserFiles {
+  /** A file the Agent names, copied whole to a new file on the host (`SessionShellTools.copyFile`). */
+  copy: (path: string, destination: string) => number
+  /** Where the copies go, a folder per upload: `Paths.browserUploadsDir`. */
+  dir: string
+}
+
+export function browserTools(
+  host: BrowserHost,
+  agentId: string,
+  files?: BrowserFiles,
+): ToolHandler[] {
   const use = browserUseTool(host)
-  return [...(use ? [use] : []), ...actionTools(host, agentId)]
+  return [
+    ...(use ? [use] : []),
+    ...actionTools(host, agentId),
+    ...(files ? [uploadTool(host, agentId, files)] : []),
+  ]
+}
+
+/** Why a file the Agent named is not given to the page, in its own words for the path. */
+function whyNot(error: unknown, path: string): string {
+  if (error instanceof ContainedFileError) {
+    if (error.reason === 'outside') return `${path} must stay within your workspace or uploads`
+    if (error.reason === 'not_file') return `${path} is not a regular file`
+    return `${path} changed while it was read: try again`
+  }
+  // A file system error names the host path, which a Docker Agent is not told.
+  const code = (error as NodeJS.ErrnoException).code
+  if (typeof code === 'string') {
+    if (code === 'ENOENT' || code === 'ENOTDIR') return `no such file: ${path}`
+    if (code === 'ENOSPC' || code === 'EDQUOT') return `the disk has no room for a copy of ${path}`
+    return `cannot read ${path} (${code})`
+  }
+  return error instanceof Error ? error.message : String(error)
+}
+
+/**
+ * `browser_upload`: a page is given files of the Agent's. What the browser gets is a copy of
+ * each, made here from the file as its file tools read it (its workspace and uploads only, links
+ * resolved), under its own name in a folder nothing the Agent runs in a sandbox can reach. A
+ * browser takes a file by its path and reads it when the page sends it: handed the Agent's own
+ * path, it would read whatever stands there by then, a link out of the sandbox included. The
+ * folder is the daemon's from the moment it is handed on (`lib/browser/pool.ts`).
+ */
+function uploadTool(host: BrowserHost, agentId: string, files: BrowserFiles): ToolHandler {
+  return {
+    def: {
+      name: 'browser_upload',
+      description:
+        'Give a page a file, or several: an attachment, a picture, a document to import. `ref` is the file field, or the button, link or area that opens the file dialog: it is pressed for you and the dialog is answered without showing, so do not click it yourself, and do not ask the user to pick the file. `files` are in your workspace or uploads. Returns a fresh snapshot: check there that the page took them, and go on (most pages still want their Send or Save pressed).',
+      parameters: {
+        type: 'object',
+        properties: {
+          ref: {
+            ...REF,
+            description:
+              'The file field, or what opens the file dialog, a ref from the latest snapshot.',
+          },
+          files: {
+            type: 'array',
+            minItems: 1,
+            items: { type: 'string' },
+            description:
+              'Files in your workspace or uploads, as your file tools name them: relative to your working directory, or the path a tool gave you.',
+          },
+        },
+        required: ['ref', 'files'],
+        additionalProperties: false,
+      },
+    },
+    async invoke(args) {
+      const named = Array.isArray(args.files) ? args.files : []
+      if (named.length === 0 || named.some((file) => typeof file !== 'string' || !file)) {
+        throw new Error('browser_upload: "files" must be a list of one or more paths')
+      }
+      mkdirSync(files.dir, { recursive: true, mode: 0o700 })
+      const folder = mkdtempSync(`${files.dir}${sep}`)
+      try {
+        // Each in a folder of its own, so that two of the same name stay two.
+        const copies = (named as string[]).map((path, index) => {
+          const own = join(folder, String(index))
+          mkdirSync(own, { mode: 0o700 })
+          const copy = join(own, basename(path))
+          try {
+            files.copy(path, copy)
+          } catch (error) {
+            throw new Error(`browser_upload: ${whyNot(error, path)}`)
+          }
+          return copy
+        })
+        return await host.invoke(agentId, 'upload', { ref: args.ref, files: copies, folder })
+      } catch (error) {
+        // Not handed on, or refused: the daemon keeps a folder only for an upload it made.
+        rmSync(folder, { recursive: true, force: true })
+        throw error
+      }
+    },
+  }
 }
 
 function actionTools(host: BrowserHost, agentId: string): ToolHandler[] {
@@ -106,7 +206,12 @@ function actionTools(host: BrowserHost, agentId: string): ToolHandler[] {
         },
       },
     ),
-    tool('click', 'Click an element. Returns a fresh snapshot.', { ref: REF }, ['ref']),
+    tool(
+      'click',
+      'Click an element. Returns a fresh snapshot. What opens a file dialog is for browser_upload, which answers it.',
+      { ref: REF },
+      ['ref'],
+    ),
     tool(
       'type',
       'Type text into an input or textarea; submit=true presses Enter afterwards. Returns a fresh snapshot.',

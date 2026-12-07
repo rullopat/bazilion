@@ -17,7 +17,12 @@ import {
   unlinkSync,
 } from 'node:fs'
 import { dirname, join, posix, relative, sep } from 'node:path'
-import { isContained, readContainedFile, writeContainedFile } from '../safe-files.ts'
+import {
+  copyContainedFile,
+  isContained,
+  readContainedFile,
+  writeContainedFile,
+} from '../safe-files.ts'
 
 export interface ContainerMount {
   /** Absolute path inside the container. */
@@ -124,6 +129,12 @@ export class ContainerPaths {
   readFile(containerPath: string, maxBytes?: number): Buffer {
     const { host, root } = this.resolve(containerPath, 'read')
     return readContainedFile(host, root, maxBytes ?? statSync(host).size)
+  }
+
+  /** The file, copied whole to `destination`, a new file on the host outside the mounts. */
+  copyFile(containerPath: string, destination: string): number {
+    const { host, root } = this.resolve(containerPath, 'read')
+    return copyContainedFile(host, root, destination)
   }
 
   writeFile(containerPath: string, content: string | Buffer): void {

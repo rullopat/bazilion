@@ -33,6 +33,7 @@ shipped in 0.75.0.
 | --- | --- | --- |
 | [BAZ-124](in_progress/BAZ-124-the-timeline-is-the-scroll-bar.md) | The timeline is the conversation's scroll bar | 0.84.0 |
 | [BAZ-125](in_progress/BAZ-125-a-connection-for-answers-only.md) | A connection for answers only | 0.84.0 |
+| [BAZ-126](in_progress/BAZ-126-files-given-to-a-page.md) | Files given to a page: an upload without you | 0.84.0 |
 | [BAZ-112](draft/BAZ-112-bazilion-1-0.md) | Bazilion 1.0 (epic) | 1.0 |
 | [BAZ-109](draft/BAZ-109-more-than-one-person.md) | More than one person | later |
 | [BAZ-110](draft/BAZ-110-machines-phone-tablet.md) | Other machines; its phone and tablet part is BAZ-116 | later |

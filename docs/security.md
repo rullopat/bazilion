@@ -116,7 +116,9 @@ Docker mode confines commands and files, not the other tools:
   the same refusals (unless `BAZILION_BROWSER_ALLOW_PRIVATE_NETWORK` takes them away). In
   [your running browser](browser-research.md#your-running-browser) the Agent acts as you, with
   your logins, and the checks are weaker; a conversation that moves there asks first, unless
-  you made it where conversations start.
+  you made it where conversations start. A page is given files (`browser_upload`) of the Agent's
+  workspace and uploads only, as copies: a link swapped in for the file afterwards reaches
+  nothing outside the sandbox.
 - **MCP servers** started as programs (stdio) run as you, with your provider keys in their
   environment, whatever the commands setting: they are programs you trust ([MCP](mcp.md)).
 

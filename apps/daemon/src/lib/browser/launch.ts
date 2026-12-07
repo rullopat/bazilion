@@ -42,6 +42,11 @@ export interface AgentBrowser {
   /** Whether a console message or request from `page` (null: no page) belongs to the agent. */
   owns(page: Page | null): boolean
   /**
+   * How a page is given a file (`browser_upload`): by its path, which the browser reads when the
+   * page sends it (a browser connected as `isLocal`), or by its bytes, sent when it is given.
+   */
+  readonly takesFilesByPath: boolean
+  /**
    * The tab that opened `page`, also one that has closed since; null when none of the browser's
    * tabs did. Absent where the browser cannot say (an attached one).
    */
@@ -330,6 +335,8 @@ export async function launchBrowser(opts: LaunchOptions): Promise<AgentBrowser> 
       pages: () => context.pages(),
       newPage: () => context.newPage(),
       owns: () => true,
+      // As `isLocal` above says.
+      takesFilesByPath: true,
       ...(openerOf ? { openerOf } : {}),
       get running() {
         return running()

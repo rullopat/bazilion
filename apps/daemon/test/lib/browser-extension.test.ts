@@ -63,6 +63,7 @@ import { resources, shutdownResources } from '../../src/lib/resources.ts'
 import { toolEnvironment } from '../../src/runtime/shell/security.ts'
 import type { ToolResultPart } from '../../src/runtime/tools/types.ts'
 import { createInstrumentedOrigin, type InstrumentedOrigin } from '../fixtures/browser-managed.ts'
+import { createUploadOrigin, keptUploads, refIn, uploadTool } from '../fixtures/browser-upload.ts'
 
 const root = mkdtempSync(join(tmpdir(), 'baz-browser-extension-'))
 // Retries, because a browser's helper processes can still write while it is removed.
@@ -745,6 +746,62 @@ describe.skipIf(!available)("agents in the operator's Chrome, through the extens
     await closeBrowserSession('ext-b')
     expect(chrome.exitCode).toBeNull()
     expect(await allTabs()).toEqual([`${origin.origin}/operator-tab`])
+  })
+
+  test("a page in the operator's Chrome is given files of the agent, with the extension as it is", {
+    timeout: 120_000,
+  }, async () => {
+    const site = await createUploadOrigin()
+    const workspace = join(root, 'upload-workspace')
+    mkdirSync(workspace)
+    try {
+      writeFileSync(join(workspace, 'report.txt'), 'the report as it was given')
+      writeFileSync(join(workspace, 'photo.png'), 'first picture')
+      writeFileSync(join(workspace, 'second.png'), 'second picture')
+      // Megabytes go through the extension as they are.
+      const large = Buffer.alloc(8 * 1024 * 1024, 'bazilion ')
+      writeFileSync(join(workspace, 'large.bin'), large)
+      // More than Playwright sends to a browser it cannot hand a path (less than 50 MB).
+      writeFileSync(join(workspace, 'huge.bin'), Buffer.alloc(51 * 1024 * 1024))
+      const upload = uploadTool(run, 'ext-upload', workspace, paths)
+      const refOf = refIn
+      const kept = () => keptUploads(paths)
+
+      const page = textOf(await run('ext-upload', 'navigate', { url: `${site.origin}/` }))
+      const field = refOf(page, /button "Document" \[ref=(e\d+)\]/)
+      const given = await upload(field, ['report.txt'])
+      expect(given).toContain('picked report.txt of 26 bytes')
+      // Chrome was sent the bytes, so no copy is kept for it.
+      expect(kept()).toEqual([])
+      // The file dialog a button opens is answered through the extension, and never shows.
+      const button = refOf(given, /button "Choose pictures" \[ref=(e\d+)\]/)
+      const pictures = await upload(button, ['photo.png', 'second.png'])
+      expect(pictures).toContain('picked photo.png of 13 bytes')
+      expect(pictures).toContain('picked second.png of 14 bytes')
+      const more = await upload(button, ['large.bin'])
+      expect(more).toContain(`picked large.bin of ${large.length} bytes`)
+      // Past the limit the Agent is told so, in words it can act on, and the page gets nothing.
+      const refused = await upload(field, ['huge.bin'])
+      expect(refused).toMatch(
+        /the files come to \S+ or more together, which the user's Chrome does not take through Bazilion's extension\. Your own browser takes files of any size/,
+      )
+      expect(refused).not.toContain('picked huge.bin')
+      expect(kept()).toEqual([])
+
+      const send = refOf(more, /button "Send" \[ref=(e\d+)\]/)
+      await run('ext-upload', 'click', { ref: send })
+      const sent = textOf(await run('ext-upload', 'wait', { seconds: 30, text: 'received 1' }))
+      expect(sent).toContain('Done waiting')
+      const body = site.received[0] ?? Buffer.alloc(0)
+      expect(body.includes('filename="report.txt"')).toBe(true)
+      expect(body.includes('the report as it was given')).toBe(true)
+      expect(body.includes('first picture')).toBe(true)
+      expect(body.includes('second picture')).toBe(true)
+      expect(body.includes(large)).toBe(true)
+    } finally {
+      await closeBrowserSession('ext-upload')
+      await site.close()
+    }
   })
 
   test("private addresses and downloads are refused in the agent's tabs", {

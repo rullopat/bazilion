@@ -121,6 +121,7 @@ function fakeBrowser(): FakeBrowser {
   const browser: FakeBrowser = {
     closed: false,
     alive: true,
+    takesFilesByPath: true,
     tabs: [],
     closes: [],
     openers: new Map(),

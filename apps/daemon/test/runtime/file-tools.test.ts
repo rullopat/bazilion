@@ -5,6 +5,7 @@ import {
   readFileSync,
   realpathSync,
   rmSync,
+  statSync,
   symlinkSync,
   writeFileSync,
 } from 'node:fs'
@@ -12,6 +13,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { ToolDefinition } from '@earendil-works/pi-coding-agent'
 import { afterEach, beforeEach, expect, test } from 'vitest'
+import { ContainedFileError } from '../../src/runtime/safe-files.ts'
 import { createSessionShellTools } from '../../src/runtime/shell/tooling.ts'
 import { applyPatch, type PatchFiles } from '../../src/runtime/tools/apply-patch.ts'
 import { deliverFileTool } from '../../src/runtime/tools/deliver-file.ts'
@@ -160,6 +162,56 @@ test('deliver_file in Docker mode delivers from /workspace and /inputs, and noth
   writeFileSync(join(inputs, 'big.bin'), Buffer.alloc(25 * 1024 * 1024 + 1))
   await expect(delivered('/inputs/big.bin')).rejects.toThrow('file exceeds 25 MiB')
   expect(sent).toHaveLength(3)
+})
+
+test('a file is copied whole for browser_upload, from what the file tools read and nothing else', () => {
+  const docker = createSessionShellTools(
+    workspace,
+    { BAZILION_BASH_SANDBOX: 'docker' },
+    { containerPrefix, inputsDir: inputs },
+  )
+  const host = createSessionShellTools(workspace, {}, { inputsDir: inputs })
+  // Longer than one read of the copy, and not a whole number of them.
+  const long = Buffer.alloc(2 * 1024 * 1024 + 7, 'copy me ')
+  writeFileSync(join(workspace, 'long.bin'), long)
+  symlinkSync(join(outside, 'secret.txt'), join(inputs, 'link.txt'))
+  const copies = join(root, 'copies')
+  mkdirSync(copies)
+  let made = 0
+  const to = () => join(copies, String(made++))
+
+  for (const [tools, named] of [
+    [docker, ['/workspace/long.bin', 'long.bin', '/inputs/upload.csv']],
+    [host, ['long.bin', join(workspace, 'long.bin'), join(inputs, 'upload.csv')]],
+  ] as const) {
+    const [absolute, relative, upload] = named.map((path) => {
+      const copy = to()
+      return { copy, bytes: tools.copyFile(path, copy) }
+    })
+    expect(absolute?.bytes).toBe(long.length)
+    expect(readFileSync(absolute?.copy ?? '').equals(long)).toBe(true)
+    expect(readFileSync(relative?.copy ?? '').equals(long)).toBe(true)
+    expect(readFileSync(upload?.copy ?? '', 'utf8')).toBe('a,b\n')
+    // The copy is its owner's alone, and never written over a file that is there.
+    expect(statSync(absolute?.copy ?? '').mode & 0o777).toBe(0o600)
+    expect(() => tools.copyFile(named[0], absolute?.copy ?? '')).toThrow(/EEXIST/)
+  }
+
+  const refused = to()
+  expect(() => docker.copyFile('/inputs/link.txt', refused)).toThrow(/leads outside/)
+  expect(() => docker.copyFile('escape/secret.txt', refused)).toThrow(/leads outside/)
+  expect(() => docker.copyFile('/etc/hosts', refused)).toThrow(/outside what the file tools/)
+  expect(() => docker.copyFile(join(workspace, 'long.bin'), refused)).toThrow(
+    /outside what the file tools/,
+  )
+  expect(() => host.copyFile(join(inputs, 'link.txt'), refused)).toThrow(ContainedFileError)
+  expect(() => host.copyFile('escape/secret.txt', refused)).toThrow(ContainedFileError)
+  expect(() => host.copyFile(join(outside, 'secret.txt'), refused)).toThrow(
+    'is not in your workspace or uploads',
+  )
+  expect(() => host.copyFile('memory', refused)).toThrow(ContainedFileError)
+  // What was refused made no file.
+  expect(existsSync(refused)).toBe(false)
 })
 
 test('apply_patch in Docker mode adds, changes, moves and deletes, all or nothing', async () => {

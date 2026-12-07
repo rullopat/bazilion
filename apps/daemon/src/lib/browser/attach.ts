@@ -253,6 +253,8 @@ export async function attachBrowser(opts: AttachOptions): Promise<AgentBrowser> 
     },
     pages: () => context.pages().filter((page) => owned.has(page)),
     owns: (page) => page !== null && owned.has(page),
+    // Neither connection is `isLocal` (`openConnection`).
+    takesFilesByPath: false,
     async newPage() {
       const page = await context.newPage()
       await own(page)
