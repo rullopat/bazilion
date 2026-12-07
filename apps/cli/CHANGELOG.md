@@ -1,5 +1,13 @@
 # bazilion
 
+## 0.83.0
+
+### Minor Changes
+
+- [#194](https://github.com/rullopat/bazilion/pull/194) [`fe62be8`](https://github.com/rullopat/bazilion/commit/fe62be88174dd3a4c604f6cd548916f7ae1ed59e) Thanks [@rullopat](https://github.com/rullopat)! - Added: **a timeline at the right of a conversation.** A thin rail stands for all of the conversation that is on the page, as a scrollbar does: a mark for each message of yours, a line where a day starts, a ring where earlier messages were summarized, and a band for what is in view. Point at a mark and it says when the message was written and how it starts; click, and you are there. By keyboard, Tab reaches the timeline, the arrow keys, Home and End go from mark to mark, and Enter goes to the one that has the focus. An earlier conversation you read has it too. **Timeline** in the conversation menu hides it and brings it back; the choice is kept for the browser. A phone does not show it, and a conversation that fits its view has no marks.
+
+- [#194](https://github.com/rullopat/bazilion/pull/194) [`fe62be8`](https://github.com/rullopat/bazilion/commit/fe62be88174dd3a4c604f6cd548916f7ae1ed59e) Thanks [@rullopat](https://github.com/rullopat)! - Changed: **a conversation that was summarized opens at what was kept, and the messages before it are a line each time.** Until now a conversation showed every message it ever held, the summarized ones above a divider: a long one took long to open, and what the Agent still reads as it was written started somewhere in the middle. It now opens with the messages the latest summary kept, under the line with **Show the summary**. What came before is one line for each time older messages were summarized, **Earlier messages** with from when to when and how many, and **Show them** reads those messages then and puts them under their line, with the summary that replaced them at their end; **Hide them** takes them away. Nothing is lost: they stay in the conversation's file, the Agent rereads them as before, and search finds them and opens the conversation on the message found, with the earlier ones shown. An earlier conversation you read opens the same way. **Edit** is offered on your last message when it is among the messages the conversation opened with. The terminal is unchanged: `bazilion conversation show` prints the whole conversation.
+
 ## 0.82.0
 
 ### Minor Changes
