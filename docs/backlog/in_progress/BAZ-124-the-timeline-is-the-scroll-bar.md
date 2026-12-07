@@ -10,10 +10,9 @@ release: v0.84.0
 
 ## Outcome
 
-Asked on 2026-12-07, after 0.83.1: "the timeline bar looks great, just from a UX point of view
-it looks weird, because we have the usual scrollbar plus the timeline that looks like a scrollbar
-but isn't. Is it possible to have just one?" One bar beside a conversation: the timeline, which
-now does what a scroll bar does. Put in 0.84.0 the same day.
+Asked on 2026-12-07, after 0.83.1: "we have the usual scrollbar plus the timeline that looks
+like a scrollbar but isn't. Is it possible to have just one?" One bar beside a conversation:
+the timeline, which now does what a scroll bar does. Put in 0.84.0 the same day.
 
 ## As built
 
@@ -53,10 +52,9 @@ was switched off once, and its check failed.
 
 ## Limits
 
-- Not a control of its own for a screen reader or the keyboard: the marks are, and the keys
+- No control of its own for a screen reader or the keyboard: the marks are, and the keys
   scroll the conversation itself.
-- One turn of a mouse wheel over the bar moves the conversation at once, not eased as over the
-  text.
+- One turn of a mouse wheel over the bar moves the conversation at once, not eased.
 - A drag held while a lot is written may find the bottom of the rail short of the new end:
   further down, or taken again, it gets there.
-- Not tried with a finger on a tablet, where the bar takes the touch instead of the page.
+- Not tried with a finger on a tablet.
