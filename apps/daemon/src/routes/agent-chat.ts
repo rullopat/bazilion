@@ -122,6 +122,11 @@ agentChatRouter.get('/:id/sessions/messages', (c) => {
   const target = selectedConversationTarget(db, resolved.agent.id)
   const conversationId = target?.id ?? null
   try {
+    // The head is read first: a turn's worker, another process, may write its next message while
+    // this is answered. Read after the messages, the head would name a message they do not hold,
+    // and the page, told the conversation is that long, would never ask for it. Read before
+    // them, it names at most what they hold, and the page that finds it moved asks again.
+    const head = { ...loadSessionHead(resolved, paths, target), conversationId }
     // The messages the page already has, when they are still the conversation's: only what
     // follows them is read, made and sent (`from`).
     const { messages, compactions, context, from, earlier } = loadShownConversation(
@@ -141,7 +146,7 @@ agentChatRouter.get('/:id/sessions/messages', (c) => {
       ...(earlier ? { earlier } : {}),
       compactions,
       context,
-      head: { ...loadSessionHead(resolved, paths, target), conversationId },
+      head,
     } satisfies SessionMessagesResponse)
   } catch {
     return c.json({
