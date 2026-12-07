@@ -406,6 +406,10 @@ function timeSection(): string {
   ].join('\n')
 }
 
+/** What an Agent is told about the Agents Team Policy lets it only answer. */
+const ANSWERS_ONLY =
+  "A message to one of them is delivered only as the reply to a message it sent you (`reply_to` with that message's id), and once for each of its messages: do not write to them first. What you need from one, ask in your answer; what cannot wait for its next message, tell the human:"
+
 /** Who the Agent can message, by name and id, so it never needs the operator to look them up. */
 function teammateLines(agent: ResolvedAgent, options: BuildSystemPromptOptions): string[] {
   const contacts = options.contacts ?? []
@@ -419,9 +423,12 @@ function teammateLines(agent: ResolvedAgent, options: BuildSystemPromptOptions):
     ...(list.length > max ? [`- and ${list.length - max} more`] : []),
   ]
   const teammates = contacts.filter((contact) => contact.teamId === agent.team.id)
-  const reachable = teammates.filter((contact) => contact.canMessage)
+  const reachable = teammates.filter((contact) => contact.canMessage && !contact.answersOnly)
+  const answered = teammates.filter((contact) => contact.canMessage && contact.answersOnly)
   const unreachable = teammates.filter((contact) => !contact.canMessage)
-  const outside = contacts.filter((contact) => contact.teamId !== agent.team.id)
+  const others = contacts.filter((contact) => contact.teamId !== agent.team.id)
+  const outside = others.filter((contact) => !contact.answersOnly)
+  const answeredOutside = others.filter((contact) => contact.answersOnly)
   const create = options.canCreateAgents
     ? ' When the human asks you to add teammates, create them with `agent_create`.'
     : ''
@@ -433,6 +440,13 @@ function teammateLines(agent: ResolvedAgent, options: BuildSystemPromptOptions):
       `Message an Agent with \`send_message\`: put its id (or its exact name) in \`to\`. These are current; do not ask the human for ids.${create}`,
     )
     if (reachable.length > 0) lines.push('', ...listed(reachable, MAX_LISTED_TEAMMATES, true))
+    if (answered.length > 0) {
+      lines.push(
+        '',
+        `These teammates you can only answer. ${ANSWERS_ONLY}`,
+        ...listed(answered, MAX_LISTED_TEAMMATES, true),
+      )
+    }
     if (unreachable.length > 0) {
       lines.push(
         '',
@@ -446,6 +460,13 @@ function teammateLines(agent: ResolvedAgent, options: BuildSystemPromptOptions):
       '',
       'Team Policy also lets you message these Agents of other Teams:',
       ...listed(outside, MAX_LISTED_OUTSIDE, false),
+    )
+  }
+  if (answeredOutside.length > 0) {
+    lines.push(
+      '',
+      `These Agents of other Teams you can only answer. ${ANSWERS_ONLY}`,
+      ...listed(answeredOutside, MAX_LISTED_OUTSIDE, false),
     )
   }
   return lines

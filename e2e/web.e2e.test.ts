@@ -2000,6 +2000,93 @@ test('connecting two teammates of an open Team asks to switch it to Connections 
   expect(session.problems).toEqual([])
 })
 
+test('a connection is made one for answers only beside the table, and saved it refuses a first message', async () => {
+  // A Team of its own, where only connections count: one Agent asks, the other is to answer.
+  await instance.api('/api/teams', { method: 'POST', body: { id: 'desk', name: 'Desk' } })
+  const add = async (name: string) =>
+    (
+      await instance.api<{ agent: { id: string } }>('/api/agents', {
+        body: { profileId: 'default', name, teamId: 'desk' },
+      })
+    ).agent.id
+  const asker = await add('Asker')
+  const answerer = await add('Answerer')
+  try {
+    await instance.api('/api/teams/desk/policy', {
+      method: 'PATCH',
+      body: { mode: 'restricted', edges: [{ from: asker, to: answerer }] },
+    })
+    const session = await open()
+    const page = session.page
+    await session.go(`/?agent=${asker}&view=connections`, 1500)
+    await page
+      .getByRole('group', { name: 'Show as' })
+      .getByRole('button', { name: 'Table' })
+      .click()
+    // A cell connects, and its pair is what the view is about: each direction with its tick.
+    await page.getByRole('button', { name: 'Allow Answerer to Asker' }).click()
+    const about = page.getByRole('complementary', { name: 'About the selection' })
+    const only = about.getByRole('checkbox', { name: 'Answerer only answers Asker' })
+    await pw(only).not.toBeChecked()
+    await only.check()
+    await pw(about).toContainText('One message for each message Asker sent, and none first.')
+    await pw(about).not.toContainText('nothing to answer')
+    const cell = page.getByRole('button', { name: 'Deny Answerer to Asker, answers only' })
+    await pw(cell).toHaveAttribute('title', 'Answers only: Answerer to Asker')
+    // Two Agents that only answer each other never start: the view says so, of both.
+    const other = about.getByRole('checkbox', { name: 'Asker only answers Answerer' })
+    await other.check()
+    await pw(about.getByText('there is nothing to answer')).toHaveCount(2)
+    await other.uncheck()
+    await pw(about.getByText('there is nothing to answer')).toHaveCount(0)
+
+    await page.getByRole('button', { name: 'Save', exact: true }).click()
+    const saved = () =>
+      instance.api<{ edges: Array<{ from: string; to: string; answersOnly?: boolean }> }>(
+        '/api/teams/desk/policy',
+      )
+    await pw.poll(async () => (await saved()).edges.length, { timeout: 5_000 }).toBe(2)
+    expect((await saved()).edges).toEqual(
+      expect.arrayContaining([
+        { from: asker, to: answerer },
+        { from: answerer, to: asker, answersOnly: true },
+      ]),
+    )
+    // On the map the pair is one line, selected as it was in the table, with the same ticks.
+    await page.getByRole('group', { name: 'Show as' }).getByRole('button', { name: 'Map' }).click()
+    await pw(about.getByRole('checkbox', { name: 'Answerer only answers Asker' })).toBeChecked()
+
+    // Saved, it acts: the Answerer writes first to nobody, and answers what it was asked, once.
+    const send = (from: string, to: string, text: string, replyTo?: string) =>
+      instance.api<{ id: string }>(`/api/agents/${to}/messages`, {
+        body: { from, payload: { text }, ...(replyTo ? { replyTo } : {}) },
+      })
+    await expect(send(answerer, asker, 'May I start?')).rejects.toThrow(
+      /403 .*Answerer can only answer Asker/,
+    )
+    const asked = await send(asker, answerer, 'How far is the report?')
+    await send(answerer, asker, 'Half done.', asked.id)
+    await expect(send(answerer, asker, 'And one more thing.', asked.id)).rejects.toThrow(
+      /403 .*has answered message/,
+    )
+
+    // The Team's Connections tab says it of both: whom the Asker writes to, and that the
+    // Answerer only answers.
+    await session.go(`/?agent=${asker}&panel=connections`, 1500)
+    await pw(page.getByTitle('Asker can message Answerer, which only answers')).toHaveText([
+      'Answerer',
+      'only answers Asker',
+    ])
+    expect(session.problems).toEqual([])
+  } finally {
+    await instance.api(`/api/agents/${asker}/cancel`, { method: 'POST' }).catch(() => {})
+    await instance.api(`/api/agents/${answerer}/cancel`, { method: 'POST' }).catch(() => {})
+    await removeAgent(asker)
+    await removeAgent(answerer)
+    await instance.api('/api/teams/desk', { method: 'DELETE' }).catch(() => {})
+  }
+})
+
 test("a Team's overview shows its day so far", async () => {
   // The day starts at the page's midnight: the page's clock is put at the demo history's end, so a
   // run that crosses midnight after the history was written still has it today.

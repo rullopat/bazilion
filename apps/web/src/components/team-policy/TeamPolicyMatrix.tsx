@@ -1,6 +1,6 @@
-import { Check, Minus, X } from 'lucide-react'
+import { Check, Minus, Reply, X } from 'lucide-react'
 import { memo, useMemo, useRef } from 'react'
-import { hasEdge, labelAmong, OUTSIDE, type PolicyDocument } from '../../lib/team-policy'
+import { labelAmong, OUTSIDE, type PolicyDocument, reachOf } from '../../lib/team-policy'
 
 interface TeamPolicyMatrixProps {
   document: PolicyDocument
@@ -43,7 +43,8 @@ export function TeamPolicyMatrix({
           Who may message whom
         </h2>
         <p className="mt-1 text-xs text-mocha-light">
-          Rows send; columns receive. Every cell edits the same connections as the map.
+          Rows send; columns receive. Every cell edits the same connections as the map, and what a
+          connection allows (any message, or answers only) is set beside the table.
         </p>
       </div>
       <table className="m-0 min-w-[620px] table-fixed overflow-visible rounded-md text-xs">
@@ -73,7 +74,12 @@ export function TeamPolicyMatrix({
               source={source}
               actors={actors}
               names={names}
-              allowed={actors.filter((target) => hasEdge(document, source, target)).join('\n')}
+              allowed={actors
+                .filter((target) => reachOf(document, source, target) === 'message')
+                .join('\n')}
+              answering={actors
+                .filter((target) => reachOf(document, source, target) === 'answer')
+                .join('\n')}
               selected={selectedId === source}
               actions={actions}
             />
@@ -93,6 +99,7 @@ const MatrixRow = memo(function MatrixRow({
   actors,
   names,
   allowed: allowedList,
+  answering: answeringList,
   selected,
   actions,
 }: {
@@ -101,13 +108,16 @@ const MatrixRow = memo(function MatrixRow({
   names: ReadonlyMap<string, string>
   /** The receivers this row may message, one per line. */
   allowed: string
+  /** The receivers this row may only answer, one per line. */
+  answering: string
   selected: boolean
   actions: {
     select: (id: string) => void
     toggle: (from: string, to: string, allowed: boolean) => void
   }
 }) {
-  const allowedTo = new Set(allowedList.split('\n'))
+  const answers = new Set(answeringList.split('\n'))
+  const allowedTo = new Set([...allowedList.split('\n'), ...answers])
   const name = names.get(source) ?? source
   return (
     <tr>
@@ -125,6 +135,7 @@ const MatrixRow = memo(function MatrixRow({
       </th>
       {actors.map((target) => {
         const allowed = allowedTo.has(target)
+        const only = answers.has(target)
         const label = `${name} to ${names.get(target) ?? target}`
         return (
           <td key={target} className="h-14 p-1 text-center">
@@ -133,15 +144,23 @@ const MatrixRow = memo(function MatrixRow({
                 type="button"
                 onClick={() => actions.toggle(source, target, !allowed)}
                 aria-pressed={allowed}
-                aria-label={`${allowed ? 'Deny' : 'Allow'} ${label}`}
-                title={`${allowed ? 'Allowed' : 'Not allowed'}: ${label}`}
+                aria-label={`${allowed ? 'Deny' : 'Allow'} ${label}${only ? ', answers only' : ''}`}
+                title={`${only ? 'Answers only' : allowed ? 'Allowed' : 'Not allowed'}: ${label}`}
                 className={`mx-auto flex h-9 w-9 items-center justify-center rounded-md border transition-colors ${
-                  allowed
-                    ? 'border-sapphire bg-sapphire text-snow hover:bg-sapphire-deep'
-                    : 'border-frost bg-ivory text-mocha-light hover:border-rose-baziu hover:text-rose-baziu'
+                  only
+                    ? 'border-sapphire bg-sapphire-glow text-sapphire hover:bg-frost'
+                    : allowed
+                      ? 'border-sapphire bg-sapphire text-snow hover:bg-sapphire-deep'
+                      : 'border-frost bg-ivory text-mocha-light hover:border-rose-baziu hover:text-rose-baziu'
                 }`}
               >
-                {allowed ? <Check className="h-4 w-4" /> : <X className="h-4 w-4" />}
+                {only ? (
+                  <Reply className="h-4 w-4" />
+                ) : allowed ? (
+                  <Check className="h-4 w-4" />
+                ) : (
+                  <X className="h-4 w-4" />
+                )}
               </button>
             ) : (
               <span className="mx-auto flex h-9 w-9 items-center justify-center text-mocha-light">

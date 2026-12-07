@@ -29,6 +29,11 @@ function resolveEndpoint(policy: TeamPolicy, value: string): string {
   throw new Error(`${value} is not a member of Team ${policy.teamId} (or outside)`)
 }
 
+/** What an edge lets its sender write, as the tables of `show` say it. */
+export function edgeMaySend(edge: { answersOnly?: boolean }): string {
+  return edge.answersOnly ? 'answers only' : 'any message'
+}
+
 const show = defineCommand({
   meta: { name: 'show', description: "Show a Team's policy mode, members and allow edges" },
   args: { team: teamArg, json: jsonFlag },
@@ -43,8 +48,12 @@ const show = defineCommand({
     if (!policy.edges.length) return console.log('edges:   (none)')
     console.log('')
     for (const line of columnize([
-      ['from', 'to'],
-      ...policy.edges.map((edge) => [label(policy, edge.from), label(policy, edge.to)]),
+      ['from', 'to', 'may send'],
+      ...policy.edges.map((edge) => [
+        label(policy, edge.from),
+        label(policy, edge.to),
+        edgeMaySend(edge),
+      ]),
     ]))
       console.log(line)
   },
@@ -66,47 +75,75 @@ const mode = defineCommand({
   },
 })
 
-function edgeCommand(name: 'allow' | 'deny') {
-  return defineCommand({
-    meta: {
-      name,
-      description:
-        name === 'allow'
-          ? 'Let one endpoint message another (a member name or id, or outside)'
-          : 'Remove an allow edge',
-    },
-    args: {
-      team: teamArg,
-      from: positional('Sender: member or outside'),
-      to: positional('Recipient: member or outside'),
-    },
-    async run({ args }) {
-      const client = createClient()
-      const policy = await client.get<TeamPolicy>(apiPath('teams', args.team, 'policy'))
-      const edge = {
-        from: resolveEndpoint(policy, args.from),
-        to: resolveEndpoint(policy, args.to),
-      }
-      const shown = `${label(policy, edge.from)} -> ${label(policy, edge.to)}`
-      const others = policy.edges.filter((e) => e.from !== edge.from || e.to !== edge.to)
-      const exists = others.length < policy.edges.length
-      if (name === 'allow' && exists) return console.log(`${shown} is already allowed`)
-      if (name === 'deny' && !exists) return console.log(`no edge ${shown}; nothing changed`)
-      const body: UpdateTeamPolicyRequest = {
-        edges: name === 'allow' ? [...others, edge] : others,
-      }
-      await client.patch(apiPath('teams', args.team, 'policy'), body)
-      console.log(`${name === 'allow' ? 'allowed' : 'removed'} ${shown}`)
-    },
-  })
+const ends = {
+  team: teamArg,
+  from: positional('Sender: member or outside'),
+  to: positional('Recipient: member or outside'),
 }
+
+/** The policy as it is, the edge the command names, and the other edges. */
+async function named(args: { team: string; from: string; to: string }) {
+  const client = createClient()
+  const policy = await client.get<TeamPolicy>(apiPath('teams', args.team, 'policy'))
+  const from = resolveEndpoint(policy, args.from)
+  const to = resolveEndpoint(policy, args.to)
+  return {
+    client,
+    from,
+    to,
+    shown: `${label(policy, from)} -> ${label(policy, to)}`,
+    now: policy.edges.find((edge) => edge.from === from && edge.to === to),
+    others: policy.edges.filter((edge) => edge.from !== from || edge.to !== to),
+  }
+}
+
+const allow = defineCommand({
+  meta: {
+    name: 'allow',
+    description:
+      'Let one endpoint message another (a member name or id, or outside), or only answer it',
+  },
+  args: {
+    ...ends,
+    'answers-only': {
+      type: 'boolean',
+      description:
+        'The sender writes only in answer: one message for each message the recipient sent it',
+    },
+  },
+  async run({ args }) {
+    const { client, from, to, shown, now, others } = await named(args)
+    const answersOnly = args['answers-only'] === true
+    const kind = answersOnly ? ', in answer only' : ''
+    if (now && (now.answersOnly === true) === answersOnly) {
+      return console.log(`${shown} is already allowed${kind}`)
+    }
+    const body: UpdateTeamPolicyRequest = {
+      edges: [...others, { from, to, ...(answersOnly ? { answersOnly } : {}) }],
+    }
+    await client.patch(apiPath('teams', args.team, 'policy'), body)
+    console.log(`allowed ${shown}${kind}`)
+  },
+})
+
+const deny = defineCommand({
+  meta: { name: 'deny', description: 'Remove an allow edge' },
+  args: ends,
+  async run({ args }) {
+    const { client, shown, now, others } = await named(args)
+    if (!now) return console.log(`no edge ${shown}; nothing changed`)
+    const body: UpdateTeamPolicyRequest = { edges: others }
+    await client.patch(apiPath('teams', args.team, 'policy'), body)
+    console.log(`removed ${shown}`)
+  },
+})
 
 export const teamPolicyCommand = defineCommand({
   meta: { name: 'policy', description: 'Who may message whom inside and across a Team' },
   subCommands: {
     show,
     mode,
-    allow: edgeCommand('allow'),
-    deny: edgeCommand('deny'),
+    allow,
+    deny,
   },
 })

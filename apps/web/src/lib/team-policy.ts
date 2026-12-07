@@ -44,10 +44,22 @@ export interface PolicyMember {
   position?: PolicyPosition
 }
 
-/** Directed allow edge between member keys or `outside`. */
+/**
+ * Directed allow edge between member keys or `outside`. With `answersOnly` its sender writes only
+ * in answer: one message for each message the other end sent it.
+ */
 export interface PolicyEdge {
   from: string
   to: string
+  answersOnly?: boolean
+}
+
+/** What one end may write to another: nothing, any message, or answers only. */
+export type Reach = 'none' | 'message' | 'answer'
+
+/** The tick that makes a connection one for answers only, named by its two ends. */
+export function onlyAnswersLabel(from: string, to: string): string {
+  return `${from} only ${from === 'Other Teams' ? 'answer' : 'answers'} ${to}`
 }
 
 export interface PolicyDocument {
@@ -69,12 +81,18 @@ export function edgeKey(from: string, to: string): string {
  * The connections of a document as a set, made once per list of connections: the map and the
  * table ask about every pair, and a Team of many members has many pairs.
  */
-const edgeSets = new WeakMap<readonly PolicyEdge[], { pairs: Set<string>; ends: Set<string> }>()
+const edgeSets = new WeakMap<
+  readonly PolicyEdge[],
+  { pairs: Set<string>; answers: Set<string>; ends: Set<string> }
+>()
 function edgeIndex(edges: readonly PolicyEdge[]) {
   let index = edgeSets.get(edges)
   if (!index) {
     index = {
       pairs: new Set(edges.map((edge) => edgeKey(edge.from, edge.to))),
+      answers: new Set(
+        edges.filter((edge) => edge.answersOnly).map((edge) => edgeKey(edge.from, edge.to)),
+      ),
       ends: new Set(edges.flatMap((edge) => [edge.from, edge.to])),
     }
     edgeSets.set(edges, index)
@@ -86,7 +104,59 @@ export function hasEdge(document: PolicyDocument, from: string, to: string): boo
   return edgeIndex(document.edges).pairs.has(edgeKey(from, to))
 }
 
-/** Add or remove one allow edge; an endpoint never connects to itself. */
+/** What the document's connection from `from` to `to` allows. */
+export function reachOf(document: PolicyDocument, from: string, to: string): Reach {
+  const index = edgeIndex(document.edges)
+  const key = edgeKey(from, to)
+  if (!index.pairs.has(key)) return 'none'
+  return index.answers.has(key) ? 'answer' : 'message'
+}
+
+/** Make a connection there is one for answers only, or for any message again. */
+export function setAnswersOnly(
+  document: PolicyDocument,
+  from: string,
+  to: string,
+  only: boolean,
+): PolicyDocument {
+  const now = reachOf(document, from, to)
+  if (now === 'none' || (now === 'answer') === only) return document
+  return {
+    ...document,
+    edges: document.edges.map((edge) =>
+      edge.from === from && edge.to === to
+        ? { from, to, ...(only ? { answersOnly: true } : {}) }
+        : edge,
+    ),
+  }
+}
+
+/**
+ * An answers-only connection has something to answer only where its other end can write first.
+ * Teammates of an open Team can, whatever the connections.
+ */
+export function nothingToAnswer(document: PolicyDocument, from: string, to: string): boolean {
+  if (reachOf(document, from, to) !== 'answer') return false
+  if (document.mode === 'open' && from !== OUTSIDE && to !== OUTSIDE) return false
+  return reachOf(document, to, from) !== 'message'
+}
+
+/** What two ends may write each other, in a sentence; null when neither may write. */
+export function pairSentence(a: string, b: string, out: Reach, back: Reach): string | null {
+  if (out === 'message' && back === 'message') return `${a} and ${b} can message each other`
+  if (out === 'message' && back === 'answer') return `${a} can message ${b}, which only answers`
+  if (out === 'answer' && back === 'message') return `${b} can message ${a}, which only answers`
+  if (out === 'answer' && back === 'answer') {
+    return `${a} and ${b} only answer each other, so neither writes first`
+  }
+  if (out === 'message') return `${a} can message ${b}`
+  if (back === 'message') return `${b} can message ${a}`
+  if (out === 'answer') return `${a} only answers ${b}, which cannot message it`
+  if (back === 'answer') return `${b} only answers ${a}, which cannot message it`
+  return null
+}
+
+/** Add or remove one allow edge; an endpoint never connects to itself. A new one allows any message. */
 export function setEdge(
   document: PolicyDocument,
   from: string,
@@ -192,12 +262,17 @@ export function liveDocument(policy: TeamPolicy): PolicyDocument {
       profileId: agent.profileId,
       status: agent.status,
     })),
-    edges: policy.edges.map((edge) => ({ from: edge.from, to: edge.to })),
+    edges: policy.edges.map((edge) => ({ from: edge.from, to: edge.to, ...only(edge) })),
   }
 }
 
+/** An edge's `answersOnly`, present only when it is so, as the daemon gives and takes it. */
+function only(edge: { answersOnly?: boolean }): { answersOnly?: true } {
+  return edge.answersOnly ? { answersOnly: true } : {}
+}
+
 export function liveEdges(document: PolicyDocument): TeamPolicyEdge[] {
-  return document.edges.map((edge) => ({ from: edge.from, to: edge.to }))
+  return document.edges.map((edge) => ({ from: edge.from, to: edge.to, ...only(edge) }))
 }
 
 export function templateDocument(template: TeamTemplate): PolicyDocument {
@@ -217,7 +292,11 @@ export function templateDocument(template: TeamTemplate): PolicyDocument {
       reasoningLevel: slot.reasoningLevel,
       ...(placed && slot.layoutPosition ? { position: slot.layoutPosition } : {}),
     })),
-    edges: template.edges.map((edge) => ({ from: key(edge.from), to: key(edge.to) })),
+    edges: template.edges.map((edge) => ({
+      from: key(edge.from),
+      to: key(edge.to),
+      ...only(edge),
+    })),
   }
 }
 
@@ -248,7 +327,11 @@ export function templateInput(document: PolicyDocument, profiles: Profile[]): Te
         layoutPosition: member.position ?? null,
       }
     }),
-    edges: document.edges.map((edge) => ({ from: endpoint(edge.from), to: endpoint(edge.to) })),
+    edges: document.edges.map((edge) => ({
+      from: endpoint(edge.from),
+      to: endpoint(edge.to),
+      ...only(edge),
+    })),
   }
 }
 
@@ -256,7 +339,7 @@ export function templateInput(document: PolicyDocument, profiles: Profile[]): Te
 export function sameDocument(left: PolicyDocument, right: PolicyDocument): boolean {
   const edges = (document: PolicyDocument) =>
     document.edges
-      .map((edge) => edgeKey(edge.from, edge.to))
+      .map((edge) => `${edgeKey(edge.from, edge.to)}${edge.answersOnly ? '>answers' : ''}`)
       .sort()
       .join('|')
   if (left.mode !== right.mode || edges(left) !== edges(right)) return false

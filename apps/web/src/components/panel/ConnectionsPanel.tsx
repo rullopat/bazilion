@@ -3,11 +3,11 @@
 
 import { OUTSIDE_TEAM, type Team, type TeamPolicy } from '@bazilion/api-types'
 import { Link } from '@tanstack/react-router'
-import { ArrowLeftRight, ArrowRight, Network } from 'lucide-react'
+import { ArrowLeftRight, ArrowRight, Network, Reply } from 'lucide-react'
 import { useTurnsEnded } from '../../lib/activity'
 import { api } from '../../lib/api'
 import { pairKey, trafficByPair } from '../../lib/messages'
-import { MODE_SENTENCE } from '../../lib/team-policy'
+import { MODE_SENTENCE, pairSentence, type Reach } from '../../lib/team-policy'
 import { useResource } from '../../lib/use-resource'
 import { AgentAvatar } from '../AgentAvatar'
 import { ExchangesNow } from '../connections/ExchangesNow'
@@ -44,8 +44,10 @@ export function ConnectionsPanel({ team }: { team: Team }) {
   const { mode, edges } = policy.data
   const members = policy.data.members.filter((member) => member.status !== 'archived')
   const traffic = trafficByPair(messages.data ?? [])
-  const allows = (from: string, target: string) =>
-    edges.some((edge) => edge.from === from && edge.to === target)
+  const allows = (from: string, target: string): Reach => {
+    const edge = edges.find((candidate) => candidate.from === from && candidate.to === target)
+    return edge ? (edge.answersOnly ? 'answer' : 'message') : 'none'
+  }
   // Connections between teammates, which an open Team keeps but does not use.
   const memberIds = new Set(members.map((member) => member.id))
   const saved = edges.filter((edge) => memberIds.has(edge.from) && memberIds.has(edge.to)).length
@@ -89,7 +91,7 @@ export function ConnectionsPanel({ team }: { team: Team }) {
                 const back = allows(id, member.id)
                 // In an open Team teammates need no connection: only other Teams are listed.
                 if (mode === 'open' && other) return []
-                if (!out && !back) return []
+                if (out === 'none' && back === 'none') return []
                 return [{ id, name: other?.name ?? 'Other Teams', out, back }]
               },
             )
@@ -120,24 +122,25 @@ export function ConnectionsPanel({ team }: { team: Team }) {
                     <span
                       key={entry.id}
                       title={
-                        entry.out && entry.back
-                          ? `${member.name} and ${entry.name} can message each other`
-                          : entry.out
-                            ? `${member.name} can message ${entry.name}`
-                            : `${entry.name} can message ${member.name}`
+                        pairSentence(member.name, entry.name, entry.out, entry.back) ?? undefined
                       }
                       className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs ${
-                        entry.out ? 'bg-accent text-accent-foreground' : 'bg-frost text-foreground'
+                        entry.out === 'message'
+                          ? 'bg-accent text-accent-foreground'
+                          : 'bg-frost text-foreground'
                       }`}
                     >
-                      {entry.out && entry.back ? (
-                        <ArrowLeftRight className="size-3" aria-hidden="true" />
-                      ) : entry.out ? (
-                        <ArrowRight className="size-3" aria-hidden="true" />
-                      ) : (
+                      {/* What the member itself may write: to and fro, first, in answer, or not. */}
+                      {entry.out === 'answer' ? (
+                        <Reply className="size-3" aria-hidden="true" />
+                      ) : entry.out === 'none' ? (
                         <ArrowRight className="size-3 rotate-180" aria-hidden="true" />
+                      ) : entry.back === 'message' ? (
+                        <ArrowLeftRight className="size-3" aria-hidden="true" />
+                      ) : (
+                        <ArrowRight className="size-3" aria-hidden="true" />
                       )}
-                      {entry.name}
+                      {entry.out === 'answer' ? `only answers ${entry.name}` : entry.name}
                     </span>
                   ))}
                   {mode === 'restricted' && reach.length === 0 && (

@@ -9,7 +9,7 @@ import {
   agentRepo,
   type BazilionDb,
   loadIdentityFromFile,
-  mayMessage,
+  messageReach,
   type Paths,
   profileRepo,
   spawnAgent,
@@ -34,7 +34,7 @@ export const MAX_CREATED_PER_TURN = 6
 
 /**
  * The other Agents that are not archived: every teammate, and Agents of other Teams that Team
- * Policy lets `agentId` message. Teammates first, in the order they joined.
+ * Policy lets `agentId` message, or answer. Teammates first, in the order they joined.
  */
 export function agentContacts(db: BazilionDb, agentId: string): AgentContact[] {
   const self = agentRepo.get(db, agentId)
@@ -49,16 +49,20 @@ export function agentContacts(db: BazilionDb, agentId: string): AgentContact[] {
   const contacts = agentRepo
     .list(db)
     .filter((agent) => agent.id !== self.id)
-    .map((agent) => ({
-      id: agent.id,
-      name: agent.name,
-      // Only a teammate is reached by the name it gave itself (`recipientOf`).
-      ...(agent.teamId === self.teamId ? calledName(agent) : {}),
-      teamId: agent.teamId,
-      teamName: teams.get(agent.teamId) ?? agent.teamId,
-      template: templates.get(agent.profileId) ?? agent.profileId,
-      canMessage: mayMessage(db, self.id, agent.id).allowed,
-    }))
+    .map((agent) => {
+      const reach = messageReach(db, self.id, agent.id).may
+      return {
+        id: agent.id,
+        name: agent.name,
+        // Only a teammate is reached by the name it gave itself (`recipientOf`).
+        ...(agent.teamId === self.teamId ? calledName(agent) : {}),
+        teamId: agent.teamId,
+        teamName: teams.get(agent.teamId) ?? agent.teamId,
+        template: templates.get(agent.profileId) ?? agent.profileId,
+        canMessage: reach !== 'nothing',
+        ...(reach === 'answer' ? { answersOnly: true } : {}),
+      }
+    })
   const own = contacts.filter((contact) => contact.teamId === self.teamId)
   const others = contacts
     .filter((contact) => contact.teamId !== self.teamId && contact.canMessage)

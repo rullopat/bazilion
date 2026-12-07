@@ -101,10 +101,15 @@ export type TeamPolicyMode = 'open' | 'restricted'
 /** Edge endpoint standing for every Agent in other Teams. */
 export const OUTSIDE_TEAM = 'outside'
 
-/** Directed allow edge between a member Agent id and another member or `outside`. */
+/**
+ * Directed allow edge between a member Agent id and another member or `outside`. With
+ * `answersOnly`, `from` writes to `to` only in answer: one message for each message `to` sent it.
+ */
 export interface TeamPolicyEdge {
   from: string
   to: string
+  /** Present, and true, on an edge that only lets its sender answer. */
+  answersOnly?: boolean
 }
 
 export interface TeamPolicy {
@@ -130,6 +135,8 @@ export type TeamTemplateEndpoint = number | typeof OUTSIDE_TEAM
 export interface TeamTemplateEdge {
   from: TeamTemplateEndpoint
   to: TeamTemplateEndpoint
+  /** As on a Team's edge: the sender only answers. */
+  answersOnly?: boolean
 }
 
 /** A reusable roster: spawning it creates one Agent per slot plus the edges between them. */

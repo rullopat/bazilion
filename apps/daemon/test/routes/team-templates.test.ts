@@ -281,6 +281,100 @@ test('a live Team is saved as a template with its members, edges, mode and USER.
   ).toBe(400)
 })
 
+test('a connection for answers only is kept by a template, a Team made from it and a Team saved as one', async () => {
+  const { call } = await setup()
+  const made = await call('/api/team-templates', {
+    method: 'POST',
+    body: {
+      id: 'desk',
+      name: 'Desk',
+      policyMode: 'restricted',
+      slots: [
+        { profileId: 'p', agentName: 'lead' },
+        { profileId: 'p', agentName: 'worker' },
+      ],
+      edges: [
+        { from: 0, to: 1 },
+        { from: 1, to: 0, answersOnly: true },
+        { from: 1, to: 'outside', answersOnly: false },
+      ],
+    },
+  })
+  expect(made.status).toBe(201)
+  const edges = [
+    { from: 0, to: 1 },
+    { from: 1, to: 0, answersOnly: true },
+    { from: 1, to: 'outside' },
+  ]
+  expect(((await made.json()) as TeamTemplate).edges).toEqual(edges)
+  expect(((await (await call('/api/team-templates/desk')).json()) as TeamTemplate).edges).toEqual(
+    edges,
+  )
+
+  const spawned = await call('/api/team-templates/desk/spawn', {
+    method: 'POST',
+    body: { teamId: 'desk-team' },
+  })
+  const { agents, team } = (await spawned.json()) as {
+    agents: Array<{ id: string }>
+    team: TeamPolicy
+  }
+  const [lead, worker] = agents.map((agent) => agent.id) as [string, string]
+  expect(team.edges).toEqual(
+    expect.arrayContaining([
+      { from: lead, to: worker },
+      { from: worker, to: lead, answersOnly: true },
+      { from: worker, to: 'outside' },
+    ]),
+  )
+  expect(team.edges).toHaveLength(3)
+
+  // The worker writes to the lead only in answer, over HTTP as in a turn.
+  const send = (from: string, to: string, text: string, replyTo?: string) =>
+    call(`/api/agents/${to}/messages`, {
+      method: 'POST',
+      body: { from, payload: { text }, ...(replyTo ? { replyTo } : {}) },
+    })
+  const first = await send(worker, lead, 'May I start?')
+  expect(first.status).toBe(403)
+  expect(((await first.json()) as { error: string }).error).toMatch(
+    /^Team Policy denied this message: worker can only answer lead/,
+  )
+  const asked = (await (await send(lead, worker, 'Start, and say when it is done.')).json()) as {
+    id: string
+  }
+  expect((await send(worker, lead, 'Done.', asked.id)).status).toBe(201)
+  expect((await send(worker, lead, 'And another thing.', asked.id)).status).toBe(403)
+
+  const saved = await call('/api/teams/desk-team/policy/save-as-template', {
+    method: 'POST',
+    body: { id: 'desk-copy', name: 'Desk copy' },
+  })
+  expect(((await saved.json()) as TeamTemplate).edges).toEqual(expect.arrayContaining(edges))
+
+  // A template's edge says once what it allows, as a Team's does.
+  for (const wrong of [
+    [{ from: 0, to: 1, answersOnly: 'yes' }],
+    [
+      { from: 0, to: 1 },
+      { from: 0, to: 1, answersOnly: true },
+    ],
+  ]) {
+    const refused = await call('/api/team-templates/desk', {
+      method: 'PUT',
+      body: {
+        name: 'Desk',
+        slots: [
+          { profileId: 'p', agentName: 'lead' },
+          { profileId: 'p', agentName: 'worker' },
+        ],
+        edges: wrong,
+      },
+    })
+    expect(refused.status).toBe(400)
+  }
+})
+
 test('the policy route sets the mode and edges, last write wins', async () => {
   const { core, ctx, call } = await setup()
   core.registerTeam(ctx.db, { id: 'team' }, ctx.paths)

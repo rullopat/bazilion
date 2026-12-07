@@ -67,6 +67,31 @@ describe('agentContacts', () => {
     teamPolicyRepo.update(env.db, env.teamId, { mode: 'restricted' })
     expect(agentContacts(env.db, sally)[0]?.canMessage).toBe(false)
   })
+
+  test('a teammate and an Agent of another Team it can only answer are listed as such', () => {
+    registerTeam(env.db, { id: 'marketing', name: 'Marketing' }, env.paths)
+    const lead = spawnAgent(env.db, env.paths, {
+      profileId: 'writer',
+      name: 'Marketing Lead',
+      teamId: 'marketing',
+    }).id
+    teamPolicyRepo.update(env.db, env.teamId, {
+      mode: 'restricted',
+      edges: [
+        { from: sally, to: researcher, answersOnly: true },
+        { from: sally, to: OUTSIDE_TEAM, answersOnly: true },
+      ],
+    })
+    teamPolicyRepo.update(env.db, 'marketing', { edges: [{ from: OUTSIDE_TEAM, to: lead }] })
+    expect(agentContacts(env.db, sally)).toMatchObject([
+      { name: 'Lead Researcher', canMessage: true, answersOnly: true },
+      { name: 'Marketing Lead', canMessage: true, answersOnly: true },
+    ])
+    // The other way there is no connection at all, and nothing says "answers only".
+    const back = agentContacts(env.db, researcher)[0]
+    expect(back).toMatchObject({ id: sally, canMessage: false })
+    expect(back).not.toHaveProperty('answersOnly')
+  })
 })
 
 describe('the prompt names whom the Agent can message', () => {
@@ -88,6 +113,46 @@ describe('the prompt names whom the Agent can message', () => {
     expect(prompt).toContain('no connection to these teammates')
     expect(prompt).toContain(`- Lead Qualifier: id ${qualifier} (template Coder)`)
     expect(prompt).toContain('create them with `agent_create`')
+  })
+
+  test('the ones it can only answer are named apart, with how an answer is sent', () => {
+    registerTeam(env.db, { id: 'marketing', name: 'Marketing' }, env.paths)
+    const lead = spawnAgent(env.db, env.paths, {
+      profileId: 'writer',
+      name: 'Marketing Lead',
+      teamId: 'marketing',
+    }).id
+    const qualifier = spawnAgent(env.db, env.paths, {
+      profileId: 'coder',
+      name: 'Lead Qualifier',
+      teamId: env.teamId,
+    }).id
+    teamPolicyRepo.update(env.db, env.teamId, {
+      mode: 'restricted',
+      edges: [
+        { from: sally, to: researcher, answersOnly: true },
+        { from: sally, to: qualifier },
+        { from: sally, to: OUTSIDE_TEAM, answersOnly: true },
+      ],
+    })
+    teamPolicyRepo.update(env.db, 'marketing', { edges: [{ from: OUTSIDE_TEAM, to: lead }] })
+    const prompt = buildSystemPrompt(resolveAgent(env.db, env.paths, sally), {
+      contacts: agentContacts(env.db, sally),
+    })
+    const lines = prompt.split('\n')
+    const after = (start: string) => lines[lines.findIndex((line) => line.startsWith(start)) + 1]
+    expect(after('These teammates you can only answer.')).toBe(
+      `- Lead Researcher: id ${researcher} (template Coder)`,
+    )
+    expect(after('These Agents of other Teams you can only answer.')).toBe(
+      `- Marketing Lead: id ${lead}, Team Marketing (template Writer)`,
+    )
+    expect(prompt).toContain('only as the reply to a message it sent you (`reply_to`')
+    expect(prompt).toContain('do not write to them first')
+    // The one it may write to freely is listed with the others, and no Agent twice.
+    expect(prompt.split(`id ${qualifier}`)).toHaveLength(2)
+    expect(prompt.split(`id ${researcher}`)).toHaveLength(2)
+    expect(prompt).not.toContain('Team Policy also lets you message these Agents of other Teams')
   })
 
   test('an Agent alone in its Team is told so', () => {

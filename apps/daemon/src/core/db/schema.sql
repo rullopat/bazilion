@@ -195,6 +195,8 @@ CREATE TABLE messages (
   conversation_id TEXT
 );
 CREATE INDEX messages_to_unread ON messages(to_agent_id) WHERE read_at IS NULL;
+-- Whether a message was answered, which a connection for answers only asks at every answer.
+CREATE INDEX messages_answers ON messages(reply_to) WHERE reply_to IS NOT NULL;
 CREATE TABLE agent_loop_break_events (
   id TEXT PRIMARY KEY,
   causal_chain_id TEXT NOT NULL,
@@ -252,11 +254,13 @@ CREATE INDEX trigger_dispatches_status ON trigger_dispatches(status, scheduled_a
 
 -- Team templates and Team Policy
 -- An edge endpoint is a member Agent id (a slot position in a template) or 'outside',
--- which stands for every Agent in other Teams. Edges are directed allow rules.
+-- which stands for every Agent in other Teams. Edges are directed allow rules. With answers_only
+-- the source writes to the target only in answer: one message for each message it was sent.
 CREATE TABLE team_policy_edges (
   team_id TEXT NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
   source TEXT NOT NULL,
   target TEXT NOT NULL,
+  answers_only INTEGER NOT NULL DEFAULT 0 CHECK (answers_only IN (0, 1)),
   CHECK (source <> target),
   PRIMARY KEY (team_id, source, target)
 );
@@ -286,6 +290,7 @@ CREATE TABLE team_template_edges (
   template_id TEXT NOT NULL REFERENCES team_templates(id) ON DELETE CASCADE,
   source TEXT NOT NULL,
   target TEXT NOT NULL,
+  answers_only INTEGER NOT NULL DEFAULT 0 CHECK (answers_only IN (0, 1)),
   CHECK (source <> target),
   PRIMARY KEY (template_id, source, target)
 );

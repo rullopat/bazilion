@@ -24,6 +24,7 @@ import {
 } from '../command-helpers.ts'
 import { UsageError } from '../errors.ts'
 import { leaveAboutYouOut } from '../team-about-you.ts'
+import { edgeMaySend } from './team-policy.ts'
 
 const templateArg = positional('Template id')
 
@@ -55,10 +56,11 @@ function printTemplate(template: TeamTemplate): void {
   if (template.edges.length) {
     console.log('')
     for (const line of columnize([
-      ['from', 'to'],
+      ['from', 'to', 'may send'],
       ...template.edges.map((edge) => [
         endpointLabel(template, edge.from),
         endpointLabel(template, edge.to),
+        edgeMaySend(edge),
       ]),
     ]))
       console.log(line)

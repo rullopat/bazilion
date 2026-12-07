@@ -13,7 +13,8 @@ Telegram, Results, questions and notifications.
   edges between slots and a policy mode. Spawning a template creates the Agents and their edges.
 
 A Team's policy is a **mode** plus directed **allow edges**. An edge endpoint is a member Agent or
-`outside`, which stands for every Agent in other Teams. The web names the modes by what they do:
+`outside`, which stands for every Agent in other Teams. An edge allows any message, or
+[answers only](#answers-only). The web names the modes by what they do:
 **Everyone** (`open`: everyone can message everyone) and **Connections only** (`restricted`: only
 along connections).
 
@@ -24,7 +25,8 @@ along connections).
 | From a member of Team A to a member of Team B | Team A has `sender -> outside` and Team B has `outside -> recipient`, whatever the modes |
 
 Every turn's system prompt lists the Agent's teammates by name and id, says which of them policy
-lets it message, and names the Agents of other Teams it may reach, so you never pass ids around.
+lets it message and which it can only answer, and names the Agents of other Teams it may reach,
+so you never pass ids around.
 When you ask an Agent for teammates it adds them with `agent_create` (see
 [the agent engine](agent-engine.md#5-tools)); in a restricted Team each is connected with its
 creator both ways, and other connections stay yours to make.
@@ -37,6 +39,30 @@ write wins. Edges between members of an open Team are kept but unused: the Conne
 how many are saved, and they apply once the Team is restricted. Drawing a connection between two
 teammates of an open Team asks first whether to switch the Team to **Connections only**, since
 the connection would otherwise change nothing; a connection to or from `outside` needs no switch.
+
+## Answers only
+
+A connection can let its sender **only answer**: one Agent asks, the other answers and never
+writes first. Connect the one that asks to the other for any message, and the other back for
+answers only.
+
+- **An answer is the reply to a message.** The Agent names the message it answers (`reply_to`),
+  which must be one the other Agent sent it. A message that names none, or another one, is
+  refused with the reason, and with the latest message that still waits for an answer.
+- **Each message is answered once.** A second answer to the same message is refused: the Agent
+  writes again when the other next writes to it. What it needs meanwhile it asks in its answer,
+  or tells you.
+- **Whoever asks stays free.** The Agent that asks writes whenever it wants, also in reply to an
+  answer, and each of its messages can be answered in turn.
+- **Between Teams** either side decides: an Agent only answers the Agents of other Teams when its
+  own Team's edge to `outside` says so, or when the other Team's edge from `outside` does.
+- **The Agent knows.** Its instructions list the Agents it can only answer, apart from the ones
+  it can message, and say how an answer is sent.
+
+In an open Team teammates message each other whatever the connections, so answers only applies
+once the Team is restricted, and to other Teams in either mode. Without a connection the other
+way there is nothing to answer, which the Connections view says. A connection saved before 0.84.0
+allows any message, as it did.
 
 ## Exchanges between Agents
 
@@ -76,6 +102,7 @@ This is separate from policy, which says who may message whom.
 | Show a Team's policy | `bazilion team policy show <team>` | **Connections** in the side panel |
 | Open or restrict a Team | `bazilion team policy mode <team> open\|restricted` | **Who can message whom** in the Connections view: Everyone or Connections only |
 | Add or remove an edge | `bazilion team policy allow\|deny <team> <from> <to>` | Connections view: the map or the table |
+| Let an Agent only answer | `bazilion team policy allow <team> <from> <to> --answers-only` (without the switch: any message again) | Connections view: select the pair or the Agent, then tick **… only answers …** under its connection |
 | See what Agents said to each other | `bazilion team messages <team>` | Connections: recent messages |
 | See and stop the exchanges going on | `bazilion team exchange list <team>`, `bazilion team exchange stop <exchange>` | Connections: **Going on now** |
 | See the exchanges that stopped | `bazilion inbox stopped <agent>` | An Agent's mailbox: **Stopped exchanges** |
@@ -84,17 +111,21 @@ This is separate from policy, which says who may message whom.
 | Save a Team as a template | `bazilion team-template save <team> <template>` | Team tab → Settings → Save as a Team template |
 
 On the map every Agent is a node with what it is doing, and every pair that is connected or that
-talked is one line: an arrowhead for each allowed direction, a dashed line for a pair that only
-talked (an open Team), and the number of recent messages on it. Drag from one Agent to another to
-connect them; select an Agent or a line to switch each direction and to read their messages.
-Changes apply when you press **Save**. Where you drag the nodes is remembered in the browser.
+talked is one line: an arrowhead for each allowed direction (a full one for any message, an open
+one for answers only), a dashed line for a pair that only talked (an open Team), and the number of
+recent messages on it. Drag from one Agent to another to connect them; select an Agent or a line
+to switch each direction, to make it one for answers only, and to read their messages. In the
+table a cell switches its connection, shows an arrow turning back where it is for answers only,
+and selects its pair. Changes apply when you press **Save**. Where you drag the nodes is
+remembered in the browser. `bazilion team policy show` says of each edge what it may send.
 
 HTTP: `GET` and `PATCH /api/teams/:id/policy`, `POST /api/teams/:id/policy/save-as-template`,
 `GET /api/teams/:id/messages`, `GET /api/teams/:id/exchanges`, `POST /api/exchanges/:id/stop`,
 and `/api/team-templates` (`GET`, `POST`, `PUT /:id`,
 `DELETE /:id`, `POST /:id/spawn`).
 
-In a template, edges name slots by position (`0` is the first slot) or `outside`. Spawning into a
+In a template, edges name slots by position (`0` is the first slot) or `outside`, and one for
+answers only says `"answersOnly": true`, in the API and in an exported file. Spawning into a
 new Team names it as you say (`--name`, `teamName`; its ID when you say nothing, numbered when
 another Team is called that) and copies the
 template's USER.md (as the Team's notes about you), its mode and whether it

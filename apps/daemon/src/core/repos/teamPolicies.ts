@@ -27,21 +27,34 @@ export function mode(db: BazilionDb, teamId: string): TeamPolicyMode | null {
 
 export function edges(db: BazilionDb, teamId: string): TeamPolicyEdge[] {
   return db.raw
-    .query<{ source: string; target: string }, [string]>(
-      'SELECT source, target FROM team_policy_edges WHERE team_id = ? ORDER BY source, target',
+    .query<{ source: string; target: string; answers_only: number }, [string]>(
+      'SELECT source, target, answers_only FROM team_policy_edges WHERE team_id = ? ORDER BY source, target',
     )
     .all(teamId)
-    .map((row) => ({ from: row.source, to: row.target }))
+    .map((row) => ({
+      from: row.source,
+      to: row.target,
+      ...(row.answers_only === 1 ? { answersOnly: true } : {}),
+    }))
 }
 
-export function hasEdge(db: BazilionDb, teamId: string, from: string, to: string): boolean {
-  return (
-    db.raw
-      .query<{ found: number }, [string, string, string]>(
-        'SELECT 1 AS found FROM team_policy_edges WHERE team_id = ? AND source = ? AND target = ?',
-      )
-      .get(teamId, from, to) !== null
-  )
+/** What an edge lets its sender write: any message, or only answers. */
+export type EdgeReach = 'message' | 'answer'
+
+/** What the Team's edge from `from` to `to` allows, or null when it has none. */
+export function edgeReach(
+  db: BazilionDb,
+  teamId: string,
+  from: string,
+  to: string,
+): EdgeReach | null {
+  const row = db.raw
+    .query<{ answers_only: number }, [string, string, string]>(
+      'SELECT answers_only FROM team_policy_edges WHERE team_id = ? AND source = ? AND target = ?',
+    )
+    .get(teamId, from, to)
+  if (!row) return null
+  return row.answers_only === 1 ? 'answer' : 'message'
 }
 
 export function get(db: BazilionDb, teamId: string): TeamPolicy | null {
@@ -86,8 +99,8 @@ export function update(
 export function insertEdges(db: BazilionDb, teamId: string, list: TeamPolicyEdge[]): void {
   for (const edge of list) {
     db.raw.run(
-      'INSERT OR IGNORE INTO team_policy_edges (team_id, source, target) VALUES (?, ?, ?)',
-      [teamId, edge.from, edge.to],
+      'INSERT OR IGNORE INTO team_policy_edges (team_id, source, target, answers_only) VALUES (?, ?, ?, ?)',
+      [teamId, edge.from, edge.to, edge.answersOnly ? 1 : 0],
     )
   }
 }
@@ -109,6 +122,8 @@ function validateEdges(db: BazilionDb, teamId: string, list: unknown): TeamPolic
       .all(teamId)
       .map((row) => row.id),
   )
+  // One edge for each direction of a pair: given twice, it would have to say the same.
+  const said = new Map<string, boolean>()
   return list.map((value, index) => {
     const edge = value as Partial<TeamPolicyEdge> | null
     if (typeof edge?.from !== 'string' || typeof edge.to !== 'string') {
@@ -122,6 +137,17 @@ function validateEdges(db: BazilionDb, teamId: string, list: unknown): TeamPolic
     if (edge.from === edge.to) {
       throw new InvalidTeamPolicyError(`edge ${index} must join two different endpoints`)
     }
-    return { from: edge.from, to: edge.to }
+    if (edge.answersOnly !== undefined && typeof edge.answersOnly !== 'boolean') {
+      throw new InvalidTeamPolicyError(`edge ${index}: answersOnly must be true or false`)
+    }
+    const answersOnly = edge.answersOnly === true
+    const pair = JSON.stringify([edge.from, edge.to])
+    if (said.has(pair) && said.get(pair) !== answersOnly) {
+      throw new InvalidTeamPolicyError(
+        `edge ${index} is given twice: once for any message and once for answers only`,
+      )
+    }
+    said.set(pair, answersOnly)
+    return { from: edge.from, to: edge.to, ...(answersOnly ? { answersOnly } : {}) }
   })
 }

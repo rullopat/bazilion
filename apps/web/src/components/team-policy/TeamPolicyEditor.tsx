@@ -6,15 +6,17 @@ import { useKeptList } from '../../lib/kept'
 import {
   connectionNeedsSwitch,
   endpointLabel,
-  hasEdge,
   isolated,
   MODE_NAME,
   OUTSIDE,
+  onlyAnswersLabel,
   type PolicyDocument,
   type PolicyMember,
+  reachOf,
   ringPosition,
   SWITCH_QUESTION,
   sameDocument,
+  setAnswersOnly,
   setEdge,
   switchAndConnect,
   templateDocument,
@@ -23,10 +25,10 @@ import {
 import { Button } from '../Button'
 import { ConfirmDialog } from '../ConfirmDialog'
 import { ConnectionsMap, type MapMember, pairId, pairOf } from '../connections/ConnectionsMap'
-import { PairInspector } from '../connections/PairInspector'
+import { type DirectionActions, PairInspector } from '../connections/PairInspector'
 import { Segmented } from '../Segmented'
 import { UnsavedChangesGuard } from '../UnsavedChangesGuard'
-import { SelectField, SwitchRow, TextField } from '../ui/form'
+import { CheckboxRow, SelectField, SwitchRow, TextField } from '../ui/form'
 import { Notice } from '../ui/parts'
 import { TeamPolicyMatrix } from './TeamPolicyMatrix'
 
@@ -110,6 +112,13 @@ export function TeamPolicyEditor({
       return
     }
     setDraft((current) => setEdge(current, from, to, allowed))
+  }
+  const answersOnly = (from: string, to: string, only: boolean) =>
+    setDraft((current) => setAnswersOnly(current, from, to, only))
+  // A cell of the table: the pair it changed is the selection, as a line drawn on the map is.
+  const toggleCell = (from: string, to: string, allowed: boolean) => {
+    toggle(from, to, allowed)
+    setSelectedId(pairId(from, to))
   }
 
   const save = async () => {
@@ -207,7 +216,7 @@ export function TeamPolicyEditor({
                 document={shape}
                 selectedId={selectedId}
                 onSelect={setSelectedId}
-                onToggle={toggle}
+                onToggle={toggleCell}
               />
             )}
           </div>
@@ -219,6 +228,7 @@ export function TeamPolicyEditor({
               onDraft={setDraft}
               onSelect={setSelectedId}
               onToggle={toggle}
+              onAnswersOnly={answersOnly}
             />
           </aside>
         </div>
@@ -293,14 +303,14 @@ function Inspector({
   onDraft,
   onSelect,
   onToggle,
+  onAnswersOnly,
 }: {
   document: PolicyDocument
   selectedId: string | null
   profiles: Profile[]
   onDraft: React.Dispatch<React.SetStateAction<PolicyDocument>>
   onSelect: (id: string | null) => void
-  onToggle: (from: string, to: string, allowed: boolean) => void
-}) {
+} & DirectionActions) {
   const actors = [...document.members.map((member) => member.key), OUTSIDE]
   const pair = pairOf(selectedId)
   const selected = selectedId && actors.includes(selectedId) ? selectedId : null
@@ -319,6 +329,7 @@ function Inspector({
         document={document}
         pair={pair}
         onToggle={onToggle}
+        onAnswersOnly={onAnswersOnly}
         onClear={() => onSelect(null)}
       />
     )
@@ -429,14 +440,31 @@ function Inspector({
         <legend className="mb-2 p-0 text-sm font-semibold text-foreground">May message</legend>
         {actors
           .filter((target) => target !== selected)
-          .map((target) => (
-            <SwitchRow
-              key={target}
-              label={endpointLabel(document, target)}
-              checked={hasEdge(document, selected, target)}
-              onChange={(allowed) => onToggle(selected, target, allowed)}
-            />
-          ))}
+          .map((target) => {
+            const reach = reachOf(document, selected, target)
+            return (
+              <SwitchRow
+                key={target}
+                label={endpointLabel(document, target)}
+                checked={reach !== 'none'}
+                onChange={(allowed) => onToggle(selected, target, allowed)}
+                notes={
+                  reach !== 'none' && (
+                    <div className="mt-1.5">
+                      <CheckboxRow
+                        label={onlyAnswersLabel(
+                          endpointLabel(document, selected),
+                          endpointLabel(document, target),
+                        )}
+                        checked={reach === 'answer'}
+                        onChange={(only) => onAnswersOnly(selected, target, only)}
+                      />
+                    </div>
+                  )
+                }
+              />
+            )
+          })}
       </fieldset>
       {member && (
         <div>

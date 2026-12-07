@@ -4,8 +4,13 @@ import {
   isolated,
   liveDocument,
   liveEdges,
+  nothingToAnswer,
+  onlyAnswersLabel,
+  pairSentence,
+  reachOf,
   ringPosition,
   sameDocument,
+  setAnswersOnly,
   setEdge,
   templateDocument,
   templateInput,
@@ -156,6 +161,107 @@ describe('team policy editor document', () => {
     expect(setEdge(document, 'outside', 'outside', true)).toBe(document)
     const removed = setEdge(document, 'agent-a', 'outside', false)
     expect(removed.edges).toEqual([])
+  })
+
+  test('a connection is for any message until it is made one for answers only, and back', () => {
+    const open = liveDocument(livePolicy())
+    const document = setEdge({ ...open, mode: 'restricted' }, 'agent-b', 'agent-a', true)
+    expect(reachOf(document, 'agent-b', 'agent-a')).toBe('message')
+    expect(reachOf(document, 'agent-a', 'agent-b')).toBe('none')
+    const only = setAnswersOnly(document, 'agent-b', 'agent-a', true)
+    expect(reachOf(only, 'agent-b', 'agent-a')).toBe('answer')
+    // It is a change to save, sent as the daemon takes it: said only where it is so.
+    expect(sameDocument(document, only)).toBe(false)
+    expect(liveEdges(only)).toEqual([
+      { from: 'agent-a', to: 'outside' },
+      { from: 'agent-b', to: 'agent-a', answersOnly: true },
+    ])
+    expect(liveDocument({ ...livePolicy(), edges: liveEdges(only) }).edges).toEqual(only.edges)
+    // Set as it is, or where there is no connection, nothing changes.
+    expect(setAnswersOnly(only, 'agent-b', 'agent-a', true)).toBe(only)
+    expect(setAnswersOnly(document, 'agent-b', 'agent-a', false)).toBe(document)
+    expect(setAnswersOnly(document, 'agent-a', 'agent-b', true)).toBe(document)
+    // Back to any message, it is the document it was; cut and drawn again, it is for any message.
+    expect(sameDocument(document, setAnswersOnly(only, 'agent-b', 'agent-a', false))).toBe(true)
+    const again = setEdge(setEdge(only, 'agent-b', 'agent-a', false), 'agent-b', 'agent-a', true)
+    expect(reachOf(again, 'agent-b', 'agent-a')).toBe('message')
+    // Drawn where it is, it stays what it is.
+    expect(setEdge(only, 'agent-b', 'agent-a', true)).toBe(only)
+  })
+
+  test('a template keeps which of its connections are for answers only', () => {
+    const document = templateDocument({
+      ...template(),
+      edges: [
+        { from: 0, to: 1 },
+        { from: 1, to: 0, answersOnly: true },
+      ],
+    })
+    expect(reachOf(document, 'slot:1', 'slot:0')).toBe('answer')
+    expect(templateInput(document, [profile]).edges).toEqual([
+      { from: 0, to: 1 },
+      { from: 1, to: 0, answersOnly: true },
+    ])
+  })
+
+  test('answers only has something to answer where the other end can write first', () => {
+    const open = liveDocument(livePolicy())
+    const restricted = { ...open, mode: 'restricted' as const }
+    const only = setAnswersOnly(
+      setEdge(restricted, 'agent-b', 'agent-a', true),
+      'agent-b',
+      'agent-a',
+      true,
+    )
+    expect(nothingToAnswer(only, 'agent-b', 'agent-a')).toBe(true)
+    expect(nothingToAnswer(setEdge(only, 'agent-a', 'agent-b', true), 'agent-b', 'agent-a')).toBe(
+      false,
+    )
+    // Two ends that only answer each other never start.
+    const both = setAnswersOnly(
+      setEdge(only, 'agent-a', 'agent-b', true),
+      'agent-a',
+      'agent-b',
+      true,
+    )
+    expect(nothingToAnswer(both, 'agent-b', 'agent-a')).toBe(true)
+    // In an open Team teammates write to each other whatever the connections.
+    expect(nothingToAnswer({ ...only, mode: 'open' }, 'agent-b', 'agent-a')).toBe(false)
+    // Other Teams reach a member only along its connection from them.
+    const outward = setAnswersOnly(open, 'agent-a', 'outside', true)
+    expect(nothingToAnswer(outward, 'agent-a', 'outside')).toBe(true)
+    expect(
+      nothingToAnswer(setEdge(outward, 'outside', 'agent-a', true), 'agent-a', 'outside'),
+    ).toBe(false)
+    // A connection for any message, or none, has nothing to say here.
+    expect(nothingToAnswer(restricted, 'agent-a', 'outside')).toBe(false)
+    expect(nothingToAnswer(restricted, 'agent-b', 'agent-a')).toBe(false)
+  })
+
+  test('what two ends may write each other is said in a sentence', () => {
+    expect(pairSentence('Lead', 'Peer', 'message', 'message')).toBe(
+      'Lead and Peer can message each other',
+    )
+    expect(pairSentence('Lead', 'Peer', 'message', 'answer')).toBe(
+      'Lead can message Peer, which only answers',
+    )
+    expect(pairSentence('Lead', 'Peer', 'answer', 'message')).toBe(
+      'Peer can message Lead, which only answers',
+    )
+    expect(pairSentence('Lead', 'Peer', 'answer', 'answer')).toBe(
+      'Lead and Peer only answer each other, so neither writes first',
+    )
+    expect(pairSentence('Lead', 'Peer', 'message', 'none')).toBe('Lead can message Peer')
+    expect(pairSentence('Lead', 'Peer', 'none', 'message')).toBe('Peer can message Lead')
+    expect(pairSentence('Lead', 'Peer', 'answer', 'none')).toBe(
+      'Lead only answers Peer, which cannot message it',
+    )
+    expect(pairSentence('Lead', 'Peer', 'none', 'answer')).toBe(
+      'Peer only answers Lead, which cannot message it',
+    )
+    expect(pairSentence('Lead', 'Peer', 'none', 'none')).toBe(null)
+    expect(onlyAnswersLabel('Peer', 'Lead')).toBe('Peer only answers Lead')
+    expect(onlyAnswersLabel('Other Teams', 'Lead')).toBe('Other Teams only answer Lead')
   })
 })
 

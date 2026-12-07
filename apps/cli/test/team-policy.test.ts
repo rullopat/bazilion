@@ -79,6 +79,68 @@ test('team policy sets the mode and adds or removes edges by member name or outs
   expect((await server.cli(['team', 'policy', 'mode', 'ops', 'closed'])).exitCode).not.toBe(0)
 })
 
+test('team policy allow --answers-only lets a member only answer, and a template file keeps it', async () => {
+  await ok(['agent-template', 'create', 'worker', '--model', 'lmstudio:test-model'])
+  await ok(['team', 'add', 'desk'])
+  const lead = extractAgentId(
+    await ok(['agent', 'spawn', '--template', 'worker', '--team', 'desk', '--name', 'lead']),
+  )
+  const peer = extractAgentId(
+    await ok(['agent', 'spawn', '--template', 'worker', '--team', 'desk', '--name', 'peer']),
+  )
+  await ok(['team', 'policy', 'mode', 'desk', 'restricted'])
+  await ok(['team', 'policy', 'allow', 'desk', 'lead', 'peer'])
+  expect(await ok(['team', 'policy', 'allow', 'desk', 'peer', 'lead', '--answers-only'])).toContain(
+    'allowed peer -> lead, in answer only',
+  )
+  expect((await policy('desk')).edges).toEqual(
+    expect.arrayContaining([
+      { from: lead, to: peer },
+      { from: peer, to: lead, answersOnly: true },
+    ]),
+  )
+  const shown = await ok(['team', 'policy', 'show', 'desk'])
+  expect(shown).toMatch(/from\s+to\s+may send/)
+  expect(shown).toMatch(/lead\s+peer\s+any message/)
+  expect(shown).toMatch(/peer\s+lead\s+answers only/)
+  expect(await ok(['team', 'policy', 'allow', 'desk', 'peer', 'lead', '--answers-only'])).toContain(
+    'peer -> lead is already allowed, in answer only',
+  )
+
+  // The peer writes to the lead only in answer.
+  const refused = await server.cli(['send', peer, lead, 'May I start?'])
+  expect(refused.exitCode).not.toBe(0)
+  expect(`${refused.stdout}${refused.stderr}`).toContain('peer can only answer lead')
+
+  // A Team saved as a template, and the template's file, keep what each connection allows.
+  await ok(['team-template', 'save', 'desk', 'desk-copy', '--name', 'Desk copy'])
+  expect(await ok(['team-template', 'show', 'desk-copy'])).toMatch(/1:peer\s+0:lead\s+answers only/)
+  const exported = JSON.parse(await ok(['team-template', 'export', 'desk-copy'])) as {
+    edges: unknown[]
+  }
+  expect(exported.edges).toEqual(
+    expect.arrayContaining([
+      { from: 0, to: 1 },
+      { from: 1, to: 0, answersOnly: true },
+    ]),
+  )
+  await ok(['team-template', 'import', file('desk.json', { ...exported, id: 'desk-again' })])
+  const again = JSON.parse(
+    await ok(['team-template', 'show', 'desk-again', '--json']),
+  ) as TeamTemplate
+  expect(again.edges).toEqual(exported.edges)
+
+  // Allowed again without the switch, it is for any message.
+  expect(await ok(['team', 'policy', 'allow', 'desk', 'peer', 'lead'])).toContain(
+    'allowed peer -> lead',
+  )
+  expect((await policy('desk')).edges).toEqual(expect.arrayContaining([{ from: peer, to: lead }]))
+  expect(await ok(['team', 'policy', 'deny', 'desk', 'peer', 'lead'])).toContain(
+    'removed peer -> lead',
+  )
+  expect((await policy('desk')).edges).toEqual([{ from: lead, to: peer }])
+})
+
 test('team-template create, import, export, spawn, save and rm cover the template lifecycle', async () => {
   await ok(['agent-template', 'create', 'worker', '--model', 'lmstudio:test-model'])
   expect(await ok(['team-template', 'create', 'empty', '--name', 'Empty'])).toContain(

@@ -237,6 +237,8 @@ export interface AgentContact {
   template: string
   /** Team Policy lets the turn's Agent message it now. */
   canMessage: boolean
+  /** It does, in answer only: one message for each message this one sent the turn's Agent. */
+  answersOnly?: boolean
 }
 
 /** A teammate an Agent adds with `agent_create`; the daemon binds it to the Agent's Team. */

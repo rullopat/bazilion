@@ -161,8 +161,8 @@ Off until you turn them on, device by device ([phone and tablet](phone.md#notifi
 - **Telegram:** everyone on the allowed list drives Agents with your rights (only you approve
   commands and change the list), and everyone in the group can read the topics
   ([Telegram](telegram.md)).
-- **Team Policy** limits which Agents may message which ([Team Policy](team-policy.md)); it does
-  not limit files.
+- **Team Policy** limits which Agents may message which, and which may only answer
+  ([Team Policy](team-policy.md)); it does not limit files.
 
 ## Secrets in conversations
 
