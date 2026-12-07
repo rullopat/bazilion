@@ -15,6 +15,9 @@ beforeEach(() => {
   process.env.BAZILION_HOME = home
   process.env.BAZILION_SCHEDULER = 'off'
   vi.resetModules()
+  // The feed is pinned for the process (lib/live.ts), beyond a reset of the modules: each test's
+  // home gets a feed of its own, as each daemon has.
+  delete (globalThis as unknown as Record<symbol, unknown>)[Symbol.for('bazilion.live.feed')]
 })
 
 afterEach(async () => {
@@ -129,6 +132,51 @@ test('the event stream sends the current state, then a question the moment it is
   expect(activity?.type === 'activity' && activity.agents[0]?.questions).toBe(1)
 
   turn.abort()
+  controller.abort()
+  await vi.waitFor(() => expect(liveFeed().listeners).toBe(0))
+})
+
+test('a change of the lists that is undone at once still tells the pages: they may have loaded in between', async () => {
+  const { app, auth } = await fixture()
+  const { getCtx } = await import('../../src/lib/ctx.ts')
+  const { liveFeed } = await import('../../src/lib/live.ts')
+  const { signalLiveChange } = await import('../../src/lib/live-signal.ts')
+  const { rosterRevision } = await import('../../src/lib/activity.ts')
+  const { db } = getCtx()
+  const controller = new AbortController()
+  const response = await app.request('/api/events', { headers: auth, signal: controller.signal })
+  const body = response.body
+  if (!body) throw new Error('no body')
+
+  const rosters = (events: LiveEvent[]) =>
+    events.flatMap((event) => (event.type === 'activity' ? [event.roster] : []))
+  let moved = false
+  const digest = rosterRevision(db)
+  const events = await readEvents(body, (seen) => {
+    if (!moved && seen.length === 2) {
+      moved = true
+      // As two writes through the API do, the second before the feed has looked at the first.
+      db.raw.run("UPDATE agents SET name = 'Mira the Second' WHERE id = 'agent'")
+      signalLiveChange()
+      db.raw.run("UPDATE agents SET name = 'Mira' WHERE id = 'agent'")
+      signalLiveChange()
+    }
+    return new Set(rosters(seen)).size > 1
+  })
+  // The lists are what they were, and the revision is another one.
+  expect(rosterRevision(db)).toBe(digest)
+  const [first, second] = rosters(events)
+  expect(first).toMatch(new RegExp(`^${digest}\\.\\d+$`))
+  expect(second).toMatch(new RegExp(`^${digest}\\.\\d+$`))
+  expect(second).not.toBe(first)
+  // What nobody changed makes no other revision, however often it is asked.
+  expect(liveFeed().roster()).toBe(second)
+  expect(liveFeed().roster()).toBe(second)
+  const activity = (await (await app.request('/api/activity', { headers: auth })).json()) as {
+    roster: string
+  }
+  expect(activity.roster).toBe(second)
+
   controller.abort()
   await vi.waitFor(() => expect(liveFeed().listeners).toBe(0))
 })

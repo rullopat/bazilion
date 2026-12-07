@@ -39,11 +39,14 @@ export const ToTheEnd = memo(function ToTheEnd({
   ref,
   log,
   atEnd,
+  join,
 }: {
   ref: Ref<ToTheEndHandle>
   log: RefObject<HTMLElement | null>
-  /** Whether the reader is at the end, which the transcript then follows; set here to go there. */
+  /** Whether the reader is at the end, which the transcript then follows. */
   atEnd: RefObject<boolean>
+  /** The reader follows the end from now (`useFollowTheEnd`): the way there says so. */
+  join: () => void
 }) {
   const [shown, setShown] = useState(NOTHING)
   /** How many messages the transcript has, and how many of them the reader has been past. */
@@ -150,7 +153,7 @@ export const ToTheEnd = memo(function ToTheEnd({
     } else {
       // From here on they follow the end, also while the transcript is on its way there: what
       // comes in meanwhile is not left below them.
-      atEnd.current = true
+      join()
       element.scrollTo({ top: element.scrollHeight, behavior: 'smooth' })
       watchTheWay(element)
     }

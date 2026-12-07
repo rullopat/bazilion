@@ -1599,6 +1599,26 @@ test('what a reader opens at the end of a conversation stays where it is, and th
       await pw(step).toHaveCount(1)
       await pw(way).toHaveCount(0)
       expect(await page.evaluate(LEFT)).toBeLessThan(2)
+
+      // Opened again, and something sent before the page has drawn anything in between, as a
+      // busy computer has it: what they sent is at the end, and they with it. The step they
+      // opened a moment before is no reason to leave their own message below them.
+      await page.getByPlaceholder('Message Teller').fill('Thanks, that is all.')
+      await page.evaluate(`(() => {
+        document.querySelector('[role="log"] li > button[aria-expanded="false"]').click()
+        document
+          .querySelector('textarea[placeholder="Message Teller"]')
+          .dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))
+      })()`)
+      await pw(log).toContainText('Noted. Tell me what you would like me to do next.', {
+        timeout: 20_000,
+      })
+      await pw(log).toHaveAttribute('aria-busy', 'false', { timeout: 20_000 })
+      await pw(opened).toHaveCount(1)
+      await page.waitForTimeout(300)
+      await pw(page.getByRole('button', { name: /new message/ })).toHaveCount(0)
+      await pw(way).toHaveCount(0)
+      expect(await page.evaluate(LEFT)).toBeLessThan(2)
       expect(session.problems).toEqual([])
     },
     // A window in which thirty lines are more than a view.
