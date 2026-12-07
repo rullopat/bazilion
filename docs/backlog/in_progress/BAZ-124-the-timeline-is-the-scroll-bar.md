@@ -34,8 +34,8 @@ now does what a scroll bar does. Put in 0.84.0 the same day.
   keeps the conversation still, whatever is written below. At the end, which the conversation
   follows, it counts from the end as it is now, so small moves up add up to leaving it.
 - **Pointing** says what a mark is when the pointer is on it, no longer the nearest mark from
-  anywhere on the rail: what is shown is what a press would choose.
-- **The wheel over the bar** scrolls the conversation.
+  anywhere on the rail: what is shown is what a press would choose. The wheel over the bar
+  scrolls the conversation.
 - **Following the end** hears every scroll (`lib/transcript-scroll.ts`), as with the browser's
   bar, and the rail writes it in one place only: going to a mark leaves the end, unless the
   mark comes no further up than the end is. The round button hears a press or the wheel on the
@@ -44,14 +44,12 @@ now does what a scroll bar does. Put in 0.84.0 the same day.
 
 ## Checks
 
-`timeline-bar.test.ts` (the handle's way and the conversation's, a handle kept longer than its
-share, a rail its handle fills, the mark under a pointer). In the browser: no bar of the
-browser's with the timeline and one without it or on a phone; the handle's length and place;
-pointing and a press beside the marks; a drag, past the end of the rail too; a mark under the
-handle chosen or left; the wheel; the latest mark at the end; the shortest handle in a low
-window. While a reply is written: the handle held at the end, dragged up, held by a hand that
-trembles, and taken twice on the round button's way. Each of the five rules behind these was
-switched off once, and its check failed.
+`timeline-bar.test.ts` (the numbers). In the browser: no bar of the browser's with the timeline
+and one without it or on a phone; the handle's length and place; pointing and a press beside
+the marks; a drag; a mark under the handle chosen or left; the wheel; the latest mark at the
+end; the shortest handle. While a reply is written: the handle held at the end, dragged up,
+held by a hand that trembles, and taken twice on the round button's way. Each rule behind these
+was switched off once, and its check failed.
 
 ## Limits
 
