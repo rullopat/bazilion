@@ -292,3 +292,41 @@ test('saved messages keep the time they were written (BAZ-101)', () => {
     { type: 'assistant', content: 'hello', at: 2_000 },
   ])
 })
+
+test('steps are as old as the message that asked for them, saved and while more of them come in', () => {
+  const kept: ProviderMessage[] = [
+    // What a summary kept can start with the Agent at work: no words of its own, only a call.
+    {
+      role: 'assistant',
+      content: '',
+      at: 5_000,
+      toolCalls: [{ id: 'r', name: 'read', arguments: '{}' }],
+    },
+    { role: 'tool', content: 'ok', toolCallId: 'r', toolName: 'read', at: 5_200 },
+    { role: 'assistant', content: 'No theme handling yet.', at: 6_000 },
+  ]
+  const entries = projectMessages(kept)
+  expect(entries[0]).toMatchObject({ type: 'tool', at: 5_000 })
+  // The block they are drawn as says so too: the line of a day can stand above it.
+  expect(groupEntries(entries)[0]).toMatchObject({ type: 'work', index: 0, at: 5_000 })
+  // Output and steps that join the box later leave its time as it is.
+  const running = upsertToolProgress(entries, { id: 'r', name: 'read', output: 'reading' })
+  expect(running[0]).toMatchObject({ type: 'tool', at: 5_000 })
+  const more = applyEvent(entries.slice(0, 1), {
+    type: 'tool_call',
+    id: 's',
+    name: 'bash',
+    arguments: '{}',
+  })
+  expect(more[0]).toMatchObject({ type: 'tool', at: 5_000 })
+  // A message from before times were kept has none, and neither have its steps.
+  const untimed = projectMessages(kept.map(({ at: _at, ...message }) => message))
+  expect(untimed[0]).toEqual({
+    type: 'tool',
+    items: [
+      { kind: 'call', id: 'r', name: 'read', body: '{}' },
+      { kind: 'result', id: 'r', name: 'read', body: 'ok' },
+    ],
+  })
+  expect(groupEntries(untimed)[0]).not.toHaveProperty('at')
+})

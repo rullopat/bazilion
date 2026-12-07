@@ -24,10 +24,10 @@ import { useActivityRefresh, useAgentState } from '../../lib/activity'
 import { useFindInTranscript } from '../../lib/find-in-transcript'
 import { NEW_CONVERSATION_EVENT } from '../../lib/shortcuts'
 import {
-  isAtEnd,
   markArrived,
   placeKey,
   TAIL_MESSAGE,
+  useFollowTheEnd,
   useTranscriptPlace,
 } from '../../lib/transcript-scroll'
 import { useWorkspaceOptional } from '../workspace/context'
@@ -217,11 +217,8 @@ function AgentChat({
     },
   })
 
-  // Follow new output while the reader is at the bottom; leave them alone once they scroll up.
-  useLayoutEffect(() => {
-    const log = logRef.current
-    if (log && nearBottomRef.current) log.scrollTop = log.scrollHeight
-  })
+  // Follow new output while the reader is at the end; leave them alone once they go up.
+  const transcriptMoved = useFollowTheEnd(logRef, nearBottomRef)
 
   // What another source added is marked for a moment. A reader who had scrolled up stays where
   // they are, with a way down to it (ToTheEnd), which hears how many messages there are. Those
@@ -376,9 +373,7 @@ function AgentChat({
       <div className="flex min-h-0 flex-1">
         <div
           ref={logRef}
-          onScroll={(event) => {
-            nearBottomRef.current = isAtEnd(event.currentTarget)
-          }}
+          onScroll={transcriptMoved}
           role="log"
           aria-label={`Conversation with ${agentName}`}
           aria-live="polite"

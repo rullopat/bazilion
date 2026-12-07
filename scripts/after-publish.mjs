@@ -102,8 +102,25 @@ function portOpen(port) {
   })
 }
 
+/**
+ * Several views of text, for a prompt that says "at length": sent a few lines at a time, as a
+ * model's words reach a page, so that a release's own checks can watch a page while it is written.
+ */
+const AT_LENGTH = [
+  ...Array.from(
+    { length: 40 },
+    (_, i) => `Paragraph ${i}. ${'A line of the long answer the stand-in writes out. '.repeat(6)}`,
+  ),
+  'The long answer ends here.',
+]
+  .join('\n\n')
+  .split(/(?<=\s)/)
+/** How many of its words reach the page together. */
+const AT_LENGTH_WORDS = 60
+
 // The stand-in model: LM Studio's listing and one streamed reply. A prompt that says "slowly"
-// is answered a piece at a time, so that a reader can leave in the middle.
+// is answered a piece at a time, so that a reader can leave in the middle; one that says "at
+// length", with AT_LENGTH.
 const model = createServer((request, response) => {
   if (request.method === 'GET' && request.url === '/api/v1/models') {
     request.resume()
@@ -131,6 +148,21 @@ const model = createServer((request, response) => {
     response.writeHead(200, { 'content-type': 'text/event-stream' })
     const last = JSON.parse(body).messages?.at(-1)
     const asked = typeof last?.content === 'string' ? last.content : JSON.stringify(last?.content)
+    if (asked?.includes('at length')) {
+      let next = 0
+      response.write(chunk({ role: 'assistant', content: '' }))
+      const timer = setInterval(() => {
+        if (next < AT_LENGTH.length) {
+          response.write(chunk({ content: AT_LENGTH.slice(next, next + AT_LENGTH_WORDS).join('') }))
+          next += AT_LENGTH_WORDS
+        } else {
+          clearInterval(timer)
+          response.end(end)
+        }
+      }, 40)
+      response.on('close', () => clearInterval(timer))
+      return
+    }
     if (!asked?.includes('slowly')) {
       response.end(`${chunk({ role: 'assistant', content: REPLY })}${end}`)
       return

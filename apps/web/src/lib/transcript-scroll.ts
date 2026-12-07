@@ -10,7 +10,7 @@
 // started elsewhere (older messages were summarized since) is not kept: its message is no longer
 // where it was counted.
 
-import { type RefObject, useEffect, useLayoutEffect, useRef } from 'react'
+import { type RefObject, useCallback, useEffect, useLayoutEffect, useRef } from 'react'
 
 /** A reader at the end follows new output; otherwise they are at a line or a message. */
 export type TranscriptPlace =
@@ -41,16 +41,123 @@ export function placeKey(agentId: string, conversationId: string | null): string
   return `${agentId}:${conversationId ?? ''}`
 }
 
+/**
+ * A browser places a view to a part of a pixel and tells sizes in whole ones: less than this is
+ * neither a move nor a distance.
+ */
+const ROUNDING_PX = 1
+
+/** How far the end of `log` is below its view. */
+const below = (log: HTMLElement) => log.scrollHeight - log.scrollTop - log.clientHeight
+
 export function isAtEnd(log: HTMLElement): boolean {
-  return log.scrollHeight - log.scrollTop - log.clientHeight < AT_END_PX
+  return below(log) < AT_END_PX
 }
 
 /**
- * The end is more than a view away: far enough for the reader to be offered the way back. The
- * measure is the view itself, so a tall window and a phone each decide by what they show.
+ * Whether the reader follows the end, now that the transcript has moved from `lastTop`.
+ * - Going up is leaving it, by however little: what comes in must not take them back down. Only
+ *   a view that went up with the end itself (what was below it is gone) has left nothing.
+ * - Otherwise they follow it once they are there (`isAtEnd`), and until then keep what they
+ *   had: on their way after pressing the way down, or put at an end below which more has
+ *   already been laid out.
  */
-export function isFarFromEnd(log: HTMLElement): boolean {
-  return log.scrollHeight - log.scrollTop - log.clientHeight > log.clientHeight
+export function followsAfterMove(log: HTMLElement, lastTop: number, following: boolean): boolean {
+  if (log.scrollTop < lastTop - ROUNDING_PX) return below(log) < ROUNDING_PX
+  return isAtEnd(log) || following
+}
+
+/**
+ * Where the transcript is taken to be after a move from `lastTop`, for the next move to be
+ * compared with. Never past the end: a view pulled past it and let go comes back without the
+ * reader going up. A step up too small to count is kept, for the next one to add to.
+ */
+export function topAfterMove(log: HTMLElement, lastTop: number): number {
+  const top = Math.min(log.scrollTop, log.scrollHeight - log.clientHeight)
+  return top < lastTop && top >= lastTop - ROUNDING_PX ? lastTop : top
+}
+
+/** What a reader opens and closes inside a conversation: an Agent's steps, one step, a summary. */
+const OPENS = '[aria-expanded], summary'
+
+/**
+ * Keeps `log` at its end while `following` says the reader is there, and `following` right as
+ * the transcript moves; returns what the log's `onScroll` calls. Call it after
+ * `useTranscriptPlace`, so that a place put back is not left for the end.
+ *
+ * The end is gone to when the caller is drawn, and whenever the conversation or its view
+ * changes its size: much of what makes it taller comes after the caller was drawn (a reply's
+ * words, which are parsed when the page has time; a picture that loads) and would stay below
+ * the end. What the reader opens or closes themselves is not followed: they read there, and
+ * have left the end when it is no longer in reach.
+ */
+export function useFollowTheEnd(
+  log: RefObject<HTMLElement | null>,
+  following: RefObject<boolean>,
+): () => void {
+  const lastTop = useRef(0)
+  /** The reader has just opened or closed something: the change of size that comes is theirs. */
+  const theirs = useRef(false)
+
+  const moved = useCallback(() => {
+    const element = log.current
+    if (!element) return
+    following.current = followsAfterMove(element, lastTop.current, following.current)
+    lastTop.current = topAfterMove(element, lastTop.current)
+    // While the end is followed there is no place for the browser to keep, and its keeping of
+    // one (scroll anchoring) moves the view up when something above it shrinks: a reader going
+    // up, as far as anybody can tell.
+    const anchor = following.current ? 'none' : ''
+    if (element.style.overflowAnchor !== anchor) element.style.overflowAnchor = anchor
+  }, [log, following])
+
+  const follow = useCallback(() => {
+    const element = log.current
+    if (!element || theirs.current || !following.current) return
+    // A move up of theirs that has not been heard of yet is theirs to keep.
+    moved()
+    if (!following.current) return
+    element.scrollTop = element.scrollHeight
+    lastTop.current = topAfterMove(element, element.scrollTop)
+  }, [log, following, moved])
+
+  useLayoutEffect(follow)
+
+  useEffect(() => {
+    const element = log.current
+    if (!element) return
+    let frame = 0
+    const opened = (event: MouseEvent) => {
+      const control = event.target instanceof Element ? event.target.closest(OPENS) : null
+      if (!control || !element.contains(control)) return
+      theirs.current = true
+      // Their click changes the size at the next layout, or not at all.
+      window.cancelAnimationFrame(frame)
+      frame = window.requestAnimationFrame(() => {
+        frame = window.requestAnimationFrame(() => {
+          theirs.current = false
+        })
+      })
+    }
+    const resized = new ResizeObserver(() => {
+      if (theirs.current) {
+        theirs.current = false
+        following.current = isAtEnd(element)
+      }
+      follow()
+    })
+    // Before the control's own handler, so that what it draws is already known to be theirs.
+    element.addEventListener('click', opened, true)
+    resized.observe(element)
+    if (element.firstElementChild) resized.observe(element.firstElementChild)
+    return () => {
+      element.removeEventListener('click', opened, true)
+      resized.disconnect()
+      window.cancelAnimationFrame(frame)
+    }
+  }, [log, following, follow])
+
+  return moved
 }
 
 /** Where the reader is in `log`. */
