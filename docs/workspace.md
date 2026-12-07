@@ -149,7 +149,8 @@ focus. An earlier conversation you are reading has its timeline too.
 
 The timeline is the conversation's scroll bar, and the only one beside it: drag the handle, or
 press the rail beside the handle and the marks, and the handle comes to the pointer. A press
-that starts on a mark and leaves it drags the handle too. The wheel scrolls the conversation
+that starts on a mark and leaves it drags the handle too. Held still, the handle keeps the
+conversation where it is while a reply is written below. The wheel scrolls the conversation
 over the timeline as over the text, and the keys and a finger scroll it as in any page.
 **Timeline** in the conversation menu hides it and brings it back, for this browser. Hidden, and
 on a phone, which does not show it, the conversation has the browser's own scroll bar. A

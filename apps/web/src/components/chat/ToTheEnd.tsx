@@ -102,15 +102,17 @@ export const ToTheEnd = memo(function ToTheEnd({
 
   // On its way to the end after the button was pressed, the transcript follows it already. A
   // reader who stops it on the way (the wheel, a finger put down, the scroll bar taken) is where
-  // they stopped, and follows nothing from there.
+  // they stopped, and follows nothing from there. The scroll bar may be the timeline, which
+  // stands beside the transcript in the same row: what happens there is heard in the row.
   const onTheWay = useRef<(() => void) | null>(null)
   useEffect(() => () => onTheWay.current?.(), [])
   function watchTheWay(element: HTMLElement) {
     onTheWay.current?.()
+    const row = element.parentElement ?? element
     const over = () => {
-      element.removeEventListener('wheel', stopped)
-      element.removeEventListener('touchstart', stopped)
-      element.removeEventListener('pointerdown', stopped)
+      row.removeEventListener('wheel', stopped)
+      row.removeEventListener('touchstart', stopped)
+      row.removeEventListener('pointerdown', stopped)
       element.removeEventListener('scroll', arrived)
       onTheWay.current = null
     }
@@ -122,9 +124,9 @@ export const ToTheEnd = memo(function ToTheEnd({
     const arrived = () => {
       if (isAtEnd(element)) over()
     }
-    element.addEventListener('wheel', stopped, { passive: true })
-    element.addEventListener('touchstart', stopped, { passive: true })
-    element.addEventListener('pointerdown', stopped)
+    row.addEventListener('wheel', stopped, { passive: true })
+    row.addEventListener('touchstart', stopped, { passive: true })
+    row.addEventListener('pointerdown', stopped)
     element.addEventListener('scroll', arrived, { passive: true })
     onTheWay.current = over
   }

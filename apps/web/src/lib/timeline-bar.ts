@@ -15,14 +15,12 @@ export function gone(scrollTop: number, total: number, view: number): number {
 }
 
 /**
- * How far down a conversation is scrolled when its handle stands `top` pixels down the rail. The
- * handle's way along the rail is the view's way along the conversation, so a handle that is
- * kept longer than the view's share still reaches both ends. A rail its handle fills has no way
- * to go, and says nothing (`null`): the conversation stays where it is.
+ * How far the conversation goes for each pixel its handle goes along the rail: the handle's way
+ * along the rail is the view's way along the conversation, so a handle that is kept longer than
+ * the view's share still reaches both ends. A rail its handle fills has no way to go, and says
+ * nothing (`null`): the conversation stays where it is.
  */
-export function scrolledTo(at: {
-  /** Where the handle's top is on the rail. */
-  top: number
+export function perPixel(at: {
   /** How long the rail is, and the handle on it. */
   rail: number
   handle: number
@@ -32,7 +30,7 @@ export function scrolledTo(at: {
 }): number | null {
   const way = at.rail - at.handle
   if (way <= 0) return null
-  return Math.min(1, Math.max(0, at.top / way)) * Math.max(0, at.total - at.view)
+  return Math.max(0, at.total - at.view) / way
 }
 
 /**
