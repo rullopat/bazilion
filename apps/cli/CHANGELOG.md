@@ -1,5 +1,15 @@
 # bazilion
 
+## 0.83.1
+
+### Patch Changes
+
+- [#196](https://github.com/rullopat/bazilion/pull/196) [`e137347`](https://github.com/rullopat/bazilion/commit/e137347153515fab5943234e11423c54a98140e6) Thanks [@rullopat](https://github.com/rullopat)! - Fixed: **a conversation stays at its end while a reply is written, and lets you go up.** Since 0.80.0 a reply's words are laid out a moment after the rest of the conversation is drawn, so that a long conversation stays quick. When a reply came in a few lines at a time, as it does from a fast model, that moment was enough: the conversation had already gone to what was its end, the new lines came in below it, and Bazilion took that for you scrolling up and stopped following. You were left in the middle of the reply, or a few lines short of its end, without having touched anything. The conversation now goes to its end whenever it gets longer while you are there, whatever made it longer and whenever it is drawn. Nothing takes you back down while you scroll up, so you can leave the end while a reply is written, at any pace. What you open yourself at the end of a conversation (an Agent's steps, one step, a summary) stays where you opened it instead of being followed, and the round button offers the way to the end.
+
+- [#196](https://github.com/rullopat/bazilion/pull/196) [`e137347`](https://github.com/rullopat/bazilion/commit/e137347153515fab5943234e11423c54a98140e6) Thanks [@rullopat](https://github.com/rullopat)! - Fixed: **the line that says the day stands above an Agent's steps.** A summarized conversation opens with what the summary kept, and when that starts with the Agent at work, the line (**Today**, a weekday, a date) stood under the first block of steps, between them and the words that followed. The same happened wherever a day started with steps. The line was put before the first message that has a time, and steps had none: they now have the time of the message that asked for them. This was a limit of 0.83.0.
+
+- [#196](https://github.com/rullopat/bazilion/pull/196) [`e137347`](https://github.com/rullopat/bazilion/commit/e137347153515fab5943234e11423c54a98140e6) Thanks [@rullopat](https://github.com/rullopat)! - Fixed: **the round button that takes you back down a conversation shows as soon as you scroll up.** It showed only once the end was more than a whole view away: in a window of ordinary height that is a long way, so going back a few messages never brought it up, and a conversation shorter than two views never showed it at all. It now shows as soon as the end is more than a couple of lines below you, and stays until you are back there or press it. With messages that came in below you it says how many, as before.
+
 ## 0.83.0
 
 ### Minor Changes
