@@ -16,6 +16,13 @@ export interface Step {
   tools?: ToolCall[]
   /** Hold the reply back this long, so a turn stays in progress. */
   delay?: number
+  /**
+   * Send the text a piece at a time, this many milliseconds apart, as a model writes it.
+   * Without it the whole text is one piece.
+   */
+  every?: number
+  /** How many words to a piece (three unless said): a connection often hands over many at once. */
+  words?: number
 }
 
 export interface Script {
@@ -137,7 +144,9 @@ export async function startModelServer(
       const reply = answer(scripts, body.messages ?? [], wakes)
       const chunk = (delta: unknown, finishReason: string | null = null) =>
         `data: ${JSON.stringify({ id: 'stand-in', object: 'chat.completion.chunk', model: body.model, choices: [{ index: 0, delta, finish_reason: finishReason }] })}\n\n`
-      let out = chunk({ role: 'assistant', content: reply.text ?? '' })
+      // A text that is written piece by piece starts empty: its pieces follow.
+      const pieces = reply.every ? (reply.text ?? '').split(/(?<=\s)/) : []
+      let out = chunk({ role: 'assistant', content: pieces.length > 0 ? '' : (reply.text ?? '') })
       const tools = reply.tools ?? []
       tools.forEach((tool, index) => {
         out += chunk({
@@ -159,7 +168,24 @@ export async function startModelServer(
       const send = () => {
         if (response.destroyed) return
         response.writeHead(200, { 'content-type': 'text/event-stream' })
-        response.end(`${out}data: [DONE]\n\n`)
+        if (pieces.length === 0) return response.end(`${out}data: [DONE]\n\n`)
+        // A few words to a piece, then the rest of the answer (its end, what it used).
+        const size = reply.words ?? 3
+        const [first = '', ...rest] = out.split(/(?<=\n\n)/)
+        response.write(first)
+        let next = 0
+        const more = () => {
+          if (response.destroyed) return
+          if (next >= pieces.length) return response.end(`${rest.join('')}data: [DONE]\n\n`)
+          response.write(chunk({ content: pieces.slice(next, next + size).join('') }))
+          next += size
+          const timer = setTimeout(() => {
+            held.delete(timer)
+            more()
+          }, reply.every)
+          held.add(timer)
+        }
+        more()
       }
       if (!reply.delay) return send()
       const timer = setTimeout(() => {

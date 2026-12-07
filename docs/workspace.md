@@ -128,11 +128,17 @@ where you are. Nothing you are writing changes: the draft
 and its attachments stay, and an open **Edit** holds what arrives until you send or cancel it;
 sending it then replaces nothing, the new messages show, and your text stays in the field.
 
-Scrolled up, a round button over the end of the conversation takes you back down. It shows once
-the end is more than one view away, and whenever messages came in below you, whoever added them:
-it then says how many (**2 new messages ↓**) and goes to the first of them, and once more to the
-end. What counts as new is what arrived since you were last at the end, in this page; sending a
-message takes you to the end.
+At the end of a conversation you follow it: what comes in, a reply as it is written included,
+keeps you there. You leave the end by going up more than a couple of lines, and nothing takes you
+back down while you scroll up, also while a reply is written. What you open in the conversation
+(an Agent's steps, a summary) stays where you opened it: when that puts the end out of view, you
+have left it too.
+
+Scrolled up, a round button over the end of the conversation takes you back down. It shows as
+soon as the end is more than a couple of lines below you and stays until you are back there or
+press it. When messages came in below you, whoever added them, it says how many
+(**2 new messages ↓**) and goes to the first of them, and once more to the end. What counts as new is what arrived since you were last at the
+end, in this page; sending a message takes you to the end.
 
 At the right of a conversation, its **timeline** stands for all of it that is on the page, as a
 scrollbar does: a mark for each message of yours, a line where a day starts, a ring where

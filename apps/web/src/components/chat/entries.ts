@@ -31,7 +31,8 @@ export type RenderEntry =
       at?: number
     }
   | { type: 'assistant'; content: string; at?: number }
-  | { type: 'tool'; items: ToolItem[] }
+  /** Steps. `at`: when the message that made the first of them was written, once it is saved. */
+  | { type: 'tool'; items: ToolItem[]; at?: number }
   | { type: 'images'; images: ToolResultImage[] }
   | { type: 'result'; resultId: string }
   | { type: 'command_approval'; approval: CommandApproval }
@@ -132,10 +133,11 @@ export function projectMessages(
   start = 0,
 ): RenderEntry[] {
   const entries: RenderEntry[] = []
-  let openTool: { type: 'tool'; items: ToolItem[] } | null = null
-  const toolBox = () => {
+  let openTool: Extract<RenderEntry, { type: 'tool' }> | null = null
+  /** The open box of steps, or a new one, which is as old as the message that opens it. */
+  const toolBox = (at: number | undefined) => {
     if (!openTool) {
-      openTool = { type: 'tool', items: [] }
+      openTool = { type: 'tool', items: [], ...(at ? { at } : {}) }
       entries.push(openTool)
     }
     return openTool
@@ -168,14 +170,19 @@ export function projectMessages(
         })
       }
       for (const call of message.toolCalls ?? []) {
-        toolBox().items.push({ kind: 'call', id: call.id, name: call.name, body: call.arguments })
+        toolBox(message.at).items.push({
+          kind: 'call',
+          id: call.id,
+          name: call.name,
+          body: call.arguments,
+        })
       }
       if (message.stopped) {
         openTool = null
         entries.push({ type: 'stopped', reason: message.stopped })
       }
     } else if (message.role === 'tool') {
-      toolBox().items.push({
+      toolBox(message.at).items.push({
         kind: message.isError || /^error:/i.test(message.content) ? 'error' : 'result',
         id: message.toolCallId ?? '',
         name: message.toolName ?? '',
@@ -264,7 +271,14 @@ export type TranscriptBlock =
       index: number
       entry: Exclude<RenderEntry, { type: 'tool' } | { type: 'result' }>
     }
-  | { type: 'work'; index: number; items: ToolItem[]; resultIds: string[] }
+  | {
+      type: 'work'
+      index: number
+      items: ToolItem[]
+      resultIds: string[]
+      /** When the first of its steps was asked for, as far as the steps say (`at` of a box). */
+      at?: number
+    }
 
 export function groupEntries(entries: readonly RenderEntry[]): TranscriptBlock[] {
   const blocks: TranscriptBlock[] = []
@@ -275,8 +289,10 @@ export function groupEntries(entries: readonly RenderEntry[]): TranscriptBlock[]
         work = { type: 'work', index, items: [], resultIds: [] }
         blocks.push(work)
       }
-      if (entry.type === 'tool') work.items.push(...entry.items)
-      else work.resultIds.push(entry.resultId)
+      if (entry.type === 'tool') {
+        work.items.push(...entry.items)
+        if (work.at === undefined && entry.at) work.at = entry.at
+      } else work.resultIds.push(entry.resultId)
       return
     }
     work = null
@@ -320,7 +336,7 @@ export function upsertToolProgress(
     if (existing >= 0) items[existing] = progress
     else items.splice(call + 1, 0, progress)
     const next = [...entries]
-    next[i] = { type: 'tool', items }
+    next[i] = { ...entry, items }
     return next
   }
   return appendToolItem(entries, progress)
@@ -329,7 +345,7 @@ export function upsertToolProgress(
 function appendToolItem(entries: RenderEntry[], item: ToolItem): RenderEntry[] {
   const last = entries[entries.length - 1]
   if (last?.type === 'tool') {
-    return [...entries.slice(0, -1), { type: 'tool', items: [...last.items, item] }]
+    return [...entries.slice(0, -1), { ...last, items: [...last.items, item] }]
   }
   return [...entries, { type: 'tool', items: [item] }]
 }

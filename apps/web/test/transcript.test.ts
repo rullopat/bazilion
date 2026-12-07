@@ -114,3 +114,28 @@ test('outside the workspace the same transcript renders without its links', () =
   expect(html).not.toContain('Review changes')
   expect(html).not.toContain('See connections')
 })
+
+test('the line of a day stands above the steps the day starts with', () => {
+  // As a summarized conversation opens: with what the summary kept, here an Agent at work.
+  const kept: ProviderMessage[] = [
+    {
+      role: 'assistant',
+      content: '',
+      at: Date.UTC(2026, 11, 7, 12, 0),
+      toolCalls: [call('r1', 'read', { path: 'site/index.html' })],
+    },
+    { role: 'tool', toolCallId: 'r1', toolName: 'read', content: '<html>' },
+    { role: 'assistant', content: 'No theme handling yet.', at: Date.UTC(2026, 11, 7, 12, 1) },
+  ]
+  const html = renderToStaticMarkup(
+    createElement(TranscriptBlocks, { entries: projectMessages(kept), markdownReady: true }),
+  )
+  const day = html.indexOf('data-mark="day"')
+  const steps = html.indexOf('site/index.html')
+  const words = html.indexOf('No theme handling yet.')
+  expect(day).toBeGreaterThan(-1)
+  expect(steps).toBeGreaterThan(day)
+  expect(words).toBeGreaterThan(steps)
+  // One line for the day: the Agent's words after its steps are of the same day.
+  expect(html.split('data-mark="day"')).toHaveLength(2)
+})

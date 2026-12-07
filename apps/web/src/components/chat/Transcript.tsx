@@ -552,12 +552,15 @@ export function TranscriptBlocks({
       next++
     }
   }
-  // A line before the first message of each day, once the browser's time zone is known.
+  // A line before the first message of each day, once the browser's time zone is known. Steps
+  // are as old as the message that asked for them: a day that starts with steps (a summarized
+  // conversation opens with what was kept, which may be an Agent at work) has its line above them.
   let day: string | null = null
   for (const block of groupEntries(entries)) {
     flush(block.index)
-    const at =
-      markdownReady && block.type === 'entry' && 'at' in block.entry ? block.entry.at : undefined
+    const written =
+      block.type === 'work' ? block.at : 'at' in block.entry ? block.entry.at : undefined
+    const at = markdownReady ? written : undefined
     if (at && dayKey(at) !== day) {
       day = dayKey(at)
       out.push(<DayDivider key={`day-${block.index}`} at={at} />)
