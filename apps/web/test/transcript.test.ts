@@ -149,6 +149,59 @@ test('a refused reply says who did not reply, why, and what to do, for any provi
   expect(bare).not.toContain('<a ')
 })
 
+test('the fallback’s note says who did not reply, who answered, and who answers next', () => {
+  const refusal = { provider: 'ChatGPT', model: 'gpt-6.2-sol', reason: 'The usage limit.' }
+  const fireworks = { provider: 'Fireworks AI', model: 'auto' }
+  const html = inTheWorkspace(
+    createElement(TranscriptBlocks, {
+      entries: projectMessages([
+        { role: 'user', content: 'Draft the post' },
+        { role: 'assistant', content: '', failure: refusal, takenOverBy: fireworks },
+        { role: 'assistant', content: 'Here is a draft.', writtenBy: fireworks },
+      ]),
+      markdownReady: false,
+    }),
+  )
+  expect(html).toContain('ChatGPT (gpt-6.2-sol) did not reply:')
+  expect(html).toContain('The usage limit.')
+  expect(html).toContain('Fireworks AI (auto) answered instead.')
+  expect(html).toContain('The next message goes to gpt-6.2-sol again.')
+  expect(html).toMatch(/<a href="\/\?panel=agent"[^>]*>Fallback for this Agent<\/a>/)
+  // The reply carries the model that wrote it.
+  expect(html).toContain('Fireworks AI · auto')
+  expect(html).not.toContain('choose another model')
+})
+
+test('when the fallback fails too, the failure names both', () => {
+  const html = inTheWorkspace(
+    createElement(TranscriptBlocks, {
+      entries: projectMessages([
+        { role: 'user', content: 'Draft the post' },
+        {
+          role: 'assistant',
+          content: '',
+          failure: { provider: 'ChatGPT', model: 'gpt-6.2-sol', reason: 'The usage limit.' },
+          takenOverBy: { provider: 'Fireworks AI', model: 'auto' },
+        },
+        {
+          role: 'assistant',
+          content: '',
+          stopped: 'failed',
+          failure: { provider: 'Fireworks AI', model: 'auto', reason: 'No credential.' },
+          writtenBy: { provider: 'Fireworks AI', model: 'auto' },
+        },
+      ]),
+      markdownReady: false,
+    }),
+  )
+  expect(html).toMatch(/ChatGPT.*\(gpt-6\.2-sol\).* did not reply/)
+  expect(html).toContain('The usage limit.')
+  expect(html).toContain('The fallback, Fireworks AI (auto), did not reply either')
+  expect(html).toContain('No credential.')
+  expect(html).toMatch(/<a href="\/\?panel=agent"[^>]*>choose another model<\/a>/)
+  expect(html).not.toContain('answered instead')
+})
+
 test('the line of a day stands above the steps the day starts with', () => {
   // As a summarized conversation opens: with what the summary kept, here an Agent at work.
   const kept: ProviderMessage[] = [

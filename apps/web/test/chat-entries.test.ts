@@ -213,6 +213,117 @@ test('a reply the provider refused says why, the same from the history and live'
   expect(live).toEqual(saved)
 })
 
+const refusal = {
+  provider: 'ChatGPT',
+  model: 'gpt-6.2-sol',
+  reason: 'The usage limit has been reached.',
+}
+const fireworks = { provider: 'Fireworks AI', model: 'auto' }
+/** Entries without the times a live view stamps as text arrives. */
+const untimed = (entries: RenderEntry[]) =>
+  entries.map((entry) => {
+    if (entry.type !== 'assistant') return entry
+    const { at: _at, ...rest } = entry
+    return rest
+  })
+
+test('the fallback that took a refused reply over, and what it wrote, the same saved and live', () => {
+  const history: ProviderMessage[] = [
+    { role: 'user', content: 'Draft the post' },
+    { role: 'assistant', content: '', failure: refusal, takenOverBy: fireworks },
+    { role: 'assistant', content: 'Here is a draft.', writtenBy: fireworks },
+  ]
+  const saved = projectMessages(history)
+  expect(saved).toEqual([
+    { type: 'user', content: 'Draft the post' },
+    { type: 'fallback', failure: refusal, to: fireworks },
+    { type: 'assistant', content: 'Here is a draft.', by: fireworks },
+  ])
+  let live = applyEvent(projectMessages(history.slice(0, 1)), {
+    type: 'fallback',
+    failure: refusal,
+    to: fireworks,
+  })
+  live = applyEvent(live, { type: 'assistant_delta', delta: 'Here is ' })
+  live = applyEvent(live, { type: 'assistant_message', text: 'Here is a draft.' })
+  expect(untimed(live)).toEqual(saved)
+  // The next turn is the Agent's own again: its reply carries no chip.
+  const next = applyEvent([...live, { type: 'user', content: 'Thanks' }], {
+    type: 'assistant_message',
+    text: 'You are welcome.',
+  })
+  expect(next.at(-1)).toMatchObject({ type: 'assistant', content: 'You are welcome.' })
+  expect(next.at(-1)).not.toHaveProperty('by')
+})
+
+test('when the fallback fails at once, one block says both failures, saved and live', () => {
+  const fallbackFailure = {
+    provider: 'Fireworks AI',
+    model: 'auto',
+    reason: 'No credential for this model.',
+  }
+  const history: ProviderMessage[] = [
+    { role: 'user', content: 'Draft the post' },
+    { role: 'assistant', content: '', failure: refusal, takenOverBy: fireworks },
+    {
+      role: 'assistant',
+      content: '',
+      stopped: 'failed',
+      failure: fallbackFailure,
+      writtenBy: fireworks,
+    },
+  ]
+  const saved = projectMessages(history)
+  expect(saved).toEqual([
+    { type: 'user', content: 'Draft the post' },
+    { type: 'stopped', reason: 'failed', failure: fallbackFailure, before: refusal },
+  ])
+  const live = applyEvent(
+    applyEvent(projectMessages(history.slice(0, 1)), {
+      type: 'fallback',
+      failure: refusal,
+      to: fireworks,
+    }),
+    { type: 'error', error: 'Fireworks AI (auto) did not reply', failure: fallbackFailure },
+  )
+  expect(live).toEqual(saved)
+})
+
+test('a fallback that worked before it failed keeps its note above its work', () => {
+  const fallbackFailure = { provider: 'Fireworks AI', model: 'auto', reason: 'Overloaded.' }
+  const history: ProviderMessage[] = [
+    { role: 'user', content: 'Draft the post' },
+    { role: 'assistant', content: '', failure: refusal, takenOverBy: fireworks },
+    {
+      role: 'assistant',
+      content: 'Reading the notes.',
+      writtenBy: fireworks,
+      toolCalls: [{ id: 't1', name: 'read', arguments: '{"path":"notes.md"}' }],
+    },
+    { role: 'tool', toolCallId: 't1', toolName: 'read', content: 'notes' },
+    {
+      role: 'assistant',
+      content: '',
+      stopped: 'failed',
+      failure: fallbackFailure,
+      writtenBy: fireworks,
+    },
+  ]
+  expect(projectMessages(history).map((entry) => entry.type)).toEqual([
+    'user',
+    'fallback',
+    'assistant',
+    'tool',
+    'stopped',
+  ])
+  expect(projectMessages(history).at(-1)).toEqual({
+    type: 'stopped',
+    reason: 'failed',
+    failure: fallbackFailure,
+    before: refusal,
+  })
+})
+
 test('a compaction stands where its summary starts, and one that kept nothing at the end', () => {
   const mark = (index: number) => ({ index, summary: `up to ${index}`, tokensBefore: 9_000, at: 1 })
   const messages: ProviderMessage[] = [

@@ -1,10 +1,12 @@
 import type {
+  Ability,
   ImageRouteEntry,
   LocalProvidersResponse,
   ProviderConfigEntry,
 } from '@bazilion/api-types'
 import { ArrowLeft, Check, ChevronRight } from 'lucide-react'
 import { useMemo, useState } from 'react'
+import { ABILITY_NAMES } from '../../lib/abilities'
 import { api } from '../../lib/api'
 import { providerStatus } from '../../lib/model-facts'
 import { useResource } from '../../lib/use-resource'
@@ -40,29 +42,44 @@ function matches(provider: ProviderConfigEntry, query: string): boolean {
   )
 }
 
-/** Every provider, the most used and the local ones first; `onPick` opens the next step. */
+const ABILITIES = Object.keys(ABILITY_NAMES) as Ability[]
+
+/**
+ * Every provider, the most used and the local ones first; `onPick` opens the next step. With
+ * `byAbility`, each says what it gives, and chips narrow the list to the ones that give one.
+ */
 export function ProviderChooser({
   providers,
   expanded = false,
+  byAbility = false,
+  ability: startAbility,
   onPick,
 }: {
   providers: ProviderConfigEntry[]
   /** Show every provider at once instead of folding the long tail. */
   expanded?: boolean
+  /** Say what each provider gives, and offer to list those that give one ability. */
+  byAbility?: boolean
+  /** The ability the list starts on. */
+  ability?: Ability
   onPick: (provider: ProviderConfigEntry) => void
 }) {
   const [query, setQuery] = useState('')
+  const [ability, setAbility] = useState<Ability | null>(startAbility ?? null)
   const [showMore, setShowMore] = useState(expanded)
   const local = useResource(
     (signal) => api<LocalProvidersResponse>('/api/config/providers/local', { signal }),
     [],
   )
   const now = useMemo(() => Date.now(), [])
-  const visible = providers.filter((provider) => matches(provider, query))
+  const visible = providers.filter(
+    (provider) => matches(provider, query) && (!ability || provider.gives.includes(ability)),
+  )
   const group = (name: ProviderConfigEntry['group']) =>
     visible.filter((provider) => provider.group === name)
   const more = group('more')
-  const searching = query.trim().length > 0
+  // A search or an ability narrows the list enough to show it whole.
+  const searching = query.trim().length > 0 || ability !== null
 
   const tile = (provider: ProviderConfigEntry) => {
     const server = local.data?.servers.find((entry) => entry.id === provider.id)
@@ -92,6 +109,18 @@ export function ProviderChooser({
           >
             {sub}
           </span>
+          {byAbility && (
+            <span className="mt-1 flex flex-wrap gap-1">
+              {provider.gives.map((given) => (
+                <span
+                  key={given}
+                  className={`rounded-full border px-2 text-[0.6875rem] font-semibold leading-5 ${given === ability ? 'border-primary bg-primary text-primary-foreground' : 'border-primary/30 bg-accent/40 text-accent-foreground'}`}
+                >
+                  {ABILITY_NAMES[given]}
+                </span>
+              ))}
+            </span>
+          )}
         </span>
         {provider.listed ? (
           <Check className="size-4 shrink-0 text-success" aria-hidden="true" />
@@ -119,11 +148,33 @@ export function ProviderChooser({
         value={query}
         onChange={setQuery}
       />
+      {byAbility && (
+        <fieldset className="m-0 border-0 p-0">
+          <legend className="sr-only">Gives</legend>
+          <div className="flex flex-wrap gap-1.5">
+            {[null, ...ABILITIES].map((entry) => (
+              <button
+                key={entry ?? 'all'}
+                type="button"
+                aria-pressed={ability === entry}
+                onClick={() => setAbility(entry)}
+                className={`min-h-8 rounded-full border px-3 text-xs font-semibold transition-colors ${ability === entry ? 'border-primary bg-primary text-primary-foreground' : 'border-border bg-card text-foreground hover:bg-accent/40'}`}
+              >
+                {entry ? ABILITY_NAMES[entry] : 'All'}
+              </button>
+            ))}
+          </div>
+        </fieldset>
+      )}
       {section('Most used', group('popular'))}
       {section('On this computer', group('local'))}
       {(searching || showMore) && section('More', more)}
       {visible.length === 0 && (
-        <p className="m-0 text-sm text-muted-foreground">No provider matches “{query}”.</p>
+        <p className="m-0 text-sm text-muted-foreground">
+          {query.trim()
+            ? `No provider matches “${query}”${ability ? ` and gives ${ABILITY_NAMES[ability]}` : ''}.`
+            : 'No provider gives that.'}
+        </p>
       )}
       {!searching && !showMore && more.length > 0 && (
         <button
@@ -204,6 +255,7 @@ export function AddProviderDialog({
   providers,
   imageRoutes,
   start,
+  ability,
   onClose,
   onConnected,
   onOpenProvider,
@@ -212,6 +264,8 @@ export function AddProviderDialog({
   imageRoutes: ImageRouteEntry[]
   /** A provider to connect straight away, skipping the list. */
   start?: string
+  /** The ability the list starts on. */
+  ability?: Ability
   onClose: () => void
   /** Reload the page's data; the dialog waits for it before saying "connected". */
   onConnected: () => Promise<void>
@@ -273,6 +327,8 @@ export function AddProviderDialog({
     >
       <ProviderChooser
         providers={providers}
+        byAbility
+        {...(ability ? { ability } : {})}
         onPick={(picked) => (picked.listed ? onOpenProvider(picked.id) : setChosen(picked.id))}
       />
     </Dialog>
