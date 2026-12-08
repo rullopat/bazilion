@@ -3,6 +3,7 @@ import type {
   CompactionMark,
   EarlierPart,
   ProviderMessage,
+  ReplyFailure,
   ToolResultImage,
 } from '@bazilion/api-types'
 import { Link } from '@tanstack/react-router'
@@ -23,6 +24,7 @@ import { formatContext } from '../../lib/model-facts'
 import { AgentAvatar } from '../AgentAvatar'
 import { ResultTile } from '../files/ResultTile'
 import { useWorkspaceOptional } from '../workspace/context'
+import { WorkspaceLink } from '../workspace/WorkspaceLink'
 import { CommandApprovalCard } from './CommandApprovalCard'
 import { groupEntries, projectMessages, type RenderEntry, type TranscriptBlock } from './entries'
 import { type ProgressBoard, ProgressContext, progressBoard, sameBoard } from './Progress'
@@ -158,6 +160,42 @@ function TeammateMessage({ note, markdownReady }: { note: InboxNote; markdownRea
  * identity while a reply streams in after them.
  */
 export const Bubble = memo(MessageBubble)
+
+/**
+ * A reply the model's provider refused, the same for every provider: who did not reply, what the
+ * provider said, and what can be done about it, whatever the reason was.
+ */
+function ReplyFailed({ failure }: { failure: ReplyFailure }) {
+  const workspace = useWorkspaceOptional()
+  const who = failure.provider ?? 'The model'
+  return (
+    <div
+      role="note"
+      className="my-3 rounded-r-sm border-l-[3px] border-danger bg-danger/10 px-3 py-1.5 text-[0.92em] text-chocolate"
+    >
+      <p className="font-semibold text-danger">
+        {who}
+        {failure.model && <span className="font-normal"> ({failure.model})</span>} did not reply
+      </p>
+      {failure.reason && <p className="mt-0.5 whitespace-pre-wrap break-words">{failure.reason}</p>}
+      <p className="mt-1 text-[0.92em]">
+        Send your message again to retry, or{' '}
+        {workspace ? (
+          <WorkspaceLink
+            search={{ panel: 'agent', section: undefined }}
+            merge
+            className="font-semibold"
+          >
+            choose another model
+          </WorkspaceLink>
+        ) : (
+          'choose another model'
+        )}{' '}
+        for this Agent.
+      </p>
+    </div>
+  )
+}
 
 function MessageBubble({
   entry,
@@ -349,7 +387,9 @@ function MessageBubble({
         </div>
       )
     case 'stopped':
-      return (
+      return entry.reason === 'failed' && entry.failure ? (
+        <ReplyFailed failure={entry.failure} />
+      ) : (
         <p className="my-2 px-1 text-[0.85em] italic text-muted-foreground">
           {entry.reason === 'cancelled' ? 'Stopped.' : 'This reply failed.'}
         </p>

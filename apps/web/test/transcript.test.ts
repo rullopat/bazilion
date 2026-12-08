@@ -57,32 +57,35 @@ const history: ProviderMessage[] = [
   { role: 'assistant', content: 'Done.' },
 ]
 
+const workspace = {
+  agents,
+  teams: [team],
+  profiles: [],
+  teamTemplates: [],
+  agent: { agent: agents[0], team } as ResolvedAgent,
+  team,
+  conversationId: 'c1',
+  search: { agent: 'dev' },
+  speech: { speech: false, transcription: false },
+  requestsShown: false,
+  timeline: true,
+  setTimeline: () => {},
+}
+
+/** The markup of a transcript inside the workspace, where its links are. */
+function inTheWorkspace(blocks: ReactNode): string {
+  return renderToStaticMarkup(
+    // biome-ignore lint/correctness/noChildrenProp: createElement types want it in the props.
+    createElement(WorkspaceProvider, { value: workspace, children: blocks }),
+  )
+}
+
 function render(inWorkspace: boolean): string {
   const blocks = createElement(TranscriptBlocks, {
     entries: projectMessages(history),
     markdownReady: false,
   })
-  if (!inWorkspace) return renderToStaticMarkup(blocks)
-  return renderToStaticMarkup(
-    createElement(WorkspaceProvider, {
-      value: {
-        agents,
-        teams: [team],
-        profiles: [],
-        teamTemplates: [],
-        agent: { agent: agents[0], team } as ResolvedAgent,
-        team,
-        conversationId: 'c1',
-        search: { agent: 'dev' },
-        speech: { speech: false, transcription: false },
-        requestsShown: false,
-        timeline: true,
-        setTimeline: () => {},
-      },
-      // biome-ignore lint/correctness/noChildrenProp: createElement types want it in the props.
-      children: blocks,
-    }),
-  )
+  return inWorkspace ? inTheWorkspace(blocks) : renderToStaticMarkup(blocks)
 }
 
 test('a turn reads as steps in words, a hand-off card and the way to the diff', () => {
@@ -113,6 +116,37 @@ test('outside the workspace the same transcript renders without its links', () =
   expect(html).toContain('1 file written')
   expect(html).not.toContain('Review changes')
   expect(html).not.toContain('See connections')
+})
+
+test('a refused reply says who did not reply, why, and what to do, for any provider', () => {
+  const refused = (failure: NonNullable<ProviderMessage['failure']>, inWorkspace: boolean) => {
+    const blocks = createElement(TranscriptBlocks, {
+      entries: projectMessages([
+        { role: 'user', content: 'Go on' },
+        { role: 'assistant', content: '', stopped: 'failed', failure },
+      ]),
+      markdownReady: false,
+    })
+    return inWorkspace ? inTheWorkspace(blocks) : renderToStaticMarkup(blocks)
+  }
+  const html = refused(
+    { provider: 'ChatGPT', model: 'gpt-6.2-sol', reason: 'You have hit your usage limit.' },
+    true,
+  )
+  expect(html).toContain('ChatGPT')
+  expect(html).toContain('(gpt-6.2-sol)')
+  expect(html).toContain('did not reply')
+  expect(html).toContain('You have hit your usage limit.')
+  // The way to the Agent's model.
+  expect(html).toMatch(/<a href="\/\?panel=agent"[^>]*>choose another model<\/a>/)
+  expect(html).not.toContain('This reply failed.')
+
+  // A provider that said nothing, outside the workspace: no link, still who and what to do.
+  const bare = refused({ provider: 'LM Studio', reason: '' }, false)
+  expect(bare).toContain('LM Studio')
+  expect(bare).toContain('did not reply')
+  expect(bare).toContain('choose another model')
+  expect(bare).not.toContain('<a ')
 })
 
 test('the line of a day stands above the steps the day starts with', () => {

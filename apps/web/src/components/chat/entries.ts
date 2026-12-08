@@ -8,6 +8,7 @@ import type {
   CommandApproval,
   CompactionMark,
   ProviderMessage,
+  ReplyFailure,
   SessionEvent,
   ToolResultImage,
 } from '@bazilion/api-types'
@@ -38,8 +39,8 @@ export type RenderEntry =
   | { type: 'command_approval'; approval: CommandApproval }
   | { type: 'system'; content: string }
   | { type: 'error'; content: string }
-  /** A reply that ended there: stopped by the operator, or failed. */
-  | { type: 'stopped'; reason: 'cancelled' | 'failed' }
+  /** A reply that ended there: stopped by the operator, or failed, with why when it is known. */
+  | { type: 'stopped'; reason: 'cancelled' | 'failed'; failure?: ReplyFailure }
   /** Where the messages above were summarized to make room in the model's window. */
   | { type: 'compacted'; mark: CompactionMark }
   /** A compaction during the turn on screen; the turn's end replaces it with its divider. */
@@ -179,7 +180,11 @@ export function projectMessages(
       }
       if (message.stopped) {
         openTool = null
-        entries.push({ type: 'stopped', reason: message.stopped })
+        entries.push({
+          type: 'stopped',
+          reason: message.stopped,
+          ...(message.failure ? { failure: message.failure } : {}),
+        })
       }
     } else if (message.role === 'tool') {
       toolBox(message.at).items.push({
@@ -415,6 +420,9 @@ export function applyEvent(entries: RenderEntry[], event: SessionEvent): RenderE
     case 'error':
       // Stopping a turn is not an error: the conversation says where it stopped.
       if (event.error === 'cancelled') return [...entries, { type: 'stopped', reason: 'cancelled' }]
+      // A reply the provider refused reads as it will once the turn is over.
+      if (event.failure)
+        return [...entries, { type: 'stopped', reason: 'failed', failure: event.failure }]
       return [...entries, { type: 'error', content: `[error] ${event.error}` }]
     default:
       return entries

@@ -23,6 +23,8 @@ export interface Step {
   every?: number
   /** How many words to a piece (three unless said): a connection often hands over many at once. */
   words?: number
+  /** Refuse the request instead, with this status and message, as a provider's error says it. */
+  refuse?: { status: number; message: string }
 }
 
 export interface Script {
@@ -142,6 +144,11 @@ export async function startModelServer(
         messages?: { role: string }[]
       }
       const reply = answer(scripts, body.messages ?? [], wakes)
+      if (reply.refuse) {
+        response.writeHead(reply.refuse.status, { 'content-type': 'application/json' })
+        response.end(JSON.stringify({ error: { message: reply.refuse.message } }))
+        return
+      }
       const chunk = (delta: unknown, finishReason: string | null = null) =>
         `data: ${JSON.stringify({ id: 'stand-in', object: 'chat.completion.chunk', model: body.model, choices: [{ index: 0, delta, finish_reason: finishReason }] })}\n\n`
       // A text that is written piece by piece starts empty: its pieces follow.

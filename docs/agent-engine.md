@@ -153,7 +153,12 @@ which redacts known credential values and yields `SessionEvent`s:
 - `user_message`, `assistant_delta` (streamed text), `assistant_message` (the full text);
 - `tool_call`, then `tool_progress` (a cumulative tail of a running tool's output, at most every
   250 ms and 8 KiB), then `tool_result` (with optional images) or `tool_error`;
-- `error` (`'cancelled'` after a cancel).
+- `error` (`'cancelled'` after a cancel). For a reply the provider refused it carries `failure`:
+  the provider's name as Setup shows it, the model and the provider's words (`replyFailure`), and
+  `error` is them on one line (`replyFailureLine` in `packages/api-types`). The worker holds it
+  until Pi will not ask again (a retry or a redone reply clears it), so a refusal the turn got
+  past is not told; the saved reply keeps `stopped: 'failed'` and `failure` only when no reply
+  followed it.
 
 The worker also emits `file` when a tool saves a result, and the daemon adds `agent_question` and
 `command_approval` (section 1).
