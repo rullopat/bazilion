@@ -847,6 +847,11 @@ function snapshotPage(view: View, value: unknown): string {
  * (in the owner's Chrome it would open on their screen and wait for them), and the Agent is told
  * to give the files itself. Caught only while `run` lasts, the snapshot it ends with included:
  * a dialog the owner opens in that tab themselves at another time is theirs.
+ *
+ * Playwright's listener is what makes Chrome hold the dialog back, but Playwright tells of a
+ * dialog only after it has asked the page about it, and the snapshot can be back before that. So
+ * Chrome's own word is heard too, on a session of this call: Chrome says it before it answers
+ * anything asked afterwards.
  */
 async function catchingFileDialog(
   page: Page,
@@ -858,12 +863,23 @@ async function catchingFileDialog(
     opened = true
   }
   page.on('filechooser', caught)
+  let chrome: CDPSession | undefined
+  try {
+    chrome = await page.context().newCDPSession(page)
+    chrome.on('Page.fileChooserOpened', caught)
+    // Chrome tells a session of a file dialog only when the session hears the page's events.
+    await chrome.send('Page.enable')
+    await chrome.send('Page.setInterceptFileChooserDialog', { enabled: true })
+  } catch {
+    // A page that is going away: what Playwright tells is all there is.
+  }
   try {
     const said = await run()
     if (!opened) return said
     return `A file dialog opened and was not shown. To give it files, call browser_upload with ${opener} and the files; do not ask the user to pick them.\n\n${said}`
   } finally {
     page.off('filechooser', caught)
+    await chrome?.detach().catch(() => {})
   }
 }
 
