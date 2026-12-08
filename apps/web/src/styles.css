@@ -634,10 +634,6 @@
     color: var(--color-mocha);
     font-style: italic;
   }
-  /* A path of an Agent's file: its link opens the viewer (BAZ-129). */
-  .md-content a[data-agent-file] code {
-    color: inherit;
-  }
 
   /* --- cards --- */
   .card {

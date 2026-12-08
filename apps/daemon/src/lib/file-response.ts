@@ -77,6 +77,9 @@ export function fileAnswer(c: Context, file: OpenedFile, answer: FileAnswer): Re
   c.header('Content-Security-Policy', "default-src 'none'; sandbox")
   c.header('Accept-Ranges', 'bytes')
   c.header('Cache-Control', answer.cache === 'immutable' ? 'private, max-age=3600' : 'no-store')
+  // A file that never changes is named by its digest: a strong validator, without which a
+  // browser keeps no part of a file it was sent in parts.
+  if (answer.cache === 'immutable' && answer.sha256) c.header('ETag', `"${answer.sha256}"`)
   const encoded = encodeURIComponent(answer.name).replace(
     /[!'()*]/g,
     (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`,

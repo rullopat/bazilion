@@ -60,6 +60,7 @@ test('what a named file is, the file to show, and the file to save', async () =>
   expect(shown.headers.get('x-content-type-options')).toBe('nosniff')
   // An Agent's file may change at any moment: never kept.
   expect(shown.headers.get('cache-control')).toBe('no-store')
+  expect(shown.headers.get('etag')).toBeNull()
   // A page comes as inert text for the sealed frame.
   const page = await request(`/content${named('page.html')}`)
   expect(page.headers.get('content-type')).toBe('text/plain; charset=utf-8')

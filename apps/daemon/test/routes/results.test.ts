@@ -102,6 +102,9 @@ test('a file is shown as what it is: media as itself, text and pages as inert te
     expect(answer.headers.get('x-content-type-options')).toBe('nosniff')
     expect(answer.headers.get('content-disposition')).toMatch(/^inline;/)
     expect(answer.headers.get('cache-control')).toBe('private, max-age=3600')
+    // Named by its digest, which a browser needs to keep a part of it.
+    const saved = results.get(env.db, id)
+    expect(answer.headers.get('etag')).toBe(`"${saved?.sha256}"`)
     return answer.headers.get('content-type')
   }
   const text = 'text/plain; charset=utf-8'
