@@ -699,7 +699,10 @@ function sendAnswer(
   threadId: number | undefined,
   result: CommandResult | LaterResult,
 ): void {
-  if (!('later' in result)) return sendCommandResult(deps, threadId, result)
+  if (!('later' in result)) {
+    sendCommandResult(deps, threadId, result)
+    return
+  }
   const sent = result.later.then(
     (settled) => sendCommandResult(deps, threadId, settled),
     (error) => {

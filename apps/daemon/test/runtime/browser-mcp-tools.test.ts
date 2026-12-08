@@ -469,8 +469,11 @@ describe('browser_upload', () => {
       filmWhenStopped = existsSync(film) ? statSync(film).size : 0
       if (filmWhenStopped > 0) stopping.abort()
     }, 0)
-    await expect(uploading).rejects.toMatchObject({ name: 'AbortError' })
-    clearInterval(watching)
+    try {
+      await expect(uploading).rejects.toMatchObject({ name: 'AbortError' })
+    } finally {
+      clearInterval(watching)
+    }
     expect(filmWhenStopped).toBeGreaterThan(0)
     expect(invoke).not.toHaveBeenCalled()
     expect(readdirSync(dir)).toEqual([])

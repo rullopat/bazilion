@@ -16,8 +16,10 @@ import type { Profile } from '@bazilion/api-types'
 import type { InlineKeyboardMarkup } from 'grammy/types'
 import { spawnAgent } from '../../../core/agent/spawn.ts'
 import { agentRepo, profileRepo, teamRepo } from '../../../core/index.ts'
+import { redactToken } from '../config.ts'
 import { notifyDirectoryDirty } from '../directory.ts'
 import { htmlEscape } from '../html.ts'
+import { OutboundDropped } from '../outbound-queue.ts'
 import { setPendingSpawn } from '../spawn-state.ts'
 import { ensureAgentTopic } from '../topic-autocreate.ts'
 import {
@@ -163,24 +165,28 @@ export async function spawnAndBind(
   // notify (after ensureAgentTopic binds) a no-op.
   notifyDirectoryDirty()
 
-  const ensured = await ensureAgentTopic({
-    db: ctx.db,
-    paths: ctx.paths,
-    api: ctx.api,
-    chatId: ctx.chatId,
-    agentId: agent.id,
+  // The Agent is made by now: whatever stops its topic, the answer says that it is there.
+  const withoutTopic = (why: string): CommandResult => ({
+    text:
+      `Spawned <code>${htmlEscape(agent.name)}</code>, but topic auto-create failed (${htmlEscape(why)}).\n` +
+      `Run <code>/talk ${htmlEscape(agent.name)}</code> after fixing the underlying issue.`,
+    parseMode: 'HTML',
   })
-
-  if (ensured.kind !== 'ok') {
-    // Spawn succeeded but topic create failed — the agent exists, the
-    // operator can /talk to it from the web UI to retry binding. Tell them.
-    return {
-      text:
-        `Spawned <code>${htmlEscape(agent.name)}</code>, but topic auto-create failed (${ensured.kind}).\n` +
-        `Run <code>/talk ${htmlEscape(agent.name)}</code> after fixing the underlying issue.`,
-      parseMode: 'HTML',
-    }
+  let ensured: Awaited<ReturnType<typeof ensureAgentTopic>>
+  try {
+    ensured = await ensureAgentTopic({
+      db: ctx.db,
+      paths: ctx.paths,
+      api: ctx.api,
+      chatId: ctx.chatId,
+      agentId: agent.id,
+    })
+  } catch (e) {
+    // The bot stopped while the topic waited for its turn: there is nobody to answer.
+    if (e instanceof OutboundDropped) throw e
+    return withoutTopic(redactToken(e instanceof Error ? e.message : String(e)))
   }
+  if (ensured.kind !== 'ok') return withoutTopic(ensured.kind)
 
   return {
     text: `Spawned <code>${htmlEscape(agent.name)}</code> from Agent template <code>${htmlEscape(profile.id)}</code>.`,

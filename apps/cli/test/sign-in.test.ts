@@ -5,6 +5,7 @@ import { connect } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { SIGN_IN_LINK_MS } from '@bazilion/api-types'
 import { afterAll, expect, test, vi } from 'vitest'
 import { handOff, peerOwner, socketOwner } from '../src/hand-off.ts'
 import { openBrowser } from '../src/sign-in.ts'
@@ -31,18 +32,24 @@ function recorder(
   name: string,
   exit = 0,
   seconds = 0,
-): { command: string; args: () => string; told: () => string } {
+): { command: string; args: () => string; told: () => string; end: () => void } {
   const out = join(root, name)
   const command = `${out}.sh`
   writeFileSync(
     command,
-    `#!/bin/sh\nprintf '%s\\n' "$@" > ${out}.args\ncat > ${out}.told\n${
+    `#!/bin/sh\necho $$ > ${out}.pid\nprintf '%s\\n' "$@" > ${out}.args\ncat > ${out}.told\n${
       exit === 0 ? `exec sleep ${seconds}` : `sleep ${seconds}\nexit ${exit}`
     }\n`,
   )
   chmodSync(command, 0o755)
   const read = (file: string) => () => readFileSync(file, 'utf8')
-  return { command, args: read(`${out}.args`), told: read(`${out}.told`) }
+  /** End one that runs on, as a browser does, once the test is done with it. */
+  const end = (): void => {
+    try {
+      process.kill(Number(read(`${out}.pid`)()), 'SIGKILL')
+    } catch {}
+  }
+  return { command, args: read(`${out}.args`), told: read(`${out}.told`), end }
 }
 
 /**
@@ -394,9 +401,30 @@ test('the plain address says how opening it went too, and a link on a system tha
   expect(await ask(address)).toMatchObject({ status: 302, location: url })
   expect(await opening.started).toBe('opened')
   expect(await opening.ended).toBe('opened')
+  browser.end()
 
-  // One that ended well, with nobody asking yet: the system took the address, and whoever waits
-  // for the browser itself is let go by a stop.
+  // One that ended well, with nobody asking: the system took the address, and a browser has as
+  // long to ask for it as it has for a link. After that none opened it, and nothing waits on.
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+  try {
+    const unasked = await openBrowser(
+      { url },
+      { ...here, platform: 'linux', opener: recorder('opener-plain-unasked').command },
+    )
+    expect(await unasked.started).toBe('opened')
+    let ended: string | undefined
+    void unasked.ended.then((how) => {
+      ended = how
+    })
+    await vi.advanceTimersByTimeAsync(SIGN_IN_LINK_MS - 1_000)
+    expect(ended).toBeUndefined()
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(await unasked.ended).toBe('unopened')
+  } finally {
+    vi.useRealTimers()
+  }
+
+  // Whoever waits for the browser is let go sooner by a stop.
   const stopping = new AbortController()
   const taken = recorder('opener-plain-taken')
   const waiting = await openBrowser(

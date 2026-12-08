@@ -254,8 +254,11 @@ test('a copy does not hold up the process that makes it, and a stop ends it with
     sizeWhenStopped = existsSync(cut) ? statSync(cut).size : 0
     if (sizeWhenStopped > 0) stopping.abort()
   }, 0)
-  await expect(copying).rejects.toMatchObject({ name: 'AbortError' })
-  clearInterval(watching)
+  try {
+    await expect(copying).rejects.toMatchObject({ name: 'AbortError' })
+  } finally {
+    clearInterval(watching)
+  }
   expect(sizeWhenStopped).toBeGreaterThan(0)
   expect(sizeWhenStopped).toBeLessThan(film.length)
   expect(existsSync(cut)).toBe(false)

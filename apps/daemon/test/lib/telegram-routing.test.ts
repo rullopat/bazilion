@@ -493,6 +493,7 @@ describe('routeUpdate classification', () => {
     const u = messageUpdate({ threadId: SERVICE_TOPIC, text: '/spawn base teammate in work' })
     const outcome = await routeUpdate({ db: env.db, paths: env.paths, api, chatId: CHAT_ID }, u)
     expect(outcome.kind).toBe('service_command')
+    await answered()
     const created = agentRepo.list(env.db).find((a) => a.name === 'teammate')
     expect(created?.teamId).toBe('work')
     expect(creates.length).toBe(1)
@@ -503,6 +504,7 @@ describe('routeUpdate classification', () => {
     const u = messageUpdate({ threadId: SERVICE_TOPIC, text: '/spawn base x in nope' })
     const outcome = await routeUpdate({ db: env.db, paths: env.paths, api, chatId: CHAT_ID }, u)
     expect(outcome.kind).toBe('service_command')
+    await answered()
     expect(creates.length).toBe(0)
     expect(agentRepo.list(env.db).find((a) => a.name === 'x')).toBeUndefined()
   })
@@ -625,6 +627,7 @@ describe('routeUpdate classification', () => {
       expect(outcome.name).toBe('close')
       expect(outcome.agentId).toBe(agent.id)
     }
+    await answered()
     // Reply explains the topic was closed; sent into the topic.
     expect(sends[0]?.text).toMatch(/Topic closed/)
   })
@@ -881,6 +884,69 @@ describe("what the router posts keeps Telegram's pace", () => {
     expect(made).toHaveLength(1)
     expect(order.slice(0, 3)).toEqual(['part 1', 'part 2', 'topic made'])
     expect(order.at(-1)).toMatch(/^Created topic for agent/)
+  })
+
+  test('an Agent whose topic could not be made is said to be there', async () => {
+    const { api, deps, order } = paced()
+    const { registerTeam } = await import('../../src/core/team/register.ts')
+    registerTeam(env.db, { id: 'default', name: 'Default' }, env.paths)
+    api.createForumTopic = async () => {
+      throw new Error('Bad Request: not enough rights to create a topic')
+    }
+    const said = vi.spyOn(console, 'error').mockImplementation(() => {})
+    await routeUpdateAlone(
+      deps,
+      messageUpdate({ threadId: SERVICE_TOPIC, text: '/spawn base orpheus' }),
+    )
+    await settleTelegramIngress()
+    await vi.advanceTimersByTimeAsync(5_000)
+    // The Agent was made before its topic was asked for: nobody is told to spawn it again.
+    expect(agentRepo.list(env.db).some((agent) => agent.name === 'orpheus')).toBe(true)
+    expect(order).toEqual([
+      'Spawned <code>orpheus</code>, but topic auto-create failed (Bad Request: not enough rights to create a topic).',
+    ])
+    expect(said).not.toHaveBeenCalled()
+  })
+
+  test('a Team some of whose topics could not be made is said to be there, with how many have one', async () => {
+    const { api, deps } = paced()
+    const { teamTemplateRepo } = await import('../../src/core/index.ts')
+    teamTemplateRepo.create(env.db, 'crew', {
+      name: 'Crew',
+      slots: [
+        { profileId: 'base', agentName: 'Lead' },
+        { profileId: 'base', agentName: 'Second' },
+        { profileId: 'base', agentName: 'Third' },
+      ],
+    })
+    const sent: string[] = []
+    api.sendMessage = async (_chatId, text) => {
+      sent.push(text)
+      return { message_id: 1 }
+    }
+    // The first topic is made, and the bot's right to make them is taken away.
+    let asked = 0
+    api.createForumTopic = async (_chatId, name) => {
+      if (++asked > 1) throw new Error('Bad Request: not enough rights to create a topic')
+      return { message_thread_id: 77, name, icon_color: 0 }
+    }
+    const said = vi.spyOn(console, 'error').mockImplementation(() => {})
+    await routeUpdateAlone(
+      deps,
+      messageUpdate({ threadId: SERVICE_TOPIC, text: '/spawn_team crew in crew' }),
+    )
+    for (let turns = 0; turns < 4; turns++) await vi.advanceTimersByTimeAsync(2_000)
+    await settleTelegramIngress()
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(agentRepo.list(env.db).filter((agent) => agent.teamId === 'crew')).toHaveLength(3)
+    // What stopped the second would stop the third: it is not asked for.
+    expect(asked).toBe(2)
+    expect(sent).toHaveLength(1)
+    expect(sent[0]).toContain('Spawned 3 agents into <code>crew</code>: Lead, Second, Third.')
+    expect(sent[0]).toContain(
+      'Topics were made for 1 of them, then topic auto-create failed (Bad Request: not enough rights to create a topic).',
+    )
+    expect(said).not.toHaveBeenCalled()
   })
 
   test('a command that fails after waiting is said in the chat, and printed', async () => {

@@ -331,8 +331,8 @@ These run in the daemon, not in a worker.
   web chat asks that way when another source adds to the conversation on screen, and at the end
   of each of its turns, so a long conversation is not sent whole at every step. A client that
   asks for `?part=latest` is given a compacted conversation from its latest compaction on (from
-  the one before, when what the latest kept holds no message of the reader's: a turn summarized
-  while it ran), with `earlier`: the parts before it, oldest first (the messages before the first compaction kept
+  the one before, when the reader's last message is in the part between the two: a turn
+  summarized while it ran), with `earlier`: the parts before it, oldest first (the messages before the first compaction kept
   it from, then from one compaction to the next), each with its positions `from` and `to` and
   when its first and last message were written. `GET …/conversations/:id/messages?from=&to=`
   reads one of them (404 when the conversation holds no such positions). Positions count over

@@ -33,6 +33,12 @@ export interface ReplaceBootstrapTokenResponse {
   kept: string
 }
 
+/**
+ * How long a one-time sign-in link signs in: the time a browser has to open it. The CLI gives a
+ * browser as long to ask for the web UI's plain address, where the daemon gave no link.
+ */
+export const SIGN_IN_LINK_MS = 2 * 60_000
+
 /** `POST /api/auth/sign-in-link`: a one-time link that signs a browser in. */
 export interface SignInLinkResponse {
   /** A path on the web UI, used once: open it in the browser before `expiresAt`. */

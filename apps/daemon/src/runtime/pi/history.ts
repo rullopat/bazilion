@@ -94,14 +94,16 @@ export function earlierParts(
 }
 
 /**
- * The earlier parts a reader is not given at first: all of them, unless what follows them holds
- * no message of the reader's own. A compaction can keep a turn from its middle on, and the
- * message that asked for that turn is then in the part before: that part is given too, so that
- * the reader's last message, the one they can edit, is among what they are given. `lastOwn` is
- * that message's position, -1 when the conversation holds none.
+ * The earlier parts a reader is not given at first: all of them, or all but the last. A
+ * compaction can keep a turn from its middle on, and the message that asked for that turn is
+ * then in the part before: that part is given too, so that the reader's last message, the one
+ * they can edit, is among what they are given. One part and no more: a turn compacted several
+ * times while it ran is as long as the conversation, and is not given whole each time it is
+ * opened. `lastOwn` is that message's position, -1 when the conversation holds none.
  */
 export function partsNotGiven(parts: EarlierPart[], lastOwn: number): EarlierPart[] {
-  return lastOwn < 0 ? parts : parts.filter((part) => part.to <= lastOwn)
+  const before = parts.at(-1)
+  return before && lastOwn >= before.from && lastOwn < before.to ? parts.slice(0, -1) : parts
 }
 
 /**

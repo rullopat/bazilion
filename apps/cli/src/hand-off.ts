@@ -124,7 +124,7 @@ export function peerOwner(
   }
 }
 
-/** How a hand-off ended: the browser was given the link, or nobody of this user asked for it. */
+/** How a hand-off ended: the browser was given the link, or nobody of this user asked in time. */
 export type HandOffEnd = 'given' | 'expired'
 
 export interface HandOff {
@@ -146,12 +146,11 @@ export interface HandOffOptions {
 
 /**
  * Serve `link` once at an address of its own until `expiresAt`. A connection that is not this
- * user's is closed, and the link stays for the browser it is meant for. An address that signs
- * nobody in has no such time: it is served until a browser asks, or until it is closed.
+ * user's is closed, and the link stays for the browser it is meant for.
  */
 export function handOff(
   link: string,
-  expiresAt: number | undefined,
+  expiresAt: number,
   options: HandOffOptions = {},
 ): Promise<HandOff> {
   const ownerOf = options.ownerOf ?? peerOwner
@@ -197,10 +196,7 @@ export function handOff(
       socket.once('close', () => letIn.delete(socket))
       http.emit('connection', socket)
     })
-    const timer =
-      expiresAt === undefined
-        ? undefined
-        : setTimeout(() => finish('expired'), Math.max(0, expiresAt - Date.now()))
+    const timer = setTimeout(() => finish('expired'), Math.max(0, expiresAt - Date.now()))
     const stop = (): void => finish('expired')
     function finish(how: HandOffEnd): void {
       clearTimeout(timer)
@@ -211,7 +207,7 @@ export function handOff(
     }
     if (options.background) {
       server.unref()
-      timer?.unref()
+      timer.unref()
     }
     let listening = false
     server.on('error', (error) => {

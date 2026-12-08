@@ -125,8 +125,9 @@ function shownMessage(read: SessionEntry): AgentMessage | null {
 /** A conversation as its reader is given it first. */
 export interface LatestPart {
   /**
-   * The messages from the latest compaction on, oldest first (from the one before when those hold
-   * no message of the reader's, `partsNotGiven`); all of them when there is none.
+   * The messages from the latest compaction on, oldest first (from the one before when the
+   * reader's last message is in the part between, `partsNotGiven`); all of them when there is
+   * none.
    */
   messages: AgentMessage[]
   /** The parts before them, which were not read here; none when the conversation is whole. */

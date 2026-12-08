@@ -948,9 +948,11 @@ export function removeUploadsLeftBy(pid: number, uploadsDir: string): void {
   const prefix = uploadFolderPrefix(pid)
   for (const name of names) {
     if (!name.startsWith(prefix)) continue
+    const left = join(uploadsDir, name)
     try {
-      const folder = realpathSync(join(uploadsDir, name))
-      if (!held.has(folder)) rmSync(folder, { recursive: true, force: true })
+      // Pages hold their folders by real path. What is removed is the entry itself: a link put
+      // in a folder's place is removed, not what it leads to.
+      if (!held.has(realpathSync(left))) rmSync(left, { recursive: true, force: true })
     } catch {
       // What could not be removed now goes when the daemon next starts.
     }

@@ -59,7 +59,8 @@ A conversation that nears the model's [window](models-and-providers.md#context-w
 one summary the Agent reads in their place, and the last 20,000 tokens or so stay as they are. It
 stays one conversation, with its files and follow-ups; the summarized messages stay in its file.
 On the page it opens at what was kept, under a line with **Show the summary** (a turn summarized
-while it ran opens one part earlier, with the message that asked for it); what came before
+while it ran opens one part earlier, with the message that asked for it, so that you can still
+edit it; one summarized more than once opens at what the latest summary kept); what came before
 is one line for each summary, **Earlier messages**, and **Show them** reads those messages then
 ([the workspace](workspace.md)). Search finds them, and a result opens the conversation on its
 message with the earlier ones shown. The Agent can
