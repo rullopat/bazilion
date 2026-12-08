@@ -28,17 +28,16 @@ backups on a schedule and an Agent's browser without an open debugging port (BAZ
 asked for on 2026-11-30 and shipped in 0.71.0), and items that get a story when picked. On
 2026-12-03 the rest of BAZ-110 left 1.0, and your Chrome allowed once (BAZ-119) joined it and
 shipped in 0.75.0. On 2026-12-08 three more joined it, one release each before the candidate:
-Setup → Models by what Agents can do, with a fallback model (BAZ-127, BAZ-128), files shown as
-what they are (BAZ-129) and a Markdown editor (BAZ-130). The same day brought what comes after
-1.0: views beside the chat (BAZ-131), a terminal for you and for Agents (BAZ-132), and Bazilion
-as a building block for custom solutions (BAZ-134, MIT always), with packages, a public API,
-events, an MCP server and many Bazilions run from one place (BAZ-133, BAZ-135 to BAZ-138).
+Setup → Models by what Agents can do, with a fallback model (BAZ-127, BAZ-128, shipped in
+0.85.0), files shown as what they are (BAZ-129) and a Markdown editor (BAZ-130). The same day
+brought what comes after 1.0: views beside the chat (BAZ-131), a terminal for you and for
+Agents (BAZ-132), and Bazilion as a building block for custom solutions (BAZ-134, MIT always),
+with packages, a public API, events, an MCP server and many Bazilions run from one place
+(BAZ-133, BAZ-135 to BAZ-138).
 
 | ID | Story | Release |
 | --- | --- | --- |
 | [BAZ-112](draft/BAZ-112-bazilion-1-0.md) | Bazilion 1.0 (epic) | 1.0 |
-| [BAZ-127](draft/BAZ-127-models-by-what-agents-can-do.md) | Setup → Models by what Agents can do | 0.85.0 |
-| [BAZ-128](draft/BAZ-128-a-fallback-model.md) | A fallback model when a provider refuses a reply | 0.85.0 |
 | [BAZ-129](draft/BAZ-129-files-shown-as-what-they-are.md) | Files shown as what they are | 0.86.0 |
 | [BAZ-130](draft/BAZ-130-a-markdown-editor.md) | A Markdown editor wherever Markdown is written | 0.87.0 |
 | [BAZ-131](draft/BAZ-131-views-beside-the-chat.md) | Views beside the chat: ones Bazilion ships, ones Agents make | later |
@@ -139,3 +138,5 @@ events, an MCP server and many Bazilions run from one place (BAZ-133, BAZ-135 to
 | [BAZ-124](done/BAZ-124-the-timeline-is-the-scroll-bar.md) | The timeline is the conversation's scroll bar | 0.84.0 | [workspace](../workspace.md) |
 | [BAZ-125](done/BAZ-125-a-connection-for-answers-only.md) | A connection for answers only | 0.84.0 | [team policy](../team-policy.md) |
 | [BAZ-126](done/BAZ-126-files-given-to-a-page.md) | Files given to a page: an upload without you | 0.84.0 | [browser](../browser-research.md) |
+| [BAZ-127](done/BAZ-127-models-by-what-agents-can-do.md) | Setup → Models by what Agents can do | 0.85.0 | [models](../models-and-providers.md) |
+| [BAZ-128](done/BAZ-128-a-fallback-model.md) | A fallback model when a provider refuses a reply | 0.85.0 | [models](../models-and-providers.md#the-fallback-model), [conversations](../conversations.md) |
