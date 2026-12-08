@@ -120,7 +120,10 @@ const AT_LENGTH_WORDS = 60
 
 // The stand-in model: LM Studio's listing and one streamed reply. A prompt that says "slowly"
 // is answered a piece at a time, so that a reader can leave in the middle; one that says "at
-// length", with AT_LENGTH.
+// length", with AT_LENGTH. One that names "a provider that refuses" is refused, as a provider
+// whose usage is spent refuses; "a provider that is busy once" is refused as a busy one is the
+// first time it is asked, and answered after.
+let busyOnce = true
 const model = createServer((request, response) => {
   if (request.method === 'GET' && request.url === '/api/v1/models') {
     request.resume()
@@ -145,9 +148,19 @@ const model = createServer((request, response) => {
       return `data: ${JSON.stringify({ id: 'stand-in', object: 'chat.completion.chunk', choices })}\n\n`
     }
     const end = `${chunk({}, 'stop')}data: [DONE]\n\n`
-    response.writeHead(200, { 'content-type': 'text/event-stream' })
     const last = JSON.parse(body).messages?.at(-1)
     const asked = typeof last?.content === 'string' ? last.content : JSON.stringify(last?.content)
+    const refuse = (status, message) => {
+      response.writeHead(status, { 'content-type': 'application/json' })
+      response.end(JSON.stringify({ error: { message } }))
+    }
+    if (asked?.includes('a provider that refuses'))
+      return refuse(402, 'You have reached your usage limit for this week.')
+    if (asked?.includes('a provider that is busy once') && busyOnce) {
+      busyOnce = false
+      return refuse(503, 'The service is temporarily unavailable.')
+    }
+    response.writeHead(200, { 'content-type': 'text/event-stream' })
     if (asked?.includes('at length')) {
       let next = 0
       response.write(chunk({ role: 'assistant', content: '' }))
