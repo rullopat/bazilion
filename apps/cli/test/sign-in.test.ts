@@ -364,12 +364,48 @@ test('on Linux the browser is started with the hand-off’s address, never the l
   }
 })
 
-test('the plain address is opened as it is, and so is a link on a system that is neither', async () => {
-  const plain = recorder('opener-plain')
+test('the plain address says how opening it went too, and a link on a system that is neither is opened as it is', async () => {
   const url = 'http://127.0.0.1:22945'
-  const opening = await openBrowser({ url }, { platform: 'linux', opener: plain.command })
+  // `xdg-open` on a computer without a browser, for a home that gave no sign-in link: nothing
+  // was opened, and that is said.
+  const failing = recorder('opener-plain-failing', 3)
+  const failed = await openBrowser({ url }, { ...here, platform: 'linux', opener: failing.command })
+  expect(await failed.started).toBe('unopened')
+  expect(await failed.ended).toBe('unopened')
+
+  // A command that opens it and is the browser itself, running on: it is not waited for, and
+  // the browser that asks is what says it opened. It is sent on to the plain address.
+  const browser = recorder('opener-plain-browser', 0, 60)
+  const opening = await openBrowser(
+    { url },
+    { ...here, platform: 'linux', opener: browser.command },
+  )
+  const address = await vi.waitFor(() => {
+    const given = browser.args().trim()
+    expect(given).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/$/)
+    return given
+  }, patient)
+  expect(address).not.toBe(`${url}/`)
+  const sooner = await Promise.race([
+    opening.started,
+    new Promise((resolve) => setTimeout(() => resolve('not yet'), 300)),
+  ])
+  expect(sooner).toBe('not yet')
+  expect(await ask(address)).toMatchObject({ status: 302, location: url })
+  expect(await opening.started).toBe('opened')
   expect(await opening.ended).toBe('opened')
-  await vi.waitFor(() => expect(plain.args().trim()).toBe(url), patient)
+
+  // One that ended well, with nobody asking yet: the system took the address, and whoever waits
+  // for the browser itself is let go by a stop.
+  const stopping = new AbortController()
+  const taken = recorder('opener-plain-taken')
+  const waiting = await openBrowser(
+    { url },
+    { ...here, platform: 'linux', opener: taken.command, signal: stopping.signal },
+  )
+  expect(await waiting.started).toBe('opened')
+  stopping.abort()
+  expect(await waiting.ended).toBe('unopened')
 
   // Bazilion supports Linux and macOS: elsewhere nothing says whose a connection is.
   const elsewhere = recorder('opener-elsewhere')

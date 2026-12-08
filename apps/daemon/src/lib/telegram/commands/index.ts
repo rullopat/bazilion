@@ -13,7 +13,13 @@ import { handle as handleSpawn } from './spawn.ts'
 import { handle as handleSpawnTeam } from './spawn-team.ts'
 import { handle as handleTalk } from './talk.ts'
 import { handle as handleGroups } from './teams.ts'
-import type { CommandContext, CommandCtx, CommandDescriptor, CommandResult } from './types.ts'
+import type {
+  CommandContext,
+  CommandCtx,
+  CommandDescriptor,
+  CommandResult,
+  LaterResult,
+} from './types.ts'
 import { handle as handleUnbind } from './unbind.ts'
 import { handle as handleWhoami } from './whoami.ts'
 
@@ -23,8 +29,18 @@ import { handle as handleWhoami } from './whoami.ts'
  */
 export const ALL_COMMANDS: readonly CommandDescriptor[] = [
   // Service-chat surface — registered in the slash menu.
-  { name: 'talk', description: 'Open or create the topic for an agent', handle: handleTalk },
-  { name: 'spawn', description: 'Create a new Agent from an Agent template', handle: handleSpawn },
+  {
+    name: 'talk',
+    description: 'Open or create the topic for an agent',
+    handle: handleTalk,
+    waits: true,
+  },
+  {
+    name: 'spawn',
+    description: 'Create a new Agent from an Agent template',
+    handle: handleSpawn,
+    waits: true,
+  },
   {
     // Telegram command names allow only [a-z0-9_] — hence the underscore.
     // `spawn-team` is accepted as a typed alias (our parser is lenient).
@@ -32,6 +48,7 @@ export const ALL_COMMANDS: readonly CommandDescriptor[] = [
     description: 'Spawn a whole team template at once',
     handle: handleSpawnTeam,
     aliases: ['spawn-team'],
+    waits: true,
   },
   {
     name: 'list',
@@ -67,7 +84,13 @@ export const ALL_COMMANDS: readonly CommandDescriptor[] = [
     context: 'topic',
   },
   { name: 'resume', description: 'Resume the queue', handle: handleResume, context: 'topic' },
-  { name: 'close', description: 'Close this agent topic', handle: handleClose, context: 'topic' },
+  {
+    name: 'close',
+    description: 'Close this agent topic',
+    handle: handleClose,
+    context: 'topic',
+    waits: true,
+  },
   {
     name: 'rebind',
     description: 'Bind this topic to a different agent',
@@ -134,14 +157,16 @@ export async function dispatchCommand(
   parsed: ParsedCommand,
   ctx: Omit<CommandCtx, 'args'>,
   surface: 'service' | 'topic',
-): Promise<CommandResult | { unknown: true; name: string }> {
+): Promise<CommandResult | LaterResult | { unknown: true; name: string }> {
   const desc = HANDLER_BY_NAME.get(parsed.name)
   if (!desc) return { unknown: true, name: parsed.name }
   const cmdContext = contextOf(desc)
   if (cmdContext !== 'any' && cmdContext !== surface) {
     return { unknown: true, name: parsed.name }
   }
-  return desc.handle({ ...ctx, args: parsed.args })
+  // Begun here, in the order the commands came; one that waits is not waited for.
+  const answer = desc.handle({ ...ctx, args: parsed.args })
+  return desc.waits ? { later: answer } : answer
 }
 
-export type { CommandCtx, CommandResult } from './types.ts'
+export type { CommandCtx, CommandResult, LaterResult } from './types.ts'

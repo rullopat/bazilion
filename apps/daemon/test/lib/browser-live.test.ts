@@ -30,6 +30,7 @@ import {
   closeBrowserSession,
   invokeBrowserAction,
   removeBrowserProfile,
+  removeUploadsLeftBy,
 } from '../../src/lib/browser/pool.ts'
 import { closeSsrfProxy, getSsrfProxy } from '../../src/lib/browser/proxy.ts'
 import { resources, shutdownResources } from '../../src/lib/resources.ts'
@@ -239,6 +240,16 @@ live(
       rmSync(join(workspace, 'report.txt'))
       symlinkSync(join(elsewhere, 'secret.txt'), join(workspace, 'report.txt'))
       expect(kept()).toHaveLength(2)
+      // The worker that gave them ends. What it left without handing it on (it was ended while
+      // it copied) goes; what a page was given and still reads stays, and so does what another
+      // worker made.
+      const left = `${process.pid}-left-half-copied`
+      const another = `${process.pid}0-of-another-worker`
+      for (const name of [left, another]) mkdirSync(join(paths.browserUploadsDir, name))
+      removeUploadsLeftBy(process.pid, paths.browserUploadsDir)
+      expect(kept()).toHaveLength(3)
+      expect(kept()).not.toContain(left)
+      rmSync(join(paths.browserUploadsDir, another), { recursive: true })
       const send = refOf(pictures, /button "Send" \[ref=(e\d+)\]/)
       await run('live-upload', 'click', { ref: send })
       const sent = textOf(await run('live-upload', 'wait', { seconds: 10, text: 'received 1' }))

@@ -79,9 +79,10 @@ export interface SessionShellTools {
   readFile: (path: string, maxBytes?: number) => Buffer
   /**
    * The same file, copied whole to `destination`, a new file on the host: what is handed on
-   * then is the copy, which nothing the Agent runs can change. For browser_upload.
+   * then is the copy, which nothing the Agent runs can change. For browser_upload. `signal` ends
+   * the copy, and leaves nothing of it.
    */
-  copyFile: (path: string, destination: string) => number
+  copyFile: (path: string, destination: string, signal?: AbortSignal) => Promise<number>
 }
 
 /**
@@ -221,8 +222,8 @@ export function createSessionShellTools(
     const fileTools = [hostApplyPatchTool(cwd)]
     const roots = [cwd, ...(options.inputsDir ? [options.inputsDir] : [])]
     const readFile = (path: string, maxBytes?: number) => readFromRoots(path, roots, cwd, maxBytes)
-    const copyFile = (path: string, destination: string) =>
-      copyFromRoots(path, roots, cwd, destination)
+    const copyFile = (path: string, destination: string, signal?: AbortSignal) =>
+      copyFromRoots(path, roots, cwd, destination, signal)
     const base = createBashToolDefinition(cwd, {
       operations: redactedOutput(createLocalBashOperations(), options.redact ?? []),
     })
@@ -281,8 +282,8 @@ export function createSessionShellTools(
       dockerApplyPatchTool(workdir, containerPaths),
     ],
     readFile: (path, maxBytes) => containerPaths().readFile(posix.resolve(workdir, path), maxBytes),
-    copyFile: (path, destination) =>
-      containerPaths().copyFile(posix.resolve(workdir, path), destination),
+    copyFile: async (path, destination, signal) =>
+      containerPaths().copyFile(posix.resolve(workdir, path), destination, signal),
     bash: withBackground(
       gatedBash as unknown as ToolDefinition,
       options.jobHost,

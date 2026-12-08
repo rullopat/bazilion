@@ -127,8 +127,10 @@ const allow = defineCommand({
       edges: [...others, { from, to, ...(answersOnly ? { answersOnly } : {}) }],
     }
     const saved = await client.patch<TeamPolicy>(apiPath('teams', args.team, 'policy'), body)
-    // A daemon from before 0.84.0 keeps the edge and not its kind: it would allow any message.
-    // The edges are put back as they were, which that daemon stores as it is given them.
+    // A daemon from before 0.84.0, still running after an update by hand, keeps the edge and
+    // not its kind: it would allow any message, more than was asked for. So what was saved is
+    // looked at, and the edges are put back as they were, which that daemon stores as it is
+    // given them. A refusal, not a way of working with that daemon (AGENTS.md, `apps/cli`).
     const kept = saved.edges.find((edge) => edge.from === from && edge.to === to)
     if (answersOnly && kept?.answersOnly !== true) {
       const before: UpdateTeamPolicyRequest = { edges: now ? [...others, now] : others }

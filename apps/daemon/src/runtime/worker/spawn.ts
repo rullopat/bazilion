@@ -53,6 +53,8 @@ interface SpawnOptions {
   signal?: AbortSignal
   /** Receives the worker's bounded, redacted stderr once it has exited. */
   diagnosticSink?: (message: string) => void
+  /** Told once the worker is gone, with the PID it had: for what it could not clear up itself. */
+  onGone?: (pid: number) => void
   /** Tests: the absolute path of a fixture entry that replaces `entry.ts`. */
   workerEntryPath?: string
 }
@@ -67,14 +69,14 @@ export function spawnWorkerTurn(
   spec: AgentTurnWorkerSpec,
   opts: AgentTurnSpawnOptions,
 ): AsyncGenerator<ChatFrame, void, void> {
-  const { env, signal, diagnosticSink, workerEntryPath, ...hosts } = opts
+  const { env, signal, diagnosticSink, onGone, workerEntryPath, ...hosts } = opts
   return runWorker({
     input: { ...spec, hosts: servedHosts(hosts) },
     env,
     hosts,
     providerName: parseModelString(spec.agent.model).providerName,
     secrets: spec.apiKey ? [spec.apiKey] : [],
-    opts: { signal, diagnosticSink, workerEntryPath },
+    opts: { signal, diagnosticSink, onGone, workerEntryPath },
   }) as AsyncGenerator<ChatFrame, void, void>
 }
 
@@ -212,6 +214,7 @@ async function* runWorker(run: WorkerRun): AsyncGenerator<WorkerFrame, void, voi
     if (child.exitCode === null && child.signalCode === null) stopWorker()
     await exit
     await stderrDone
+    if (child.pid !== undefined) opts.onGone?.(child.pid)
     const diagnostic = stderr.value().trim()
     if (diagnostic) opts.diagnosticSink?.(diagnostic)
     try {

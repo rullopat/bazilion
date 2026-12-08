@@ -133,7 +133,7 @@ agentChatRouter.get('/:id/sessions/messages', (c) => {
       resolved,
       paths,
       target,
-      shownToClient(knownQuery(c.req.query('after'), c.req.query('at'))),
+      shownAt(shownToClient(knownQuery(c.req.query('after'), c.req.query('at')))),
       c.req.query('part') === 'latest',
     )
     return c.json({
@@ -163,13 +163,24 @@ function knownQuery(after: string | undefined, at: string | undefined): unknown 
   return after === undefined || at === undefined ? null : { count: Number(after), at: Number(at) }
 }
 
-/** The messages a chat request says its client shows, when it says it well. */
-function shownToClient(known: unknown): { count: number; at: number } | null {
+/**
+ * The messages a request says its client shows, when it says it well. `at` is null when the
+ * client could not say when the last of them was written.
+ */
+export function shownToClient(known: unknown): { count: number; at: number | null } | null {
   if (!known || typeof known !== 'object') return null
   const { count, at } = known as { count?: unknown; at?: unknown }
-  return typeof count === 'number' && Number.isInteger(count) && count > 0 && typeof at === 'number'
+  return typeof count === 'number' &&
+    Number.isInteger(count) &&
+    count > 0 &&
+    (typeof at === 'number' || at === null)
     ? { count, at }
     : null
+}
+
+/** The same, for reading what follows them: only a client that says when can be given that. */
+function shownAt(known: { count: number; at: number | null } | null) {
+  return known && known.at !== null ? { count: known.count, at: known.at } : null
 }
 
 /**
@@ -177,13 +188,14 @@ function shownToClient(known: unknown): { count: number; at: number } | null {
  * where its earlier parts are (`earlier`). A client that named the messages it shows (`known`)
  * is sent what follows them, when they are still the conversation's (the last of them written
  * at `known.at`): a long conversation is not sent whole again at the end of each turn. When they
- * are not (the transcript was cut or written anew), it is given the conversation as its reader
- * opens it: from its latest compaction on, with the earlier parts. A client that named none is
- * given the conversation whole, as before.
+ * are not (the transcript was cut or written anew), or when it could not say when the last was
+ * written (`at` null), it is given the conversation as its reader opens it: from its latest
+ * compaction on, with the earlier parts. A client that named none is given the conversation
+ * whole, as before.
  */
 export function afterKnown(
   frame: ChatFrame,
-  known: { count: number; at: number } | null,
+  known: { count: number; at: number | null } | null,
 ): ChatFrame {
   if (frame.kind !== 'done') return frame
   const { earlier, ...rest } = frame
@@ -191,7 +203,7 @@ export function afterKnown(
   const whole = earlier ? rest : frame
   if (!known) return whole
   const last = whole.messages[known.count - 1]
-  if (last && last.at === known.at) {
+  if (last && known.at !== null && last.at === known.at) {
     return { ...whole, messages: whole.messages.slice(known.count), from: known.count }
   }
   const start = earlier?.at(-1)?.to ?? 0

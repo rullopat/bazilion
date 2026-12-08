@@ -22,7 +22,15 @@
 // lane's tabs instead, which ends what hangs in them; a browser that cannot even close them hangs
 // as a whole and quits. Its profile stays on disk until a reset or the agent's deletion.
 
-import { existsSync, lstatSync, mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readdirSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
 import { readFile, stat } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import type { BrowserStatus } from '@bazilion/api-types'
@@ -39,6 +47,7 @@ import {
 } from 'playwright'
 import type { Paths } from '../../core/index.ts'
 import { isContained } from '../../runtime/safe-files.ts'
+import { uploadFolderPrefix } from '../../runtime/tools/browser.ts'
 import type { ToolResultPart } from '../../runtime/tools/types.ts'
 import { extractReadable } from '../../runtime/tools/web-extract.ts'
 import { isStopping } from '../agent-cancel.ts'
@@ -916,6 +925,36 @@ async function act(
   }
   if (answersFileDialogs) return text(await run())
   return text(await catchingFileDialog(page, `the ref you acted on (${refs.join(', ')})`, run))
+}
+
+/**
+ * Remove what a turn's worker left among the uploads to pages (`uploadsDir`): the folders it
+ * made, which start with its PID, except those a page was given by their path and still reads.
+ * A worker that was ended while it copied, or before it handed its copies on, removed nothing
+ * itself, and a video is large. Never throws.
+ */
+export function removeUploadsLeftBy(pid: number, uploadsDir: string): void {
+  let names: string[]
+  try {
+    names = readdirSync(uploadsDir)
+  } catch {
+    // No upload was ever made here.
+    return
+  }
+  const held = new Set<string>()
+  for (const session of [...resources().browsers.values(), ...resources().attached.values()]) {
+    for (const folder of session.uploadFolders) held.add(folder)
+  }
+  const prefix = uploadFolderPrefix(pid)
+  for (const name of names) {
+    if (!name.startsWith(prefix)) continue
+    try {
+      const folder = realpathSync(join(uploadsDir, name))
+      if (!held.has(folder)) rmSync(folder, { recursive: true, force: true })
+    } catch {
+      // What could not be removed now goes when the daemon next starts.
+    }
+  }
 }
 
 /** Never throws: it runs as a page closes and as a browser quits, where nobody would hear it. */

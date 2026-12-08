@@ -227,7 +227,8 @@ directory (`home/`). It contains the Agent's cookies, logins and site data. It i
 Agent's and the Team's files, is never mounted into the Docker sandbox and is left out of backups.
 Saved passwords stay in the profile, not in your desktop keyring. Beside the profiles,
 `~/.bazilion/browsers/uploads/` holds the copies of files that pages still open were given by
-their path (`browser_upload`); it is emptied when Bazilion starts.
+their path (`browser_upload`). A turn stopped while it copies a file leaves nothing of it there,
+and the folder is emptied when Bazilion starts.
 
 - **Stop** quits the browser and keeps the profile. Archiving the Agent does the same.
 - **Reset** quits the browser and deletes the profile. Deleting the Agent deletes it too.

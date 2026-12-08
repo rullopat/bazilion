@@ -3,7 +3,7 @@
 // with text (snapshots, tab lists, logs) or, for screenshots, an image.
 
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
-import { basename, join, sep } from 'node:path'
+import { basename, join } from 'node:path'
 import { ContainedFileError } from '../safe-files.ts'
 import type { BrowserChoice, BrowserHost } from '../worker/ipc-protocol.ts'
 import type { ToolHandler } from './types.ts'
@@ -70,10 +70,15 @@ export function browserUseTool(host: BrowserHost): ToolHandler | null {
 
 const REF = { type: 'string', description: 'Element ref from the latest snapshot, e.g. "e5".' }
 
+/** How the folders of one process's uploads to pages start: its PID says whose they are. */
+export function uploadFolderPrefix(pid: number): string {
+  return `${pid}-`
+}
+
 /** How `browser_upload` gets at the Agent's files. */
 export interface BrowserFiles {
   /** A file the Agent names, copied whole to a new file on the host (`SessionShellTools.copyFile`). */
-  copy: (path: string, destination: string) => number
+  copy: (path: string, destination: string, signal?: AbortSignal) => Promise<number>
   /** Where the copies go, a folder per upload: `Paths.browserUploadsDir`. */
   dir: string
 }
@@ -147,26 +152,32 @@ function uploadTool(host: BrowserHost, agentId: string, files: BrowserFiles): To
         additionalProperties: false,
       },
     },
-    async invoke(args) {
+    async invoke(args, context) {
       const named = Array.isArray(args.files) ? args.files : []
       if (named.length === 0 || named.some((file) => typeof file !== 'string' || !file)) {
         throw new Error('browser_upload: "files" must be a list of one or more paths')
       }
+      const signal = context?.signal
       mkdirSync(files.dir, { recursive: true, mode: 0o700 })
-      const folder = mkdtempSync(`${files.dir}${sep}`)
+      // Named after this process: what it leaves behind when it is ended while it copies is
+      // found by its name and removed by the daemon (`removeUploadsLeftBy`).
+      const folder = mkdtempSync(join(files.dir, uploadFolderPrefix(process.pid)))
       try {
-        // Each in a folder of its own, so that two of the same name stay two.
-        const copies = (named as string[]).map((path, index) => {
+        const copies: string[] = []
+        // Each in a folder of its own, so that two of the same name stay two. One after the
+        // other, and stopped with the turn: a video takes a while.
+        for (const [index, path] of (named as string[]).entries()) {
           const own = join(folder, String(index))
           mkdirSync(own, { mode: 0o700 })
           const copy = join(own, basename(path))
           try {
-            files.copy(path, copy)
+            await files.copy(path, copy, signal)
           } catch (error) {
+            if (signal?.aborted) throw error
             throw new Error(`browser_upload: ${whyNot(error, path)}`)
           }
-          return copy
-        })
+          copies.push(copy)
+        }
         return await host.invoke(agentId, 'upload', {
           ref: args.ref,
           files: copies,

@@ -164,7 +164,7 @@ test('deliver_file in Docker mode delivers from /workspace and /inputs, and noth
   expect(sent).toHaveLength(3)
 })
 
-test('a file is copied whole for browser_upload, from what the file tools read and nothing else', () => {
+test('a file is copied whole for browser_upload, from what the file tools read and nothing else', async () => {
   const docker = createSessionShellTools(
     workspace,
     { BAZILION_BASH_SANDBOX: 'docker' },
@@ -184,34 +184,87 @@ test('a file is copied whole for browser_upload, from what the file tools read a
     [docker, ['/workspace/long.bin', 'long.bin', '/inputs/upload.csv']],
     [host, ['long.bin', join(workspace, 'long.bin'), join(inputs, 'upload.csv')]],
   ] as const) {
-    const [absolute, relative, upload] = named.map((path) => {
-      const copy = to()
-      return { copy, bytes: tools.copyFile(path, copy) }
-    })
+    const [absolute, relative, upload] = await Promise.all(
+      named.map(async (path) => {
+        const copy = to()
+        return { copy, bytes: await tools.copyFile(path, copy) }
+      }),
+    )
     expect(absolute?.bytes).toBe(long.length)
     expect(readFileSync(absolute?.copy ?? '').equals(long)).toBe(true)
     expect(readFileSync(relative?.copy ?? '').equals(long)).toBe(true)
     expect(readFileSync(upload?.copy ?? '', 'utf8')).toBe('a,b\n')
     // The copy is its owner's alone, and never written over a file that is there.
     expect(statSync(absolute?.copy ?? '').mode & 0o777).toBe(0o600)
-    expect(() => tools.copyFile(named[0], absolute?.copy ?? '')).toThrow(/EEXIST/)
+    await expect(tools.copyFile(named[0], absolute?.copy ?? '')).rejects.toThrow(/EEXIST/)
+    // And a file that was there is left as it was.
+    expect(readFileSync(absolute?.copy ?? '').equals(long)).toBe(true)
   }
 
   const refused = to()
-  expect(() => docker.copyFile('/inputs/link.txt', refused)).toThrow(/leads outside/)
-  expect(() => docker.copyFile('escape/secret.txt', refused)).toThrow(/leads outside/)
-  expect(() => docker.copyFile('/etc/hosts', refused)).toThrow(/outside what the file tools/)
-  expect(() => docker.copyFile(join(workspace, 'long.bin'), refused)).toThrow(
+  await expect(docker.copyFile('/inputs/link.txt', refused)).rejects.toThrow(/leads outside/)
+  await expect(docker.copyFile('escape/secret.txt', refused)).rejects.toThrow(/leads outside/)
+  await expect(docker.copyFile('/etc/hosts', refused)).rejects.toThrow(
     /outside what the file tools/,
   )
-  expect(() => host.copyFile(join(inputs, 'link.txt'), refused)).toThrow(ContainedFileError)
-  expect(() => host.copyFile('escape/secret.txt', refused)).toThrow(ContainedFileError)
-  expect(() => host.copyFile(join(outside, 'secret.txt'), refused)).toThrow(
+  await expect(docker.copyFile(join(workspace, 'long.bin'), refused)).rejects.toThrow(
+    /outside what the file tools/,
+  )
+  await expect(host.copyFile(join(inputs, 'link.txt'), refused)).rejects.toThrow(ContainedFileError)
+  await expect(host.copyFile('escape/secret.txt', refused)).rejects.toThrow(ContainedFileError)
+  await expect(host.copyFile(join(outside, 'secret.txt'), refused)).rejects.toThrow(
     'is not in your workspace or uploads',
   )
-  expect(() => host.copyFile('memory', refused)).toThrow(ContainedFileError)
+  await expect(host.copyFile('memory', refused)).rejects.toThrow(ContainedFileError)
   // What was refused made no file.
   expect(existsSync(refused)).toBe(false)
+})
+
+test('a copy does not hold up the process that makes it, and a stop ends it with nothing left', async () => {
+  // A turn's worker hears its stop only between the things it does: a copy made in one go
+  // would keep it deaf for as long as a video takes, and it would be ended by force.
+  const host = createSessionShellTools(workspace, {}, { inputsDir: inputs })
+  const film = Buffer.alloc(48 * 1024 * 1024, 'film ')
+  writeFileSync(join(workspace, 'film.mp4'), film)
+  const copies = join(root, 'film-copies')
+  mkdirSync(copies)
+
+  // Other work of the process is done while the file is copied.
+  let turns = 0
+  const ticking = setInterval(() => turns++, 0)
+  const whole = join(copies, 'whole')
+  let turnsWhenCopied = 0
+  const bytes = await host.copyFile('film.mp4', whole).then((count) => {
+    turnsWhenCopied = turns
+    return count
+  })
+  clearInterval(ticking)
+  expect(bytes).toBe(film.length)
+  expect(readFileSync(whole).equals(film)).toBe(true)
+  expect(turnsWhenCopied).toBeGreaterThan(0)
+
+  // Stopped once the copy is on its way: it ends as stopped, and its half is not left.
+  const stopping = new AbortController()
+  const cut = join(copies, 'cut')
+  const copying = host.copyFile('film.mp4', cut, stopping.signal)
+  // Looked at in every turn of the process, which the copy leaves it: stopped at its first piece.
+  let sizeWhenStopped = 0
+  const watching = setInterval(() => {
+    if (stopping.signal.aborted) return
+    sizeWhenStopped = existsSync(cut) ? statSync(cut).size : 0
+    if (sizeWhenStopped > 0) stopping.abort()
+  }, 0)
+  await expect(copying).rejects.toMatchObject({ name: 'AbortError' })
+  clearInterval(watching)
+  expect(sizeWhenStopped).toBeGreaterThan(0)
+  expect(sizeWhenStopped).toBeLessThan(film.length)
+  expect(existsSync(cut)).toBe(false)
+  // Stopped before it began: nothing is made.
+  const never = join(copies, 'never')
+  await expect(host.copyFile('film.mp4', never, stopping.signal)).rejects.toMatchObject({
+    name: 'AbortError',
+  })
+  expect(existsSync(never)).toBe(false)
 })
 
 test('apply_patch in Docker mode adds, changes, moves and deletes, all or nothing', async () => {

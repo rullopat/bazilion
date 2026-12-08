@@ -1,4 +1,5 @@
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -365,7 +366,7 @@ describe('browser_upload', () => {
 
   const toolOf = (host: BrowserHost) => {
     const tool = browserTools(host, 'agent-1', {
-      copy: (path, to) => copyFromRoots(path, [workspace], workspace, to),
+      copy: (path, to, signal) => copyFromRoots(path, [workspace], workspace, to, signal),
       dir,
     }).find((handler) => handler.def.name === 'browser_upload')
     if (!tool) throw new Error('no browser_upload')
@@ -376,7 +377,7 @@ describe('browser_upload', () => {
     const names = (tools: ReturnType<typeof browserTools>) => tools.map((tool) => tool.def.name)
     expect(names(browserTools({ invoke: async () => [] }, 'a'))).not.toContain('browser_upload')
     expect(
-      names(browserTools({ invoke: async () => [] }, 'a', { copy: () => 0, dir })).at(-1),
+      names(browserTools({ invoke: async () => [] }, 'a', { copy: async () => 0, dir })).at(-1),
     ).toBe('browser_upload')
   })
 
@@ -396,6 +397,8 @@ describe('browser_upload', () => {
     const { ref, files, folder } = call?.args as { ref: string; files: string[]; folder: string }
     expect(ref).toBe('e7')
     expect(dirname(folder)).toBe(dir)
+    // Named after the process that made it: the daemon finds what an ended worker left by it.
+    expect(basename(folder).startsWith(`${process.pid}-`)).toBe(true)
     expect(files.map((file) => basename(file))).toEqual(['photo.png', 'photo.png'])
     expect(files.map((file) => readFileSync(file, 'utf8'))).toEqual(['first', 'second'])
     expect(new Set(files.map((file) => dirname(file))).size).toBe(2)
@@ -445,6 +448,30 @@ describe('browser_upload', () => {
         'browser_upload: "files" must be a list of one or more paths',
       )
     }
+    expect(invoke).not.toHaveBeenCalled()
+    expect(readdirSync(dir)).toEqual([])
+  })
+
+  test('a turn stopped while a file is copied hands nothing on, and leaves nothing behind', async () => {
+    writeFileSync(join(workspace, 'film.mp4'), Buffer.alloc(48 * 1024 * 1024, 'film '))
+    const invoke = vi.fn(async () => [])
+    const tool = toolOf({ invoke })
+    const stopping = new AbortController()
+    const uploading = tool.invoke(
+      { ref: 'e7', files: ['photo.png', 'film.mp4'] },
+      { toolCallId: 'call-1', signal: stopping.signal },
+    )
+    // Stopped once the film is on its way: the first file is copied, and part of the second.
+    let filmWhenStopped = 0
+    const watching = setInterval(() => {
+      if (stopping.signal.aborted) return
+      const film = join(dir, readdirSync(dir)[0] ?? '', '1', 'film.mp4')
+      filmWhenStopped = existsSync(film) ? statSync(film).size : 0
+      if (filmWhenStopped > 0) stopping.abort()
+    }, 0)
+    await expect(uploading).rejects.toMatchObject({ name: 'AbortError' })
+    clearInterval(watching)
+    expect(filmWhenStopped).toBeGreaterThan(0)
     expect(invoke).not.toHaveBeenCalled()
     expect(readdirSync(dir)).toEqual([])
   })

@@ -17,7 +17,6 @@ import {
   _resetOutboundQueueForTest,
   dropWaitingOutbound,
   enqueueOutbound,
-  OutboundDropped,
   outboundSent,
 } from '../../src/lib/telegram/outbound-queue.ts'
 import {
@@ -41,6 +40,15 @@ async function routeUpdate(deps: RouterDeps, update: Update): Promise<RouteOutco
   const outcome = await routeUpdateAlone(deps, update)
   await outboundSent()
   return outcome
+}
+
+/**
+ * The answer of a command that makes or closes a topic comes when its turn in the group does,
+ * which the router does not wait for: wait for it, and for it to go out.
+ */
+async function answered(): Promise<void> {
+  await settleTelegramIngress()
+  await outboundSent()
 }
 
 function tooManyRequests(retryAfter: number): Error {
@@ -467,6 +475,7 @@ describe('routeUpdate classification', () => {
     const u = messageUpdate({ threadId: SERVICE_TOPIC, text: '/talk r1' })
     const outcome = await routeUpdate({ db: env.db, paths: env.paths, api, chatId: CHAT_ID }, u)
     expect(outcome.kind).toBe('service_command')
+    await answered()
     // The createForumTopic API call landed.
     expect(creates.length).toBe(1)
     // The reply confirms creation and includes the "Open topic" URL button.
@@ -569,6 +578,7 @@ describe('routeUpdate classification', () => {
       expect(outcome.profileId).toBe('base')
       expect(outcome.spawned).toBe(true)
     }
+    await answered()
     // createForumTopic ran (auto-bind after spawn).
     expect(creates.length).toBe(1)
     // Reply is the spawn confirmation with deep-link.
@@ -822,13 +832,72 @@ describe("what the router posts keeps Telegram's pace", () => {
     }
     void enqueueOutbound(CHAT_ID, async () => order.push('reply'))
 
-    const routed = routeUpdateAlone(deps, messageUpdate({ threadId: 42, text: '/close' }))
-    routed.catch(() => undefined) // looked at below
+    const said = vi.spyOn(console, 'error').mockImplementation(() => {})
+    // The update loop is done with the command at once: its turn in the group is waited for
+    // elsewhere.
+    expect(
+      await routeUpdateAlone(deps, messageUpdate({ threadId: 42, text: '/close' })),
+    ).toMatchObject({ kind: 'agent_topic_command', name: 'close' })
     await vi.advanceTimersByTimeAsync(500)
     dropWaitingOutbound()
-    await expect(routed).rejects.toBeInstanceOf(OutboundDropped)
+    await settleTelegramIngress()
     await vi.advanceTimersByTimeAsync(60_000)
     expect(order).toEqual(['reply'])
+    // A stop is no failure: nothing is printed for it.
+    expect(said).not.toHaveBeenCalled()
+  })
+
+  test('a command that waits for its turn in the group does not keep the next message waiting', async () => {
+    const { api, deps, order } = paced()
+    const made: string[] = []
+    api.createForumTopic = async (_chatId, name) => {
+      made.push(name)
+      order.push('topic made')
+      return { message_thread_id: 77, name, icon_color: 0 }
+    }
+    spawnAgent(env.db, env.paths, { profileId: 'base', teamId: env.teamId, name: 'r1' })
+    const busy = spawnAgent(env.db, env.paths, { profileId: 'base', teamId: env.teamId })
+    agentRepo.setTelegramTopicId(env.db, busy.id, 42)
+    // An Agent's reply is on its way: the group's next call has to wait a second for its turn.
+    void enqueueOutbound(CHAT_ID, async () => order.push('part 1'))
+    void enqueueOutbound(CHAT_ID, async () => order.push('part 2'))
+
+    // The clock stands still, and the router is done with /talk: no topic is made yet.
+    expect(
+      await routeUpdateAlone(deps, messageUpdate({ threadId: SERVICE_TOPIC, text: '/talk r1' })),
+    ).toMatchObject({ kind: 'service_command', name: 'talk' })
+    expect(made).toEqual([])
+    // A message for another Agent, which came after it, is taken at once.
+    expect(
+      await routeUpdateAlone(deps, messageUpdate({ threadId: 42, text: 'Any news?' })),
+    ).toMatchObject({ kind: 'agent_topic', agentId: busy.id, queued: true })
+    expect(userQueue.list(env.db, busy.id).items.map((item) => item.text)).toEqual(['Any news?'])
+    expect(made).toEqual([])
+
+    // Its turn comes: the topic is made, and the command is answered.
+    await vi.advanceTimersByTimeAsync(5_000)
+    await settleTelegramIngress()
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(made).toHaveLength(1)
+    expect(order.slice(0, 3)).toEqual(['part 1', 'part 2', 'topic made'])
+    expect(order.at(-1)).toMatch(/^Created topic for agent/)
+  })
+
+  test('a command that fails after waiting is said in the chat, and printed', async () => {
+    const { api, deps, order } = paced()
+    api.createForumTopic = async () => {
+      throw new Error('Bad Request: not enough rights to create a topic')
+    }
+    spawnAgent(env.db, env.paths, { profileId: 'base', teamId: env.teamId, name: 'r1' })
+    const said = vi.spyOn(console, 'error').mockImplementation(() => {})
+    await routeUpdateAlone(deps, messageUpdate({ threadId: SERVICE_TOPIC, text: '/talk r1' }))
+    await settleTelegramIngress()
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(order).toEqual(['That did not work: Bad Request: not enough rights to create a topic'])
+    expect(said).toHaveBeenCalledWith(
+      'telegram: a command failed:',
+      'Bad Request: not enough rights to create a topic',
+    )
   })
 
   test('the picker a tap answers is edited in its turn, and the tap is answered at once', async () => {

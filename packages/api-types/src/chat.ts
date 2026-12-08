@@ -24,9 +24,10 @@ export interface ChatRequest {
   /**
    * The messages the client shows: how many the conversation holds up to its last one, and when
    * that one was written. The turn's last frame then carries only what follows them (its `from`),
-   * not the whole conversation again.
+   * not the whole conversation again. A client that cannot say when (`at` null: the message was
+   * saved without a time) is given the conversation as it opens, in parts, not whole.
    */
-  known?: { count: number; at: number }
+  known?: { count: number; at: number | null }
 }
 
 export interface CommandApprovalDecisionRequest {

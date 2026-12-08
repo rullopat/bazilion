@@ -128,7 +128,7 @@ export function uploadTool(
   paths: Paths,
 ): (ref: string, files: string[], how?: { drop: true }) => Promise<string> {
   const tool = browserTools({ invoke: run }, agent, {
-    copy: (path, to) => copyFromRoots(path, [workspace], workspace, to),
+    copy: (path, to, signal) => copyFromRoots(path, [workspace], workspace, to, signal),
     dir: paths.browserUploadsDir,
   }).find((handler) => handler.def.name === 'browser_upload')
   if (!tool) throw new Error('no browser_upload')

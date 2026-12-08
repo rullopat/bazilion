@@ -65,6 +65,7 @@ beforeEach(() => {
   _resetOutboundQueueForTest({ paced: false })
 })
 afterEach(() => {
+  vi.restoreAllMocks()
   turn.abort()
   setTelegramLive(null)
   _resetQuestionPromptsForTest()
