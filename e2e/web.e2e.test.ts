@@ -221,7 +221,10 @@ test('a refused reply is answered by the fallback, and the conversation says so'
         await composer.press('Enter')
       }
       const note = log.getByRole('note').filter({ hasText: 'answered instead' })
-      await pw(note).toContainText(`LM Studio (${DEMO_MODEL}) did not reply`)
+      // Two requests in one turn, and a worker to start: a slow runner takes a while.
+      await pw(note).toContainText(`LM Studio (${DEMO_MODEL}) did not reply`, { timeout: 60_000 })
+      // Over before the dark page opens it, and before Quill's conversation is chosen again.
+      await pw(log).toHaveAttribute('aria-busy', 'false', { timeout: 20_000 })
       await pw(note).toContainText('You have reached your usage limit for this week.')
       await pw(note).toContainText(`LM Studio (${fallback}) answered instead.`)
       await pw(log).toContainText('The fallback wrote this reply.')
