@@ -258,6 +258,7 @@ export function AddProviderDialog({
   ability,
   onClose,
   onConnected,
+  afterConnect,
   onOpenProvider,
 }: {
   providers: ProviderConfigEntry[]
@@ -269,6 +270,8 @@ export function AddProviderDialog({
   onClose: () => void
   /** Reload the page's data; the dialog waits for it before saying "connected". */
   onConnected: () => Promise<void>
+  /** Where to go once connected, in place of saying what was connected. */
+  afterConnect?: () => void
   onOpenProvider: (id: string) => void
 }) {
   const [chosen, setChosen] = useState<string | null>(
@@ -313,7 +316,8 @@ export function AddProviderDialog({
           imageRoutes={routesOf(provider.id).filter((route) => !route.ready)}
           onConnected={async (result) => {
             await onConnected()
-            setDone(result)
+            if (afterConnect) afterConnect()
+            else setDone(result)
           }}
         />
       </Dialog>

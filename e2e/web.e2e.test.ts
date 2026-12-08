@@ -2358,6 +2358,36 @@ test('a model whose server does not say its window gets one set by hand, and its
   }
 })
 
+test('an ability’s chooser connects the account a way needs and comes back with it chosen', async () => {
+  const session = await open()
+  const { page } = session
+  try {
+    await session.go('/config?ability=audio')
+    const chooser = page.getByRole('dialog', { name: 'Music and sound' })
+    const way = chooser.getByRole('radio', { name: /ElevenLabs Music and Sound Effects/ })
+    await pw(way).toBeDisabled()
+    await chooser.getByRole('button', { name: 'Connect ElevenLabs' }).click()
+    // ElevenLabs has no chat model to ask: connecting saves its key and sends nothing.
+    const connect = page.getByRole('dialog', { name: 'Connect ElevenLabs' })
+    await connect.getByLabel(/API key/).fill('sk_not_a_real_elevenlabs_key_0000')
+    await connect.getByRole('button', { name: 'Connect', exact: true }).click()
+    // Back in the chooser, with the way chosen and not yet saved.
+    await pw(connect).toBeHidden()
+    await pw(chooser).toBeVisible()
+    await pw(way).toBeChecked()
+    await pw(chooser.getByRole('button', { name: 'Save' })).toBeEnabled()
+    expect(await accessibilityProblems(page, 'a chooser after connecting its account')).toEqual([])
+    // Closing it keeps the old choice: nothing was saved.
+    await chooser.getByRole('button', { name: 'Cancel' }).click()
+    await pw(chooser).toBeHidden()
+    const { audio } = await instance.api<{ audio: { selected: string } }>('/api/config/models')
+    expect(audio.selected).toBe('off')
+    expect(session.problems).toEqual([])
+  } finally {
+    await instance.api('/api/config/providers/elevenlabs', { method: 'DELETE' })
+  }
+})
+
 test('first run connects a model, asks where commands run, and only then makes the first Agent', async () => {
   // A new installation of its own.
   const own = await startInstance({ modelUrl: model.url })

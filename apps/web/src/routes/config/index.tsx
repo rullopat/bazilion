@@ -15,7 +15,7 @@ import { AddProviderDialog } from '../../components/setup/AddProviderDialog'
 import { ModelPicker } from '../../components/setup/ModelPicker'
 import { ProviderSheet } from '../../components/setup/ProviderSheet'
 import { StatusLine } from '../../components/setup/StatusLine'
-import { ABILITY_NAMES, type Choosable, MEDIA_ORDER } from '../../lib/abilities'
+import { ABILITY_NAMES, type Choosable, MEDIA_ORDER, type MediaAbility } from '../../lib/abilities'
 import { api } from '../../lib/api'
 import { daemonClient } from '../../lib/daemon-client'
 
@@ -31,6 +31,13 @@ interface ModelsSearch {
   pick?: true | string
   /** The chooser of an ability. */
   ability?: Choosable
+  /**
+   * With `ability`: the way to start chosen. With `add`: the way the account is connected for,
+   * chosen in its ability's chooser once it is connected.
+   */
+  route?: string
+  /** With `add`: the chooser that asked for the account, which closing or connecting goes back to. */
+  back?: MediaAbility
 }
 
 const CHOOSABLE: readonly string[] = [...MEDIA_ORDER, 'fallback', 'review']
@@ -62,6 +69,10 @@ export const Route = createFileRoute('/config/')({
     ...(typeof search.ability === 'string' && CHOOSABLE.includes(search.ability)
       ? { ability: search.ability as Choosable }
       : {}),
+    ...(typeof search.route === 'string' && search.route ? { route: search.route } : {}),
+    ...(typeof search.back === 'string' && (MEDIA_ORDER as readonly string[]).includes(search.back)
+      ? { back: search.back as MediaAbility }
+      : {}),
   }),
   loader: () => fetchModelsPage(),
   component: ModelsPage,
@@ -89,6 +100,10 @@ function ModelsPage() {
   )
   const picking =
     search.pick === true ? usable : usable.filter((provider) => provider.id === search.pick)
+  // An account connected from an ability's chooser: back to the chooser, with the way chosen.
+  const back = search.add ? search.back : undefined
+  const backTo = (connected: boolean) =>
+    back && open({ ability: back, ...(connected && search.route ? { route: search.route } : {}) })
 
   async function testAll() {
     setTesting(true)
@@ -148,8 +163,9 @@ function ModelsPage() {
           imageRoutes={models.images.routes}
           start={search.add === 'new' ? undefined : search.add}
           {...(search.gives ? { ability: search.gives } : {})}
-          onClose={close}
+          onClose={back ? () => backTo(false) : close}
           onConnected={reload}
+          {...(back ? { afterConnect: () => backTo(true) } : {})}
           onOpenProvider={(id) => open({ provider: id })}
         />
       )}
@@ -157,10 +173,13 @@ function ModelsPage() {
         <AbilityDialog
           key={search.ability}
           ability={search.ability}
+          {...(search.route ? { route: search.route } : {})}
           models={models}
           onClose={close}
           onChanged={reload}
-          onConnect={(id) => open({ add: id })}
+          onConnect={(ability, route) =>
+            open({ add: route.provider, back: ability, route: route.id })
+          }
         />
       )}
       {search.pick && picking.length > 0 && (

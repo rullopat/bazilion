@@ -30,18 +30,21 @@ const ROW =
 /** The chooser of one ability, over the Models page. */
 export function AbilityDialog({
   ability,
+  route,
   models,
   onClose,
   onChanged,
   onConnect,
 }: {
   ability: Choosable
+  /** A way to start chosen, when it is ready: the one whose account was just connected. */
+  route?: string
   models: ModelsResponse
   onClose: () => void
   /** Reload the page's data after a save. */
   onChanged: () => Promise<void>
-  /** Connect the account a choice needs. */
-  onConnect: (providerId: string) => void
+  /** Connect the account a way needs, then come back to this chooser with it chosen. */
+  onConnect: (ability: MediaAbility, route: { id: string; provider: string }) => void
 }) {
   if (ability === 'fallback') {
     return <FallbackChooser models={models} onClose={onClose} onChanged={onChanged} />
@@ -52,6 +55,7 @@ export function AbilityDialog({
   return (
     <MediaChooser
       ability={ability}
+      {...(route ? { route } : {})}
       models={models}
       onClose={onClose}
       onChanged={onChanged}
@@ -159,20 +163,26 @@ function Choice({
 /** Images, video, music and sound, speech, transcription: one model for every Agent, or none. */
 function MediaChooser({
   ability,
+  route: start,
   models,
   onClose,
   onChanged,
   onConnect,
 }: {
   ability: MediaAbility
+  route?: string
   models: ModelsResponse
   onClose: () => void
   onChanged: () => Promise<void>
-  onConnect: (providerId: string) => void
+  onConnect: (ability: MediaAbility, route: { id: string; provider: string }) => void
 }) {
   const info = MEDIA[ability]
   const choice = mediaChoice(models, ability)
-  const [picked, setPicked] = useState(choice.selected)
+  const [picked, setPicked] = useState(
+    choice.routes.some((route) => route.id === start && route.ready)
+      ? (start as string)
+      : choice.selected,
+  )
   const { saving, error, save } = useSave(info.field, onChanged, onClose)
   const savedReady = choice.routes.some((route) => route.id === choice.selected && route.ready)
 
@@ -206,7 +216,7 @@ function MediaChooser({
             detail={`${route.providerName} · ${route.ready ? route.billing : `needs ${route.needs}`}`}
             tail={
               route.ready ? null : (
-                <Button variant="ghost" onClick={() => onConnect(route.provider)}>
+                <Button variant="ghost" onClick={() => onConnect(ability, route)}>
                   {route.provider === 'openai-codex' ? 'Sign in' : `Connect ${route.providerName}`}
                 </Button>
               )
