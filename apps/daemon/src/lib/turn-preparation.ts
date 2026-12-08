@@ -10,12 +10,13 @@ import type {
   ResolvedAgent,
 } from '@bazilion/api-types'
 import { DomainError } from '../core/errors.ts'
+import { agentFallback } from '../core/fallback.ts'
 import { mergeSecretsIntoEnv, resolveAgent } from '../core/index.ts'
 import { modelWindowSetting } from '../core/model-windows.ts'
 import { transcriptionRoute } from '../core/transcription-config.ts'
 import { resolveShellSecurityConfig } from '../runtime/shell/security.ts'
 import { type DockerTurn, SANDBOX_INPUTS_DIR } from '../runtime/shell/tooling.ts'
-import type { RepositoryInstructions } from '../runtime/worker/runtime.ts'
+import type { RepositoryInstructions, TurnFallback } from '../runtime/worker/runtime.ts'
 import {
   AgentTurnActiveError,
   isActiveAgent,
@@ -102,6 +103,8 @@ export interface PreparedAgentTurn {
   images: Attachment[]
   /** The turn's Docker settings when BAZILION_BASH_SANDBOX is docker. */
   docker?: DockerTurn
+  /** The model that takes the turn over when its provider refuses a reply (BAZ-128). */
+  fallback?: TurnFallback
   repositoryInstructions: RepositoryInstructions
   /** The owner is there to answer `ask_user`: a foreground web/CLI chat or a Telegram message. */
   questions: boolean
@@ -151,6 +154,7 @@ export async function prepareAgentTurn(request: TurnRequest): Promise<PreparedAg
 
     // One rule for every origin: BAZILION_BASH_SANDBOX picks host or Docker bash.
     const env = mergeSecretsIntoEnv(db, authToken)
+    const fallback = turnFallback(agent, env, (model) => assertProviderReady(db, authToken, model))
     const docker =
       resolveShellSecurityConfig(env).sandboxMode === 'docker'
         ? dockerTurn(db, paths, agent, env)
@@ -175,6 +179,7 @@ export async function prepareAgentTurn(request: TurnRequest): Promise<PreparedAg
       message: [request.message, transcripts, fileNote].filter(Boolean).join('\n\n'),
       images,
       ...(docker ? { docker } : {}),
+      ...(fallback ? { fallback } : {}),
       repositoryInstructions,
       questions:
         request.origin === 'telegram' ||
@@ -186,6 +191,26 @@ export async function prepareAgentTurn(request: TurnRequest): Promise<PreparedAg
     if (registered) unregisterAgent(agentId)
     throw error
   }
+}
+
+/**
+ * The turn's fallback (BAZ-128): the Agent's own or Setup's, unless it is the model the turn runs
+ * on already, or its provider cannot answer now (switched off, signed out): a fallback that
+ * cannot answer would only say so in place of the reason the turn's own model gave.
+ */
+export function turnFallback(
+  agent: ResolvedAgent,
+  env: Readonly<Record<string, string | undefined>>,
+  assertReady: (model: string) => void,
+): TurnFallback | undefined {
+  const model = agentFallback(agent.agent, env)
+  if (!model || model === agent.model) return undefined
+  try {
+    assertReady(model)
+  } catch {
+    return undefined
+  }
+  return { model, contextWindowSetting: modelWindowSetting(getCtx().db, model) }
 }
 
 /** End the turn's registration, unless a later turn of the Agent already holds it. */

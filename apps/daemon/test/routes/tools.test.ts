@@ -78,6 +78,7 @@ test('four tools on a new home, each with what it is doing', async () => {
     'audio-generation',
     'speech',
     'transcription',
+    'fallback',
     'command-review',
   ])
   // Nothing is stored, and every setting says what is in effect.

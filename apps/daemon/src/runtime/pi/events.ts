@@ -44,6 +44,7 @@ import type { AssistantMessage } from '@earendil-works/pi-ai'
 import type { AgentSessionEvent } from '@earendil-works/pi-coding-agent'
 import { providerNameFromPi } from '../../core/providers.ts'
 import { redactExactValues } from '../worker/runtime.ts'
+import { byFallback, replyModel } from './fallback.ts'
 
 /** Live output is a bounded tail; the final tool result carries the complete (truncated) output. */
 const PROGRESS_TAIL_CHARS = 8 * 1024
@@ -389,10 +390,18 @@ export function piMessagesToProviderView(
         const msg: ProviderMessage = { role: 'assistant', content: text, ...writtenAt(m) }
         if (toolCalls.length > 0) msg.toolCalls = toolCalls
         if (am.stopReason === 'aborted') msg.stopped = 'cancelled'
-        else if (am.stopReason === 'error' && !triedAgain(messages, index)) {
-          msg.stopped = 'failed'
-          msg.failure = replyFailure(am, secrets)
+        else if (am.stopReason === 'error') {
+          const next = nextReply(messages, index)
+          if (next && byFallback(next) && !byFallback(am)) {
+            // The fallback model took the turn over from this reply (BAZ-128).
+            msg.failure = replyFailure(am, secrets)
+            msg.takenOverBy = replyModel(next)
+          } else if (!next) {
+            msg.stopped = 'failed'
+            msg.failure = replyFailure(am, secrets)
+          }
         }
+        if (byFallback(am)) msg.writtenBy = replyModel(am)
         out.push(msg)
         break
       }
@@ -428,16 +437,17 @@ export function piMessagesToProviderView(
 }
 
 /**
- * Whether the Agent replied again after the failed reply at `index`, before it was given another
- * message: Pi tried a passing failure again, or redid a reply the window cut short. The reply
- * that followed is the turn's, and the failed one is no failure of it.
+ * The reply the Agent wrote next after the failed reply at `index`, before it was given another
+ * message. One of the same model means Pi tried a passing failure again, or redid a reply the
+ * window cut short: the reply that followed is the turn's, and the failed one is no failure of it.
+ * One of the fallback's means it took the turn over.
  */
-function triedAgain(messages: readonly AgentMessage[], index: number): boolean {
+function nextReply(messages: readonly AgentMessage[], index: number): AssistantMessage | null {
   for (const later of messages.slice(index + 1)) {
-    if (later.role === 'user') return false
-    if (later.role === 'assistant') return true
+    if (later.role === 'user') return null
+    if (later.role === 'assistant') return later as AssistantMessage
   }
-  return false
+  return null
 }
 
 /** Whether a message of Pi's is one the history shows: what `piMessagesToProviderView` keeps. */

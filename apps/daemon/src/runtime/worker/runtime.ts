@@ -28,8 +28,13 @@ export interface AgentTurnWorkerSpec {
   conversation: ConversationTarget
   message: string
   images?: Attachment[]
-  /** The ChatGPT access token; other providers read their key from the environment. */
+  /**
+   * The ChatGPT access token, when the turn's model or its fallback is ChatGPT's; other providers
+   * read their key from the environment.
+   */
   apiKey?: string
+  /** The model that takes the turn over when its provider refuses a reply for good (BAZ-128). */
+  fallback?: TurnFallback
   /** The turn's Docker settings; present exactly when BAZILION_BASH_SANDBOX is docker. */
   docker?: DockerTurn
   repositoryInstructions: RepositoryInstructions
@@ -50,6 +55,14 @@ export interface AgentTurnWorkerSpec {
   browser?: 'own' | 'yours'
   /** Developer tools record each request to the model (`BAZILION_RECORD_REQUESTS`, BAZ-120). */
   recordRequests?: boolean
+}
+
+/** A turn's fallback model, ready to use: its provider is on and holds its credentials. */
+export interface TurnFallback {
+  /** `provider:model`. */
+  model: string
+  /** The window set by hand for it (Setup → Models), when neither catalog nor server says. */
+  contextWindowSetting: number | null
 }
 
 /** One of the Agent's secrets, as a turn uses it. */

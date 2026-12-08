@@ -22,7 +22,9 @@ import type {
   SetProviderModelsResponse,
   TestProviderResponse,
 } from '@bazilion/api-types'
+import { providerAbilities } from '../core/abilities.ts'
 import { DomainError } from '../core/errors.ts'
+import { setupFallback } from '../core/fallback.ts'
 import { IMAGE_ROUTES, imageRouteNeeds, isImageModel } from '../core/image-generation-config.ts'
 import {
   type BazilionDb,
@@ -43,7 +45,7 @@ import {
   SPEECH_ROUTES,
   VIDEO_ROUTES,
 } from '../core/media-routes.ts'
-import { modelUsage } from '../core/model-usage.ts'
+import { fallbackUsage, modelUsage, UNUSED } from '../core/model-usage.ts'
 import { readProviderChecks, writeProviderCheck } from '../core/provider-checks.ts'
 import {
   findProvider,
@@ -181,6 +183,7 @@ function entryOf(provider: ProviderDef, snap: Snapshot, db: BazilionDb): Provide
     suggested: [...(provider.suggested ?? [])],
     catalogSize: chatCatalog(provider.id).length,
     ...(provider.media ? { media: true } : {}),
+    gives: providerAbilities(provider),
     listsModels: Boolean(provider.local || provider.modelsUrl),
     ...(address ? { address } : {}),
     ...(connect === 'signin' && snap.codex.accountId ? { account: snap.codex.accountId } : {}),
@@ -220,6 +223,7 @@ async function modelWindow(
 export async function modelsOverview(ctx: SetupCtx): Promise<ModelsResponse> {
   const snap = snapshot(ctx)
   const usage = modelUsage(ctx.db)
+  const fallbacks = fallbackUsage(ctx.db, snap.env)
   const windows = readModelWindows(ctx.db)
   const chat: Array<Promise<ChatModelEntry>> = []
   for (const provider of PROVIDERS) {
@@ -238,7 +242,8 @@ export async function modelsOverview(ctx: SetupCtx): Promise<ModelsResponse> {
           providerName: provider.displayName,
           providerConnect: entry.connect,
           providerState: entry.state,
-          usedBy: usage.get(value) ?? { agents: 0, templates: [] },
+          usedBy: usage.get(value) ?? UNUSED,
+          fallbackFor: fallbacks.byModel.get(value) ?? [],
           window,
         })),
       )
@@ -247,6 +252,7 @@ export async function modelsOverview(ctx: SetupCtx): Promise<ModelsResponse> {
   const approval = snap.env.BAZILION_BASH_APPROVAL?.trim()
   return {
     chat: await Promise.all(chat),
+    fallback: { selected: setupFallback(snap.env), spread: fallbacks.spread },
     commandReview: {
       selected: snap.env.BAZILION_COMMAND_REVIEW_MODEL?.trim() || null,
       approvalMode: approval === 'ask' || approval === 'review' ? approval : 'off',

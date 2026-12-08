@@ -72,7 +72,8 @@ const listCmd = defineCommand({
         .map((p) => [
           p.id,
           p.listed ? STATE[p.state] : 'not set up',
-          p.models.length === 1 ? '1 model' : `${p.models.length} models`,
+          p.media ? '' : p.models.length === 1 ? '1 model' : `${p.models.length} models`,
+          p.gives.join(', '),
           p.check ? checkLine(p.check) : '',
         ]),
       args.all
@@ -255,6 +256,7 @@ const modelsCmd = defineCommand({
     )
     console.log(`# ${p.id} (${p.listed ? STATE[p.state] : 'not set up'})`)
     if (p.hint) console.log(`  ${p.hint}`)
+    console.log(`  gives: ${p.gives.join(', ')}`)
     for (const field of p.fields) console.log(`  ${field.envVar}: ${field.set ? 'set' : 'unset'}`)
     if (!p.enabled) console.log(`  (connect with \`bazilion provider connect ${p.id}\`)`)
 

@@ -496,6 +496,7 @@ function resolvedAgent(agentDir: string, teamDir: string): ResolvedAgent {
       profileId: 'profile-1',
       name: 'Agent One',
       modelOverride: 'openai-codex:gpt-5.6-sol',
+      fallbackModel: null,
       reasoningLevel: 'high',
       status: 'idle',
       dir: agentDir,

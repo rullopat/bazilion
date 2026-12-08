@@ -51,7 +51,7 @@ export function priceLine(model: CatalogModel, connect: Connect): string {
   return `${formatUsd(model.price.input)} in · ${formatUsd(model.price.output)} out`
 }
 
-export function usedByLine(usedBy: ChatModelEntry['usedBy']): string {
+export function usedByLine(usedBy: Pick<ChatModelEntry['usedBy'], 'agents' | 'templates'>): string {
   const parts = [
     ...usedBy.templates.map((name) => `${name} template`),
     usedBy.agents === 1 ? '1 Agent' : usedBy.agents > 1 ? `${usedBy.agents} Agents` : null,

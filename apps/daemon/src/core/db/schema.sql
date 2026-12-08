@@ -52,7 +52,10 @@ CREATE TABLE agents (
   telegram_mirror_mode TEXT NOT NULL DEFAULT 'minimal'
     CHECK (telegram_mirror_mode IN ('minimal','verbose')),
   -- Where the Agent stands in its Team's list (0 first); set by the owner since 0.65.0.
-  position INTEGER NOT NULL DEFAULT 0
+  position INTEGER NOT NULL DEFAULT 0,
+  -- The model that takes a turn over when a provider refuses a reply (BAZ-128, 0.85.0): a
+  -- `provider:model`, `off` for none, or NULL for Setup's.
+  fallback_model TEXT
 );
 CREATE UNIQUE INDEX idx_agents_telegram_topic_id
   ON agents(telegram_topic_id) WHERE telegram_topic_id IS NOT NULL;

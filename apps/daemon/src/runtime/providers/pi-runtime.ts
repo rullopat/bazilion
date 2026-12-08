@@ -258,37 +258,84 @@ export async function createPiModel(
   spec: PiModelSpec,
   options: { window?: 'needed' | 'not needed' } = {},
 ): Promise<{ runtime: ModelRuntime; model: Model<Api> }> {
-  const { providerName, modelId, env } = spec
-  const needsWindow = options.window !== 'not needed'
-  const piName = piProviderName(providerName)
-  const apiKey = spec.apiKey ?? providerApiKey(providerName, env)
-  const credentialEnv = providerCredentialEnv(providerName, env)
-  const endpoint = spec.baseUrl ?? providerEndpoint(providerName, env)
+  const { runtime, model } = await createPiModels(spec, undefined, options)
+  return { runtime, model }
+}
 
+/**
+ * A turn's runtime with its model and, when it has one, its fallback (BAZ-128): one runtime holds
+ * the credentials of both, so the session can move to the fallback within the turn. A fallback
+ * that cannot be built (a window nothing says) is left out, with why: the turn runs without it.
+ */
+export async function createPiModels(
+  spec: PiModelSpec,
+  fallback?: PiModelSpec,
+  options: { window?: 'needed' | 'not needed' } = {},
+): Promise<{
+  runtime: ModelRuntime
+  model: Model<Api>
+  fallback?: Model<Api>
+  fallbackProblem?: string
+}> {
+  const needsWindow = options.window !== 'not needed'
   const credentials = new InMemoryCredentialStore()
-  if (apiKey || credentialEnv) {
-    await credentials.modify(piName, async () =>
-      piName === 'openai-codex' && apiKey
-        ? {
-            type: 'oauth',
-            access: apiKey,
-            // Bazilion refreshes the token itself (Agent.getApiKey); Pi's OAuth shape needs these.
-            refresh: '',
-            expires: Number.MAX_SAFE_INTEGER,
-          }
-        : {
-            type: 'api_key',
-            ...(apiKey ? { key: apiKey } : {}),
-            ...(credentialEnv ? { env: credentialEnv } : {}),
-          },
-    )
+  await addCredentials(credentials, spec)
+  if (fallback && piProviderName(fallback.providerName) !== piProviderName(spec.providerName)) {
+    await addCredentials(credentials, fallback)
   }
   const runtime = await ModelRuntime.create({
     credentials,
     modelsPath: null,
     allowModelNetwork: false,
   })
+  // A local server's models, by provider: registering one again replaces its list.
+  const local = new Map<string, Model<Api>[]>()
+  const model = await resolveModel(runtime, spec, needsWindow, local)
+  if (!fallback) return { runtime, model }
+  try {
+    return { runtime, model, fallback: await resolveModel(runtime, fallback, true, local) }
+  } catch (error) {
+    return {
+      runtime,
+      model,
+      fallbackProblem: error instanceof Error ? error.message : String(error),
+    }
+  }
+}
 
+/** The provider's credentials, as Pi reads them: the ChatGPT token, a key, or its environment. */
+async function addCredentials(credentials: InMemoryCredentialStore, spec: PiModelSpec) {
+  const piName = piProviderName(spec.providerName)
+  const apiKey = spec.apiKey ?? providerApiKey(spec.providerName, spec.env)
+  const credentialEnv = providerCredentialEnv(spec.providerName, spec.env)
+  if (!apiKey && !credentialEnv) return
+  await credentials.modify(piName, async () =>
+    piName === 'openai-codex' && apiKey
+      ? {
+          type: 'oauth',
+          access: apiKey,
+          // Bazilion refreshes the token itself (Agent.getApiKey); Pi's OAuth shape needs these.
+          refresh: '',
+          expires: Number.MAX_SAFE_INTEGER,
+        }
+      : {
+          type: 'api_key',
+          ...(apiKey ? { key: apiKey } : {}),
+          ...(credentialEnv ? { env: credentialEnv } : {}),
+        },
+  )
+}
+
+async function resolveModel(
+  runtime: ModelRuntime,
+  spec: PiModelSpec,
+  needsWindow: boolean,
+  local: Map<string, Model<Api>[]>,
+): Promise<Model<Api>> {
+  const { providerName, modelId, env } = spec
+  const piName = piProviderName(providerName)
+  const apiKey = spec.apiKey ?? providerApiKey(providerName, env)
+  const endpoint = spec.baseUrl ?? providerEndpoint(providerName, env)
   const provider = findProvider(providerName)
   const baseUrl = endpoint ?? provider?.endpoint?.fallback
   if (provider?.local) {
@@ -302,20 +349,22 @@ export async function createPiModel(
       null
     if (!window && needsWindow) throw unknownWindowError(providerName, modelId, true)
     const model = endpointModel(providerName, modelId, baseUrl ?? '', window)
+    // Pi refuses a registered window of 0: the provider test's model, whose window is unknown,
+    // goes to the provider's address unregistered.
+    const models = [...(local.get(piName) ?? []), ...(window ? [model] : [])]
+    local.set(piName, models)
     runtime.registerProvider(piName, {
       baseUrl: baseUrl ?? '',
       api: 'openai-completions',
       authHeader: provider.local.authHeader,
       apiKey: apiKey ?? provider.local.key,
-      // Pi refuses a registered window of 0: the provider test's model, whose window is unknown,
-      // goes to the provider's address unregistered.
-      models: window ? [model] : [],
+      models,
     })
-    if (!window) return { runtime, model }
+    if (!window) return model
   }
 
   const known = runtime.getModel(piName, modelId)
-  if (known) return { runtime, model: endpoint ? { ...known, baseUrl: endpoint } : known }
+  if (known) return endpoint ? { ...known, baseUrl: endpoint } : known
   // Fatal by design: built without a base URL, the request would go to some default endpoint
   // while carrying this provider's credential.
   if (!baseUrl) {
@@ -325,7 +374,7 @@ export async function createPiModel(
   }
   const window = spec.contextWindow ?? null
   if (!window && needsWindow) throw unknownWindowError(providerName, modelId, false)
-  return { runtime, model: endpointModel(providerName, modelId, baseUrl, window) }
+  return endpointModel(providerName, modelId, baseUrl, window)
 }
 
 /** One request with a system prompt, through the same runtime a turn uses; the reply's text. */

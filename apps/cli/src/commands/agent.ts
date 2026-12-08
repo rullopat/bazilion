@@ -51,12 +51,18 @@ const spawnCmd = defineCommand({
 const editCmd = defineCommand({
   meta: {
     name: 'edit',
-    description: 'Edit agent settings (name, model override, reasoning level, telegram mirror)',
+    description:
+      'Edit agent settings (name, model override, fallback model, reasoning level, telegram mirror)',
   },
   args: {
     id: agentArg,
     name: { type: 'string', description: 'Rename the agent' },
     model: { type: 'string', description: 'Set model override (use --model "" to clear)' },
+    'fallback-model': {
+      type: 'string',
+      description:
+        'The model that answers when a provider refuses a reply: provider:model, off for none, or "" for Setup\'s',
+    },
     reasoning: {
       type: 'string',
       description: 'Reasoning level: off|minimal|low|medium|high|xhigh',
@@ -71,6 +77,9 @@ const editCmd = defineCommand({
     const body: Record<string, unknown> = {}
     if (args.name !== undefined) body.name = args.name
     if (args.model !== undefined) body.modelOverride = args.model === '' ? null : args.model
+    if (args['fallback-model'] !== undefined) {
+      body.fallbackModel = args['fallback-model'] === '' ? null : args['fallback-model']
+    }
     if (args.reasoning !== undefined) body.reasoningLevel = args.reasoning
     if (args.mirror !== undefined) {
       if (args.mirror !== 'minimal' && args.mirror !== 'verbose') {
@@ -83,7 +92,7 @@ const editCmd = defineCommand({
     }
     if (Object.keys(body).length === 0) {
       throw new UsageError(
-        'specify at least one of --name, --model, --reasoning, --mirror, --topic-icon',
+        'specify at least one of --name, --model, --fallback-model, --reasoning, --mirror, --topic-icon',
       )
     }
     const agent = await createClient().patch<Agent>(apiPath('agents', args.id), body)
@@ -125,6 +134,10 @@ const showCmd = defineCommand({
     console.log(`status:  ${r.agent.status}`)
     console.log(`template: ${r.profile.id}`)
     console.log(`model:   ${r.model}`)
+    const fallback = r.agent.fallbackModel
+    console.log(
+      `fallback: ${fallback === null ? "Setup's (BAZILION_FALLBACK_MODEL)" : fallback === 'off' ? 'none' : fallback}`,
+    )
     console.log(`dir:     ${r.agent.dir}`)
     console.log(`team:   ${r.team.id} ${r.team.path}`)
     console.log('skills:')

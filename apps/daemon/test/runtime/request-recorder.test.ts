@@ -499,6 +499,7 @@ function localAgent(agentDir: string, teamDir: string): ResolvedAgent {
       profileId: 'profile-1',
       name: 'Agent One',
       modelOverride: 'llamacpp:test',
+      fallbackModel: null,
       reasoningLevel: 'off',
       status: 'idle',
       dir: agentDir,

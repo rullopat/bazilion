@@ -4,6 +4,7 @@
 
 import { randomUUID } from 'node:crypto'
 import type { ChatFrame, SessionEvent } from '@bazilion/api-types'
+import type { AssistantMessage } from '@earendil-works/pi-ai'
 import type { AgentSession } from '@earendil-works/pi-coding-agent'
 import { resolvePaths } from '../../core/index.ts'
 import { qmdBackend } from '../memory/qmd.ts'
@@ -13,6 +14,7 @@ import {
   piMessagesToProviderView,
   translatePiEvent,
 } from '../pi/events.ts'
+import { TAKE_OVER_MESSAGE, takeOverNote, tooFull } from '../pi/fallback.ts'
 import { conversationHistory, latestPart } from '../pi/history.ts'
 import { type BazilionSessionHandle, createBazilionSession } from '../pi/session.ts'
 import type { BashApprovalHost } from '../shell/approval.ts'
@@ -92,6 +94,7 @@ async function openAgentTurn(
     env: process.env,
     memory,
     apiKey: input.apiKey,
+    ...(input.fallback ? { fallback: input.fallback } : {}),
     refreshApiKey: ipcRefresher(input, call),
     mcpTools: input.mcpTools,
     messagingHost: served.has('messagingHost')
@@ -313,6 +316,8 @@ async function main(): Promise<void> {
   // recovers from is none, and is not said anywhere. A summary that fails leaves the refusal the
   // turn's end: only the start of another reply, or of a wait to ask again, clears it.
   let refused: SessionEvent | null = null
+  // The refused reply itself, for whether the window was too full for it.
+  let refusedReply: AssistantMessage | null = null
   const tellRefused = () => {
     if (refused) events.send(refused)
     refused = null
@@ -325,8 +330,10 @@ async function main(): Promise<void> {
       refused = null
     }
     for (const event of translatePiEvent(piEvent, handle.redactionSecrets)) {
-      if (event.type === 'error' && event.failure) refused = event
-      else events.send(event)
+      if (event.type === 'error' && event.failure) {
+        refused = event
+        refusedReply = piEvent.type === 'message_end' ? (piEvent.message as AssistantMessage) : null
+      } else events.send(event)
     }
   })
 
@@ -334,6 +341,24 @@ async function main(): Promise<void> {
     const { text, images } = promptOf(input, handle.redactionSecrets)
     await session.prompt(text, images ? { images } : undefined)
     await session.agent.waitForIdle()
+    // A reply refused for good is answered by the fallback model, once in a turn (BAZ-128).
+    // Set by the subscription above: read as what it may be, not what it was declared.
+    const held = refused as SessionEvent | null
+    const failure = held?.type === 'error' ? held.failure : undefined
+    if (handle.fallback && failure && !aborted && !tooFull(refusedReply, session)) {
+      refused = null
+      await handle.fallback.takeOver()
+      events.send({ type: 'fallback', failure, to: handle.fallback.to })
+      await session.sendCustomMessage(
+        {
+          customType: TAKE_OVER_MESSAGE,
+          content: takeOverNote(failure, handle.fallback.to),
+          display: false,
+        },
+        { triggerTurn: true },
+      )
+      await session.agent.waitForIdle()
+    }
     tellRefused()
     emit(
       finishedFrame(

@@ -46,16 +46,19 @@ export function assertProviderReady(db: BazilionDb, authToken: string, model: st
 }
 
 /**
- * The ChatGPT access token and its refresher for an `openai-codex` Agent; `{}` otherwise. Waiting
- * for a refresh ends with `signal` (the turn's, or the request's), unless a refresh is given its own.
+ * The ChatGPT access token and its refresher for an `openai-codex` Agent, or one whose turn falls
+ * back to ChatGPT (`fallback`); `{}` otherwise. Waiting for a refresh ends with `signal` (the
+ * turn's, or the request's), unless a refresh is given its own.
  */
 export async function resolveAgentApiKey(
   db: BazilionDb,
   authToken: string,
   agent: ResolvedAgent,
   signal?: AbortSignal,
+  fallback?: string,
 ): Promise<AgentApiKey> {
-  if (parseModelString(agent.model).providerName !== 'openai-codex') return {}
+  const models = [agent.model, ...(fallback ? [fallback] : [])]
+  if (!models.some((model) => parseModelString(model).providerName === 'openai-codex')) return {}
   return {
     apiKey: await loadOpenAICodexAccessToken(db, authToken, signal),
     refreshApiKey: async (requestedProvider, refreshSignal) => {

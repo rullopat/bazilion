@@ -2,15 +2,16 @@ import { writeFileSync } from 'node:fs'
 import { basename } from 'node:path'
 import { stdin, stdout } from 'node:process'
 import { createInterface, type Interface } from 'node:readline/promises'
-import type {
-  Attachment,
-  BashApprovalMode,
-  ChatFrame,
-  ChatRequest,
-  CommandApproval,
-  CommandApprovalDecisionRequest,
-  ResolvedAgent,
-  SessionEvent,
+import {
+  type Attachment,
+  type BashApprovalMode,
+  type ChatFrame,
+  type ChatRequest,
+  type CommandApproval,
+  type CommandApprovalDecisionRequest,
+  fallbackLine,
+  type ResolvedAgent,
+  type SessionEvent,
 } from '@bazilion/api-types'
 import { defineCommand } from 'citty'
 import { type BazilionClient, createClient } from '../client.ts'
@@ -193,6 +194,10 @@ export function printEvent(e: SessionEvent, state: PrintState): void {
     case 'error':
       closeDeltaLine(state)
       console.log(`  [error: ${e.error}]`)
+      break
+    case 'fallback':
+      closeDeltaLine(state)
+      console.log(`  [fallback: ${terminalSafe(fallbackLine(e.failure, e.to), true)}]`)
       break
     case 'compaction':
       closeDeltaLine(state)

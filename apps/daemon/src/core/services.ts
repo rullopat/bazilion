@@ -239,6 +239,25 @@ export const SERVICES: ServiceDef[] = [
   },
 
   {
+    id: 'fallback',
+    displayName: 'Fallback model',
+    // Chosen under Fallback on the Models page; the field is here for `bazilion config`.
+    category: 'function',
+    hint: 'The model that takes a turn over when a provider refuses a reply.',
+    fields: [
+      {
+        envVar: 'BAZILION_FALLBACK_MODEL',
+        kind: 'config',
+        label: 'Fallback model',
+        placeholder: 'anthropic:claude-sonnet-5-5',
+        description:
+          'A model in Chat, as provider:model, for every Agent that does not choose its own. Without one, a refused reply fails.',
+        input: { type: 'text', format: 'model' },
+      },
+    ],
+  },
+
+  {
     id: 'command-review',
     displayName: 'Command review',
     // Chosen under Command review on the Models page; the field is here for `bazilion config`.

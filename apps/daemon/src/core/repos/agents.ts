@@ -14,6 +14,7 @@ interface RawAgent {
   profile_id: string
   name: string
   model_override: string | null
+  fallback_model: string | null
   reasoning_level: string
   status: string
   team_id: string
@@ -30,6 +31,7 @@ function toAgent(db: BazilionDb, r: RawAgent): Agent {
     profileId: r.profile_id,
     name: r.name,
     modelOverride: r.model_override,
+    fallbackModel: r.fallback_model ?? null,
     reasoningLevel: r.reasoning_level as ReasoningLevel,
     status: r.status as AgentStatus,
     dir: agentDir(db, r.id),
@@ -81,6 +83,11 @@ export function setReasoningLevel(db: BazilionDb, id: string, level: ReasoningLe
 
 export function setModelOverride(db: BazilionDb, id: string, model: string | null): void {
   db.raw.run('UPDATE agents SET model_override = ? WHERE id = ?', [model, id])
+}
+
+/** The Agent's own fallback model: a `provider:model`, `off` for none, or null for Setup's. */
+export function setFallbackModel(db: BazilionDb, id: string, model: string | null): void {
+  db.raw.run('UPDATE agents SET fallback_model = ? WHERE id = ?', [model, id])
 }
 
 export function setName(db: BazilionDb, id: string, name: string): void {

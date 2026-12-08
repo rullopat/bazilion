@@ -112,6 +112,7 @@ export async function* runAgentTurn(turn: PreparedAgentTurn): AsyncGenerator<Cha
       authToken,
       turn.agent,
       turn.controller.signal,
+      turn.fallback?.model,
     )
     // A tool that sends or changes something outside waits for the operator, as a risky command
     // does: in the chat, Telegram and Attention, and refused when nobody can answer this turn.
@@ -155,6 +156,7 @@ export async function* runAgentTurn(turn: PreparedAgentTurn): AsyncGenerator<Cha
         message: turn.message,
         images: turn.images,
         apiKey,
+        ...(turn.fallback ? { fallback: turn.fallback } : {}),
         ...(turn.docker ? { docker: turn.docker } : {}),
         repositoryInstructions: turn.repositoryInstructions,
         mcpTools: mcp?.tools,

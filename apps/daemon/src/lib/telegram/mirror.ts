@@ -15,7 +15,12 @@
 // message. Errors are logged but never fail the turn. A topic deleted in Telegram clears
 // `agents.telegram_topic_id` on the next failed send.
 
-import type { ChatFrame, TelegramMirrorMode, ToolResultImage } from '@bazilion/api-types'
+import {
+  type ChatFrame,
+  fallbackLine,
+  type TelegramMirrorMode,
+  type ToolResultImage,
+} from '@bazilion/api-types'
 import { InputFile } from 'grammy'
 import { agentRepo } from '../../core/index.ts'
 import { SPEECH_ROUTES } from '../../core/media-routes.ts'
@@ -410,6 +415,9 @@ function renderFrame(frame: ChatFrame, mode: TelegramMirrorMode): string | null 
     case 'error':
       // A refused reply's line says who did not reply and why.
       return ev.failure ? `❌ ${ev.error}` : `❌ Error: ${ev.error}`
+    case 'fallback':
+      // The same note the conversation shows, on one line (BAZ-128).
+      return `↪️ ${fallbackLine(ev.failure, ev.to)}`
     case 'tool_call':
       return mode === 'verbose' ? `🔧 ${ev.name}(${truncateArgs(ev.arguments)})` : null
     case 'tool_result':
