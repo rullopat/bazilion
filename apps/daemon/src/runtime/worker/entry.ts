@@ -322,7 +322,18 @@ async function main(): Promise<void> {
     if (refused) events.send(refused)
     refused = null
   }
+  // That the fallback took the turn over, told with its first reply: the reply the session marks
+  // as the fallback's. A stop or a failure before it leaves the refusal as it was, live and in
+  // the history alike.
+  let tookOver: SessionEvent | null = null
   const unsubscribe = session.subscribe((piEvent) => {
+    const reply =
+      (piEvent.type === 'message_start' || piEvent.type === 'message_end') &&
+      piEvent.message.role === 'assistant'
+    if (reply && tookOver) {
+      events.send(tookOver)
+      tookOver = null
+    }
     if (
       piEvent.type === 'auto_retry_start' ||
       (piEvent.type === 'message_start' && piEvent.message.role === 'assistant')
@@ -345,19 +356,28 @@ async function main(): Promise<void> {
     // Set by the subscription above: read as what it may be, not what it was declared.
     const held = refused as SessionEvent | null
     const failure = held?.type === 'error' ? held.failure : undefined
-    if (handle.fallback && failure && !aborted && !tooFull(refusedReply, session)) {
-      refused = null
-      await handle.fallback.takeOver()
-      events.send({ type: 'fallback', failure, to: handle.fallback.to })
-      await session.sendCustomMessage(
-        {
-          customType: TAKE_OVER_MESSAGE,
-          content: takeOverNote(failure, handle.fallback.to),
-          display: false,
-        },
-        { triggerTurn: true },
+    // The window the meter shows is the Agent's own model's, which the next turn opens on.
+    const ownWindow = session.getContextUsage()?.contextWindow
+    const fallback = handle.fallback
+    if (fallback && failure && !aborted && !tooFull(refusedReply, session)) {
+      // A fallback Pi cannot switch to (its key gone) leaves the refusal as it was.
+      const switched = await fallback.takeOver().then(
+        () => true,
+        () => false,
       )
-      await session.agent.waitForIdle()
+      // A stop while it switched is heard here: the run below would forget it.
+      if (switched && !aborted) {
+        tookOver = { type: 'fallback', failure, to: fallback.to }
+        await session.sendCustomMessage(
+          {
+            customType: TAKE_OVER_MESSAGE,
+            content: takeOverNote(failure, fallback.to),
+            display: false,
+          },
+          { triggerTurn: true },
+        )
+        await session.agent.waitForIdle()
+      }
     }
     tellRefused()
     emit(
@@ -365,6 +385,7 @@ async function main(): Promise<void> {
         session,
         handle.redactionSecrets,
         conversationImageUrl(input.agent.agent.id, input.conversation.id),
+        ownWindow,
       ),
     )
   } catch (error) {
@@ -407,6 +428,7 @@ function finishedFrame(
   session: AgentSession,
   secrets: readonly string[],
   imageUrl: (ref: string) => string,
+  ownWindow: number | undefined,
 ): ChatFrame {
   // Pictures by where they are: a conversation's would not fit one frame.
   const history = conversationHistory(session.sessionManager.getBranch())
@@ -421,7 +443,7 @@ function finishedFrame(
     compactions,
     context: {
       tokens: usage?.tokens ?? null,
-      window: usage && usage.contextWindow > 0 ? usage.contextWindow : null,
+      window: ownWindow && ownWindow > 0 ? ownWindow : null,
     },
   }
 }

@@ -5,7 +5,13 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { ProviderMessage } from '@bazilion/api-types'
 import { afterAll, beforeAll, beforeEach, expect, test } from 'vitest'
-import { type MockLlm, reply, sseFromCanned, startLmStudioMock } from './fixtures/mock-lmstudio.ts'
+import {
+  FIXTURE_WINDOW,
+  type MockLlm,
+  reply,
+  sseFromCanned,
+  startLmStudioMock,
+} from './fixtures/mock-lmstudio.ts'
 import { extractAgentId } from './helpers.ts'
 import { startTestServer, type TestServer } from './server-fixture.ts'
 
@@ -61,12 +67,21 @@ function replyKeeping(text: string, bodies: string[]) {
   }
 }
 
-async function shownMessages(agentId: string): Promise<ProviderMessage[]> {
+async function shown(
+  agentId: string,
+): Promise<{ messages: ProviderMessage[]; context: { window: number | null } }> {
   const response = await fetch(`${server.url}/api/agents/${agentId}/sessions/messages`, {
     headers: { authorization: `Bearer ${server.token}`, origin: server.url },
   })
   expect(response.status).toBe(200)
-  return ((await response.json()) as { messages: ProviderMessage[] }).messages
+  return (await response.json()) as {
+    messages: ProviderMessage[]
+    context: { window: number | null }
+  }
+}
+
+async function shownMessages(agentId: string): Promise<ProviderMessage[]> {
+  return (await shown(agentId)).messages
 }
 
 test('a refused reply is answered by the fallback, and the next turn is back on the own model', async () => {
@@ -74,6 +89,8 @@ test('a refused reply is answered by the fallback, and the next turn is back on 
   const bodies: string[] = []
   lmstudio.push([refuse('weekly limit reached')])
   ollama.push([replyKeeping('the fallback answers', bodies)])
+  // The fallback reads more than the Agent's model: the meter keeps the Agent's.
+  ollama.setModelWindow(FIXTURE_WINDOW * 2)
 
   const r = await server.cli(['agent', 'chat', agentId, '--message', 'hello'])
   expect(r.exitCode).toBe(0)
@@ -85,7 +102,9 @@ test('a refused reply is answered by the fallback, and the next turn is back on 
   // The fallback is told what happened, in the request alone.
   expect(bodies[0]).toContain('answer in its place')
 
-  const [, refused, answered] = await shownMessages(agentId)
+  const after = await shown(agentId)
+  expect(after.context.window).toBe(FIXTURE_WINDOW)
+  const [, refused, answered] = after.messages
   expect(refused).toMatchObject({
     role: 'assistant',
     failure: { provider: 'LM Studio', model: 'test-model' },

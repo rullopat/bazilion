@@ -48,7 +48,9 @@ export function assertProviderReady(db: BazilionDb, authToken: string, model: st
 /**
  * The ChatGPT access token and its refresher for an `openai-codex` Agent, or one whose turn falls
  * back to ChatGPT (`fallback`); `{}` otherwise. Waiting for a refresh ends with `signal` (the
- * turn's, or the request's), unless a refresh is given its own.
+ * turn's, or the request's), unless a refresh is given its own. A token the fallback alone needs
+ * and cannot have (a refresh refused, ChatGPT's sign-in down) costs the turn its fallback, not
+ * the turn: `withoutFallback` says so.
  */
 export async function resolveAgentApiKey(
   db: BazilionDb,
@@ -56,11 +58,19 @@ export async function resolveAgentApiKey(
   agent: ResolvedAgent,
   signal?: AbortSignal,
   fallback?: string,
-): Promise<AgentApiKey> {
-  const models = [agent.model, ...(fallback ? [fallback] : [])]
-  if (!models.some((model) => parseModelString(model).providerName === 'openai-codex')) return {}
+): Promise<AgentApiKey & { withoutFallback?: true }> {
+  const chatgpt = (model: string) => parseModelString(model).providerName === 'openai-codex'
+  const own = chatgpt(agent.model)
+  if (!own && !(fallback && chatgpt(fallback))) return {}
+  let apiKey: string
+  try {
+    apiKey = await loadOpenAICodexAccessToken(db, authToken, signal)
+  } catch (error) {
+    if (own || signal?.aborted) throw error
+    return { withoutFallback: true }
+  }
   return {
-    apiKey: await loadOpenAICodexAccessToken(db, authToken, signal),
+    apiKey,
     refreshApiKey: async (requestedProvider, refreshSignal) => {
       if (requestedProvider !== 'openai-codex') {
         throw new Error(`unexpected refresh request for ${requestedProvider}`)

@@ -10,7 +10,7 @@ import type {
   ModelsResponse,
   ProviderConfigEntry,
 } from '@bazilion/api-types'
-import { modelName } from './model-facts'
+import { modelName, windowLine } from './model-facts'
 
 /** A media ability: one model does it for every Agent. */
 export type MediaAbility = Exclude<Ability, 'chat'>
@@ -195,6 +195,18 @@ export function fallbackConcerns(
     if (own.images === true && candidate.images !== true) textOnly += 1
   }
   return { sameAccount, textOnly }
+}
+
+/**
+ * Why a model cannot answer as a fallback now: nothing says its context window (a local model not
+ * loaded, without one set by hand), so the turn leaves it out. Undefined when it can.
+ */
+export function fallbackBlocked(
+  model: Pick<ChatModelEntry, 'window'> | undefined,
+): string | undefined {
+  return model?.window && windowLine(model.window)?.missing
+    ? 'Its context window is not known, so it cannot answer: set it on the Models page.'
+    : undefined
 }
 
 /** What a model reads, as the page says it. */

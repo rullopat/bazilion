@@ -8,6 +8,7 @@ import { type ReactNode, useEffect, useRef, useState } from 'react'
 import {
   agentCount,
   type Choosable,
+  fallbackBlocked,
   fallbackConcerns,
   MEDIA,
   type MediaAbility,
@@ -449,11 +450,20 @@ function FallbackChooser({
           noneDetail="A refused reply fails, and the turn stops there."
           note={(model) => {
             const { sameAccount } = fallbackConcerns(model, chat, takers)
-            return sameAccount > 0 ? (
-              <span className="block text-xs font-semibold text-warning">
-                Same account as the model of {agentCount(sameAccount)}: a usage limit stops both.
-              </span>
-            ) : null
+            const blocked = fallbackBlocked(model)
+            return (
+              <>
+                {blocked && (
+                  <span className="block text-xs font-semibold text-warning">{blocked}</span>
+                )}
+                {sameAccount > 0 && (
+                  <span className="block text-xs font-semibold text-warning">
+                    Same account as the model of {agentCount(sameAccount)}: a usage limit stops
+                    both.
+                  </span>
+                )}
+              </>
+            )
           }}
         />
       </fieldset>

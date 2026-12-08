@@ -13,6 +13,7 @@ import { DomainError } from '../core/errors.ts'
 import { agentFallback } from '../core/fallback.ts'
 import { mergeSecretsIntoEnv, resolveAgent } from '../core/index.ts'
 import { modelWindowSetting } from '../core/model-windows.ts'
+import { isProviderConfigured, parseModelString } from '../core/providers.ts'
 import { transcriptionRoute } from '../core/transcription-config.ts'
 import { resolveShellSecurityConfig } from '../runtime/shell/security.ts'
 import { type DockerTurn, SANDBOX_INPUTS_DIR } from '../runtime/shell/tooling.ts'
@@ -210,6 +211,8 @@ export function turnFallback(
   } catch {
     return undefined
   }
+  // Switched on with its key gone since (a setting cleared, the environment changed).
+  if (!isProviderConfigured(parseModelString(model).providerName, env)) return undefined
   return { model, contextWindowSetting: modelWindowSetting(getCtx().db, model) }
 }
 

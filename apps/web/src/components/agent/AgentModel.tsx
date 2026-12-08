@@ -10,6 +10,7 @@ import {
 } from '@bazilion/api-types'
 import { useRouter } from '@tanstack/react-router'
 import { useState } from 'react'
+import { fallbackBlocked } from '../../lib/abilities'
 import { api, errorMessage } from '../../lib/api'
 import { modelName } from '../../lib/model-facts'
 import { useResource } from '../../lib/use-resource'
@@ -41,7 +42,10 @@ export function fallbackHint(
   const ownEntry = chat.find((entry) => entry.value === own)
   const provider = ownEntry?.providerName ?? own.slice(0, own.indexOf(':'))
   const answers = `Answers once when ${provider} refuses a reply.`
-  const reads = chat.find((entry) => entry.value === fallback)?.images === true
+  const entry = chat.find((model) => model.value === fallback)
+  const blocked = fallbackBlocked(entry)
+  if (blocked) return `${answers} ${blocked}`
+  const reads = entry?.images === true
   return ownEntry?.images === true && !reads
     ? `${answers} Reads text only, so pictures in the conversation are left out when it does.`
     : answers
