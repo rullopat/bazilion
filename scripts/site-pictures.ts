@@ -519,6 +519,18 @@ async function setupPictures(browser: Browser): Promise<void> {
         body: { modelOverride: value },
       })
     }
+    // A fallback on another account than the model it stands in for: Setup's on ChatGPT, and
+    // Anthropic's for the two Agents that run on ChatGPT.
+    await instance.api('/api/config/fields/BAZILION_FALLBACK_MODEL', {
+      method: 'PUT',
+      body: { value: 'openai-codex:gpt-6-luna' },
+    })
+    for (const key of ['dev', 'pixel'] as const) {
+      await instance.api(`/api/agents/${ids[key]}`, {
+        method: 'PATCH',
+        body: { fallbackModel: 'anthropic:claude-haiku-5-5' },
+      })
+    }
     // So the search card reads "Using Brave"; nothing goes to Brave unless an Agent searches.
     await instance.api('/api/config/fields', {
       method: 'PUT',
