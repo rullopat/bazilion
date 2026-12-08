@@ -27,11 +27,28 @@ Agents write for themselves, which replace reviewed learning, and About you shar
 backups on a schedule and an Agent's browser without an open debugging port (BAZ-116 to BAZ-118,
 asked for on 2026-11-30 and shipped in 0.71.0), and items that get a story when picked. On
 2026-12-03 the rest of BAZ-110 left 1.0, and your Chrome allowed once (BAZ-119) joined it and
-shipped in 0.75.0.
+shipped in 0.75.0. On 2026-12-08 three more joined it, one release each before the candidate:
+Setup → Models by what Agents can do, with a fallback model (BAZ-127, BAZ-128), files shown as
+what they are (BAZ-129) and a Markdown editor (BAZ-130). The same day brought what comes after
+1.0: views beside the chat (BAZ-131), a terminal for you and for Agents (BAZ-132), and Bazilion
+as a building block for custom solutions (BAZ-134, MIT always), with packages, a public API,
+events, an MCP server and many Bazilions run from one place (BAZ-133, BAZ-135 to BAZ-138).
 
 | ID | Story | Release |
 | --- | --- | --- |
 | [BAZ-112](draft/BAZ-112-bazilion-1-0.md) | Bazilion 1.0 (epic) | 1.0 |
+| [BAZ-127](draft/BAZ-127-models-by-what-agents-can-do.md) | Setup → Models by what Agents can do | 0.85.0 |
+| [BAZ-128](draft/BAZ-128-a-fallback-model.md) | A fallback model when a provider refuses a reply | 0.85.0 |
+| [BAZ-129](draft/BAZ-129-files-shown-as-what-they-are.md) | Files shown as what they are | 0.86.0 |
+| [BAZ-130](draft/BAZ-130-a-markdown-editor.md) | A Markdown editor wherever Markdown is written | 0.87.0 |
+| [BAZ-131](draft/BAZ-131-views-beside-the-chat.md) | Views beside the chat: ones Bazilion ships, ones Agents make | later |
+| [BAZ-132](draft/BAZ-132-a-terminal-for-you-and-agents.md) | A terminal for you and for Agents | later |
+| [BAZ-134](draft/BAZ-134-bazilion-as-a-building-block.md) | Bazilion as a building block for custom solutions (epic) | later |
+| [BAZ-133](draft/BAZ-133-packages.md) | Packages: a solution as one installable thing | later |
+| [BAZ-135](draft/BAZ-135-a-public-api-that-stays.md) | A public API that stays | later |
+| [BAZ-136](draft/BAZ-136-events-in-and-out.md) | Events out to other software, wakes in from it | later |
+| [BAZ-137](draft/BAZ-137-bazilion-as-an-mcp-server.md) | Bazilion as an MCP server | later |
+| [BAZ-138](draft/BAZ-138-managed-by-other-software.md) | Many Bazilions run from one place | later |
 | [BAZ-109](draft/BAZ-109-more-than-one-person.md) | More than one person | later |
 | [BAZ-110](draft/BAZ-110-machines-phone-tablet.md) | Other machines; its phone and tablet part is BAZ-116 | later |
 | [BAZ-111](draft/BAZ-111-agents-own-apps.md) | Databases and apps Agents make | later |
