@@ -1,5 +1,13 @@
 # bazilion
 
+## 0.85.0
+
+### Minor Changes
+
+- [#205](https://github.com/rullopat/bazilion/pull/205) [`bbf5a01`](https://github.com/rullopat/bazilion/commit/bbf5a0163e974f6a0f379480b169f81ebbcfdec5) Thanks [@rullopat](https://github.com/rullopat)! - Added: **a fallback model.** When a provider refuses a reply for good (a usage limit, an outage, an expired sign-in), the fallback model answers that turn instead, once, and the next turn starts on the Agent's own model again. Choose one for every Agent under **Fallback** on Setup → Models (`bazilion config set BAZILION_FALLBACK_MODEL <provider:model>`), or per Agent under **Model** in its Agent tab (`bazilion agent edit <agent> --fallback-model <provider:model|off|"">`). The conversation says who did not reply and who answered instead, and marks each reply the fallback wrote; when the fallback fails too, the failure names both. The terminal prints `[fallback: …]`, Telegram one line. Schema 15 adds the Agent's choice (`agents.fallback_model`); the upgrade keeps everything.
+
+  Changed: **Setup → Models starts from what your Agents can do.** One line per ability (Chat, Fallback, Images, Video, Music and sound, Speech, Transcription, Command review) names the model that does it and its account; Chat and Fallback show how your Agents are spread over models. **Accounts** lists each account with what it gives and its chat models inside it, with what each reads, its window and who runs on it. When abilities have no account, the page names the accounts that would turn on the most. **Add a provider** says what each provider gives and narrows the list to the ones that give an ability; `bazilion provider list` and `provider models` say it too.
+
 ## 0.84.2
 
 ### Patch Changes
