@@ -106,6 +106,7 @@ const TYPES_BY_EXTENSION: Record<string, string> = {
   webm: 'video/webm',
   mov: 'video/quicktime',
   mkv: 'video/x-matroska',
+  avi: 'video/x-msvideo',
 }
 
 function extensionOf(name: string): string {

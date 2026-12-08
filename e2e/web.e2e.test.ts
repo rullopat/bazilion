@@ -1876,7 +1876,7 @@ test('a page loaded after an upgrade is not told to reload by a file preview the
     page.evaluate(() =>
       performance
         .getEntriesByType('resource')
-        .filter((entry) => /\/api\/results\/[^/]+\/preview/.test(entry.name))
+        .filter((entry) => /\/api\/results\/[^/]+\/file/.test(entry.name))
         .map((entry) => (entry as PerformanceResourceTiming).transferSize),
     )
   const session = await open()

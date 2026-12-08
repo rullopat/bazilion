@@ -63,10 +63,8 @@ test('a conversation shows one card per task, where it was first put, as it was 
 test("a canvas document starts with the frame's own policy, before what the Agent wrote", () => {
   const doc = canvasDocument(
     '<meta http-equiv="Content-Security-Policy" content="default-src *"><p>hi</p>',
-    false,
   )
   expect(doc.indexOf("default-src 'none'")).toBeGreaterThan(0)
   expect(doc.indexOf("default-src 'none'")).toBeLessThan(doc.indexOf('default-src *'))
   expect(doc.startsWith('<!doctype html>')).toBe(true)
-  expect(canvasDocument('<svg></svg>', true)).toContain('svg{display:block')
 })

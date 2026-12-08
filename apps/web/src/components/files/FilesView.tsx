@@ -6,7 +6,7 @@ import { Link, useRouter } from '@tanstack/react-router'
 import { Columns2, Download, MessageSquare, Trash2, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { shortTime } from '../../lib/activity'
-import { ApiError, api, apiFetch, errorMessage } from '../../lib/api'
+import { ApiError, api } from '../../lib/api'
 import { useHydrated, useResource } from '../../lib/use-resource'
 import { AgentAvatar } from '../AgentAvatar'
 import { Button } from '../Button'
@@ -15,16 +15,11 @@ import { CopyButton } from '../CopyButton'
 import { useWorkspace } from '../workspace/context'
 import { FocusFrame } from '../workspace/FocusFrame'
 import { FileFilters, useFileFilters } from './FileFilters'
+import { FileView } from './FileView'
 import { ResultTile } from './ResultTile'
-import {
-  archivePath,
-  formatBytes,
-  isPreviewImage,
-  isPreviewText,
-  kindLabel,
-  resultPath,
-} from './result-utils'
+import { archivePath, resultPath } from './result-utils'
 import { useResults } from './use-results'
+import { formatBytes, kindLabel, savedFile } from './viewed-file'
 
 export function FilesView({ team }: { team: Team }) {
   const { agentById, search, to } = useWorkspace()
@@ -104,7 +99,7 @@ export function FilesView({ team }: { team: Team }) {
             <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
               {[selected, other].map((result) => (
                 <figure key={result.id} className="m-0 min-w-0">
-                  <Preview result={result} />
+                  <FileView file={savedFile(result)} />
                   <figcaption className="mt-1.5 flex items-center gap-2 text-xs text-mocha">
                     <span className="min-w-0 flex-1 truncate" title={result.name}>
                       <strong className="text-foreground">{result.name}</strong> ·{' '}
@@ -112,7 +107,7 @@ export function FilesView({ team }: { team: Team }) {
                       {by(result) ? ` · ${by(result)}` : ''}
                     </span>
                     <a
-                      href={resultPath(result.id, 'download')}
+                      href={savedFile(result).download}
                       download={result.name}
                       className="shrink-0 font-semibold"
                     >
@@ -216,11 +211,11 @@ export function FilesView({ team }: { team: Team }) {
               </button>
             </div>
 
-            <Preview result={selected} />
+            <FileView file={savedFile(selected)} />
 
             <div className="mt-3 flex flex-wrap gap-2">
               <a
-                href={resultPath(selected.id, 'download')}
+                href={savedFile(selected).download}
                 download={selected.name}
                 className="btn-primary min-h-9 px-3 py-1.5 text-sm no-underline"
               >
@@ -323,44 +318,5 @@ export function FilesView({ team }: { team: Team }) {
         }}
       />
     </FocusFrame>
-  )
-}
-
-/** A file as large as the pane lets it be: the picture, the text, or what kind of file it is. */
-function Preview({ result }: { result: AgentResult }) {
-  const text = useResource(
-    async (signal) => {
-      if (!isPreviewText(result)) return null
-      return (await apiFetch(resultPath(result.id, 'preview'), { signal })).text()
-    },
-    [result.id],
-  )
-  if (isPreviewImage(result)) {
-    return (
-      <a
-        href={resultPath(result.id, 'preview')}
-        target="_blank"
-        rel="noreferrer"
-        title="Open at full size"
-      >
-        <img
-          src={resultPath(result.id, 'preview')}
-          alt={result.name}
-          className="block max-h-[60vh] w-full rounded-[10px] border border-border bg-muted object-contain"
-        />
-      </a>
-    )
-  }
-  if (isPreviewText(result)) {
-    return (
-      <pre className="m-0 max-h-[60vh] overflow-auto whitespace-pre-wrap break-words rounded-[10px] border border-border bg-muted p-3 font-mono text-xs leading-relaxed">
-        {text.error ? errorMessage(text.error) : (text.data ?? 'Loading…')}
-      </pre>
-    )
-  }
-  return (
-    <p className="m-0 rounded-[10px] border border-dashed border-border bg-muted/50 px-3 py-8 text-center text-sm text-muted-foreground">
-      No preview for {kindLabel(result.mimeType, result.name)} files. Download it to open it.
-    </p>
   )
 }

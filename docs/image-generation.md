@@ -55,8 +55,7 @@ exists; it then prints the result id for `bazilion result download <id> --output
   read up to 25 MiB each.
 - The OpenAI and ChatGPT routes ask for one 1024×1024 PNG; OpenRouter uses the model's defaults
   and may return up to four images, each saved as its own result.
-- Only PNG, JPEG and WebP are accepted, from a provider response of at most 40 MiB. Results are
-  limited to 25 MiB per file and 1 GiB in total; the images of one call are saved together or not
-  at all.
+- Only PNG, JPEG and WebP are accepted, from a provider response of at most 40 MiB. The images of
+  one call are saved together or not at all.
 - A failed call shows the provider's own error to the Agent. Nothing is retried automatically, and
   a call that failed or was stopped after the request was sent may still have been billed.

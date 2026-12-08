@@ -47,8 +47,7 @@ Left out on purpose: OpenAI's Sora (shut down on 2026-09-24), Google's Veo on th
 
 ## Limits
 
-- What is made is saved like any result: at most 25 MiB a file, 1 GiB in all. A short video at
-  720p and an MP3 song are well under it; a larger one fails with that reason.
+- What is made is saved like any result, whatever its size.
 - A video is asked about until its provider says it is done or failed (or the job is unknown to
   it); a look that gets no answer, because the computer slept or the network dropped, is asked
   again, since the job goes on at the provider. Bazilion sets no time limit of its own.

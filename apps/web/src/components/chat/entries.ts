@@ -10,6 +10,7 @@ import type {
   ProviderMessage,
   ReplyFailure,
   ReplyModel,
+  SentFile,
   SessionEvent,
   ToolResultImage,
 } from '@bazilion/api-types'
@@ -28,12 +29,16 @@ export type RenderEntry =
       type: 'user'
       content: string
       images?: ToolResultImage[]
-      files?: { name: string }[]
+      /** The files sent with it: by where they were saved once the turn has them (BAZ-129). */
+      files?: SentFileEntry[]
       /** When it was sent, in milliseconds since the epoch (BAZ-101). */
       at?: number
     }
-  /** `by`: written by the fallback model, which took the turn over (BAZ-128). */
-  | { type: 'assistant'; content: string; at?: number; by?: ReplyModel }
+  /**
+   * `by`: written by the fallback model, which took the turn over (BAZ-128). `named`: the paths
+   * of the Agent's files the reply names, which link to the viewer (BAZ-129).
+   */
+  | { type: 'assistant'; content: string; at?: number; by?: ReplyModel; named?: string[] }
   /** Steps. `at`: when the message that made the first of them was written, once it is saved. */
   | { type: 'tool'; items: ToolItem[]; at?: number }
   | { type: 'images'; images: ToolResultImage[] }
@@ -119,12 +124,18 @@ export function shellApprovalsUrl(agentId: string): string {
 
 export const isImageMime = (mimeType: string) => mimeType.startsWith('image/')
 
+/** A file sent with a message; `path` once the turn saved it, `byteLength` while it is there. */
+export type SentFileEntry = Partial<SentFile> & { name: string }
+
+/** The pictures a model is sent as pictures; any other file is saved for the Agent's tools. */
+const MODEL_PICTURES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp'])
+
 /** The message being sent, shown at once: the `done` frame replaces it with the saved history. */
 export function draftEntry(text: string, attachments: Attachment[]): RenderEntry {
-  const images = attachments.filter((file) => isImageMime(file.mimeType))
+  const images = attachments.filter((file) => MODEL_PICTURES.has(file.mimeType))
   const files = attachments
-    .filter((file) => !isImageMime(file.mimeType))
-    .map((file) => ({ name: file.name ?? 'file' }))
+    .filter((file) => !MODEL_PICTURES.has(file.mimeType))
+    .map((file) => ({ name: file.name ?? 'file', mimeType: file.mimeType }))
   return {
     type: 'user',
     content: text,
@@ -172,6 +183,7 @@ export function projectMessages(
         content: message.content,
         ...(message.at ? { at: message.at } : {}),
         ...(message.images?.length ? { images: message.images } : {}),
+        ...(message.files?.length ? { files: message.files } : {}),
       })
     } else if (message.role === 'assistant') {
       if (message.content) {
@@ -181,6 +193,7 @@ export function projectMessages(
           content: message.content,
           ...(message.at ? { at: message.at } : {}),
           ...(message.writtenBy ? { by: message.writtenBy } : {}),
+          ...(message.named?.length ? { named: message.named.map((file) => file.path) } : {}),
         })
       }
       for (const call of message.toolCalls ?? []) {

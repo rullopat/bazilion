@@ -59,6 +59,7 @@ beforeEach(() => {
     'profiles',
     'agents',
     'teams',
+    'results',
     'browsers',
     'upgrades',
     'chrome-extension',

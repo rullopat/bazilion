@@ -42,12 +42,13 @@ helpers (pidfile, schema), and CLI tests reach into the daemon for setup.
 
 ```text
 ~/.bazilion/                  # or $BAZILION_HOME
-  bazilion.db                 # every record, settings, encrypted secrets, tokens, saved results
+  bazilion.db                 # every record, settings, encrypted secrets, tokens
   auth.json                   # bootstrap token; the CLI's remote target after `bazilion login`
   daemon.pid                  # PID of the running daemon
   daemon.port                 # its port: the CLI sends its token there, and nowhere else
   agents/<id>/                # SOUL.md IDENTITY.md [BOOTSTRAP.md], sessions/, uploads/, [requests/]
   teams/<slug>/               # Team workspace (a directory, or a symlink to a project); memory/
+  results/<id>                # saved results; results/incoming/ holds deliveries being copied
   profiles/<id>/              # Agent templates
   skills/<name>/              # SKILL.md and helper files
   browsers/<agent-id>/        # managed browser profile (cookies, logins)
@@ -65,7 +66,7 @@ helpers (pidfile, schema), and CLI tests reach into the daemon for setup.
 | Uploaded files | `agents/<id>/uploads/` | The daemon, for non-image attachments |
 | Requests to the model | `agents/<id>/requests/<conversation-id>/` | The worker, while [Developer tools](developer-tools.md) record them; left out of backups |
 | Background jobs; videos and sounds being made | `agents/<id>/jobs/`, `agents/<id>/media/` | The daemon, so that a restart can still tell the Agent how they ended |
-| Saved results | `agent_results` | `deliver_file` and `image_generate` |
+| Saved results | `results/<id>`, recorded in `agent_results` | `deliver_file`, `canvas`, `image_generate`, video, sound and speech |
 | Messages, triggers, queue, policy, tokens, sessions | SQLite | The daemon |
 | Credentials | `secrets` (encrypted) | `/config`, `bazilion config set`, ChatGPT sign-in |
 | Browser profiles | `browsers/<agent-id>/` | The browser; left out of backups |

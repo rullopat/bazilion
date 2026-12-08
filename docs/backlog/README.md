@@ -29,8 +29,8 @@ asked for on 2026-11-30 and shipped in 0.71.0), and items that get a story when 
 2026-12-03 the rest of BAZ-110 left 1.0, and your Chrome allowed once (BAZ-119) joined it and
 shipped in 0.75.0. On 2026-12-08 three more joined it, one release each before the candidate:
 Setup → Models by what Agents can do, with a fallback model (BAZ-127, BAZ-128, shipped in
-0.85.0), files shown as what they are (BAZ-129) and a Markdown editor (BAZ-130). The same day
-brought what comes after 1.0: views beside the chat (BAZ-131), a terminal for you and for
+0.85.0), files shown as what they are (BAZ-129, shipped in 0.86.0) and a Markdown editor
+(BAZ-130). The same day brought what comes after 1.0: views beside the chat (BAZ-131), a terminal for you and for
 Agents (BAZ-132), and Bazilion as a building block for custom solutions (BAZ-134, MIT always),
 with packages, a public API, events, an MCP server and many Bazilions run from one place
 (BAZ-133, BAZ-135 to BAZ-138).
@@ -38,7 +38,6 @@ with packages, a public API, events, an MCP server and many Bazilions run from o
 | ID | Story | Release |
 | --- | --- | --- |
 | [BAZ-112](draft/BAZ-112-bazilion-1-0.md) | Bazilion 1.0 (epic) | 1.0 |
-| [BAZ-129](draft/BAZ-129-files-shown-as-what-they-are.md) | Files shown as what they are | 0.86.0 |
 | [BAZ-130](draft/BAZ-130-a-markdown-editor.md) | A Markdown editor wherever Markdown is written | 0.87.0 |
 | [BAZ-131](draft/BAZ-131-views-beside-the-chat.md) | Views beside the chat: ones Bazilion ships, ones Agents make | later |
 | [BAZ-132](draft/BAZ-132-a-terminal-for-you-and-agents.md) | A terminal for you and for Agents | later |
@@ -140,3 +139,4 @@ with packages, a public API, events, an MCP server and many Bazilions run from o
 | [BAZ-126](done/BAZ-126-files-given-to-a-page.md) | Files given to a page: an upload without you | 0.84.0 | [browser](../browser-research.md) |
 | [BAZ-127](done/BAZ-127-models-by-what-agents-can-do.md) | Setup → Models by what Agents can do | 0.85.0 | [models](../models-and-providers.md) |
 | [BAZ-128](done/BAZ-128-a-fallback-model.md) | A fallback model when a provider refuses a reply | 0.85.0 | [models](../models-and-providers.md#the-fallback-model), [conversations](../conversations.md) |
+| [BAZ-129](done/BAZ-129-files-shown-as-what-they-are.md) | Files shown as what they are, in Files and in the chat | 0.86.0 | [results](../results.md#the-viewer), [workspace](../workspace.md) |

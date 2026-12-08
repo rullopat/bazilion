@@ -2,15 +2,16 @@
 
 When an Agent delivers a file (`deliver_file`), generates an image
 ([`image_generate`](image-generation.md)), a video or a sound ([video and sound](video-and-sound.md)),
-speech ([`speak`](speech.md)) or a page (`canvas`), the daemon saves a copy in its database. That copy is a
-result: it stays downloadable after the turn, a reload or a restart, and changing or deleting the
-workspace file does not change it.
+speech ([`speak`](speech.md)) or a page (`canvas`), the daemon saves a copy in the home
+(`results/<id>`, recorded in the database). That copy is a result: it stays downloadable after the
+turn, a reload or a restart, and changing or deleting the workspace file does not change it.
+`deliver_file` copies a file of any size a piece at a time, as it is when the tool reads it.
 
-## Find, preview and download
+## Find, view and download
 
 - **Chat:** the file appears where it was delivered: a picture as a picture, a video or a sound
-  with a player, an HTML page or SVG drawing in a sealed frame (see below), anything else as a
-  row with **Download** and, for text, a preview.
+  with a player, an HTML page in a sealed frame (see below), a PDF or a text by its start, each
+  with **Open** for the viewer and **Download**.
 - **Web:** the **Files** tab of the side panel lists the Team's results, newest first, for the
   whole Team, the open Agent or the conversation on screen. The Files view is the gallery: filter
   by Agent and by kind (pictures, video, audio, documents), open a file for its details (who delivered it, when, its checksum), put
@@ -31,27 +32,50 @@ workspace file does not change it.
   note, an MP3 or M4A as audio, anything else as a document. A file over the 50 MB a bot may send
   is named in the topic and stays under Files.
 
-Previews show text up to 256 KiB as text: a text type (Markdown, CSV, JSON, YAML, XML…), or a
-file delivered without one whose name says text (`.py`, `.ts`, `.sh`, `.log`, `.toml` and the
-like), as long as it is UTF-8. A text file's tile in the Files view shows its first lines. PNG,
-JPEG, GIF and WebP images are shown up to 10 MiB. Sounds and videos play in the page, which asks
-the daemon for parts of the file as you seek.
+## The viewer
 
-An HTML page or SVG drawing shows in a sealed frame, with a button for full size: it runs its own
-scripts and styles but has no network, no forms or pop-ups, and no way to reach the page around it
-or Bazilion (a sandbox without same-origin, under a policy of its own). A page that loads a
-library from a CDN does not work there; it still downloads as it is.
+Every file shows the same way wherever it is: on a tile by its face, and at full size in the
+viewer, with **Download**. What it is shown as goes by its type, or by its name when it was
+delivered without one; never by its size.
+
+- **Pictures** (PNG, JPEG, GIF, WebP, AVIF, BMP, icons and SVG) are drawn as images, which run
+  nothing: an SVG's scripts do not run.
+- **Video and sound** play in the page, which asks the daemon for parts of the file as you seek.
+  A format the browser does not play says so and offers the download.
+- **PDF**: pages are drawn in the page by pdf.js, each while it is in sight. A tile shows the top
+  of the first page; the viewer pages and zooms. pdf.js runs nothing of a PDF's own and fetches
+  nothing but the PDF: a PDF that relies on fonts it does not carry is drawn with the browser's,
+  and pictures in JPEG 2000 are not drawn.
+- **Markdown** is rendered as chat messages are, with **Source** for its text. A picture it names
+  by a path or an address is not fetched; its alt text shows instead.
+- **HTML** pages show in the sealed frame (below).
+- **Text**: code, JSON, CSV, logs and any file whose name says text, as text. A long one is read
+  in parts: **Show more** reads the next.
+- **Anything else** shows its kind and size, to download.
+
+A text's tile shows its first lines, a PDF's its first page, a video's a still: each is read when
+the tile comes into sight, and only as much as it shows.
+
+The files you send are in your message as tiles with the same faces: each opens in the viewer and
+downloads again. A path an Agent names in its reply (`out/q3.csv`, `[the report](report.pdf)`,
+`/workspace/notes.md`) is a link to the viewer when it is a file of its workspace or uploads; the
+daemon finds it as the Agent's file tools do, and a link that leads out of them is nothing.
+
+An HTML page shows in a sealed frame, with a button for full size: it runs its own scripts and
+styles but has no network, no forms or pop-ups, and no way to reach the page around it or
+Bazilion (a sandbox without same-origin, under a policy of its own). A page that loads a library
+from a CDN does not work there; it still downloads as it is. The daemon sends a page and any text
+as inert text, with a policy that forbids everything, so that no file runs at its own address.
 
 In a zip, files keep their names; a second file of the same name becomes `name (2).ext`. The zip
 is not compressed.
 
 ## Limits and lifetime
 
-- 25 MiB per file and 1 GiB for all results of a home; at the limit, delivery fails until you
-  delete results.
+- No size limit: a delivery fails only when the disk has no room for it.
 - Results do not expire. Deleting a result removes it for good. A result outlives the Agent that
   made it and is removed with its Team; uninstall removes them with the database. Backups include
-  them.
+  them: a result removed while a backup is taken keeps its file until the backup is done.
 
 ## API
 
@@ -61,7 +85,8 @@ is not compressed.
 | `GET /api/results/archive?teamId=…` (or `agentId`, `conversationId`) | The matching files as one zip (413 above 512 MiB together) |
 | `GET /api/results/:id` | Metadata |
 | `GET /api/results/:id/download` | The file, as an attachment |
-| `GET /api/results/:id/preview[?bytes=N]` | Text or image preview (415 when not previewable); `bytes` keeps the start of a text file, on a whole character |
-| `GET /api/results/:id/media` | A sound or a video, inline, in parts with `Range` (415 for anything else) |
-| `GET /api/results/:id/canvas` | An HTML page's or SVG drawing's text, for the sealed frame (415 for anything else) |
+| `GET /api/results/:id/file` | The file to show: pictures, video, sound and PDF as themselves, text and pages as plain text, anything else as bytes; whole, or in parts with `Range` |
 | `DELETE /api/results/:id` | Delete |
+| `GET /api/agents/:id/files?path=…` | A file of the Agent's, by the path it was named by: its name, size and type (404 outside its workspace and uploads) |
+| `GET /api/agents/:id/files/content?path=…` | That file to show, as `/file` above |
+| `GET /api/agents/:id/files/download?path=…` | That file, as an attachment |

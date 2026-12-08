@@ -626,6 +626,18 @@
     height: auto;
     border-radius: var(--radius-sm, 4px);
   }
+  /* A picture the text names by a path or an address, which is not fetched: its alt text. */
+  .md-content .md-picture-words {
+    padding: 0.1em 0.4em;
+    border: 1px dashed var(--color-frost);
+    border-radius: var(--radius-sm, 4px);
+    color: var(--color-mocha);
+    font-style: italic;
+  }
+  /* A path of an Agent's file: its link opens the viewer (BAZ-129). */
+  .md-content a[data-agent-file] code {
+    color: inherit;
+  }
 
   /* --- cards --- */
   .card {
