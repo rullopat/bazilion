@@ -93,7 +93,11 @@ parts go out together and in order, before what the turn sent after it. Replies,
 commands waiting for approval, files and the answers to commands go ahead of verbose tool lines
 and reactions; the lines that wait meanwhile arrive together in one message. When Telegram asks
 the bot to slow down, it waits as long as Telegram says and sends the message then: nothing is
-dropped.
+dropped. A command that makes or closes a topic (`/spawn`, `/spawn_team`, `/talk`, `/close`)
+waits for its place at that pace too, and is answered when it comes: the bot goes on taking your
+other messages and taps meanwhile. One that fails then says why in the chat; when only the
+topic of a new Agent could not be made, it says that the Agent is there, and `/talk` makes the
+topic later.
 
 When an Agent asks questions (see [questions](questions.md)), each appears in its topic with one
 button per choice and **Skip**; a question that allows several choices is answered by replying

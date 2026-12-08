@@ -44,7 +44,7 @@ import { resolveAgentApiKey } from './api-key.ts'
 import { commandApprovalRegistry, createTurnApprovalHost } from './bash-approval.ts'
 import { isBrowserEnabled, resolveBrowserConfig } from './browser/config.ts'
 import { conversationBrowserChoice, createBrowserHost } from './browser/host.ts'
-import { closeBrowserLane } from './browser/pool.ts'
+import { closeBrowserLane, removeUploadsLeftBy } from './browser/pool.ts'
 import { reviewCommand } from './command-review.ts'
 import { getCtx } from './ctx.ts'
 import { createHelperHost, turnClosed, turnOpened } from './helpers.ts'
@@ -176,6 +176,8 @@ export async function* runAgentTurn(turn: PreparedAgentTurn): AsyncGenerator<Cha
         env: { ...env, ...secretEnv },
         signal: turn.controller.signal,
         diagnosticSink: (diagnostic) => console.warn(`[worker ${agentId}] ${diagnostic}`),
+        // An upload it was copying when it was ended: nothing of it stays in the home.
+        onGone: (pid) => removeUploadsLeftBy(pid, paths.browserUploadsDir),
         ...turnHosts(turn, env, secretEnv, browser),
         mcpHost: mcp?.host,
         apiKeyRefreshHost: refreshApiKey ? { refresh: refreshApiKey } : undefined,

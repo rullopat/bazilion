@@ -11,8 +11,10 @@
 
 import type { InlineKeyboardButton, InlineKeyboardMarkup } from 'grammy/types'
 import { spawnTeamTemplate, teamTemplateRepo } from '../../../core/index.ts'
+import { redactToken } from '../config.ts'
 import { notifyDirectoryDirty } from '../directory.ts'
 import { htmlEscape } from '../html.ts'
+import { OutboundDropped } from '../outbound-queue.ts'
 import { ensureAgentTopic } from '../topic-autocreate.ts'
 import {
   type CommandCtx,
@@ -95,21 +97,35 @@ export async function spawnTeamAndBind(
   notifyDirectoryDirty()
 
   const buttons: InlineKeyboardButton[] = []
+  // The Agents are made by now: whatever stops a topic, the answer says that they are there.
+  // What stopped one would stop the next, each after its wait: the rest are left without.
+  let stopped: string | null = null
   for (const a of result.agents) {
-    const ensured = await ensureAgentTopic({
-      db: ctx.db,
-      paths: ctx.paths,
-      api: ctx.api,
-      chatId: ctx.chatId,
-      agentId: a.id,
-    })
-    if (ensured.kind === 'ok') buttons.push({ text: a.name, url: ensured.deepLink })
+    try {
+      const ensured = await ensureAgentTopic({
+        db: ctx.db,
+        paths: ctx.paths,
+        api: ctx.api,
+        chatId: ctx.chatId,
+        agentId: a.id,
+      })
+      if (ensured.kind === 'ok') buttons.push({ text: a.name, url: ensured.deepLink })
+    } catch (e) {
+      // The bot stopped while a topic waited for its turn: there is nobody to answer.
+      if (e instanceof OutboundDropped) throw e
+      stopped = redactToken(e instanceof Error ? e.message : String(e))
+      break
+    }
   }
   notifyDirectoryDirty()
 
   const names = result.agents.map((a) => htmlEscape(a.name)).join(', ')
+  const without = stopped
+    ? `\nTopics were made for ${buttons.length} of them, then topic auto-create failed (${htmlEscape(stopped)}). ` +
+      'Run <code>/talk</code> with the name of each of the others after fixing the underlying issue.'
+    : ''
   return {
-    text: `Spawned ${result.agents.length} agent${result.agents.length === 1 ? '' : 's'} into <code>${htmlEscape(result.team.teamId)}</code>: ${names}.`,
+    text: `Spawned ${result.agents.length} agent${result.agents.length === 1 ? '' : 's'} into <code>${htmlEscape(result.team.teamId)}</code>: ${names}.${without}`,
     parseMode: 'HTML',
     disableWebPagePreview: true,
     ...(buttons.length > 0 ? { replyMarkup: { inline_keyboard: buttons.map((b) => [b]) } } : {}),

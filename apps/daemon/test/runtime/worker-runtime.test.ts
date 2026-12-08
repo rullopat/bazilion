@@ -358,6 +358,34 @@ describe('minimal worker runtime', () => {
       return frames
     }
 
+    test('whoever started a worker is told once it is gone, with the PID it had', async () => {
+      const { spec } = turnFixture(tempRoot())
+      const gone: { pid: number; alive: boolean }[] = []
+      const frames: ChatFrame[] = []
+      for await (const frame of spawnWorkerTurn(
+        { ...spec, message: 'answer and end' },
+        {
+          env: { PATH: process.env.PATH ?? '' },
+          workerEntryPath: standInWorker,
+          onGone: (pid) => {
+            let alive = true
+            try {
+              process.kill(pid, 0)
+            } catch {
+              alive = false
+            }
+            gone.push({ pid, alive })
+          },
+        },
+      ))
+        frames.push(frame)
+      expect(frames.map((frame) => frame.kind)).toEqual(['done'])
+      expect(gone).toHaveLength(1)
+      expect(gone[0]?.pid).toBeGreaterThan(0)
+      // Told after its end, not before: what it left can be cleared up.
+      expect(gone[0]?.alive).toBe(false)
+    })
+
     linuxSpawnTest(
       'a consumer that stops early stops the live worker and waits for it',
       async () => {

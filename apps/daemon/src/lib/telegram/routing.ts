@@ -32,7 +32,7 @@ import { approvalCallback, decideFromTelegram } from './approvals.ts'
 import { dispatchCommand, parseCommand } from './commands/index.ts'
 import { namePrompt, SPAWN_PROFILE_CALLBACK_PREFIX, spawnAndBind } from './commands/spawn.ts'
 import { SPAWN_TEAM_CALLBACK_PREFIX, spawnTeamAndBind } from './commands/spawn-team.ts'
-import type { CommandApi, CommandResult } from './commands/types.ts'
+import type { CommandApi, CommandResult, LaterResult } from './commands/types.ts'
 import { HELD_UPDATES_KEY, MIGRATED_CHAT_KEY, readServiceTopicId, redactToken } from './config.ts'
 import { htmlEscape } from './html.ts'
 import { downloadMediaBytes, extractMedia } from './media.ts'
@@ -393,9 +393,17 @@ async function takeIn(
   return true
 }
 
-/** Resolves once every message taken off the update loop has joined its queue or ended. */
+/** The answers of commands that wait for their place among the group's paced calls. */
+const _answers = new Set<Promise<void>>()
+
+/**
+ * Resolves once every message taken off the update loop has joined its queue or ended, and
+ * every command's answer that was waited for is sent or given up.
+ */
 export async function settleTelegramIngress(): Promise<void> {
-  while (_ingress.size > 0) await Promise.all(_ingress.values())
+  while (_ingress.size > 0 || _answers.size > 0) {
+    await Promise.all([..._ingress.values(), ..._answers])
+  }
 }
 
 function readHeldUpdates(db: BazilionDb): Record<string, Update> {
@@ -462,7 +470,7 @@ async function handleServiceChat(deps: RouterDeps, m: Message, from: User): Prom
     return { kind: 'service_unknown_command', name: parsed.name }
   }
 
-  sendCommandResult(deps, m.message_thread_id ?? undefined, result)
+  sendAnswer(deps, m.message_thread_id ?? undefined, result)
   return { kind: 'service_command', name: parsed.name, handled: true }
 }
 
@@ -497,7 +505,7 @@ async function handleAgentTopicCommand(
     return { kind: 'agent_topic_unknown_command', agentId: agent.id, topicId, name }
   }
 
-  sendCommandResult(deps, topicId, result)
+  sendAnswer(deps, topicId, result)
   return { kind: 'agent_topic_command', agentId: agent.id, topicId, name, handled: true }
 }
 
@@ -536,7 +544,7 @@ async function resumePendingSpawn(
     )
     return { kind: 'spawn_name_input', profileId, spawned: false }
   }
-  const result = await spawnAndBind(
+  const later = spawnAndBind(
     {
       db: deps.db,
       paths: deps.paths,
@@ -546,7 +554,7 @@ async function resumePendingSpawn(
     profile,
     rawName.trim(),
   )
-  sendCommandResult(deps, m.message_thread_id ?? undefined, result)
+  sendAnswer(deps, m.message_thread_id ?? undefined, { later })
   return { kind: 'spawn_name_input', profileId, spawned: true }
 }
 
@@ -587,12 +595,12 @@ async function routeCallback(deps: RouterDeps, q: CallbackQuery): Promise<RouteO
   if (data.startsWith(SPAWN_TEAM_CALLBACK_PREFIX)) {
     await deps.api.answerCallbackQuery(q.id, {}).catch(() => undefined)
     const templateId = data.slice(SPAWN_TEAM_CALLBACK_PREFIX.length)
-    const result = await spawnTeamAndBind(
+    const later = spawnTeamAndBind(
       { db: deps.db, paths: deps.paths, api: deps.api, chatId: deps.chatId },
       templateId,
       null,
     )
-    sendCommandResult(deps, q.message?.message_thread_id ?? undefined, result)
+    sendAnswer(deps, q.message?.message_thread_id ?? undefined, { later })
     return { kind: 'callback_spawn_team', templateId }
   }
 
@@ -681,6 +689,34 @@ function reply(deps: RouterDeps, threadId: number | undefined, text: string): vo
   send(deps, text, threadId !== undefined ? { message_thread_id: threadId } : {})
 }
 
+/**
+ * Send a command's answer: at once, or when it is there. A command that makes or closes a topic
+ * waits for its place among the group's paced calls, and the update loop does not wait with it:
+ * while it did, no other message, and no tap on Approve, was taken.
+ */
+function sendAnswer(
+  deps: RouterDeps,
+  threadId: number | undefined,
+  result: CommandResult | LaterResult,
+): void {
+  if (!('later' in result)) {
+    sendCommandResult(deps, threadId, result)
+    return
+  }
+  const sent = result.later.then(
+    (settled) => sendCommandResult(deps, threadId, settled),
+    (error) => {
+      // The bot stopped while the command waited: nothing to answer, and nobody to answer to.
+      if (error instanceof OutboundDropped) return
+      const why = redactToken(error instanceof Error ? error.message : String(error), deps.botToken)
+      console.error('telegram: a command failed:', why)
+      reply(deps, threadId, `That did not work: ${why}`)
+    },
+  )
+  _answers.add(sent)
+  void sent.finally(() => _answers.delete(sent))
+}
+
 function sendCommandResult(
   deps: RouterDeps,
   threadId: number | undefined,
@@ -699,4 +735,5 @@ export function _resetRouterStateForTest(): void {
   _lastGeneralRedirectByChat.clear()
   _lastUnauthorizedNoticeByUser.clear()
   _ingress.clear()
+  _answers.clear()
 }

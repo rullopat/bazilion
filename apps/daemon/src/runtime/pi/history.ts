@@ -94,9 +94,23 @@ export function earlierParts(
 }
 
 /**
- * A conversation from its latest compaction on, with where its earlier parts are: what a reader
- * is given first. Whole, with no earlier part, when it was never compacted, and when it holds a
- * message the history does not show: positions then are not the reader's.
+ * The earlier parts a reader is not given at first: all of them, or all but the last. A
+ * compaction can keep a turn from its middle on, and the message that asked for that turn is
+ * then in the part before: that part is given too, so that the reader's last message, the one
+ * they can edit, is among what they are given. One part and no more: a turn compacted several
+ * times while it ran is as long as the conversation, and is not given whole each time it is
+ * opened. `lastOwn` is that message's position, -1 when the conversation holds none.
+ */
+export function partsNotGiven(parts: EarlierPart[], lastOwn: number): EarlierPart[] {
+  const before = parts.at(-1)
+  return before && lastOwn >= before.from && lastOwn < before.to ? parts.slice(0, -1) : parts
+}
+
+/**
+ * A conversation from its latest compaction on (or from the one before, `partsNotGiven`), with
+ * where its earlier parts are: what a reader is given first. Whole, with no earlier part, when
+ * it was never compacted, and when it holds a message the history does not show: positions then
+ * are not the reader's.
  */
 export function latestPart(history: ConversationHistory): {
   messages: AgentMessage[]
@@ -104,10 +118,13 @@ export function latestPart(history: ConversationHistory): {
 } {
   const { messages, compactions } = history
   if (!messages.every(isShownMessage)) return { messages, earlier: [] }
-  const earlier = earlierParts(messages.length, compactions, (position) => {
-    const message = messages[position]
-    return message && writtenTime(message)
-  })
+  const earlier = partsNotGiven(
+    earlierParts(messages.length, compactions, (position) => {
+      const message = messages[position]
+      return message && writtenTime(message)
+    }),
+    messages.findLastIndex((message) => message.role === 'user'),
+  )
   return { messages: messages.slice(earlier.at(-1)?.to ?? 0), earlier }
 }
 

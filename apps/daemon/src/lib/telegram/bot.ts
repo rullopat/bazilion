@@ -26,7 +26,7 @@ import {
   SILENT_CONNECTION_MS,
 } from './config.ts'
 import { setTelegramLive } from './live.ts'
-import { dropWaitingOutbound, outboundSent } from './outbound-queue.ts'
+import { dropWaitingOutbound, OutboundDropped, outboundSent } from './outbound-queue.ts'
 import {
   heldUpdates,
   type ReplyApi,
@@ -219,7 +219,13 @@ async function pollLoop(handle: BotHandle, db: BazilionDb, initialOffset: number
       try {
         await dispatchUpdate(handle, db, u)
       } catch (e) {
-        console.error('telegram: dispatch threw (advancing offset to avoid retry loop):', errMsg(e))
+        // A call that waited for its turn while the bot stopped is no failure of the update.
+        if (!(e instanceof OutboundDropped)) {
+          console.error(
+            'telegram: dispatch threw (advancing offset to avoid retry loop):',
+            errMsg(e),
+          )
+        }
       }
       offset = u.update_id + 1
       handle.state.lastUpdateId = u.update_id

@@ -96,7 +96,11 @@ The link is not in the command line of any program, where another user of the co
 read it and sign in first. On Linux the browser is started with a local address that leads to it
 (`http://127.0.0.1:<a port>/`), so `bazilion open` ends once your browser has asked for it, and
 says so when none did. A browser set with `BROWSER` is started the same way. That address
-answers a program of yours only, once, and stops answering when `bazilion open` ends.
+answers a program of yours only, once, and stops answering when `bazilion open` ends. Where the
+daemon gives no link (a home without its `auth.json`), the web UI's own address is opened the
+same way, and a browser has as long to ask for it as it has for a link, two minutes: on a
+computer without a browser, or where none asked by then, `bazilion open` says that none opened
+it, and that you sign in with the token.
 
 ## Removing Bazilion
 

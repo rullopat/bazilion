@@ -29,7 +29,7 @@ import * as providerModels from '../../src/core/repos/providerModels.ts'
 import * as providerState from '../../src/core/repos/providerState.ts'
 import * as webTokens from '../../src/core/repos/webTokens.ts'
 import { unregisterAgent } from '../../src/lib/agent-cancel.ts'
-import { afterKnown } from '../../src/routes/agent-chat.ts'
+import { afterKnown, shownToClient } from '../../src/routes/agent-chat.ts'
 import { _transcriptBytesReadForTest } from '../../src/runtime/pi/transcript-index.ts'
 import { turnContextWindow } from '../../src/runtime/providers/pi-runtime.ts'
 import { makeTestEnv, type TestEnv } from '../core/helpers.ts'
@@ -507,10 +507,13 @@ test('what follows the messages a page has is read without the rest of the trans
 /**
  * A conversation compacted twice: six exchanges, a minute apart; the first compaction kept it
  * from the third, the second from the fifth. `aside` puts a message the history does not show
- * after its third one.
+ * after its third one. `midTurn` adds a seventh turn of two replies and a third compaction (of
+ * three replies and a fourth, for 2), which
+ * kept the conversation from the second of them: from the middle of a turn.
  */
 async function twiceCompacted(
   aside = false,
+  midTurn = 0,
 ): Promise<{ conversation: Conversation; file: string }> {
   const conversation = (await (await request('/conversations', 'POST', {})).json()) as Conversation
   const file = join(env.paths.agentDir(agentId), 'sessions', `${conversation.id}.jsonl`)
@@ -547,6 +550,20 @@ async function twiceCompacted(
   exchange(4)
   compaction('One to four.', exchange(5))
   exchange(6)
+  if (midTurn > 0) {
+    exchange(7)
+    const more = (text: string) =>
+      message({
+        role: 'assistant',
+        content: [{ type: 'text', text }],
+        provider: 'lmstudio',
+        model: 'test',
+        usage: usage(7_500),
+        stopReason: 'stop',
+      })
+    compaction('One to seven, so far.', more('Answer 7, second half'))
+    if (midTurn > 1) compaction('One to seven, further.', more('Answer 7, third part'))
+  }
   appendFileSync(file, text)
   return { conversation, file }
 }
@@ -629,6 +646,63 @@ test('a compacted conversation opens at its latest compaction, and an earlier pa
   expect(texts(again)).toEqual([...texts(latest), 'Question 7'])
 })
 
+test("a compaction that kept a turn from its middle on: the conversation opens one part earlier, with the reader's last message", async () => {
+  // What the latest compaction kept is one reply: the message that asked for it is in the part
+  // before, and it is the one its reader can edit. A page given the reply alone could not.
+  const { conversation } = await twiceCompacted(false, 1)
+  const expected = [
+    'Question 5',
+    'Answer 5',
+    'Question 6',
+    'Answer 6',
+    'Question 7',
+    'Answer 7',
+    'Answer 7, second half',
+  ]
+  const parts = [
+    { from: 0, to: 4, firstAt: minute(1), lastAt: minute(4) },
+    { from: 4, to: 8, firstAt: minute(5), lastAt: minute(8) },
+  ]
+  // The conversation on the page, read by its index.
+  const latest = (await (
+    await request('/sessions/messages?part=latest')
+  ).json()) as SessionMessagesResponse
+  expect(texts(latest)).toEqual(expected)
+  expect(latest.earlier).toEqual(parts)
+  // The compaction it opens across is told as before: its line is drawn among the messages.
+  expect(latest.compactions.map((mark) => mark.index)).toEqual([4, 8, 14])
+  // An earlier conversation, read whole and cut: the same.
+  await request('/conversations', 'POST', {})
+  const other = (await (
+    await request(`/conversations/${conversation.id}?part=latest`)
+  ).json()) as ConversationReadResponse
+  expect(texts(other)).toEqual(expected)
+  expect(other.earlier).toEqual(parts)
+})
+
+test('a turn compacted more than once while it ran is not given whole: the conversation opens at what the latest compaction kept', async () => {
+  // One part earlier and no more: a turn that ran through several compactions is as long as the
+  // conversation, and a reader who opens it is given its end, as with any other.
+  const { conversation } = await twiceCompacted(false, 2)
+  const parts = [
+    { from: 0, to: 4, firstAt: minute(1), lastAt: minute(4) },
+    { from: 4, to: 8, firstAt: minute(5), lastAt: minute(8) },
+    { from: 8, to: 14, firstAt: minute(9), lastAt: minute(14) },
+    { from: 14, to: 15, firstAt: minute(15), lastAt: minute(15) },
+  ]
+  const latest = (await (
+    await request('/sessions/messages?part=latest')
+  ).json()) as SessionMessagesResponse
+  expect(texts(latest)).toEqual(['Answer 7, third part'])
+  expect(latest.earlier).toEqual(parts)
+  await request('/conversations', 'POST', {})
+  const other = (await (
+    await request(`/conversations/${conversation.id}?part=latest`)
+  ).json()) as ConversationReadResponse
+  expect(texts(other)).toEqual(['Answer 7, third part'])
+  expect(other.earlier).toEqual(parts)
+})
+
 test('an earlier conversation opens the same way, and is read whole by whoever asks for it whole', async () => {
   const { conversation } = await twiceCompacted()
   // Another conversation is the selected one now.
@@ -691,6 +765,15 @@ test("a turn's last frame carries what follows the page's messages, or the lates
   })
   // It is not (the transcript was cut, or written anew): the conversation as a reader opens it.
   expect(afterKnown(done, { count: 4, at: minute(9) })).toEqual({
+    ...whole,
+    messages: messages.slice(2),
+    earlier,
+  })
+  // A page that cannot say when its last message was written (it was saved without a time)
+  // still holds a part: it is given the conversation as it opens, never whole.
+  expect(shownToClient({ count: 4, at: null })).toEqual({ count: 4, at: null })
+  expect(shownToClient({ count: 4 })).toBeNull()
+  expect(afterKnown(done, { count: 4, at: null })).toEqual({
     ...whole,
     messages: messages.slice(2),
     earlier,

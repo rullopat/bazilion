@@ -1,3 +1,5 @@
+import { existsSync, mkdirSync } from 'node:fs'
+import { join } from 'node:path'
 import type { ChatFrame } from '@bazilion/api-types'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { createProfile, openConfig, providerStateRepo, spawnAgent } from '../../src/core/index.ts'
@@ -150,6 +152,18 @@ test('a provider that cannot serve the Agent is refused at admission, before any
     message: expect.stringMatching(/ChatGPT is not signed in/),
   })
   expect(spawned).toEqual([])
+})
+
+test('what a turn’s worker left among the uploads to pages is removed once it is gone', async () => {
+  const { hosts } = await runTurn('http')
+  // As a worker ended while it copied a file would leave it, and a folder of another process.
+  const left = join(env.paths.browserUploadsDir, '4242-left-half-copied')
+  const another = join(env.paths.browserUploadsDir, '42420-of-another-worker')
+  mkdirSync(join(left, '0'), { recursive: true })
+  mkdirSync(another)
+  hosts.onGone?.(4242)
+  expect(existsSync(left)).toBe(false)
+  expect(existsSync(another)).toBe(true)
 })
 
 test('the worker environment, and so every shell command, never carries Bazilion’s own credentials', async () => {

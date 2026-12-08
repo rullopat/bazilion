@@ -55,7 +55,14 @@ There is no build step for development: `tsx` runs the TypeScript directly.
   (`src/sign-in.ts`): keep it so. On Linux the browser gets it from a hand-off
   (`src/hand-off.ts`) that lets in only a connection the kernel says is this user's, settled
   before a byte of it is read: keep that, and let nothing but its user's visit, its link's
-  end or its caller end it, since its port is anyone's afterwards.
+  end or its caller end it, since its port is anyone's afterwards. The web UI's plain address,
+  opened where the daemon gave no link, goes by the hand-off too, for as long as a link would
+  work (`SIGN_IN_LINK_MS`): a browser that asks is what tells a command that opened one (and
+  may be the browser itself, running on) from one that could open none. After an update by hand the CLI can be newer than
+  the daemon still running, until that restarts. A command whose new field such a daemon would
+  drop without a word, leaving more allowed than was asked for, checks what was saved, puts
+  back what was there and says to update (`team policy allow --answers-only`). That is a
+  refusal, not a way of working with the older daemon: nothing else is kept for one.
 - `apps/web`: TanStack Start and React. `src/start.ts` checks Host/Origin and CSRF for every
   request; `src/routes/api/$.ts` forwards `/api/*` to the daemon and caps request bodies (64 KiB
   without a credential, 64 MiB with one the daemon knows, which it asks before it takes the
@@ -70,7 +77,10 @@ There is no build step for development: `tsx` runs the TypeScript directly.
   their own: their parts are panel tabs (`src/components/panel/`) and sheets
   (`src/components/workspace/Sheets.tsx`).
   A page holds a compacted conversation from its latest compaction on
-  (`src/components/chat/parts.ts`), and reads an earlier part when its reader asks for it. What
+  (`src/components/chat/parts.ts`), and reads an earlier part when its reader asks for it. The
+  daemon gives it from the compaction before when the reader's last message is in the part
+  between the two (`partsNotGiven`), since that message is the one they edit: one part and no
+  more, because a turn compacted several times is as long as the conversation. What
   the daemon is asked or told counts over the whole conversation (`known`, `from`, what truncate
   keeps, a compaction's `index`); the page's own entries count from where its part starts. An
   earlier part that is shown is a section of its own above that part, so what counts or places
@@ -216,7 +226,10 @@ Paths in this section are relative to `apps/daemon/`.
   file tools read it (`copyFile` of the shell tooling, `copyContainedFile`) into a folder of
   `browsers/uploads/` in the home, which no sandbox mounts, and the daemon takes only such
   copies, keeps them while the page is open and empties the folder when it starts. Keep it
-  that way: a link swapped in for the file must lead nowhere. How a browser takes the copies
+  that way: a link swapped in for the file must lead nowhere. The copy is made a piece at a
+  time, so that the worker hears its stop meanwhile (a video takes a while); a folder is named
+  after the worker's PID, and what an ended worker left without handing it on is removed when
+  it is gone (`removeUploadsLeftBy`). How a browser takes the copies
   is said where it is connected (`AgentBrowser.takesFiles`). The Agent's own reads them by
   their path. The owner's Chrome can too (Chrome lets an extension name a file as long as the
   extension may read files), but its tabs stay open when Bazilion lets go of them, at a stop,

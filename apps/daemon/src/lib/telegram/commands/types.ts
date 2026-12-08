@@ -87,4 +87,15 @@ export interface CommandDescriptor {
   aliases?: readonly string[]
   /** Where the command is callable from. Defaults to 'service' when omitted. */
   context?: CommandContext
+  /**
+   * It makes or closes a topic, which waits for its place among the group's paced calls, many
+   * seconds when the group is busy or Telegram asked for a pause. Its answer is then sent when
+   * it is there (`LaterResult`), and the update loop goes on with the next message meanwhile.
+   */
+  waits?: boolean
+}
+
+/** A command's answer that is still on its way; it rejects when the command failed. */
+export interface LaterResult {
+  later: Promise<CommandResult>
 }

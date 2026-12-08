@@ -18,7 +18,7 @@ import {
   type SessionEntry,
 } from '@earendil-works/pi-coding-agent'
 import { isShownMessage, writtenTime } from './events.ts'
-import { branchOf, conversationHistory, earlierParts } from './history.ts'
+import { branchOf, conversationHistory, earlierParts, partsNotGiven } from './history.ts'
 import {
   checkHeader,
   lineWithoutImages,
@@ -43,6 +43,8 @@ interface TranscriptIndex {
   /** The last entry: the branch's end, which the next entry continues. */
   leaf: string | null
   shown: Shown[]
+  /** Where the reader's last message is among `shown`; -1 when there is none. */
+  lastOwn: number
   /** Each branch entry's place among the branch's messages, as `conversationHistory` counts. */
   positions: Map<string, number>
   messages: number
@@ -122,7 +124,11 @@ function shownMessage(read: SessionEntry): AgentMessage | null {
 
 /** A conversation as its reader is given it first. */
 export interface LatestPart {
-  /** The messages from the latest compaction on, oldest first; all of them when there is none. */
+  /**
+   * The messages from the latest compaction on, oldest first (from the one before when the
+   * reader's last message is in the part between, `partsNotGiven`); all of them when there is
+   * none.
+   */
   messages: AgentMessage[]
   /** The parts before them, which were not read here; none when the conversation is whole. */
   earlier: EarlierPart[]
@@ -144,10 +150,9 @@ export function readLatestPart(directory: string, id: string): LatestPart {
     const { messages } = conversationHistory(branchOf(entries ?? build(directory, id).entries))
     return { messages, earlier: [], ...rest }
   }
-  const earlier = earlierParts(
-    index.shown.length,
-    index.compactions,
-    (position) => index.shown[position]?.at,
+  const earlier = partsNotGiven(
+    earlierParts(index.shown.length, index.compactions, (position) => index.shown[position]?.at),
+    index.lastOwn,
   )
   const from = earlier.at(-1)?.to ?? 0
   const messages = entries
@@ -275,6 +280,7 @@ function build(directory: string, id: string): { index: TranscriptIndex; entries
     size,
     leaf: null,
     shown: [],
+    lastOwn: -1,
     positions: new Map(),
     messages: 0,
     compactions: [],
@@ -290,7 +296,10 @@ function take(index: TranscriptIndex, entry: SessionEntry, end: number): void {
   if (entry.type === 'message' && entry.message.role !== 'system') {
     index.messages++
     const message = entry.message
-    if (isShownMessage(message)) index.shown.push({ id: entry.id, end, at: writtenTime(message) })
+    if (isShownMessage(message)) {
+      if (message.role === 'user') index.lastOwn = index.shown.length
+      index.shown.push({ id: entry.id, end, at: writtenTime(message) })
+    }
     if (
       message.role === 'assistant' &&
       message.stopReason !== 'aborted' &&

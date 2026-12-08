@@ -94,9 +94,9 @@ export function interactiveChatRequest(
     attachments,
     bashApprovalMode: 'interactive',
     questionMode: 'web',
-    ...(known && known.count > 0 && known.at !== undefined
-      ? { known: { count: known.count, at: known.at } }
-      : {}),
+    // Without a time (a message saved without one) the page still says it holds messages: the
+    // frame then brings the conversation as it opens, in parts, and not whole.
+    ...(known && known.count > 0 ? { known: { count: known.count, at: known.at ?? null } } : {}),
   }
 }
 

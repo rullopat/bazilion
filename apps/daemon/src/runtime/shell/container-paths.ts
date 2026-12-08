@@ -132,9 +132,13 @@ export class ContainerPaths {
   }
 
   /** The file, copied whole to `destination`, a new file on the host outside the mounts. */
-  copyFile(containerPath: string, destination: string): number {
+  async copyFile(
+    containerPath: string,
+    destination: string,
+    signal?: AbortSignal,
+  ): Promise<number> {
     const { host, root } = this.resolve(containerPath, 'read')
-    return copyContainedFile(host, root, destination)
+    return copyContainedFile(host, root, destination, signal)
   }
 
   writeFile(containerPath: string, content: string | Buffer): void {

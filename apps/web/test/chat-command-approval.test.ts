@@ -40,6 +40,22 @@ describe('inline shell command approval', () => {
     expect(shellApprovalsUrl('agent/one')).toBe('/api/shell-approvals?agentId=agent%2Fone')
   })
 
+  test('says which messages the page holds, also when it cannot say when the last was written', () => {
+    // With a time, the turn's last frame brings only what follows them.
+    expect(interactiveChatRequest('go', [], { count: 3, at: 1_700 }).known).toEqual({
+      count: 3,
+      at: 1_700,
+    })
+    // Without one (a message saved without a time) the page still holds a part: saying nothing
+    // would have the daemon send the conversation whole.
+    expect(interactiveChatRequest('go', [], { count: 3, at: undefined }).known).toEqual({
+      count: 3,
+      at: null,
+    })
+    // A page that holds nothing names nothing.
+    expect(interactiveChatRequest('go', [], { count: 0, at: undefined }).known).toBeUndefined()
+  })
+
   test('upserts terminal state without moving or duplicating the pending card', () => {
     const initial: RenderEntry[] = [{ type: 'assistant', content: 'before' }]
     const withPending = upsertCommandApprovalEntry(initial, pendingApproval)

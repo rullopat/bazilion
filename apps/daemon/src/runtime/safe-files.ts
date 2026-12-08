@@ -6,6 +6,7 @@ import {
   lstatSync,
   mkdirSync,
   openSync,
+  read,
   readFileSync,
   readlinkSync,
   readSync,
@@ -14,7 +15,9 @@ import {
   statSync,
   writeSync,
 } from 'node:fs'
+import { open } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { promisify } from 'node:util'
 
 /** Why `readContainedFile` refused a file. */
 export type ContainedFileRefusal = 'outside' | 'not_file' | 'changed' | 'too_large'
@@ -95,17 +98,29 @@ export function readContainedFile(path: string, realRoot: string, maxBytes: numb
 
 /** How much of a file is held in memory at a time while it is copied. */
 const COPY_CHUNK = 1024 * 1024
+/** One piece of an open file, read without holding the process up. */
+const readPiece = promisify(read)
 
 /**
  * Copy a regular file whose real path stays inside `realRoot` to `destination`, a new file only
  * its owner reads. The bytes are the checked file's own (`openContainedFile`), whatever its
  * size and whatever takes its place afterwards: the copy is what is handed on, not the path.
  * Returns how many bytes it holds.
+ *
+ * A file may be many gigabytes, so the copy is made a piece at a time without holding up the
+ * process that makes it: a turn's worker goes on hearing its stop while it copies, and `signal`
+ * ends the copy.
  */
-export function copyContainedFile(path: string, realRoot: string, destination: string): number {
+export async function copyContainedFile(
+  path: string,
+  realRoot: string,
+  destination: string,
+  signal?: AbortSignal,
+): Promise<number> {
   const { fd } = openContainedFile(path, realRoot)
   try {
-    const out = openSync(
+    // A destination that is there already is somebody's: it is refused here, and left alone.
+    const out = await open(
       destination,
       constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL,
       0o600,
@@ -114,18 +129,22 @@ export function copyContainedFile(path: string, realRoot: string, destination: s
       const chunk = Buffer.alloc(COPY_CHUNK)
       let copied = 0
       for (;;) {
-        const count = readSync(fd, chunk, 0, chunk.length, null)
-        if (count === 0) return copied
+        // Between two pieces: the stop is heard here, and so is whatever else the process does.
+        signal?.throwIfAborted()
+        const { bytesRead } = await readPiece(fd, chunk, 0, chunk.length, null)
+        if (bytesRead === 0) return copied
         let written = 0
-        while (written < count) written += writeSync(out, chunk, written, count - written)
-        copied += count
+        while (written < bytesRead) {
+          written += (await out.write(chunk, written, bytesRead - written)).bytesWritten
+        }
+        copied += bytesRead
       }
     } catch (error) {
-      // Half a copy is no copy: a full disk leaves nothing behind.
+      // Half a copy is no copy: a full disk, or a turn stopped meanwhile, leaves nothing behind.
       rmSync(destination, { force: true })
       throw error
     } finally {
-      closeSync(out)
+      await out.close()
     }
   } finally {
     closeSync(fd)
@@ -264,12 +283,13 @@ export function readFromRoots(
 }
 
 /** The same file, copied to `destination` (`copyContainedFile`) instead of read into memory. */
-export function copyFromRoots(
+export async function copyFromRoots(
   path: string,
   roots: readonly string[],
   cwd: string,
   destination: string,
-): number {
+  signal?: AbortSignal,
+): Promise<number> {
   const wanted = resolve(cwd, path)
   for (const root of roots) {
     let real: string
@@ -279,7 +299,7 @@ export function copyFromRoots(
       continue
     }
     if (isContained(root, wanted) || isContained(real, wanted)) {
-      return copyContainedFile(wanted, real, destination)
+      return copyContainedFile(wanted, real, destination, signal)
     }
   }
   throw new Error(`${path} is not in your workspace or uploads`)

@@ -8,9 +8,14 @@
 //   of a hand-off (hand-off.ts), which answers once with the link, and only a connection the
 //   kernel says is this user's.
 // On any other system, none of which Bazilion supports, the link is the argument.
+//
+// The hand-off also tells whether a browser was opened at all: the command that opens one may be
+// the browser itself, which runs on, so its end cannot be waited for, but a browser that asks
+// has opened. The plain address, where the daemon gave no link, goes that way too on Linux, and
+// a browser has as long to ask for it as it has for a link.
 
 import { spawn } from 'node:child_process'
-import type { SignInLinkResponse } from '@bazilion/api-types'
+import { SIGN_IN_LINK_MS, type SignInLinkResponse } from '@bazilion/api-types'
 import { readAuthFile } from './auth-file.ts'
 import { type HandOffOptions, handOff } from './hand-off.ts'
 import { resolveCliPaths } from './paths.ts'
@@ -81,10 +86,10 @@ export interface OpenOptions extends HandOffOptions {
 /** A browser being opened. */
 export interface Opening {
   /**
-   * How it went in the end: `opened` once the browser has the sign-in link (on a Mac, once the
-   * system has taken the address), or `unopened`: nobody asked while the link worked, the
-   * system could not open it, or the wait was ended (`signal`). Never rejects. Unless
-   * `background`, the process lives until then.
+   * How it went in the end: `opened` once the browser has asked for the address (on a Mac, once
+   * the system has taken it), or `unopened`: nobody asked while the link worked (for the plain
+   * address, for as long as a link works), the system could not open it, or the wait was ended
+   * (`signal`). Never rejects. Unless `background`, the process lives until then.
    */
   ended: Promise<'opened' | 'unopened'>
   /**
@@ -121,12 +126,17 @@ export async function openBrowser(target: SignIn, options: OpenOptions = {}): Pr
     return { ended, started: ended }
   }
   const opener = options.opener ?? (process.env.BROWSER || 'xdg-open')
-  // The plain address has nothing to keep from anyone.
-  if (platform !== 'linux' || target.expiresAt === undefined) {
+  // Where nothing says whose a connection is, the address is the argument, and nothing says how
+  // opening it went.
+  if (platform !== 'linux') {
     await start(opener, [target.url])
     return known('opened')
   }
-  const serving = await handOff(target.url, target.expiresAt, options)
+  // The plain address has nothing to keep from anyone, and still goes by the hand-off: a command
+  // that could open no browser (`xdg-open` where there is none) is then known to have failed.
+  // It is waited for as long as a link would be: no browser that came by then is coming.
+  const until = target.expiresAt ?? Date.now() + SIGN_IN_LINK_MS
+  const serving = await handOff(target.url, until, options)
   // Stopped meanwhile: no browser is started for an address that answers nobody.
   if (signal?.aborted) return known('unopened')
   const { exited } = await start(opener, [serving.address]).catch((error) => {

@@ -19,10 +19,9 @@ says it runs, and updating takes one click.
 
 Stories exist where a number is given; the others get one when picked.
 
-1. **A compatibility promise** ([compatibility](../../compatibility.md)), accepted on
-   2026-12-03: the home, CLI commands and flags, setting names, the files Agents use, backups,
-   Linux and macOS keep working through 1.x; the HTTP API and `--json` output may change. A break
-   waits for 2.0, so no deprecation periods. Names settled in 0.74.0 and 0.77.0.
+1. **A compatibility promise** ([compatibility](../../compatibility.md)), accepted 2026-12-03:
+   the home, CLI commands and flags, setting names, Agents' files, backups, Linux and macOS keep
+   working through 1.x; the HTTP API and `--json` may change. A break waits for 2.0. Names: 0.77.0.
 2. **Safe to start** ([BAZ-114](../done/BAZ-114-safe-to-start.md)): first run asks where
    commands run, and a security page says what is protected and what is not. Shipped in 0.69.0.
 3. **A bootstrap token that can be replaced** when it has leaked
@@ -37,20 +36,16 @@ Stories exist where a number is given; the others get one when picked.
 8. **Other machines, phone and tablet** ([BAZ-110](BAZ-110-machines-phone-tablet.md)). The
    phone part shipped in 0.71.0 ([BAZ-116](../done/BAZ-116-phone-and-tablet.md)); the rest
    is after 1.0 (2026-12-03: "we leave BAZ-110 out of 1.0, since it's a big feature").
-9. **Updating from the web UI** ([BAZ-113](../done/BAZ-113-updating-from-the-web-ui.md)): a
-   notice when a newer release exists, and one click to take it. Shipped in 0.68.0.
-10. **Housekeeping:** npm through its trusted publisher alone (0.72.0; no token is left),
-    backups on a schedule ([BAZ-117](../done/BAZ-117-scheduled-backups.md), 0.71.0), ports
-    away from developer tools (22945 and 22946, 0.73.0).
+9. **Updating from the web UI** ([BAZ-113](../done/BAZ-113-updating-from-the-web-ui.md)). 0.68.0.
+10. **Housekeeping:** npm through its trusted publisher alone (0.72.0), backups on a schedule
+    ([BAZ-117](../done/BAZ-117-scheduled-backups.md), 0.71.0), ports 22945 and 22946 (0.73.0).
 11. **Closed to the other users of the computer:** an Agent's browser without an open debugging
-    port ([BAZ-118](../done/BAZ-118-browser-without-open-port.md)) and a private way to report
-    a vulnerability (`SECURITY.md`). Shipped in 0.71.0. The one-time sign-in link out of every
-    command line: 0.82.0.
+    port ([BAZ-118](../done/BAZ-118-browser-without-open-port.md)), a private way to report a
+    vulnerability (`SECURITY.md`), both 0.71.0, and the sign-in link out of command lines (0.82.0).
 12. **Your Chrome, allowed once** ([BAZ-119](../done/BAZ-119-chrome-extension.md)). In 0.75.0.
 13. **What was known and left** (2026-12-06: "as most stable as possible with known bugs and
-    design problems solved"), in 0.82.0: that link, large requests only from someone signed in,
-    an Agent's tabs at full pace, Telegram's pace for the bot's own answers, topics and
-    reactions, long conversations. Still open: `pnpm check:real` with the owner's keys.
+    design problems solved"), 0.82.0: large requests only from someone signed in, an Agent's tabs
+    at full pace, Telegram's pace, long conversations. Open: `pnpm check:real` with real keys.
 14. **A release candidate:** frozen, on the owner's home; then the same code as 1.0.0. Not yet.
 
 ## Not in 1.0

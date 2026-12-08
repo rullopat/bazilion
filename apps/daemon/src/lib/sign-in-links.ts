@@ -3,8 +3,9 @@
 // once and valid for two minutes, and lives only in the daemon's memory.
 
 import { randomBytes } from 'node:crypto'
+import { SIGN_IN_LINK_MS } from '@bazilion/api-types'
 
-export const SIGN_IN_LINK_TTL_MS = 2 * 60_000
+export const SIGN_IN_LINK_TTL_MS = SIGN_IN_LINK_MS
 /** Codes not yet used; more than this and the oldest are dropped. */
 const MAX_PENDING = 20
 

@@ -326,11 +326,13 @@ These run in the daemon, not in a worker.
   the window). The model's own view is only the latest summary and what follows it
   (`runtime/pi/history.ts`). A client that shows the first messages already says so (`?after=N&at=`
   the time the Nth was written, or `known` in the chat request) and gets only what follows them,
-  with `from: N`, while they are still the conversation's first; the whole history otherwise. The
+  with `from: N`, while they are still the conversation's first; the whole history otherwise
+  (a chat request whose `known` has no time, `at: null`, is answered with the latest part). The
   web chat asks that way when another source adds to the conversation on screen, and at the end
   of each of its turns, so a long conversation is not sent whole at every step. A client that
-  asks for `?part=latest` is given a compacted conversation from its latest compaction on, with
-  `earlier`: the parts before it, oldest first (the messages before the first compaction kept
+  asks for `?part=latest` is given a compacted conversation from its latest compaction on (from
+  the one before, when the reader's last message is in the part between the two: a turn
+  summarized while it ran), with `earlier`: the parts before it, oldest first (the messages before the first compaction kept
   it from, then from one compaction to the next), each with its positions `from` and `to` and
   when its first and last message were written. `GET …/conversations/:id/messages?from=&to=`
   reads one of them (404 when the conversation holds no such positions). Positions count over

@@ -107,7 +107,7 @@ export function useSessionSync({
       )
       if (streamingRef.current || asking !== askedRef.current) return
       // What follows the messages on screen is joined to them, so it must follow them still.
-      if (body.from !== undefined && body.from !== onScreen().count) return refreshHistory()
+      if (body.from !== undefined && body.from !== onScreen().count) return refreshHistory(arrived)
       setHistoryUnavailable(body.head.unavailable ?? false)
       // The same conversation, or the first one, which another source just began: what it holds
       // arrived. Another conversation selected elsewhere is shown, not marked.
