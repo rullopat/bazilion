@@ -787,6 +787,9 @@ const SHIPPED_MIGRATIONS: Record<string, string> = {
     'afd7801e04d502b78fd4213bf2fc62caf673fbe0890445d23a78d4cd304f3ad7',
   // 0.77.0: the names 1.0 keeps (Attention kinds, the browser choice, approval, web search).
   '013-names-before-1-0.sql': '89c398743da0eb2fa494621704774030098d7f072821e2516c40f7e060972313',
+  // 0.84.0: a connection that lets its sender only answer.
+  '014-answers-only-connections.sql':
+    '710ef76cf2c2ce50d93f33d6d0acf4e858b534510c56a823221705aa44148221',
 }
 
 test('migrations that releases shipped are unchanged', () => {

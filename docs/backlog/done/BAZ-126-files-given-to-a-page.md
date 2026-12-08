@@ -1,8 +1,9 @@
 ---
 id: BAZ-126
 title: "Files given to a page: an upload without you"
-status: in_progress
+status: done
 created: 2026-12-07
+shipped: 2026-12-08
 release: v0.84.0
 ---
 
@@ -56,5 +57,4 @@ big, it means no video upload in many cases and drag and drop as well. can we ov
 ## Limits
 
 - In the owner's Chrome a large or dropped file not yet sent when Bazilion stops, updates or
-  is cancelled on the debugging bar is gone for the page. A dialog a page opens later shows,
-  and a copy takes its room on the disk while its page is open.
+  is cancelled on the debugging bar is gone for the page. A dialog a page opens later shows.

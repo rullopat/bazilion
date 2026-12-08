@@ -1,8 +1,9 @@
 ---
 id: BAZ-125
 title: "A connection for answers only"
-status: in_progress
+status: done
 created: 2026-12-07
+shipped: 2026-12-08
 release: v0.84.0
 ---
 
@@ -56,5 +57,4 @@ first rule let old messages be answered; the points above about "since" came fro
   until it is written to again. Both Agents are told so.
 - A message that was never answered can be answered at any later time.
 - A page of the web UI from before 0.84.0, left open, saves connections without their kind.
-- Nothing warns when a template or the CLI leaves answers only without a way to be asked; the
-  Connections view does.
+- Only the Connections view warns of answers only left without a way to be asked.

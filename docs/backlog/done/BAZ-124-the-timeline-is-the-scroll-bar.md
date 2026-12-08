@@ -1,8 +1,9 @@
 ---
 id: BAZ-124
 title: "The timeline is the conversation's scroll bar"
-status: in_progress
+status: done
 created: 2026-12-07
+shipped: 2026-12-08
 release: v0.84.0
 ---
 
@@ -52,8 +53,7 @@ was switched off once, and its check failed.
 
 ## Limits
 
-- No control of its own for a screen reader or the keyboard: the marks are, and the keys
-  scroll the conversation itself.
+- No control of its own for a screen reader or the keyboard: the marks are, and keys scroll.
 - One turn of a mouse wheel over the bar moves the conversation at once, not eased.
 - A drag held while a lot is written may find the bottom of the rail short of the new end:
   further down, or taken again, it gets there.
