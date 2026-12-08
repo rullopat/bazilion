@@ -92,6 +92,14 @@ beforeAll(async () => {
           { text: Array.from({ length: 8 }, () => WRITTEN_OUT).join('\n\n'), every: 60, words: 8 },
         ],
       },
+      // A provider that refuses, as one whose usage limit was reached does. Not a passing
+      // failure, so the Agent does not ask again.
+      {
+        match: /ask a provider that refuses/i,
+        steps: () => [
+          { refuse: { status: 402, message: 'You have reached your usage limit for this week.' } },
+        ],
+      },
       // A step with thirty lines to show when it is opened.
       {
         match: /count to thirty/i,
@@ -123,6 +131,45 @@ afterAll(async () => {
   await instance?.stop()
   await model?.close()
   await closeBrowser(browser)
+})
+
+test('a reply the provider refused says who did not reply, why and what to do, live and opened again', async () => {
+  type Listed = { selectedId: string | null }
+  const listed = () => instance.api<Listed>(`/api/agents/${ids.quill}/conversations`)
+  // Quill's conversation, which other tests read, is the active one again afterwards.
+  const before = (await listed()).selectedId
+  if (!before) throw new Error('Quill has a conversation in the demo')
+  try {
+    await instance.api(`/api/agents/${ids.quill}/conversations`, { method: 'POST', body: {} })
+    for (const dark of [false, true]) {
+      const session = await open({ dark })
+      await session.go(`/?agent=${ids.quill}&panel=none`)
+      const page = session.page
+      const log = page.getByRole('log', { name: 'Conversation with Quill' })
+      // Sent in the light page and seen as it ends; the dark one opens the conversation saved.
+      if (!dark) {
+        const composer = page.getByPlaceholder('Message Quill')
+        await composer.fill('Ask a provider that refuses.')
+        await composer.press('Enter')
+      }
+      const refused = log.getByRole('note').filter({ hasText: 'did not reply' })
+      await pw(refused).toContainText(`LM Studio (${DEMO_MODEL}) did not reply`)
+      await pw(refused).toContainText('You have reached your usage limit for this week.')
+      await pw(log).not.toContainText('This reply failed.')
+      await pw(log).not.toContainText('[error]')
+      const label = `${dark ? 'dark ' : ''}a reply the provider refused`
+      expect(await accessibilityProblems(page, label)).toEqual([])
+      // The way to another model: the Agent's tab, where its model is chosen.
+      await refused.getByRole('link', { name: 'choose another model' }).click()
+      await pw(page).toHaveURL(/panel=agent/)
+      await pw(page.getByRole('heading', { name: 'Model', exact: true })).toBeVisible()
+      expect(session.problems).toEqual([])
+    }
+  } finally {
+    await instance.api(`/api/agents/${ids.quill}/conversations/${before}/select`, {
+      method: 'POST',
+    })
+  }
 })
 
 async function open(options: Parameters<typeof signIn>[2] = {}): Promise<Session> {

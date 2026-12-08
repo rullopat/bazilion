@@ -229,6 +229,17 @@ describe('mirrorAgentTurnFrame', () => {
     expect(sends.length).toBe(1)
     expect(sends[0]?.text).toBe('❌ Error: boom <not a tag>')
     expect((sends[0]?.opts as { parse_mode?: string }).parse_mode).toBeUndefined()
+
+    // A reply the provider refused: who did not reply and why, the same for every provider.
+    await mirrorAgentTurnFrame(a.id, {
+      kind: 'event',
+      event: {
+        type: 'error',
+        error: 'Anthropic (claude-x) did not reply: 529 overloaded',
+        failure: { provider: 'Anthropic', model: 'claude-x', reason: '529 overloaded' },
+      },
+    })
+    expect(sends[1]?.text).toBe('❌ Anthropic (claude-x) did not reply: 529 overloaded')
   })
 
   test('a parse-entities rejection falls back to plain text (reply never dropped)', async () => {

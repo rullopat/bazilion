@@ -189,6 +189,30 @@ test('a stopped reply says so, from the history and live', () => {
   ])
 })
 
+test('a reply the provider refused says why, the same from the history and live', () => {
+  const failure = {
+    provider: 'ChatGPT',
+    model: 'gpt-6.2-sol',
+    reason: 'You have hit your ChatGPT usage limit (plus plan).',
+  }
+  const history: ProviderMessage[] = [
+    { role: 'user', content: 'Write the release notes' },
+    { role: 'assistant', content: '', stopped: 'failed', failure },
+  ]
+  const saved = projectMessages(history)
+  expect(saved).toEqual([
+    { type: 'user', content: 'Write the release notes' },
+    { type: 'stopped', reason: 'failed', failure },
+  ])
+  const live = applyEvent(projectMessages(history.slice(0, 1)), {
+    type: 'error',
+    error:
+      'ChatGPT (gpt-6.2-sol) did not reply: You have hit your ChatGPT usage limit (plus plan).',
+    failure,
+  })
+  expect(live).toEqual(saved)
+})
+
 test('a compaction stands where its summary starts, and one that kept nothing at the end', () => {
   const mark = (index: number) => ({ index, summary: `up to ${index}`, tokensBefore: 9_000, at: 1 })
   const messages: ProviderMessage[] = [

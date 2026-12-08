@@ -9,6 +9,28 @@ import type { ResultReference } from './results.ts'
 
 export type Role = 'system' | 'user' | 'assistant' | 'tool'
 
+/**
+ * Why a reply failed, as its provider said it: the same for every provider. `provider` is the
+ * provider's name as Setup shows it (ChatGPT, Anthropic, LM Studio), `model` the model's id.
+ */
+export interface ReplyFailure {
+  /** The provider's own words, without the turn's credentials; empty when it gave none. */
+  reason: string
+  provider?: string
+  model?: string
+}
+
+/**
+ * A failed reply on one line, for every place that says it in words (the terminal, Telegram,
+ * notifications, a schedule's runs): who did not reply, then why.
+ */
+export function replyFailureLine(failure: ReplyFailure): string {
+  const who = failure.provider ?? 'The model'
+  const which = failure.model ? ` (${failure.model})` : ''
+  const why = failure.reason.trim()
+  return why ? `${who}${which} did not reply: ${why}` : `${who}${which} did not reply.`
+}
+
 export interface ToolCall {
   id: string
   name: string
@@ -40,8 +62,13 @@ export interface ProviderMessage {
   images?: ToolResultImage[]
   /** for role='tool': the call failed or was refused, so nothing it asked for happened. */
   isError?: boolean
-  /** for role='assistant': the reply ended there, stopped by the operator or failed. */
+  /**
+   * for role='assistant': the reply ended there, stopped by the operator or failed. A failed
+   * attempt the Agent made again by itself, with a reply after it, is not marked.
+   */
   stopped?: 'cancelled' | 'failed'
+  /** for a reply that failed: why, as its provider said it. */
+  failure?: ReplyFailure
 }
 
 export interface ToolDef {
@@ -179,7 +206,11 @@ export type SessionEvent =
       name: string
       output: string
     }
-  | { type: 'error'; error: string }
+  /**
+   * The turn could not go on. `failure` is there when the model's provider refused a reply:
+   * `error` is then that failure on one line (`replyFailureLine`).
+   */
+  | { type: 'error'; error: string; failure?: ReplyFailure }
   /**
    * The conversation neared the model's window, or a reply was cut short by it: older messages
    * are being summarized (`running`), then were (`done`), or could not be (`failed`).

@@ -27,18 +27,22 @@
 //                                    pass when UIs render thinking blocks
 //   - queue_update / compaction_*  — session meta, not assistant output
 //   - auto_retry_*                 — silently retried, user sees only the
-//                                    eventual success or failure
+//                                    eventual success or failure (the worker holds
+//                                    a refused reply until Pi will not try again)
 
-import type {
-  ProviderMessage,
-  ScriptCall,
-  SessionEvent,
-  ToolCall,
-  ToolResultImage,
+import {
+  type ProviderMessage,
+  type ReplyFailure,
+  replyFailureLine,
+  type ScriptCall,
+  type SessionEvent,
+  type ToolCall,
+  type ToolResultImage,
 } from '@bazilion/api-types'
 import type { AgentMessage, AgentToolResult } from '@earendil-works/pi-agent-core'
 import type { AssistantMessage } from '@earendil-works/pi-ai'
 import type { AgentSessionEvent } from '@earendil-works/pi-coding-agent'
+import { providerNameFromPi } from '../../core/providers.ts'
 import { redactExactValues } from '../worker/runtime.ts'
 
 /** Live output is a bounded tail; the final tool result carries the complete (truncated) output. */
@@ -98,9 +102,11 @@ export function translatePiEvent(
         }
       }
       const stopReason = (m as AssistantMessage).stopReason
-      if (stopReason === 'aborted' || stopReason === 'error') {
-        const errText = (m as AssistantMessage).errorMessage ?? stopReason
-        out.push({ type: 'error', error: errText })
+      if (stopReason === 'error') {
+        const failure = replyFailure(m as AssistantMessage, secrets)
+        out.push({ type: 'error', error: replyFailureLine(failure), failure })
+      } else if (stopReason === 'aborted') {
+        out.push({ type: 'error', error: (m as AssistantMessage).errorMessage ?? stopReason })
       }
       return out
     }
@@ -326,6 +332,18 @@ function stringifyContent(content: unknown): string {
   return out
 }
 
+/**
+ * Why a reply failed, the same for every provider: which provider and model did not reply, and
+ * what the provider said, without the turn's credentials.
+ */
+export function replyFailure(message: AssistantMessage, secrets: readonly string[]): ReplyFailure {
+  return {
+    reason: redactExactValues(message.errorMessage ?? '', secrets).trim(),
+    ...(message.provider ? { provider: providerNameFromPi(message.provider) } : {}),
+    ...(message.model ? { model: message.model } : {}),
+  }
+}
+
 /** Where the daemon serves a picture of an Agent's conversation (`withImageRefs`). */
 export function conversationImageUrl(agentId: string, conversationId: string) {
   return (ref: string) =>
@@ -349,7 +367,7 @@ export function piMessagesToProviderView(
   imageUrl?: (ref: string) => string,
 ): ProviderMessage[] {
   const out: ProviderMessage[] = []
-  for (const m of messages) {
+  for (const [index, m] of messages.entries()) {
     // Custom Bazilion message types would land in this switch too, but we
     // don't register any via CustomAgentMessages declaration merging yet.
     switch (m.role) {
@@ -371,7 +389,10 @@ export function piMessagesToProviderView(
         const msg: ProviderMessage = { role: 'assistant', content: text, ...writtenAt(m) }
         if (toolCalls.length > 0) msg.toolCalls = toolCalls
         if (am.stopReason === 'aborted') msg.stopped = 'cancelled'
-        else if (am.stopReason === 'error') msg.stopped = 'failed'
+        else if (am.stopReason === 'error' && !triedAgain(messages, index)) {
+          msg.stopped = 'failed'
+          msg.failure = replyFailure(am, secrets)
+        }
         out.push(msg)
         break
       }
@@ -404,6 +425,19 @@ export function piMessagesToProviderView(
     }
   }
   return out
+}
+
+/**
+ * Whether the Agent replied again after the failed reply at `index`, before it was given another
+ * message: Pi tried a passing failure again, or redid a reply the window cut short. The reply
+ * that followed is the turn's, and the failed one is no failure of it.
+ */
+function triedAgain(messages: readonly AgentMessage[], index: number): boolean {
+  for (const later of messages.slice(index + 1)) {
+    if (later.role === 'user') return false
+    if (later.role === 'assistant') return true
+  }
+  return false
 }
 
 /** Whether a message of Pi's is one the history shows: what `piMessagesToProviderView` keeps. */

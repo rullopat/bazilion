@@ -3,7 +3,7 @@
 // tool over Node IPC (`ipc-protocol.ts`). It never opens the database.
 
 import { randomUUID } from 'node:crypto'
-import type { ChatFrame } from '@bazilion/api-types'
+import type { ChatFrame, SessionEvent } from '@bazilion/api-types'
 import type { AgentSession } from '@earendil-works/pi-coding-agent'
 import { resolvePaths } from '../../core/index.ts'
 import { qmdBackend } from '../memory/qmd.ts'
@@ -260,6 +260,20 @@ function promptOf(
   }
 }
 
+/**
+ * A turn's error as it is told: a stop is `cancelled`, whatever the provider or the transport
+ * said when it was cut off; anything else as it came.
+ */
+function stoppedOrFailed(
+  event: Extract<SessionEvent, { type: 'error' }>,
+  aborted: boolean,
+): SessionEvent {
+  const said = event.failure ? event.failure.reason : event.error
+  return workerFailureMessage(said, aborted) === 'cancelled'
+    ? { type: 'error', error: 'cancelled' }
+    : event
+}
+
 async function main(): Promise<void> {
   let aborted = false
   let session: AgentSession | null = null
@@ -291,20 +305,36 @@ async function main(): Promise<void> {
   const events = paceToolProgress((event) =>
     emit({
       kind: 'event',
-      event:
-        event.type === 'error'
-          ? { ...event, error: workerFailureMessage(event.error, aborted) }
-          : event,
+      event: event.type === 'error' ? stoppedOrFailed(event, aborted) : event,
     }),
   )
+  // A reply the provider refused is told once Pi will not make it again: it tries a passing
+  // failure again, and redoes a reply the window cut short once it has summarized. A failure it
+  // recovers from is none, and is not said anywhere. A summary that fails leaves the refusal the
+  // turn's end: only the start of another reply, or of a wait to ask again, clears it.
+  let refused: SessionEvent | null = null
+  const tellRefused = () => {
+    if (refused) events.send(refused)
+    refused = null
+  }
   const unsubscribe = session.subscribe((piEvent) => {
-    for (const event of translatePiEvent(piEvent, handle.redactionSecrets)) events.send(event)
+    if (
+      piEvent.type === 'auto_retry_start' ||
+      (piEvent.type === 'message_start' && piEvent.message.role === 'assistant')
+    ) {
+      refused = null
+    }
+    for (const event of translatePiEvent(piEvent, handle.redactionSecrets)) {
+      if (event.type === 'error' && event.failure) refused = event
+      else events.send(event)
+    }
   })
 
   try {
     const { text, images } = promptOf(input, handle.redactionSecrets)
     await session.prompt(text, images ? { images } : undefined)
     await session.agent.waitForIdle()
+    tellRefused()
     emit(
       finishedFrame(
         session,
@@ -313,6 +343,7 @@ async function main(): Promise<void> {
       ),
     )
   } catch (error) {
+    tellRefused()
     const message = workerFailureMessage(
       error instanceof Error ? error.message : String(error),
       aborted,

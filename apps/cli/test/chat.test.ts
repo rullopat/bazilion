@@ -3,7 +3,7 @@ import { existsSync, writeFileSync } from 'node:fs'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import type { ChatFrame, CommandApproval } from '@bazilion/api-types'
+import type { ChatFrame, CommandApproval, ProviderMessage } from '@bazilion/api-types'
 import { afterAll, beforeAll, beforeEach, expect, test } from 'vitest'
 import { openDb, resolveAgent, resolvePaths } from '../../daemon/src/core/index.ts'
 import {
@@ -659,8 +659,20 @@ test('failed turn surfaces an error event and leaves the agent ready for a retry
   ])
 
   const failR = await server.cli(['agent', 'chat', agentId, '--message', 'go on'])
-  expect(failR.stdout).toMatch(/\[error:/)
+  // Who did not reply, and what the provider said: the same words for every provider.
+  expect(failR.stdout).toMatch(/\[error: LM Studio \(test-model\) did not reply: .*bad model/)
   expect(failR.exitCode).toBe(1)
+  // The conversation keeps why, for every page that opens it later.
+  const failed = (await shownMessages(agentId)).at(-1)
+  expect(failed).toMatchObject({
+    role: 'assistant',
+    stopped: 'failed',
+    failure: {
+      provider: 'LM Studio',
+      model: 'test-model',
+      reason: expect.stringMatching(/bad model/),
+    },
+  })
 
   mock.push([
     {
@@ -673,6 +685,56 @@ test('failed turn surfaces an error event and leaves the agent ready for a retry
   expect(okR.exitCode).toBe(0)
   expect(okR.stdout).toContain('recovered reply')
 })
+
+test('a refusal the Agent got past by asking again is told nowhere', async () => {
+  const agentId = await spawnLmStudioAgent()
+  mock.push([
+    (_req: IncomingMessage, res: ServerResponse) => {
+      res.writeHead(503, { 'content-type': 'application/json' })
+      res.end(JSON.stringify({ error: { message: 'service unavailable, try again' } }))
+    },
+    reply('second time lucky'),
+  ])
+
+  const r = await server.cli(['agent', 'chat', agentId, '--message', 'hello'])
+  expect(r.stdout).toContain('second time lucky')
+  expect(r.stdout).not.toMatch(/\[error:/)
+  expect(r.exitCode).toBe(0)
+  expect(mock.callCount()).toBe(2)
+  // The attempt that failed is in the session file, and no failure of the turn.
+  const shown = await shownMessages(agentId)
+  expect(shown.filter((message) => message.stopped)).toEqual([])
+  expect(shown.at(-1)).toMatchObject({ role: 'assistant', content: 'second time lucky' })
+})
+
+test('a refusal that the window is full, which no summary can help, fails the turn', async () => {
+  const agentId = await spawnLmStudioAgent()
+  const full = (_req: IncomingMessage, res: ServerResponse) => {
+    res.writeHead(400, { 'content-type': 'application/json' })
+    res.end(
+      JSON.stringify({
+        error: {
+          message:
+            'The number of tokens to keep from the initial prompt is greater than the context length.',
+        },
+      }),
+    )
+  }
+  mock.setFallback(full)
+
+  const r = await server.cli(['agent', 'chat', agentId, '--message', 'hello'])
+  expect(r.stdout).toMatch(/\[error: LM Studio \(test-model\) did not reply: .*context length/)
+  expect(r.exitCode).toBe(1)
+  expect((await shownMessages(agentId)).at(-1)).toMatchObject({ stopped: 'failed' })
+})
+
+async function shownMessages(agentId: string): Promise<ProviderMessage[]> {
+  const response = await fetch(`${server.url}/api/agents/${agentId}/sessions/messages`, {
+    headers: authHeaders(),
+  })
+  expect(response.status).toBe(200)
+  return ((await response.json()) as { messages: ProviderMessage[] }).messages
+}
 
 test('agent chat can be cancelled mid-flight via `agent cancel`', async () => {
   const agentId = await spawnLmStudioAgent()

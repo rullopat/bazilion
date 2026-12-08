@@ -446,6 +446,13 @@ export function piProviderName(id: string): string {
   return findProvider(id)?.piName ?? id
 }
 
+/** A provider's name as Setup shows it, from Pi's id for it (what Pi records on a reply). */
+export function providerNameFromPi(piName: string): string {
+  return (
+    PROVIDERS.find((provider) => (provider.piName ?? provider.id) === piName)?.displayName ?? piName
+  )
+}
+
 /** The provider's API key from `env`, or a local server's placeholder key. */
 export function providerApiKey(id: string, env: Env): string | undefined {
   const provider = findProvider(id)

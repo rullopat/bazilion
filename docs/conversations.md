@@ -52,8 +52,12 @@ conversation since the page loaded; reload and try again. **Edit** borrows the c
 had typed comes back when you cancel the edit or send it, and text you leave unsent waits in the
 composer while you look at another Agent, for as long as the page is open.
 
-A reply you stop with **Stop** ends with `Stopped.`, and one that failed with `This reply
-failed.`, in the conversation and in its history.
+A reply you stop with **Stop** ends with `Stopped.`. A reply the model's provider refused (a
+usage limit reached, a key refused, the provider down) says which provider and model did not
+reply and what the provider said, the same way for every provider, with the way to choose
+another model for the Agent; send your message again to retry. The terminal, Telegram and the
+notification on your devices say it in one line: `ChatGPT (gpt-6.2-sol) did not reply: …`. A
+refusal the Agent got past by asking again (Pi retries a passing failure twice) is said nowhere.
 
 A conversation that nears the model's [window](models-and-providers.md#context-windows) is summarized during a turn: older messages become
 one summary the Agent reads in their place, and the last 20,000 tokens or so stay as they are. It

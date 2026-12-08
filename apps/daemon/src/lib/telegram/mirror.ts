@@ -408,7 +408,8 @@ function renderFrame(frame: ChatFrame, mode: TelegramMirrorMode): string | null 
     case 'assistant_message':
       return ev.text || null
     case 'error':
-      return `❌ Error: ${ev.error}`
+      // A refused reply's line says who did not reply and why.
+      return ev.failure ? `❌ ${ev.error}` : `❌ Error: ${ev.error}`
     case 'tool_call':
       return mode === 'verbose' ? `🔧 ${ev.name}(${truncateArgs(ev.arguments)})` : null
     case 'tool_result':
