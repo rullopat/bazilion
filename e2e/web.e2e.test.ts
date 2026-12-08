@@ -2379,6 +2379,12 @@ test('an ability’s chooser connects the account a way needs and comes back wit
     await pw(chooser).toBeVisible()
     await pw(way).toBeChecked()
     await pw(chooser.getByRole('button', { name: 'Save' })).toBeEnabled()
+    // The chooser fades in again: checked half faded, its text would be too pale.
+    await page.evaluate(
+      `Promise.allSettled(document.getAnimations()
+        .filter((animation) => animation.effect?.getComputedTiming().iterations !== Infinity)
+        .map((animation) => animation.finished))`,
+    )
     expect(await accessibilityProblems(page, 'a chooser after connecting its account')).toEqual([])
     // Closing it keeps the old choice: nothing was saved.
     await chooser.getByRole('button', { name: 'Cancel' }).click()
