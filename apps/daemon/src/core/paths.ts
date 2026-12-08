@@ -45,8 +45,8 @@ export interface Paths {
   browsersDir: string
   /**
    * Files on their way to a page (`browser_upload`): copies, one folder per upload, kept while
-   * the page that was given them is open. Beside the browser profiles for the same reason:
-   * nothing an Agent runs in a sandbox reaches them, and no backup takes them.
+   * Bazilion holds the page that was given them by their path. Beside the browser profiles for
+   * the same reason: nothing an Agent runs in a sandbox reaches them, and no backup takes them.
    */
   browserUploadsDir: string
   /** The database as it was before each schema upgrade, kept until the owner deletes it. */

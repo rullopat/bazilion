@@ -19,6 +19,8 @@ import { trackOpeners } from './openers.ts'
 const STARTUP_MS = 60_000
 /** Attaching to a browser that has answered. */
 const CONNECT_MS = 15_000
+/** How long an action on a page may take before it is given up, in every browser an Agent works in. */
+export const ACTION_MS = 10_000
 /** A browser that exits closes its pipe first: how long its exit may take to be reported. */
 const EXIT_AFTER_PIPE_MS = 1_000
 
@@ -42,10 +44,16 @@ export interface AgentBrowser {
   /** Whether a console message or request from `page` (null: no page) belongs to the agent. */
   owns(page: Page | null): boolean
   /**
-   * How a page is given a file (`browser_upload`): by its path, which the browser reads when the
-   * page sends it (a browser connected as `isLocal`), or by its bytes, sent when it is given.
+   * How a page is given a file (`browser_upload`, `giveFiles` in pool.ts). `paths`: the browser
+   * reads the file by its path when the page sends it, so the file is kept while the page is
+   * open (the Agent's own browser, which ends with the daemon). `whole`: the page is sent the
+   * file itself when it is given, up to Playwright's limit for that (a browser at a debugging
+   * address, which may be anywhere). `whole-or-paths`: the browser can read a path (it is on
+   * this computer, connected as `isLocal`), but its tabs can outlive Bazilion's hold on them,
+   * so a page is sent the file whole where that can be, and the path for the rest (the
+   * owner's Chrome through the extension).
    */
-  readonly takesFilesByPath: boolean
+  readonly takesFiles: 'paths' | 'whole' | 'whole-or-paths'
   /**
    * The tab that opened `page`, also one that has closed since; null when none of the browser's
    * tabs did. Absent where the browser cannot say (an attached one).
@@ -322,7 +330,7 @@ export async function launchBrowser(opts: LaunchOptions): Promise<AgentBrowser> 
     const context = browser.contexts()[0]
     if (!context) throw new Error('the browser has no default context')
     context.setDefaultNavigationTimeout(30_000)
-    context.setDefaultTimeout(10_000)
+    context.setDefaultTimeout(ACTION_MS)
     await context.addInitScript(NO_WEBRTC_SCRIPT)
     // The first tab opened before the init script existed: give it a fresh document.
     await (context.pages()[0] ?? (await context.newPage())).goto('about:blank')
@@ -335,8 +343,8 @@ export async function launchBrowser(opts: LaunchOptions): Promise<AgentBrowser> 
       pages: () => context.pages(),
       newPage: () => context.newPage(),
       owns: () => true,
-      // As `isLocal` above says.
-      takesFilesByPath: true,
+      // As `isLocal` above says, and its pages end with it.
+      takesFiles: 'paths',
       ...(openerOf ? { openerOf } : {}),
       get running() {
         return running()

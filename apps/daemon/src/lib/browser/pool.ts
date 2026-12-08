@@ -23,6 +23,7 @@
 // as a whole and quits. Its profile stays on disk until a reset or the agent's deletion.
 
 import { existsSync, lstatSync, mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { readFile, stat } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import type { BrowserStatus } from '@bazilion/api-types'
 import {
@@ -32,6 +33,7 @@ import {
   type ConsoleMessage,
   type Download,
   devices,
+  type JSHandle,
   type Page,
   type WebError,
 } from 'playwright'
@@ -50,7 +52,7 @@ import {
   extensionState,
 } from './extension-link.ts'
 import { browserDownloadNote, ensureBrowserExecutable } from './install.ts'
-import { type AgentBrowser, killOrphanBrowser, launchBrowser } from './launch.ts'
+import { ACTION_MS, type AgentBrowser, killOrphanBrowser, launchBrowser } from './launch.ts'
 import { getSsrfProxy } from './proxy.ts'
 import { capText, clip, formatSnapshot, type Snapshot, splitPages } from './snapshot.ts'
 import { browserBlockReason } from './ssrf.ts'
@@ -117,9 +119,8 @@ export interface BrowserSession {
   /** The DevTools sessions that hold a tab's emulation (`browser_emulate`). */
   emulation: WeakMap<Page, CDPSession>
   /**
-   * The folders of files given to pages by their path (`browser_upload` in a browser that
-   * `takesFilesByPath`), each kept while its page is open: the browser reads a file when the
-   * page sends it.
+   * The folders of files given to pages by their path (`browser_upload`, `giveFiles`), each
+   * kept while its page is open: the browser reads a file when the page sends it.
    */
   uploadFolders: Set<string>
   /**
@@ -841,11 +842,40 @@ function snapshotPage(view: View, value: unknown): string {
   return formatSnapshot(latest, n)
 }
 
-/** Run a ref action and answer with a fresh snapshot, also when the action failed. */
+/**
+ * What an Agent does to a page, with the file dialog it opens caught: the dialog does not show
+ * (in the owner's Chrome it would open on their screen and wait for them), and the Agent is told
+ * to give the files itself. Caught only while `run` lasts, the snapshot it ends with included:
+ * a dialog the owner opens in that tab themselves at another time is theirs.
+ */
+async function catchingFileDialog(
+  page: Page,
+  opener: string,
+  run: () => Promise<string>,
+): Promise<string> {
+  let opened = false
+  const caught = () => {
+    opened = true
+  }
+  page.on('filechooser', caught)
+  try {
+    const said = await run()
+    if (!opened) return said
+    return `A file dialog opened and was not shown. To give it files, call browser_upload with ${opener} and the files; do not ask the user to pick them.\n\n${said}`
+  } finally {
+    page.off('filechooser', caught)
+  }
+}
+
+/**
+ * Run a ref action and answer with a fresh snapshot, also when the action failed. A file dialog
+ * it opens is caught (`catchingFileDialog`), unless the action answers dialogs itself.
+ */
 async function act(
   view: View,
   refs: string[],
   action: (page: Page) => Promise<unknown>,
+  answersFileDialogs = false,
 ): Promise<ToolResultPart[]> {
   const page = await activePage(view)
   // A ref missing from the page would only time out: say so at once.
@@ -856,16 +886,20 @@ async function act(
       )
     }
   }
-  try {
-    await action(page)
-  } catch (error) {
-    return text(
-      `Could not act on ref "${refs.join(', ')}": ${firstLine(error)}\n` +
+  const run = async () => {
+    try {
+      await action(page)
+    } catch (error) {
+      return (
+        `Could not act on ref "${refs.join(', ')}": ${firstLine(error)}\n` +
         'The action may still have taken effect: check the page below before trying again, and never repeat a submission blindly.\n\n' +
-        (await freshSnapshot(view, page)),
-    )
+        (await freshSnapshot(view, page))
+      )
+    }
+    return freshSnapshot(view, page)
   }
-  return text(await freshSnapshot(view, page))
+  if (answersFileDialogs) return text(await run())
+  return text(await catchingFileDialog(page, `the ref you acted on (${refs.join(', ')})`, run))
 }
 
 /** Never throws: it runs as a page closes and as a browser quits, where nobody would hear it. */
@@ -912,37 +946,259 @@ function uploadCopies(
 }
 
 /**
- * Give the page the files: set on a file field, or handed to the file dialog that pressing the
- * element opens, which is answered here and never shows. Playwright sends them as the browser
- * can take them (`AgentBrowser.takesFilesByPath`): by their path to the Agent's own browser, by
- * their bytes through the extension to the owner's Chrome, which cannot be handed a path.
+ * What Chrome answers an extension that it does not let read files, for a path it was given: on
+ * the error's own line, not in what a page may have had written under it.
  */
-async function giveFiles(page: Page, ref: string, files: string[], byPath: boolean): Promise<void> {
+const NO_FILE_ACCESS =
+  /^[^\n]*Protocol error \((?:DOM\.setFileInputFiles|Input\.dispatchDragEvent)\): [^\n]*"Not allowed"/
+
+/**
+ * `DragOperationsMask` of the DevTools protocol: copy (1), link (2) and move (16), all that
+ * files dragged out of a folder allow, so that a page may name any of them as what its drop
+ * does. With fewer, a page that names another one is not given the drop.
+ */
+const DRAG_ANY = 1 | 2 | 16
+/** Chrome's own pace of `dragover` for what is held still over a page. */
+const DRAG_OVER_MS = 50
+/** Where no page is: files held there have left it. */
+const OUTSIDE_THE_VIEW = { x: -1, y: -1 }
+
+/** What a page's script sees of an element and of an event, as much as is asked of them here. */
+interface DropTarget {
+  ownerDocument: {
+    defaultView: {
+      addEventListener(
+        type: string,
+        heard: (event: DropEvent) => void,
+        how: { capture: boolean; signal: AbortSignal },
+      ): void
+    } | null
+  }
+}
+interface DropEvent {
+  defaultPrevented: boolean
+}
+interface DropHearing {
+  last: DropEvent | null
+  over: AbortController
+}
+
+/**
+ * Drop the files on the element, as a hand does that drags them out of a folder: the browser
+ * makes the events itself (they are no script's, and each file is there as a file of the
+ * computer) and reads the files by their path. They are held over the middle of what shows of
+ * the element, a `dragover` at a time, until the page takes them: one that shows where to drop
+ * only once files are over it needs a moment, as it gets from a hand. Where nothing takes them
+ * in the time an action has, the Agent is told so, and nothing is dropped.
+ */
+async function dropFiles(page: Page, ref: string, files: string[]): Promise<void> {
   const target = page.locator(`aria-ref=${ref}`)
-  // Bytes take the time their size asks for, within the call's own allowance; a path takes none.
-  const options = byPath ? {} : { timeout: 0 }
+  await target.scrollIntoViewIfNeeded()
+  const box = await target.boundingBox()
+  if (!box) throw new Error(`${ref} is not shown on the page: nothing can be dropped on it`)
+  // An area taller or wider than the view has its middle outside it: the part that shows counts.
+  const view = await page.evaluate(() => {
+    const { innerWidth, innerHeight } = globalThis as unknown as {
+      innerWidth: number
+      innerHeight: number
+    }
+    return { width: innerWidth, height: innerHeight }
+  })
+  const left = Math.max(box.x, 0)
+  const right = Math.min(box.x + box.width, view.width)
+  const top = Math.max(box.y, 0)
+  const bottom = Math.min(box.y + box.height, view.height)
+  if (left >= right || top >= bottom) {
+    throw new Error(`${ref} is not in view: nothing can be dropped on it`)
+  }
+  const at = { x: (left + right) / 2, y: (top + bottom) / 2 }
+  const data = { items: [], files, dragOperationsMask: DRAG_ANY }
+  let hearing: JSHandle<DropHearing> | undefined
+  let cdp: CDPSession | undefined
+  const send = (type: 'dragEnter' | 'dragOver' | 'drop' | 'dragCancel', where = at) =>
+    cdp?.send('Input.dispatchDragEvent', { type, ...where, data })
+  let held = false
   try {
+    // A page takes what is over it by its answer to `dragover`: heard where the element is, which
+    // may be a frame of the page. No function is given a name in there: in a daemon run from
+    // source a named one is wrapped in a helper of the loader's, which a page does not have.
+    hearing = await target.evaluateHandle((element) => {
+      const state: DropHearing = { last: null, over: new AbortController() }
+      ;(element as unknown as DropTarget).ownerDocument.defaultView?.addEventListener(
+        'dragover',
+        (event) => {
+          state.last = event
+        },
+        { capture: true, signal: state.over.signal },
+      )
+      return state
+    })
+    cdp = await page.context().newCDPSession(page)
+    await send('dragEnter')
+    held = true
+    const until = Date.now() + ACTION_MS
+    for (;;) {
+      // Chrome answers once the page's own listeners have run.
+      await send('dragOver')
+      const taken = await hearing.evaluate((state) =>
+        state.last ? state.last.defaultPrevented : null,
+      )
+      if (taken) break
+      if (Date.now() >= until) {
+        throw new Error(
+          taken === null
+            ? `${ref} did not hear of the files held over it: something else may lie over it, or it is a frame of the page, where the area inside it is the one to name`
+            : `nothing took the files held over ${ref}: give the ref of the area that takes dropped files, or use the file field or the button that opens the file dialog, without "drop"`,
+        )
+      }
+      await new Promise((resolve) => setTimeout(resolve, DRAG_OVER_MS))
+    }
+    await send('drop')
+    held = false
+  } finally {
+    // Not dropped: taken out of the page again, which hears them leave (a page that showed
+    // where to drop puts that away). Chrome tells it so for a place outside the view, and not
+    // when the drag is only called off.
+    if (held) {
+      await send('dragOver', OUTSIDE_THE_VIEW)?.catch(() => {})
+      await send('dragCancel', OUTSIDE_THE_VIEW)?.catch(() => {})
+    }
+    await hearing?.evaluate((state) => state.over.abort()).catch(() => {})
+    await hearing?.dispose().catch(() => {})
+    await cdp?.detach().catch(() => {})
+  }
+}
+
+/**
+ * Up to where the files of one call are read into memory to be sent to a page whole. It is
+ * Playwright's own limit for that (50 MB, which it says only as it refuses), kept here so that
+ * a larger file is not read just to be refused; Playwright's refusal still decides, so a limit
+ * of its own that moves makes no upload fail.
+ */
+const READ_WHOLE_BELOW = 50 * 1024 * 1024
+/** Playwright refusing files it was handed whole, as too large for one call. */
+const TOO_LARGE_WHOLE = /^[^\n]*Cannot set buffer larger than/
+
+/** A file as Playwright sends it to a page whole; without a type, it tells one from the name. */
+interface WholeFile {
+  name: string
+  mimeType: string
+  buffer: Buffer
+}
+
+/** The files read whole, or null when they come to more than is sent whole. */
+async function readWhole(files: string[]): Promise<WholeFile[] | null> {
+  const sizes = await Promise.all(files.map(async (file) => (await stat(file)).size))
+  if (sizes.reduce((total, size) => total + size, 0) >= READ_WHOLE_BELOW) return null
+  return Promise.all(
+    files.map(async (file) => ({
+      name: basename(file),
+      mimeType: '',
+      buffer: await readFile(file),
+    })),
+  )
+}
+
+/**
+ * Hand the files to a file field or a file dialog with `set`, as the browser takes them
+ * (`AgentBrowser.takesFiles`), and say whether it now holds their paths: the copies then stay
+ * for as long as its page is open.
+ */
+async function handFiles(
+  files: string[],
+  takes: AgentBrowser['takesFiles'],
+  set: (files: string[] | WholeFile[], options: { timeout?: number }) => Promise<void>,
+): Promise<boolean> {
+  // A file sent whole takes the time its size asks for, within the call's own allowance; a path
+  // takes none.
+  const whole = { timeout: 0 }
+  if (takes === 'paths') {
+    await set(files, {})
+    return true
+  }
+  if (takes === 'whole') {
+    // Playwright reads them itself, and refuses what is too large before it reads.
+    await set(files, whole)
+    return false
+  }
+  const read = await readWhole(files)
+  if (read) {
+    try {
+      await set(read, whole)
+      return false
+    } catch (error) {
+      if (!TOO_LARGE_WHOLE.test(errorMessage(error))) throw error
+    }
+  }
+  await set(files, {})
+  return true
+}
+
+/**
+ * Give the page the files: set on a file field, handed to the file dialog that pressing the
+ * element opens, which is answered here and never shows, or dropped on the element (`drop`).
+ * How depends on the browser (`AgentBrowser.takesFiles`). The Agent's own reads them by their
+ * path, whatever their size. The owner's Chrome is sent them whole where that can be, since a
+ * tab there may outlive Bazilion's hold on it and must not be left with the path of a copy
+ * that is gone; it reads by path what cannot be sent: files too large for that, and a drop.
+ * One at a debugging address is sent them whole or not at all. Says whether the browser now
+ * holds paths.
+ */
+async function giveFiles(
+  page: Page,
+  ref: string,
+  files: string[],
+  how: { takes: AgentBrowser['takesFiles']; drop: boolean },
+): Promise<boolean> {
+  const target = page.locator(`aria-ref=${ref}`)
+  try {
+    if (how.drop) {
+      if (how.takes === 'whole') {
+        throw new Error(
+          'files are dropped only in a browser that reads them itself: your own, or the user\'s Chrome through Bazilion\'s extension. This one is reached at a debugging address: give the file field, or what opens the file dialog, without "drop"',
+        )
+      }
+      await dropFiles(page, ref, files)
+      return true
+    }
     const field = await target.evaluate(
       (element) =>
         element.tagName === 'INPUT' && (element as unknown as { type?: string }).type === 'file',
     )
-    if (field) return await target.setInputFiles(files, options)
+    if (field) {
+      // By its handle: what the browser answers to the files is told as it is, at once.
+      const handle = await target.elementHandle()
+      if (!handle) throw new Error(`${ref} is not on the page any more`)
+      try {
+        return await handFiles(files, how.takes, (given, options) =>
+          handle.setInputFiles(given, options),
+        )
+      } finally {
+        await handle.dispose().catch(() => {})
+      }
+    }
     const opened = page.waitForEvent('filechooser')
     // A press that fails is what is told, not the dialog that then never opens.
     opened.catch(() => {})
     await target.click()
     const dialog = await opened.catch(() => {
       throw new Error(
-        `pressing ${ref} opened no file dialog: give the ref of the file field, or of what opens the dialog`,
+        `pressing ${ref} opened no file dialog: give the ref of the file field, or of what opens the dialog. An area that takes only files dragged onto it is given them with "drop": true`,
       )
     })
-    await dialog.setFiles(files, options)
+    return await handFiles(files, how.takes, (given, options) => dialog.setFiles(given, options))
   } catch (error) {
+    const said = errorMessage(error)
+    if (NO_FILE_ACCESS.test(said)) {
+      throw new Error(
+        'Chrome does not let Bazilion\'s extension read files, which it must for a drop and for files too large to be sent to the page whole. The user switches that on once: chrome://extensions, Details of Bazilion\'s extension, "Allow access to file URLs". Tell them so',
+      )
+    }
     // Playwright's limit for a browser it cannot hand a path, in its own words for the size.
-    const limit = /larger than (\S+) to a browser not co-located/.exec(errorMessage(error))?.[1]
+    const limit = /larger than (\S+) to a browser not co-located/.exec(said)?.[1]
     if (!limit) throw error
     throw new Error(
-      `the files come to ${limit} or more together, which the user's Chrome does not take through Bazilion's extension. Your own browser takes files of any size`,
+      `the files come to ${limit} or more together, which a browser reached at a debugging address does not take: it is sent the files whole. Your own browser, and the user's Chrome through Bazilion's extension, take files of any size`,
     )
   }
 }
@@ -1194,13 +1450,19 @@ async function runAction(
       let reader: Page | null = null
       try {
         const ref = elementRef(args.ref)
-        return await act(view, [ref], async (page) => {
-          const byPath = session.browser.takesFilesByPath
-          await giveFiles(page, ref, copies, byPath)
-          // A browser given paths reads a file when the page sends it: the copies stay while
-          // that page is open. The owner's Chrome was sent the bytes.
-          if (byPath) reader = page
-        })
+        return await act(
+          view,
+          [ref],
+          async (page) => {
+            const { takesFiles: takes } = session.browser
+            // A browser given paths reads a file when the page sends it: the copies stay while
+            // that page is open. One sent the files whole has no more use of them.
+            if (await giveFiles(page, ref, copies, { takes, drop: args.drop === true })) {
+              reader = page
+            }
+          },
+          true,
+        )
       } finally {
         const page = reader as Page | null
         if (page && !page.isClosed() && session.uploadFolders.has(folder)) {
@@ -1249,8 +1511,12 @@ async function runAction(
     case 'press_key': {
       const key = stringArg(args, 'key')
       const page = await activePage(view)
-      await page.keyboard.press(key)
-      return text(await freshSnapshot(view, page))
+      return text(
+        await catchingFileDialog(page, 'the ref of what opened it', async () => {
+          await page.keyboard.press(key)
+          return freshSnapshot(view, page)
+        }),
+      )
     }
     case 'go_back': {
       const page = await activePage(view)

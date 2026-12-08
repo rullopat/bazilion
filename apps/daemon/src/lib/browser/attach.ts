@@ -12,7 +12,7 @@ import type { Browser, BrowserContext, Page } from 'playwright'
 import { getCtx } from '../ctx.ts'
 import { connectedExtension, ExtensionMissingError } from './extension-link.ts'
 import { type ExtensionRelay, startExtensionRelay } from './extension-relay.ts'
-import type { AgentBrowser } from './launch.ts'
+import { ACTION_MS, type AgentBrowser } from './launch.ts'
 import { browserBlockReason } from './ssrf.ts'
 import type { TabGroup } from './tab-groups.ts'
 
@@ -49,11 +49,15 @@ async function openThroughExtension(): Promise<Connection> {
   let browser: Browser
   try {
     // noDefaults: Playwright's defaults would apply to every tab it sees, and it sees only the
-    // agents' here, but they get what they need one by one (setUpAgentTab). Not `isLocal`: an
-    // extension cannot hand Chrome a file by its path.
+    // agents' here, but they get what they need one by one (setUpAgentTab). `isLocal`: the
+    // extension is loaded from Bazilion's home, so its Chrome is taken to be on this computer
+    // and to see the same files, and Chrome reads a file an extension names by its path, as
+    // long as the extension may read files, which one that was loaded unpacked may until the
+    // owner switches that off (`giveFiles` in pool.ts).
     browser = await chromium.connectOverCDP(relay.endpoint, {
       timeout: CONNECT_MS,
       noDefaults: true,
+      isLocal: true,
     })
   } catch (error) {
     await relay.close()
@@ -238,7 +242,7 @@ export async function attachBrowser(opts: AttachOptions): Promise<AgentBrowser> 
     page.once('close', () => owned.delete(page))
     page.on('popup', (popup) => void own(popup))
     page.setDefaultNavigationTimeout(30_000)
-    page.setDefaultTimeout(10_000)
+    page.setDefaultTimeout(ACTION_MS)
     return Promise.all([
       refusePrivateRequests(page, opts.allowPrivate),
       setUpAgentTab(context, page, agentFrames),
@@ -253,8 +257,10 @@ export async function attachBrowser(opts: AttachOptions): Promise<AgentBrowser> 
     },
     pages: () => context.pages().filter((page) => owned.has(page)),
     owns: (page) => page !== null && owned.has(page),
-    // Neither connection is `isLocal` (`openConnection`).
-    takesFilesByPath: false,
+    // The Chrome with the extension is on this computer and can read paths
+    // (`openThroughExtension`), but its tabs stay open when Bazilion lets go of them; one at a
+    // debugging address may be anywhere.
+    takesFiles: relay ? 'whole-or-paths' : 'whole',
     async newPage() {
       const page = await context.newPage()
       await own(page)

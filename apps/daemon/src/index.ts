@@ -102,7 +102,9 @@ recoverJobs(resolvePaths())
 recoverMedia(resolvePaths())
 // What a daemon killed during a backup left in the temporary folder: the database and its token.
 removeStaleBackupSnapshots(resolvePaths().home)
-// Files a previous daemon's browsers were given for their pages: none of those pages is left.
+// Files a previous daemon's browsers were given by their path for their pages. Its own
+// browsers ended with it; a tab it left open in the owner's Chrome was let go of, and what
+// Chrome was to read for it there goes with that (`giveFiles` in lib/browser/pool.ts).
 rmSync(resolvePaths().browserUploadsDir, { recursive: true, force: true })
 
 const app = createApp()

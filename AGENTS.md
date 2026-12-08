@@ -215,9 +215,18 @@ Paths in this section are relative to `apps/daemon/`.
   it is never handed a path the Agent can still change: the worker copies each file as the
   file tools read it (`copyFile` of the shell tooling, `copyContainedFile`) into a folder of
   `browsers/uploads/` in the home, which no sandbox mounts, and the daemon takes only such
-  copies, keeps them while the page is open and empties the folder when it starts. The owner's
-  Chrome is sent the bytes (`AgentBrowser.takesFilesByPath`, which says what `isLocal` says).
-  Keep it that way: a link swapped in for the file must lead nowhere.
+  copies, keeps them while the page is open and empties the folder when it starts. Keep it
+  that way: a link swapped in for the file must lead nowhere. How a browser takes the copies
+  is said where it is connected (`AgentBrowser.takesFiles`). The Agent's own reads them by
+  their path. The owner's Chrome can too (Chrome lets an extension name a file as long as the
+  extension may read files), but its tabs stay open when Bazilion lets go of them, at a stop,
+  an update or the owner's Cancel, and the copies go then: so a page there is sent the files
+  whole where Playwright sends that much, and only larger ones, and a drop, go by path. One at
+  a debugging address is sent them whole or not at all. A drop is Chrome's own drag events
+  with those paths (`dropFiles`), and a file dialog that an Agent's click or key opens is
+  caught while that action lasts (`catchingFileDialog`), never for longer: a dialog the owner
+  opens in that tab is theirs. A function handed to a page names no function inside it: run
+  from source, tsx wraps a named one in a helper the page does not have.
 - In a source checkout the worker runs under Node's type stripping, so code it reaches must be
   erasable TypeScript: no enums, no parameter properties.
 

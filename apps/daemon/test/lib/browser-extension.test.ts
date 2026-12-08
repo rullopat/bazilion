@@ -11,6 +11,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   rmSync,
   statSync,
   writeFileSync,
@@ -65,7 +66,9 @@ import type { ToolResultPart } from '../../src/runtime/tools/types.ts'
 import { createInstrumentedOrigin, type InstrumentedOrigin } from '../fixtures/browser-managed.ts'
 import { createUploadOrigin, keptUploads, refIn, uploadTool } from '../fixtures/browser-upload.ts'
 
-const root = mkdtempSync(join(tmpdir(), 'baz-browser-extension-'))
+// The real path: Chrome names an unpacked extension by the folder it resolves to, and loads it
+// again from there when the operator changes what it may do.
+const root = realpathSync(mkdtempSync(join(tmpdir(), 'baz-browser-extension-')))
 // Retries, because a browser's helper processes can still write while it is removed.
 afterAll(() => rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }))
 
@@ -748,7 +751,7 @@ describe.skipIf(!available)("agents in the operator's Chrome, through the extens
     expect(await allTabs()).toEqual([`${origin.origin}/operator-tab`])
   })
 
-  test("a page in the operator's Chrome is given files of the agent, with the extension as it is", {
+  test("a page in the operator's Chrome is given files of the agent, of any size, with the extension as it is", {
     timeout: 120_000,
   }, async () => {
     const site = await createUploadOrigin()
@@ -758,11 +761,10 @@ describe.skipIf(!available)("agents in the operator's Chrome, through the extens
       writeFileSync(join(workspace, 'report.txt'), 'the report as it was given')
       writeFileSync(join(workspace, 'photo.png'), 'first picture')
       writeFileSync(join(workspace, 'second.png'), 'second picture')
-      // Megabytes go through the extension as they are.
-      const large = Buffer.alloc(8 * 1024 * 1024, 'bazilion ')
-      writeFileSync(join(workspace, 'large.bin'), large)
-      // More than Playwright sends to a browser it cannot hand a path (less than 50 MB).
-      writeFileSync(join(workspace, 'huge.bin'), Buffer.alloc(51 * 1024 * 1024))
+      // More than Playwright sends a page whole (less than 50 MB): Chrome reads these itself, by
+      // the path the extension hands it.
+      const film = Buffer.alloc(60 * 1024 * 1024, 'frames of a film ')
+      writeFileSync(join(workspace, 'film.mp4'), film)
       const upload = uploadTool(run, 'ext-upload', workspace, paths)
       const refOf = refIn
       const kept = () => keptUploads(paths)
@@ -771,33 +773,50 @@ describe.skipIf(!available)("agents in the operator's Chrome, through the extens
       const field = refOf(page, /button "Document" \[ref=(e\d+)\]/)
       const given = await upload(field, ['report.txt'])
       expect(given).toContain('picked report.txt of 26 bytes')
-      // Chrome was sent the bytes, so no copy is kept for it.
+      // Sent to the page whole: the operator's tab keeps it also when Bazilion lets go of the
+      // tab, and no copy is kept.
       expect(kept()).toEqual([])
       // The file dialog a button opens is answered through the extension, and never shows.
       const button = refOf(given, /button "Choose pictures" \[ref=(e\d+)\]/)
       const pictures = await upload(button, ['photo.png', 'second.png'])
       expect(pictures).toContain('picked photo.png of 13 bytes')
       expect(pictures).toContain('picked second.png of 14 bytes')
-      const more = await upload(button, ['large.bin'])
-      expect(more).toContain(`picked large.bin of ${large.length} bytes`)
-      // Past the limit the Agent is told so, in words it can act on, and the page gets nothing.
-      const refused = await upload(field, ['huge.bin'])
-      expect(refused).toMatch(
-        /the files come to \S+ or more together, which the user's Chrome does not take through Bazilion's extension\. Your own browser takes files of any size/,
-      )
-      expect(refused).not.toContain('picked huge.bin')
       expect(kept()).toEqual([])
+      // Chrome reads the film when the page sends it: its copy is kept meanwhile.
+      const more = await upload(button, ['film.mp4'])
+      expect(more).toContain(`picked film.mp4 of ${film.length} bytes`)
+      expect(kept()).toHaveLength(1)
+      // Dropped where a page takes only dragged files: Chrome's own events, each file a file
+      // of the computer (the page says so when it is otherwise).
+      const area = refOf(page, /region "Drop files here" \[ref=(e\d+)\]/)
+      const dropped = await upload(area, ['film.mp4', 'photo.png'], { drop: true })
+      expect(dropped).toMatch(new RegExp(`dropped film\\.mp4 of ${film.length} bytes\\n`))
+      expect(dropped).toMatch(/dropped photo\.png of 13 bytes\n/)
+      expect(kept()).toHaveLength(2)
+      // A plain click on what opens a file dialog: in the operator's Chrome the dialog would
+      // open on their screen. It is caught, and the agent told what to do.
+      const clicked = textOf(await run('ext-upload', 'click', { ref: button }))
+      expect(clicked).toMatch(/^A file dialog opened and was not shown\. To give it files, call/)
 
       const send = refOf(more, /button "Send" \[ref=(e\d+)\]/)
       await run('ext-upload', 'click', { ref: send })
       const sent = textOf(await run('ext-upload', 'wait', { seconds: 30, text: 'received 1' }))
       expect(sent).toContain('Done waiting')
       const body = site.received[0] ?? Buffer.alloc(0)
-      expect(body.includes('filename="report.txt"')).toBe(true)
+      // What was sent whole has the type its name tells, as what Chrome read itself has.
+      expect(body.includes('filename="report.txt"\r\nContent-Type: text/plain')).toBe(true)
+      expect(
+        body.toString('latin1').match(/filename="photo\.png"\r\nContent-Type: image\/png/g),
+      ).toHaveLength(2)
       expect(body.includes('the report as it was given')).toBe(true)
-      expect(body.includes('first picture')).toBe(true)
       expect(body.includes('second picture')).toBe(true)
-      expect(body.includes(large)).toBe(true)
+      // The film twice, picked and dropped, whole.
+      const first = body.indexOf(film)
+      expect(first).toBeGreaterThan(0)
+      expect(body.indexOf(film, first + film.length)).toBeGreaterThan(first)
+      // The copies go with the agent's tabs.
+      await closeBrowserSession('ext-upload')
+      expect(kept()).toEqual([])
     } finally {
       await closeBrowserSession('ext-upload')
       await site.close()
@@ -991,6 +1010,96 @@ describe.skipIf(!available)("agents in the operator's Chrome, through the extens
       impostor.closeAllConnections()
       await new Promise((resolve) => impostor.close(resolve))
       writeChromeExtension(home, { host: '127.0.0.1', port, key })
+    }
+  })
+
+  // The last one: Chrome loads the extension again when what it may do changes, and this Chrome,
+  // driven over its pipe, does not bring it back by itself after its next start.
+  test('an extension the operator has not let read files still takes what is sent whole, and the agent is told what to switch on for the rest', {
+    timeout: 180_000,
+  }, async () => {
+    const site = await createUploadOrigin()
+    const workspace = join(root, 'no-access-workspace')
+    mkdirSync(workspace)
+    /** The extension's own page in Chrome, where the operator sets what it may do. */
+    const onExtensionsPage = async (expression: string): Promise<unknown> => {
+      const { targetId } = await operator.send<{ targetId: string }>('Target.createTarget', {
+        url: 'chrome://extensions',
+      })
+      const { sessionId } = await operator.send<{ sessionId: string }>('Target.attachToTarget', {
+        targetId,
+        flatten: true,
+      })
+      try {
+        return await settled(async () => {
+          const { result, exceptionDetails } = await operator.send<{
+            result: { value: unknown }
+            exceptionDetails?: unknown
+          }>('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true }, sessionId)
+          if (exceptionDetails) throw new Error(JSON.stringify(exceptionDetails))
+          return result.value
+        })
+      } finally {
+        await operator.send('Target.closeTarget', { targetId })
+      }
+    }
+    // Chrome loads the extension again for the change. This Chrome, driven over its pipe, leaves
+    // it switched off after that, so it is switched on as the operator would.
+    const fileAccess = (allowed: boolean) =>
+      onExtensionsPage(`(async () => {
+        const id = ${JSON.stringify(extensionId)}
+        await chrome.developerPrivate.updateExtensionConfiguration({ extensionId: id, fileAccess: ${allowed} })
+        for (;;) {
+          const info = await chrome.developerPrivate.getExtensionInfo(id)
+          if (info.state === 'ENABLED' && !info.disableReasons.reloading) return info.fileAccess.isActive
+          if (!info.disableReasons.reloading) await chrome.management.setEnabled(id, true)
+          await new Promise((resolve) => setTimeout(resolve, 100))
+        }
+      })()`)
+    /** Chrome loads the extension again for it: once it is back, an agent works through it. */
+    const back = (agent: string) =>
+      settled(async () => {
+        expect(extensionState().connected).toBe(true)
+        await run(agent, 'tabs', { op: 'list' })
+      })
+    try {
+      writeFileSync(join(workspace, 'report.txt'), 'the report as it was given')
+      writeFileSync(join(workspace, 'film.mp4'), Buffer.alloc(60 * 1024 * 1024))
+      const upload = uploadTool(run, 'ext-no-access', workspace, paths)
+      // The test before ended the daemon's link and sent the extension elsewhere: a daemon and a
+      // Chrome started again find each other.
+      await closeServer(server)
+      server = await daemonServer(() => key, port)
+      await stopChrome()
+      await startChrome()
+      await settled(() => expect(extensionState().connected).toBe(true))
+      // As loaded unpacked, the extension may read files: that is what the upload test used.
+      expect(await fileAccess(false)).toBe(false)
+      await back('ext-no-access')
+      const page = textOf(await run('ext-no-access', 'navigate', { url: `${site.origin}/` }))
+      const told =
+        'Chrome does not let Bazilion\'s extension read files, which it must for a drop and for files too large to be sent to the page whole. The user switches that on once: chrome://extensions, Details of Bazilion\'s extension, "Allow access to file URLs". Tell them so'
+      const field = refIn(page, /button "Document" \[ref=(e\d+)\]/)
+      const button = refIn(page, /button "Choose pictures" \[ref=(e\d+)\]/)
+      const area = refIn(page, /region "Drop files here" \[ref=(e\d+)\]/)
+      // What is sent whole asks Chrome for nothing.
+      expect(await upload(field, ['report.txt'])).toContain('picked report.txt of 26 bytes')
+      expect(await upload(button, ['report.txt'])).toMatch(
+        /picked report\.txt of 26 bytes\n.*picked report\.txt of 26 bytes\n/s,
+      )
+      // What Chrome would have to read itself: a file too large to be sent, and a drop.
+      for (const given of [
+        await upload(field, ['film.mp4']),
+        await upload(button, ['film.mp4']),
+        await upload(area, ['report.txt'], { drop: true }),
+      ]) {
+        expect(given).toContain(told)
+        expect(given).not.toMatch(/picked film\.mp4|dropped report\.txt/)
+      }
+      expect(keptUploads(paths)).toEqual([])
+    } finally {
+      await closeBrowserSession('ext-no-access')
+      await site.close()
     }
   })
 })

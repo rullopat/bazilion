@@ -121,14 +121,14 @@ function uploadTool(host: BrowserHost, agentId: string, files: BrowserFiles): To
     def: {
       name: 'browser_upload',
       description:
-        'Give a page a file, or several: an attachment, a picture, a document to import. `ref` is the file field, or the button, link or area that opens the file dialog: it is pressed for you and the dialog is answered without showing, so do not click it yourself, and do not ask the user to pick the file. `files` are in your workspace or uploads. Returns a fresh snapshot: check there that the page took them, and go on (most pages still want their Send or Save pressed).',
+        'Give a page a file, or several, of any size: an attachment, a picture, a video, a document to import. `ref` is the file field, or the button, link or area that opens the file dialog: it is pressed for you and the dialog is answered without showing, so do not click it yourself, and do not ask the user to pick the file. For an area that takes only files dragged onto it (pressing it opens no dialog), set `drop`: the files are dropped on it. `files` are in your workspace or uploads. Returns a fresh snapshot: check there that the page took them, and go on (most pages still want their Send or Save pressed).',
       parameters: {
         type: 'object',
         properties: {
           ref: {
             ...REF,
             description:
-              'The file field, or what opens the file dialog, a ref from the latest snapshot.',
+              'The file field, what opens the file dialog, or with `drop` the area the files are dropped on: a ref from the latest snapshot.',
           },
           files: {
             type: 'array',
@@ -136,6 +136,11 @@ function uploadTool(host: BrowserHost, agentId: string, files: BrowserFiles): To
             items: { type: 'string' },
             description:
               'Files in your workspace or uploads, as your file tools name them: relative to your working directory, or the path a tool gave you.',
+          },
+          drop: {
+            type: 'boolean',
+            description:
+              'Drop the files on `ref`, as dragged from a folder, in place of setting a file field or answering a file dialog. For an area that takes files no other way.',
           },
         },
         required: ['ref', 'files'],
@@ -162,7 +167,12 @@ function uploadTool(host: BrowserHost, agentId: string, files: BrowserFiles): To
           }
           return copy
         })
-        return await host.invoke(agentId, 'upload', { ref: args.ref, files: copies, folder })
+        return await host.invoke(agentId, 'upload', {
+          ref: args.ref,
+          files: copies,
+          folder,
+          ...(args.drop === true ? { drop: true } : {}),
+        })
       } catch (error) {
         // Not handed on, or refused: the daemon keeps a folder only for an upload it made.
         rmSync(folder, { recursive: true, force: true })
@@ -208,7 +218,7 @@ function actionTools(host: BrowserHost, agentId: string): ToolHandler[] {
     ),
     tool(
       'click',
-      'Click an element. Returns a fresh snapshot. What opens a file dialog is for browser_upload, which answers it.',
+      'Click an element. Returns a fresh snapshot. What opens a file dialog is for browser_upload, which answers it: a dialog a click opens is not shown, and you are told.',
       { ref: REF },
       ['ref'],
     ),

@@ -407,6 +407,12 @@ describe('browser_upload', () => {
     expect(statSync(folder).mode & 0o777).toBe(0o700)
     // Handed on, the folder is the daemon's: it removes it when the page has no more use of it.
     expect(readdirSync(dir)).toEqual([basename(folder)])
+    // Set on a field or handed to a dialog unless a drop is asked for.
+    expect(call?.args).not.toHaveProperty('drop')
+    await tool.invoke({ ref: 'e9', files: ['photo.png'], drop: true })
+    expect(calls[1]?.args).toMatchObject({ ref: 'e9', drop: true })
+    await tool.invoke({ ref: 'e9', files: ['photo.png'], drop: 'yes' })
+    expect(calls[2]?.args).not.toHaveProperty('drop')
   })
 
   test('what the host refuses, or could not be copied, leaves nothing behind', async () => {
