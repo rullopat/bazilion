@@ -424,8 +424,11 @@ function FallbackChooser({
     >
       <fieldset className="m-0 grid gap-1 border-0 p-0">
         <legend className="mb-1 text-sm font-semibold text-foreground">
-          For {takers.length > 0 ? agentCount(takers.length) : 'every Agent'} that did not choose
-          its own
+          {takers.length === 0
+            ? 'For every Agent that does not choose its own'
+            : takers.length === 1
+              ? 'For the Agent that did not choose its own'
+              : `For the ${takers.length} Agents that did not choose their own`}
         </legend>
         <ChatChoices
           name="fallback"
@@ -455,7 +458,10 @@ function FallbackChooser({
       )}
       {own > 0 && (
         <p className="m-0 text-sm text-muted-foreground">
-          {agentCount(own)} chose {own === 1 ? 'its' : 'their'} own in the Agent tab, and keep it.
+          {agentCount(own)}{' '}
+          {own === 1
+            ? 'chose its own in the Agent tab, and keeps it.'
+            : 'chose their own in the Agent tab, and keep it.'}
         </p>
       )}
       {error && (

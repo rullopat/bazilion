@@ -100,6 +100,18 @@ beforeAll(async () => {
           { refuse: { status: 402, message: 'You have reached your usage limit for this week.' } },
         ],
       },
+      // The same refusal, answered by the fallback model (BAZ-128), which Bazilion tells to
+      // answer in the refused model's place.
+      {
+        match: /ask a refusing provider with a fallback/i,
+        steps: () => [
+          { refuse: { status: 402, message: 'You have reached your usage limit for this week.' } },
+        ],
+      },
+      {
+        match: /answer in its place/i,
+        steps: () => [{ text: 'The fallback wrote this reply.' }],
+      },
       // A step with thirty lines to show when it is opened.
       {
         match: /count to thirty/i,
@@ -167,6 +179,63 @@ test('a reply the provider refused says who did not reply, why and what to do, l
     }
   } finally {
     await instance.api(`/api/agents/${ids.quill}/conversations/${before}/select`, {
+      method: 'POST',
+    })
+  }
+})
+
+test('a refused reply is answered by the fallback, and the conversation says so', async () => {
+  const fallback = 'paper-writer-8b'
+  type Listed = { selectedId: string | null }
+  const listed = () => instance.api<Listed>(`/api/agents/${ids.quill}/conversations`)
+  const selected = (await listed()).selectedId
+  if (!selected) throw new Error('Quill has a conversation in the demo')
+  const { providers } = await instance.api<{ providers: Array<{ id: string; models: string[] }> }>(
+    '/api/config/providers',
+  )
+  const models = providers.find((provider) => provider.id === 'lmstudio')?.models ?? []
+  // A second model on the stand-in, with its window set by hand: the stand-in lists one model.
+  await instance.api('/api/config/providers/lmstudio/models', {
+    method: 'PUT',
+    body: { models: [...models, fallback] },
+  })
+  await instance.api('/api/config/models/window', {
+    method: 'PUT',
+    body: { model: `lmstudio:${fallback}`, tokens: 32_768 },
+  })
+  await instance.api('/api/config/fields/BAZILION_FALLBACK_MODEL', {
+    method: 'PUT',
+    body: { value: `lmstudio:${fallback}` },
+  })
+  try {
+    await instance.api(`/api/agents/${ids.quill}/conversations`, { method: 'POST', body: {} })
+    for (const dark of [false, true]) {
+      const session = await open({ dark })
+      await session.go(`/?agent=${ids.quill}&panel=none`)
+      const page = session.page
+      const log = page.getByRole('log', { name: 'Conversation with Quill' })
+      // Sent in the light page and seen as it ends; the dark one opens the conversation saved.
+      if (!dark) {
+        const composer = page.getByPlaceholder('Message Quill')
+        await composer.fill('Ask a refusing provider with a fallback.')
+        await composer.press('Enter')
+      }
+      const note = log.getByRole('note').filter({ hasText: 'answered instead' })
+      await pw(note).toContainText(`LM Studio (${DEMO_MODEL}) did not reply`)
+      await pw(note).toContainText('You have reached your usage limit for this week.')
+      await pw(note).toContainText(`LM Studio (${fallback}) answered instead.`)
+      await pw(log).toContainText('The fallback wrote this reply.')
+      await pw(log).toContainText(`Written by the fallback model, LM Studio · ${fallback}`)
+      await pw(log).not.toContainText('choose another model')
+      const label = `${dark ? 'dark ' : ''}a reply the fallback took over`
+      expect(await accessibilityProblems(page, label)).toEqual([])
+      expect(session.problems).toEqual([])
+    }
+  } finally {
+    await instance.api('/api/config/fields/BAZILION_FALLBACK_MODEL', { method: 'DELETE' })
+    // Taking the model out of Chat forgets its window too.
+    await instance.api('/api/config/providers/lmstudio/models', { method: 'PUT', body: { models } })
+    await instance.api(`/api/agents/${ids.quill}/conversations/${selected}/select`, {
       method: 'POST',
     })
   }
@@ -2260,7 +2329,7 @@ test('a model whose server does not say its window gets one set by hand, and its
   try {
     const session = await open()
     await session.go('/config')
-    const chat = session.page.getByRole('region', { name: 'Chat' })
+    const chat = session.page.getByRole('region', { name: 'LM Studio' })
     await pw(chat).toContainText('Context window not known')
     await chat.getByRole('button', { name: 'Set the context window of unloaded-model' }).click()
     const dialog = session.page.getByRole('dialog', { name: 'Context window of unloaded-model' })

@@ -1,10 +1,17 @@
 # Models and providers
 
-**Setup → Models** (`/config`) is sorted by what a model does for your Agents:
+**Setup → Models** (`/config`) starts from what your Agents can do:
 
-- **Chat**: the models Agents think with. Each Agent and each Agent template uses one of them.
-- **Images**: what Agents draw with ([image generation](image-generation.md)).
-- **Providers**: the accounts and local servers those models run on.
+- **What your Agents can do**: one line per ability (Chat, Fallback, Images, Video, Music and
+  sound, Speech, Transcription, Command review) with the model that does it and its account.
+  Chat and Fallback can differ from Agent to Agent, so their lines show how the Agents are spread
+  over models, each part with its Agents, which open to their names. Every other ability is one
+  choice for all Agents: **Turn on** or **Change** opens its chooser, where a model whose account
+  is not connected offers to connect it.
+- **Accounts**: the accounts and local servers the models run on. Each says what it **gives**
+  (filled while Agents use it from there), and lists its chat models with what each reads,
+  whether it reasons, its window and who runs on it. **Settings** opens the account's sheet.
+- An account to add, when abilities have none: the ones that would turn on the most of them.
 
 A line above the cards says whether every provider answers, and names the one that does not.
 
@@ -26,6 +33,10 @@ key, the models and the on switch saved, so a key that does not work is never st
 provider refuses for your account is left out and the next one is asked. With no model to ask,
 because a local server is off or lists none, nothing is saved either. **Save without testing**
 (`--no-test`) skips the request and leaves the provider "not tested".
+
+**Add a provider** lists each provider with what it gives; the chips above the list (Chat,
+Images, Video, …) narrow it to the ones that give one. `bazilion provider list` has the same
+column.
 
 On a first run, `/welcome` is the same step on one screen: choose, connect, say where commands
 run ([coding](coding-environments.md#host-or-docker)), **Start chatting**, with Bazilion's
@@ -64,7 +75,7 @@ sign-in; a key two providers share stays while the other one is on.
 
 ## Chat models
 
-**Add models** lists every model of the connected providers with its name, how much it can read,
+**Add a model from …**, under an account's models, lists every model of the connected providers with its name, how much it can read,
 whether it takes images, whether it reasons, and its list price per million tokens. These facts
 come from the catalog bundled with Pi; models a provider reports that the catalog does not know
 are listed by id. A local server lists what it has loaded.
@@ -100,9 +111,26 @@ Each row on the page says who uses the model. Removing a model an Agent template
 moves the template to another model and says so; an Agent with its own model on a removed model
 is refused until it gets another one in its **Agent** tab.
 
+## The fallback model
+
+When a provider refuses a reply for good (a usage limit, an outage, an expired sign-in, once Pi
+will not ask again), the **fallback model** answers that turn instead, once. The next turn starts
+on the Agent's own model again. It never steps in for a turn you stop, for a conversation too
+large for any summary, or in place of itself.
+
+- **For every Agent**: **Fallback** on the Models page, or `bazilion config set
+  BAZILION_FALLBACK_MODEL anthropic:claude-sonnet-5-5`. None until you choose one.
+- **Per Agent**: **Fallback** under **Model** in the Agent tab, or `bazilion agent edit <agent>
+  --fallback-model <provider:model>`; `off` gives that Agent none, `""` Setup's again.
+
+The chooser warns when a model is on the same account as the model it stands in for, since a
+usage limit stops both, and when it reads text only while the Agent's model reads pictures: the
+pictures in the conversation are left out of the turn it answers. The conversation says what
+happened ([conversations](conversations.md)).
+
 ## Video, music and sound, speech, transcription
 
-Four more cards on the Models page each choose one model for every Agent, through one provider's
+Four more abilities on the Models page each choose one model for every Agent, through one provider's
 account, or **Off**: **Video** and **Music and sound** ([video and sound](video-and-sound.md)),
 **Speech** with its voice, and **Transcription** ([speech](speech.md)). Transcription turns voice
 notes and audio you send into words before the turn, and serves dictation in the chat and the
@@ -129,7 +157,7 @@ Agent's or a tool's environment.
 | | |
 | --- | --- |
 | `GET /api/config/providers` | Every provider with its state; asks no provider anything |
-| `GET /api/config/models` | Chat models with who uses them, and the image routes |
+| `GET /api/config/models` | Chat models with who uses them, the fallback and how Agents are spread over it, the media routes |
 | `GET /api/config/providers/local` | Local model servers found at their addresses |
 | `GET`, `POST /api/config/providers/:id/catalog` | A provider's models; `POST` takes `fields` that are not saved yet |
 | `POST /api/config/providers/:id/connect` | `{ fields?, models?, test? }`: test, then save and switch on |

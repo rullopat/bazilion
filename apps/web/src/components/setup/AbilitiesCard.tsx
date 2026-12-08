@@ -254,7 +254,8 @@ function AbilityLine({
         <p className="m-0 text-sm text-muted-foreground">{purpose}</p>
       </div>
       <div className="min-w-0 flex-1 basis-72 pt-0.5">{children}</div>
-      <div className="ml-auto shrink-0">{action}</div>
+      {/* One width for every line's action, so that the spreads above end together. */}
+      <div className="ml-auto flex shrink-0 justify-end sm:w-32">{action}</div>
     </li>
   )
 }

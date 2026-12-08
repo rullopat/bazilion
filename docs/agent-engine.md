@@ -159,6 +159,16 @@ which redacts known credential values and yields `SessionEvent`s:
   until Pi will not ask again (a retry or a redone reply clears it), so a refusal the turn got
   past is not told; the saved reply keeps `stopped: 'failed'` and `failure` only when no reply
   followed it.
+- `fallback` (BAZ-128): a refusal held to the end of the run, with a fallback model for the turn
+  (`turnFallback` in `lib/turn-preparation.ts`: the Agent's own, else `BAZILION_FALLBACK_MODEL`,
+  unless it is the turn's model or its provider cannot answer now), is not told as an `error`.
+  The worker moves the session to the fallback (one Pi runtime holds the credentials of both,
+  `createPiModels`), at the Agent's reasoning level and compacting for its window, says
+  `{ type: 'fallback', failure, to }`, and starts a run with a message of Bazilion's nobody is
+  shown (`TAKE_OVER_MESSAGE`). Once in a turn, never for a stop or a window too full for any
+  summary (`tooFull`). Each reply the fallback writes is marked in the session JSONL
+  (`markFallbackReplies`), so the history says `takenOverBy` on the refused reply and `writtenBy`
+  on the fallback's; the next turn opens on the Agent's own model, as every turn does.
 
 The worker also emits `file` when a tool saves a result, and the daemon adds `agent_question` and
 `command_approval` (section 1).
