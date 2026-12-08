@@ -18,6 +18,7 @@
     "release": "pnpm build && changeset publish",
     "test:e2e": "vitest run --config vitest.e2e.config.ts",
     "test:perf": "vitest run --config vitest.e2e.config.ts e2e/performance",
+    "signoff": "bash scripts/signoff.sh",
     "check:real": "tsx scripts/real-check.ts",
     "after-publish": "node scripts/after-publish.mjs",
     "pictures:accept": "tsx scripts/accept-pictures.ts",

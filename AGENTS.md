@@ -18,6 +18,7 @@ pnpm test                      # vitest across the tree
 pnpm test:docker               # the Docker sandbox suite (needs Docker and debian:bookworm-slim)
 pnpm test:e2e                  # browser tests of the built package (pnpm build first; needs Chrome)
 pnpm test:perf                 # the performance suite alone (BAZILION_PERF_REPORT=<file> for times)
+pnpm signoff                   # what CI runs, here, then a green `signoff` status on the commit
 pnpm check:real [--list]       # each provider and paid tool once, with the real keys in your env
 pnpm after-publish <from> <to> # the releases npm serves: one updates itself to the other
 pnpm site-pictures <dir>       # the website's product pictures (pnpm build first; needs cwebp)
@@ -274,6 +275,13 @@ Daemon paths are again relative to `apps/daemon/`.
 
 ## Tests
 
+- A change is signed off on the owner's computer before it is merged: `pnpm signoff`
+  (`scripts/signoff.sh`) refuses a checkout with changes or a commit GitHub does not have, runs
+  what the CI workflow runs (lint, typecheck, the unit, browser and Docker suites, the build, the
+  packed CLI's smoke test, the installer check) and posts a green `signoff` status on the commit.
+  The CI workflow runs only when asked (`gh workflow run ci.yml --ref <branch>`), for what needs
+  GitHub's Linux runners: the picture comparison and the installer on Ubuntu. The Release
+  workflow still runs typecheck and the unit suite on Linux at every push to main.
 - `vitest.setup.ts` gives every test file a throwaway `BAZILION_HOME` under a temporary root that
   is removed after the run, and keeps the daemons tests boot from asking the npm registry for
   releases. Never point a test or a manual run at the real `~/.bazilion`; use a scratch home and
@@ -282,11 +290,13 @@ Daemon paths are again relative to `apps/daemon/`.
   beside it waits for the daemon's writes, because a transaction takes the write at its start
   (`BEGIN IMMEDIATE` in `apps/daemon/src/core/db/client.ts`): begun as a read, it would be
   refused at once.
-- Opt-in suite: `BAZILION_TEST_DOCKER=1` (Docker sandbox).
+- Opt-in suite: `BAZILION_TEST_DOCKER=1` (Docker sandbox). On a Mac, Docker's VM mounts only the
+  folders shared with it, which the system's temporary folder is not: `pnpm signoff` gives the
+  suite a temporary folder in the checkout.
 - `scripts/install.sh` is the one-line installer that bazilion.com serves (copy it to the website
   when it changes). `bash scripts/install-check.sh <packed .tgz>` runs it in a scratch HOME and
-  checks the result, the Bazilion app on macOS included; CI runs it on a Mac and on Linux. On a Mac
-  you use, set `SKIP_OPENING_APP=1`: the app opens your browser, and its 127.0.0.1 session
+  checks the result, the Bazilion app on macOS included; `pnpm signoff` runs it, and CI on Linux. On
+  a Mac you use, set `SKIP_OPENING_APP=1`: the app opens your browser, and its 127.0.0.1 session
   cookie would replace the one of your own Bazilion. It also updates the install as **Update
   now** does, against a stand-in registry (`scripts/release-registry.mjs`) that offers the same
   package under the next version numbers (`scripts/repack-release.sh`): one release that works,
@@ -310,8 +320,8 @@ Daemon paths are again relative to `apps/daemon/`.
   configured there without reaching Telegram: `e2e/telegram-stand-in.mjs`, loaded into the
   instance with `NODE_OPTIONS=--import`, answers the Bot API in the daemon itself.
 - `e2e/pictures.e2e.test.ts` compares pictures of the web UI with `e2e/pictures/*.png`. Fonts
-  render per system, so it runs on Linux CI only (`BAZILION_PICTURES=compare|update|off` to
-  choose). A failed CI run uploads what it saw, with diffs, as the `pictures` artifact; after
+  render per system, so it runs in CI on Linux only (`BAZILION_PICTURES=compare|update|off` to
+  choose): ask for that run when a change alters how the web UI looks. A failed CI run uploads what it saw, with diffs, as the `pictures` artifact; after
   looking at them, `pnpm pictures:accept [run id]` takes them as the new references. Never take
   references on macOS.
 - `pnpm check:real` (`scripts/real-check.ts`) is the only thing run against the real services:
@@ -355,8 +365,8 @@ Daemon paths are again relative to `apps/daemon/`.
   shims, feature flags for cutover or deprecation periods. Database migrations keep the owner's
   home (asked for on 2026-11-27).
 - Every management feature ships in both the CLI and the web UI.
-- Linux first; macOS runs plain host execution, and CI runs the unit and browser suites and the
-  installer on a Mac too (the Docker suite on Linux only); Windows is unsupported.
+- Linux first; macOS runs plain host execution, and `pnpm signoff` runs every suite and the
+  installer on a Mac too; Windows is unsupported.
 - Docker is the only sandbox (`BAZILION_BASH_SANDBOX=off|docker`) and applies to every kind of
   turn.
 - Removed in the November 2026 cleanup and not to be reintroduced unless the owner asks: review
