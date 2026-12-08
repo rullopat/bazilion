@@ -99,6 +99,8 @@ const OPENS = '[aria-expanded], summary'
  *   it, and while a reply is written they would never get out of its reach.
  * - What the reader opens or closes themselves is not followed: they read there, and have left
  *   the end when it is no longer in reach.
+ * - What the reader says goes before all of it (`join`): what they send is at the end, and they
+ *   with it, also when they opened something a moment before.
  */
 function follower(log: RefObject<HTMLElement | null>, following: RefObject<boolean>) {
   let lastTop = 0
@@ -152,6 +154,18 @@ function follower(log: RefObject<HTMLElement | null>, following: RefObject<boole
     lastTop = topAfterMove(element, element.scrollTop)
   }
 
+  /**
+   * The reader follows the end from now, because they say so: they sent something, or pressed
+   * the way down. Whatever they opened a moment before, the change of size that comes is no
+   * longer taken for that one's: it holds what they just asked for, and a page that has drawn
+   * nothing between the two (a busy one) would leave what they sent below them.
+   */
+  function join() {
+    theirs = false
+    window.cancelAnimationFrame(theirsFrame)
+    following.current = true
+  }
+
   /** Hears of what the reader opens and of every change of size; returns what ends that. */
   function watch(element: HTMLElement): () => void {
     const opened = (event: MouseEvent) => {
@@ -185,25 +199,33 @@ function follower(log: RefObject<HTMLElement | null>, following: RefObject<boole
     }
   }
 
-  return { moved, follow, watch }
+  return { moved, follow, watch, join }
+}
+
+/** What `useFollowTheEnd` gives the pane that draws the conversation. */
+export interface FollowsTheEnd {
+  /** What the log's `onScroll` calls. */
+  moved: () => void
+  /** The reader follows the end from now: what says so calls this, and does not set `following`. */
+  join: () => void
 }
 
 /**
- * Keeps `log` at its end while `following` says the reader is there (see `follower`); returns
- * what the log's `onScroll` calls. Call it after `useTranscriptPlace`, so that a place put back
- * is not left for the end.
+ * Keeps `log` at its end while `following` says the reader is there (see `follower`). Call it
+ * after `useTranscriptPlace`, so that a place put back is not left for the end.
  */
 export function useFollowTheEnd(
   log: RefObject<HTMLElement | null>,
   following: RefObject<boolean>,
-): () => void {
-  const [{ moved, follow, watch }] = useState(() => follower(log, following))
+): FollowsTheEnd {
+  const [follows] = useState(() => follower(log, following))
+  const { follow, watch } = follows
   useLayoutEffect(follow)
   useEffect(() => {
     const element = log.current
     if (element) return watch(element)
   }, [log, watch])
-  return moved
+  return follows
 }
 
 /** Where the reader is in `log`. */

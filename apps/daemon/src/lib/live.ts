@@ -23,7 +23,7 @@ type Listener = (event: LiveEvent) => void
 
 export function readLiveActivity(): LiveActivityEvent {
   const { db, paths } = getCtx()
-  return { type: 'activity', agents: readActivity(db, paths), roster: rosterRevision(db) }
+  return { type: 'activity', agents: readActivity(db, paths), roster: liveFeed().roster() }
 }
 
 export function readLiveAttention(): LiveAttentionEvent {
@@ -54,6 +54,9 @@ class LiveFeed {
   #settle: NodeJS.Timeout | undefined
   #ticks = 0
   #unsignal: (() => void) | undefined
+  /** The digest of the lists as last seen, and how often it was seen to change (`roster`). */
+  #rosterSeen: string | undefined
+  #rosterChanges = 0
 
   /** Listen; the current state is sent first. Returns the function that stops listening. */
   subscribe(listener: Listener): () => void {
@@ -71,6 +74,23 @@ class LiveFeed {
     return this.#listeners.size
   }
 
+  /**
+   * The revision of the Teams, Agents and templates that pages are told: the digest of what they
+   * are, and how many changes of it this daemon has seen. The digest alone is the same after a
+   * change and its undoing (a Team moved and moved back), and a page that loaded its lists
+   * between the two would never hear that they are not what it shows. While a page is connected
+   * it is asked at every signal, so at every write through the API, and not only at the look
+   * that follows a moment later, by which time the two would have cancelled out.
+   */
+  roster(): string {
+    const digest = rosterRevision(getCtx().db)
+    if (digest !== this.#rosterSeen) {
+      this.#rosterSeen = digest
+      this.#rosterChanges++
+    }
+    return `${digest}.${this.#rosterChanges}`
+  }
+
   /** Send an event to every browser connected now, once; returns how many there were. */
   broadcast(event: LiveEvent): number {
     for (const listener of this.#listeners) listener(event)
@@ -84,6 +104,12 @@ class LiveFeed {
     }, CHECK_MS)
     this.#timer.unref()
     this.#unsignal = onLiveChange(() => {
+      // The lists are looked at now (`roster`); the rest a moment later, once for several signals.
+      try {
+        this.roster()
+      } catch {
+        // No home to ask (the daemon is stopping): the look that follows says so, or nothing does.
+      }
       this.#settle ??= setTimeout(() => {
         this.#settle = undefined
         this.#check(true)

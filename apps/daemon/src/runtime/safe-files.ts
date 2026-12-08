@@ -10,6 +10,7 @@ import {
   readlinkSync,
   readSync,
   realpathSync,
+  rmSync,
   statSync,
   writeSync,
 } from 'node:fs'
@@ -28,20 +29,24 @@ export class ContainedFileError extends Error {
 }
 
 /**
- * Read a regular file whose real path stays inside `realRoot` (a canonical directory), at most
- * `maxBytes` bytes. The file is opened no-follow and non-blocking, and the descriptor must still
- * be the checked file at the same real path, so a link swapped in for the file is refused, a FIFO
- * or device is refused without blocking, and a file that grows past the cap while it is read is
- * refused. On Linux the descriptor's own path (`/proc/self/fd`) must be the checked real path,
- * which also refuses a directory above the file swapped for a link while it is opened; elsewhere
- * that race is not detected. A missing path throws the fs error.
+ * Open a regular file whose real path stays inside `realRoot` (a canonical directory); the caller
+ * closes the descriptor. The file is opened no-follow and non-blocking, and the descriptor must
+ * still be the checked file at the same real path, so a link swapped in for the file is refused,
+ * and a FIFO or device is refused without blocking. On Linux the descriptor's own path
+ * (`/proc/self/fd`) must be the checked real path, which also refuses a directory above the file
+ * swapped for a link while it is opened; elsewhere that race is not detected. With `maxBytes`, a
+ * larger file is refused before it is opened. A missing path throws the fs error.
  */
-export function readContainedFile(path: string, realRoot: string, maxBytes: number): Buffer {
+function openContainedFile(
+  path: string,
+  realRoot: string,
+  maxBytes?: number,
+): { fd: number; size: number } {
   const real = realpathSync(path)
   if (!isContained(realRoot, real)) throw new ContainedFileError('outside')
   const checked = statSync(real)
   if (!checked.isFile()) throw new ContainedFileError('not_file')
-  if (checked.size > maxBytes) throw new ContainedFileError('too_large')
+  if (maxBytes !== undefined && checked.size > maxBytes) throw new ContainedFileError('too_large')
   const fd = openSync(real, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
   try {
     const opened = fstatSync(fd)
@@ -54,9 +59,23 @@ export function readContainedFile(path: string, realRoot: string, maxBytes: numb
       confirmed = realpathSync(path)
     } catch {}
     if (confirmed !== real) throw new ContainedFileError('changed')
+    return { fd, size: opened.size }
+  } catch (error) {
+    closeSync(fd)
+    throw error
+  }
+}
+
+/**
+ * Read a regular file whose real path stays inside `realRoot`, at most `maxBytes` bytes, opened
+ * as `openContainedFile` does. A file that grows past the cap while it is read is refused.
+ */
+export function readContainedFile(path: string, realRoot: string, maxBytes: number): Buffer {
+  const { fd, size } = openContainedFile(path, realRoot, maxBytes)
+  try {
     // The file's size, and one sentinel byte past it to detect growth after the checks: a cap
     // as large as a provider's upload limit (gigabytes) is never allocated for a small file.
-    const expected = Math.min(maxBytes, opened.size)
+    const expected = Math.min(maxBytes, size)
     const buffer = Buffer.alloc(expected + 1)
     let length = 0
     while (length < buffer.length) {
@@ -69,6 +88,45 @@ export function readContainedFile(path: string, realRoot: string, maxBytes: numb
     if (length > expected)
       throw new ContainedFileError(fstatSync(fd).size > maxBytes ? 'too_large' : 'changed')
     return buffer.subarray(0, length)
+  } finally {
+    closeSync(fd)
+  }
+}
+
+/** How much of a file is held in memory at a time while it is copied. */
+const COPY_CHUNK = 1024 * 1024
+
+/**
+ * Copy a regular file whose real path stays inside `realRoot` to `destination`, a new file only
+ * its owner reads. The bytes are the checked file's own (`openContainedFile`), whatever its
+ * size and whatever takes its place afterwards: the copy is what is handed on, not the path.
+ * Returns how many bytes it holds.
+ */
+export function copyContainedFile(path: string, realRoot: string, destination: string): number {
+  const { fd } = openContainedFile(path, realRoot)
+  try {
+    const out = openSync(
+      destination,
+      constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL,
+      0o600,
+    )
+    try {
+      const chunk = Buffer.alloc(COPY_CHUNK)
+      let copied = 0
+      for (;;) {
+        const count = readSync(fd, chunk, 0, chunk.length, null)
+        if (count === 0) return copied
+        let written = 0
+        while (written < count) written += writeSync(out, chunk, written, count - written)
+        copied += count
+      }
+    } catch (error) {
+      // Half a copy is no copy: a full disk leaves nothing behind.
+      rmSync(destination, { force: true })
+      throw error
+    } finally {
+      closeSync(out)
+    }
   } finally {
     closeSync(fd)
   }
@@ -200,6 +258,28 @@ export function readFromRoots(
     }
     if (isContained(root, wanted) || isContained(real, wanted)) {
       return readContainedFile(wanted, real, maxBytes ?? statSync(wanted).size)
+    }
+  }
+  throw new Error(`${path} is not in your workspace or uploads`)
+}
+
+/** The same file, copied to `destination` (`copyContainedFile`) instead of read into memory. */
+export function copyFromRoots(
+  path: string,
+  roots: readonly string[],
+  cwd: string,
+  destination: string,
+): number {
+  const wanted = resolve(cwd, path)
+  for (const root of roots) {
+    let real: string
+    try {
+      real = realpathSync(root)
+    } catch {
+      continue
+    }
+    if (isContained(root, wanted) || isContained(real, wanted)) {
+      return copyContainedFile(wanted, real, destination)
     }
   }
   throw new Error(`${path} is not in your workspace or uploads`)

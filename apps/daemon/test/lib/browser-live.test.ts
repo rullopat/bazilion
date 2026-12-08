@@ -2,7 +2,17 @@
 // pool's pages, refs, paging, tabs, profile persistence, stop and reset, and the
 // launch-level network and profile controls. Skipped when no browser is installed.
 
-import { existsSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync } from 'node:fs'
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  readlinkSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -31,6 +41,7 @@ import {
   type InstrumentedOrigin,
   listeningPorts,
 } from '../fixtures/browser-managed.ts'
+import { createUploadOrigin, keptUploads, uploadTool } from '../fixtures/browser-upload.ts'
 
 const available = (() => {
   try {
@@ -191,6 +202,187 @@ live(
     const saved = /Downloaded report\.csv: saved at (\S+)/.exec(said)?.[1] ?? ''
     expect(saved.startsWith(join(paths.agentDir('live-app'), 'uploads', 'browser'))).toBe(true)
     expect(readFileSync(saved, 'utf8')).toBe('a,b\n1,2\n')
+  },
+  120_000,
+)
+
+live(
+  'a page is given files of the Agent, in a file field and in the file dialog a button opens',
+  async () => {
+    const site = await createUploadOrigin()
+    const workspace = mkdtempSync(join(tmpdir(), 'baz-upload-workspace-'))
+    const elsewhere = mkdtempSync(join(tmpdir(), 'baz-upload-elsewhere-'))
+    try {
+      writeFileSync(join(workspace, 'report.txt'), 'the report as it was given')
+      writeFileSync(join(workspace, 'photo.png'), 'first picture')
+      mkdirSync(join(workspace, 'other'))
+      writeFileSync(join(workspace, 'other', 'photo.png'), 'second picture, same name')
+      writeFileSync(join(elsewhere, 'secret.txt'), 'a secret of the host')
+      symlinkSync(join(elsewhere, 'secret.txt'), join(workspace, 'link.txt'))
+      const upload = uploadTool(run, 'live-upload', workspace, paths)
+      const kept = () => keptUploads(paths)
+
+      const page = textOf(await run('live-upload', 'navigate', { url: `${site.origin}/` }))
+      const field = refOf(page, /button "Document" \[ref=(e\d+)\]/)
+      const given = await upload(field, ['report.txt'])
+      expect(given).toContain('picked report.txt of 26 bytes')
+      // The file dialog of a hidden field, opened by a button: answered, with two files of one
+      // name from two folders.
+      const button = refOf(given, /button "Choose pictures" \[ref=(e\d+)\]/)
+      const pictures = await upload(button, ['photo.png', 'other/photo.png'])
+      expect(pictures).toContain('picked photo.png of 13 bytes')
+      expect(pictures).toContain('picked photo.png of 25 bytes')
+
+      // The browser reads a file when the page sends it. What it reads is the copy it was given:
+      // what the Agent puts in the file's place afterwards, a link out of its workspace too, is
+      // not sent.
+      rmSync(join(workspace, 'report.txt'))
+      symlinkSync(join(elsewhere, 'secret.txt'), join(workspace, 'report.txt'))
+      expect(kept()).toHaveLength(2)
+      const send = refOf(pictures, /button "Send" \[ref=(e\d+)\]/)
+      await run('live-upload', 'click', { ref: send })
+      const sent = textOf(await run('live-upload', 'wait', { seconds: 10, text: 'received 1' }))
+      expect(sent).toContain('Done waiting')
+      const body = site.received[0]?.toString('latin1') ?? ''
+      expect(body).toContain('filename="report.txt"')
+      expect(body).toContain('the report as it was given')
+      expect(body).toContain('first picture')
+      expect(body).toContain('second picture, same name')
+      expect(body).not.toContain('a secret of the host')
+
+      // What is not the Agent's to read is not given, and nothing is kept for it.
+      await expect(upload(field, ['link.txt'])).rejects.toThrow(
+        'browser_upload: link.txt must stay within your workspace or uploads',
+      )
+      await expect(upload(field, [join(elsewhere, 'secret.txt')])).rejects.toThrow(
+        'is not in your workspace or uploads',
+      )
+      await expect(upload(field, ['missing.txt'])).rejects.toThrow(
+        'browser_upload: no such file: missing.txt',
+      )
+      // The daemon's side takes only the copies the tool made: no other path reaches a browser.
+      for (const [files, folder] of [
+        [[join(workspace, 'photo.png')], workspace],
+        [[join(elsewhere, 'secret.txt')], join(paths.browserUploadsDir, kept()[0] ?? '')],
+        [[paths.browserUploadsDir], paths.browserUploadsDir],
+      ] as const) {
+        await expect(run('live-upload', 'upload', { ref: field, files, folder })).rejects.toThrow(
+          'browser_upload takes the files its own tool copied',
+        )
+      }
+      // Nor is a file kept that the page did not take.
+      const plain = refOf(pictures, /button "Nothing to pick" \[ref=(e\d+)\]/)
+      expect(await upload(plain, ['photo.png'])).toContain(
+        `pressing ${plain} opened no file dialog`,
+      )
+      expect(await upload('e999', ['photo.png'])).toContain('is not on the page any more')
+      expect(kept()).toHaveLength(2)
+
+      // The copies last as long as the page that was given them: another address in the same
+      // tab keeps them, a tab that closes takes its own along, and a browser that quits the rest.
+      await run('live-upload', 'navigate', { url: `${site.origin}/again` })
+      expect(kept()).toHaveLength(2)
+      const again = textOf(await run('live-upload', 'tabs', { op: 'new', url: `${site.origin}/` }))
+      await upload(refOf(again, /button "Document" \[ref=(e\d+)\]/), ['photo.png'])
+      expect(kept()).toHaveLength(3)
+      const listed = textOf(await run('live-upload', 'tabs', { op: 'list' }))
+      const second = /^\* (\S+)/m.exec(listed)?.[1] ?? ''
+      expect(textOf(await run('live-upload', 'tabs', { op: 'close', tabId: second }))).toBe(
+        `Closed ${second}.`,
+      )
+      expect(kept()).toHaveLength(2)
+      await closeBrowserSession('live-upload')
+      expect(kept()).toEqual([])
+    } finally {
+      await closeBrowserSession('live-upload')
+      await site.close()
+      rmSync(workspace, { recursive: true, force: true })
+      rmSync(elsewhere, { recursive: true, force: true })
+    }
+  },
+  120_000,
+)
+
+live(
+  'files are dropped where a page takes only dragged ones, and a file dialog that a click opens is caught',
+  async () => {
+    const site = await createUploadOrigin()
+    const workspace = mkdtempSync(join(tmpdir(), 'baz-drop-workspace-'))
+    try {
+      const clip = Buffer.alloc(3 * 1024 * 1024, 'frames ')
+      writeFileSync(join(workspace, 'clip.mp4'), clip)
+      writeFileSync(join(workspace, 'photo.png'), 'first picture')
+      const upload = uploadTool(run, 'live-drop', workspace, paths)
+
+      const page = textOf(await run('live-drop', 'navigate', { url: `${site.origin}/` }))
+      // Dropped as a hand drops them: the browser's own events, each file a file of the computer
+      // (the page says so when it is otherwise), several at once.
+      const area = refOf(page, /region "Drop files here" \[ref=(e\d+)\]/)
+      const dropped = await upload(area, ['clip.mp4', 'photo.png'], { drop: true })
+      expect(dropped).toMatch(/dropped clip\.mp4 of 3145728 bytes\n/)
+      expect(dropped).toMatch(/dropped photo\.png of 13 bytes\n/)
+      // An area that takes files only once they have been over it a moment gets that moment,
+      // and it may name a move as what its drop does.
+      const late = refOf(page, /region "Attach by dropping" \[ref=(e\d+)\]/)
+      expect(await upload(late, ['photo.png'], { drop: true })).toMatch(
+        /dropped photo\.png of 13 bytes, late\n/,
+      )
+      // One taller than the view is given them where it shows.
+      const tall = refOf(page, /region "Drop anywhere" \[ref=(e\d+)\]/)
+      expect(await upload(tall, ['photo.png'], { drop: true })).toMatch(
+        /dropped photo\.png of 13 bytes, anywhere\n/,
+      )
+      // What takes no files is told so, hears that they left, and gets none.
+      const plain = refOf(page, /button "Nothing to pick" \[ref=(e\d+)\]/)
+      const refused = await upload(plain, ['photo.png'], { drop: true })
+      expect(refused).toContain(`nothing took the files held over ${plain}`)
+      expect(refused).toContain('files left the button')
+      // A frame hears nothing of what is held over it: what is inside it does.
+      const frame = refOf(page, /iframe \[ref=(e\d+)\]/)
+      expect(await upload(frame, ['photo.png'], { drop: true })).toContain(
+        `${frame} did not hear of the files held over it`,
+      )
+      expect(refused.match(/: dropped \S+ of \d+ bytes/g)).toHaveLength(4)
+      expect(keptUploads(paths)).toHaveLength(3)
+      // Pressed without `drop`, an area that opens no dialog is told how it is given files.
+      expect(await upload(area, ['photo.png'])).toContain(
+        `pressing ${area} opened no file dialog: give the ref of the file field, or of what opens the dialog. An area that takes only files dragged onto it is given them with "drop": true`,
+      )
+
+      // A plain click on what opens a file dialog: the dialog is caught, the Agent is told, and
+      // the same ref takes the files.
+      const button = refOf(page, /button "Choose pictures" \[ref=(e\d+)\]/)
+      const clicked = textOf(await run('live-drop', 'click', { ref: button }))
+      expect(clicked).toMatch(
+        new RegExp(
+          `^A file dialog opened and was not shown\\. To give it files, call browser_upload with the ref you acted on \\(${button}\\) and the files`,
+        ),
+      )
+      expect(await upload(button, ['photo.png'])).toMatch(/picked photo\.png of 13 bytes\n/)
+      // A click that opens none says nothing of it; nor does a key. A key that opens one is
+      // caught as a click is: back on the button before, and Enter.
+      expect(textOf(await run('live-drop', 'click', { ref: plain }))).not.toContain('file dialog')
+      expect(textOf(await run('live-drop', 'press_key', { key: 'Shift+Tab' }))).not.toContain(
+        'file dialog',
+      )
+      expect(textOf(await run('live-drop', 'press_key', { key: 'Enter' }))).toMatch(
+        /^A file dialog opened and was not shown\. To give it files, call browser_upload with the ref of what opened it and the files/,
+      )
+
+      // What was dropped is sent as it is.
+      const send = refOf(page, /button "Send" \[ref=(e\d+)\]/)
+      await run('live-drop', 'click', { ref: send })
+      const sent = textOf(await run('live-drop', 'wait', { seconds: 10, text: 'received 1' }))
+      expect(sent).toContain('Done waiting')
+      const body = site.received[0] ?? Buffer.alloc(0)
+      expect(body.includes('filename="clip.mp4"')).toBe(true)
+      expect(body.includes(clip)).toBe(true)
+      expect(body.toString('latin1').match(/first picture/g)).toHaveLength(4)
+    } finally {
+      await closeBrowserSession('live-drop')
+      await site.close()
+      rmSync(workspace, { recursive: true, force: true })
+    }
   },
   120_000,
 )

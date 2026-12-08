@@ -4,7 +4,7 @@
 // This process is the single owner of `~/.bazilion`. The web app, CLI, and
 // remote clients all talk to it over HTTP.
 
-import { writeSync } from 'node:fs'
+import { rmSync, writeSync } from 'node:fs'
 import type { Server } from 'node:http'
 import type { Socket } from 'node:net'
 import {
@@ -102,6 +102,10 @@ recoverJobs(resolvePaths())
 recoverMedia(resolvePaths())
 // What a daemon killed during a backup left in the temporary folder: the database and its token.
 removeStaleBackupSnapshots(resolvePaths().home)
+// Files a previous daemon's browsers were given by their path for their pages. Its own
+// browsers ended with it; a tab it left open in the owner's Chrome was let go of, and what
+// Chrome was to read for it there goes with that (`giveFiles` in lib/browser/pool.ts).
+rmSync(resolvePaths().browserUploadsDir, { recursive: true, force: true })
 
 const app = createApp()
 let shuttingDown = false

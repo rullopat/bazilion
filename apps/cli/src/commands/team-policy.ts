@@ -29,6 +29,11 @@ function resolveEndpoint(policy: TeamPolicy, value: string): string {
   throw new Error(`${value} is not a member of Team ${policy.teamId} (or outside)`)
 }
 
+/** What an edge lets its sender write, as the tables of `show` say it. */
+export function edgeMaySend(edge: { answersOnly?: boolean }): string {
+  return edge.answersOnly ? 'answers only' : 'any message'
+}
+
 const show = defineCommand({
   meta: { name: 'show', description: "Show a Team's policy mode, members and allow edges" },
   args: { team: teamArg, json: jsonFlag },
@@ -43,8 +48,12 @@ const show = defineCommand({
     if (!policy.edges.length) return console.log('edges:   (none)')
     console.log('')
     for (const line of columnize([
-      ['from', 'to'],
-      ...policy.edges.map((edge) => [label(policy, edge.from), label(policy, edge.to)]),
+      ['from', 'to', 'may send'],
+      ...policy.edges.map((edge) => [
+        label(policy, edge.from),
+        label(policy, edge.to),
+        edgeMaySend(edge),
+      ]),
     ]))
       console.log(line)
   },
@@ -66,47 +75,90 @@ const mode = defineCommand({
   },
 })
 
-function edgeCommand(name: 'allow' | 'deny') {
-  return defineCommand({
-    meta: {
-      name,
-      description:
-        name === 'allow'
-          ? 'Let one endpoint message another (a member name or id, or outside)'
-          : 'Remove an allow edge',
-    },
-    args: {
-      team: teamArg,
-      from: positional('Sender: member or outside'),
-      to: positional('Recipient: member or outside'),
-    },
-    async run({ args }) {
-      const client = createClient()
-      const policy = await client.get<TeamPolicy>(apiPath('teams', args.team, 'policy'))
-      const edge = {
-        from: resolveEndpoint(policy, args.from),
-        to: resolveEndpoint(policy, args.to),
-      }
-      const shown = `${label(policy, edge.from)} -> ${label(policy, edge.to)}`
-      const others = policy.edges.filter((e) => e.from !== edge.from || e.to !== edge.to)
-      const exists = others.length < policy.edges.length
-      if (name === 'allow' && exists) return console.log(`${shown} is already allowed`)
-      if (name === 'deny' && !exists) return console.log(`no edge ${shown}; nothing changed`)
-      const body: UpdateTeamPolicyRequest = {
-        edges: name === 'allow' ? [...others, edge] : others,
-      }
-      await client.patch(apiPath('teams', args.team, 'policy'), body)
-      console.log(`${name === 'allow' ? 'allowed' : 'removed'} ${shown}`)
-    },
-  })
+const ends = {
+  team: teamArg,
+  from: positional('Sender: member or outside'),
+  to: positional('Recipient: member or outside'),
 }
+
+/** The policy as it is, the edge the command names, and the other edges. */
+async function named(args: { team: string; from: string; to: string }) {
+  const client = createClient()
+  const policy = await client.get<TeamPolicy>(apiPath('teams', args.team, 'policy'))
+  const from = resolveEndpoint(policy, args.from)
+  const to = resolveEndpoint(policy, args.to)
+  return {
+    client,
+    from,
+    to,
+    shown: `${label(policy, from)} -> ${label(policy, to)}`,
+    now: policy.edges.find((edge) => edge.from === from && edge.to === to),
+    others: policy.edges.filter((edge) => edge.from !== from || edge.to !== to),
+  }
+}
+
+const allow = defineCommand({
+  meta: {
+    name: 'allow',
+    description:
+      'Let one endpoint message another (a member name or id, or outside), or only answer it',
+  },
+  args: {
+    ...ends,
+    'answers-only': {
+      type: 'boolean',
+      description:
+        'The sender writes only in answer: one message for each message the recipient sent it. --no-answers-only makes such an edge one for any message again; with neither, an edge there is stays as it is',
+    },
+  },
+  async run({ args }) {
+    const { client, from, to, shown, now, others } = await named(args)
+    const asked = typeof args['answers-only'] === 'boolean' ? args['answers-only'] : null
+    // An edge there is changes only when the command says which kind: run again without the
+    // switch, it does not widen what was narrowed.
+    const answersOnly = asked ?? now?.answersOnly === true
+    const kind = answersOnly ? ', in answer only' : ''
+    if (now && (now.answersOnly === true) === answersOnly) {
+      return console.log(
+        `${shown} is already allowed${kind}${answersOnly && asked === null ? ' (--no-answers-only allows any message)' : ''}`,
+      )
+    }
+    const body: UpdateTeamPolicyRequest = {
+      edges: [...others, { from, to, ...(answersOnly ? { answersOnly } : {}) }],
+    }
+    const saved = await client.patch<TeamPolicy>(apiPath('teams', args.team, 'policy'), body)
+    // A daemon from before 0.84.0 keeps the edge and not its kind: it would allow any message.
+    // The edges are put back as they were, which that daemon stores as it is given them.
+    const kept = saved.edges.find((edge) => edge.from === from && edge.to === to)
+    if (answersOnly && kept?.answersOnly !== true) {
+      const before: UpdateTeamPolicyRequest = { edges: now ? [...others, now] : others }
+      await client.patch(apiPath('teams', args.team, 'policy'), before)
+      throw new Error(
+        `nothing was changed: this server runs a release before 0.84.0, which has no edges for answers only. Update Bazilion.`,
+      )
+    }
+    console.log(`allowed ${shown}${kind}`)
+  },
+})
+
+const deny = defineCommand({
+  meta: { name: 'deny', description: 'Remove an allow edge' },
+  args: ends,
+  async run({ args }) {
+    const { client, shown, now, others } = await named(args)
+    if (!now) return console.log(`no edge ${shown}; nothing changed`)
+    const body: UpdateTeamPolicyRequest = { edges: others }
+    await client.patch(apiPath('teams', args.team, 'policy'), body)
+    console.log(`removed ${shown}`)
+  },
+})
 
 export const teamPolicyCommand = defineCommand({
   meta: { name: 'policy', description: 'Who may message whom inside and across a Team' },
   subCommands: {
     show,
     mode,
-    allow: edgeCommand('allow'),
-    deny: edgeCommand('deny'),
+    allow,
+    deny,
   },
 })

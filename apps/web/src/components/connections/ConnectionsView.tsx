@@ -22,6 +22,7 @@ import {
   ringPosition,
   SWITCH_QUESTION,
   sameDocument,
+  setAnswersOnly,
   setEdge,
   switchAndConnect,
 } from '../../lib/team-policy'
@@ -36,11 +37,11 @@ import { useWorkspace } from '../workspace/context'
 import { FocusFrame } from '../workspace/FocusFrame'
 import { STATE_DOT } from '../workspace/state-style'
 import { ConnectionsMap, type MapMember, pairId, pairOf } from './ConnectionsMap'
-import { Direction, PairInspector } from './PairInspector'
+import { Direction, type DirectionActions, PairInspector } from './PairInspector'
 import { TeamThread, useTeamMessages } from './TeamThread'
 
 const MODE_HELP: Record<TeamPolicyMode, string> = {
-  open: 'Every member can message every other member, with no connections needed. Connections here only matter for other Teams, or if you switch the Team to Connections only.',
+  open: 'Every member can message every other member, with no connections needed. A connection here matters for other Teams, when it is for answers only, or if you switch the Team to Connections only.',
   restricted: 'A member can message a teammate only along a connection.',
 }
 
@@ -166,6 +167,16 @@ function Editor({ team, policy }: { team: Team; policy: TeamPolicy }) {
     }
     setDraft((current) => setEdge(current, from, to, allowed))
   }
+  const answersOnly = (from: string, to: string, only: boolean) => {
+    setNotice(null)
+    setDraft((current) => setAnswersOnly(current, from, to, only))
+  }
+  // A cell of the table: the pair it changed is the selection, as a line drawn on the map is, so
+  // that what its connection allows is set beside it.
+  const toggleCell = (from: string, to: string, allowed: boolean) => {
+    toggle(from, to, allowed)
+    setSelectedId(pairId(from, to))
+  }
 
   async function save() {
     setSaving(true)
@@ -287,7 +298,7 @@ function Editor({ team, policy }: { team: Team; policy: TeamPolicy }) {
                 document={matrixDocument}
                 selectedId={selectedId}
                 onSelect={setSelectedId}
-                onToggle={toggle}
+                onToggle={toggleCell}
               />
             )}
           </div>
@@ -302,6 +313,7 @@ function Editor({ team, policy }: { team: Team; policy: TeamPolicy }) {
               document={draft}
               pair={pair}
               onToggle={toggle}
+              onAnswersOnly={answersOnly}
               onClear={() => setSelectedId(null)}
             />
           ) : selectedActor ? (
@@ -313,6 +325,7 @@ function Editor({ team, policy }: { team: Team; policy: TeamPolicy }) {
               )}
               panel={search.panel}
               onToggle={toggle}
+              onAnswersOnly={answersOnly}
               onSelectPair={(other) => setSelectedId(pairId(selectedActor, other))}
             />
           ) : (
@@ -390,15 +403,15 @@ function ActorInspector({
   others,
   panel,
   onToggle,
+  onAnswersOnly,
   onSelectPair,
 }: {
   document: PolicyDocument
   actor: string
   others: string[]
   panel: ReturnType<typeof useWorkspace>['search']['panel']
-  onToggle: (from: string, to: string, allowed: boolean) => void
   onSelectPair: (other: string) => void
-}) {
+} & DirectionActions) {
   const { agentById } = useWorkspace()
   const agent = actor === OUTSIDE ? undefined : agentById(actor)
   const state = useAgentState(agent?.id)
@@ -444,8 +457,20 @@ function ActorInspector({
               With {endpointLabel(document, other)}
             </button>
             <div className="space-y-1">
-              <Direction document={document} from={actor} to={other} onToggle={onToggle} />
-              <Direction document={document} from={other} to={actor} onToggle={onToggle} />
+              <Direction
+                document={document}
+                from={actor}
+                to={other}
+                onToggle={onToggle}
+                onAnswersOnly={onAnswersOnly}
+              />
+              <Direction
+                document={document}
+                from={other}
+                to={actor}
+                onToggle={onToggle}
+                onAnswersOnly={onAnswersOnly}
+              />
             </div>
           </div>
         ))}

@@ -119,3 +119,6 @@ shipped in 0.75.0.
 | [BAZ-121](done/BAZ-121-the-page-stays-quick.md) | The page stays quick with a lot in it | 0.80.0 | [workspace](../workspace.md) |
 | [BAZ-122](done/BAZ-122-quick-with-a-lot-part-two.md) | Quick with a lot in it, part two | 0.81.0 | [agent engine](../agent-engine.md) |
 | [BAZ-123](done/BAZ-123-finding-your-way-in-a-long-conversation.md) | Finding your way in a long conversation: a timeline, and earlier messages a line each | 0.83.0 | [workspace](../workspace.md), [conversations](../conversations.md) |
+| [BAZ-124](done/BAZ-124-the-timeline-is-the-scroll-bar.md) | The timeline is the conversation's scroll bar | 0.84.0 | [workspace](../workspace.md) |
+| [BAZ-125](done/BAZ-125-a-connection-for-answers-only.md) | A connection for answers only | 0.84.0 | [team policy](../team-policy.md) |
+| [BAZ-126](done/BAZ-126-files-given-to-a-page.md) | Files given to a page: an upload without you | 0.84.0 | [browser](../browser-research.md) |

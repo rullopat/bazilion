@@ -218,7 +218,7 @@ function AgentChat({
   })
 
   // Follow new output while the reader is at the end; leave them alone once they go up.
-  const transcriptMoved = useFollowTheEnd(logRef, nearBottomRef)
+  const { moved: transcriptMoved, join: joinTheEnd } = useFollowTheEnd(logRef, nearBottomRef)
 
   // What another source added is marked for a moment. A reader who had scrolled up stays where
   // they are, with a way down to it (ToTheEnd), which hears how many messages there are. Those
@@ -252,7 +252,7 @@ function AgentChat({
     const draft: Draft = { text: input, attachments }
     if (!draft.text.trim() && draft.attachments.length === 0) return
     // What you send goes to the end, and you with it: it is not a message that came in below.
-    nearBottomRef.current = true
+    joinTheEnd()
     // An edit sent gives the composer back what was typed before it.
     const earlier = editingRef.current ? beforeEdit.current : ''
     editingRef.current = false
@@ -379,8 +379,9 @@ function AgentChat({
           aria-live="polite"
           aria-relevant="additions"
           aria-busy={chat.turnBusy}
-          // The timeline stands in the margin at the right, where there is one.
-          className={`min-h-0 min-w-0 flex-1 overflow-y-auto px-5 py-4 ${timeline ? 'sm:pr-2' : ''}`}
+          // The timeline stands in the margin at the right, where there is one, and is the scroll
+          // bar there: the browser's own is not drawn beside it.
+          className={`min-h-0 min-w-0 flex-1 overflow-y-auto px-5 py-4 ${timeline ? 'sm:scrollbar-none sm:pr-2' : ''}`}
         >
           <div className="mx-auto max-w-[50rem]">
             {empty && (
@@ -420,7 +421,7 @@ function AgentChat({
         </div>
         {timeline && <Timeline log={logRef} following={nearBottomRef} />}
       </div>
-      <ToTheEnd ref={toTheEnd} log={logRef} atEnd={nearBottomRef} />
+      <ToTheEnd ref={toTheEnd} log={logRef} atEnd={nearBottomRef} join={joinTheEnd} />
       <p className="sr-only" role="status" aria-live="polite" aria-atomic="true">
         {chat.turnBusy ? `${agentName} is responding.` : 'Conversation ready.'}
       </p>

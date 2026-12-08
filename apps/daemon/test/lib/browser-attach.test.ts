@@ -29,6 +29,7 @@ import {
 import { resources, shutdownResources } from '../../src/lib/resources.ts'
 import type { ToolResultPart } from '../../src/runtime/tools/types.ts'
 import { createInstrumentedOrigin, type InstrumentedOrigin } from '../fixtures/browser-managed.ts'
+import { createUploadOrigin, keptUploads, refIn, uploadTool } from '../fixtures/browser-upload.ts'
 
 const root = mkdtempSync(join(tmpdir(), 'baz-browser-attach-'))
 // Retries, because a browser's helper processes can still write while it is removed.
@@ -181,6 +182,59 @@ describe.skipIf(!available)('agents in a running browser', () => {
       expect(await own.evaluate("matchMedia('(prefers-color-scheme: dark)').matches")).toBe(true)
     } finally {
       await closeBrowserSession('attach-scheme')
+    }
+  })
+
+  test('a page there is sent the files themselves, since the browser may be anywhere: no copy is kept, and none is dropped', {
+    timeout: 60_000,
+  }, async () => {
+    const site = await createUploadOrigin()
+    const workspace = join(root, 'upload-workspace')
+    mkdirSync(workspace)
+    try {
+      writeFileSync(join(workspace, 'report.txt'), 'the report as it was given')
+      writeFileSync(join(workspace, 'photo.png'), 'first picture')
+      const upload = uploadTool(run, 'attach-upload', workspace, paths)
+      const page = textOf(await run('attach-upload', 'navigate', { url: `${site.origin}/` }))
+      const given = await upload(refIn(page, /button "Document" \[ref=(e\d+)\]/), ['report.txt'])
+      expect(given).toContain('picked report.txt of 26 bytes')
+      const pictures = await upload(refIn(given, /button "Choose pictures" \[ref=(e\d+)\]/), [
+        'photo.png',
+      ])
+      expect(pictures).toContain('picked photo.png of 13 bytes')
+      expect(keptUploads(paths)).toEqual([])
+      // A drop takes a browser that reads the files itself.
+      const area = refIn(page, /region "Drop files here" \[ref=(e\d+)\]/)
+      const dropped = await upload(area, ['photo.png'], { drop: true })
+      expect(dropped).toContain(
+        "files are dropped only in a browser that reads them itself: your own, or the user's Chrome through Bazilion's extension",
+      )
+      expect(dropped).not.toMatch(/dropped photo\.png/)
+      expect(keptUploads(paths)).toEqual([])
+      // More than Playwright sends whole is refused before it is read, in words to act on.
+      writeFileSync(join(workspace, 'film.mp4'), Buffer.alloc(51 * 1024 * 1024))
+      const large = await upload(refIn(page, /button "Document" \[ref=(e\d+)\]/), ['film.mp4'])
+      expect(large).toContain(
+        'the files come to 50Mb or more together, which a browser reached at a debugging address does not take: it is sent the files whole',
+      )
+      expect(large).not.toMatch(/picked film\.mp4/)
+      expect(keptUploads(paths)).toEqual([])
+      // A file dialog a plain click opens is caught there too.
+      const clicked = textOf(
+        await run('attach-upload', 'click', {
+          ref: refIn(page, /button "Choose pictures" \[ref=(e\d+)\]/),
+        }),
+      )
+      expect(clicked).toMatch(/^A file dialog opened and was not shown\./)
+      await run('attach-upload', 'click', { ref: refIn(pictures, /button "Send" \[ref=(e\d+)\]/) })
+      const sent = textOf(await run('attach-upload', 'wait', { seconds: 30, text: 'received 1' }))
+      expect(sent).toContain('Done waiting')
+      const body = site.received[0] ?? Buffer.alloc(0)
+      expect(body.includes('the report as it was given')).toBe(true)
+      expect(body.includes('first picture')).toBe(true)
+    } finally {
+      await closeBrowserSession('attach-upload')
+      await site.close()
     }
   })
 

@@ -1,7 +1,14 @@
 // A conversation after a compaction, as people read it: every message stays, the compaction marks
 // where its summary starts, and editing the last message counts the same messages the page shows.
 
-import { appendFileSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import {
+  appendFileSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs'
 import { join } from 'node:path'
 import type {
   ChatContextResponse,
@@ -9,6 +16,7 @@ import type {
   Conversation,
   ConversationMessagesResponse,
   ConversationReadResponse,
+  SessionHeadResponse,
   SessionMessagesResponse,
 } from '@bazilion/api-types'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
@@ -32,6 +40,19 @@ let agentId: string
 vi.mock('../../src/lib/ctx.ts', () => ({
   getCtx: () => ({ db: env.db, paths: env.paths, authToken: token }),
 }))
+// What happens while the daemon answers a page with a conversation: between reading its messages
+// and sending them, where the secrets to keep out of them are read.
+let whileAnswering: (() => void) | null = null
+vi.mock('../../src/runtime/worker/runtime.ts', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../src/runtime/worker/runtime.ts')>()
+  return {
+    ...actual,
+    envSecretValues: (...args: Parameters<typeof actual.envSecretValues>) => {
+      whileAnswering?.()
+      return actual.envSecretValues(...args)
+    },
+  }
+})
 beforeEach(() => {
   env = makeTestEnv()
   token = webTokens.create(env.db, 'test', { kind: 'bootstrap' }).token
@@ -43,6 +64,7 @@ beforeEach(() => {
   agentId = spawnAgent(env.db, env.paths, { profileId: 'test', teamId: env.teamId }).id
 })
 afterEach(() => {
+  whileAnswering = null
   unregisterAgent(agentId)
   env.cleanup()
 })
@@ -213,6 +235,56 @@ test('the window is the one a turn gives Pi: its catalog, or one set for a local
   expect(turnContextWindow('lmstudio:test', 32_768)).toBe(32_768)
   expect(turnContextWindow('lmstudio:test', null)).toBeNull()
   expect(turnContextWindow('not a model', null)).toBeNull()
+})
+
+test('a message a turn writes while the page is answered is not lost: the page is told the head from before', async () => {
+  const response = await request('/conversations', 'POST', {})
+  const conversation = (await response.json()) as Conversation
+  const file = join(env.paths.agentDir(agentId), 'sessions', `${conversation.id}.jsonl`)
+  const line = (id: string, parentId: string | null, message: Record<string, unknown>) =>
+    `${JSON.stringify({ type: 'message', id, parentId, timestamp: new Date(AT).toISOString(), message })}\n`
+  const says = (text: string) => ({
+    role: 'assistant',
+    content: [{ type: 'text', text }],
+    provider: 'lmstudio',
+    model: 'test',
+    usage: usage(1_000),
+    stopReason: 'stop',
+    timestamp: AT,
+  })
+  appendFileSync(
+    file,
+    line('u1', null, { role: 'user', content: 'Track the checklist.', timestamp: AT }) +
+      line('a1', 'u1', says('Here is where it stands.')),
+  )
+  const before = statSync(file).size
+  // The worker of a turn started elsewhere, another process, writes the turn's last message
+  // after the daemon read the conversation and before it answers.
+  whileAnswering = () => {
+    whileAnswering = null
+    appendFileSync(file, line('a2', 'a1', says('The checklist is two-thirds done.')))
+  }
+  const body = (await (
+    await request('/sessions/messages?part=latest')
+  ).json()) as SessionMessagesResponse
+  expect(whileAnswering).toBeNull()
+  expect(body.messages.map((message) => message.content)).toEqual([
+    'Track the checklist.',
+    'Here is where it stands.',
+  ])
+  // It is told the conversation as long as it was before its messages were read, not as long
+  // as it is now: at its next look it finds the head moved, and asks for what follows.
+  expect(body.head.size).toBe(before)
+  const head = (await (await request('/sessions/head')).json()) as SessionHeadResponse
+  expect(head.size).toBeGreaterThan(body.head.size)
+  const more = (await (
+    await request(`/sessions/messages?part=latest&after=2&at=${body.messages[1]?.at}`)
+  ).json()) as SessionMessagesResponse
+  expect(more.from).toBe(2)
+  expect(more.messages.map((message) => message.content)).toEqual([
+    'The checklist is two-thirds done.',
+  ])
+  expect(more.head.size).toBe(head.size)
 })
 
 test("a conversation's pictures are where the daemon serves them, never inside its history", async () => {

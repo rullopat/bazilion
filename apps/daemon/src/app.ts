@@ -59,8 +59,9 @@ export function createApp(): Hono {
     if (!c.res.headers.has('cache-control')) c.res.headers.set('cache-control', 'no-store')
   })
   // A change made through the API (the web UI, the CLI, another tab) reaches the open pages at
-  // once: the live feed looks now, not at its next check up to a second later, by which time a
-  // change and its undoing (a Team moved and moved back) would have cancelled out unseen.
+  // once: the live feed hears now, not at its next check up to a second later, and counts a
+  // change of the lists then, so that a change and its undoing (a Team moved and moved back)
+  // do not cancel out unseen (`LiveFeed.roster`).
   app.use('/api/*', async (c, next) => {
     await next()
     if (c.req.method !== 'GET' && c.req.method !== 'HEAD') signalLiveChange()

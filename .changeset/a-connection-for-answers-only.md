@@ -1,0 +1,5 @@
+---
+"bazilion": minor
+---
+
+Added: **a connection can let an Agent only answer.** Between two Agents a connection was for any message or absent, so an Agent that was asked something could either not answer at all or write whenever it liked. In the Connections view, select the pair or the Agent and tick **… only answers …** (or `bazilion team policy allow <team> <from> <to> --answers-only`): that Agent then writes to the other only in reply to a message the other sent it, once for each message, and never first. It holds in a Team where everyone can message everyone as well as in one set to Connections only, towards other Teams too, and Team templates keep it. Only what the other Agent sends from then on can be answered, so the rule starts clean in a Team with a past. The Agent that asks stays free to write. Both Agents are told, a refused message says why, and the map shows such a connection with an open arrowhead. The connections you have are unchanged: each allows any message, as before.

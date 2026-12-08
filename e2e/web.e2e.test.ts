@@ -83,6 +83,15 @@ beforeAll(async () => {
           { text: [WRITTEN_OUT, WRITTEN_OUT, WRITTEN_OUT].join('\n\n'), every: 15, words: 8 },
         ],
       },
+      // Written for most of a minute, a few lines a second: time for a reader to do several
+      // things while it is written, on a slow machine too. The tests that ask for it do not
+      // wait for its end.
+      {
+        match: /write the plan out for a while/i,
+        steps: () => [
+          { text: Array.from({ length: 8 }, () => WRITTEN_OUT).join('\n\n'), every: 60, words: 8 },
+        ],
+      },
       // A step with thirty lines to show when it is opened.
       {
         match: /count to thirty/i,
@@ -1232,6 +1241,62 @@ const LEFT = `(() => {
   return log.scrollHeight - log.scrollTop - log.clientHeight
 })()`
 
+/** The timeline's rail as it stands in the window: its handle, its marks, and the conversation. */
+interface Rail {
+  /** The middle of the rail, across. */
+  x: number
+  top: number
+  bottom: number
+  handle: { top: number; bottom: number }
+  marks: { top: number; bottom: number }[]
+  scrollTop: number
+  total: number
+  view: number
+}
+const RAIL = `(() => {
+  const handle = document.querySelector('[data-timeline-handle]')
+  const rail = handle.parentElement
+  const log = document.querySelector('[role="log"]')
+  const box = rail.getBoundingClientRect()
+  const at = handle.getBoundingClientRect()
+  return {
+    x: box.left + box.width / 2,
+    top: box.top,
+    bottom: box.bottom,
+    handle: { top: at.top, bottom: at.bottom },
+    marks: Array.from(rail.querySelectorAll('button')).map((mark) => {
+      const around = mark.getBoundingClientRect()
+      return { top: around.top, bottom: around.bottom }
+    }),
+    scrollTop: log.scrollTop,
+    total: log.scrollHeight,
+    view: log.clientHeight,
+  }
+})()`
+const middleOf = (rail: Rail) => (rail.handle.top + rail.handle.bottom) / 2
+/** How far of its way along the rail the handle has gone, from 0 to 1. */
+const wayOf = (rail: Rail) =>
+  (rail.handle.top - rail.top) / (rail.bottom - rail.top - (rail.handle.bottom - rail.handle.top))
+/**
+ * A height of the rail between two others that is on no mark, with room around it: the middle
+ * of the widest stretch the marks leave free there.
+ */
+function besideTheMarks(rail: Rail, from: number, to: number): number {
+  let best = { from: 0, to: 0 }
+  let start: number | null = null
+  for (let y = Math.ceil(from); y <= Math.floor(to) + 1; y++) {
+    const free =
+      y <= Math.floor(to) && !rail.marks.some((mark) => y >= mark.top - 2 && y <= mark.bottom + 2)
+    if (free && start === null) start = y
+    if (!free && start !== null) {
+      if (y - 1 - start > best.to - best.from) best = { from: start, to: y - 1 }
+      start = null
+    }
+  }
+  if (best.to - best.from < 2) throw new Error('the marks leave no place free on the rail there')
+  return Math.round((best.from + best.to) / 2)
+}
+
 test('a reader at the end stays there while a long reply is written, and is offered no way down', async () => {
   await withWriter('Scribe', async ({ session, page, log, way, say }) => {
     // Looked at while the reply is written. In every frame: is the way down offered? The reader
@@ -1357,6 +1422,149 @@ test('a reader who goes up while a reply is written is not taken back down, and 
   })
 })
 
+test('the handle of the timeline while a reply is written: held at the end the reader follows on, dragged up they are not taken back down, and taken on the way to the end they stay where they took it', async () => {
+  await withWriter('Scrivener', async ({ session, page, log, way, say }) => {
+    await say('Write the plan out for a while.')
+    // Well into the reply, and following it.
+    await pw
+      .poll(() => log.evaluate((el) => el.scrollHeight / el.clientHeight), { timeout: 60_000 })
+      .toBeGreaterThan(2)
+    await pw(way).toHaveCount(0)
+    const railNow = () => page.evaluate(RAIL) as Promise<Rail>
+    const frame = () =>
+      page.evaluate('new Promise((done) => requestAnimationFrame(() => done(null)))')
+    const sizes = () => log.evaluate((el) => ({ top: el.scrollTop, total: el.scrollHeight }))
+    const left = () => page.evaluate(LEFT) as Promise<number>
+    const view = await log.evaluate((el) => el.clientHeight)
+    /**
+     * Until more was written since `then` than counts as the end, with what `meanwhile` does in
+     * between. The reply lasts long enough for all of it; a test that outlives it says so.
+     */
+    const written = async (then: { total: number }, meanwhile?: () => Promise<void>) => {
+      const until = Date.now() + 15_000
+      while ((await sizes()).total < then.total + 80) {
+        if (Date.now() > until) throw new Error('nothing more is written: the reply is over')
+        await (meanwhile ? meanwhile() : page.waitForTimeout(50))
+      }
+    }
+    /** A hand that is never quite still: a pixel up and back, around a height of the rail. */
+    const tremble = (x: number, y: number) => {
+      let up = false
+      return async () => {
+        up = !up
+        await page.mouse.move(x, up ? y - 1 : y)
+        await page.waitForTimeout(40)
+      }
+    }
+
+    // The handle is at the end of the rail. Taken there and held by a hand that trembles, while
+    // more is written: the reader is at the end all along, and is offered no way down.
+    const rail = await railNow()
+    const grip = rail.handle.bottom - 6
+    /** How far the conversation goes for a pixel of the handle, as the rail stood when taken. */
+    const each =
+      (rail.total - rail.view) / (rail.bottom - rail.top - (rail.handle.bottom - rail.handle.top))
+    await page.mouse.move(rail.x, grip)
+    await page.mouse.down()
+    await written(await sizes(), tremble(rail.x, grip))
+    await page.mouse.move(rail.x, grip)
+    await pw.poll(left).toBeLessThan(2)
+    await pw(way).toHaveCount(0)
+
+    // Dragged up, a few pixels in each frame, while the reply is drawn again in each.
+    for (let step = 1; step <= 24; step++) {
+      await page.mouse.move(rail.x, grip - step * 5)
+      await frame()
+    }
+    // They have left the end: the way down is offered. Held still, the handle keeps the
+    // conversation where it is, while what is written goes on below.
+    await pw(way).toBeVisible()
+    const held = await sizes()
+    await written(held)
+    expect(Math.abs((await sizes()).top - held.top)).toBeLessThan(2)
+    // And held by a hand that trembles: the conversation moves by that pixel's worth, not by
+    // what is written meanwhile.
+    const trembling = await sizes()
+    await written(trembling, tremble(rail.x, grip - 120))
+    await page.mouse.move(rail.x, grip - 120)
+    await frame()
+    expect(Math.abs((await sizes()).top - trembling.top)).toBeLessThan(each + 2)
+    // Dragged to the top of the rail and let go: the start of the conversation.
+    await page.mouse.move(rail.x, 2, { steps: 4 })
+    await pw.poll(() => log.evaluate((el) => el.scrollTop)).toBe(0)
+    await page.mouse.up()
+
+    // The round button takes them to the end, which the conversation follows from the press
+    // on. Two presses sent together, so that the second finds the conversation on its way.
+    const hand = await session.context.newCDPSession(page)
+    const mouse = (type: string, x: number, y: number) =>
+      hand.send('Input.dispatchMouseEvent', {
+        type: type as 'mousePressed',
+        x,
+        y,
+        button: type === 'mouseMoved' ? 'none' : 'left',
+        buttons: type === 'mousePressed' ? 1 : 0,
+        clickCount: type === 'mouseMoved' ? 0 : 1,
+      })
+    const theButtonThen = async (x: number, y: number) => {
+      const button = await way.boundingBox()
+      if (!button) throw new Error('no way down is offered')
+      const onButton = [button.x + button.width / 2, button.y + button.height / 2] as const
+      await Promise.all([
+        mouse('mouseMoved', ...onButton),
+        mouse('mousePressed', ...onButton),
+        mouse('mouseReleased', ...onButton),
+        mouse('mouseMoved', x, y),
+        mouse('mousePressed', x, y),
+        mouse('mouseReleased', x, y),
+      ])
+      await page.mouse.move(0, 0)
+    }
+    /** Where the reader is stays where it is while more is written, far from the end. */
+    const theyStay = async () => {
+      await page.waitForTimeout(250)
+      const put = await sizes()
+      await written(put)
+      expect(Math.abs((await sizes()).top - put.top)).toBeLessThan(2)
+      expect(await left()).toBeGreaterThan(view)
+      await pw(way).toBeVisible()
+    }
+
+    // On its way, the handle is pressed where it is, on no mark, and let go: the conversation
+    // stops there, near its start, and that is where they are.
+    const atTop = await railNow()
+    await theButtonThen(
+      atTop.x,
+      besideTheMarks(atTop, atTop.handle.top + 8, atTop.handle.bottom - 2),
+    )
+    await theyStay()
+    expect((await sizes()).top, 'stopped near the start').toBeLessThan(view)
+
+    // On its way again, the rail is pressed below the handle: the handle comes to the pointer,
+    // short of the end, and that is where they are.
+    const again = await railNow()
+    const below = Math.round(again.handle.bottom + 60)
+    expect(below, 'room on the rail below the handle').toBeLessThan(again.bottom - 60)
+    await theButtonThen(again.x, below)
+    await pw
+      .poll(async () => {
+        const now = await railNow()
+        return now.handle.top <= below && below <= now.handle.bottom
+      })
+      .toBe(true)
+    await theyStay()
+
+    // Pressed and left alone, the button takes them to the end, which they follow again.
+    await way.click()
+    await page.mouse.move(0, 0)
+    await pw.poll(left, { timeout: 10_000 }).toBeLessThan(2)
+    await written(await sizes())
+    await pw.poll(left).toBeLessThan(2)
+    await pw(way).toHaveCount(0)
+    expect(session.problems).toEqual([])
+  })
+})
+
 test('what a reader opens at the end of a conversation stays where it is, and they are offered the way down', async () => {
   await withWriter(
     'Teller',
@@ -1389,6 +1597,26 @@ test('what a reader opens at the end of a conversation stays where it is, and th
       // Closed again, they are at the end as before, with nothing offered.
       await opened.click()
       await pw(step).toHaveCount(1)
+      await pw(way).toHaveCount(0)
+      expect(await page.evaluate(LEFT)).toBeLessThan(2)
+
+      // Opened again, and something sent before the page has drawn anything in between, as a
+      // busy computer has it: what they sent is at the end, and they with it. The step they
+      // opened a moment before is no reason to leave their own message below them.
+      await page.getByPlaceholder('Message Teller').fill('Thanks, that is all.')
+      await page.evaluate(`(() => {
+        document.querySelector('[role="log"] li > button[aria-expanded="false"]').click()
+        document
+          .querySelector('textarea[placeholder="Message Teller"]')
+          .dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))
+      })()`)
+      await pw(log).toContainText('Noted. Tell me what you would like me to do next.', {
+        timeout: 20_000,
+      })
+      await pw(log).toHaveAttribute('aria-busy', 'false', { timeout: 20_000 })
+      await pw(opened).toHaveCount(1)
+      await page.waitForTimeout(300)
+      await pw(page.getByRole('button', { name: /new message/ })).toHaveCount(0)
       await pw(way).toHaveCount(0)
       expect(await page.evaluate(LEFT)).toBeLessThan(2)
       expect(session.problems).toEqual([])
@@ -1790,6 +2018,133 @@ test('connecting two teammates of an open Team asks to switch it to Connections 
   const policy = await instance.api<{ mode: string }>('/api/teams/research/policy')
   expect(policy.mode).toBe('open')
   expect(session.problems).toEqual([])
+})
+
+test('a connection is made one for answers only beside the table, and saved it refuses a first message', async () => {
+  // A Team of its own, where only connections count: one Agent asks, the other is to answer.
+  await instance.api('/api/teams', { method: 'POST', body: { id: 'desk', name: 'Desk' } })
+  const add = async (name: string) =>
+    (
+      await instance.api<{ agent: { id: string } }>('/api/agents', {
+        body: { profileId: 'default', name, teamId: 'desk' },
+      })
+    ).agent.id
+  const asker = await add('Asker')
+  const answerer = await add('Answerer')
+  try {
+    await instance.api('/api/teams/desk/policy', {
+      method: 'PATCH',
+      body: { mode: 'restricted', edges: [{ from: asker, to: answerer }] },
+    })
+    const session = await open()
+    const page = session.page
+    await session.go(`/?agent=${asker}&view=connections`, 1500)
+    await page
+      .getByRole('group', { name: 'Show as' })
+      .getByRole('button', { name: 'Table' })
+      .click()
+    // A cell connects, and its pair is what the view is about: each direction with its tick.
+    await page.getByRole('button', { name: 'Allow Answerer to Asker' }).click()
+    const about = page.getByRole('complementary', { name: 'About the selection' })
+    const only = about.getByRole('checkbox', { name: 'Answerer only answers Asker' })
+    await pw(only).not.toBeChecked()
+    await only.check()
+    await pw(about).toContainText('One message for each message Asker sent, and none first.')
+    await pw(about).not.toContainText('nothing to answer')
+    const cell = page.getByRole('button', { name: 'Deny Answerer to Asker, answers only' })
+    await pw(cell).toHaveAttribute('title', 'Answers only: Answerer to Asker')
+    // Two Agents that only answer each other never start: the view says so, of both.
+    const other = about.getByRole('checkbox', { name: 'Asker only answers Answerer' })
+    await other.check()
+    await pw(about.getByText('there is nothing to answer')).toHaveCount(2)
+    await other.uncheck()
+    await pw(about.getByText('there is nothing to answer')).toHaveCount(0)
+
+    await page.getByRole('button', { name: 'Save', exact: true }).click()
+    const saved = () =>
+      instance.api<{ edges: Array<{ from: string; to: string; answersOnly?: boolean }> }>(
+        '/api/teams/desk/policy',
+      )
+    await pw.poll(async () => (await saved()).edges.length, { timeout: 5_000 }).toBe(2)
+    expect((await saved()).edges).toEqual(
+      expect.arrayContaining([
+        { from: asker, to: answerer },
+        { from: answerer, to: asker, answersOnly: true },
+      ]),
+    )
+    // On the map the pair is one line, selected as it was in the table, with the same ticks.
+    await page.getByRole('group', { name: 'Show as' }).getByRole('button', { name: 'Map' }).click()
+    await pw(about.getByRole('checkbox', { name: 'Answerer only answers Asker' })).toBeChecked()
+
+    // Saved, it acts: the Answerer writes first to nobody, and answers what it was asked, once.
+    const send = (from: string, to: string, text: string, replyTo?: string) =>
+      instance.api<{ id: string }>(`/api/agents/${to}/messages`, {
+        body: { from, payload: { text }, ...(replyTo ? { replyTo } : {}) },
+      })
+    await expect(send(answerer, asker, 'May I start?')).rejects.toThrow(
+      /403 .*Answerer can only answer Asker/,
+    )
+    const asked = await send(asker, answerer, 'How far is the report?')
+    await send(answerer, asker, 'Half done.', asked.id)
+    await expect(send(answerer, asker, 'And one more thing.', asked.id)).rejects.toThrow(
+      /403 .*has answered message/,
+    )
+
+    // The Team's Connections tab says it of both: whom the Asker writes to, and that the
+    // Answerer only answers.
+    await session.go(`/?agent=${asker}&panel=connections`, 1500)
+    await pw(page.getByTitle('Asker can message Answerer, which only answers')).toHaveText([
+      'Answerer',
+      'only answers Asker',
+    ])
+
+    // In a Team where everyone can message everyone no connection is needed, and the tick is
+    // there all the same: it asks for no switch of the Team, and it holds.
+    await instance.api('/api/teams/desk/policy', {
+      method: 'PATCH',
+      body: { mode: 'open', edges: [] },
+    })
+    await session.go(`/?agent=${asker}&view=connections`, 1500)
+    await page
+      .getByRole('group', { name: 'Show as' })
+      .getByRole('button', { name: 'Table' })
+      .click()
+    await page.getByRole('button', { name: 'Answerer', exact: true }).first().click()
+    const free = about.getByRole('switch', { name: /Answerer.*Asker/ })
+    await pw(free).toContainText('No connection needed')
+    await about.getByRole('checkbox', { name: 'Answerer only answers Asker' }).check()
+    await pw(free).toContainText('Answers only')
+    await pw(about).toContainText('One message for each message Asker sent, and none first.')
+    await pw(about).not.toContainText('nothing to answer')
+    await pw(page.getByRole('dialog')).toHaveCount(0)
+    await page.getByRole('button', { name: 'Save', exact: true }).click()
+    await pw
+      .poll(async () => (await saved()).edges, { timeout: 5_000 })
+      .toEqual([{ from: answerer, to: asker, answersOnly: true }])
+    expect((await instance.api<{ mode: string }>('/api/teams/desk/policy')).mode).toBe('open')
+    // What the Asker sent before is not there to answer: the rule starts when it is set.
+    await expect(send(answerer, asker, 'About the report again.', asked.id)).rejects.toThrow(
+      /403 .*before that was so/,
+    )
+    await expect(send(answerer, asker, 'May I start?')).rejects.toThrow(
+      /403 .*Answerer can only answer Asker/,
+    )
+    const again = await send(asker, answerer, 'And the rest?')
+    await send(answerer, asker, 'Tomorrow.', again.id)
+    await session.go(`/?agent=${asker}&panel=connections`, 1500)
+    await pw(page.getByTitle('Asker can message Answerer, which only answers')).toHaveText([
+      'Answerer',
+      'only answers Asker',
+    ])
+    await pw(page.getByText('Everyone else in the Team')).toHaveCount(1)
+    expect(session.problems).toEqual([])
+  } finally {
+    await instance.api(`/api/agents/${asker}/cancel`, { method: 'POST' }).catch(() => {})
+    await instance.api(`/api/agents/${answerer}/cancel`, { method: 'POST' }).catch(() => {})
+    await removeAgent(asker)
+    await removeAgent(answerer)
+    await instance.api('/api/teams/desk', { method: 'DELETE' }).catch(() => {})
+  }
 })
 
 test("a Team's overview shows its day so far", async () => {
@@ -2656,6 +3011,116 @@ test('the timeline at the right of a conversation marks your messages, the days 
       return top >= 0 && (top < 40 || (await left()) < 40)
     }
 
+    // It is the conversation's scroll bar, and the only one: the browser draws none beside it.
+    const barOfTheBrowser = () =>
+      page.evaluate(`getComputedStyle(document.querySelector('[role="log"]')).scrollbarWidth`)
+    expect(await barOfTheBrowser()).toBe('none')
+    const way = page.getByRole('button', { name: 'Go to the latest message' })
+    const railNow = () => page.evaluate(RAIL) as Promise<Rail>
+    const atEnd = await railNow()
+    expect(await left()).toBeLessThan(40)
+    // At the end the handle is at the end of the rail, as long as the view's share of it all.
+    expect(Math.abs(atEnd.handle.bottom - atEnd.bottom)).toBeLessThan(1.5)
+    const length = atEnd.handle.bottom - atEnd.handle.top
+    expect(
+      Math.abs(length / (atEnd.bottom - atEnd.top) - atEnd.view / atEnd.total),
+      'the handle is the share of the conversation that is in view',
+    ).toBeLessThan(0.01)
+    // A press on the rail beside the handle and the marks brings the handle there, by its
+    // middle, and the conversation with it.
+    const beside = besideTheMarks(atEnd, atEnd.top + length / 2 + 4, atEnd.handle.top - 4)
+    await page.getByPlaceholder('Message Almanac').focus()
+    const focused = await page.evaluate(FOCUSED_ON)
+    // Pointing there says nothing: no mark is under the pointer, and none would be chosen.
+    await page.mouse.move(atEnd.x, beside)
+    await page.waitForTimeout(150)
+    await pw(rail).toHaveText('')
+    await page.mouse.click(atEnd.x, beside)
+    await pw.poll(async () => Math.abs(middleOf(await railNow()) - beside)).toBeLessThan(2)
+    const brought = await railNow()
+    expect(
+      Math.abs(brought.scrollTop / (brought.total - brought.view) - wayOf(brought)),
+      'the conversation has gone as much of its way as the handle of its own',
+    ).toBeLessThan(0.01)
+    await pw(way).toBeVisible()
+    // Held, it is dragged: it stays under the pointer, a move at a time.
+    await page.mouse.move(atEnd.x, beside)
+    await page.mouse.down()
+    for (let step = 1; step <= 6; step++) await page.mouse.move(atEnd.x, beside + step * 4)
+    await pw.poll(async () => Math.abs(middleOf(await railNow()) - (beside + 24))).toBeLessThan(2)
+    const dragged = await railNow()
+    expect(dragged.scrollTop).toBeGreaterThan(brought.scrollTop)
+    expect(
+      Math.abs(dragged.scrollTop / (dragged.total - dragged.view) - wayOf(dragged)),
+    ).toBeLessThan(0.01)
+    // Dragged past the end of the rail, it is the end of the conversation, where no way down is
+    // offered; let go, it stays.
+    await page.mouse.move(atEnd.x, atEnd.bottom + 80, { steps: 4 })
+    await pw.poll(left).toBeLessThan(2)
+    await pw(way).toHaveCount(0)
+    await page.mouse.up()
+    expect(await left()).toBeLessThan(2)
+    // Neither took the focus from where it was, in the message being written.
+    expect(await page.evaluate(FOCUSED_ON)).toBe(focused)
+    // The wheel over the bar scrolls the conversation, as over a browser's: over the rail, and
+    // over the air the column leaves below it.
+    await page.mouse.move(atEnd.x, beside)
+    const wheeled = await log.evaluate((el) => el.scrollTop)
+    await page.mouse.wheel(0, -150)
+    await pw.poll(() => log.evaluate((el) => el.scrollTop)).toBe(wheeled - 150)
+    await page.mouse.move(atEnd.x, atEnd.bottom + 6)
+    await page.mouse.wheel(0, -50)
+    await pw.poll(() => log.evaluate((el) => el.scrollTop)).toBe(wheeled - 200)
+    await page.mouse.wheel(0, 400)
+    await pw.poll(left).toBeLessThan(2)
+    await page.mouse.move(0, 0)
+    // A turn elsewhere adds a message of yours and a short answer at the end. Its mark comes
+    // no further up than it is: choosing it moves nothing, and the reader has not left the
+    // end, so what comes in next is followed.
+    const messagesNow = () => log.locator('[data-message]').count()
+    const messages = await messagesNow()
+    await instance.chat(almanac.id, 'A note for later: the printer wants the files by Friday.')
+    await pw.poll(messagesNow, { timeout: 10_000 }).toBe(messages + 2)
+    await pw.poll(left).toBeLessThan(2)
+    await pw(marks).toHaveCount(await log.locator('[data-mark]').count())
+    const latest = marks.nth(await markOf(log.locator('[data-mark="turn"]').last()))
+    const latestAt = await latest.boundingBox()
+    if (!latestAt) throw new Error('no mark')
+    await page.mouse.click(latestAt.x + latestAt.width / 2, latestAt.y + latestAt.height / 2)
+    await page.mouse.move(0, 0)
+    await page.waitForTimeout(300)
+    expect(await left(), 'the latest message comes no further up').toBeLessThan(2)
+    await instance.chat(almanac.id, 'And one more: the cover is approved.')
+    await pw.poll(messagesNow, { timeout: 10_000 }).toBe(messages + 4)
+    await pw.poll(left).toBeLessThan(2)
+    await pw(page.getByRole('button', { name: /new messages?$/ })).toHaveCount(0)
+    await pw(way).toHaveCount(0)
+    // In a window so low that the view's share of the rail is a few pixels, the handle is kept
+    // long enough to take hold of, and still goes from one end of the conversation to the other.
+    await page.setViewportSize({ width: 1280, height: 420 })
+    await pw
+      .poll(async () => {
+        const low = await railNow()
+        return (low.view / low.total) * (low.bottom - low.top)
+      })
+      .toBeLessThan(12)
+    await pw.poll(left).toBeLessThan(2)
+    const low = await railNow()
+    expect(low.bottom - low.top, 'a rail with room for its handle to move').toBeGreaterThan(60)
+    expect(Math.round(low.handle.bottom - low.handle.top)).toBe(24)
+    await page.mouse.move(low.x, low.handle.top + 12)
+    await page.mouse.down()
+    await page.mouse.move(low.x, low.top - 30, { steps: 3 })
+    await pw.poll(() => log.evaluate((el) => el.scrollTop)).toBe(0)
+    expect(Math.abs((await railNow()).handle.top - low.top)).toBeLessThan(1.5)
+    await page.mouse.move(low.x, low.bottom + 30, { steps: 3 })
+    await pw.poll(left).toBeLessThan(2)
+    expect(Math.abs((await railNow()).handle.bottom - low.bottom)).toBeLessThan(1.5)
+    await page.mouse.up()
+    await page.mouse.move(0, 0)
+    await page.setViewportSize({ width: 1280, height: 700 })
+    await pw.poll(left).toBeLessThan(40)
+
     // Pointing at a mark says which message it is; choosing it goes there, from the end at once.
     const third = log.locator('[data-mark="turn"]').nth(2)
     const words = (await third.locator('[data-mark-text]').innerText()).split('\n')[0] ?? ''
@@ -2670,6 +3135,23 @@ test('the timeline at the right of a conversation marks your messages, the days 
     await pw.poll(() => arrived(third), { timeout: 5_000 }).toBe(true)
     await page.mouse.move(0, 0)
     await pw(rail).not.toContainText(words)
+    // The message is in view now, so its mark is under the handle. A press that leaves the
+    // mark has the handle, and chooses nothing when it is let go: the conversation goes down
+    // with it, and stays.
+    expect((await railNow()).handle.top).toBeLessThan(at.y + at.height / 2)
+    const chosen = await log.evaluate((el) => el.scrollTop)
+    await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2)
+    await page.mouse.down()
+    await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2 + 30, { steps: 5 })
+    await pw.poll(() => log.evaluate((el) => el.scrollTop)).toBeGreaterThan(chosen + 20)
+    await page.mouse.up()
+    const letGo = await log.evaluate((el) => el.scrollTop)
+    await page.waitForTimeout(400)
+    expect(await log.evaluate((el) => el.scrollTop)).toBe(letGo)
+    // Let go on the mark it came down on, it is a choice of it, as before.
+    await page.mouse.click(at.x + at.width / 2, at.y + at.height / 2)
+    await pw.poll(() => arrived(third), { timeout: 5_000 }).toBe(true)
+    await page.mouse.move(0, 0)
 
     // By keyboard: the Tab key stops at the mark last chosen, the arrows go from mark to mark,
     // and a mark that has the focus says what it is.
@@ -2709,6 +3191,8 @@ test('the timeline at the right of a conversation marks your messages, the days 
     await pw(item).toHaveAttribute('aria-checked', 'true')
     await item.click()
     await pw(rail).toHaveCount(0)
+    // Without its timeline the conversation has the browser's bar again.
+    expect(await barOfTheBrowser()).toBe('auto')
     const kept = async () =>
       (await session.context.cookies()).find((cookie) => cookie.name === 'bz_timeline')?.value
     expect(await kept()).toBe('off')
@@ -2724,6 +3208,7 @@ test('the timeline at the right of a conversation marks your messages, the days 
     // A phone has no room for it; a conversation that fits its view has nowhere to go.
     await page.setViewportSize({ width: 390, height: 844 })
     await pw(rail).toBeHidden()
+    expect(await barOfTheBrowser(), 'a phone scrolls with the bar of its browser').toBe('auto')
     await page.setViewportSize({ width: 1280, height: 700 })
     await pw(timeline).toBeVisible()
     await instance.api(`/api/agents/${almanac.id}/conversations`, { body: {} })

@@ -322,6 +322,81 @@ test('the Team templates there are go on making Teams that read About you', () =
   }
 })
 
+test('the connections there are go on allowing any message, in Teams and in templates', () => {
+  const path = join(home, 'bazilion.db')
+  writeUnversionedHome(path)
+  const seed = openDb(path)
+  seed.raw.exec(`
+    INSERT INTO agents (id, profile_id, name, status, team_id, created_at)
+      VALUES ('other', 'profile', 'Other', 'idle', 'team', 2);
+    INSERT INTO teams (id, name, created_at) VALUES ('closing', 'Closing', 2);
+    INSERT INTO team_policy_edges (team_id, source, target) VALUES
+      ('team', 'agent', 'other'), ('team', 'other', 'agent'), ('team', 'outside', 'agent'),
+      ('closing', 'left', 'outside');
+    INSERT INTO team_templates (id, name, user_md, policy_mode, created_at, updated_at)
+      VALUES ('review', 'Review', NULL, 'restricted', 1, 2);
+    INSERT INTO team_template_slots (template_id, position, profile_id, agent_name)
+      VALUES ('review', 0, 'profile', 'author'), ('review', 1, 'profile', 'reviewer');
+    INSERT INTO team_template_edges (template_id, source, target) VALUES
+      ('review', '0', '1'), ('review', '1', 'outside');
+    INSERT INTO messages (id, from_agent_id, to_agent_id, reply_to, causal_chain_id, payload, created_at)
+      VALUES ('asked', 'agent', 'other', NULL, 'asked', 'A question', 3),
+             ('answer', 'other', 'agent', 'asked', 'asked', 'Its answer', 4);
+  `)
+  seed.close()
+  const db = openDb(path)
+  try {
+    initSchema(db, { copyDir: join(home, 'upgrades') })
+    expect(db.raw.query('SELECT * FROM team_policy_edges ORDER BY source, target').all()).toEqual([
+      { team_id: 'team', source: 'agent', target: 'other', answers_only_since: null },
+      { team_id: 'closing', source: 'left', target: 'outside', answers_only_since: null },
+      { team_id: 'team', source: 'other', target: 'agent', answers_only_since: null },
+      { team_id: 'team', source: 'outside', target: 'agent', answers_only_since: null },
+    ])
+    expect(db.raw.query('SELECT * FROM team_template_edges ORDER BY source, target').all()).toEqual(
+      [
+        { template_id: 'review', source: '0', target: '1', answers_only: 0 },
+        { template_id: 'review', source: '1', target: 'outside', answers_only: 0 },
+      ],
+    )
+    // The tables were made anew: what they refuse, and what goes with a Team or a template, stays.
+    expect(() =>
+      db.raw.run(
+        "INSERT INTO team_policy_edges (team_id, source, target) VALUES ('team', 'agent', 'agent')",
+      ),
+    ).toThrow()
+    expect(() =>
+      db.raw.run(
+        "INSERT INTO team_policy_edges (team_id, source, target) VALUES ('team', 'agent', 'other')",
+      ),
+    ).toThrow()
+    expect(() =>
+      db.raw.run(
+        "INSERT INTO team_template_edges (template_id, source, target, answers_only) VALUES ('review', '0', 'outside', 2)",
+      ),
+    ).toThrow()
+    db.raw.run("DELETE FROM team_templates WHERE id = 'review'")
+    expect(db.raw.query('SELECT * FROM team_template_edges').all()).toEqual([])
+    // A Team's edges go with it.
+    db.raw.run("DELETE FROM teams WHERE id = 'closing'")
+    expect(db.raw.query("SELECT * FROM team_policy_edges WHERE team_id = 'closing'").all()).toEqual(
+      [],
+    )
+    // The answers there are are found by the message they answer.
+    expect(
+      db.raw
+        .query<{ detail: string }, []>(
+          "EXPLAIN QUERY PLAN SELECT 1 FROM messages WHERE reply_to = 'asked' AND from_agent_id = 'other' AND to_agent_id = 'agent'",
+        )
+        .all()
+        .map((row) => row.detail)
+        .join(' '),
+    ).toContain('messages_answers')
+  } finally {
+    db.close()
+  }
+})
+
 test("Bazilion's own settings keep their values under their BAZILION_ names", () => {
   const path = join(home, 'bazilion.db')
   writeUnversionedHome(path)
@@ -712,6 +787,9 @@ const SHIPPED_MIGRATIONS: Record<string, string> = {
     'afd7801e04d502b78fd4213bf2fc62caf673fbe0890445d23a78d4cd304f3ad7',
   // 0.77.0: the names 1.0 keeps (Attention kinds, the browser choice, approval, web search).
   '013-names-before-1-0.sql': '89c398743da0eb2fa494621704774030098d7f072821e2516c40f7e060972313',
+  // 0.84.0: a connection that lets its sender only answer.
+  '014-answers-only-connections.sql':
+    '710ef76cf2c2ce50d93f33d6d0acf4e858b534510c56a823221705aa44148221',
 }
 
 test('migrations that releases shipped are unchanged', () => {

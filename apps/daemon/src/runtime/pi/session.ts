@@ -421,6 +421,7 @@ function turnSurface(opts: TurnOptions, recall: RecallSource) {
     secretHost: opts.secretHost,
     secrets,
     readFile: shellTools.readFile,
+    browserFiles: { copy: shellTools.copyFile, dir: paths.browserUploadsDir },
     helperHost: opts.helperHost,
     workspaceHost: opts.workspaceHost,
     videoHost: opts.videoHost,

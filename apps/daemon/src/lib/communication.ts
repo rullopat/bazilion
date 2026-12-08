@@ -21,7 +21,11 @@ export interface SendAgentMessageInput {
   origin: string
 }
 
-/** Send one Agent-to-Agent message after its exchange and Team Policy allow it. */
+/**
+ * Send one Agent-to-Agent message after its exchange and Team Policy allow it. Policy is asked
+ * in the transaction that stores the message: along a connection for answers only, a message is
+ * answered once, and two answers at once are one after the other here.
+ */
 export function sendAgentMessage(db: BazilionDb, input: SendAgentMessageInput): Message {
   const outcome = db.raw.transaction(
     (): {
@@ -39,7 +43,7 @@ export function sendAgentMessage(db: BazilionDb, input: SendAgentMessageInput): 
         causality,
       })
       if (refused) return { refused }
-      const decision = mayMessage(db, input.from, input.to)
+      const decision = mayMessage(db, input.from, input.to, input.replyTo ?? null)
       if (!decision.allowed) return { denied: decision.reason }
       // An answer to a message that asked for none reaches its sender at its next turn: it starts
       // no turn of its own, so a courtesy reply costs the sender nothing.

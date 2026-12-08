@@ -8,7 +8,7 @@ import {
   type ToolDefinition,
 } from '@earendil-works/pi-coding-agent'
 import { type TSchema, Type } from 'typebox'
-import { readFromRoots } from '../safe-files.ts'
+import { copyFromRoots, readFromRoots } from '../safe-files.ts'
 import type { JobHost, JobOutputResult } from '../worker/ipc-protocol.ts'
 import { ExactValueStreamRedactor } from '../worker/runtime.ts'
 import {
@@ -77,6 +77,11 @@ export interface SessionShellTools {
    * and deliver_file.
    */
   readFile: (path: string, maxBytes?: number) => Buffer
+  /**
+   * The same file, copied whole to `destination`, a new file on the host: what is handed on
+   * then is the copy, which nothing the Agent runs can change. For browser_upload.
+   */
+  copyFile: (path: string, destination: string) => number
 }
 
 /**
@@ -216,6 +221,8 @@ export function createSessionShellTools(
     const fileTools = [hostApplyPatchTool(cwd)]
     const roots = [cwd, ...(options.inputsDir ? [options.inputsDir] : [])]
     const readFile = (path: string, maxBytes?: number) => readFromRoots(path, roots, cwd, maxBytes)
+    const copyFile = (path: string, destination: string) =>
+      copyFromRoots(path, roots, cwd, destination)
     const base = createBashToolDefinition(cwd, {
       operations: redactedOutput(createLocalBashOperations(), options.redact ?? []),
     })
@@ -233,6 +240,7 @@ export function createSessionShellTools(
       ),
       fileTools,
       readFile,
+      copyFile,
     }
   }
 
@@ -273,6 +281,8 @@ export function createSessionShellTools(
       dockerApplyPatchTool(workdir, containerPaths),
     ],
     readFile: (path, maxBytes) => containerPaths().readFile(posix.resolve(workdir, path), maxBytes),
+    copyFile: (path, destination) =>
+      containerPaths().copyFile(posix.resolve(workdir, path), destination),
     bash: withBackground(
       gatedBash as unknown as ToolDefinition,
       options.jobHost,

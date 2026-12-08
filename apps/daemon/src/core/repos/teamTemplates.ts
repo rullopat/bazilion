@@ -66,11 +66,15 @@ function toTemplate(db: BazilionDb, row: RawTemplate): TeamTemplate {
       }),
     )
   const edges = db.raw
-    .query<{ source: string; target: string }, [string]>(
-      'SELECT source, target FROM team_template_edges WHERE template_id = ? ORDER BY source, target',
+    .query<{ source: string; target: string; answers_only: number }, [string]>(
+      'SELECT source, target, answers_only FROM team_template_edges WHERE template_id = ? ORDER BY source, target',
     )
     .all(row.id)
-    .map((edge) => ({ from: endpoint(edge.source), to: endpoint(edge.target) }))
+    .map((edge) => ({
+      from: endpoint(edge.source),
+      to: endpoint(edge.target),
+      ...(edge.answers_only === 1 ? { answersOnly: true } : {}),
+    }))
   return {
     id: row.id,
     name: row.name,
@@ -179,8 +183,8 @@ function writeRoster(db: BazilionDb, id: string, body: TemplateBody): void {
   })
   for (const edge of body.edges) {
     db.raw.run(
-      'INSERT OR IGNORE INTO team_template_edges (template_id, source, target) VALUES (?, ?, ?)',
-      [id, String(edge.from), String(edge.to)],
+      'INSERT OR IGNORE INTO team_template_edges (template_id, source, target, answers_only) VALUES (?, ?, ?, ?)',
+      [id, String(edge.from), String(edge.to), edge.answersOnly ? 1 : 0],
     )
   }
 }
@@ -203,21 +207,32 @@ function parseBody(db: BazilionDb, raw: unknown, keepsAboutYou = true): Template
     throw new InvalidTeamTemplateError('readsAboutYou must be true or false')
   }
   const slots = arrayField(raw.slots, 'slots').map((value, index) => parseSlot(db, value, index))
-  const edges = arrayField(raw.edges, 'edges').map((value, index) => {
+  // One edge for each direction of a pair: given twice, it would have to say the same.
+  const said = new Map<string, boolean>()
+  const edges = arrayField(raw.edges, 'edges').map((value, index): TeamTemplateEdge => {
     if (!isRecord(value)) throw new InvalidTeamTemplateError(`edge ${index} must be an object`)
-    const edge = {
-      from: parseEndpoint(value.from, slots.length),
-      to: parseEndpoint(value.to, slots.length),
-    }
-    if (edge.from === null || edge.to === null) {
+    const from = parseEndpoint(value.from, slots.length)
+    const to = parseEndpoint(value.to, slots.length)
+    if (from === null || to === null) {
       throw new InvalidTeamTemplateError(
         `edge ${index}: endpoints are slot positions (0-${slots.length - 1}) or "${OUTSIDE_TEAM}"`,
       )
     }
-    if (edge.from === edge.to) {
+    if (from === to) {
       throw new InvalidTeamTemplateError(`edge ${index} must join two different endpoints`)
     }
-    return edge as TeamTemplateEdge
+    if (value.answersOnly !== undefined && typeof value.answersOnly !== 'boolean') {
+      throw new InvalidTeamTemplateError(`edge ${index}: answersOnly must be true or false`)
+    }
+    const answersOnly = value.answersOnly === true
+    const pair = JSON.stringify([from, to])
+    if (said.has(pair) && said.get(pair) !== answersOnly) {
+      throw new InvalidTeamTemplateError(
+        `edge ${index} is given twice: once for any message and once for answers only`,
+      )
+    }
+    said.set(pair, answersOnly)
+    return { from, to, ...(answersOnly ? { answersOnly } : {}) }
   })
   return { name, userMd: raw.userMd ?? null, policyMode, readsAboutYou, slots, edges }
 }

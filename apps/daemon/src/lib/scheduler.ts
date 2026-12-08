@@ -45,6 +45,7 @@ import type {
 import {
   agentRepo,
   type BazilionDb,
+  messageReach,
   messageRepo,
   type Paths,
   triggerDispatchRepo,
@@ -257,6 +258,8 @@ function buildInboxPrompt(
   messages: Message[],
   fromNames: Map<string, string>,
   soFar: string | null = null,
+  /** The senders Team Policy lets this Agent only answer. */
+  onlyAnswered: ReadonlySet<string> = new Set(),
 ): string {
   const lines: string[] = [INBOX_WAKE_PREFIX.trimEnd()]
   lines.push(
@@ -295,6 +298,19 @@ function buildInboxPrompt(
         'IMPORTANT: do NOT demand a response from the sender in your reply — they already got what they asked for, ' +
         'and asking them back to reply just creates infinite loops.',
     )
+    const answered = [
+      ...new Set(
+        newThread
+          .filter((m) => onlyAnswered.has(m.fromAgentId))
+          .map((m) => fromNames.get(m.fromAgentId) ?? m.fromAgentId),
+      ),
+    ]
+    if (answered.length > 0) {
+      lines.push(
+        `Team Policy lets you only answer ${answered.join(', ')}: for each of these messages your reply is the one message you can send its sender. ` +
+          'When it asks for work, do the work first and send the reply with the result, not an acknowledgement.',
+      )
+    }
   }
   if (noReply.length > 0) {
     const one = noReply.length === 1
@@ -396,6 +412,7 @@ async function fireInboxWake(agentId: string): Promise<void> {
       msgs,
       fromNames,
       exchangeSoFar(ctx.db, msgs, causalParentMessageId),
+      new Set([...fromIds].filter((fid) => messageReach(ctx.db, agentId, fid).may === 'answer')),
     )
     const attemptId = `inbox:${msgs[0]?.id}`
     const exchange = msgs.find((m) => m.id === causalParentMessageId)?.causalChainId

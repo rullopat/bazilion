@@ -115,8 +115,9 @@ error, so the next call asks again.
    switch), when those tools are present.
 6. **Team**: the workspace path (`/workspace` in Docker mode), the rule that an `AGENTS.md`
    governs its directory and everything below it, and **Your teammates**: every other Agent of the
-   Team by name and id, split by whether Team Policy lets this Agent message it, plus the Agents of
-   other Teams it may reach (`lib/team-host.ts:agentContacts`, read when the turn starts). A
+   Team by name and id, split by whether Team Policy lets this Agent message it, only answer it
+   or neither, plus the Agents of other Teams it may reach or only answer
+   (`lib/team-host.ts:agentContacts`, read when the turn starts). A
    teammate that calls itself something else in its IDENTITY.md is listed with that name too, and
    `send_message` takes either name.
 7. **About the User**: About you (USER.md to the Agent, shared by every Team) and the Team's own
@@ -192,7 +193,10 @@ can reconcile its view. The JSONL file is the only record of the conversation.
   (`causal_chain_id`) and step (`causal_hop`), with no limit on steps. The daemon refuses a message
   its sender already sent the same Agent in the exchange, and any message in an exchange the user
   stopped (`lib/agent-loop-guard.ts`), recording the stop; an inbox wake shows the exchange so far
-  (`lib/exchanges.ts`). See [Team Policy](team-policy.md#exchanges-between-agents).
+  (`lib/exchanges.ts`). See [Team Policy](team-policy.md#exchanges-between-agents). Along a
+  connection for [answers only](team-policy.md#answers-only) a message is delivered as the first
+  reply (`reply_to`) to a message its recipient sent it since the connection is so and that asked
+  for a reply, and refused otherwise with the reason (`core/team-policy/authorization.ts`).
 - `agent_create`: adds an Agent to the Agent's own Team (name, role, optional template and model,
   by default its own), only in a turn you started and at most six per turn
   (`lib/team-host.ts`). The new Agent's `SOUL.md` starts with its role and who made it, it gets

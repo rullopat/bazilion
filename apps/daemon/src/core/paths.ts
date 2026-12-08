@@ -43,6 +43,12 @@ export interface Paths {
    * state and is excluded from backup/export.
    */
   browsersDir: string
+  /**
+   * Files on their way to a page (`browser_upload`): copies, one folder per upload, kept while
+   * Bazilion holds the page that was given them by their path. Beside the browser profiles for
+   * the same reason: nothing an Agent runs in a sandbox reaches them, and no backup takes them.
+   */
+  browserUploadsDir: string
   /** The database as it was before each schema upgrade, kept until the owner deletes it. */
   upgradesDir: string
   profileDir(id: string): string
@@ -65,6 +71,7 @@ export function resolvePaths(home?: string): Paths {
     skillsDir: join(root, 'skills'),
     teamsDir: join(root, 'teams'),
     browsersDir: join(root, 'browsers'),
+    browserUploadsDir: join(root, 'browsers', 'uploads'),
     upgradesDir: join(root, 'upgrades'),
     profileDir(id) {
       return join(root, 'profiles', id)

@@ -10,7 +10,7 @@ import type { MemoryBackend } from '../memory/types.ts'
 import { SANDBOX_INPUTS_DIR } from '../shell/tooling.ts'
 import { type AskUser, askUserTool } from '../tools/ask-user.ts'
 import { bootstrapTool } from '../tools/bootstrap.ts'
-import { browserTools } from '../tools/browser.ts'
+import { type BrowserFiles, browserTools } from '../tools/browser.ts'
 import { deliverFileTool, type FileSink, type ShowResult } from '../tools/deliver-file.ts'
 import { pdfReadTool, viewImageTool } from '../tools/documents.ts'
 import { helperTools } from '../tools/helpers.ts'
@@ -133,6 +133,8 @@ export interface BazilionCustomToolsOpts {
   secrets?: readonly WebFetchSecret[]
   /** Files the Agent names, read as its file tools would: view_image, pdf_read, deliver_file. */
   readFile: (path: string, maxBytes?: number) => Buffer
+  /** The same files as copies, and where they go: browser_upload hands the copies on. */
+  browserFiles?: BrowserFiles
   /** One of its saved results, for view_image. */
   readResult?: (resultId: string) => Promise<ResultContent>
   /** The helper_* tools. */
@@ -180,7 +182,7 @@ export function createBazilionCustomTools(opts: BazilionCustomToolsOpts): ToolDe
     )
   }
   if (opts.browserHost) {
-    handlers.push(...browserTools(opts.browserHost, opts.agent.agent.id))
+    handlers.push(...browserTools(opts.browserHost, opts.agent.agent.id, opts.browserFiles))
   }
   if (opts.mcpHost && opts.mcpTools && opts.mcpTools.length > 0) {
     handlers.push(...mcpProxyTools(opts.mcpHost, opts.mcpTools))

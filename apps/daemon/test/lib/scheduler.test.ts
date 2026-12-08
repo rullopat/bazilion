@@ -7,6 +7,7 @@ import * as agentRepo from '../../src/core/repos/agents.ts'
 import * as conversations from '../../src/core/repos/conversations.ts'
 import * as messageRepo from '../../src/core/repos/messages.ts'
 import * as profileRepo from '../../src/core/repos/profiles.ts'
+import * as teamPolicyRepo from '../../src/core/repos/teamPolicies.ts'
 import * as triggerDispatchRepo from '../../src/core/repos/triggerDispatches.ts'
 import * as triggerRepo from '../../src/core/repos/triggers.ts'
 import { forgetTurnFailures } from '../../src/core/turn-failures.ts'
@@ -453,6 +454,33 @@ describe('scheduler', () => {
     expect(mixed).toContain(`--- from Sales Director (a2) (message ${asked.id}) ---`)
     expect(mixed).toContain('You MUST reply to the 1 new message above')
     expect(mixed).toContain('No reply was asked for the message marked "no reply asked"')
+  })
+
+  test('an Agent that can only answer its sender is told its reply is the one message it has', async () => {
+    agentRepo.insert(env.db, {
+      id: 'a2',
+      profileId: 'p',
+      name: 'Sales Director',
+      modelOverride: null,
+      reasoningLevel: 'medium',
+      status: 'idle',
+      teamId: env.teamId,
+    })
+    messageRepo.send(env.db, { from: 'a2', to: 'a1', payload: 'Which budget line?' })
+    await scheduler._tickOnce()
+    expect(turnCalls.at(-1)?.message).not.toContain('lets you only answer')
+
+    teamPolicyRepo.update(env.db, env.teamId, {
+      edges: [{ from: 'a1', to: 'a2', answersOnly: true }],
+    })
+    messageRepo.send(env.db, { from: 'a2', to: 'a1', payload: 'Draft the budget and send it.' })
+    await scheduler._tickOnce()
+    const woken = turnCalls.at(-1)?.message ?? ''
+    expect(woken).toContain('You MUST reply to the 1 new message above')
+    expect(woken).toContain(
+      'Team Policy lets you only answer Sales Director: for each of these messages your reply is the one message you can send its sender.',
+    )
+    expect(woken).toContain('send the reply with the result, not an acknowledgement')
   })
 
   test('a woken Agent reads the exchange its messages continue, and when to end it', async () => {

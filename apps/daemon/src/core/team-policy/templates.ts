@@ -91,7 +91,11 @@ export function spawnTeamTemplate(
       teamPolicyRepo.insertEdges(
         db,
         input.teamId,
-        template.edges.map((edge) => ({ from: member(edge.from), to: member(edge.to) })),
+        template.edges.map((edge) => ({
+          from: member(edge.from),
+          to: member(edge.to),
+          ...(edge.answersOnly ? { answersOnly: true } : {}),
+        })),
       )
     })
   } catch (error) {
@@ -134,7 +138,11 @@ export function saveTeamAsTemplate(
       modelOverride: agent.modelOverride,
       reasoningLevel: agent.reasoningLevel,
     })),
-    edges: policy.edges.map((edge) => ({ from: endpoint(edge.from), to: endpoint(edge.to) })),
+    edges: policy.edges.map((edge) => ({
+      from: endpoint(edge.from),
+      to: endpoint(edge.to),
+      ...(edge.answersOnly ? { answersOnly: true } : {}),
+    })),
   })
 }
 

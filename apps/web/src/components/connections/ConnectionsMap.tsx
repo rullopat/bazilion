@@ -25,7 +25,13 @@ import { Globe2 } from 'lucide-react'
 import { memo, useEffect, useMemo, useRef } from 'react'
 import type { AgentState } from '../../lib/activity'
 import { pairKey } from '../../lib/messages'
-import { hasEdge, OUTSIDE, type PolicyDocument, type PolicyPosition } from '../../lib/team-policy'
+import {
+  OUTSIDE,
+  type PolicyDocument,
+  type PolicyPosition,
+  type Reach,
+  reachOf,
+} from '../../lib/team-policy'
 import { AgentAvatar } from '../AgentAvatar'
 import { STATE_DOT } from '../workspace/state-style'
 
@@ -231,8 +237,10 @@ function MapView({
     for (let i = 0; i < ids.length; i++) {
       for (let j = i + 1; j < ids.length; j++) {
         const [a, b] = [ids[i] as string, ids[j] as string].sort() as [string, string]
-        const forward = hasEdge(document, a, b)
-        const back = hasEdge(document, b, a)
+        const forwardReach = reachOf(document, a, b)
+        const backReach = reachOf(document, b, a)
+        const forward = forwardReach !== 'none'
+        const back = backReach !== 'none'
         const id = pairId(a, b)
         const messages = traffic.get(id) ?? 0
         if (!forward && !back && messages === 0) continue
@@ -246,7 +254,13 @@ function MapView({
           : connected
             ? 'var(--color-sapphire)'
             : 'var(--color-fawn)'
-        const marker = { type: MarkerType.ArrowClosed, width: 16, height: 16, color: stroke }
+        // A full arrowhead for any message, an open one for answers only.
+        const marker = (reach: Reach) => ({
+          type: reach === 'answer' ? MarkerType.Arrow : MarkerType.ArrowClosed,
+          width: 16,
+          height: 16,
+          color: stroke,
+        })
         out.push({
           id,
           source: a,
@@ -254,8 +268,8 @@ function MapView({
           sourceHandle: sides.from,
           targetHandle: sides.to,
           selected,
-          ...(forward ? { markerEnd: marker } : {}),
-          ...(back ? { markerStart: marker } : {}),
+          ...(forward ? { markerEnd: marker(forwardReach) } : {}),
+          ...(back ? { markerStart: marker(backReach) } : {}),
           style: {
             stroke,
             strokeWidth: selected ? 2.6 : 1.8,
