@@ -359,7 +359,8 @@ CREATE TABLE attention_notified (
   PRIMARY KEY (source_kind, source_id)
 );
 
--- Agent results: files delivered by deliver_file or image_generate (no Agent foreign key: a result
+-- Agent results: files an Agent delivered or made (deliver_file, image_generate, video, sound,
+-- speech, canvas), kept as files of the home, `results/<id>` (no Agent foreign key: a result
 -- outlives its Agent). One tool call can save several images, numbered by source_index.
 CREATE TABLE agent_results (
   id TEXT PRIMARY KEY,
@@ -370,12 +371,17 @@ CREATE TABLE agent_results (
   source_index INTEGER NOT NULL DEFAULT 0,
   name TEXT NOT NULL,
   mime_type TEXT NOT NULL,
-  byte_length INTEGER NOT NULL CHECK (byte_length BETWEEN 0 AND 26214400),
+  byte_length INTEGER NOT NULL CHECK (byte_length >= 0),
   sha256 TEXT NOT NULL CHECK (length(sha256) = 64),
   image_model TEXT,
   created_at INTEGER NOT NULL,
-  bytes BLOB NOT NULL CHECK (length(bytes) = byte_length),
   UNIQUE (agent_id, session_id, tool_call_id, source_index)
+);
+-- The bytes of results saved before 0.86.0, which kept them in the database: the daemon writes
+-- each into its file when it starts, then drops it here.
+CREATE TABLE agent_result_bytes (
+  result_id TEXT PRIMARY KEY REFERENCES agent_results(id) ON DELETE CASCADE,
+  bytes BLOB NOT NULL
 );
 CREATE INDEX agent_results_team_time ON agent_results(team_id, created_at DESC, id DESC);
 

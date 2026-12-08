@@ -1,13 +1,21 @@
-import { randomUUID } from 'node:crypto'
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { randomBytes, randomUUID } from 'node:crypto'
+import {
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { afterEach, expect, test, vi } from 'vitest'
 import { readSessionFile, readSessionHeader } from '../../src/runtime/pi/session-file.ts'
-import { readFromRoots } from '../../src/runtime/safe-files.ts'
+import { copyFromRoots } from '../../src/runtime/safe-files.ts'
 import { deliverFileTool, type FileSink } from '../../src/runtime/tools/deliver-file.ts'
 
-// Bounded reads: deliver_file's workspace read and the session-file reader.
+// deliver_file's copy of a workspace file, and the session-file reader's bounded reads.
 
 const hooks = vi.hoisted(() => ({ afterStat: undefined as (() => void) | undefined }))
 vi.mock('node:fs', async (original) => {
@@ -29,32 +37,69 @@ function temporary() {
   directories.push(path)
   return path
 }
-const deliverFrom = (workspace: string, sink: FileSink) =>
-  deliverFileTool((path, max) => readFromRoots(path, [workspace], workspace, max), sink)
+const incoming = () => temporary()
+const deliverFrom = (workspace: string, sink: FileSink, dir = incoming()) =>
+  deliverFileTool(
+    {
+      copy: (path, destination, signal) =>
+        copyFromRoots(path, [workspace], workspace, destination, signal),
+      dir,
+    },
+    sink,
+  )
 afterEach(() => {
   hooks.afterStat = undefined
   for (const path of directories.splice(0)) rmSync(path, { recursive: true, force: true })
 })
 
-test('deliver_file rejects a file that grows beyond the cap after fstat', async () => {
+test('deliver_file copies a file of any size a piece at a time, as it was when it was read', async () => {
   const workspace = temporary()
-  const file = join(workspace, 'report.txt')
-  writeFileSync(file, 'small')
-  hooks.afterStat = () => writeFileSync(file, Buffer.alloc(25 * 1024 * 1024 + 1, 65))
-  const sink = vi.fn()
+  const file = join(workspace, 'video.mp4')
+  // Larger than the pieces it is copied in, and than the 25 MiB a file once had to stay under.
+  const bytes = randomBytes(26 * 1024 * 1024)
+  writeFileSync(file, bytes)
+  const dir = incoming()
+  let copied: Buffer | undefined
+  const sink = vi.fn<FileSink>(async (delivered) => {
+    expect(delivered).toMatchObject({ name: 'video.mp4', mimeType: 'video/mp4' })
+    expect(dirname(dirname(delivered.file))).toBe(dir)
+    // Changing the Agent's file now changes nothing of what is saved.
+    writeFileSync(file, 'changed after the copy')
+    copied = readFileSync(delivered.file)
+    return { resultId: 'saved' }
+  })
   await expect(
-    deliverFrom(workspace, sink).invoke({ path: 'report.txt' }, { toolCallId: 'call' }),
-  ).rejects.toThrow(/25 MB|25 MiB|too large/)
-  expect(sink).not.toHaveBeenCalled()
+    deliverFrom(workspace, sink, dir).invoke({ path: 'video.mp4' }, { toolCallId: 'call' }),
+  ).resolves.toMatchObject({ details: { results: [{ resultId: 'saved' }] } })
+  expect(copied?.equals(bytes)).toBe(true)
+  // The daemon moved the copy out; what is left goes with its folder.
+  expect(readdirSync(dir)).toEqual([])
 })
 
-test('deliver_file reports a storage refusal instead of a saved result', async () => {
+test('deliver_file reports the daemon’s refusal instead of a saved result, and leaves no copy', async () => {
   const workspace = temporary()
   writeFileSync(join(workspace, 'report.txt'), 'report')
-  const sink = vi.fn().mockRejectedValue(new Error('Result storage is full (1 GiB)'))
+  const dir = incoming()
+  const sink = vi.fn().mockRejectedValue(new Error('the disk has no room'))
   await expect(
-    deliverFrom(workspace, sink).invoke({ path: 'report.txt' }, { toolCallId: 'call' }),
-  ).rejects.toThrow('storage is full')
+    deliverFrom(workspace, sink, dir).invoke({ path: 'report.txt' }, { toolCallId: 'call' }),
+  ).rejects.toThrow('no room')
+  expect(readdirSync(dir)).toEqual([])
+})
+
+test('a stopped turn stops the copy, saves nothing and leaves no copy', async () => {
+  const workspace = temporary()
+  writeFileSync(join(workspace, 'big.bin'), Buffer.alloc(8 * 1024 * 1024))
+  const dir = incoming()
+  const sink = vi.fn()
+  await expect(
+    deliverFrom(workspace, sink, dir).invoke(
+      { path: 'big.bin' },
+      { toolCallId: 'call', signal: AbortSignal.abort() },
+    ),
+  ).rejects.toThrow()
+  expect(sink).not.toHaveBeenCalled()
+  expect(readdirSync(dir)).toEqual([])
 })
 
 test('session files: symlinks and foreign headers are refused; a line still being written is left out', () => {

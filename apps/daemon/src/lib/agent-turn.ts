@@ -57,7 +57,7 @@ import { recordingRequests } from './model-requests/index.ts'
 import { notifyTurnEnd, turnReply } from './push/notifier.ts'
 import { questionRegistry } from './questions.ts'
 import { createRecallHost } from './recall-host.ts'
-import { createResultHost } from './result-host.ts'
+import { createResultHost, removeDeliveriesLeftBy } from './result-host.ts'
 import { createScheduleHost } from './schedule-host.ts'
 import { agentContacts, createDbTeamHost } from './team-host.ts'
 import { telegramLive } from './telegram/live.ts'
@@ -179,8 +179,11 @@ export async function* runAgentTurn(turn: PreparedAgentTurn): AsyncGenerator<Cha
         env: { ...env, ...secretEnv },
         signal: turn.controller.signal,
         diagnosticSink: (diagnostic) => console.warn(`[worker ${agentId}] ${diagnostic}`),
-        // An upload it was copying when it was ended: nothing of it stays in the home.
-        onGone: (pid) => removeUploadsLeftBy(pid, paths.browserUploadsDir),
+        // An upload or a delivery it was copying when it was ended: nothing of it stays.
+        onGone: (pid) => {
+          removeUploadsLeftBy(pid, paths.browserUploadsDir)
+          removeDeliveriesLeftBy(pid, paths.resultsIncomingDir)
+        },
         ...turnHosts(turn, env, secretEnv, browser),
         mcpHost: mcp?.host,
         apiKeyRefreshHost: refreshApiKey ? { refresh: refreshApiKey } : undefined,
@@ -404,7 +407,7 @@ function turnHosts(
       conversationId: homeConversation,
     }),
     userMdHost: createTeamUserMdHost(db, paths, agent.team.id),
-    resultHost: createResultHost(db, agent, homeConversation, signal),
+    resultHost: createResultHost(db, agent, homeConversation, signal, paths.resultsIncomingDir),
     bashApprovalHost: createTurnApprovalHost({
       registry: commandApprovalRegistry,
       rule: (agentId, command) => commandRuleRepo.matching(db, agentId, command)?.prefix ?? null,

@@ -9,11 +9,13 @@ import type {
   ModelRequestListResponse,
   ModelRequestResponse,
   NewConversationInput,
+  ResolvedAgent,
 } from '@bazilion/api-types'
 import { resolveAgent } from '../core/agent/resolve.ts'
 import { mergeSecretsIntoEnv } from '../core/index.ts'
 import * as conversations from '../core/repos/conversations.ts'
 import { runAgentLifecycleMutation } from '../lib/agent-cancel.ts'
+import { placesOf } from '../lib/agent-files.ts'
 import { searchConversations } from '../lib/conversation-search.ts'
 import { selectConversation, startConversation } from '../lib/conversation-target.ts'
 import { getCtx } from '../lib/ctx.ts'
@@ -25,6 +27,7 @@ import {
   recordingRequests,
 } from '../lib/model-requests/index.ts'
 import { conversationUsage, planProviders } from '../lib/usage.ts'
+import { namedFileFinder } from '../runtime/agent-files.ts'
 import {
   conversationImageUrl,
   latestPart,
@@ -138,8 +141,10 @@ conversationsRouter.get('/:agentId/conversations/:id/messages', (c) => {
     return c.json({ error: 'from and to are positions in the conversation, from before to' }, 400)
   }
   let part: ReturnType<typeof loadConversationRange>
+  let agent: ResolvedAgent
   try {
-    part = loadConversationRange(resolveAgent(db, paths, agentId), paths, { id }, from, to)
+    agent = resolveAgent(db, paths, agentId)
+    part = loadConversationRange(agent, paths, { id }, from, to)
   } catch {
     return c.json({ error: 'Conversation history is missing, corrupt or unavailable' }, 409)
   }
@@ -149,6 +154,7 @@ conversationsRouter.get('/:agentId/conversations/:id/messages', (c) => {
       part,
       envSecretValues(mergeSecretsIntoEnv(db, authToken)),
       conversationImageUrl(agentId, id),
+      namedFileFinder(placesOf(db, agent)),
     ),
   } satisfies ConversationMessagesResponse)
 })
@@ -164,7 +170,8 @@ conversationsRouter.get('/:agentId/conversations/:id', (c) => {
   const conversation = conversations.get(db, agentId, id)
   if (!conversation) return c.json({ error: 'Conversation not found' }, 404)
   try {
-    const history = loadConversation(resolveAgent(db, paths, agentId), paths, { id })
+    const agent = resolveAgent(db, paths, agentId)
+    const history = loadConversation(agent, paths, { id })
     const shown =
       c.req.query('part') === 'latest'
         ? latestPart(history)
@@ -173,6 +180,7 @@ conversationsRouter.get('/:agentId/conversations/:id', (c) => {
       shown.messages,
       envSecretValues(mergeSecretsIntoEnv(db, authToken)),
       conversationImageUrl(agentId, id),
+      namedFileFinder(placesOf(db, agent)),
     )
     const usage =
       conversationUsage(paths, agentId, planProviders(mergeSecretsIntoEnv(db, authToken))).get(

@@ -1,3 +1,4 @@
+import { rmSync, writeFileSync } from 'node:fs'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { createApp } from '../../src/app.ts'
 import { spawnAgent } from '../../src/core/agent/spawn.ts'
@@ -57,9 +58,10 @@ test('lists saved results and downloads active content only as an attachment', a
   expect(await listed.json()).toMatchObject({ results: [{ id: result.id }], total: 1 })
   const download = await request(`/${result.id}/download`)
   expect(download.status).toBe(200)
-  expect(download.headers.get('content-disposition')).toContain('attachment;')
+  expect(download.headers.get('content-disposition')).toBe(
+    'attachment; filename="download"; filename*=UTF-8\'\'report.html',
+  )
   expect(download.headers.get('content-type')).toBe('application/octet-stream')
-  expect(download.headers.get('cache-control')).toBe('no-store')
   expect(download.headers.get('x-content-type-options')).toBe('nosniff')
   expect(download.headers.get('content-security-policy')).toContain("default-src 'none'")
   expect(await download.text()).toBe('<script>alert(1)</script>')
@@ -67,57 +69,23 @@ test('lists saved results and downloads active content only as an attachment', a
   expect((await request('?offset=-1')).status).toBe(400)
 })
 
-test('refuses corrupted bytes; a deleted result is gone', async () => {
+test('a changed file ends its answer short, a missing one is gone, a deleted result is not found', async () => {
   const result = publish()
-  env.db.raw.run('UPDATE agent_results SET bytes = ? WHERE id = ?', [
-    Buffer.alloc(result.byteLength),
-    result.id,
-  ])
-  expect((await request(`/${result.id}/download`)).status).toBe(409)
+  writeFileSync(results.resultFile(env.db, result.id), Buffer.alloc(result.byteLength))
+  // The digest is known only at the end: the answer breaks off rather than hand over other bytes.
+  const changed = await request(`/${result.id}/download`)
+  expect(changed.status).toBe(200)
+  await expect(changed.text()).rejects.toThrow()
+  rmSync(results.resultFile(env.db, result.id))
+  expect((await request(`/${result.id}/file`)).status).toBe(410)
   expect((await request(`/${result.id}`, 'DELETE')).status).toBe(200)
   expect((await request(`/${result.id}/download`)).status).toBe(404)
   expect((await request(`/${result.id}`)).status).toBe(404)
   expect(await (await request('')).json()).toMatchObject({ results: [], total: 0 })
 })
 
-test('previews allow bounded plain text and verified raster signatures, never active content', async () => {
-  const publishFile = (name: string, mimeType: string, bytes: Buffer, toolCallId: string) => {
-    const result = results.publish(env.db, {
-      teamId: env.teamId,
-      agentId,
-      conversationId: 'session',
-      toolCallId,
-      name,
-      mimeType,
-      bytes,
-    })
-    return result.id
-  }
-  const text = publishFile(
-    'report.md',
-    'text/markdown',
-    Buffer.from('<script>fetch("https://outside.invalid")</script>'),
-    'text',
-  )
-  const preview = await request(`/${text}/preview`)
-  expect(preview.status).toBe(200)
-  expect(preview.headers.get('content-type')).toBe('text/plain; charset=utf-8')
-  expect(preview.headers.get('content-security-policy')).toContain("default-src 'none'")
-  const html = publishFile('report.html', 'text/html', Buffer.from('<b>active</b>'), 'html')
-  expect((await request(`/${html}/preview`)).status).toBe(415)
-  const forged = publishFile(
-    'fake.png',
-    'image/png',
-    Buffer.from('<svg onload="alert(1)"/>'),
-    'forged',
-  )
-  expect((await request(`/${forged}/preview`)).status).toBe(415)
-  const big = publishFile('large.txt', 'text/plain', Buffer.alloc(256 * 1024 + 1), 'big')
-  expect((await request(`/${big}/preview`)).status).toBe(415)
-})
-
-test('text of any kind is previewed, by its type or its name, and a tile gets its start', async () => {
-  const publishFile = (name: string, mimeType: string, bytes: Buffer, toolCallId: string) =>
+test('a file is shown as what it is: media as itself, text and pages as inert text, the rest never', async () => {
+  const save = (name: string, mimeType: string, bytes: Buffer | string, toolCallId: string) =>
     results.publish(env.db, {
       teamId: env.teamId,
       agentId,
@@ -125,33 +93,63 @@ test('text of any kind is previewed, by its type or its name, and a tile gets it
       toolCallId,
       name,
       mimeType,
-      bytes,
+      bytes: Buffer.from(bytes),
     }).id
-  const json = publishFile('data.json', 'application/json', Buffer.from('{"a": 1}'), 'json')
-  expect(await (await request(`/${json}/preview`)).text()).toBe('{"a": 1}')
-  const script = publishFile(
-    'build.py',
-    'application/octet-stream',
-    Buffer.from('print("héllo")\n'.repeat(200)),
-    'py',
+  const shown = async (id: string) => {
+    const answer = await request(`/${id}/file`)
+    expect(answer.status).toBe(200)
+    expect(answer.headers.get('content-security-policy')).toBe("default-src 'none'; sandbox")
+    expect(answer.headers.get('x-content-type-options')).toBe('nosniff')
+    expect(answer.headers.get('content-disposition')).toMatch(/^inline;/)
+    expect(answer.headers.get('cache-control')).toBe('private, max-age=3600')
+    return answer.headers.get('content-type')
+  }
+  const text = 'text/plain; charset=utf-8'
+  expect(await shown(save('report.md', 'text/markdown', '<script>1</script>', 'md'))).toBe(text)
+  expect(await shown(save('page.html', 'text/html', '<b>active</b>', 'html'))).toBe(text)
+  expect(await shown(save('build.py', 'application/octet-stream', 'print(1)', 'py'))).toBe(text)
+  expect(await shown(save('data.json', 'application/json', '{}', 'json'))).toBe(text)
+  // By what it was saved as, never by its bytes: a page in a .png is a picture that does not draw.
+  expect(await shown(save('fake.png', 'image/png', '<svg onload="alert(1)"/>', 'png'))).toBe(
+    'image/png',
   )
-  const whole = await request(`/${script}/preview`)
-  expect(whole.status).toBe(200)
-  expect(whole.headers.get('x-content-type-options')).toBe('nosniff')
-  // Cut inside "é" (two bytes): the half character is dropped.
-  const start = await (await request(`/${script}/preview?bytes=9`)).text()
-  expect(start).toBe('print("h')
-  const binary = publishFile(
-    'blob.py',
+  expect(await shown(save('logo.svg', 'image/svg+xml', '<svg/>', 'svg'))).toBe('image/svg+xml')
+  expect(await shown(save('q3.pdf', 'application/pdf', '%PDF-1.7', 'pdf'))).toBe('application/pdf')
+  expect(await shown(save('clip.mp4', 'video/mp4', 'mp4', 'mp4'))).toBe('video/mp4')
+  expect(await shown(save('files.zip', 'application/zip', 'PK', 'zip'))).toBe(
     'application/octet-stream',
-    Buffer.from([0, 159, 146, 150]),
-    'bin',
   )
-  expect((await request(`/${binary}/preview`)).status).toBe(415)
-  const archive = publishFile('files.zip', 'application/zip', Buffer.from('PK'), 'zip')
-  expect((await request(`/${archive}/preview`)).status).toBe(415)
-  const svg = publishFile('logo.svg', 'image/svg+xml', Buffer.from('<svg/>'), 'svg')
-  expect((await request(`/${svg}/preview`)).status).toBe(415)
+  const empty = save('empty.txt', 'text/plain', '', 'empty')
+  expect(await (await request(`/${empty}/file`)).text()).toBe('')
+})
+
+test('a tile asks for the start of a file and gets that much, whatever its size', async () => {
+  const bytes = Buffer.from('print("héllo")\n'.repeat(200))
+  const id = results.publish(env.db, {
+    teamId: env.teamId,
+    agentId,
+    conversationId: 'session',
+    toolCallId: 'py',
+    name: 'build.py',
+    mimeType: 'text/x-python',
+    bytes,
+  }).id
+  const ranged = (range: string) =>
+    createApp().request(`/api/results/${id}/file`, {
+      headers: { authorization: `Bearer ${token}`, range },
+    })
+  const start = await ranged('bytes=0-8')
+  expect(start.status).toBe(206)
+  expect(start.headers.get('content-range')).toBe(`bytes 0-8/${bytes.length}`)
+  expect(start.headers.get('content-length')).toBe('9')
+  expect(Buffer.from(await start.arrayBuffer())).toEqual(bytes.subarray(0, 9))
+  // More than there is: what there is.
+  expect((await ranged(`bytes=0-${bytes.length * 2}`)).headers.get('content-range')).toBe(
+    `bytes 0-${bytes.length - 1}/${bytes.length}`,
+  )
+  // Several ranges at once: the whole file, as HTTP allows.
+  expect((await ranged('bytes=0-1,4-5')).status).toBe(200)
+  expect((await ranged(`bytes=${bytes.length}-`)).status).toBe(416)
 })
 
 test('an archive holds the saved files of a Team, an Agent or a conversation as one zip', async () => {

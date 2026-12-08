@@ -8,6 +8,7 @@ import { aboutYouRouter } from './routes/about-you.ts'
 import { activityRouter } from './routes/activity.ts'
 import { agentBrowserRouter } from './routes/agent-browser.ts'
 import { agentChatRouter } from './routes/agent-chat.ts'
+import { agentFilesRouter } from './routes/agent-files.ts'
 import { agentSecretsRouter } from './routes/agent-secrets.ts'
 import { agentsRouter } from './routes/agents.ts'
 import { attentionRouter } from './routes/attention.ts'
@@ -69,6 +70,7 @@ export function createApp(): Hono {
 
   app.route('/api/agents', agentsRouter)
   app.route('/api/agents', agentChatRouter)
+  app.route('/api/agents', agentFilesRouter)
   app.route('/api/agents', agentBrowserRouter)
   app.route('/api/agents', agentMessagesRouter)
   app.route('/api/agents', agentSkillsRouter)

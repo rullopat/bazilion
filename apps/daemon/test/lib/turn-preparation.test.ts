@@ -89,7 +89,7 @@ test('a queued turn runs in the conversation it was sent to and cannot ask the u
   releasePreparedAgentTurn(prepared)
 })
 
-test('images go to the model; other files are saved and noted in the message', async () => {
+test('pictures a model reads go to it; other files, other pictures too, are saved and noted', async () => {
   const { prepareAgentTurn, releasePreparedAgentTurn } = await import(
     '../../src/lib/turn-preparation.ts'
   )
@@ -99,13 +99,19 @@ test('images go to the model; other files are saved and noted in the message', a
     attemptId: 'turn-preparation-1',
     agentId,
     message: 'exact message',
-    attachments: [image, { name: 'notes.txt', mimeType: 'text/plain', data: 'bm90ZXM=' }],
+    attachments: [
+      image,
+      { name: 'notes.txt', mimeType: 'text/plain', data: 'bm90ZXM=' },
+      // A drawing and a phone's photo: no model takes them as pictures, the viewer shows them.
+      { name: 'logo.svg', mimeType: 'image/svg+xml', data: 'PHN2Zy8+' },
+      { name: 'photo.heic', mimeType: 'image/heic', data: 'aGVpYw==' },
+    ],
     bashApprovalMode: 'interactive',
   })
   try {
     expect(prepared.images).toEqual([image])
     expect(prepared.message).toMatch(
-      /^exact message\n\n\[file saved to .*-notes\.txt \(text\/plain/,
+      /^exact message\n\n\[file saved to .*-notes\.txt \(text\/plain.*\n\[file saved to .*-logo\.svg \(image\/svg\+xml.*\n\[file saved to .*-photo\.heic \(image\/heic/,
     )
     expect(prepared.bashApprovalMode).toBe('interactive')
   } finally {

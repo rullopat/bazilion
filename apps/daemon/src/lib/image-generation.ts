@@ -287,22 +287,25 @@ async function generateAndSave(
     return { bytes, ...type }
   })
   const stem = (input.name ?? 'generated-image').replace(/\.(png|jpe?g|webp)$/i, '')
-  // All images of the call are saved, or none (e.g. when the result store is full).
-  const files = opts.db.raw.transaction(() =>
-    decoded.map((image, index) => {
-      const saved = results.publish(opts.db, {
-        teamId: opts.teamId,
-        agentId: opts.agentId,
-        conversationId: opts.conversationId,
-        toolCallId: input.toolCallId,
-        sourceIndex: index,
-        model: route.model,
-        name: `${stem}${decoded.length > 1 ? `-${index + 1}` : ''}.${image.extension}`,
-        mimeType: image.mimeType,
-        bytes: image.bytes,
-      })
-      return { name: saved.name, mimeType: saved.mimeType, result: { resultId: saved.id } }
-    }),
-  )()
+  // All images of the call are saved, or none (a disk that is full).
+  const saved = results.publishAll(
+    opts.db,
+    decoded.map((image, index) => ({
+      teamId: opts.teamId,
+      agentId: opts.agentId,
+      conversationId: opts.conversationId,
+      toolCallId: input.toolCallId,
+      sourceIndex: index,
+      model: route.model,
+      name: `${stem}${decoded.length > 1 ? `-${index + 1}` : ''}.${image.extension}`,
+      mimeType: image.mimeType,
+      bytes: image.bytes,
+    })),
+  )
+  const files = saved.map((file) => ({
+    name: file.name,
+    mimeType: file.mimeType,
+    result: { resultId: file.id },
+  }))
   return { model: route.model, files }
 }

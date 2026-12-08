@@ -1,19 +1,43 @@
 import { createHash, randomUUID } from 'node:crypto'
+import {
+  closeSync,
+  constants,
+  createReadStream,
+  fsyncSync,
+  mkdirSync,
+  openSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeSync,
+} from 'node:fs'
+import { join } from 'node:path'
 import type { AgentResult, ResultListResponse } from '@bazilion/api-types'
 import type { BazilionDb } from '../db/client.ts'
 import { isToolCallId } from '../tool-call-id.ts'
 
-// Agent results: files an Agent delivered (deliver_file) or generated (image_generate), kept in
-// the database so they survive the workspace and the Agent.
-
-export const MAX_RESULT_BYTES = 25 * 1024 * 1024
-export const MAX_RETAINED_RESULT_BYTES = 1024 * 1024 * 1024
+// Agent results: files an Agent delivered (deliver_file) or made (image_generate, video, sound,
+// speech, canvas), kept as files of the home so that they survive the workspace and the Agent.
+// The database holds what each is; its bytes are `results/<id>`, beside the database, and never
+// change under that name. A result has no size limit: a file is saved by renaming it there.
 
 const columns = `id, team_id AS teamId, agent_id AS agentId, session_id AS conversationId,
   tool_call_id AS toolCallId, source_index AS sourceIndex, name, mime_type AS mimeType,
   byte_length AS byteLength, sha256, image_model AS model, created_at AS createdAt`
 
-export interface PublishResultInput {
+/** Where a home keeps its results' bytes: `Paths.resultsDir`, beside the database. */
+export function resultsDir(db: BazilionDb): string {
+  return join(db.home, 'results')
+}
+
+/** The file that holds a result's bytes. */
+export function resultFile(db: BazilionDb, id: string): string {
+  return join(resultsDir(db), id)
+}
+
+export interface ResultOrigin {
   teamId: string
   agentId: string
   /** The conversation and tool call that produced the file. */
@@ -23,9 +47,12 @@ export interface PublishResultInput {
   sourceIndex?: number
   name: string
   mimeType: string
-  bytes: Uint8Array
   /** The model that made it: a picture, a video, a sound, speech. */
   model?: string
+}
+
+export interface PublishResultInput extends ResultOrigin {
+  bytes: Uint8Array
 }
 
 export function get(db: BazilionDb, id: string): AgentResult | null {
@@ -34,8 +61,7 @@ export function get(db: BazilionDb, id: string): AgentResult | null {
     .get(id)
 }
 
-/** Save a file. Publishing the same tool call's file again returns the saved one. */
-export function publish(db: BazilionDb, input: PublishResultInput): AgentResult {
+function check(input: ResultOrigin): void {
   if (!isToolCallId(input.toolCallId)) throw new Error('Invalid result tool call')
   if (
     typeof input.name !== 'string' ||
@@ -49,66 +75,207 @@ export function publish(db: BazilionDb, input: PublishResultInput): AgentResult 
     throw new Error('Invalid result filename')
   if (typeof input.mimeType !== 'string' || !/^[a-z0-9.+-]+\/[a-z0-9.+-]+$/.test(input.mimeType))
     throw new Error('Invalid result media type')
-  if (input.bytes.byteLength > MAX_RESULT_BYTES)
-    throw new Error('Result exceeds the 25 MiB per-file limit')
-  const bytes = Buffer.from(input.bytes)
-  const sourceIndex = input.sourceIndex ?? 0
-  return db.raw.transaction(() => {
-    const existing = db.raw
-      .query<{ id: string }, [string, string, string, number]>(
-        `SELECT id FROM agent_results
-         WHERE agent_id = ? AND session_id = ? AND tool_call_id = ? AND source_index = ?`,
-      )
-      .get(input.agentId, input.conversationId, input.toolCallId, sourceIndex)
-    if (existing) return get(db, existing.id) as AgentResult
-    const retained =
-      db.raw
-        .query<{ bytes: number }, []>(
-          'SELECT coalesce(sum(byte_length), 0) AS bytes FROM agent_results',
-        )
-        .get()?.bytes ?? 0
-    if (retained + bytes.byteLength > MAX_RETAINED_RESULT_BYTES)
-      throw new Error(
-        'Result storage is full (1 GiB). Delete saved results before delivering more files.',
-      )
-    const id = randomUUID()
-    db.raw.run(
-      `INSERT INTO agent_results
-      (id, team_id, agent_id, session_id, tool_call_id, source_index, name, mime_type,
-       byte_length, sha256, image_model, created_at, bytes)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [
-        id,
-        input.teamId,
-        input.agentId,
-        input.conversationId,
-        input.toolCallId,
-        sourceIndex,
-        input.name,
-        input.mimeType,
-        bytes.byteLength,
-        createHash('sha256').update(bytes).digest('hex'),
-        input.model ?? null,
-        Date.now(),
-        bytes,
-      ],
+}
+
+/** The result one tool call already saved at this place, if any. */
+function savedFor(db: BazilionDb, input: ResultOrigin): AgentResult | null {
+  const existing = db.raw
+    .query<{ id: string }, [string, string, string, number]>(
+      `SELECT id FROM agent_results
+       WHERE agent_id = ? AND session_id = ? AND tool_call_id = ? AND source_index = ?`,
     )
-    return get(db, id) as AgentResult
-  })()
+    .get(input.agentId, input.conversationId, input.toolCallId, input.sourceIndex ?? 0)
+  return existing ? get(db, existing.id) : null
 }
 
 /**
- * Bytes `start` to `end` (inclusive) of a saved file, read from the database without the whole
- * file: what a player asks for as it seeks. The whole file is checked when it is downloaded.
+ * Record a result whose bytes are already its file (`resultFile(db, id)`). When the same tool
+ * call saved one meanwhile, that one is kept and this file removed.
  */
-export function readRange(db: BazilionDb, id: string, start: number, end: number): Buffer {
-  const row = db.raw
-    .query<{ part: Uint8Array | null }, [number, number, string]>(
-      'SELECT substr(bytes, ?, ?) AS part FROM agent_results WHERE id = ?',
-    )
-    .get(start + 1, end - start + 1, id)
-  if (!row?.part) throw new Error('Result not found')
-  return Buffer.from(row.part)
+function record(
+  db: BazilionDb,
+  id: string,
+  input: ResultOrigin,
+  byteLength: number,
+  sha256: string,
+): AgentResult {
+  try {
+    return db.raw.transaction(() => {
+      const existing = savedFor(db, input)
+      if (existing) {
+        rmSync(resultFile(db, id), { force: true })
+        return existing
+      }
+      db.raw.run(
+        `INSERT INTO agent_results
+        (id, team_id, agent_id, session_id, tool_call_id, source_index, name, mime_type,
+         byte_length, sha256, image_model, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          id,
+          input.teamId,
+          input.agentId,
+          input.conversationId,
+          input.toolCallId,
+          input.sourceIndex ?? 0,
+          input.name,
+          input.mimeType,
+          byteLength,
+          sha256,
+          input.model ?? null,
+          Date.now(),
+        ],
+      )
+      return get(db, id) as AgentResult
+    })()
+  } catch (error) {
+    rmSync(resultFile(db, id), { force: true })
+    throw error
+  }
+}
+
+/** Write `bytes` as the file of result `id`: whole and on disk before it has that name. */
+function writeResultFile(db: BazilionDb, id: string, bytes: Uint8Array): void {
+  mkdirSync(resultsDir(db), { recursive: true, mode: 0o700 })
+  const partial = `${resultFile(db, id)}.partial`
+  const fd = openSync(partial, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL, 0o600)
+  try {
+    let written = 0
+    while (written < bytes.byteLength) {
+      written += writeSync(fd, bytes, written, bytes.byteLength - written)
+    }
+    fsyncSync(fd)
+  } catch (error) {
+    closeSync(fd)
+    rmSync(partial, { force: true })
+    throw error
+  }
+  closeSync(fd)
+  renameSync(partial, resultFile(db, id))
+}
+
+/** Save a file made in the daemon. Publishing the same tool call's file again returns the saved one. */
+export function publish(db: BazilionDb, input: PublishResultInput): AgentResult {
+  check(input)
+  const existing = savedFor(db, input)
+  if (existing) return existing
+  const id = randomUUID()
+  writeResultFile(db, id, input.bytes)
+  return record(
+    db,
+    id,
+    input,
+    input.bytes.byteLength,
+    createHash('sha256').update(input.bytes).digest('hex'),
+  )
+}
+
+/**
+ * Save the files one tool call made, all of them or none: a file whose row could not be written
+ * takes the files saved before it along.
+ */
+export function publishAll(db: BazilionDb, inputs: readonly PublishResultInput[]): AgentResult[] {
+  for (const input of inputs) check(input)
+  const written: string[] = []
+  try {
+    return db.raw.transaction(() =>
+      inputs.map((input) => {
+        const saved = publish(db, input)
+        written.push(saved.id)
+        return saved
+      }),
+    )()
+  } catch (error) {
+    for (const id of written) if (!get(db, id)) rmSync(resultFile(db, id), { force: true })
+    throw error
+  }
+}
+
+/** The SHA-256 of a file, read a piece at a time. */
+function digestOf(path: string): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const hash = createHash('sha256')
+    createReadStream(path)
+      .on('data', (piece) => hash.update(piece))
+      .on('error', reject)
+      .on('end', () => resolve(hash.digest('hex')))
+  })
+}
+
+/**
+ * Save a file already copied whole for the result (a delivery the worker copied): it is moved
+ * into the results, so it must be on the same file system (`Paths.resultsIncomingDir`). The same
+ * tool call's file published again returns the saved one, and the copy is removed.
+ */
+export async function publishFile(
+  db: BazilionDb,
+  input: ResultOrigin & { file: string },
+): Promise<AgentResult> {
+  check(input)
+  try {
+    const existing = savedFor(db, input)
+    if (existing) return existing
+    const byteLength = statSync(input.file).size
+    const sha256 = await digestOf(input.file)
+    const id = randomUUID()
+    mkdirSync(resultsDir(db), { recursive: true, mode: 0o700 })
+    renameSync(input.file, resultFile(db, id))
+    return record(db, id, input, byteLength, sha256)
+  } finally {
+    rmSync(input.file, { force: true })
+  }
+}
+
+/**
+ * Write the bytes that results saved before 0.86.0 kept in the database into their files, and
+ * drop them there (`agent_result_bytes`). Run when the daemon starts, before anything reads a
+ * result; a start cut short goes on with the rest the next time.
+ */
+export function moveSavedBytesOut(db: BazilionDb): number {
+  let moved = 0
+  for (;;) {
+    // One at a time: a home may hold a gigabyte of them.
+    const row = db.raw
+      .query<{ id: string; bytes: Uint8Array }, []>(
+        'SELECT result_id AS id, bytes FROM agent_result_bytes LIMIT 1',
+      )
+      .get()
+    if (!row) return moved
+    rmSync(`${resultFile(db, row.id)}.partial`, { force: true })
+    writeResultFile(db, row.id, row.bytes)
+    db.raw.run('DELETE FROM agent_result_bytes WHERE result_id = ?', [row.id])
+    moved += 1
+  }
+}
+
+const RESULT_FILE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(\.partial)?$/
+
+/**
+ * Remove the files of results that no longer exist: what a save cut short left, and the files of
+ * a Team's results its removal did not reach. Only files named as results are touched. Run when
+ * the daemon starts, after `moveSavedBytesOut`.
+ */
+export function removeFilesOfNoResult(db: BazilionDb): number {
+  let names: string[]
+  try {
+    names = readdirSync(resultsDir(db))
+  } catch {
+    return 0
+  }
+  const known = new Set(
+    db.raw
+      .query<{ id: string }, []>('SELECT id FROM agent_results')
+      .all()
+      .map((row) => row.id),
+  )
+  let removed = 0
+  for (const name of names) {
+    const match = RESULT_FILE.exec(name)
+    if (!match || (!match[1] && known.has(name))) continue
+    rmSync(join(resultsDir(db), name), { force: true })
+    removed += 1
+  }
+  return removed
 }
 
 /** Which results a list or an archive covers; an omitted field does not filter. */
@@ -153,15 +320,21 @@ export function list(
   return { results, total, limit, offset }
 }
 
-/** A saved file's bytes, checked against the digest recorded when it was saved. */
+/**
+ * A saved file's bytes, whole, checked against the digest recorded when it was saved: for the
+ * readers that need them in memory (a picture for the model, a Telegram upload, an archive).
+ */
 export function read(db: BazilionDb, id: string): Buffer {
   const row = db.raw
-    .query<{ bytes: Uint8Array; sha256: string }, [string]>(
-      'SELECT bytes, sha256 FROM agent_results WHERE id = ?',
-    )
+    .query<{ sha256: string }, [string]>('SELECT sha256 FROM agent_results WHERE id = ?')
     .get(id)
   if (!row) throw new Error('Result not found')
-  const bytes = Buffer.from(row.bytes)
+  let bytes: Buffer
+  try {
+    bytes = readFileSync(resultFile(db, id))
+  } catch {
+    throw new Error('Saved file is missing')
+  }
   if (createHash('sha256').update(bytes).digest('hex') !== row.sha256)
     throw new Error('Saved file failed its integrity check')
   return bytes
@@ -205,5 +378,45 @@ export function listForArchive(
 }
 
 export function remove(db: BazilionDb, id: string): boolean {
-  return db.raw.run('DELETE FROM agent_results WHERE id = ?', [id]).changes === 1
+  if (db.raw.run('DELETE FROM agent_results WHERE id = ?', [id]).changes !== 1) return false
+  removeFile(db, id)
+  return true
+}
+
+/**
+ * The backups of each home that are reading its result files, and the files of results removed
+ * meanwhile: those wait until the last of them is done, so that an archive has the file of every
+ * result its snapshot of the database holds. Files are never changed, only made and removed.
+ */
+const readers = new Map<string, { count: number; removed: Set<string> }>()
+
+/** Keep the files of removed results until the returned function is called (a backup's end). */
+export function keepFilesWhileRead(db: BazilionDb): () => void {
+  const reading = readers.get(db.home) ?? { count: 0, removed: new Set<string>() }
+  readers.set(db.home, reading)
+  reading.count += 1
+  let done = false
+  return () => {
+    if (done) return
+    done = true
+    reading.count -= 1
+    if (reading.count > 0) return
+    readers.delete(db.home)
+    for (const id of reading.removed) rmSync(resultFile(db, id), { force: true })
+  }
+}
+
+/** Remove the file of a result whose row is gone, at once or once no backup reads it. */
+export function removeFile(db: BazilionDb, id: string): void {
+  const reading = readers.get(db.home)
+  if (reading) reading.removed.add(id)
+  else rmSync(resultFile(db, id), { force: true })
+}
+
+/** The ids of a Team's results, whose files go once the Team is removed. */
+export function idsOfTeam(db: BazilionDb, teamId: string): string[] {
+  return db.raw
+    .query<{ id: string }, [string]>('SELECT id FROM agent_results WHERE team_id = ?')
+    .all(teamId)
+    .map((row) => row.id)
 }

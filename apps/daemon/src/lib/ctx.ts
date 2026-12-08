@@ -25,6 +25,7 @@ import {
   writeAuthTokens,
 } from '../core/index.ts'
 import { HOME_CLOSED_KEY } from '../core/repos/config.ts'
+import * as resultRepo from '../core/repos/results.ts'
 import { recoverInterrupted as recoverInterruptedQueue } from '../core/repos/user-queue.ts'
 import {
   type ApprovedLessons,
@@ -190,6 +191,9 @@ function bootstrap(paths: Paths): { db: BazilionDb; authToken: string } {
           `the database as it was is kept at ${schema.copy}`,
       )
     }
+    // Results saved before 0.86.0 kept their bytes in the database: each is written into its file
+    // before anything reads one. A start cut short goes on with the rest the next time.
+    resultRepo.moveSavedBytesOut(db)
 
     // When both artifacts existed at entry, validate the plaintext credential against the active
     // bootstrap row before touching anything else (an upgrade checked it first, above). The

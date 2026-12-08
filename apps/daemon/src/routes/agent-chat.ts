@@ -27,6 +27,7 @@ import { imageRoute } from '../core/image-generation-config.ts'
 import { mergeSecretsIntoEnv, resolveAgent } from '../core/index.ts'
 import { ConversationChangedError } from '../core/repos/conversations.ts'
 import { runAgentLifecycleMutation } from '../lib/agent-cancel.ts'
+import { placesOf } from '../lib/agent-files.ts'
 import { prepareAgentTurn, runAgentTurn } from '../lib/agent-turn.ts'
 import { assertProviderReady, resolveAgentApiKey } from '../lib/api-key.ts'
 import { isBrowserEnabled } from '../lib/browser/config.ts'
@@ -39,6 +40,7 @@ import { createDbUserMdHost } from '../lib/user-md-host.ts'
 import { stopAgentTurn } from '../lib/user-queue.ts'
 import { searchRoute } from '../lib/web-search.ts'
 import { xSearchReady } from '../lib/x-search.ts'
+import { namedFileFinder } from '../runtime/agent-files.ts'
 import { hasCredentials } from '../runtime/auth/openai-codex.ts'
 import {
   conversationImageUrl,
@@ -141,6 +143,7 @@ agentChatRouter.get('/:id/sessions/messages', (c) => {
         messages,
         envSecretValues(mergeSecretsIntoEnv(db, authToken)),
         conversationId ? conversationImageUrl(resolved.agent.id, conversationId) : undefined,
+        namedFileFinder(placesOf(db, resolved)),
       ),
       ...(from === undefined ? {} : { from }),
       ...(earlier ? { earlier } : {}),

@@ -134,8 +134,9 @@ test('deliver_file in Docker mode delivers from /workspace and /inputs, and noth
     { containerPrefix, inputsDir: inputs },
   )
   const sent: Array<{ name: string; data: string }> = []
-  const deliver = deliverFileTool(tools.readFile, async (file) => {
-    sent.push(file)
+  const incoming = join(workspace, '..', 'incoming')
+  const deliver = deliverFileTool({ copy: tools.copyFile, dir: incoming }, async (file) => {
+    sent.push({ name: file.name, data: readFileSync(file.file).toString('base64') })
     return { resultId: `result-${sent.length}` }
   })
   const delivered = (path: string) => deliver.invoke({ path }, { toolCallId: 'call' })
@@ -158,9 +159,6 @@ test('deliver_file in Docker mode delivers from /workspace and /inputs, and noth
     /outside what the file tools/,
   )
   await expect(delivered('/inputs/none.pdf')).rejects.toThrow('deliver_file: no such file')
-  // The 25 MiB cap holds on container paths too.
-  writeFileSync(join(inputs, 'big.bin'), Buffer.alloc(25 * 1024 * 1024 + 1))
-  await expect(delivered('/inputs/big.bin')).rejects.toThrow('file exceeds 25 MiB')
   expect(sent).toHaveLength(3)
 })
 

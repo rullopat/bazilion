@@ -65,7 +65,7 @@ function checkName(name: unknown): string | undefined {
   return name
 }
 
-/** Save one made file as a result of the tool call (at most 25 MiB, like every saved file). */
+/** Save one made file as a result of the tool call. */
 function save(
   opts: MediaHostOptions,
   made: { bytes: Buffer; mimeType: string; extension: string },

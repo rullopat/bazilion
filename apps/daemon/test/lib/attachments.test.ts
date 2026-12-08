@@ -32,12 +32,26 @@ afterEach(() => {
 const b64 = (s: string) => Buffer.from(s).toString('base64')
 
 /** deliver_file as a turn on the host has it: the Team workspace and the Agent's uploads. */
-function deliverFrom(workspace: string, sink: FileSink, uploads = join(root, 'agent', 'uploads')) {
-  return deliverFileTool(
-    createSessionShellTools(workspace, {}, { inputsDir: uploads }).readFile,
-    sink,
+function deliverFrom(workspace: string, sink: Sink, uploads = join(root, 'agent', 'uploads')) {
+  const incoming = join(root, 'incoming')
+  mkdirSync(incoming, { recursive: true })
+  const tools = createSessionShellTools(workspace, {}, { inputsDir: uploads })
+  // The copy is gone once the sink has saved it: what it held is read while it is there.
+  return deliverFileTool({ copy: tools.copyFile, dir: incoming }, async (file, toolCallId) =>
+    sink(
+      {
+        name: file.name,
+        mimeType: file.mimeType,
+        data: readFileSync(file.file).toString('base64'),
+      },
+      toolCallId,
+    ),
   )
 }
+type Sink = (
+  file: { name: string; mimeType: string; data: string },
+  toolCallId: string,
+) => ReturnType<FileSink>
 
 test('saveInputFiles writes uploads + returns a path reference note', () => {
   const note = saveInputFiles(dir, [
