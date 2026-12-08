@@ -46,7 +46,12 @@ Stories exist where a number is given; the others get one when picked.
 13. **What was known and left** (2026-12-06: "as most stable as possible with known bugs and
     design problems solved"), 0.82.0: large requests only from someone signed in, an Agent's tabs
     at full pace, Telegram's pace, long conversations. Open: `pnpm check:real` with real keys.
-14. **A release candidate:** frozen, on the owner's home; then the same code as 1.0.0. Not yet.
+14. **Asked for on 2026-12-08**, one release each: Models by what Agents can do with a fallback
+    model ([BAZ-127](BAZ-127-models-by-what-agents-can-do.md),
+    [BAZ-128](BAZ-128-a-fallback-model.md), 0.85.0), files shown as what they are
+    ([BAZ-129](BAZ-129-files-shown-as-what-they-are.md), 0.86.0) and a Markdown editor
+    ([BAZ-130](BAZ-130-a-markdown-editor.md), 0.87.0).
+15. **A release candidate:** frozen, on the owner's home; then the same code as 1.0.0. Not yet.
 
 ## Not in 1.0
 
