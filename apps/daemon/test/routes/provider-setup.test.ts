@@ -10,6 +10,7 @@ import type {
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { spawnAgent } from '../../src/core/agent/spawn.ts'
 import {
+  agentRepo,
   createProfile,
   hasUsableModel,
   mergeSecretsIntoEnv,
@@ -464,11 +465,25 @@ test('the models overview lists chat models with who uses them, and the image ro
   })
 
   const overview = await get<ModelsResponse>('/models')
-  expect(overview.chat.map((model) => [model.value, model.usedBy])).toEqual([
-    ['anthropic:claude-fable-5-2', { agents: 1, templates: [] }],
-    ['anthropic:claude-haiku-5-5', { agents: 1, templates: ['Writer'] }],
-    ['lmstudio:qwen3-coder-30b', { agents: 0, templates: ['Default'] }],
+  const named = (list: Array<{ name: string }>) => list.map((agent) => agent.name)
+  expect(
+    overview.chat.map((model) => [
+      model.value,
+      model.usedBy.agents,
+      named(model.usedBy.agentList),
+      model.usedBy.templates,
+    ]),
+  ).toEqual([
+    ['anthropic:claude-fable-5-2', 1, ['Writer 2'], []],
+    ['anthropic:claude-haiku-5-5', 1, ['Writer'], ['Writer']],
+    ['lmstudio:qwen3-coder-30b', 0, [], ['Default']],
   ])
+  // No fallback until one is chosen: every Agent is in Setup's share, which is none.
+  expect(overview.fallback.selected).toBeNull()
+  expect(
+    overview.fallback.spread.map((share) => [share.model, share.own, named(share.agents)]),
+  ).toEqual([[null, false, ['Writer', 'Writer 2']]])
+  expect(overview.chat.every((model) => model.fallbackFor.length === 0)).toBe(true)
   expect(overview.chat[0]).toMatchObject({
     name: 'Claude Fable 5.2',
     providerName: 'Anthropic',
@@ -513,6 +528,61 @@ test('the models overview lists chat models with who uses them, and the image ro
       )
     ).status,
   ).toBe(400)
+})
+
+test('the fallback: Setup’s share, the Agents’ own choices, and whose fallback each model is', async () => {
+  openSecrets(env.db, 'test-only').set('ANTHROPIC_API_KEY', 'sk-ant-test')
+  providerModelRepo.replace(env.db, 'anthropic', ['claude-fable-5-2', 'claude-haiku-5-5'])
+  providerStateRepo.setEnabled(env.db, 'anthropic', true)
+  createProfile(env.db, env.paths, {
+    id: 'writer',
+    name: 'Writer',
+    defaultModel: 'anthropic:claude-fable-5-2',
+  })
+  const names = ['Ada', 'Bea', 'Cy', 'Dot']
+  const agents = names.map((name) =>
+    spawnAgent(env.db, env.paths, { profileId: 'writer', teamId: env.teamId, name }),
+  )
+  await configRouter.request(
+    '/fields/BAZILION_FALLBACK_MODEL',
+    json('PUT', { value: 'anthropic:claude-haiku-5-5' }),
+  )
+  agentRepo.setFallbackModel(env.db, agents[2]?.id ?? '', 'off')
+  agentRepo.setFallbackModel(env.db, agents[3]?.id ?? '', 'anthropic:claude-fable-5-2')
+
+  const overview = await get<ModelsResponse>('/models')
+  const named = (list: Array<{ name: string }>) => list.map((agent) => agent.name)
+  expect(overview.fallback.selected).toBe('anthropic:claude-haiku-5-5')
+  expect(
+    overview.fallback.spread.map((share) => [share.model, share.own, named(share.agents)]),
+  ).toEqual([
+    ['anthropic:claude-haiku-5-5', false, ['Ada', 'Bea']],
+    [null, true, ['Cy']],
+    ['anthropic:claude-fable-5-2', true, ['Dot']],
+  ])
+  expect(overview.fallback.spread[1]?.agents[0]?.id).toBe(agents[2]?.id)
+  const fallbackFor = Object.fromEntries(
+    overview.chat.map((model) => [model.value, named(model.fallbackFor)]),
+  )
+  expect(fallbackFor['anthropic:claude-haiku-5-5']).toEqual(['Ada', 'Bea'])
+  // Dot's own fallback is its own model: shown as it is, and never used for a turn.
+  expect(fallbackFor['anthropic:claude-fable-5-2']).toEqual(['Dot'])
+})
+
+test('each provider says what Agents can do with it', async () => {
+  const gives = Object.fromEntries(
+    (await get<ProviderConfigResponse>('/providers')).providers.map((entry) => [
+      entry.id,
+      entry.gives,
+    ]),
+  )
+  expect(gives.anthropic).toEqual(['chat'])
+  expect(gives['openai-codex']).toEqual(['chat', 'images'])
+  expect(gives.elevenlabs).toEqual(['audio', 'speech', 'transcription'])
+  expect(gives.lmstudio).toEqual(['chat'])
+  // Every media ability has a provider that gives it.
+  const all = new Set(Object.values(gives).flat())
+  expect([...all].sort()).toEqual(['audio', 'chat', 'images', 'speech', 'transcription', 'video'])
 })
 
 test('a chat model’s window comes from the catalog, its server, or the value set by hand', async () => {

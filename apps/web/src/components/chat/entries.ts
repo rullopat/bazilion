@@ -9,6 +9,7 @@ import type {
   CompactionMark,
   ProviderMessage,
   ReplyFailure,
+  ReplyModel,
   SessionEvent,
   ToolResultImage,
 } from '@bazilion/api-types'
@@ -31,7 +32,8 @@ export type RenderEntry =
       /** When it was sent, in milliseconds since the epoch (BAZ-101). */
       at?: number
     }
-  | { type: 'assistant'; content: string; at?: number }
+  /** `by`: written by the fallback model, which took the turn over (BAZ-128). */
+  | { type: 'assistant'; content: string; at?: number; by?: ReplyModel }
   /** Steps. `at`: when the message that made the first of them was written, once it is saved. */
   | { type: 'tool'; items: ToolItem[]; at?: number }
   | { type: 'images'; images: ToolResultImage[] }
@@ -39,8 +41,18 @@ export type RenderEntry =
   | { type: 'command_approval'; approval: CommandApproval }
   | { type: 'system'; content: string }
   | { type: 'error'; content: string }
-  /** A reply that ended there: stopped by the operator, or failed, with why when it is known. */
-  | { type: 'stopped'; reason: 'cancelled' | 'failed'; failure?: ReplyFailure }
+  /**
+   * A reply that ended there: stopped by the operator, or failed, with why when it is known.
+   * `before`: the fallback model failed too, and this is why the turn's own model did not reply.
+   */
+  | {
+      type: 'stopped'
+      reason: 'cancelled' | 'failed'
+      failure?: ReplyFailure
+      before?: ReplyFailure
+    }
+  /** A reply its provider refused, and the fallback model that took the turn over (BAZ-128). */
+  | { type: 'fallback'; failure: ReplyFailure; to: ReplyModel }
   /** Where the messages above were summarized to make room in the model's window. */
   | { type: 'compacted'; mark: CompactionMark }
   /** A compaction during the turn on screen; the turn's end replaces it with its divider. */
@@ -168,6 +180,7 @@ export function projectMessages(
           type: 'assistant',
           content: message.content,
           ...(message.at ? { at: message.at } : {}),
+          ...(message.writtenBy ? { by: message.writtenBy } : {}),
         })
       }
       for (const call of message.toolCalls ?? []) {
@@ -180,11 +193,11 @@ export function projectMessages(
       }
       if (message.stopped) {
         openTool = null
-        entries.push({
-          type: 'stopped',
-          reason: message.stopped,
-          ...(message.failure ? { failure: message.failure } : {}),
-        })
+        if (message.stopped === 'failed' && message.failure) addFailure(entries, message.failure)
+        else entries.push({ type: 'stopped', reason: message.stopped })
+      } else if (message.failure && message.takenOverBy) {
+        openTool = null
+        entries.push({ type: 'fallback', failure: message.failure, to: message.takenOverBy })
       }
     } else if (message.role === 'tool') {
       toolBox(message.at).items.push({
@@ -347,6 +360,35 @@ export function upsertToolProgress(
   return appendToolItem(entries, progress)
 }
 
+/** The note of the fallback that took the turn on screen over, when one did. */
+function turnFallback(
+  entries: readonly RenderEntry[],
+): { index: number; entry: Extract<RenderEntry, { type: 'fallback' }> } | null {
+  for (let index = entries.length - 1; index >= 0; index--) {
+    const entry = entries[index]
+    if (entry?.type === 'user') return null
+    if (entry?.type === 'fallback') return { index, entry }
+  }
+  return null
+}
+
+/**
+ * A reply the provider refused, at the end of `entries`. When the fallback model had taken the
+ * turn over, its failure says why the turn's own model did not reply either; and when the
+ * fallback did nothing before it failed, one block says both, in place of the note.
+ */
+function addFailure(entries: RenderEntry[], failure: ReplyFailure): RenderEntry[] {
+  const fallback = turnFallback(entries)
+  if (fallback && fallback.index === entries.length - 1) entries.pop()
+  entries.push({
+    type: 'stopped',
+    reason: 'failed',
+    failure,
+    ...(fallback ? { before: fallback.entry.failure } : {}),
+  })
+  return entries
+}
+
 function appendToolItem(entries: RenderEntry[], item: ToolItem): RenderEntry[] {
   const last = entries[entries.length - 1]
   if (last?.type === 'tool') {
@@ -360,8 +402,13 @@ function setAssistantText(entries: RenderEntry[], text: (previous: string) => st
   if (last?.type === 'assistant') {
     return [...entries.slice(0, -1), { ...last, content: text(last.content) }]
   }
-  // Stamped as it arrives; the saved history's own time replaces it when the turn ends.
-  return [...entries, { type: 'assistant' as const, content: text(''), at: Date.now() }]
+  // Stamped as it arrives; the saved history's own time replaces it when the turn ends. Once the
+  // fallback took the turn over, what is written is its.
+  const by = turnFallback(entries)?.entry.to
+  return [
+    ...entries,
+    { type: 'assistant' as const, content: text(''), at: Date.now(), ...(by ? { by } : {}) },
+  ]
 }
 
 /** Fold one live event into the turn's entries. Events without a visible entry change nothing. */
@@ -421,9 +468,10 @@ export function applyEvent(entries: RenderEntry[], event: SessionEvent): RenderE
       // Stopping a turn is not an error: the conversation says where it stopped.
       if (event.error === 'cancelled') return [...entries, { type: 'stopped', reason: 'cancelled' }]
       // A reply the provider refused reads as it will once the turn is over.
-      if (event.failure)
-        return [...entries, { type: 'stopped', reason: 'failed', failure: event.failure }]
+      if (event.failure) return addFailure([...entries], event.failure)
       return [...entries, { type: 'error', content: `[error] ${event.error}` }]
+    case 'fallback':
+      return [...entries, { type: 'fallback', failure: event.failure, to: event.to }]
     default:
       return entries
   }

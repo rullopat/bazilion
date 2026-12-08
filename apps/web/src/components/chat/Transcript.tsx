@@ -4,10 +4,11 @@ import type {
   EarlierPart,
   ProviderMessage,
   ReplyFailure,
+  ReplyModel,
   ToolResultImage,
 } from '@bazilion/api-types'
 import { Link } from '@tanstack/react-router'
-import { FileText } from 'lucide-react'
+import { FileText, RefreshCw } from 'lucide-react'
 import {
   memo,
   type ReactNode,
@@ -161,39 +162,104 @@ function TeammateMessage({ note, markdownReady }: { note: InboxNote; markdownRea
  */
 export const Bubble = memo(MessageBubble)
 
+/** A model as the conversation names it: its provider, then the model in brackets. */
+function modelWords(model: { provider?: string; model?: string }, fallback: string): string {
+  const who = model.provider ?? fallback
+  return model.model ? `${who} (${model.model})` : who
+}
+
+/** The way to the Agent's model and fallback, a link inside the workspace and words outside it. */
+function AgentModelLink({ children }: { children: ReactNode }) {
+  const workspace = useWorkspaceOptional()
+  return workspace ? (
+    <WorkspaceLink search={{ panel: 'agent', section: undefined }} merge className="font-semibold">
+      {children}
+    </WorkspaceLink>
+  ) : (
+    children
+  )
+}
+
 /**
  * A reply the model's provider refused, the same for every provider: who did not reply, what the
- * provider said, and what can be done about it, whatever the reason was.
+ * provider said, and what can be done about it, whatever the reason was. `before`: the fallback
+ * model had taken the turn over and failed too, so both are said (BAZ-128).
  */
-function ReplyFailed({ failure }: { failure: ReplyFailure }) {
-  const workspace = useWorkspaceOptional()
-  const who = failure.provider ?? 'The model'
+function ReplyFailed({ failure, before }: { failure: ReplyFailure; before?: ReplyFailure }) {
+  const said = (who: ReactNode, reason: string, first: boolean) => (
+    <>
+      <p className={`font-semibold text-danger ${first ? '' : 'mt-2'}`}>{who}</p>
+      {reason && <p className="mt-0.5 whitespace-pre-wrap break-words">{reason}</p>}
+    </>
+  )
+  const named = (model: ReplyFailure) => (
+    <>
+      {model.provider ?? 'The model'}
+      {model.model && <span className="font-normal"> ({model.model})</span>}
+    </>
+  )
   return (
     <div
       role="note"
       className="my-3 rounded-r-sm border-l-[3px] border-danger bg-danger/10 px-3 py-1.5 text-[0.92em] text-chocolate"
     >
-      <p className="font-semibold text-danger">
-        {who}
-        {failure.model && <span className="font-normal"> ({failure.model})</span>} did not reply
-      </p>
-      {failure.reason && <p className="mt-0.5 whitespace-pre-wrap break-words">{failure.reason}</p>}
+      {before ? (
+        <>
+          {said(<>{named(before)} did not reply</>, before.reason, true)}
+          {said(
+            <>The fallback, {modelWords(failure, 'another model')}, did not reply either</>,
+            failure.reason,
+            false,
+          )}
+        </>
+      ) : (
+        said(<>{named(failure)} did not reply</>, failure.reason, true)
+      )}
       <p className="mt-1 text-[0.92em]">
-        Send your message again to retry, or{' '}
-        {workspace ? (
-          <WorkspaceLink
-            search={{ panel: 'agent', section: undefined }}
-            merge
-            className="font-semibold"
-          >
-            choose another model
-          </WorkspaceLink>
-        ) : (
-          'choose another model'
-        )}{' '}
+        Send your message again to retry, or <AgentModelLink>choose another model</AgentModelLink>{' '}
         for this Agent.
       </p>
     </div>
+  )
+}
+
+/**
+ * The fallback model took the turn over from a reply its provider refused (BAZ-128): who did not
+ * reply and why, who answered instead, and that the next message goes to the Agent's own model.
+ */
+function FallbackNote({ failure, to }: { failure: ReplyFailure; to: ReplyModel }) {
+  const reason = failure.reason.trim()
+  return (
+    <div
+      role="note"
+      className="my-3 flex items-start gap-2.5 rounded-r-sm border-l-[3px] border-warning bg-warning/10 px-3 py-1.5 text-[0.92em] text-chocolate"
+    >
+      <RefreshCw className="mt-0.5 size-4 shrink-0 text-warning" aria-hidden="true" />
+      <p className="m-0 min-w-0 break-words">
+        <strong>
+          {modelWords(failure, 'The model')} did not reply{reason ? ':' : '.'}
+        </strong>
+        {reason && <span className="whitespace-pre-wrap"> {reason}</span>}{' '}
+        <strong>{modelWords(to, 'Another model')} answered instead.</strong> The next message goes
+        to {failure.model ?? failure.provider ?? 'its own model'} again.{' '}
+        <AgentModelLink>Fallback for this Agent</AgentModelLink>
+      </p>
+    </div>
+  )
+}
+
+/** The model that wrote a reply in place of the Agent's own, as a small chip. */
+function WrittenBy({ by }: { by: ReplyModel }) {
+  const words = [by.provider, by.model].filter(Boolean).join(' · ')
+  if (!words) return null
+  return (
+    <span
+      title="Written by the fallback model"
+      className="rounded-full border border-frost bg-card px-2 py-px text-[0.72rem] text-mocha"
+    >
+      <span className="sr-only">Written by the fallback model, </span>
+      {words}
+    </span>
   )
 }
 
@@ -347,8 +413,9 @@ function MessageBubble({
             ready={markdownReady}
             className="md-content bubble-content w-full leading-[1.55] text-chocolate"
           />
-          {((entry.at && markdownReady) || (readAloud && entry.content.trim())) && (
+          {((entry.at && markdownReady) || entry.by || (readAloud && entry.content.trim())) && (
             <div className="mt-1 flex items-center gap-2">
+              {entry.by && <WrittenBy by={entry.by} />}
               <MessageTime at={entry.at} ready={markdownReady} />
               {readAloud && entry.content.trim() && <ReadAloud text={entry.content} />}
             </div>
@@ -388,12 +455,14 @@ function MessageBubble({
       )
     case 'stopped':
       return entry.reason === 'failed' && entry.failure ? (
-        <ReplyFailed failure={entry.failure} />
+        <ReplyFailed failure={entry.failure} {...(entry.before ? { before: entry.before } : {})} />
       ) : (
         <p className="my-2 px-1 text-[0.85em] italic text-muted-foreground">
           {entry.reason === 'cancelled' ? 'Stopped.' : 'This reply failed.'}
         </p>
       )
+    case 'fallback':
+      return <FallbackNote failure={entry.failure} to={entry.to} />
     case 'error':
       return (
         <div className="my-3 rounded-r-sm border-l-[3px] border-danger bg-danger/10 px-3 py-1 text-[0.92em] text-danger">

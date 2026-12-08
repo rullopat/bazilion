@@ -1,4 +1,5 @@
 import type {
+  Ability,
   ModelsResponse,
   ProviderConfigResponse,
   TestProviderResponse,
@@ -7,20 +8,14 @@ import { createFileRoute, useRouter } from '@tanstack/react-router'
 import { createServerFn } from '@tanstack/react-start'
 import { useMemo, useState } from 'react'
 import { ConfigPage } from '../../components/ConfigPage'
+import { AbilitiesCard, MissingAbilitiesCard } from '../../components/setup/AbilitiesCard'
+import { AbilityDialog } from '../../components/setup/AbilityDialog'
+import { AccountsSection } from '../../components/setup/AccountsSection'
 import { AddProviderDialog } from '../../components/setup/AddProviderDialog'
 import { ModelPicker } from '../../components/setup/ModelPicker'
-import {
-  AudioCard,
-  ChatModelsCard,
-  CommandReviewCard,
-  ImagesCard,
-  ProvidersCard,
-  SpeechCard,
-  StatusLine,
-  TranscriptionCard,
-  VideoCard,
-} from '../../components/setup/ModelsCards'
 import { ProviderSheet } from '../../components/setup/ProviderSheet'
+import { StatusLine } from '../../components/setup/StatusLine'
+import { ABILITY_NAMES, type Choosable, MEDIA_ORDER, type MediaAbility } from '../../lib/abilities'
 import { api } from '../../lib/api'
 import { daemonClient } from '../../lib/daemon-client'
 
@@ -30,9 +25,22 @@ interface ModelsSearch {
   provider?: string
   /** "Add a provider": `new` for the list, or a provider id to connect straight away. */
   add?: string
-  /** The chat model picker. */
-  pick?: true
+  /** With `add=new`: the ability the list starts on. */
+  gives?: Ability
+  /** The chat model picker: `true` for every account, or one account's id. */
+  pick?: true | string
+  /** The chooser of an ability. */
+  ability?: Choosable
+  /**
+   * With `ability`: the way to start chosen. With `add`: the way the account is connected for,
+   * chosen in its ability's chooser once it is connected.
+   */
+  route?: string
+  /** With `add`: the chooser that asked for the account, which closing or connecting goes back to. */
+  back?: MediaAbility
 }
+
+const CHOOSABLE: readonly string[] = [...MEDIA_ORDER, 'fallback', 'review']
 
 const fetchModelsPage = createServerFn({ method: 'GET' }).handler(async () => {
   const daemon = daemonClient()
@@ -50,7 +58,21 @@ export const Route = createFileRoute('/config/')({
       ? { provider: search.provider }
       : {}),
     ...(typeof search.add === 'string' && search.add ? { add: search.add } : {}),
-    ...(search.pick === true || search.pick === 'true' ? { pick: true as const } : {}),
+    ...(typeof search.gives === 'string' && search.gives in ABILITY_NAMES
+      ? { gives: search.gives as Ability }
+      : {}),
+    ...(search.pick === true || search.pick === 'true'
+      ? { pick: true as const }
+      : typeof search.pick === 'string' && search.pick
+        ? { pick: search.pick }
+        : {}),
+    ...(typeof search.ability === 'string' && CHOOSABLE.includes(search.ability)
+      ? { ability: search.ability as Choosable }
+      : {}),
+    ...(typeof search.route === 'string' && search.route ? { route: search.route } : {}),
+    ...(typeof search.back === 'string' && (MEDIA_ORDER as readonly string[]).includes(search.back)
+      ? { back: search.back as MediaAbility }
+      : {}),
   }),
   loader: () => fetchModelsPage(),
   component: ModelsPage,
@@ -76,6 +98,12 @@ function ModelsPage() {
     () => (sheetId ? models.chat.filter((model) => model.provider === sheetId) : []),
     [models.chat, sheetId],
   )
+  const picking =
+    search.pick === true ? usable : usable.filter((provider) => provider.id === search.pick)
+  // An account connected from an ability's chooser: back to the chooser, with the way chosen.
+  const back = search.add ? search.back : undefined
+  const backTo = (connected: boolean) =>
+    back && open({ ability: back, ...(connected && search.route ? { route: search.route } : {}) })
 
   async function testAll() {
     setTesting(true)
@@ -100,7 +128,7 @@ function ModelsPage() {
   return (
     <ConfigPage
       title="Models"
-      description="What your Agents think and draw with, and the accounts behind it."
+      description="What your Agents can do, which model does it, and the account behind each one."
     >
       <StatusLine
         providers={listed}
@@ -110,29 +138,22 @@ function ModelsPage() {
         onOpen={(id) => open({ provider: id })}
         onTestAll={() => void testAll()}
       />
-      <ChatModelsCard
-        chat={models.chat}
-        hasProviders={usable.length > 0}
-        onPick={() => open({ pick: true })}
-        onChanged={reload}
-      />
-      <ImagesCard images={models.images} onConnect={(id) => open({ add: id })} onChanged={reload} />
-      <VideoCard video={models.video} onConnect={(id) => open({ add: id })} onChanged={reload} />
-      <AudioCard audio={models.audio} onConnect={(id) => open({ add: id })} onChanged={reload} />
-      <SpeechCard speech={models.speech} onConnect={(id) => open({ add: id })} onChanged={reload} />
-      <TranscriptionCard
-        transcription={models.transcription}
-        onConnect={(id) => open({ add: id })}
-        onChanged={reload}
-      />
-      <CommandReviewCard chat={models.chat} review={models.commandReview} onChanged={reload} />
-      <ProvidersCard
+      <AbilitiesCard models={models} onChoose={(ability) => open({ ability })} />
+      <AccountsSection
         providers={listed}
+        models={models}
         total={providers.length}
-        images={models.images}
         now={now}
         onOpen={(id) => open({ provider: id })}
         onAdd={() => open({ add: 'new' })}
+        onPick={(id) => open({ pick: id })}
+        onChanged={reload}
+      />
+      <MissingAbilitiesCard
+        models={models}
+        providers={providers}
+        onConnect={(id) => open({ add: id })}
+        onBrowse={(ability) => open({ add: 'new', gives: ability })}
       />
 
       {search.add && (
@@ -141,14 +162,29 @@ function ModelsPage() {
           providers={providers}
           imageRoutes={models.images.routes}
           start={search.add === 'new' ? undefined : search.add}
-          onClose={close}
+          {...(search.gives ? { ability: search.gives } : {})}
+          onClose={back ? () => backTo(false) : close}
           onConnected={reload}
+          {...(back ? { afterConnect: () => backTo(true) } : {})}
           onOpenProvider={(id) => open({ provider: id })}
         />
       )}
-      {search.pick && (
+      {search.ability && (
+        <AbilityDialog
+          key={search.ability}
+          ability={search.ability}
+          {...(search.route ? { route: search.route } : {})}
+          models={models}
+          onClose={close}
+          onChanged={reload}
+          onConnect={(ability, route) =>
+            open({ add: route.provider, back: ability, route: route.id })
+          }
+        />
+      )}
+      {search.pick && picking.length > 0 && (
         <ModelPicker
-          providers={usable}
+          providers={picking}
           chat={models.chat}
           onClose={close}
           onSaved={reload}

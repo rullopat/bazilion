@@ -4,6 +4,7 @@
 
 import { randomUUID } from 'node:crypto'
 import type { ChatFrame, SessionEvent } from '@bazilion/api-types'
+import type { AssistantMessage } from '@earendil-works/pi-ai'
 import type { AgentSession } from '@earendil-works/pi-coding-agent'
 import { resolvePaths } from '../../core/index.ts'
 import { qmdBackend } from '../memory/qmd.ts'
@@ -13,6 +14,7 @@ import {
   piMessagesToProviderView,
   translatePiEvent,
 } from '../pi/events.ts'
+import { TAKE_OVER_MESSAGE, takeOverNote, tooFull } from '../pi/fallback.ts'
 import { conversationHistory, latestPart } from '../pi/history.ts'
 import { type BazilionSessionHandle, createBazilionSession } from '../pi/session.ts'
 import type { BashApprovalHost } from '../shell/approval.ts'
@@ -92,6 +94,7 @@ async function openAgentTurn(
     env: process.env,
     memory,
     apiKey: input.apiKey,
+    ...(input.fallback ? { fallback: input.fallback } : {}),
     refreshApiKey: ipcRefresher(input, call),
     mcpTools: input.mcpTools,
     messagingHost: served.has('messagingHost')
@@ -313,11 +316,24 @@ async function main(): Promise<void> {
   // recovers from is none, and is not said anywhere. A summary that fails leaves the refusal the
   // turn's end: only the start of another reply, or of a wait to ask again, clears it.
   let refused: SessionEvent | null = null
+  // The refused reply itself, for whether the window was too full for it.
+  let refusedReply: AssistantMessage | null = null
   const tellRefused = () => {
     if (refused) events.send(refused)
     refused = null
   }
+  // That the fallback took the turn over, told with its first reply: the reply the session marks
+  // as the fallback's. A stop or a failure before it leaves the refusal as it was, live and in
+  // the history alike.
+  let tookOver: SessionEvent | null = null
   const unsubscribe = session.subscribe((piEvent) => {
+    const reply =
+      (piEvent.type === 'message_start' || piEvent.type === 'message_end') &&
+      piEvent.message.role === 'assistant'
+    if (reply && tookOver) {
+      events.send(tookOver)
+      tookOver = null
+    }
     if (
       piEvent.type === 'auto_retry_start' ||
       (piEvent.type === 'message_start' && piEvent.message.role === 'assistant')
@@ -325,8 +341,10 @@ async function main(): Promise<void> {
       refused = null
     }
     for (const event of translatePiEvent(piEvent, handle.redactionSecrets)) {
-      if (event.type === 'error' && event.failure) refused = event
-      else events.send(event)
+      if (event.type === 'error' && event.failure) {
+        refused = event
+        refusedReply = piEvent.type === 'message_end' ? (piEvent.message as AssistantMessage) : null
+      } else events.send(event)
     }
   })
 
@@ -334,12 +352,40 @@ async function main(): Promise<void> {
     const { text, images } = promptOf(input, handle.redactionSecrets)
     await session.prompt(text, images ? { images } : undefined)
     await session.agent.waitForIdle()
+    // A reply refused for good is answered by the fallback model, once in a turn (BAZ-128).
+    // Set by the subscription above: read as what it may be, not what it was declared.
+    const held = refused as SessionEvent | null
+    const failure = held?.type === 'error' ? held.failure : undefined
+    // The window the meter shows is the Agent's own model's, which the next turn opens on.
+    const ownWindow = session.getContextUsage()?.contextWindow
+    const fallback = handle.fallback
+    if (fallback && failure && !aborted && !tooFull(refusedReply, session)) {
+      // A fallback Pi cannot switch to (its key gone) leaves the refusal as it was.
+      const switched = await fallback.takeOver().then(
+        () => true,
+        () => false,
+      )
+      // A stop while it switched is heard here: the run below would forget it.
+      if (switched && !aborted) {
+        tookOver = { type: 'fallback', failure, to: fallback.to }
+        await session.sendCustomMessage(
+          {
+            customType: TAKE_OVER_MESSAGE,
+            content: takeOverNote(failure, fallback.to),
+            display: false,
+          },
+          { triggerTurn: true },
+        )
+        await session.agent.waitForIdle()
+      }
+    }
     tellRefused()
     emit(
       finishedFrame(
         session,
         handle.redactionSecrets,
         conversationImageUrl(input.agent.agent.id, input.conversation.id),
+        ownWindow,
       ),
     )
   } catch (error) {
@@ -382,6 +428,7 @@ function finishedFrame(
   session: AgentSession,
   secrets: readonly string[],
   imageUrl: (ref: string) => string,
+  ownWindow: number | undefined,
 ): ChatFrame {
   // Pictures by where they are: a conversation's would not fit one frame.
   const history = conversationHistory(session.sessionManager.getBranch())
@@ -396,7 +443,7 @@ function finishedFrame(
     compactions,
     context: {
       tokens: usage?.tokens ?? null,
-      window: usage && usage.contextWindow > 0 ? usage.contextWindow : null,
+      window: ownWindow && ownWindow > 0 ? ownWindow : null,
     },
   }
 }

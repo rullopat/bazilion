@@ -12,6 +12,7 @@ import type {
   ContextUse,
   ConversationTarget,
   EarlierPart,
+  ReplyModel,
   ResolvedAgent,
 } from '@bazilion/api-types'
 import type { AgentMessage, ThinkingLevel } from '@earendil-works/pi-agent-core'
@@ -34,10 +35,10 @@ import {
   type ToolDefinition,
 } from '@earendil-works/pi-coding-agent'
 import type { Paths } from '../../core/index.ts'
-import { parseModelString, piProviderName } from '../../core/providers.ts'
+import { parseModelString, piProviderName, providerNameFromPi } from '../../core/providers.ts'
 import { resolveBrowserConfig } from '../../lib/browser/config.ts'
 import type { MemoryBackend } from '../memory/types.ts'
-import { createPiModel, type PiModelSpec, turnContextWindow } from '../providers/pi-runtime.ts'
+import { createPiModels, type PiModelSpec, turnContextWindow } from '../providers/pi-runtime.ts'
 import {
   type BuildSystemPromptOptions,
   buildSystemPrompt,
@@ -77,7 +78,7 @@ import type {
   WorkspaceHost,
   XSearchHost,
 } from '../worker/ipc-protocol.ts'
-import type { RepositoryInstructions } from '../worker/runtime.ts'
+import type { RepositoryInstructions, TurnFallback } from '../worker/runtime.ts'
 import {
   type AgentSecretUse,
   envSecretValues,
@@ -85,6 +86,7 @@ import {
   redactExactValues,
   secretForms,
 } from '../worker/runtime.ts'
+import { markFallbackReplies } from './fallback.ts'
 import { branchOf, type ConversationHistory, contextUse, conversationHistory } from './history.ts'
 import { noteMessages, noteTurnMessage, type QuietMail, quietMailNote } from './message-notes.ts'
 import { recordModelRequests } from './request-recorder.ts'
@@ -141,6 +143,8 @@ export interface CreateBazilionSessionOptions {
   apiKey?: string
   /** Refreshes an OAuth access token that expires during a long turn. */
   refreshApiKey?: (providerName: string) => Promise<string>
+  /** The model that takes the turn over when its provider refuses a reply (BAZ-128). */
+  fallback?: TurnFallback
   /** Enables `agent_create`; given only in a turn the operator started. */
   teamHost?: TeamHost
   /** Enables background jobs: bash's `background: true` and the job_* tools. */
@@ -199,12 +203,31 @@ export interface BazilionSessionHandle {
    * refreshed mid-turn joins it before the next output is translated.
    */
   redactionSecrets: readonly string[]
+  /** The turn's fallback model, ready to take over (BAZ-128); absent when it has none. */
+  fallback?: SessionFallback
+  /** Why the turn's fallback could not be made ready, when it has one; it runs without it. */
+  fallbackProblem?: string
   /** Call when done — disposes listeners + closes the pi session. */
   dispose(): void
 }
 
+/** A fallback model in the turn's runtime, and the move to it. */
+export interface SessionFallback {
+  /** `provider:model`, as Bazilion names it. */
+  model: string
+  /** The fallback as the conversation names it. */
+  to: ReplyModel
+  /**
+   * Moves the session to the fallback: every request after it, for the rest of the turn, is the
+   * fallback's, at the Agent's reasoning level and compacting for its window.
+   */
+  takeOver(): Promise<void>
+}
+
 interface PiSessionSpec {
   model: PiModelSpec
+  /** The model that takes the turn over when its provider refuses a reply. */
+  fallback?: PiModelSpec
   reasoningLevel: string
   /** The working directory the model is told about. */
   cwd: string
@@ -279,7 +302,10 @@ export function redactToolResults(session: AgentSession, values: readonly string
 }
 
 async function openPiSession(spec: PiSessionSpec): Promise<BazilionSessionHandle> {
-  const { runtime: modelRuntime, model } = await createPiModel(spec.model)
+  const built = await createPiModels(spec.model, spec.fallback)
+  const { runtime: modelRuntime, model } = built
+  // Set once the fallback takes the turn over: each reply after it is marked as its.
+  let tookOver = false
   const settingsManager = SettingsManager.inMemory({
     // Provider requests happen only for turns: no cache warming. A turn compacts the
     // conversation when it nears the model's window (compactionFor), and redoes a reply the full
@@ -304,13 +330,14 @@ async function openPiSession(spec: PiSessionSpec): Promise<BazilionSessionHandle
     noContextFiles: true,
     ...(spec.appendSystemPrompt ? { appendSystemPrompt: [spec.appendSystemPrompt] } : {}),
     agentsFilesOverride: () => ({ agentsFiles: spec.agentsFiles ?? [] }),
-    ...(spec.toolReach || spec.turnNote
+    ...(spec.toolReach || spec.turnNote || built.fallback
       ? {
           extensionFactories: [
             ...(spec.toolReach
               ? [...toolReachExtensions(), redactNestedCalls(spec.redactionSecrets)]
               : []),
             ...(spec.turnNote ? [noteTurnMessage(spec.turnNote)] : []),
+            ...(built.fallback ? [markFallbackReplies(() => tookOver)] : []),
           ],
         }
       : {}),
@@ -341,7 +368,10 @@ async function openPiSession(spec: PiSessionSpec): Promise<BazilionSessionHandle
   const stopRecording = spec.recordRequests
     ? recordModelRequests(session, {
         dir: spec.recordRequests,
-        secrets: () => [...redactionSecrets, ...(spec.model.apiKey ? [spec.model.apiKey] : [])],
+        secrets: () => [
+          ...redactionSecrets,
+          ...[spec.model.apiKey, spec.fallback?.apiKey].filter((key) => key !== undefined),
+        ],
       })
     : () => {}
   let stopSurfacing = () => {}
@@ -349,8 +379,11 @@ async function openPiSession(spec: PiSessionSpec): Promise<BazilionSessionHandle
     restoreLoadedTools(session)
     stopSurfacing = surfaceNestedResults(session)
   }
-  if (refreshApiKey) {
-    const providerName = spec.model.providerName
+  // ChatGPT's token is the turn model's or its fallback's: Pi asks for it by that provider.
+  const providerName = [spec.model, spec.fallback].find(
+    (model) => model?.providerName === 'openai-codex',
+  )?.providerName
+  if (refreshApiKey && providerName) {
     // Pi asks before every provider request, so a token that expires mid-turn is replaced.
     session.agent.getApiKey = async (requestedProvider) => {
       if (requestedProvider !== piProviderName(providerName)) return undefined
@@ -364,9 +397,32 @@ async function openPiSession(spec: PiSessionSpec): Promise<BazilionSessionHandle
       }
     }
   }
+  const fallbackModel = built.fallback
+  const fallbackSpec = spec.fallback
   return {
     session,
     redactionSecrets,
+    ...(fallbackModel && fallbackSpec
+      ? {
+          fallback: {
+            model: `${fallbackSpec.providerName}:${fallbackSpec.modelId}`,
+            to: {
+              provider: providerNameFromPi(fallbackModel.provider),
+              model: fallbackModel.id,
+            },
+            takeOver: async () => {
+              await session.setModel(fallbackModel)
+              tookOver = true
+              // Pi keeps the level the turn's model allowed: the Agent's own is asked again.
+              session.setThinkingLevel(toPiThinkingLevel(spec.reasoningLevel))
+              settingsManager.applyOverrides({
+                compaction: compactionFor(fallbackModel.contextWindow),
+              })
+            },
+          },
+        }
+      : {}),
+    ...(built.fallbackProblem ? { fallbackProblem: built.fallbackProblem } : {}),
     dispose: () => {
       stopRecording()
       stopSurfacing()
@@ -493,6 +549,13 @@ export async function createBazilionSession(
 ): Promise<BazilionSessionHandle> {
   const { agent, paths } = opts
   const { providerName, modelId } = parseModelString(agent.model)
+  const fallback = opts.fallback ? parseModelString(opts.fallback.model) : undefined
+  // The key given is the ChatGPT token when either model is ChatGPT's, and belongs to that one;
+  // otherwise it is the turn model's.
+  const owner = [providerName, fallback?.providerName].includes('openai-codex')
+    ? 'openai-codex'
+    : providerName
+  const keyFor = (name: string) => (opts.apiKey && name === owner ? { apiKey: opts.apiKey } : {})
   // The Team directory is the workspace: Pi's host coding tools work there; in Docker mode it is
   // bash's only read/write mount. Private identity files are reached through `home_*` tools.
   if (!existsSync(agent.team.path)) mkdirSync(agent.team.path, { recursive: true })
@@ -518,9 +581,21 @@ export async function createBazilionSession(
       providerName,
       modelId,
       env: opts.env,
-      ...(opts.apiKey ? { apiKey: opts.apiKey } : {}),
+      ...keyFor(providerName),
       ...(agent.contextWindowSetting ? { contextWindow: agent.contextWindowSetting } : {}),
     },
+    ...(fallback && opts.fallback
+      ? {
+          fallback: {
+            ...fallback,
+            env: opts.env,
+            ...keyFor(fallback.providerName),
+            ...(opts.fallback.contextWindowSetting
+              ? { contextWindow: opts.fallback.contextWindowSetting }
+              : {}),
+          },
+        }
+      : {}),
     reasoningLevel: agent.reasoningLevel,
     cwd: turn.modelCwd,
     piAgentDir: join(paths.home, 'pi'),

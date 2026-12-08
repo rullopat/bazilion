@@ -63,7 +63,7 @@ test('connect tests before it saves, switches the provider on and finishes first
   expect(connected.stdout).toContain('models: qwen3-coder-30b, gemma-3-12b')
 
   const listed = await server.cli(['provider', 'list'])
-  expect(listed.stdout).toMatch(/lmstudio\s+working\s+2 models\s+qwen3-coder-30b answered/)
+  expect(listed.stdout).toMatch(/lmstudio\s+working\s+2 models\s+chat\s+qwen3-coder-30b answered/)
   expect(listed.stdout).not.toContain('anthropic')
   expect((await server.cli(['provider', 'list', '--all'])).stdout).toMatch(/anthropic\s+not set up/)
 
@@ -202,7 +202,7 @@ test('a hosted provider connects with its suggested models; the key is never pri
 
   await server.cli(['provider', 'models', 'anthropic', 'claude-haiku-5-5'])
   expect((await server.cli(['provider', 'list'])).stdout).toMatch(
-    /anthropic\s+not tested\s+1 model\s*$/m,
+    /anthropic\s+not tested\s+1 model\s+chat\s*$/m,
   )
 })
 

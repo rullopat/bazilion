@@ -232,6 +232,7 @@ describe('the browser guide comes with the browser tools', () => {
         profileId: 'profile-1',
         name: 'Agent One',
         modelOverride: null,
+        fallbackModel: null,
         reasoningLevel: 'medium',
         status: 'idle',
         dir,

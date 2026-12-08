@@ -59,6 +59,12 @@ another model for the Agent; send your message again to retry. The terminal, Tel
 notification on your devices say it in one line: `ChatGPT (gpt-6.2-sol) did not reply: …`. A
 refusal the Agent got past by asking again (Pi retries a passing failure twice) is said nowhere.
 
+With a [fallback model](models-and-providers.md#the-fallback-model), a refused reply is answered
+instead: a note says who did not reply and why, who answered in its place, and that the next
+message goes to the Agent's own model again; each reply the fallback wrote carries its name. When
+the fallback fails too, the failure names both. The terminal prints `[fallback: …]` and Telegram
+one line.
+
 A conversation that nears the model's [window](models-and-providers.md#context-windows) is summarized during a turn: older messages become
 one summary the Agent reads in their place, and the last 20,000 tokens or so stay as they are. It
 stays one conversation, with its files and follow-ups; the summarized messages stay in its file.

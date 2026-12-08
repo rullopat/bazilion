@@ -171,6 +171,8 @@ export interface ProviderConfigEntry {
   catalogSize: number
   /** An account for media only (speech, music, sound, transcription): no chat models. */
   media?: boolean
+  /** What Agents can do with this account, chosen or not (BAZ-127). */
+  gives: Ability[]
   /** It reports its own model list (local servers and some hosted APIs). */
   listsModels: boolean
   /** A local server's address in use. */
@@ -284,8 +286,41 @@ export interface ChatModelEntry extends CatalogModel {
   providerConnect: ProviderConfigEntry['connect']
   providerState: ProviderState
   /** Who runs on it: Agents that are not archived, and Agent templates by name. */
-  usedBy: { agents: number; templates: string[] }
+  usedBy: ModelUsers
+  /** The Agents whose fallback it is (BAZ-128): their own choice or Setup's. */
+  fallbackFor: AgentRef[]
   window: ModelWindow
+}
+
+/** An Agent as a list of Setup names it: its id, and its name, which is unique in its Team. */
+export interface AgentRef {
+  id: string
+  name: string
+}
+
+/** Who runs on a chat model. */
+export interface ModelUsers {
+  /** Agents that are not archived and run on it. */
+  agents: number
+  /** Those Agents, in the order Agents are listed. */
+  agentList: AgentRef[]
+  /** Agent templates whose default model it is, by name. */
+  templates: string[]
+}
+
+/**
+ * What Agents can do with a provider's account (BAZ-127): think and write (`chat`), or one of the
+ * media abilities, each of which one model does for every Agent.
+ */
+export type Ability = 'chat' | 'images' | 'video' | 'audio' | 'speech' | 'transcription'
+
+/** How the Agents' fallbacks fall (BAZ-128): one share per model, or none. */
+export interface FallbackShare {
+  /** `provider:model`, or null for none. */
+  model: string | null
+  /** Agents that chose it themselves; the others take Setup's. */
+  own: boolean
+  agents: AgentRef[]
 }
 
 /** How many tokens a chat model reads in one request, and what says so. */
@@ -415,6 +450,16 @@ export interface ModelsResponse {
     /** The selected route's id, or `off`. */
     selected: string
     routes: TranscriptionRouteEntry[]
+  }
+  /**
+   * The model that takes a turn over when a provider refuses a reply (BAZ-128):
+   * BAZILION_FALLBACK_MODEL, unless an Agent chose its own.
+   */
+  fallback: {
+    /** Setup's: `provider:model`, or null for none. */
+    selected: string | null
+    /** The Agents that are not archived, by the fallback they get. */
+    spread: FallbackShare[]
   }
   /** The model that answers first for dangerous commands (BAZILION_COMMAND_REVIEW_MODEL). */
   commandReview: {

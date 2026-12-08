@@ -36,6 +36,7 @@ function ModelMenuView({
   onChange,
   models,
   inherited,
+  none,
   required,
   disabled = false,
   kit = false,
@@ -47,6 +48,8 @@ function ModelMenuView({
   models: readonly ChatModelEntry[]
   /** Offers "take it from there" as the first choice, naming the model that is now. */
   inherited?: { label: string; model?: string }
+  /** Offers no model at all, as a choice of its own with this value (a fallback's `off`). */
+  none?: { value: string; label: string; detail?: string }
   required?: boolean
   /** While a choice is being saved, say. */
   disabled?: boolean
@@ -63,7 +66,8 @@ function ModelMenuView({
     return model ? modelName(model) : candidate
   }
   const chosen = find(value)
-  const unlisted = value !== '' && !chosen
+  const isNone = none !== undefined && value === none.value
+  const unlisted = value !== '' && !chosen && !isNone
   // The list renders its options while closed too: they are made again only when the models
   // change, so a key typed in a field beside the menu does not draw every model again.
   const groups = useMemo(() => menuGroups(models), [models])
@@ -121,7 +125,9 @@ function ModelMenuView({
           style={{ outline: 'none' }}
         >
           <span id={`${id}-value`} className="min-w-0 flex-1 truncate">
-            {value === '' ? (
+            {isNone ? (
+              none.label
+            ) : value === '' ? (
               inherited ? (
                 <>
                   {inherited.model ? named(inherited.model) : inherited.label}{' '}
@@ -164,6 +170,11 @@ function ModelMenuView({
               {inherited && (
                 <Option value={INHERITED} name={inherited.label}>
                   {inherited.model ? named(inherited.model) : ''}
+                </Option>
+              )}
+              {none && (
+                <Option value={none.value} name={none.label}>
+                  {none.detail ?? ''}
                 </Option>
               )}
               {unlisted && (

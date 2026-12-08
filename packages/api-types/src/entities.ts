@@ -179,6 +179,11 @@ export interface Agent {
   profileId: string
   name: string
   modelOverride: string | null
+  /**
+   * The model that answers when a provider refuses this Agent's reply (BAZ-128): a
+   * `provider:model`, `off` for none, or null for Setup's (BAZILION_FALLBACK_MODEL).
+   */
+  fallbackModel: string | null
   reasoningLevel: ReasoningLevel
   status: AgentStatus
   dir: string

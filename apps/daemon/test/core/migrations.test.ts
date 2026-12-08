@@ -790,6 +790,9 @@ const SHIPPED_MIGRATIONS: Record<string, string> = {
   // 0.84.0: a connection that lets its sender only answer.
   '014-answers-only-connections.sql':
     '710ef76cf2c2ce50d93f33d6d0acf4e858b534510c56a823221705aa44148221',
+  // 0.85.0: an Agent's own fallback model.
+  '015-agent-fallback-model.sql':
+    '8522e528c8a2fa182c200af2b397a78f5cabbe834151c4ad75ecec0bf2b21acc',
 }
 
 test('migrations that releases shipped are unchanged', () => {

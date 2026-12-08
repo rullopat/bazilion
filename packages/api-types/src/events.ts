@@ -31,6 +31,23 @@ export function replyFailureLine(failure: ReplyFailure): string {
   return why ? `${who}${which} did not reply: ${why}` : `${who}${which} did not reply.`
 }
 
+/** The model that answered in place of one that failed: its provider's name and its id. */
+export interface ReplyModel {
+  provider?: string
+  model?: string
+}
+
+/**
+ * A reply that failed and the fallback model that took over the turn (BAZ-128), on one line: who
+ * did not reply and why, then who answers.
+ */
+export function fallbackLine(failure: ReplyFailure, to: ReplyModel): string {
+  const said = replyFailureLine(failure)
+  const who = to.provider ?? 'Another model'
+  const which = to.model ? ` (${to.model})` : ''
+  return `${said}${/[.!?]$/.test(said) ? '' : '.'} ${who}${which} answers instead.`
+}
+
 export interface ToolCall {
   id: string
   name: string
@@ -67,8 +84,15 @@ export interface ProviderMessage {
    * attempt the Agent made again by itself, with a reply after it, is not marked.
    */
   stopped?: 'cancelled' | 'failed'
-  /** for a reply that failed: why, as its provider said it. */
+  /**
+   * for a reply that failed: why, as its provider said it. With `takenOverBy` the turn went on
+   * with the fallback model, and the reply is not `stopped`.
+   */
   failure?: ReplyFailure
+  /** for a reply that failed: the fallback model that took the turn over (BAZ-128). */
+  takenOverBy?: ReplyModel
+  /** for role='assistant': written by the fallback model, not the Agent's own (BAZ-128). */
+  writtenBy?: ReplyModel
 }
 
 export interface ToolDef {
@@ -211,6 +235,11 @@ export type SessionEvent =
    * `error` is then that failure on one line (`replyFailureLine`).
    */
   | { type: 'error'; error: string; failure?: ReplyFailure }
+  /**
+   * The provider refused the reply for good and the fallback model takes the turn over
+   * (BAZ-128): what follows in the turn is the fallback's.
+   */
+  | { type: 'fallback'; failure: ReplyFailure; to: ReplyModel }
   /**
    * The conversation neared the model's window, or a reply was cut short by it: older messages
    * are being summarized (`running`), then were (`done`), or could not be (`failed`).

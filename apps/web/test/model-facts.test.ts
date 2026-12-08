@@ -70,6 +70,7 @@ function provider(more: Partial<ProviderConfigEntry> = {}): ProviderConfigEntry 
     suggested: [],
     catalogSize: 18,
     listsModels: false,
+    gives: ['chat'],
     ...more,
   }
 }
@@ -233,7 +234,8 @@ test('a model menu names models by provider, with the two facts that matter when
     providerState: 'working',
     selected: true,
     suggested: false,
-    usedBy: { agents: 0, templates: [] },
+    usedBy: { agents: 0, agentList: [], templates: [] },
+    fallbackFor: [],
     window: { tokens: null, source: null, set: null, settable: true },
     ...more,
   })

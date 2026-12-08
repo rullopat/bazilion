@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import type { ResolvedAgent } from '@bazilion/api-types'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import {
   type BazilionDb,
@@ -12,6 +13,7 @@ import {
   rekeySecrets,
   resolvePaths,
 } from '../../src/core/index.ts'
+import { resolveAgentApiKey } from '../../src/lib/api-key.ts'
 import {
   clearCredentials,
   getStatus,
@@ -119,6 +121,31 @@ test('a failed refresh surfaces an actionable re-login error, not the raw upstre
   )
   // The stored credentials are left untouched for the operator to replace.
   expect(hasCredentials(db, authToken)).toBe(true)
+})
+
+test('a ChatGPT token only the fallback needs costs the turn its fallback, not the turn', async () => {
+  saveLoginCredentials(db, authToken, {
+    refresh: 'revoked-refresh-token',
+    access: fakeAccessJwt('acct-expired'),
+    expires: Date.now() - 1,
+  })
+  oauthMocks.refreshOpenAICodexToken.mockRejectedValue(new Error('invalid_grant: revoked'))
+  const agent = (model: string) => ({ model }) as ResolvedAgent
+  const fallback = 'openai-codex:gpt-6.2-sol'
+
+  // An Agent on another provider goes on without the fallback.
+  await expect(
+    resolveAgentApiKey(db, authToken, agent('anthropic:claude-sonnet-5-5'), undefined, fallback),
+  ).resolves.toEqual({ withoutFallback: true })
+  // An Agent on ChatGPT itself cannot have its turn.
+  await expect(
+    resolveAgentApiKey(db, authToken, agent(fallback), undefined, 'anthropic:claude-sonnet-5-5'),
+  ).rejects.toThrow(/could not be refreshed/)
+  // Neither model on ChatGPT: the token is not read at all.
+  await expect(
+    resolveAgentApiKey(db, authToken, agent('anthropic:claude-sonnet-5-5'), undefined, 'groq:x'),
+  ).resolves.toEqual({})
+  expect(oauthMocks.refreshOpenAICodexToken).toHaveBeenCalledTimes(2)
 })
 
 test('loadAccessToken single-flights concurrent refreshes and persists rotated credentials', async () => {

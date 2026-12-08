@@ -350,6 +350,7 @@ function agent(id: string, name: string): Agent {
     profileId: 'profile',
     teamId: 'team',
     modelOverride: null,
+    fallbackModel: null,
     reasoningLevel: 'medium',
     status: 'idle',
     dir: `/agents/${id}`,

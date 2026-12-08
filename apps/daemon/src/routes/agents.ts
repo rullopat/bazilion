@@ -12,6 +12,7 @@ import {
   type SpawnAgentRequest,
 } from '@bazilion/api-types'
 import { listAgentSecrets } from '../core/agent-secrets.ts'
+import { storedFallback } from '../core/fallback.ts'
 import {
   agentRepo,
   archiveAgent,
@@ -94,7 +95,14 @@ agentsRouter.patch('/:id', async (c) => {
   const { id } = routeAgent(c)
 
   // Validate every field before changing any.
-  const { name, telegramMirrorMode, telegramIconEmoji, reasoningLevel, modelOverride } = body
+  const {
+    name,
+    telegramMirrorMode,
+    telegramIconEmoji,
+    reasoningLevel,
+    modelOverride,
+    fallbackModel,
+  } = body
   if (name !== undefined && (typeof name !== 'string' || !name.trim())) {
     return c.json(
       { error: typeof name === 'string' ? 'name cannot be empty' : 'name must be a string' },
@@ -129,6 +137,8 @@ agentsRouter.patch('/:id', async (c) => {
   if (modelOverride !== undefined && modelOverride !== null && typeof modelOverride !== 'string') {
     return c.json({ error: 'modelOverride must be a string or null' }, 400)
   }
+  const fallback = fallbackModel === undefined ? undefined : storedFallback(fallbackModel)
+  if (fallback && 'problem' in fallback) return c.json({ error: fallback.problem }, 400)
 
   const { db } = getCtx()
   if (typeof name === 'string') agentRepo.setName(db, id, name.trim())
@@ -140,6 +150,7 @@ agentsRouter.patch('/:id', async (c) => {
   }
   if (reasoningLevel !== undefined) agentRepo.setReasoningLevel(db, id, reasoningLevel)
   if (modelOverride !== undefined) agentRepo.setModelOverride(db, id, modelOverride || null)
+  if (fallback) agentRepo.setFallbackModel(db, id, fallback.value)
   // The Telegram directory shows agent names.
   if (name !== undefined) notifyDirectoryDirty()
   return c.json(agentRepo.get(db, id))
