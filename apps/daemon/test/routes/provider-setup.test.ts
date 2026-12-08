@@ -465,16 +465,24 @@ test('the models overview lists chat models with who uses them, and the image ro
   })
 
   const overview = await get<ModelsResponse>('/models')
-  expect(overview.chat.map((model) => [model.value, model.usedBy])).toEqual([
-    ['anthropic:claude-fable-5-2', { agents: 1, agentNames: ['Writer 2'], templates: [] }],
-    ['anthropic:claude-haiku-5-5', { agents: 1, agentNames: ['Writer'], templates: ['Writer'] }],
-    ['lmstudio:qwen3-coder-30b', { agents: 0, agentNames: [], templates: ['Default'] }],
+  const named = (list: Array<{ name: string }>) => list.map((agent) => agent.name)
+  expect(
+    overview.chat.map((model) => [
+      model.value,
+      model.usedBy.agents,
+      named(model.usedBy.agentList),
+      model.usedBy.templates,
+    ]),
+  ).toEqual([
+    ['anthropic:claude-fable-5-2', 1, ['Writer 2'], []],
+    ['anthropic:claude-haiku-5-5', 1, ['Writer'], ['Writer']],
+    ['lmstudio:qwen3-coder-30b', 0, [], ['Default']],
   ])
   // No fallback until one is chosen: every Agent is in Setup's share, which is none.
-  expect(overview.fallback).toEqual({
-    selected: null,
-    spread: [{ model: null, own: false, agents: ['Writer', 'Writer 2'] }],
-  })
+  expect(overview.fallback.selected).toBeNull()
+  expect(
+    overview.fallback.spread.map((share) => [share.model, share.own, named(share.agents)]),
+  ).toEqual([[null, false, ['Writer', 'Writer 2']]])
   expect(overview.chat.every((model) => model.fallbackFor.length === 0)).toBe(true)
   expect(overview.chat[0]).toMatchObject({
     name: 'Claude Fable 5.2',
@@ -543,16 +551,18 @@ test('the fallback: Setup’s share, the Agents’ own choices, and whose fallba
   agentRepo.setFallbackModel(env.db, agents[3]?.id ?? '', 'anthropic:claude-fable-5-2')
 
   const overview = await get<ModelsResponse>('/models')
-  expect(overview.fallback).toEqual({
-    selected: 'anthropic:claude-haiku-5-5',
-    spread: [
-      { model: 'anthropic:claude-haiku-5-5', own: false, agents: ['Ada', 'Bea'] },
-      { model: null, own: true, agents: ['Cy'] },
-      { model: 'anthropic:claude-fable-5-2', own: true, agents: ['Dot'] },
-    ],
-  })
+  const named = (list: Array<{ name: string }>) => list.map((agent) => agent.name)
+  expect(overview.fallback.selected).toBe('anthropic:claude-haiku-5-5')
+  expect(
+    overview.fallback.spread.map((share) => [share.model, share.own, named(share.agents)]),
+  ).toEqual([
+    ['anthropic:claude-haiku-5-5', false, ['Ada', 'Bea']],
+    [null, true, ['Cy']],
+    ['anthropic:claude-fable-5-2', true, ['Dot']],
+  ])
+  expect(overview.fallback.spread[1]?.agents[0]?.id).toBe(agents[2]?.id)
   const fallbackFor = Object.fromEntries(
-    overview.chat.map((model) => [model.value, model.fallbackFor]),
+    overview.chat.map((model) => [model.value, named(model.fallbackFor)]),
   )
   expect(fallbackFor['anthropic:claude-haiku-5-5']).toEqual(['Ada', 'Bea'])
   // Dot's own fallback is its own model: shown as it is, and never used for a turn.

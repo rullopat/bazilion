@@ -2,7 +2,7 @@
 // that removing one is a decision made with the Agents it affects in view, and spreads the Agents
 // over their models on the Chat and Fallback lines (BAZ-127).
 
-import type { FallbackShare, ModelUsers } from '@bazilion/api-types'
+import type { AgentRef, FallbackShare, ModelUsers } from '@bazilion/api-types'
 import type { BazilionDb } from './db/client.ts'
 import { agentFallback, NO_FALLBACK, setupFallback } from './fallback.ts'
 import * as agentRepo from './repos/agents.ts'
@@ -16,7 +16,7 @@ export function modelUsage(db: BazilionDb): Map<string, ModelUsage> {
   const entry = (model: string): ModelUsage => {
     let found = usage.get(model)
     if (!found) {
-      found = { agents: 0, agentNames: [], templates: [] }
+      found = { agents: 0, agentList: [], templates: [] }
       usage.set(model, found)
     }
     return found
@@ -31,13 +31,13 @@ export function modelUsage(db: BazilionDb): Map<string, ModelUsage> {
     if (!model) continue
     const found = entry(model)
     found.agents += 1
-    found.agentNames.push(agent.name)
+    found.agentList.push({ id: agent.id, name: agent.name })
   }
   return usage
 }
 
 /** The usage of a model nobody runs on. */
-export const UNUSED: ModelUsage = { agents: 0, agentNames: [], templates: [] }
+export const UNUSED: ModelUsage = { agents: 0, agentList: [], templates: [] }
 
 /**
  * How the Agents that are not archived get their fallbacks: Setup's share first, then the ones
@@ -46,18 +46,19 @@ export const UNUSED: ModelUsage = { agents: 0, agentNames: [], templates: [] }
 export function fallbackUsage(
   db: BazilionDb,
   env: Readonly<Record<string, string | undefined>>,
-): { spread: FallbackShare[]; byModel: Map<string, string[]> } {
+): { spread: FallbackShare[]; byModel: Map<string, AgentRef[]> } {
   const setup = setupFallback(env)
   const shares = new Map<string, FallbackShare>()
-  const byModel = new Map<string, string[]>()
+  const byModel = new Map<string, AgentRef[]>()
   for (const agent of agentRepo.list(db)) {
     const own = agent.fallbackModel !== null
     const model = agentFallback(agent, env)
     const key = `${own ? 'own' : 'setup'}:${own ? (agent.fallbackModel ?? NO_FALLBACK) : ''}`
     const share = shares.get(key) ?? { model, own, agents: [] }
-    share.agents.push(agent.name)
+    const ref = { id: agent.id, name: agent.name }
+    share.agents.push(ref)
     shares.set(key, share)
-    if (model) byModel.set(model, [...(byModel.get(model) ?? []), agent.name])
+    if (model) byModel.set(model, [...(byModel.get(model) ?? []), ref])
   }
   const spread = [...shares.values()].sort(
     (a, b) => Number(a.own) - Number(b.own) || b.agents.length - a.agents.length,

@@ -287,17 +287,23 @@ export interface ChatModelEntry extends CatalogModel {
   providerState: ProviderState
   /** Who runs on it: Agents that are not archived, and Agent templates by name. */
   usedBy: ModelUsers
-  /** The Agents whose fallback it is (BAZ-128), by name: their own choice or Setup's. */
-  fallbackFor: string[]
+  /** The Agents whose fallback it is (BAZ-128): their own choice or Setup's. */
+  fallbackFor: AgentRef[]
   window: ModelWindow
+}
+
+/** An Agent as a list of Setup names it: its id, and its name, which is unique in its Team. */
+export interface AgentRef {
+  id: string
+  name: string
 }
 
 /** Who runs on a chat model. */
 export interface ModelUsers {
   /** Agents that are not archived and run on it. */
   agents: number
-  /** Those Agents' names, in the order Agents are listed. */
-  agentNames: string[]
+  /** Those Agents, in the order Agents are listed. */
+  agentList: AgentRef[]
   /** Agent templates whose default model it is, by name. */
   templates: string[]
 }
@@ -314,8 +320,7 @@ export interface FallbackShare {
   model: string | null
   /** Agents that chose it themselves; the others take Setup's. */
   own: boolean
-  /** The Agents, by name. */
-  agents: string[]
+  agents: AgentRef[]
 }
 
 /** How many tokens a chat model reads in one request, and what says so. */
