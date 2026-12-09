@@ -39,6 +39,8 @@ test('transfer and Agent deletion retain original Team results; Team deletion le
     expect(results.read(env.db, result.id).toString()).toBe('external original')
     deleteTeam(env.db, env.paths, 'linked')
     expect(results.get(env.db, result.id)).toBeNull()
+    // Its saved file goes with it.
+    expect(existsSync(results.resultFile(env.db, result.id))).toBe(false)
     expect(existsSync(env.paths.teamDir('linked'))).toBe(false)
     expect(readFileSync(join(external, 'report.txt'), 'utf8')).toBe('external original')
   } finally {

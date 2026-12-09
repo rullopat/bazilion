@@ -1,3 +1,4 @@
+import { existsSync, readdirSync } from 'node:fs'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { spawnAgent } from '../../src/core/agent/spawn.ts'
 import { imageRoute } from '../../src/core/image-generation-config.ts'
@@ -216,15 +217,19 @@ test('an OpenRouter response is read up to 40 MiB', async () => {
 })
 
 test('the images of one call are saved together or not at all', async () => {
-  const large = Buffer.alloc(25 * 1024 * 1024 + 1)
-  png.copy(large)
-  fetcher.mockResolvedValueOnce(
-    Response.json({ data: [{ b64_json: b64 }, { b64_json: large.toString('base64') }] }),
-  )
+  fetcher.mockResolvedValueOnce(Response.json({ data: [{ b64_json: b64 }, { b64_json: b64 }] }))
+  // The second image's row cannot be written (a disk that filled up meanwhile).
+  const run = env.db.raw.run.bind(env.db.raw)
+  let inserts = 0
+  vi.spyOn(env.db.raw, 'run').mockImplementation((sql: string, params?: unknown[]) => {
+    if (sql.includes('INSERT INTO agent_results') && ++inserts === 2) throw new Error('disk full')
+    return run(sql, params)
+  })
   await expect(host().generate({ toolCallId: 'call-1', prompt: 'Two birds' })).rejects.toThrow(
-    '25 MiB',
+    'disk full',
   )
   expect(results.list(env.db).total).toBe(0)
+  expect(existsSync(env.paths.resultsDir) ? readdirSync(env.paths.resultsDir) : []).toEqual([])
 })
 
 test('the provider’s own error is shown; nothing is saved', async () => {
@@ -420,7 +425,13 @@ test('deliver_file shows a saved result again, only the Agent’s own', async ()
     mimeType: 'image/png',
     bytes: png,
   })
-  const resultHost = createResultHost(env.db, agent, conversationId, turn.signal)
+  const resultHost = createResultHost(
+    env.db,
+    agent,
+    conversationId,
+    turn.signal,
+    env.paths.resultsIncomingDir,
+  )
   expect(await resultHost.show(saved.id)).toEqual({
     result: { resultId: saved.id },
     name: 'boat.png',
@@ -432,6 +443,7 @@ test('deliver_file shows a saved result again, only the Agent’s own', async ()
     (await import('../../src/core/agent/resolve.ts')).resolveAgent(env.db, env.paths, other),
     conversationId,
     turn.signal,
+    env.paths.resultsIncomingDir,
   )
   await expect(otherHost.show(saved.id)).rejects.toThrow(/no saved result/)
 })

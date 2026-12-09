@@ -11,7 +11,12 @@ import { SANDBOX_INPUTS_DIR } from '../shell/tooling.ts'
 import { type AskUser, askUserTool } from '../tools/ask-user.ts'
 import { bootstrapTool } from '../tools/bootstrap.ts'
 import { type BrowserFiles, browserTools } from '../tools/browser.ts'
-import { deliverFileTool, type FileSink, type ShowResult } from '../tools/deliver-file.ts'
+import {
+  type DeliveryFiles,
+  deliverFileTool,
+  type FileSink,
+  type ShowResult,
+} from '../tools/deliver-file.ts'
 import { pdfReadTool, viewImageTool } from '../tools/documents.ts'
 import { helperTools } from '../tools/helpers.ts'
 import { homeTools } from '../tools/home.ts'
@@ -131,10 +136,12 @@ export interface BazilionCustomToolsOpts {
   secretHost?: SecretHost
   /** The Agent's secrets with their values, for web_fetch headers. */
   secrets?: readonly WebFetchSecret[]
-  /** Files the Agent names, read as its file tools would: view_image, pdf_read, deliver_file. */
+  /** Files the Agent names, read as its file tools would: view_image, pdf_read. */
   readFile: (path: string, maxBytes?: number) => Buffer
   /** The same files as copies, and where they go: browser_upload hands the copies on. */
   browserFiles?: BrowserFiles
+  /** The same again, for deliver_file, which hands its copy to the daemon to save. */
+  deliveryFiles?: DeliveryFiles
   /** One of its saved results, for view_image. */
   readResult?: (resultId: string) => Promise<ResultContent>
   /** The helper_* tools. */
@@ -187,7 +194,8 @@ export function createBazilionCustomTools(opts: BazilionCustomToolsOpts): ToolDe
   if (opts.mcpHost && opts.mcpTools && opts.mcpTools.length > 0) {
     handlers.push(...mcpProxyTools(opts.mcpHost, opts.mcpTools))
   }
-  if (opts.fileSink) handlers.push(deliverFileTool(opts.readFile, opts.fileSink, opts.showResult))
+  if (opts.fileSink && opts.deliveryFiles)
+    handlers.push(deliverFileTool(opts.deliveryFiles, opts.fileSink, opts.showResult))
   if (opts.imageGenerationHost) handlers.push(imageGenerateTool(opts.imageGenerationHost))
   if (opts.askUser) handlers.push(askUserTool(opts.askUser))
   if (opts.teamHost) handlers.push(agentCreateTool(opts.teamHost))
@@ -206,6 +214,7 @@ export function createBazilionCustomTools(opts: BazilionCustomToolsOpts): ToolDe
     ...workspaceTools({
       ...(opts.workspaceHost ? { host: opts.workspaceHost } : {}),
       ...(opts.fileSink ? { fileSink: opts.fileSink } : {}),
+      ...(opts.deliveryFiles ? { deliveryDir: opts.deliveryFiles.dir } : {}),
     }),
   )
   const sources = {

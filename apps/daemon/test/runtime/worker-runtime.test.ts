@@ -288,6 +288,7 @@ describe('minimal worker runtime', () => {
       messagingHost: hosts.messagingHost,
       userMdHost: hosts.userMdHost,
       fileSink: async () => ({ resultId: 'fixture-result' }),
+      deliveryFiles: { copy: async () => 0, dir: '/nowhere' },
       readFile: () => Buffer.alloc(0),
       env: {},
     }

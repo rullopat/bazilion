@@ -3,10 +3,11 @@
 // tool over Node IPC (`ipc-protocol.ts`). It never opens the database.
 
 import { randomUUID } from 'node:crypto'
-import type { ChatFrame, SessionEvent } from '@bazilion/api-types'
+import type { AgentFile, ChatFrame, SessionEvent } from '@bazilion/api-types'
 import type { AssistantMessage } from '@earendil-works/pi-ai'
 import type { AgentSession } from '@earendil-works/pi-coding-agent'
 import { resolvePaths } from '../../core/index.ts'
+import { agentFilePlaces, namedFileFinder } from '../agent-files.ts'
 import { qmdBackend } from '../memory/qmd.ts'
 import {
   conversationImageUrl,
@@ -386,6 +387,7 @@ async function main(): Promise<void> {
         handle.redactionSecrets,
         conversationImageUrl(input.agent.agent.id, input.conversation.id),
         ownWindow,
+        namedFileFinder(agentFilePlaces(input.agent, input.docker?.cwd)),
       ),
     )
   } catch (error) {
@@ -429,6 +431,7 @@ function finishedFrame(
   secrets: readonly string[],
   imageUrl: (ref: string) => string,
   ownWindow: number | undefined,
+  files: (named: string) => AgentFile | null,
 ): ChatFrame {
   // Pictures by where they are: a conversation's would not fit one frame.
   const history = conversationHistory(session.sessionManager.getBranch())
@@ -438,7 +441,7 @@ function finishedFrame(
   const usage = session.getContextUsage()
   return {
     kind: 'done',
-    messages: piMessagesToProviderView(messages, secrets, imageUrl),
+    messages: piMessagesToProviderView(messages, secrets, imageUrl, files),
     ...(earlier.length > 0 ? { earlier } : {}),
     compactions,
     context: {

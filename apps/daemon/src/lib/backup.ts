@@ -14,6 +14,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { UPDATE_FILE } from '@bazilion/api-types'
 import { create } from 'tar'
 import { type BazilionDb, type Paths, webTokenRepo } from '../core/index.ts'
+import * as resultRepo from '../core/repos/results.ts'
 import { DAEMON_PID_FILE, DAEMON_PORT_FILE } from './daemon-liveness.ts'
 
 export interface BackupSnapshot {
@@ -112,9 +113,13 @@ function captureAuthFile(
 async function takeSnapshot(db: BazilionDb, holder?: string): Promise<BackupSnapshot> {
   const directory = mkdtempSync(join(tmpdir(), snapshotPrefix(db.home)))
   snapshotDirs.add(directory)
+  // The archive takes the results' files from the home: a result removed after the snapshot
+  // keeps its file until the archive is read.
+  const release = resultRepo.keepFilesWhileRead(db)
   const cleanup = () => {
     snapshotDirs.delete(directory)
     rmSync(directory, { recursive: true, force: true })
+    release()
   }
   try {
     // A name other than bazilion.db, so the archive filter can tell it from the live file.
@@ -179,6 +184,9 @@ export function createBackupArchive(paths: Paths, snapshot: BackupSnapshot) {
           /^agents\/[^/]+\/requests(\/|$)/.test(entry) ||
           entry === 'browsers' ||
           entry.startsWith('browsers/') ||
+          // Copies a worker made for deliver_file, not yet saved as results.
+          entry === 'results/incoming' ||
+          entry.startsWith('results/incoming/') ||
           // The databases kept from before schema upgrades belong to this home, not to a backup.
           entry === 'upgrades' ||
           entry.startsWith('upgrades/') ||

@@ -76,16 +76,24 @@ test('an activity reading asks for the head, the queue, both, or nothing', () =>
   expect(activityReaction(working, { ...working, step: { tool: 'bash', target: 'ls' } })).toBe(null)
 })
 
-test('a message being sent shows its text, its images and the names of its other files', () => {
+test('a message being sent shows its text, its pictures and its other files by name and kind', () => {
   // Stamped when sent, until the saved history's own time replaces it (BAZ-101).
   expect(draftEntry('hi', [])).toEqual({ type: 'user', content: 'hi', at: expect.any(Number) })
   const image = { mimeType: 'image/png', data: 'AAAA', name: 'shot.png' }
-  const entry = draftEntry('look', [image, { mimeType: 'text/plain', data: 'eA==' }])
+  const entry = draftEntry('look', [
+    image,
+    { mimeType: 'text/plain', data: 'eA==' },
+    // A drawing is no picture a model is sent: it is saved as a file, as the daemon does.
+    { mimeType: 'image/svg+xml', data: 'PHN2Zy8+', name: 'logo.svg' },
+  ])
   expect(entry).toEqual({
     type: 'user',
     content: 'look',
     at: expect.any(Number),
     images: [image],
-    files: [{ name: 'file' }],
+    files: [
+      { name: 'file', mimeType: 'text/plain' },
+      { name: 'logo.svg', mimeType: 'image/svg+xml' },
+    ],
   })
 })

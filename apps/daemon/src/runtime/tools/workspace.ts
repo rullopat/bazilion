@@ -3,6 +3,7 @@
 // HTML or SVG page in the chat (`canvas`). `screen` and `theme` reach only the tabs showing this
 // conversation; a progress card and a canvas stay in the conversation.
 
+import { writeFileSync } from 'node:fs'
 import {
   THEME_CHOICES,
   WORKSPACE_PANEL_TABS,
@@ -11,7 +12,7 @@ import {
   type WorkspaceAction,
 } from '@bazilion/api-types'
 import type { WorkspaceHost } from '../worker/ipc-protocol.ts'
-import type { FileSink } from './deliver-file.ts'
+import { type FileSink, handOver } from './deliver-file.ts'
 import type { ToolHandler } from './types.ts'
 
 /** Where `screen` can go, as the Agent names it. */
@@ -176,7 +177,7 @@ function canvasName(name: string, svg: boolean): string {
   return `${base}.${svg ? 'svg' : 'html'}`
 }
 
-export function canvasTool(sink: FileSink): ToolHandler {
+export function canvasTool(sink: FileSink, dir: string): ToolHandler {
   return {
     def: {
       name: 'canvas',
@@ -202,8 +203,13 @@ export function canvasTool(sink: FileSink): ToolHandler {
       if (!context?.toolCallId) throw new Error('canvas: missing tool call id')
       const name = canvasName(String(args.name ?? ''), Boolean(svg))
       const mimeType = svg ? 'image/svg+xml' : 'text/html'
-      const data = Buffer.from(svg || html, 'utf8').toString('base64')
-      const result = await sink({ name, mimeType, data }, context.toolCallId)
+      const toolCallId = context.toolCallId
+      const result = await handOver(
+        dir,
+        name,
+        (path) => writeFileSync(path, svg || html, { flag: 'wx', mode: 0o600 }),
+        (file) => sink({ name, mimeType, file }, toolCallId),
+      )
       return {
         content: [
           {
@@ -218,10 +224,15 @@ export function canvasTool(sink: FileSink): ToolHandler {
 }
 
 /** The workspace tools a turn gets: `progress` always, the others when their host is there. */
-export function workspaceTools(opts: { host?: WorkspaceHost; fileSink?: FileSink }): ToolHandler[] {
+export function workspaceTools(opts: {
+  host?: WorkspaceHost
+  fileSink?: FileSink
+  /** Where a canvas page waits to be saved: `Paths.resultsIncomingDir`. */
+  deliveryDir?: string
+}): ToolHandler[] {
   return [
     progressTool(),
     ...(opts.host ? [screenTool(opts.host), themeTool(opts.host)] : []),
-    ...(opts.fileSink ? [canvasTool(opts.fileSink)] : []),
+    ...(opts.fileSink && opts.deliveryDir ? [canvasTool(opts.fileSink, opts.deliveryDir)] : []),
   ]
 }

@@ -22,6 +22,7 @@ import {
   NewerDatabaseError,
   resolvePaths,
 } from './core/index.ts'
+import { removeFilesOfNoResult } from './core/repos/results.ts'
 import { removeBackupSnapshots, removeStaleBackupSnapshots } from './lib/backup.ts'
 import { isBrowserEnabled, resolveBrowserConfig } from './lib/browser/config.ts'
 import {
@@ -106,6 +107,10 @@ removeStaleBackupSnapshots(resolvePaths().home)
 // browsers ended with it; a tab it left open in the owner's Chrome was let go of, and what
 // Chrome was to read for it there goes with that (`giveFiles` in lib/browser/pool.ts).
 rmSync(resolvePaths().browserUploadsDir, { recursive: true, force: true })
+// Files a previous daemon's workers were copying for deliver_file, and the files of results that
+// are gone: a save cut short, a removed Team's.
+rmSync(resolvePaths().resultsIncomingDir, { recursive: true, force: true })
+removeFilesOfNoResult(getCtx().db)
 
 const app = createApp()
 let shuttingDown = false

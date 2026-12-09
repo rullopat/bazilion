@@ -51,6 +51,14 @@ export interface Paths {
   browserUploadsDir: string
   /** The database as it was before each schema upgrade, kept until the owner deletes it. */
   upgradesDir: string
+  /** Saved results, a file each named by its id (`core/repos/results.ts`). */
+  resultsDir: string
+  /**
+   * Files a turn's worker copied for `deliver_file`, one folder per delivery, until the daemon
+   * saves them as results: inside `resultsDir`, so that saving one is a rename. Nothing an Agent
+   * runs in a sandbox reaches them, and no backup takes them.
+   */
+  resultsIncomingDir: string
   profileDir(id: string): string
   agentDir(id: string): string
   skillDir(name: string): string
@@ -73,6 +81,8 @@ export function resolvePaths(home?: string): Paths {
     browsersDir: join(root, 'browsers'),
     browserUploadsDir: join(root, 'browsers', 'uploads'),
     upgradesDir: join(root, 'upgrades'),
+    resultsDir: join(root, 'results'),
+    resultsIncomingDir: join(root, 'results', 'incoming'),
     profileDir(id) {
       return join(root, 'profiles', id)
     },

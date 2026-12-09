@@ -15,6 +15,8 @@ export interface Surroundings {
   readAloud: boolean
   /** The conversation is open in a Team's workspace: results and written files link into it. */
   team: boolean
+  /** The Agent whose conversation it is: its files open in the viewer (BAZ-129). */
+  agentId?: string
 }
 
 const SurroundingsContext = createContext<Surroundings>({ readAloud: false, team: false })
@@ -39,7 +41,11 @@ export function SurroundingsProvider({ children }: { children: ReactNode }) {
   const waiting = useAgentState(workspace?.agent?.agent.id)?.kind === 'needs'
   const readAloud = workspace?.speech.speech ?? false
   const team = Boolean(workspace?.team)
-  const value = useMemo(() => ({ readAloud, team }), [readAloud, team])
+  const agentId = workspace?.agent?.agent.id
+  const value = useMemo(
+    () => ({ readAloud, team, ...(agentId ? { agentId } : {}) }),
+    [readAloud, team, agentId],
+  )
   return createElement(
     SurroundingsContext.Provider,
     { value },

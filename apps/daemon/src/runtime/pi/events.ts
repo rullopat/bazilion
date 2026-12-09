@@ -31,6 +31,7 @@
 //                                    a refused reply until Pi will not try again)
 
 import {
+  type AgentFile,
   type ProviderMessage,
   type ReplyFailure,
   replyFailureLine,
@@ -43,6 +44,7 @@ import type { AgentMessage, AgentToolResult } from '@earendil-works/pi-agent-cor
 import type { AssistantMessage } from '@earendil-works/pi-ai'
 import type { AgentSessionEvent } from '@earendil-works/pi-coding-agent'
 import { providerNameFromPi } from '../../core/providers.ts'
+import { namedInText, sentFiles } from '../agent-files.ts'
 import { redactExactValues } from '../worker/runtime.ts'
 import { byFallback, replyModel } from './fallback.ts'
 
@@ -366,6 +368,8 @@ export function piMessagesToProviderView(
   secrets: readonly string[] = [],
   /** Where the daemon serves a picture of the conversation, by its `ref`. */
   imageUrl?: (ref: string) => string,
+  /** The Agent's file a name means, for the files the owner sent and those a reply names. */
+  files?: (named: string) => AgentFile | null,
 ): ProviderMessage[] {
   const out: ProviderMessage[] = []
   for (const [index, m] of messages.entries()) {
@@ -375,11 +379,18 @@ export function piMessagesToProviderView(
       case 'user': {
         const content = (m as { content: unknown }).content
         const images = extractToolResultImages({ content }, imageUrl)
+        // The notes of the files the owner sent are for the Agent: the files show as files.
+        const sent = sentFiles(stringifyContent(content))
+        const attached = sent.files.map((file) => {
+          const found = files?.(file.path)
+          return found ? { ...file, byteLength: found.byteLength } : file
+        })
         out.push({
           role: 'user',
-          content: stringifyContent(content),
+          content: sent.content,
           ...writtenAt(m),
           ...(images.length > 0 ? { images } : {}),
+          ...(attached.length > 0 ? { files: attached } : {}),
         })
         break
       }
@@ -402,6 +413,10 @@ export function piMessagesToProviderView(
           }
         }
         if (byFallback(am)) msg.writtenBy = replyModel(am)
+        if (files && text) {
+          const named = namedInText(text).flatMap((name) => files(name) ?? [])
+          if (named.length > 0) msg.named = named
+        }
         out.push(msg)
         break
       }

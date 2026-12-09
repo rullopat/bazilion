@@ -1,5 +1,8 @@
 // BAZ-097: the Agent in the workspace. screen and theme go to the tabs on the conversation, a
 // progress card is named by its first call, and a canvas is saved as a page or a drawing.
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
 import type { WorkspaceAction } from '@bazilion/api-types'
 import { expect, test } from 'vitest'
 import { progressText } from '../../src/lib/telegram/mirror.ts'
@@ -85,11 +88,14 @@ test('a progress card is named by its first call, and later calls update it by t
 })
 
 test('a canvas is saved as an HTML page or an SVG drawing, never both', async () => {
-  const saved: DeliveredFile[] = []
+  const saved: Array<DeliveredFile & { content: string }> = []
+  const incoming = mkdtempSync(join(tmpdir(), 'bz-canvas-'))
   const tool = canvasTool(async (file) => {
-    saved.push(file)
+    // The page is written into a folder of its own there and handed on, then removed.
+    expect(dirname(dirname(file.file))).toBe(incoming)
+    saved.push({ ...file, content: readFileSync(file.file, 'utf8') })
     return { resultId: `r${saved.length}` }
-  })
+  }, incoming)
   const page = await tool.invoke({ name: 'Sales chart.html', html: '<h1>Sales</h1>' }, call)
   expect(page).toMatchObject({ details: { results: [{ resultId: 'r1' }] } })
   await tool.invoke({ name: 'logo', svg: '<svg viewBox="0 0 1 1"></svg>' }, call)
@@ -97,7 +103,9 @@ test('a canvas is saved as an HTML page or an SVG drawing, never both', async ()
     { name: 'Sales chart.html', mimeType: 'text/html' },
     { name: 'logo.svg', mimeType: 'image/svg+xml' },
   ])
-  expect(Buffer.from(saved[0]?.data ?? '', 'base64').toString()).toBe('<h1>Sales</h1>')
+  expect(saved[0]?.content).toBe('<h1>Sales</h1>')
+  expect(readdirSync(incoming)).toEqual([])
+  rmSync(incoming, { recursive: true })
   await expect(tool.invoke({ name: 'x', html: '<p>', svg: '<svg/>' }, call)).rejects.toThrow(
     /exactly one/,
   )

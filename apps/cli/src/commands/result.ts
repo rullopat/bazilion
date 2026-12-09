@@ -1,10 +1,10 @@
-import { closeSync, fsyncSync, openSync, unlinkSync, writeFileSync } from 'node:fs'
 import type { AgentResult, ResultListResponse } from '@bazilion/api-types'
 import { defineCommand } from 'citty'
 import { createClient } from '../client.ts'
 import { columnize } from '../columnize.ts'
 import { apiPath, askFirst, jsonFlag, positional, printJson, yesFlag } from '../command-helpers.ts'
 import { UsageError } from '../errors.ts'
+import { saveNewFile } from '../save-file.ts'
 
 const idArg = positional('Result id')
 
@@ -95,27 +95,13 @@ const download = defineCommand({
     if (!args.id && query.size === 0) {
       throw new UsageError('give a result id, or --team, --agent or --conversation')
     }
-    const bytes = await createClient().binary(
+    const body = await createClient().file(
       args.id ? apiPath('results', args.id, 'download') : `/api/results/archive?${query}`,
     )
-    saveNew(args.output, bytes)
-    console.log(`Saved ${bytes.byteLength} bytes to ${args.output}`)
+    const written = await saveNewFile(args.output, body, 0o600)
+    console.log(`Saved ${written} bytes to ${args.output}`)
   },
 })
-
-/** Write bytes to a new file; an existing file is never overwritten. */
-function saveNew(path: string, bytes: Uint8Array): void {
-  const fd = openSync(path, 'wx', 0o600)
-  try {
-    writeFileSync(fd, bytes)
-    fsyncSync(fd)
-  } catch (error) {
-    closeSync(fd)
-    unlinkSync(path)
-    throw error
-  }
-  closeSync(fd)
-}
 
 const rm = defineCommand({
   meta: { name: 'rm', description: 'Delete a saved result' },

@@ -18,6 +18,8 @@ const RESET_ENTRIES = [
   'profiles',
   'agents',
   'teams',
+  // Saved results: the files Agents delivered (BAZ-129).
+  'results',
   'browsers',
   'upgrades',
   // Bazilion's extension for Chrome: written again at the next start, with the home's new key.

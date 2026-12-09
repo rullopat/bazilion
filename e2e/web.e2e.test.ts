@@ -1779,14 +1779,15 @@ test('what a turn elsewhere adds shows at once, marked, with its progress card a
   await pw(log).toContainText('The checklist is two-thirds done.', { timeout: 10_000 })
   await pw(session.page.locator('.arrived-message').first()).toBeAttached({ timeout: 5_000 })
   await pw(session.page.getByRole('button', { name: 'Show it' })).toHaveCount(0)
-  // One card for the task, and the drawing in its sealed frame.
+  // One card for the task, and the drawing as a picture, which runs nothing.
   const card = log.getByRole('region', { name: 'Progress: Launch checklist' })
   await pw(card).toHaveCount(1)
   await pw(card).toContainText('1 of 3 done')
-  const frame = log.locator('iframe[title="launch-chart.svg"]')
-  await pw(frame).toBeVisible({ timeout: 5_000 })
-  expect(await frame.getAttribute('sandbox')).toBe('allow-scripts')
-  await pw(frame.contentFrame().locator('svg')).toBeVisible()
+  const drawing = log.getByRole('img', { name: 'launch-chart.svg' })
+  await pw(drawing).toBeVisible({ timeout: 5_000 })
+  await pw
+    .poll(() => drawing.evaluate((image) => (image as { naturalWidth: number }).naturalWidth))
+    .toBeGreaterThan(0)
   expect(session.problems).toEqual([])
 })
 
@@ -1876,7 +1877,7 @@ test('a page loaded after an upgrade is not told to reload by a file preview the
     page.evaluate(() =>
       performance
         .getEntriesByType('resource')
-        .filter((entry) => /\/api\/results\/[^/]+\/preview/.test(entry.name))
+        .filter((entry) => /\/api\/results\/[^/]+\/file/.test(entry.name))
         .map((entry) => (entry as PerformanceResourceTiming).transferSize),
     )
   const session = await open()

@@ -340,8 +340,8 @@ export interface PublishResultArgs {
   toolCallId: string
   name: string
   mimeType: string
-  /** base64 */
-  data: string
+  /** The worker's copy, alone in a folder of its own in `Paths.resultsIncomingDir`. */
+  file: string
 }
 
 export interface ImageGenerationInput {

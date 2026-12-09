@@ -117,6 +117,16 @@ export function createClient(cfg: ClientConfig) {
     return new Uint8Array(await res.arrayBuffer())
   }
 
+  /**
+   * A file to save, as it arrives: the answer's body once the daemon has said yes, so that a file
+   * of any size is written a piece at a time and none is held whole.
+   */
+  async function file(path: string): Promise<ReadableStream<Uint8Array>> {
+    const res = await fetch(`${cfg.serverUrl}${path}`, { headers: authHeaders, redirect: 'error' })
+    if (!res.ok) throw await failure(res)
+    return res.body ?? new Blob([]).stream()
+  }
+
   return {
     codingEnvironment: {
       show: (teamId: string) =>
@@ -210,6 +220,7 @@ export function createClient(cfg: ClientConfig) {
     resetAgentBrowser: (agentId: string) =>
       request<void>('DELETE', `/api/agents/${encodeURIComponent(agentId)}/browser/profile`),
     binary,
+    file,
     get: <T>(p: string) => request<T>('GET', p),
     post: <T>(p: string, b?: unknown) => request<T>('POST', p, b),
     postMultipart,

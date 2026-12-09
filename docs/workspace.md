@@ -40,7 +40,9 @@ Teams have no pages of their own: what used to be the Agent and Team pages is he
   lists the calls it made, ✓ for each that worked, before what it returned. A message to a
   teammate is a hand-off card with what that teammate is doing now, or `not sent` when the call
   failed. Files an Agent delivers show
-  where they were delivered, pictures as pictures. When a turn wrote files, **Review changes**
+  where they were delivered as what they are, and open in the [viewer](results.md#the-viewer); so
+  do the files you send, and a path the Agent names in its reply is a link to that file. When a
+  turn wrote files, **Review changes**
   opens their diff. A question from the Agent has one button per choice. While an Agent waits on
   you, its step and the line under the conversation say `waiting for you` in amber, as the list
   does; green and `working` mean it is working. **Edit**, under your last message, appears on
@@ -187,8 +189,8 @@ An Agent can also act on the workspace (`screen`, `theme`, `progress`, `canvas`)
 - **`progress`** puts a card of steps in the conversation (to do, doing, done, failed, each with
   a line) for a long task; later calls update that card in place, so a task has one card. On
   Telegram the card is one message, edited.
-- **`canvas`** shows a small HTML page or SVG drawing in the chat, in the sealed frame of
-  [results](results.md#find-preview-and-download), saved under Files.
+- **`canvas`** shows a small HTML page in the chat, in the sealed frame of
+  [results](results.md#the-viewer), or an SVG drawing as a picture, saved under Files.
 
 ## Jump to, and the keyboard
 

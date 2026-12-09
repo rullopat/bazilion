@@ -4,6 +4,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readdirSync,
+  readFileSync,
   rmSync,
   statSync,
   writeFileSync,
@@ -26,6 +27,7 @@ import {
   shippedSchema,
 } from '../../src/core/db/schema.ts'
 import { openConfig } from '../../src/core/repos/config.ts'
+import * as results from '../../src/core/repos/results.ts'
 import { openSecrets } from '../../src/core/repos/secrets.ts'
 
 const shipped = shippedSchema()
@@ -395,6 +397,54 @@ test('the connections there are go on allowing any message, in Teams and in temp
   } finally {
     db.close()
   }
+})
+
+test("a saved result's bytes leave the database for a file of the home, and nothing else of it changes", () => {
+  const path = join(home, 'bazilion.db')
+  writeUnversionedHome(path)
+  const bytes = Buffer.from('the report as it was saved')
+  const sha256 = createHash('sha256').update(bytes).digest('hex')
+  const seed = openDb(path)
+  seed.raw.run(
+    `INSERT INTO agent_results (id, team_id, agent_id, session_id, tool_call_id, source_index,
+      name, mime_type, byte_length, sha256, image_model, created_at, bytes)
+     VALUES ('00000000-0000-4000-8000-000000000001', 'team', 'agent', 'conversation', 'call', 0,
+      'report.txt', 'text/plain', ?, ?, NULL, 5, ?)`,
+    [bytes.byteLength, sha256, bytes],
+  )
+  seed.close()
+  const db = openDb(path)
+  try {
+    initSchema(db, { copyDir: join(home, 'upgrades') })
+    expect(columns(db, 'agent_results')).not.toContain('bytes')
+    expect(db.raw.query('SELECT * FROM agent_results').all()).toEqual([
+      {
+        id: '00000000-0000-4000-8000-000000000001',
+        team_id: 'team',
+        agent_id: 'agent',
+        session_id: 'conversation',
+        tool_call_id: 'call',
+        source_index: 0,
+        name: 'report.txt',
+        mime_type: 'text/plain',
+        byte_length: bytes.byteLength,
+        sha256,
+        image_model: null,
+        created_at: 5,
+      },
+    ])
+    // A file of any size is saved now: the old ceiling of 25 MiB is gone from the table.
+    db.raw.run('UPDATE agent_results SET byte_length = ?', [4 * 1024 ** 3])
+    db.raw.run('UPDATE agent_results SET byte_length = ?', [bytes.byteLength])
+    // The migration keeps the bytes in the database; the daemon's start writes them out.
+    expect(results.moveSavedBytesOut(db)).toBe(1)
+    expect(results.read(db, '00000000-0000-4000-8000-000000000001')).toEqual(bytes)
+    expect(db.raw.query('SELECT * FROM agent_result_bytes').all()).toEqual([])
+  } finally {
+    db.close()
+  }
+  // Nor do the pages they were on keep them, for a backup of the database to carry.
+  expect(readFileSync(path).includes(bytes)).toBe(false)
 })
 
 test("Bazilion's own settings keep their values under their BAZILION_ names", () => {

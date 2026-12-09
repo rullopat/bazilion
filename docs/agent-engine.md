@@ -236,8 +236,8 @@ can reconcile its view. The JSONL file is the only record of the conversation.
 - `video_generate`, `audio_generate`, `speak` and `transcribe`: each while its model is chosen
   under Setup → Models and has its key (`lib/media-host.ts`, the calls in `lib/media/`). A video
   always runs in the background and wakes the Agent when it is saved; music and sound wait, or
-  run in the background with `background: true`. What they make is saved as a result at most
-  25 MiB. `transcribe` reads a file of the workspace or uploads, up to what the transcription
+  run in the background with `background: true`. What they make is saved as a result.
+  `transcribe` reads a file of the workspace or uploads, up to what the transcription
   model takes, and gives its lines with their times when the model gives them. See
   [video and sound](video-and-sound.md) and [speech](speech.md).
 - `progress`, `screen`, `theme` and `canvas`: the Agent in the workspace

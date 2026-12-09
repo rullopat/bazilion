@@ -39,6 +39,7 @@ import { ReviewProvider } from '../components/changes/review'
 import { ChatPane } from '../components/chat/ChatPane'
 import { getDialogFocusRestoreTarget, restoreDialogFocus } from '../components/Dialog'
 import { FilesView } from '../components/files/FilesView'
+import { AgentFileViewer } from '../components/files/FileViewer'
 import { StatusBadge } from '../components/Page'
 import { SidePanel } from '../components/panel/SidePanel'
 import { useRequestsShown } from '../components/requests/RequestsSheet'
@@ -538,6 +539,7 @@ function WorkspacePage() {
             </div>
           )}
           <Sheets />
+          <AgentFileViewer />
         </ReviewProvider>
       </WorkspaceProvider>
     </ActivityProvider>

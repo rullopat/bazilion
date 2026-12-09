@@ -17,6 +17,7 @@ import { isProviderConfigured, parseModelString } from '../core/providers.ts'
 import { transcriptionRoute } from '../core/transcription-config.ts'
 import { resolveShellSecurityConfig } from '../runtime/shell/security.ts'
 import { type DockerTurn, SANDBOX_INPUTS_DIR } from '../runtime/shell/tooling.ts'
+import { MODEL_PICTURE_TYPES } from '../runtime/tools/pictures.ts'
 import type { RepositoryInstructions, TurnFallback } from '../runtime/worker/runtime.ts'
 import {
   AgentTurnActiveError,
@@ -161,8 +162,10 @@ export async function prepareAgentTurn(request: TurnRequest): Promise<PreparedAg
         ? dockerTurn(db, paths, agent, env)
         : undefined
     const repositoryInstructions = loadRepositoryInstructions(agent.team.path, docker?.cwd ?? '.')
-    const images = request.attachments.filter((file) => file.mimeType.startsWith('image/'))
-    const documents = request.attachments.filter((file) => !file.mimeType.startsWith('image/'))
+    // Pictures a model reads go to it as pictures; any other file (an SVG, a HEIC photo, a PDF)
+    // is saved among the Agent's uploads, where its tools open it and the chat shows it.
+    const images = request.attachments.filter((file) => MODEL_PICTURE_TYPES.has(file.mimeType))
+    const documents = request.attachments.filter((file) => !MODEL_PICTURE_TYPES.has(file.mimeType))
     const fileNote = saveInputFiles(
       agent.agent.dir,
       documents,

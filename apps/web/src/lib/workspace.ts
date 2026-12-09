@@ -32,6 +32,8 @@ export interface WorkspaceSearch {
   file?: string
   /** The saved file selected in Files. */
   result?: string
+  /** A file of the open Agent's, in the viewer, by the path it was named by (BAZ-129). */
+  path?: string
   /** An earlier conversation being read. */
   conversation?: string
   /** Words from a search: the conversation opens on a message holding them… */
@@ -89,6 +91,7 @@ export function parseWorkspaceSearch(search: Record<string, unknown>): Workspace
     view: isOneOf(FOCUS_VIEWS, search.view) ? search.view : undefined,
     file: text(search.file),
     result: text(search.result),
+    path: text(search.path),
     conversation: text(search.conversation),
     find: text(search.find),
     match: count(search.match),
@@ -102,7 +105,14 @@ export function parseWorkspaceSearch(search: Record<string, unknown>): Workspace
  * Agent (its conversation, a search in it, its tab and its sheets) goes with it.
  */
 export function withoutAgent(search: WorkspaceSearch): WorkspaceSearch {
-  const { agent: _agent, conversation: _conversation, find: _find, match: _match, ...rest } = search
+  const {
+    agent: _agent,
+    conversation: _conversation,
+    find: _find,
+    match: _match,
+    path: _path,
+    ...rest
+  } = search
   return {
     ...rest,
     panel: rest.panel === 'agent' ? undefined : rest.panel,

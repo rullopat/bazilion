@@ -4,6 +4,14 @@
 /** The largest picture sent; the providers refuse much smaller ones already. */
 export const MAX_PICTURE_BYTES = 25 * 1024 * 1024
 
+/** The pictures a model reads: those `pictureType` knows. */
+export const MODEL_PICTURE_TYPES: ReadonlySet<string> = new Set([
+  'image/png',
+  'image/jpeg',
+  'image/gif',
+  'image/webp',
+])
+
 export interface PictureType {
   mimeType: string
   extension: string

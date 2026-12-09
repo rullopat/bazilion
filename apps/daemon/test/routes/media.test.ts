@@ -73,31 +73,31 @@ test('a sound plays inline and in parts; a page is only ever text for the frame'
   const sound = await saveResult('song.mp3', 'audio/mpeg', MP3)
   const page = await saveResult('chart.html', 'text/html', Buffer.from('<script>1</script>'))
 
-  const whole = await app.request(`/api/results/${sound}/media`, { headers })
+  const whole = await app.request(`/api/results/${sound}/file`, { headers })
   expect(whole.status).toBe(200)
   expect(whole.headers.get('content-type')).toBe('audio/mpeg')
   expect(whole.headers.get('accept-ranges')).toBe('bytes')
-  const part = await app.request(`/api/results/${sound}/media`, {
+  expect(Buffer.from(await whole.arrayBuffer())).toEqual(MP3)
+  const part = await app.request(`/api/results/${sound}/file`, {
     headers: { ...headers, range: 'bytes=3-5' },
   })
   expect(part.status).toBe(206)
   expect(part.headers.get('content-range')).toBe(`bytes 3-5/${MP3.length}`)
   expect(Buffer.from(await part.arrayBuffer())).toEqual(MP3.subarray(3, 6))
-  const tail = await app.request(`/api/results/${sound}/media`, {
+  const tail = await app.request(`/api/results/${sound}/file`, {
     headers: { ...headers, range: 'bytes=-2' },
   })
   expect(Buffer.from(await tail.arrayBuffer())).toEqual(MP3.subarray(-2))
-  const past = await app.request(`/api/results/${sound}/media`, {
+  const past = await app.request(`/api/results/${sound}/file`, {
     headers: { ...headers, range: 'bytes=500-' },
   })
   expect(past.status).toBe(416)
-  // A page is never played, and its text comes inert.
-  expect((await app.request(`/api/results/${page}/media`, { headers })).status).toBe(415)
-  const canvas = await app.request(`/api/results/${page}/canvas`, { headers })
+  expect(past.headers.get('content-range')).toBe(`bytes */${MP3.length}`)
+  // A page comes inert, as text for the sealed frame.
+  const canvas = await app.request(`/api/results/${page}/file`, { headers })
   expect(canvas.headers.get('content-type')).toBe('text/plain; charset=utf-8')
   expect(canvas.headers.get('content-security-policy')).toContain('sandbox')
   expect(await canvas.text()).toBe('<script>1</script>')
-  expect((await app.request(`/api/results/${sound}/canvas`, { headers })).status).toBe(415)
 })
 
 test('speech and dictation say when their models are off, and go through them when on', async () => {

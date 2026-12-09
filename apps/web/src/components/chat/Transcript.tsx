@@ -7,8 +7,8 @@ import type {
   ReplyModel,
   ToolResultImage,
 } from '@bazilion/api-types'
-import { Link } from '@tanstack/react-router'
-import { FileText, RefreshCw } from 'lucide-react'
+import { Link, useRouter } from '@tanstack/react-router'
+import { RefreshCw } from 'lucide-react'
 import {
   memo,
   type ReactNode,
@@ -19,11 +19,13 @@ import {
   useSyncExternalStore,
 } from 'react'
 import { type InboxNote, inboxUpdateLabel, parseInboxWake } from '../../lib/inbox-presentation'
-import { renderMd } from '../../lib/md'
+import { AGENT_FILE_ATTRIBUTE, renderMd } from '../../lib/md'
 import { dayKey, dayLabel, fullTime, timeOfDay, timeRange } from '../../lib/message-time'
 import { formatContext } from '../../lib/model-facts'
+import type { WorkspaceSearch } from '../../lib/workspace'
 import { AgentAvatar } from '../AgentAvatar'
 import { ResultTile } from '../files/ResultTile'
+import { SentFileTile } from '../files/SentFileTile'
 import { useWorkspaceOptional } from '../workspace/context'
 import { WorkspaceLink } from '../workspace/WorkspaceLink'
 import { CommandApprovalCard } from './CommandApprovalCard'
@@ -61,17 +63,59 @@ const Markdown = memo(function Markdown({
   text,
   ready,
   className,
+  named,
 }: {
   text: string
   ready: boolean
   className: string
+  /** The paths of the Agent's files the text names: links that open the viewer (BAZ-129). */
+  named?: readonly string[]
 }) {
+  const router = useRouter()
   // A reply that streams in is parsed as often as the page has time for, not at each piece.
   const shown = useDeferredValue(text)
-  const html = useMemo(() => renderMd(shown, ready), [shown, ready])
+  const html = useMemo(() => renderMd(shown, ready, named), [shown, ready, named])
+  // A file's link goes over the address as it is, as WorkspaceLink's `merge` does: it shows
+  // where it goes when pointed at or reached by keyboard, and a plain click stays in the page.
+  const fileLink = (target: EventTarget | null) =>
+    target instanceof Element
+      ? target.closest<HTMLAnchorElement>(`a[${AGENT_FILE_ATTRIBUTE}]`)
+      : null
+  const place = (path: string): WorkspaceSearch => ({
+    ...(router.state.location.search as WorkspaceSearch),
+    path,
+  })
+  const fresh = (event: { target: EventTarget | null }) => {
+    const link = fileLink(event.target)
+    const path = link?.getAttribute(AGENT_FILE_ATTRIBUTE)
+    if (link && path) link.href = router.buildLocation({ to: '/', search: place(path) }).href
+  }
   return (
+    // biome-ignore lint/a11y/noStaticElementInteractions: the links inside are what is clicked.
+    // biome-ignore lint/a11y/useKeyWithClickEvents: a link followed by keyboard clicks too.
     <div
       className={className}
+      onPointerOver={named?.length ? fresh : undefined}
+      onFocus={named?.length ? fresh : undefined}
+      onClick={
+        named?.length
+          ? (event) => {
+              const link = fileLink(event.target)
+              const path = link?.getAttribute(AGENT_FILE_ATTRIBUTE)
+              if (!link || !path) return
+              if (
+                event.button !== 0 ||
+                event.metaKey ||
+                event.ctrlKey ||
+                event.shiftKey ||
+                event.altKey
+              )
+                return
+              event.preventDefault()
+              void router.navigate({ to: '/', search: place(path) })
+            }
+          : undefined
+      }
       // biome-ignore lint/security/noDangerouslySetInnerHtml: marked output sanitized by DOMPurify.
       dangerouslySetInnerHTML={{ __html: html }}
     />
@@ -280,7 +324,7 @@ function MessageBubble({
 }) {
   const dropClass = dropped ? 'opacity-40 [&_.bubble-content]:line-through' : ''
   // Read aloud is offered while a speech model is ready (BAZ-096).
-  const { readAloud } = useSurroundings()
+  const { readAloud, agentId } = useSurroundings()
   switch (entry.type) {
     case 'user':
       if (entry.content.startsWith(WAKE_PREFIX)) {
@@ -368,16 +412,10 @@ function MessageBubble({
             </div>
           )}
           {entry.files && entry.files.length > 0 && (
-            <div className="mb-1 flex max-w-[85%] flex-wrap justify-end gap-1">
+            <div className="mb-1 flex max-w-[85%] flex-wrap justify-end gap-1.5">
               {entry.files.map((file, index) => (
-                <span
-                  // biome-ignore lint/suspicious/noArrayIndexKey: a message's files never reorder.
-                  key={index}
-                  className="flex items-center gap-1 rounded-md border border-sapphire-light bg-sapphire-glow px-2 py-1 text-[0.8em] text-chocolate"
-                >
-                  <FileText className="size-3.5 shrink-0" aria-hidden="true" />
-                  <span className="max-w-[180px] truncate">{file.name}</span>
-                </span>
+                // biome-ignore lint/suspicious/noArrayIndexKey: a message's files never reorder.
+                <SentFileTile key={index} agentId={agentId} file={file} />
               ))}
             </div>
           )}
@@ -412,6 +450,7 @@ function MessageBubble({
             text={entry.content}
             ready={markdownReady}
             className="md-content bubble-content w-full leading-[1.55] text-chocolate"
+            {...(entry.named ? { named: entry.named } : {})}
           />
           {((entry.at && markdownReady) || entry.by || (readAloud && entry.content.trim())) && (
             <div className="mt-1 flex items-center gap-2">

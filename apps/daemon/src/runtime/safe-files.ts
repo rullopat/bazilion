@@ -40,7 +40,7 @@ export class ContainedFileError extends Error {
  * swapped for a link while it is opened; elsewhere that race is not detected. With `maxBytes`, a
  * larger file is refused before it is opened. A missing path throws the fs error.
  */
-function openContainedFile(
+export function openContainedFile(
   path: string,
   realRoot: string,
   maxBytes?: number,

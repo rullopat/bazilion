@@ -4,6 +4,7 @@
 // the worker (in `done` frames) and clients (when displaying history) speak.
 
 import type { CompactionMark, ContextUse, EarlierPart } from './chat.ts'
+import type { AgentFile, SentFile } from './files.ts'
 import type { AgentQuestion } from './questions.ts'
 import type { ResultReference } from './results.ts'
 
@@ -93,6 +94,10 @@ export interface ProviderMessage {
   takenOverBy?: ReplyModel
   /** for role='assistant': written by the fallback model, not the Agent's own (BAZ-128). */
   writtenBy?: ReplyModel
+  /** for role='user': the files the owner sent with it (BAZ-129). */
+  files?: SentFile[]
+  /** for role='assistant': the Agent's files its text names, by the words that name them (BAZ-129). */
+  named?: AgentFile[]
 }
 
 export interface ToolDef {
