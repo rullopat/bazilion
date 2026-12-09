@@ -20,7 +20,8 @@ releases** on that card switches this off (the `BAZILION_UPDATE_CHECK` setting);
    `bazilion update --cancel`, gives it up meanwhile. Background jobs still running are stopped
    and their Agents told, as at any restart.
 2. Bazilion stops, and npm installs the release beside the one that was running; then the two
-   change places. A release that cannot be downloaded changes nothing.
+   change places. A release that cannot be downloaded changes nothing, and **Update now** can
+   be tried again.
 3. The new release starts. Open pages say **Updating Bazilion** and come back by themselves; all
    of it takes about a minute.
 4. If the new release does not start (it ends with an error, or its daemon or its web UI does
@@ -53,6 +54,11 @@ and the web UI it runs are the new release. The daemon and that process pass the
 other in `update.json` in the home, which is removed when you dismiss the outcome. While one
 `bazilion dashboard` carries an update out, a second one started on the same home refuses. If
 that process is killed, the Bazilion it runs ends with it, and the service starts Bazilion again.
+
+Each release carries the list of the packages it depends on, at the versions it was checked with
+(`npm-shrinkwrap.json`), and npm installs exactly those, whether it updates Bazilion, runs the
+installer or is run by hand. A package published later, even one that names another not yet out,
+does not change what a release installs (since 0.90.0).
 
 The registry asked, and installed from, is npm's own, or the one the `npm_config_registry`
 environment variable names where Bazilion was started; `bazilion app install` and

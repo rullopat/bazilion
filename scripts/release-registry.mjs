@@ -3,7 +3,7 @@
 // one package from package files on disk, and passes every other request on to the real
 // registry, so that npm still finds the dependencies.
 //
-//   node scripts/release-registry.mjs <port> <package.tgz>...
+//   node scripts/release-registry.mjs <port> <package.tgz>...      (port 0: any free one)
 //
 // The newest of the given files is `latest`. Run Bazilion with
 // `npm_config_registry=http://127.0.0.1:<port>` and both its check for a newer release and the
@@ -29,9 +29,12 @@ for (const file of files) {
     execFileSync('tar', ['-xzOf', file, 'package/package.json'], { encoding: 'utf8' }),
   )
   const bytes = readFileSync(file)
+  // The registry says whether a package carries a shrinkwrap, and npm installs from it only then.
+  const listed = execFileSync('tar', ['-tzf', file], { encoding: 'utf8' }).split('\n')
+  const hasShrinkwrap = listed.includes('package/npm-shrinkwrap.json')
   name ||= manifest.name
   if (manifest.name !== name) throw new Error(`${file} is ${manifest.name}, not ${name}`)
-  releases.set(manifest.version, { manifest, bytes })
+  releases.set(manifest.version, { manifest, bytes, hasShrinkwrap })
 }
 
 const numbers = (version) => version.split('.').map(Number)
@@ -41,12 +44,13 @@ const newer = (a, b) => {
 }
 let latest = [...releases.keys()].sort(newer).at(-1)
 
-const origin = `http://127.0.0.1:${port}`
+let origin = `http://127.0.0.1:${port}`
 const tarball = (version) => `/${name}/-/${name}-${version}.tgz`
 function published(version) {
-  const { manifest, bytes } = releases.get(version)
+  const { manifest, bytes, hasShrinkwrap } = releases.get(version)
   return {
     ...manifest,
+    _hasShrinkwrap: hasShrinkwrap,
     dist: {
       tarball: `${origin}${tarball(version)}`,
       shasum: createHash('sha1').update(bytes).digest('hex'),
@@ -60,7 +64,7 @@ const json = (res, status, body) => {
   res.end(JSON.stringify(body))
 }
 
-createServer(async (req, res) => {
+const server = createServer(async (req, res) => {
   const path = new URL(req.url ?? '/', origin).pathname
   try {
     if (req.method === 'POST' && path.startsWith('/latest/')) {
@@ -98,6 +102,8 @@ createServer(async (req, res) => {
   } catch (error) {
     json(res, 502, { error: String(error) })
   }
-}).listen(Number(port), '127.0.0.1', () => {
+})
+server.listen(Number(port), '127.0.0.1', () => {
+  origin = `http://127.0.0.1:${server.address().port}`
   console.log(`release registry for ${name} (latest ${latest}) at ${origin}`)
 })

@@ -54,7 +54,11 @@ Stories exist where a number is given; the others get one when picked.
     the screen ([BAZ-139](../done/BAZ-139-a-viewer-that-fills-the-screen.md), 0.88.0) and Agents
     and Teams saved as templates
     ([BAZ-140](../done/BAZ-140-agents-and-teams-saved-as-templates.md), 0.89.0).
-15. **A release candidate:** frozen, on the owner's home; then the same code as 1.0.0. Not yet.
+15. **A release candidate:** 0.90.0 is the first (2026-12-09: "lets do the first release
+    candidate"), numbered as a release so that **Update now** brings it to the owner's home, with
+    updates that install the packages a release was checked with
+    ([BAZ-141](../done/BAZ-141-an-update-installs-what-was-checked.md)). From it on, only fixes:
+    each is the next candidate (0.90.1, …), and 1.0.0 is the code of the last one.
 
 ## Not in 1.0
 
@@ -63,6 +67,6 @@ make ([BAZ-111](BAZ-111-agents-own-apps.md)) and the rest of OpenClaw's tools
 ([BAZ-093](BAZ-093-later-tools.md)): Bazilion is "for one person", and 1.0 keeps that. Nor a
 skill shared with every Agent (BAZ-104 keeps the sketch), nor the rest of BAZ-110.
 
-## To decide
+## Decided
 
-- How long the release candidate runs, and what counts as passing.
+- The candidate passes when the owner says so, having used it on their home (2026-12-09).
