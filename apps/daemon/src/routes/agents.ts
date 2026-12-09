@@ -6,9 +6,8 @@ import { join } from 'node:path'
 import {
   type AgentCountsResponse,
   agentNameProblem,
+  isReasoningLevel,
   type MoveAgentRequest,
-  REASONING_LEVELS,
-  type ReasoningLevel,
   type SpawnAgentRequest,
 } from '@bazilion/api-types'
 import { listAgentSecrets } from '../core/agent-secrets.ts'
@@ -34,10 +33,6 @@ import { syncAgentTopicIcon } from '../lib/telegram/topic-rename.ts'
 import { jsonBody, newRouter, routeAgent } from './http.ts'
 
 export const agentsRouter = newRouter()
-
-function isReasoningLevel(value: unknown): value is ReasoningLevel {
-  return REASONING_LEVELS.includes(value as ReasoningLevel)
-}
 
 agentsRouter.get('/', (c) => {
   const includeArchived = c.req.query('includeArchived') === 'true'

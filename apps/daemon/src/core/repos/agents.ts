@@ -54,18 +54,20 @@ export function insert(
   a: Pick<
     Agent,
     'id' | 'profileId' | 'name' | 'modelOverride' | 'reasoningLevel' | 'status' | 'teamId'
-  >,
+  > &
+    Partial<Pick<Agent, 'fallbackModel'>>,
 ): Agent {
   // A new Agent goes at the end of its Team.
   db.raw.run(
-    `INSERT INTO agents (id, profile_id, name, model_override, reasoning_level, status, team_id, created_at, position)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ${END_OF_TEAM})`,
+    `INSERT INTO agents (id, profile_id, name, model_override, reasoning_level, fallback_model, status, team_id, created_at, position)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ${END_OF_TEAM})`,
     [
       a.id,
       a.profileId,
       a.name,
       a.modelOverride,
       a.reasoningLevel,
+      a.fallbackModel ?? null,
       a.status,
       a.teamId,
       Date.now(),

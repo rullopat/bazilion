@@ -1,4 +1,4 @@
-import type { Profile, SkillsMode } from '@bazilion/api-types'
+import type { Profile, ReasoningLevel, SkillsMode } from '@bazilion/api-types'
 import type { BazilionDb } from '../db/client.ts'
 import { DomainError } from '../errors.ts'
 import * as profileRepo from '../repos/profiles.ts'
@@ -9,6 +9,9 @@ export interface UpdateProfileInput {
   defaultModel?: string
   skillsMode?: SkillsMode
   defaultSkills?: string[]
+  reasoningLevel?: ReasoningLevel
+  /** `provider:model`, `off` for none, or null for Setup's; undefined keeps it. */
+  fallbackModel?: string | null
 }
 
 /** Update a profile's settings. Its template files are edited separately. */
@@ -16,14 +19,13 @@ export function updateProfile(db: BazilionDb, id: string, input: UpdateProfileIn
   const existing = profileRepo.get(db, id)
   if (!existing) throw new DomainError(404, `profile not found: ${id}`)
 
-  const nextSkillsMode: SkillsMode = input.skillsMode ?? existing.skillsMode
-
-  const next = {
+  profileRepo.update(db, id, {
     name: input.name === undefined ? existing.name : templateName(input.name),
     defaultModel: input.defaultModel ?? existing.defaultModel,
-    skillsMode: nextSkillsMode,
-  }
-  profileRepo.update(db, id, next)
+    skillsMode: input.skillsMode ?? existing.skillsMode,
+    reasoningLevel: input.reasoningLevel ?? existing.reasoningLevel,
+    fallbackModel: input.fallbackModel === undefined ? existing.fallbackModel : input.fallbackModel,
+  })
 
   if (input.defaultSkills !== undefined) {
     profileRepo.setDefaultSkills(db, id, input.defaultSkills)

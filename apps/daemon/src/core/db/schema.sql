@@ -30,13 +30,31 @@ CREATE TABLE profiles (
   default_model TEXT NOT NULL,
   skills_mode TEXT NOT NULL DEFAULT 'selected' CHECK (skills_mode IN ('all','selected')),
   created_at INTEGER NOT NULL,
-  updated_at INTEGER NOT NULL
+  updated_at INTEGER NOT NULL,
+  -- What its Agents start with besides files and skills (BAZ-140, 0.89.0): the reasoning level,
+  -- and the fallback model (`provider:model`, `off` for none, or NULL for Setup's).
+  reasoning_level TEXT NOT NULL DEFAULT 'medium',
+  fallback_model TEXT
 );
 CREATE TABLE profile_default_skills (
   profile_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
   skill_name TEXT NOT NULL,
   PRIMARY KEY (profile_id, skill_name)
 );
+-- The repeating schedules a template gives every Agent it spawns (BAZ-140, 0.89.0): copied into
+-- agent_triggers at spawn. A one-time schedule is tied to its date and has no place here.
+CREATE TABLE profile_triggers (
+  id TEXT PRIMARY KEY,
+  profile_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL CHECK (kind IN ('interval','cron')),
+  interval_sec INTEGER,
+  cron_expr TEXT,
+  message TEXT NOT NULL,
+  enabled INTEGER NOT NULL DEFAULT 1 CHECK (enabled IN (0, 1)),
+  notify INTEGER NOT NULL DEFAULT 1 CHECK (notify IN (0, 1)),
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX profile_triggers_profile ON profile_triggers(profile_id, created_at);
 CREATE TABLE agents (
   id TEXT PRIMARY KEY,
   profile_id TEXT NOT NULL REFERENCES profiles(id),

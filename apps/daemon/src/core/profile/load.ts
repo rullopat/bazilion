@@ -4,6 +4,7 @@ import type { LoadedProfile } from '@bazilion/api-types'
 import type { BazilionDb } from '../db/client.ts'
 import { DomainError } from '../errors.ts'
 import * as profileRepo from '../repos/profiles.ts'
+import * as profileTriggerRepo from '../repos/profileTriggers.ts'
 import { identityHasValues, parseIdentityMarkdown } from './identity.ts'
 
 function readOptional(path: string): string | null {
@@ -23,6 +24,7 @@ export function loadProfile(db: BazilionDb, id: string): LoadedProfile {
   return {
     profile,
     defaultSkills: profileRepo.getDefaultSkills(db, id),
+    schedules: profileTriggerRepo.listForProfile(db, id),
     files: {
       soul,
       identity: identityRaw,

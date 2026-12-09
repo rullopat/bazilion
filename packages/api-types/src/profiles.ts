@@ -1,4 +1,10 @@
-import type { Profile, SkillsMode } from './entities.ts'
+import type {
+  Profile,
+  ReasoningLevel,
+  RepeatingTriggerKind,
+  SkillsMode,
+  TemplateSchedule,
+} from './entities.ts'
 
 export interface CreateProfileRequest {
   id: string
@@ -12,6 +18,12 @@ export interface CreateProfileRequest {
   identity?: string
   /** Initial BOOTSTRAP.md content. Omit for default; pass null to skip bootstrap entirely. */
   bootstrap?: string | null
+  /** `medium` when omitted. */
+  reasoningLevel?: ReasoningLevel
+  /** `provider:model`, `off` for none; null or omitted for Setup's. */
+  fallbackModel?: string | null
+  /** The schedules its Agents start with. */
+  schedules?: CreateTemplateScheduleRequest[]
 }
 
 export interface UpdateProfileRequest {
@@ -19,6 +31,72 @@ export interface UpdateProfileRequest {
   defaultModel?: string
   skillsMode?: SkillsMode
   defaultSkills?: string[]
+  reasoningLevel?: ReasoningLevel
+  /** `provider:model`, `off` for none, or null for Setup's. */
+  fallbackModel?: string | null
+}
+
+/** `POST /api/profiles/:id/schedules`: a repeating schedule for the template's Agents. */
+export interface CreateTemplateScheduleRequest {
+  kind: RepeatingTriggerKind
+  /** required when kind='interval' */
+  intervalSec?: number
+  /** required when kind='cron': 5-field expression ("m h dom mon dow") */
+  cronExpr?: string
+  message: string
+  /** On unless false. */
+  enabled?: boolean
+  /** Notifies unless false. */
+  notify?: boolean
+}
+
+/** `PATCH /api/template-schedules/:id`: the timing (kind with its field), message, on, notify. */
+export interface UpdateTemplateScheduleRequest {
+  kind?: RepeatingTriggerKind
+  intervalSec?: number
+  cronExpr?: string
+  message?: string
+  enabled?: boolean
+  notify?: boolean
+}
+
+export interface ListTemplateSchedulesResponse {
+  schedules: TemplateSchedule[]
+}
+
+export interface TemplateScheduleResponse {
+  schedule: TemplateSchedule
+}
+
+/**
+ * `GET /api/agents/:id/as-template`: an Agent as a template would hold it (BAZ-140), for the owner
+ * to choose and edit what goes in before `POST /api/profiles`.
+ */
+export interface AgentAsTemplate {
+  agentId: string
+  /** The Agent's name, which the template takes unless changed. */
+  name: string
+  /** The model it answers with: its own, else its template's. */
+  defaultModel: string
+  reasoningLevel: ReasoningLevel
+  /** Its own choice: `provider:model`, `off` for none, or null for Setup's. */
+  fallbackModel: string | null
+  /** The skills attached to it, in name order. */
+  skills: AgentAsTemplateSkill[]
+  files: { soul: string; identity: string }
+  /** Its repeating schedules, whoever set them. */
+  schedules: CreateTemplateScheduleRequest[]
+  /** Its one-time schedules, which a template cannot hold. */
+  onceSchedules: number
+}
+
+export interface AgentAsTemplateSkill {
+  name: string
+  /**
+   * The Agent wrote it for itself (`skill_write`). A template that names it keeps its author from
+   * rewriting it, so it is left out unless chosen.
+   */
+  writtenByIt: boolean
 }
 
 /** One entry of `GET /api/profiles`. */

@@ -249,6 +249,8 @@ describe('the browser guide comes with the browser tools', () => {
         dir: join(dir, '..', 'profile-1'),
         defaultModel: 'openai-codex:gpt-5.6-sol',
         skillsMode: 'selected',
+        reasoningLevel: 'medium',
+        fallbackModel: null,
         createdAt: 0,
         updatedAt: 0,
       },

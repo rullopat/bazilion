@@ -431,6 +431,8 @@ function resolvedAgent(agentDir: string, teamDir: string): ResolvedAgent {
       dir: join(agentDir, '..', '..', 'profiles', 'profile-1'),
       defaultModel: 'llamacpp:test-model',
       skillsMode: 'selected',
+      reasoningLevel: 'medium',
+      fallbackModel: null,
       createdAt: 0,
       updatedAt: 0,
     },

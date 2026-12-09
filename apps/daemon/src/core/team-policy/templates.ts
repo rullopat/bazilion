@@ -10,6 +10,7 @@ import { spawnAgent } from '../agent/spawn.ts'
 import { type BazilionDb, inTx } from '../db/client.ts'
 import { DomainError } from '../errors.ts'
 import type { Paths } from '../paths.ts'
+import { freeProfileId, templateFromAgent } from '../profile/from-agent.ts'
 import { validateSlug } from '../profile/validate.ts'
 import * as agentRepo from '../repos/agents.ts'
 import * as teamPolicyRepo from '../repos/teamPolicies.ts'
@@ -77,7 +78,8 @@ export function spawnTeamTemplate(
             profileId: slot.profileId,
             name,
             modelOverride: slot.modelOverride,
-            reasoningLevel: slot.reasoningLevel ?? 'medium',
+            // A slot without its own takes its template's.
+            ...(slot.reasoningLevel ? { reasoningLevel: slot.reasoningLevel } : {}),
             teamId: input.teamId,
           }),
         )
@@ -114,36 +116,71 @@ export function spawnTeamTemplate(
   return { agents: created, team }
 }
 
-/** Capture a live Team (members, edges, mode, USER.md) as a new template. */
+/**
+ * Capture a live Team (members, edges, mode, USER.md) as a new template. Each Agent gets an Agent
+ * template made from it as it is (BAZ-140), named after it, unless it is in `keepTemplates`: then
+ * its slot names the template it was spawned from, with its own model and reasoning.
+ */
 export function saveTeamAsTemplate(
   db: BazilionDb,
   paths: Paths,
   teamId: string,
-  input: { id: string; name: string },
+  input: { id: string; name: string; keepTemplates?: readonly string[] },
 ): TeamTemplate {
   const team = teamRepo.get(db, teamId, paths)
   const policy = teamPolicyRepo.get(db, teamId)
   if (!team || !policy) throw new DomainError(404, `team not found: ${teamId}`)
+  // Checked before any Agent template is made, so that a refusal leaves none behind.
+  validateSlug(input.id)
+  if (teamTemplateRepo.get(db, input.id)) {
+    throw new DomainError(400, `team template already exists: ${input.id}`)
+  }
+  const keep = new Set(input.keepTemplates ?? [])
+  const strangers = [...keep].filter((id) => !policy.members.some((agent) => agent.id === id))
+  if (strangers.length > 0) {
+    throw new DomainError(400, `not an Agent of ${team.name}: ${strangers.join(', ')}`)
+  }
   const position = new Map(policy.members.map((agent, index) => [agent.id, index]))
   const endpoint = (end: string): TeamTemplateEndpoint =>
     end === OUTSIDE_TEAM ? OUTSIDE_TEAM : (position.get(end) ?? -1)
-  return teamTemplateRepo.create(db, input.id, {
-    name: input.name,
-    userMd: team.userMd,
-    policyMode: team.policyMode,
-    readsAboutYou: team.readsAboutYou,
-    slots: policy.members.map((agent) => ({
-      profileId: agent.profileId,
-      agentName: agent.name,
-      modelOverride: agent.modelOverride,
-      reasoningLevel: agent.reasoningLevel,
-    })),
-    edges: policy.edges.map((edge) => ({
-      from: endpoint(edge.from),
-      to: endpoint(edge.to),
-      ...(edge.answersOnly ? { answersOnly: true } : {}),
-    })),
-  })
+  const made: string[] = []
+  try {
+    return inTx(db, () => {
+      const slots = policy.members.map((agent) => {
+        if (keep.has(agent.id)) {
+          return {
+            profileId: agent.profileId,
+            agentName: agent.name,
+            modelOverride: agent.modelOverride,
+            reasoningLevel: agent.reasoningLevel,
+          }
+        }
+        const profile = templateFromAgent(db, paths, agent.id, {
+          id: freeProfileId(db, `${input.id}-${agent.name}`),
+          name: agent.name,
+        })
+        made.push(profile.dir)
+        // The template holds its model and reasoning: the slot leaves them to it.
+        return { profileId: profile.id, agentName: agent.name }
+      })
+      return teamTemplateRepo.create(db, input.id, {
+        name: input.name,
+        userMd: team.userMd,
+        policyMode: team.policyMode,
+        readsAboutYou: team.readsAboutYou,
+        slots,
+        edges: policy.edges.map((edge) => ({
+          from: endpoint(edge.from),
+          to: endpoint(edge.to),
+          ...(edge.answersOnly ? { answersOnly: true } : {}),
+        })),
+      })
+    })
+  } catch (error) {
+    // The transaction took back the rows; the files of the templates it made go too.
+    for (const dir of made) rmSync(dir, { recursive: true, force: true })
+    throw error
+  }
 }
 
 /** `base`, or `base-2`…: a name the Team does not have yet, whatever its case (`existing` is lower case). */

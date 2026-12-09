@@ -3,6 +3,7 @@
 
 import type { AgentTrigger, TriggerKind, TriggerTiming } from '@bazilion/api-types'
 import { DomainError } from '../core/errors.ts'
+import type { RepeatingTiming } from '../core/repos/profileTriggers.ts'
 import { onceDone } from '../core/repos/triggers.ts'
 import { nextCronMatch, type ParsedCron, parseCron, validateCron } from './cron.ts'
 
@@ -43,6 +44,19 @@ export function triggerTiming(fields: TimingFields, now = Date.now()): TriggerTi
     default:
       throw new DomainError(400, `invalid kind: ${String(fields.kind)}`)
   }
+}
+
+/**
+ * The timing of a template's schedule (BAZ-140): one that repeats, checked as an Agent's is. A
+ * one-time schedule is tied to its date, which an Agent spawned later would have missed.
+ */
+export function repeatingTiming(fields: TimingFields): RepeatingTiming {
+  if (fields.kind === 'once') {
+    throw new DomainError(400, "A template's schedule repeats: its kind is interval or cron.")
+  }
+  const timing = triggerTiming(fields)
+  if (timing.kind === 'once') throw new Error('a repeating timing came out as once')
+  return timing
 }
 
 export function floorToMinute(ms: number): number {

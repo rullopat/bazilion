@@ -13,8 +13,10 @@ import { DomainError } from '../errors.ts'
 import type { Paths } from '../paths.ts'
 import { loadProfile } from '../profile/load.ts'
 import * as agentRepo from '../repos/agents.ts'
+import * as profileTriggerRepo from '../repos/profileTriggers.ts'
 import * as skillMetaRepo from '../repos/skillMeta.ts'
 import * as teamRepo from '../repos/teams.ts'
+import * as triggerRepo from '../repos/triggers.ts'
 import { discoverSkills } from '../skills/discover.ts'
 
 /** Put the role at the top of the Agent's SOUL.md and drop its first-run ritual. */
@@ -83,7 +85,7 @@ export function spawnAgent(db: BazilionDb, paths: Paths, input: SpawnAgentInput)
         writeFileSync(join(dir, 'BOOTSTRAP.md'), loaded.files.bootstrap)
       }
 
-      const reasoningLevel: ReasoningLevel = input.reasoningLevel ?? 'medium'
+      const reasoningLevel: ReasoningLevel = input.reasoningLevel ?? loaded.profile.reasoningLevel
 
       // Resolve team: explicit input wins; otherwise fall back to the seeded
       // 'default'. If neither exists, error out — an agent can't live without a
@@ -106,9 +108,21 @@ export function spawnAgent(db: BazilionDb, paths: Paths, input: SpawnAgentInput)
         name: givenName ?? agentRepo.freeNameInTeam(db, team.id, loaded.profile.name),
         modelOverride: input.modelOverride ?? null,
         reasoningLevel,
+        fallbackModel: loaded.profile.fallbackModel,
         status: 'idle',
         teamId: team.id,
       })
+
+      // The template's schedules, as the owner's: in the Agent's selected conversation (BAZ-140).
+      for (const schedule of loaded.schedules) {
+        triggerRepo.insert(db, {
+          agentId: id,
+          ...profileTriggerRepo.timingOf(schedule),
+          message: schedule.message,
+          enabled: schedule.enabled,
+          notify: schedule.notify,
+        })
+      }
 
       // Skills come from the profile only — `skills_mode='all'` attaches every
       // imported skill, `'selected'` attaches the profile's default list.
