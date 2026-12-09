@@ -85,7 +85,7 @@ export interface AgentAsTemplate {
   skills: AgentAsTemplateSkill[]
   files: { soul: string; identity: string }
   /** Its repeating schedules, whoever set them. */
-  schedules: CreateTemplateScheduleRequest[]
+  schedules: AgentAsTemplateSchedule[]
   /** Its one-time schedules, which a template cannot hold. */
   onceSchedules: number
 }
@@ -97,6 +97,14 @@ export interface AgentAsTemplateSkill {
    * rewriting it, so it is left out unless chosen.
    */
   writtenByIt: boolean
+}
+
+export interface AgentAsTemplateSchedule extends CreateTemplateScheduleRequest {
+  /**
+   * The Agent set it for itself (its schedule tools). An Agent spawned from the template would
+   * get it as one its owner set, in the owner's words, so it is left out unless chosen.
+   */
+  setByIt: boolean
 }
 
 /** One entry of `GET /api/profiles`. */

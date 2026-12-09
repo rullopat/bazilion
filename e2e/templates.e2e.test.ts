@@ -5,10 +5,10 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import type { Agent, LoadedProfile, TeamTemplate } from '../packages/api-types/src/entities.ts'
 import { expect as pw } from '@playwright/test'
 import type { Browser } from 'playwright'
 import { afterAll, afterEach, beforeAll, expect, test } from 'vitest'
+import type { Agent, LoadedProfile, TeamTemplate } from '../packages/api-types/src/entities.ts'
 import { accessibilityProblems } from './accessibility.ts'
 import { closeBrowser, launchBrowser, type Session, signIn } from './browser.ts'
 import { connectStandIn, type Instance, startInstance } from './instance.ts'
@@ -22,7 +22,6 @@ let model: ModelServer
 let instance: Instance
 let browser: Browser
 let ravi: Agent
-let lina: Agent
 const sessions: Session[] = []
 
 beforeAll(async () => {
@@ -49,7 +48,7 @@ beforeAll(async () => {
       })
     ).agent
   ravi = await spawn('Ravi')
-  lina = await spawn('Lina')
+  await spawn('Lina')
   await instance.api(`/api/agents/${ravi.id}`, {
     method: 'PATCH',
     body: { reasoningLevel: 'high', fallbackModel: 'off' },
@@ -96,13 +95,19 @@ test('an Agent is saved as a template from its panel, its parts chosen and edite
   await pw(page.getByRole('combobox', { name: 'Fallback' })).toContainText('None')
   const skill = page.getByRole('checkbox', { name: new RegExp(SKILL) })
   await pw(skill).toBeChecked()
-  const schedule = page.getByRole('checkbox', { name: 'Weekdays at 09:00' })
+  const schedule = page.getByRole('checkbox', { name: 'Weekdays at 09:00', exact: true })
   await pw(schedule).toBeChecked()
   await pw(page.getByText('Ravi’s one-time schedule is not offered')).toBeVisible()
   await pw(
-    page.getByRole('checkbox', { name: 'Notify my devices when each run ends' }),
+    page.getByRole('checkbox', {
+      name: /^Notify my devices when each run ends\W+weekdays at 09:00$/,
+    }),
   ).not.toBeChecked()
   expect(await accessibilityProblems(page, 'the review of an Agent as a template')).toEqual([])
+
+  // A name a template has gives an ID none has.
+  await name.fill('Default')
+  await pw(page.getByRole('textbox', { name: 'ID', exact: true })).toHaveValue('default-2')
 
   // Chosen and edited: a name, no skill, a word more in SOUL.md, a message of its own.
   await name.fill('Boat seller')

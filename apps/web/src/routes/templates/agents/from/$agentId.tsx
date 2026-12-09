@@ -3,9 +3,10 @@
 
 import {
   type AgentAsTemplate,
+  type AgentAsTemplateSchedule,
   type CreateProfileRequest,
-  type CreateTemplateScheduleRequest,
   type ModelsResponse,
+  type ProfileSummary,
   REASONING_LEVELS,
   type ReasoningLevel,
 } from '@bazilion/api-types'
@@ -48,8 +49,16 @@ const fetchDraft = createServerFn({ method: 'GET' })
       if (error instanceof ApiClientError && error.status === 404) return null
       throw error
     }
-    const models = await client.get<ModelsResponse>(MODELS_PATH)
-    return { draft, chat: models.chat, setupFallback: models.fallback.selected }
+    const [models, templates] = await Promise.all([
+      client.get<ModelsResponse>(MODELS_PATH),
+      client.get<ProfileSummary[]>('/api/profiles'),
+    ])
+    return {
+      draft,
+      chat: models.chat,
+      setupFallback: models.fallback.selected,
+      takenIds: templates.map((template) => template.id),
+    }
   })
 
 export const Route = createFileRoute('/templates/agents/from/$agentId')({
@@ -65,14 +74,43 @@ export const Route = createFileRoute('/templates/agents/from/$agentId')({
 interface ScheduleChoice {
   /** Its place in the Agent's list, which never changes on this page. */
   key: string
-  schedule: CreateTemplateScheduleRequest
+  /** When it runs, in words, numbered where two run at the same times. */
+  label: string
+  schedule: AgentAsTemplateSchedule
   taken: boolean
   message: string
   notify: boolean
 }
 
+/** `base`, or `base-2`…: an ID no Agent template has. */
+function freeId(base: string, taken: ReadonlySet<string>): string {
+  if (!base || !taken.has(base)) return base
+  let suffix = 2
+  while (taken.has(`${base}-${suffix}`)) suffix++
+  return `${base}-${suffix}`
+}
+
+function scheduleChoices(schedules: readonly AgentAsTemplateSchedule[]): ScheduleChoice[] {
+  const words = schedules.map((schedule) => describeSchedule(schedule).text)
+  return schedules.map((schedule, at) => {
+    const text = words[at] ?? ''
+    const same = words.filter((other) => other === text).length
+    const nth = words.slice(0, at + 1).filter((other) => other === text).length
+    return {
+      key: `schedule-${at}`,
+      label: same > 1 ? `${text} (${nth})` : text,
+      schedule,
+      // One it set for itself would reach each new Agent as yours.
+      taken: !schedule.setByIt,
+      message: schedule.message,
+      notify: schedule.notify !== false,
+    }
+  })
+}
+
 function SaveAgentAsTemplatePage() {
-  const { draft, chat, setupFallback } = Route.useLoaderData()
+  const { draft, chat, setupFallback, takenIds } = Route.useLoaderData()
+  const [taken] = useState(() => new Set(takenIds))
   const navigate = useNavigate()
   const agent = draft.name
   const [name, setName] = useState(draft.name)
@@ -88,23 +126,19 @@ function SaveAgentAsTemplatePage() {
   const [soul, setSoul] = useState(draft.files.soul)
   const [identity, setIdentity] = useState(draft.files.identity)
   const [bootstrap, setBootstrap] = useState(false)
-  const [schedules, setSchedules] = useState<ScheduleChoice[]>(() =>
-    draft.schedules.map((schedule, at) => ({
-      key: `schedule-${at}`,
-      schedule,
-      taken: true,
-      message: schedule.message,
-      notify: schedule.notify !== false,
-    })),
-  )
+  const [schedules, setSchedules] = useState(() => scheduleChoices(draft.schedules))
   const [touched, setTouched] = useState(false)
   const [tried, setTried] = useState(false)
   const [busy, setBusy] = useState(false)
   const [done, setDone] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
-  const shownId = idTouched ? id : slugify(name)
-  const idProblem = shownId ? slugProblem(shownId) : 'Give the template an ID.'
+  const shownId = idTouched ? id : freeId(slugify(name), taken)
+  const idProblem = !shownId
+    ? 'Give the template an ID.'
+    : taken.has(shownId)
+      ? 'An Agent template has this ID.'
+      : slugProblem(shownId)
   const nameProblem = name.trim() ? null : 'A template needs a name.'
   const emptyMessage = schedules.some((choice) => choice.taken && !choice.message.trim())
   const ready = !idProblem && !nameProblem && model !== '' && !emptyMessage
@@ -146,10 +180,10 @@ function SaveAgentAsTemplatePage() {
           ...(bootstrap ? {} : { bootstrap: null }),
           schedules: schedules
             .filter((choice) => choice.taken)
-            .map((choice) => ({
-              ...choice.schedule,
-              message: choice.message.trim(),
-              notify: choice.notify,
+            .map(({ schedule: { setByIt: _, ...schedule }, message, notify }) => ({
+              ...schedule,
+              message: message.trim(),
+              notify,
             })),
         } satisfies CreateProfileRequest,
       })
@@ -323,7 +357,8 @@ function SaveAgentAsTemplatePage() {
             </p>
           )}
           {schedules.map((choice, index) => {
-            const words = describeSchedule(choice.schedule).text
+            const words = choice.label
+            const inSentence = `${words.charAt(0).toLowerCase()}${words.slice(1)}`
             return (
               <div key={choice.key} className="grid gap-3 rounded-xl border border-border p-3.5">
                 <CheckboxRow
@@ -335,6 +370,13 @@ function SaveAgentAsTemplatePage() {
                       {choice.schedule.enabled === false && (
                         <span className="font-normal text-muted-foreground"> · starts paused</span>
                       )}
+                      {choice.schedule.setByIt && (
+                        <span className="font-normal text-muted-foreground">
+                          {' '}
+                          · {agent} set it for itself. Ticked, each Agent spawned from the template
+                          gets it as a schedule you set.
+                        </span>
+                      )}
                     </span>
                   }
                   onChange={(taken) => editSchedule(index, { taken })}
@@ -342,7 +384,7 @@ function SaveAgentAsTemplatePage() {
                 {choice.taken && (
                   <>
                     <TextAreaField
-                      label={`Message, ${words.charAt(0).toLowerCase()}${words.slice(1)}`}
+                      label={`Message, ${inSentence}`}
                       value={choice.message}
                       rows={2}
                       disabled={busy}
@@ -356,7 +398,12 @@ function SaveAgentAsTemplatePage() {
                     <CheckboxRow
                       checked={choice.notify}
                       disabled={busy}
-                      label="Notify my devices when each run ends"
+                      label={
+                        <>
+                          Notify my devices when each run ends
+                          <span className="sr-only">, {inSentence}</span>
+                        </>
+                      }
                       onChange={(notify) => editSchedule(index, { notify })}
                     />
                   </>

@@ -5,6 +5,7 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { AgentAsTemplate, Profile } from '@bazilion/api-types'
+import { withoutWhoAdded } from '../agent/role.ts'
 import type { BazilionDb } from '../db/client.ts'
 import { DomainError } from '../errors.ts'
 import type { Paths } from '../paths.ts'
@@ -21,7 +22,9 @@ export function agentAsTemplate(
   db: BazilionDb,
   paths: Paths,
   agentId: string,
-): AgentAsTemplate & { schedules: TemplateScheduleFields[] } {
+): Omit<AgentAsTemplate, 'schedules'> & {
+  schedules: Array<TemplateScheduleFields & { setByIt: boolean }>
+} {
   const agent = agentRepo.get(db, agentId)
   if (!agent) throw new DomainError(404, `agent not found: ${agentId}`)
   const profile = profileRepo.get(db, agent.profileId)
@@ -44,28 +47,30 @@ export function agentAsTemplate(
       .filter((name) => installed.has(name))
       .sort((a, b) => a.localeCompare(b))
       .map((name) => ({ name, writtenByIt: skillMetaRepo.get(db, name)?.writtenBy === agent.id })),
-    files: { soul: file('SOUL.md'), identity: file('IDENTITY.md') },
-    schedules: triggers.flatMap((trigger): TemplateScheduleFields[] =>
-      trigger.kind === 'once'
-        ? []
-        : [
-            {
-              ...timingOf(trigger),
-              message: trigger.message,
-              enabled: trigger.enabled,
-              notify: trigger.notify,
-            },
-          ],
+    files: { soul: withoutWhoAdded(file('SOUL.md')), identity: file('IDENTITY.md') },
+    schedules: triggers.flatMap(
+      (trigger): Array<TemplateScheduleFields & { setByIt: boolean }> =>
+        trigger.kind === 'once'
+          ? []
+          : [
+              {
+                ...timingOf(trigger),
+                message: trigger.message,
+                enabled: trigger.enabled,
+                notify: trigger.notify,
+                setByIt: trigger.setBy === 'agent',
+              },
+            ],
     ),
     onceSchedules: triggers.filter((trigger) => trigger.kind === 'once').length,
   }
 }
 
 /**
- * `base`, or `base-2`…: an Agent template id no template has. `base` is made from a name, so it
- * may be anything: what an id cannot hold becomes a hyphen.
+ * `base`, or `base-2`…: an Agent template id no template has, nor a folder left in the home.
+ * `base` is made from a name, so it may be anything: what an id cannot hold becomes a hyphen.
  */
-export function freeProfileId(db: BazilionDb, base: string): string {
+export function freeProfileId(db: BazilionDb, paths: Paths, base: string): string {
   const slug =
     base
       .normalize('NFKD')
@@ -73,15 +78,17 @@ export function freeProfileId(db: BazilionDb, base: string): string {
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, '-')
       .replace(/^-+|-+$/g, '') || 'agent'
-  if (!profileRepo.get(db, slug)) return slug
+  const taken = (id: string) => Boolean(profileRepo.get(db, id)) || existsSync(paths.profileDir(id))
+  if (!taken(slug)) return slug
   let suffix = 2
-  while (profileRepo.get(db, `${slug}-${suffix}`)) suffix++
+  while (taken(`${slug}-${suffix}`)) suffix++
   return `${slug}-${suffix}`
 }
 
 /**
  * A new Agent template made from the Agent as it is, with what the review ticks at first: all but
- * the skills it wrote for itself, no BOOTSTRAP.md, since it knows who it is.
+ * the skills it wrote and the schedules it set for itself, no BOOTSTRAP.md, since it knows who it
+ * is.
  */
 export function templateFromAgent(
   db: BazilionDb,
@@ -98,7 +105,7 @@ export function templateFromAgent(
     fallbackModel: draft.fallbackModel,
     skillsMode: 'selected',
     defaultSkills: draft.skills.filter((skill) => !skill.writtenByIt).map((skill) => skill.name),
-    schedules: draft.schedules,
+    schedules: draft.schedules.filter((schedule) => !schedule.setByIt),
     templates: { soul: draft.files.soul, identity: draft.files.identity, bootstrap: null },
   })
 }

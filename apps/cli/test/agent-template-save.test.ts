@@ -1,6 +1,8 @@
 // BAZ-140 from the command line: an Agent saved as a template, a template's schedules, and a Team
 // saved with an Agent template made of each Agent but those it keeps.
 
+import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterAll, beforeAll, beforeEach, expect, test } from 'vitest'
 import { type MockLlm, startLmStudioMock } from './fixtures/mock-lmstudio.ts'
 import { extractAgentId } from './helpers.ts'
@@ -59,9 +61,22 @@ test('an Agent saved as a template takes its reasoning, fallback and repeating s
     '--no-notify',
   ])
   await ok(['schedule', 'add', markus, '--at', tomorrow(), '--message', 'Once'])
+  // One it set for itself, as its schedule tools do.
+  await ok(['schedule', 'add', markus, '--every', '600', '--message', 'Look again'])
+  const db = new DatabaseSync(join(server.home, 'bazilion.db'), { timeout: 5_000 })
+  try {
+    db.exec(
+      "BEGIN IMMEDIATE; UPDATE agent_triggers SET set_by = 'agent' WHERE message = 'Look again'; COMMIT",
+    )
+  } finally {
+    db.close()
+  }
 
   const saved = await ok(['agent-template', 'save', markus, 'seller', '--name', 'Seller'])
   expect(saved).toContain('saved Markus as Agent template seller')
+  expect(saved).toContain(
+    'left out 1 schedule(s) Markus set for itself: add one with `bazilion agent-template schedule add seller`',
+  )
   expect(saved).toContain("left out 1 one-time schedule(s): a template's schedules repeat")
 
   const shown = await ok(['agent-template', 'show', 'seller'])

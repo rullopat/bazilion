@@ -156,7 +156,7 @@ export function saveTeamAsTemplate(
           }
         }
         const profile = templateFromAgent(db, paths, agent.id, {
-          id: freeProfileId(db, `${input.id}-${agent.name}`),
+          id: freeProfileId(db, paths, `${input.id}-${agent.name}`),
           name: agent.name,
         })
         made.push(profile.dir)

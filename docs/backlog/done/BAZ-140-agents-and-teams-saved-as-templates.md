@@ -24,8 +24,10 @@ schedules) was lost; an Agent could not be saved as a template at all.
   - name and ID, model, fallback and reasoning;
   - its skills, ticked; one it wrote itself starts unticked, saying why;
   - SOUL.md and IDENTITY.md in the Markdown editor; BOOTSTRAP.md only when asked for;
-  - its repeating schedules, each with its message and notification. A one-time schedule is
-    tied to its date and is not offered.
+  - its repeating schedules, each with its message and notification. One it set for itself
+    starts unticked: a new Agent would get it as the owner's. A one-time schedule is tied to its
+    date and is not offered.
+  - its role, without who added it to which Team and when; a role given at spawn replaces it.
 - **Templates hold more of an Agent**: a fallback model and a reasoning level on the Settings
   card, and a Schedules card (`bazilion agent-template schedule …`). An Agent spawned from a
   template starts with them.

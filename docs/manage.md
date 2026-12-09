@@ -74,14 +74,18 @@ it or a Team template uses it.
 
 **Save as a template** in an Agent's panel makes a template of the Agent as it is now
 (`bazilion agent-template save <agent> <template>`). A page shows what it takes, to choose and
-change before **Save the template**: the name and ID, its model, fallback and reasoning, the
-skills attached to it, its SOUL.md and IDENTITY.md, and its repeating schedules with their
-messages. A skill the Agent wrote for itself starts unticked: a template that names it keeps the
-Agent from rewriting it ([skills](skills.md)). BOOTSTRAP.md is left out, since the Agent knows who
-it is; **Ask who it is in its first conversation** adds the built-in one. The Agent stays as it
-is, and its conversations, memory, uploads, secrets, browser logins and Telegram are never
-copied. From the CLI, `--skills` chooses the skills, `--no-schedules` leaves the schedules and
-`--bootstrap` adds BOOTSTRAP.md; the files are edited afterwards with `agent-template file`. A link to a template that no longer exists, Agent or
+change before **Save the template**: the name and an ID no template has, its model, fallback and
+reasoning, the skills attached to it, its SOUL.md and IDENTITY.md, and its repeating schedules
+with their messages. A skill the Agent wrote for itself starts unticked: a template that names it
+keeps the Agent from rewriting it ([skills](skills.md)). So does a schedule it set for itself,
+since each Agent spawned from the template gets it as one you set, in your words. A role it was
+given keeps its words, without who added it to which Team and when; an Agent spawned from the
+template with a role of its own has that one instead. BOOTSTRAP.md is left out, since the Agent
+knows who it is; **Ask who it is in its first conversation** adds the built-in one. The Agent
+stays as it is, and its conversations, memory, uploads, secrets, browser logins and Telegram are
+never copied. From the CLI, `--skills` chooses the skills, `--no-schedules` leaves the schedules
+(those it set for itself are always left, and named) and `--bootstrap` adds BOOTSTRAP.md; the
+files are edited afterwards with `agent-template file`. A link to a template that no longer exists, Agent or
 Team template, opens the list of them, which says so.
 
 ## Team templates

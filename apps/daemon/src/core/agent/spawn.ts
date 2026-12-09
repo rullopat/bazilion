@@ -18,8 +18,12 @@ import * as skillMetaRepo from '../repos/skillMeta.ts'
 import * as teamRepo from '../repos/teams.ts'
 import * as triggerRepo from '../repos/triggers.ts'
 import { discoverSkills } from '../skills/discover.ts'
+import { withRole } from './role.ts'
 
-/** Put the role at the top of the Agent's SOUL.md and drop its first-run ritual. */
+/**
+ * Put the role at the top of the Agent's SOUL.md, in place of one its template had, and drop its
+ * first-run ritual.
+ */
 function giveRole(
   dir: string,
   role: string,
@@ -31,11 +35,7 @@ function giveRole(
     ? `${addedBy.name} (Agent id ${addedBy.id}) added you to the Team ${teamName} on ${day}, when the operator asked. Report back to ${addedBy.name} unless the operator says otherwise.`
     : `The operator added you to the Team ${teamName} on ${day}.`
   const file = join(dir, 'SOUL.md')
-  const rest = existsSync(file) ? readFileSync(file, 'utf8').trim() : ''
-  writeFileSync(
-    file,
-    `${['# Your role', '', role, '', who].join('\n')}\n${rest ? `\n---\n\n${rest}\n` : ''}`,
-  )
+  writeFileSync(file, withRole(existsSync(file) ? readFileSync(file, 'utf8') : '', role, who))
   rmSync(join(dir, 'BOOTSTRAP.md'), { force: true })
 }
 

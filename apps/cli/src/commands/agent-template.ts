@@ -329,7 +329,7 @@ const saveCmd = defineCommand({
       type: 'boolean',
       default: true,
       description:
-        'Take its interval and cron schedules (default true); --no-schedules to leave them',
+        'Take its interval and cron schedules but those it set for itself (default true); --no-schedules to leave them',
     },
     bootstrap: {
       type: 'boolean',
@@ -343,6 +343,14 @@ const saveCmd = defineCommand({
       args.skills === undefined
         ? draft.skills.filter((skill) => !skill.writtenByIt).map((skill) => skill.name)
         : (splitCsv(args.skills) ?? [])
+    // One it set for itself would reach each new Agent as yours: added by hand if wanted.
+    const schedules =
+      args.schedules === false
+        ? []
+        : draft.schedules
+            .filter((schedule) => !schedule.setByIt)
+            .map(({ setByIt: _, ...schedule }) => schedule)
+    const itsOwn = args.schedules === false ? 0 : draft.schedules.length - schedules.length
     const body: CreateProfileRequest = {
       id: args.id,
       name: args.name ?? draft.name,
@@ -355,12 +363,17 @@ const saveCmd = defineCommand({
       identity: draft.files.identity,
       // Omitted, the daemon writes the built-in one.
       ...(args.bootstrap ? {} : { bootstrap: null }),
-      schedules: args.schedules === false ? [] : draft.schedules,
+      schedules,
     }
     const profile = await client.post<Profile>('/api/profiles', body)
     const left = draft.skills.filter((skill) => !skills.includes(skill.name)).map((s) => s.name)
     console.log(`saved ${draft.name} as Agent template ${profile.id} at ${profile.dir}`)
     if (left.length > 0) console.log(`left out the skills: ${left.join(', ')}`)
+    if (itsOwn > 0) {
+      console.log(
+        `left out ${itsOwn} schedule(s) ${draft.name} set for itself: add one with \`bazilion agent-template schedule add ${profile.id}\``,
+      )
+    }
     if (draft.onceSchedules > 0) {
       console.log(
         `left out ${draft.onceSchedules} one-time schedule(s): a template's schedules repeat`,
