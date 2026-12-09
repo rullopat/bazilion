@@ -1,5 +1,11 @@
 # bazilion
 
+## 0.88.1
+
+### Patch Changes
+
+- [#216](https://github.com/rullopat/bazilion/pull/216) [`8174444`](https://github.com/rullopat/bazilion/commit/81744442ac6b1738101d546659d3e2d82621a748) Thanks [@rullopat](https://github.com/rullopat)! - Fixed: typing in the chat box could move the conversation above it up and down at every key once the box held more than one line, and with three lines or more leave it above its end. The box was measured folded to one line, which made the conversation taller for a moment; the form around it now keeps its height meanwhile.
+
 ## 0.88.0
 
 ### Minor Changes
