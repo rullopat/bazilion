@@ -271,17 +271,37 @@ export function SchedulesView({
   )
 }
 
-/** Add a schedule, or change one (`changing`), whoever set it. */
-function ScheduleDialog({
+/** What a schedule being changed shows: an Agent's, or a template's (no time of its own). */
+export type ChangingSchedule = Pick<
+  AgentTrigger,
+  'kind' | 'intervalSec' | 'cronExpr' | 'message' | 'notify'
+> & { runAt?: number | null; setBy?: AgentTrigger['setBy'] }
+
+/** A schedule as the dialog sends it: the timing only when it is new or was changed. */
+export type ScheduleBody = (CreateTriggerRequest | UpdateTriggerRequest) & { notify: boolean }
+
+/**
+ * Add a schedule, or change one (`changing`), whoever set it. An Agent's by default; `save` and
+ * `repeats` make it a template's (BAZ-140).
+ */
+export function ScheduleDialog({
   agentId,
   agentName,
+  inSentence = agentName,
   changing,
+  repeats = REPEATS,
+  save,
   onClose,
   onSaved,
 }: {
-  agentId: string
+  agentId?: string
   agentName: string
-  changing?: AgentTrigger
+  /** The name inside a sentence, when it is not a name ("each Agent"). */
+  inSentence?: string
+  changing?: ChangingSchedule & { id: string }
+  repeats?: readonly { value: Repeat; label: string }[]
+  /** Where it goes; an Agent's schedules by default. */
+  save?: (body: ScheduleBody, changing: string | undefined) => Promise<void>
   onClose: () => void
   onSaved: () => Promise<void>
 }) {
@@ -318,13 +338,15 @@ function ScheduleDialog({
     if (!built.request) return
     setBusy(true)
     try {
-      if (changing) {
+      if (save) {
+        await save({ ...built.request, notify } as ScheduleBody, changing?.id)
+      } else if (changing) {
         await api(`/api/triggers/${encodeURIComponent(changing.id)}`, {
           method: 'PATCH',
           body: { ...built.request, notify } satisfies UpdateTriggerRequest,
         })
       } else {
-        await api(`/api/agents/${encodeURIComponent(agentId)}/triggers`, {
+        await api(`/api/agents/${encodeURIComponent(agentId ?? '')}/triggers`, {
           // Without a change to edit, the timing is always part of it.
           body: { ...(built.request as CreateTriggerRequest), notify },
         })
@@ -352,7 +374,7 @@ function ScheduleDialog({
           <SelectField<Repeat>
             label="Repeat"
             value={draft.repeat}
-            options={REPEATS}
+            options={repeats}
             disabled={busy}
             onChange={(value) => set('repeat', value)}
             className="max-w-none"
@@ -436,7 +458,7 @@ function ScheduleDialog({
         />
         <SwitchRow
           label="Notify my devices when it ends"
-          description={`What ${agentName} says shows on your phone or other devices, as when it answers you. Not while you are looking at Bazilion.`}
+          description={`What ${inSentence} says shows on your phone or other devices, as when it answers you. Not while you are looking at Bazilion.`}
           checked={notify}
           disabled={busy}
           onChange={setNotify}

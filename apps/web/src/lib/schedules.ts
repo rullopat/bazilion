@@ -96,6 +96,11 @@ export const REPEATS: readonly { value: Repeat; label: string }[] = [
   { value: 'cron', label: 'A cron expression' },
 ]
 
+/** What a template's schedule may be: one that repeats (BAZ-140). */
+export const REPEATING: readonly { value: Repeat; label: string }[] = REPEATS.filter(
+  (repeat) => repeat.value !== 'once',
+)
+
 export const WEEKDAYS: readonly { value: string; label: string }[] = [1, 2, 3, 4, 5, 6, 0].map(
   (day) => ({ value: String(day), label: DAYS[day] ?? '' }),
 )
@@ -190,7 +195,11 @@ export function localInput(at: number): string {
  * The draft that shows a schedule, to change it. A timing the presets cannot show (an interval in
  * seconds) comes back as the nearest one; the sheet sends the timing only when it was changed.
  */
-export function draftOf(trigger: AgentTrigger): ScheduleDraft {
+export function draftOf(
+  trigger: Pick<AgentTrigger, 'kind' | 'intervalSec' | 'cronExpr' | 'message'> & {
+    runAt?: number | null
+  },
+): ScheduleDraft {
   const base = { ...EMPTY_SCHEDULE, message: trigger.message }
   if (trigger.kind === 'once')
     return { ...base, repeat: 'once', at: trigger.runAt ? localInput(trigger.runAt) : '' }

@@ -24,6 +24,8 @@ const profile: Profile = {
   dir: '/profiles/profile',
   defaultModel: 'provider:model',
   skillsMode: 'selected',
+  reasoningLevel: 'medium',
+  fallbackModel: null,
   createdAt: 1,
   updatedAt: 1,
 }

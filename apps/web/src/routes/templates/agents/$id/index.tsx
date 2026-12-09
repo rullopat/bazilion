@@ -19,6 +19,7 @@ import {
   TemplateFilesCard,
   TemplateSettingsCard,
 } from '../../../../components/manage/AgentTemplateCards'
+import { TemplateSchedulesCard } from '../../../../components/manage/TemplateSchedules'
 import { SpawnDialog } from '../../../../components/SpawnDialog'
 import { UnsavedChangesGuard } from '../../../../components/UnsavedChangesGuard'
 import { Banner, RowMenu } from '../../../../components/ui/parts'
@@ -50,7 +51,16 @@ const fetchTemplate = createServerFn({ method: 'GET' })
       client.get<TeamTemplate[]>('/api/team-templates'),
       client.get<Team[]>('/api/teams'),
     ])
-    return { loaded, chat: models.chat, skills, starter, templates, teamTemplates, teams }
+    return {
+      loaded,
+      chat: models.chat,
+      setupFallback: models.fallback.selected,
+      skills,
+      starter,
+      templates,
+      teamTemplates,
+      teams,
+    }
   })
 
 export const Route = createFileRoute('/templates/agents/$id/')({
@@ -63,7 +73,8 @@ export const Route = createFileRoute('/templates/agents/$id/')({
 })
 
 function AgentTemplatePage() {
-  const { loaded, chat, skills, starter, templates, teamTemplates, teams } = Route.useLoaderData()
+  const { loaded, chat, setupFallback, skills, starter, templates, teamTemplates, teams } =
+    Route.useLoaderData()
   const { profile } = loaded
   const router = useRouter()
   const navigate = useNavigate()
@@ -83,9 +94,9 @@ function AgentTemplatePage() {
       title={name}
       description={
         <>
-          What every Agent spawned from this template starts with.{' '}
-          {summary ? `${templateUseLine(summary, teamTemplates)}.` : ''} Agents already spawned keep
-          their own copies.
+          What every Agent spawned from this template starts with: its files, models, skills and
+          schedules. {summary ? `${templateUseLine(summary, teamTemplates)}.` : ''} Agents already
+          spawned keep their own copies.
         </>
       }
       actions={
@@ -125,11 +136,17 @@ function AgentTemplatePage() {
       <TemplateSettingsCard
         loaded={loaded}
         chat={chat}
+        setupFallback={setupFallback}
         skills={skills}
         onDirtyChange={onSettingsDirty}
         onSaved={() => router.invalidate({ sync: true })}
       />
       <TemplateFilesCard loaded={loaded} starter={starter} onDirtyChange={onFilesDirty} />
+      <TemplateSchedulesCard
+        profileId={profile.id}
+        schedules={loaded.schedules}
+        onChanged={() => router.invalidate({ sync: true })}
+      />
 
       {spawning && (
         <SpawnDialog

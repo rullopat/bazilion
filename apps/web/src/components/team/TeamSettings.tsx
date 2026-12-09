@@ -4,20 +4,24 @@
 
 import {
   builtInTopicNameFormat,
+  type ProfileSummary,
   renderTopicNameFormat,
+  type SaveTeamAsTemplateRequest,
   type Team,
+  type TeamPolicy,
   type TeamTemplate,
 } from '@bazilion/api-types'
 import { useRouter } from '@tanstack/react-router'
 import { FolderOpen, LayoutTemplate, MessagesSquare } from 'lucide-react'
 import { type FormEvent, useState } from 'react'
 import { api, errorMessage } from '../../lib/api'
-import { slugify, slugProblem } from '../../lib/manage'
+import { slugify, slugProblem, templateName } from '../../lib/manage'
+import { useResource } from '../../lib/use-resource'
 import { Button } from '../Button'
 import { CodingDefaultsCard } from '../CodingDefaultsCard'
 import { CopyButton } from '../CopyButton'
 import { UnsavedChangesGuard } from '../UnsavedChangesGuard'
-import { SaveBar, saveStatus, TextField } from '../ui/form'
+import { CheckboxRow, SaveBar, saveStatus, TextField } from '../ui/form'
 import { CardForm, Fact, Facts, SetupCard } from '../ui/parts'
 import { TeamName } from './TeamName'
 
@@ -143,10 +147,23 @@ function SaveAsTemplate({ team }: { team: Team }) {
   const [name, setName] = useState(`${team.name} template`)
   const [id, setId] = useState('')
   const [idTouched, setIdTouched] = useState(false)
+  // Each Agent becomes a template of its own as it is, unless ticked off: then its slot names
+  // the template it was spawned from (BAZ-140).
+  const [kept, setKept] = useState<ReadonlySet<string>>(new Set())
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const shownId = idTouched ? id : slugify(name)
   const idProblem = shownId ? slugProblem(shownId) : null
+  const members = useResource(
+    async (signal) => {
+      const [policy, templates] = await Promise.all([
+        api<TeamPolicy>(`/api/teams/${encodeURIComponent(team.id)}/policy`, { signal }),
+        api<ProfileSummary[]>('/api/profiles', { signal }),
+      ])
+      return { agents: policy.members, templates }
+    },
+    [team.id],
+  )
 
   async function save(event: FormEvent) {
     event.preventDefault()
@@ -155,7 +172,13 @@ function SaveAsTemplate({ team }: { team: Team }) {
     try {
       const template = await api<TeamTemplate>(
         `/api/teams/${encodeURIComponent(team.id)}/policy/save-as-template`,
-        { body: { id: shownId, name: name.trim() } },
+        {
+          body: {
+            id: shownId,
+            name: name.trim(),
+            ...(kept.size > 0 ? { keepTemplates: [...kept] } : {}),
+          } satisfies SaveTeamAsTemplateRequest,
+        },
       )
       window.location.assign(`/templates/teams/${encodeURIComponent(template.id)}`)
     } catch (cause) {
@@ -169,7 +192,7 @@ function SaveAsTemplate({ team }: { team: Team }) {
       labelledBy="team-save-template"
       icon={<LayoutTemplate className="size-5" />}
       title="Save as a Team template"
-      description="Its members, who may message whom, and its notes about you, ready to start another Team."
+      description="Its Agents as they are, who may message whom, and its notes about you, ready to start another Team."
     >
       <CardForm onSubmit={(event) => void save(event)}>
         <div className="grid items-start gap-x-3 gap-y-4 sm:grid-cols-2">
@@ -194,6 +217,51 @@ function SaveAsTemplate({ team }: { team: Team }) {
             }}
           />
         </div>
+        {members.data && members.data.agents.length > 0 && (
+          <fieldset className="m-0 grid min-w-0 gap-2.5 border-0 p-0">
+            <legend className="mb-2 p-0 text-sm font-semibold text-foreground">Its Agents</legend>
+            <p className="m-0 text-xs text-muted-foreground">
+              A ticked Agent becomes an Agent template of its own, as it is: its files, models,
+              skills and schedules. An Agent left unticked is the template it was spawned from.
+            </p>
+            {members.data.agents.map((agent) => {
+              const from = members.data?.templates.find((entry) => entry.id === agent.profileId)
+              const taken = !kept.has(agent.id)
+              return (
+                <CheckboxRow
+                  key={agent.id}
+                  checked={taken}
+                  disabled={busy}
+                  label={
+                    <span className="min-w-0">
+                      <span className="font-semibold">{agent.name}</span>
+                      <span className="text-muted-foreground">
+                        {' '}
+                        ·{' '}
+                        {taken
+                          ? 'a new template made from it'
+                          : `the ${from ? templateName(from) : agent.profileId} template`}
+                      </span>
+                    </span>
+                  }
+                  onChange={(checked) =>
+                    setKept((current) => {
+                      const next = new Set(current)
+                      if (checked) next.delete(agent.id)
+                      else next.add(agent.id)
+                      return next
+                    })
+                  }
+                />
+              )
+            })}
+          </fieldset>
+        )}
+        {members.error && (
+          <p role="alert" className="m-0 text-sm text-warning">
+            Its Agents could not be loaded: {members.error}
+          </p>
+        )}
         <SaveBar
           busy={busy}
           disabled={!name.trim() || !shownId || Boolean(idProblem)}

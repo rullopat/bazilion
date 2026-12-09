@@ -30,6 +30,7 @@ import { Route as TemplatesTeamsIndexRouteImport } from './routes/templates/team
 import { Route as TemplatesAgentsIndexRouteImport } from './routes/templates/agents/index'
 import { Route as TemplatesTeamsIdIndexRouteImport } from './routes/templates/teams/$id/index'
 import { Route as TemplatesAgentsIdIndexRouteImport } from './routes/templates/agents/$id/index'
+import { Route as TemplatesAgentsFromAgentIdRouteImport } from './routes/templates/agents/from/$agentId'
 
 const WelcomeRoute = WelcomeRouteImport.update({
   id: '/welcome',
@@ -136,6 +137,12 @@ const TemplatesAgentsIdIndexRoute = TemplatesAgentsIdIndexRouteImport.update({
   path: '/templates/agents/$id/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const TemplatesAgentsFromAgentIdRoute =
+  TemplatesAgentsFromAgentIdRouteImport.update({
+    id: '/templates/agents/from/$agentId',
+    path: '/templates/agents/from/$agentId',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -157,6 +164,7 @@ export interface FileRoutesByFullPath {
   '/usage/': typeof UsageIndexRoute
   '/templates/agents/': typeof TemplatesAgentsIndexRoute
   '/templates/teams/': typeof TemplatesTeamsIndexRoute
+  '/templates/agents/from/$agentId': typeof TemplatesAgentsFromAgentIdRoute
   '/templates/agents/$id/': typeof TemplatesAgentsIdIndexRoute
   '/templates/teams/$id/': typeof TemplatesTeamsIdIndexRoute
 }
@@ -180,6 +188,7 @@ export interface FileRoutesByTo {
   '/usage': typeof UsageIndexRoute
   '/templates/agents': typeof TemplatesAgentsIndexRoute
   '/templates/teams': typeof TemplatesTeamsIndexRoute
+  '/templates/agents/from/$agentId': typeof TemplatesAgentsFromAgentIdRoute
   '/templates/agents/$id': typeof TemplatesAgentsIdIndexRoute
   '/templates/teams/$id': typeof TemplatesTeamsIdIndexRoute
 }
@@ -204,6 +213,7 @@ export interface FileRoutesById {
   '/usage/': typeof UsageIndexRoute
   '/templates/agents/': typeof TemplatesAgentsIndexRoute
   '/templates/teams/': typeof TemplatesTeamsIndexRoute
+  '/templates/agents/from/$agentId': typeof TemplatesAgentsFromAgentIdRoute
   '/templates/agents/$id/': typeof TemplatesAgentsIdIndexRoute
   '/templates/teams/$id/': typeof TemplatesTeamsIdIndexRoute
 }
@@ -229,6 +239,7 @@ export interface FileRouteTypes {
     | '/usage/'
     | '/templates/agents/'
     | '/templates/teams/'
+    | '/templates/agents/from/$agentId'
     | '/templates/agents/$id/'
     | '/templates/teams/$id/'
   fileRoutesByTo: FileRoutesByTo
@@ -252,6 +263,7 @@ export interface FileRouteTypes {
     | '/usage'
     | '/templates/agents'
     | '/templates/teams'
+    | '/templates/agents/from/$agentId'
     | '/templates/agents/$id'
     | '/templates/teams/$id'
   id:
@@ -275,6 +287,7 @@ export interface FileRouteTypes {
     | '/usage/'
     | '/templates/agents/'
     | '/templates/teams/'
+    | '/templates/agents/from/$agentId'
     | '/templates/agents/$id/'
     | '/templates/teams/$id/'
   fileRoutesById: FileRoutesById
@@ -299,6 +312,7 @@ export interface RootRouteChildren {
   UsageIndexRoute: typeof UsageIndexRoute
   TemplatesAgentsIndexRoute: typeof TemplatesAgentsIndexRoute
   TemplatesTeamsIndexRoute: typeof TemplatesTeamsIndexRoute
+  TemplatesAgentsFromAgentIdRoute: typeof TemplatesAgentsFromAgentIdRoute
   TemplatesAgentsIdIndexRoute: typeof TemplatesAgentsIdIndexRoute
   TemplatesTeamsIdIndexRoute: typeof TemplatesTeamsIdIndexRoute
 }
@@ -452,6 +466,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof TemplatesAgentsIdIndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/templates/agents/from/$agentId': {
+      id: '/templates/agents/from/$agentId'
+      path: '/templates/agents/from/$agentId'
+      fullPath: '/templates/agents/from/$agentId'
+      preLoaderRoute: typeof TemplatesAgentsFromAgentIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -475,6 +496,7 @@ const rootRouteChildren: RootRouteChildren = {
   UsageIndexRoute: UsageIndexRoute,
   TemplatesAgentsIndexRoute: TemplatesAgentsIndexRoute,
   TemplatesTeamsIndexRoute: TemplatesTeamsIndexRoute,
+  TemplatesAgentsFromAgentIdRoute: TemplatesAgentsFromAgentIdRoute,
   TemplatesAgentsIdIndexRoute: TemplatesAgentsIdIndexRoute,
   TemplatesTeamsIdIndexRoute: TemplatesTeamsIdIndexRoute,
 }
