@@ -53,5 +53,7 @@ deletion), the routes with `Range`, an Agent's files (workspace, uploads, contai
 linked project, a link out refused) and the history. Web tests of each face, the viewer and
 links. Browser tests (`e2e/files.e2e.test.ts`): a delivered PDF paged and zoomed, an SVG whose
 script does not run, Markdown with Source and a picture's words, an AVI this browser cannot play,
-a PDF you send, paths named in a reply, and 40 PDFs in Files drawn only in sight; axe in the
-viewer.
+a PDF you send and edited, paths named in a reply, and 40 PDFs in Files drawn only in sight; axe
+in the viewer. A 0.85.0 home with six results, opened by the build. Two reviews (daemon, web)
+found 22 flaws, all fixed before release: among them a HEAD that held a file open, Edit dropping
+sent files, old bytes left in the database's free pages, and pictures named by `srcset`.

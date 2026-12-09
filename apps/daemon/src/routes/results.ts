@@ -1,18 +1,15 @@
-import { constants, fstatSync, openSync } from 'node:fs'
+import { constants, createReadStream, fstatSync, openSync } from 'node:fs'
 import { type AgentResult, inlineType } from '@bazilion/api-types'
 import type { Context } from 'hono'
 import { DomainError } from '../core/errors.ts'
 import * as results from '../core/repos/results.ts'
 import { getCtx } from '../lib/ctx.ts'
 import { fileAnswer, type OpenedFile } from '../lib/file-response.ts'
-import { zipStream } from '../lib/zip.ts'
+import { ZIP_MAX_BYTES, zipSize, zipStream } from '../lib/zip.ts'
 import { newRouter, routeAgentRef } from './http.ts'
 
 /** Saved results: list, metadata, the file, download, archive, delete. Agents save them during turns. */
 export const resultsRouter = newRouter()
-
-/** The most one archive holds; a larger selection is refused, never cut silently. */
-const MAX_ARCHIVE_BYTES = 512 * 1024 * 1024
 
 resultsRouter.use('*', async (c, next) => {
   c.header('X-Content-Type-Options', 'nosniff')
@@ -56,7 +53,8 @@ function agentFilter(ref: string | undefined): string | undefined {
   }
 }
 
-// Every saved file of a Team, an Agent or a conversation as one zip. Registered before `/:id`.
+// Every saved file of a Team, an Agent or a conversation as one zip, as much as a zip holds: a
+// larger selection is refused, never cut silently. Registered before `/:id`.
 resultsRouter.get('/archive', (c) => {
   const db = getCtx().db
   const filter = {
@@ -67,25 +65,30 @@ resultsRouter.get('/archive', (c) => {
   if (!filter.teamId && !filter.agentId && !filter.conversationId) {
     return c.json({ error: 'teamId, agentId or conversationId is required' }, 400)
   }
-  const selected = results.listForArchive(db, filter, MAX_ARCHIVE_BYTES)
-  if (selected.truncated) {
+  const selected = results.listForArchive(db, filter)
+  if (zipSize(selected) > ZIP_MAX_BYTES) {
     return c.json(
-      { error: 'These files are larger than 512 MiB together. Narrow the selection.' },
+      {
+        error:
+          'These files are larger than 4 GiB together, more than a zip holds. Narrow the selection.',
+      },
       413,
     )
   }
-  if (selected.results.length === 0) return c.json({ error: 'No saved files match' }, 404)
+  if (selected.length === 0) return c.json({ error: 'No saved files match' }, 404)
   const name = `bazilion-${filter.teamId ?? 'files'}.zip`.replace(/[^\w.-]/g, '-')
   c.header('Content-Type', 'application/zip')
   c.header('Content-Disposition', `attachment; filename="${name}"`)
   c.header('Content-Security-Policy', "default-src 'none'; sandbox")
   return c.body(
     zipStream(
-      selected.results.map((result) => ({
+      selected.map((result) => ({
         name: result.name,
         modifiedAt: result.createdAt,
-        // Read when the stream reaches the file; a failed integrity check ends the download.
-        read: () => new Uint8Array(results.read(db, result.id)),
+        byteLength: result.byteLength,
+        sha256: result.sha256,
+        // Read when the stream reaches the file; a file missing or not as saved ends the download.
+        read: () => createReadStream(results.resultFile(db, result.id)),
       })),
     ),
   )

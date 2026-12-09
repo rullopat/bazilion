@@ -3,7 +3,6 @@
 // rendered with its source a switch away, a page in the sealed frame, text as text, anything else
 // by its kind and size. Text and PDFs are read in the parts in sight, whatever their size.
 
-import { mimeTypeOf } from '@bazilion/api-types'
 import { Minus, Plus } from 'lucide-react'
 import type { PDFDocumentProxy } from 'pdfjs-dist'
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -23,8 +22,15 @@ import {
   type ViewedFile,
 } from './viewed-file'
 
-/** `fill`: the viewer over the page, as tall as it lets a file be; else a pane's height. */
+/**
+ * `fill`: the viewer over the page, as tall as it lets a file be; else a pane's height. Another
+ * file is a new view: nothing of the last one's (its zoom, its page, its parts) carries over.
+ */
 export function FileView({ file, fill = false }: { file: ViewedFile; fill?: boolean }) {
+  return <ViewOf key={file.key} file={file} fill={fill} />
+}
+
+function ViewOf({ file, fill }: { file: ViewedFile; fill: boolean }) {
   const height = fill ? 'max-h-[75vh]' : 'max-h-[60vh]'
   switch (kindOf(file)) {
     case 'picture':
@@ -51,26 +57,16 @@ export function FileView({ file, fill = false }: { file: ViewedFile; fill?: bool
   }
 }
 
-/** The type a player is asked whether it plays: a file sent untyped goes by its name. */
-const playedType = (file: ViewedFile) =>
-  file.mimeType === 'application/octet-stream' ? mimeTypeOf(file.name) : file.mimeType
-
 /**
  * A video or a sound, played in place; seeking asks the daemon for parts of the file. A format
- * this browser does not play says so and offers the file, rather than an empty player.
+ * this browser does not play says so and offers the file, rather than an empty player. The player
+ * tries every file: what a browser says it plays (`canPlayType`) leaves out some it plays.
  */
 export function MediaPlayer({ file, inline = false }: { file: ViewedFile; inline?: boolean }) {
   const video = kindOf(file) === 'video'
-  const [playable, setPlayable] = useState<boolean | null>(null)
-  // Asked in the browser: the server cannot say what it plays.
-  useEffect(() => {
-    setPlayable(
-      document.createElement(video ? 'video' : 'audio').canPlayType(playedType(file)) !== '',
-    )
-  }, [file, video])
-  if (playable === false) return <CannotPlay file={file} />
-  if (playable === null)
-    return <div className={video ? 'aspect-video w-full bg-chocolate' : 'h-14 w-full bg-card'} />
+  // The address the player could not play: another file is tried afresh.
+  const [failed, setFailed] = useState<string | null>(null)
+  if (failed === file.url) return <CannotPlay file={file} />
   return video ? (
     // biome-ignore lint/a11y/useMediaCaption: a generated or sent video comes without captions.
     <video
@@ -78,7 +74,7 @@ export function MediaPlayer({ file, inline = false }: { file: ViewedFile; inline
       preload="metadata"
       src={file.url}
       aria-label={file.name}
-      onError={() => setPlayable(false)}
+      onError={() => setFailed(file.url)}
       className={`block w-full bg-chocolate ${inline ? 'max-h-96' : 'max-h-[70vh] rounded-[10px]'}`}
     />
   ) : (
@@ -91,7 +87,7 @@ export function MediaPlayer({ file, inline = false }: { file: ViewedFile; inline
         preload="metadata"
         src={file.url}
         aria-label={file.name}
-        onError={() => setPlayable(false)}
+        onError={() => setFailed(file.url)}
         className="block w-full"
       />
     </div>
@@ -224,7 +220,7 @@ function TextView({
         tabIndex={0}
         aria-label={file.name}
       >
-        {parts.error ? (
+        {parts.error && parts.text === '' ? (
           <p role="alert" className="m-0 p-3 text-sm text-danger">
             {parts.error}
           </p>
@@ -244,17 +240,23 @@ function TextView({
           </pre>
         )}
       </section>
-      {parts.left > 0 && !parts.error && (
-        <div className="mt-2 flex items-center gap-2 text-xs text-mocha">
+      {parts.left > 0 && (
+        <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-mocha">
           <Button
             variant="ghost"
             className="min-h-8 px-2.5 py-1 text-xs"
             disabled={parts.loading}
             onClick={parts.more}
           >
-            {parts.loading ? 'Loading…' : 'Show more'}
+            {parts.loading ? 'Loading…' : parts.error ? 'Try again' : 'Show more'}
           </Button>
           <span>{formatBytes(parts.left)} not shown yet</span>
+          {/* What was read stays; only the next part failed. */}
+          {parts.error && parts.text !== '' && (
+            <span role="alert" className="text-danger">
+              {parts.error}
+            </span>
+          )}
         </div>
       )}
     </div>
@@ -372,7 +374,9 @@ function PdfView({ file, height }: { file: ViewedFile; height: string }) {
         // biome-ignore lint/a11y/noNoninteractiveTabindex: it scrolls, and only by keyboard otherwise.
         tabIndex={0}
         aria-label={`${file.name}, ${pages || 'its'} pages`}
-        className={`${height} min-h-64 overflow-auto rounded-[10px] border border-border bg-muted p-3`}
+        // The scroll bar's room is kept, so that its coming does not narrow every page and draw
+        // them again.
+        className={`${height} min-h-64 overflow-auto rounded-[10px] border border-border bg-muted p-3 [scrollbar-gutter:stable]`}
       >
         {error ? (
           <p role="alert" className="m-0 text-sm text-danger">
@@ -412,11 +416,24 @@ const PdfPage = memo(function PdfPage({
   ratio: number
   onVisible: (page: number, seen: boolean) => void
 }) {
-  const [ref, inView] = useInView<HTMLDivElement>({ keep: false, margin: '100%' })
+  // Drawn a box's height ahead of the scroll; counted as the page shown only while in sight.
+  const [nearRef, inView] = useInView<HTMLDivElement>({ keep: false, margin: '100%' })
+  const [shownRef, shown] = useInView<HTMLDivElement>({ keep: false, margin: '0px' })
+  const ref = useCallback(
+    (element: HTMLDivElement | null) => {
+      nearRef(element)
+      shownRef(element)
+    },
+    [nearRef, shownRef],
+  )
   const canvas = useRef<HTMLCanvasElement | null>(null)
   const [own, setOwn] = useState<number | null>(null)
   const [failed, setFailed] = useState(false)
-  useEffect(() => onVisible(number, inView), [number, inView, onVisible])
+  useEffect(() => {
+    onVisible(number, shown)
+    // A page that goes is in sight no more.
+    return () => onVisible(number, false)
+  }, [number, shown, onVisible])
   useEffect(() => {
     const target = canvas.current
     if (!inView || !target) return

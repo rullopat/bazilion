@@ -4,6 +4,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readdirSync,
+  readFileSync,
   rmSync,
   statSync,
   writeFileSync,
@@ -442,6 +443,8 @@ test("a saved result's bytes leave the database for a file of the home, and noth
   } finally {
     db.close()
   }
+  // Nor do the pages they were on keep them, for a backup of the database to carry.
+  expect(readFileSync(path).includes(bytes)).toBe(false)
 })
 
 test("Bazilion's own settings keep their values under their BAZILION_ names", () => {

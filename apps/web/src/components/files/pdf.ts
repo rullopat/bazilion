@@ -55,20 +55,34 @@ export async function openPdf(url: string, signal: AbortSignal): Promise<PDFDocu
 }
 
 /**
- * Draw `page` into `canvas`, `width` CSS pixels wide, sharp on this screen. Resolves when it is
- * drawn; a draw stopped by `signal` rejects.
+ * The most pixels a page is drawn with: the largest canvas Safari draws on an iPhone or an iPad.
+ * A page larger than that at its zoom is drawn with this many and stretched, a little soft.
+ */
+const MOST_PIXELS = 4096 * 4096
+
+/**
+ * Draw `page` into `canvas`, `width` CSS pixels wide, sharp on this screen; with `height`, only
+ * that much of its top. Resolves when it is drawn; a draw stopped by `signal`, before it began
+ * too, rejects and leaves the canvas alone.
  */
 export async function drawPage(
   page: PDFPageProxy,
   canvas: HTMLCanvasElement,
   width: number,
   signal: AbortSignal,
+  { height }: { height?: number } = {},
 ): Promise<void> {
+  signal.throwIfAborted()
   const base = page.getViewport({ scale: 1 })
-  const ratio = window.devicePixelRatio || 1
-  const viewport = page.getViewport({ scale: (width / base.width) * ratio })
-  canvas.width = Math.max(1, Math.floor(viewport.width))
-  canvas.height = Math.max(1, Math.floor(viewport.height))
+  const scale = width / base.width
+  const shown = height ?? base.height * scale
+  let ratio = window.devicePixelRatio || 1
+  const pixels = width * shown * ratio * ratio
+  if (pixels > MOST_PIXELS) ratio *= Math.sqrt(MOST_PIXELS / pixels)
+  const viewport = page.getViewport({ scale: scale * ratio })
+  // A canvas shorter than the page keeps its top: what falls below is not drawn.
+  canvas.width = Math.max(1, Math.floor(width * ratio))
+  canvas.height = Math.max(1, Math.floor(shown * ratio))
   const task = page.render({ canvas, viewport })
   const stop = () => task.cancel()
   signal.addEventListener('abort', stop, { once: true })

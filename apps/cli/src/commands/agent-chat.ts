@@ -1,4 +1,3 @@
-import { writeFileSync } from 'node:fs'
 import { basename } from 'node:path'
 import { stdin, stdout } from 'node:process'
 import { createInterface, type Interface } from 'node:readline/promises'
@@ -18,6 +17,7 @@ import { type BazilionClient, createClient } from '../client.ts'
 import { agentArg, apiPath, loadAttachments, terminalSafe } from '../command-helpers.ts'
 import { exitCodeForError, printError } from '../errors.ts'
 import { promptForQuestion, type QuestionPrompt } from '../question-prompt.ts'
+import { saveNewFile } from '../save-file.ts'
 
 export interface PrintState {
   inDeltaStream: boolean
@@ -219,8 +219,8 @@ async function saveDeliveredFile(
 ): Promise<void> {
   const out = basename(file.name).replace(/[^\w.-]/g, '_') || 'file'
   try {
-    const bytes = await client.binary(apiPath('results', file.result.resultId, 'download'))
-    writeFileSync(out, bytes, { flag: 'wx' })
+    const body = await client.file(apiPath('results', file.result.resultId, 'download'))
+    await saveNewFile(out, body)
     console.log(`  [file received: saved to ./${out} (${file.mimeType})]`)
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error

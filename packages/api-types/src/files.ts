@@ -25,6 +25,8 @@ export interface AgentFile {
 export interface SentFile {
   /** Where it was saved, as the Agent was told. */
   path: string
+  /** The line the message told the Agent of it with, as it was: what an edit of it sends again. */
+  note: string
   name: string
   mimeType: string
   /** Its size while it is still there; absent once it is gone. */

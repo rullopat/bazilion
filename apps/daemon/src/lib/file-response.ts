@@ -70,6 +70,25 @@ function checked(source: Readable, sha256: string): Readable {
   return pipeline(source, check, () => {})
 }
 
+/**
+ * The bytes from `start` to `end`, which the answer promised: a file that ends sooner (an Agent's
+ * file written over while it is sent) breaks the answer off, rather than leave the reader
+ * waiting for the rest.
+ */
+function promised(source: Readable, length: number): Readable {
+  let sent = 0
+  const count = new Transform({
+    transform(piece: Buffer, _encoding, done) {
+      sent += piece.byteLength
+      done(null, piece)
+    },
+    flush(done) {
+      done(sent === length ? null : new Error('the file changed while it was sent'))
+    },
+  })
+  return pipeline(source, count, () => {})
+}
+
 /** Answer with `file`, whole or the part the request's `Range` asks for. */
 export function fileAnswer(c: Context, file: OpenedFile, answer: FileAnswer): Response {
   const range = requestedRange(c.req.header('range'), file.size)
@@ -104,10 +123,19 @@ export function fileAnswer(c: Context, file: OpenedFile, answer: FileAnswer): Re
   }
   const start = range ? range.start : 0
   const end = range ? range.end : file.size - 1
-  const read = createReadStream('', { fd: file.fd, start, end, autoClose: true })
-  // A part is sent as it is read; the whole file is checked against its digest when it has one.
-  const body = !range && answer.sha256 ? checked(read, answer.sha256) : read
+  const status = range ? 206 : 200
   c.header('Content-Length', String(end - start + 1))
   if (range) c.header('Content-Range', `bytes ${start}-${end}/${file.size}`)
-  return c.body(Readable.toWeb(body) as ReadableStream<Uint8Array>, range ? 206 : 200)
+  // A HEAD's body is never read: nothing is opened for it.
+  if (c.req.method === 'HEAD') {
+    closeSync(file.fd)
+    return c.body(null, status)
+  }
+  const read = createReadStream('', { fd: file.fd, start, end, autoClose: true })
+  // A part is sent as it is read; the whole file is checked against its digest when it has one.
+  const body = promised(
+    !range && answer.sha256 ? checked(read, answer.sha256) : read,
+    end - start + 1,
+  )
+  return c.body(Readable.toWeb(body) as ReadableStream<Uint8Array>, status)
 }

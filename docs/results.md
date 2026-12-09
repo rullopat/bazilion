@@ -47,7 +47,8 @@ delivered without one; never by its size.
   nothing but the PDF: a PDF that relies on fonts it does not carry is drawn with the browser's,
   and pictures in JPEG 2000 are not drawn.
 - **Markdown** is rendered as chat messages are, with **Source** for its text. A picture it names
-  by a path or an address is not fetched; its alt text shows instead.
+  by a path or an address is not fetched; its alt text shows instead, or its file's name. Nothing
+  else in it loads by itself either: no media, no styles.
 - **HTML** pages show in the sealed frame (below).
 - **Text**: code, JSON, CSV, logs and any file whose name says text, as text. A long one is read
   in parts: **Show more** reads the next.
@@ -82,7 +83,7 @@ is not compressed.
 | Route | |
 | --- | --- |
 | `GET /api/results?teamId=…&agentId=…&conversationId=…&limit=…&offset=…` | List, newest first; `agentId` may be a prefix or a name, or the id of an Agent deleted since |
-| `GET /api/results/archive?teamId=…` (or `agentId`, `conversationId`) | The matching files as one zip (413 above 512 MiB together) |
+| `GET /api/results/archive?teamId=…` (or `agentId`, `conversationId`) | The matching files as one zip, each read a piece at a time (413 above the 4 GiB a zip holds) |
 | `GET /api/results/:id` | Metadata |
 | `GET /api/results/:id/download` | The file, as an attachment |
 | `GET /api/results/:id/file` | The file to show: pictures, video, sound and PDF as themselves, text and pages as plain text, anything else as bytes; whole, or in parts with `Range` |

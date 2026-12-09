@@ -93,41 +93,57 @@ function TextFace({ file }: { file: ViewedFile }) {
   )
 }
 
-/** A PDF by the top of its first page; by its kind until it is drawn or if it cannot be. */
+/**
+ * A PDF by the top of its first page, as much as the tile shows; by its kind until it is drawn or
+ * if it cannot be. It is drawn once and kept as a picture, which the browser may let go of while
+ * it is out of sight: a grid of hundreds holds no canvas.
+ */
 function PdfFace({ file }: { file: ViewedFile }) {
-  const canvas = useRef<HTMLCanvasElement | null>(null)
-  const [drawn, setDrawn] = useState<boolean | null>(null)
+  const box = useRef<HTMLSpanElement | null>(null)
+  const [picture, setPicture] = useState<string | null>(null)
   useEffect(() => {
-    const target = canvas.current
-    if (!target) return
+    const element = box.current
+    if (!element) return
     const controller = new AbortController()
     let opened: Awaited<ReturnType<typeof openPdf>> | null = null
-    // As wide as the tile is: the tile shows it whole across.
-    const width = target.parentElement?.clientWidth || target.clientWidth
+    let kept: string | null = null
+    const canvas = document.createElement('canvas')
+    // As wide as the tile, as tall as it shows.
+    const width = Math.max(1, element.clientWidth)
     openPdf(file.url, controller.signal)
       .then(async (pdf) => {
         opened = pdf
-        await drawPage(await pdf.getPage(1), target, width, controller.signal)
-        setDrawn(true)
+        await drawPage(await pdf.getPage(1), canvas, width, controller.signal, {
+          height: (width * 3) / 4,
+        })
+        const blob = await new Promise<Blob | null>((done) => canvas.toBlob(done, 'image/png'))
+        controller.signal.throwIfAborted()
+        if (!blob) return
+        kept = URL.createObjectURL(blob)
+        setPicture(kept)
       })
-      .catch(() => {
-        if (!controller.signal.aborted) setDrawn(false)
+      .catch(() => {})
+      .finally(() => {
+        canvas.width = 0
+        canvas.height = 0
+        void opened?.loadingTask.destroy()
       })
-      // The page stays drawn; the document is let go.
-      .finally(() => void opened?.loadingTask.destroy())
-    return () => controller.abort()
+    return () => {
+      controller.abort()
+      if (kept) URL.revokeObjectURL(kept)
+    }
   }, [file.url])
   return (
-    <span className={`${BOX} relative h-full`}>
-      <canvas
-        ref={canvas}
-        data-pdf-page="1"
-        className={`${BOX} h-full bg-white object-cover object-top ${drawn ? '' : 'invisible'}`}
-      />
-      {!drawn && (
-        <span className="absolute inset-0">
-          <KindFace file={file} />
-        </span>
+    <span ref={box} className={`${BOX} relative h-full`}>
+      {picture ? (
+        <img
+          src={picture}
+          alt=""
+          data-pdf-page="1"
+          className={`${BOX} h-full bg-white object-cover object-top`}
+        />
+      ) : (
+        <KindFace file={file} />
       )}
     </span>
   )

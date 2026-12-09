@@ -349,13 +349,20 @@ export function useChatSession({
     void sync.refreshQueue()
   }
 
-  /** Put the last user message back in the composer; sending it replaces the last turn. */
+  /**
+   * Put the last user message back in the composer; sending it replaces the last turn. The files
+   * it was sent with come back as the lines that told the Agent of them, so that the message sent
+   * in its place still has them.
+   */
   function startEdit(): string | null {
     if (live.length > 0 || turnBusy) return null
     const index = lastUserMessage()
     if (index < 0) return null
     setEditing(true)
-    return messages[index]?.content ?? null
+    const message = messages[index]
+    if (!message) return null
+    const notes = (message.files ?? []).map((file) => file.note).join('\n')
+    return [message.content, notes].filter(Boolean).join('\n\n')
   }
 
   // The parts the page was told of are no longer the conversation's (an edit took a compaction

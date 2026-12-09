@@ -277,6 +277,8 @@ miscRouter.get('/backup', async (c) => {
     }
   }
 
+  // A HEAD's body is never read: no snapshot is taken for it, nor any file held for one.
+  if (c.req.method === 'HEAD') return c.body(null, 200)
   let snapshot: Awaited<ReturnType<typeof createBackupSnapshot>>
   try {
     snapshot = await createBackupSnapshot(db, authToken)

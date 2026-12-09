@@ -2,7 +2,7 @@
 // owner sent, a file an Agent named in a reply. The daemon answers each in parts (`Range`), so no
 // size decides what is shown: a face asks for the start it shows, a viewer for the part in sight.
 
-import { type AgentResult, type FileKind, fileKind } from '@bazilion/api-types'
+import { type AgentResult, type FileKind, fileKind, mimeTypeOf } from '@bazilion/api-types'
 import { ApiError } from '../../lib/api'
 import { noteServerBuild } from '../../lib/build'
 
@@ -104,7 +104,9 @@ export function formatBytes(bytes: number): string {
 }
 
 /** "PNG image", "Markdown", "PDF": a file's kind in a word or two. */
-export function kindLabel(mimeType: string, name: string): string {
+export function kindLabel(given: string, name: string): string {
+  // A file sent untyped goes by its name.
+  const mimeType = !given || given === 'application/octet-stream' ? mimeTypeOf(name) : given
   const kind = fileKind({ name, mimeType })
   if (mimeType.startsWith('image/'))
     return `${mimeType.slice(6).split('+')[0]?.toUpperCase()} image`

@@ -49,7 +49,7 @@ beforeAll(async () => {
         match: /where is the report/,
         steps: () => [
           {
-            text: 'It is at `files/q3.pdf`, and the summary is in [the notes](files/notes.md). I could not find files/missing.txt.',
+            text: 'It is at `files/q3.pdf`, and the summary is in [the notes](files/notes.md). I could not find files/missing.txt, nor files/q3.pdf.bak.',
           },
         ],
       },
@@ -81,7 +81,20 @@ beforeAll(async () => {
   )
   writeFileSync(
     join(files, 'notes.md'),
-    '# Launch notes\n\nThe **launch** is on track.\n\n![The revenue chart](chart.png)\n\n- Ship\n- Tell\n',
+    [
+      '# Launch notes',
+      'The **launch** is on track.',
+      '![The revenue chart](chart.png)',
+      // Every other way a text can name a picture to load, or restyle the page: none of them is
+      // fetched (a request for one would fail the test with its 404), nor kept.
+      '![](figures/no-words.png)',
+      '<img srcset="/never-fetched-1.png 1x" alt="A picture by its sizes">',
+      '<video poster="/never-fetched-2.png"></video>',
+      '<table><tr><td background="/never-fetched-3.png">A cell</td></tr></table>',
+      '<p style="background: url(/never-fetched-4.png)">A styled line</p>',
+      '<style>body { background: url(/never-fetched-5.png); display: none }</style>',
+      '- Ship\n- Tell',
+    ].join('\n\n'),
   )
   // Bytes no browser plays as a video: an AVI file is not a format Chrome knows.
   writeFileSync(join(files, 'talk.avi'), Buffer.alloc(4096, 1))
@@ -127,7 +140,7 @@ test('what an Agent delivers shows as what it is in the chat, and opens in the v
   await pw(log).toContainText('Delivered the report')
 
   // A PDF by its first page, drawn by pdf.js; the viewer pages and zooms.
-  await pw(log.locator('canvas[data-pdf-page="1"]:not(.invisible)')).toHaveCount(1, {
+  await pw(log.locator('img[data-pdf-page="1"]')).toHaveCount(1, {
     timeout: 15_000,
   })
   await log.getByRole('button', { name: 'Open q3.pdf' }).first().click()
@@ -155,8 +168,15 @@ test('what an Agent delivers shows as what it is in the chat, and opens in the v
   await log.getByRole('button', { name: 'Open notes.md' }).first().click()
   const notes = page.getByRole('dialog', { name: 'notes.md' })
   await pw(notes.getByRole('heading', { name: 'Launch notes' })).toBeVisible()
-  await pw(notes.locator('.md-picture-words')).toHaveText('The revenue chart')
-  await pw(notes.locator('img')).toHaveCount(0)
+  await pw(notes.locator('.md-picture-words')).toHaveText([
+    'The revenue chart',
+    'no-words.png',
+    'A picture by its sizes',
+  ])
+  await pw(
+    notes.locator('img, video, style, [style], [srcset], [poster], [background]'),
+  ).toHaveCount(0)
+  await pw(notes.getByText('A styled line')).toBeVisible()
   await notes.getByRole('button', { name: 'Source' }).click()
   await pw(notes.locator('pre')).toContainText('![The revenue chart](chart.png)')
   await settled(session)
@@ -188,7 +208,7 @@ test('a PDF you send is a tile in your message that opens in the viewer and down
 
   const tile = log.locator('figure').filter({ hasText: 'brief.pdf' })
   await pw(tile).toContainText(/\d+(\.\d)? KB|\d+ B/)
-  await pw(tile.locator('canvas[data-pdf-page="1"]:not(.invisible)')).toHaveCount(1, {
+  await pw(tile.locator('img[data-pdf-page="1"]')).toHaveCount(1, {
     timeout: 15_000,
   })
   await pw(tile.getByRole('link', { name: 'Download brief.pdf' })).toHaveAttribute(
@@ -206,6 +226,18 @@ test('a PDF you send is a tile in your message that opens in the viewer and down
   await session.go(`/?agent=${reader}&panel=none`)
   await pw(log.locator('figure').filter({ hasText: 'brief.pdf' })).toBeVisible()
   await pw(log).not.toContainText('open it with your tools')
+
+  // Edited, the message keeps its file: the line that told the Agent of it comes back with it.
+  await log.getByText('read what I sent').hover()
+  await log.getByRole('button', { name: 'Edit' }).click()
+  await pw(composer).toHaveValue(/^read what I sent\n\n\[file saved to .*brief\.pdf .*\]$/)
+  await composer.fill(
+    (await composer.inputValue()).replace('read what I sent', 'read what I sent, again'),
+  )
+  await composer.press('Enter')
+  await pw(log.getByText('read what I sent, again')).toBeVisible()
+  await pw(log).toContainText('I read it.')
+  await pw(log.locator('figure').filter({ hasText: 'brief.pdf' })).toHaveCount(1)
   expect(session.problems).toEqual([])
 })
 
@@ -228,9 +260,11 @@ test('a path an Agent names opens the file in the viewer; a path to nothing stay
   await pw(notes.getByRole('heading', { name: 'Launch notes' })).toBeVisible()
   await page.keyboard.press('Escape')
 
-  // Not a file of the Agent's: no link.
+  // Not a file of the Agent's: no link; nor the start of a longer name.
   await pw(reply.getByRole('link', { name: 'files/missing.txt' })).toHaveCount(0)
   await pw(reply).toContainText('files/missing.txt')
+  await pw(reply.getByRole('link', { name: /^files\/q3\.pdf/ })).toHaveCount(1)
+  await pw(reply).toContainText('files/q3.pdf.bak')
 
   // A link to a file opens in another tab where the viewer opens on it.
   const link = reply.getByRole('link', { name: 'files/q3.pdf' })
@@ -248,7 +282,7 @@ test('many PDFs in Files draw only the pages in sight', async () => {
   sessions.push(session)
   const page = session.page
   await session.go(`/?agent=${reader}&view=files`)
-  const drawn = page.locator('canvas[data-pdf-page="1"]:not(.invisible)')
+  const drawn = page.locator('img[data-pdf-page="1"]')
   await pw(drawn.first()).toBeVisible({ timeout: 15_000 })
   await page.waitForTimeout(1_000)
   const read = () =>

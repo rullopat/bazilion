@@ -48,6 +48,8 @@ test('a saved file and an Agent’s file are each read from their own address, i
 test('a file is named by its kind and its size, whatever size it is', () => {
   expect(kindLabel('image/svg+xml', 'logo.svg')).toBe('SVG image')
   expect(kindLabel('application/octet-stream', 'notes.md')).toBe('Markdown')
+  // A sound sent untyped is named by its name, not by the type that says nothing.
+  expect(kindLabel('application/octet-stream', 'memo.m4a')).toBe('MP4 audio')
   expect(kindLabel('application/pdf', 'q3.pdf')).toBe('PDF')
   expect(kindLabel('video/x-matroska', 'talk.mkv')).toBe('Video')
   expect(kindLabel('application/zip', 'all.zip')).toBe('ZIP')
@@ -97,8 +99,8 @@ test('the viewer reads a text, a Markdown file and a PDF in parts, and offers an
   const other = view(result('all.zip', 'application/zip', 3 * 1024 * 1024))
   expect(other).toContain('ZIP · 3.0 MB')
   expect(other).toContain('href="/api/results/id-all.zip/download" download="all.zip"')
-  // A player waits for the browser to say whether it plays the format.
-  expect(view(result('talk.mkv', 'video/x-matroska'))).not.toContain('<video')
+  // A player tries every video: a format it cannot play says so once it has tried.
+  expect(view(result('talk.mkv', 'video/x-matroska'))).toContain('<video')
 })
 
 test('the history gives sent files their place and a reply the paths of the files it names', () => {
@@ -109,6 +111,7 @@ test('the history gives sent files their place and a reply the paths of the file
       files: [
         {
           path: '/inputs/1a2b3c4d-brief.pdf',
+          note: '[file saved to /inputs/1a2b3c4d-brief.pdf (application/pdf, 8 B) — open it with your tools]',
           name: 'brief.pdf',
           mimeType: 'application/pdf',
           byteLength: 8,
@@ -128,6 +131,7 @@ test('the history gives sent files their place and a reply the paths of the file
       files: [
         {
           path: '/inputs/1a2b3c4d-brief.pdf',
+          note: '[file saved to /inputs/1a2b3c4d-brief.pdf (application/pdf, 8 B) — open it with your tools]',
           name: 'brief.pdf',
           mimeType: 'application/pdf',
           byteLength: 8,

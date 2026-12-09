@@ -1,4 +1,12 @@
-import { closeSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import {
+  closeSync,
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, test } from 'vitest'
@@ -16,7 +24,8 @@ import {
 let root: string
 let places: AgentFilePlaces
 beforeEach(() => {
-  root = mkdtempSync(join(tmpdir(), 'bz-agent-files-'))
+  // Its real path: a path on this computer is compared by its letters before the disk is read.
+  root = realpathSync(mkdtempSync(join(tmpdir(), 'bz-agent-files-')))
   places = { workspace: join(root, 'workspace'), uploads: join(root, 'agent', 'uploads') }
   mkdirSync(join(places.workspace, 'out'), { recursive: true })
   mkdirSync(places.uploads, { recursive: true })
@@ -45,13 +54,17 @@ test('a file is found by the name its reply gave it: relative, on this computer,
   expect(findNamedFile(places, join(places.uploads, '1a2b3c4d-brief.pdf'))?.byteLength).toBe(8)
 })
 
-test('a turn in Docker works in the coding folder: its relative names are found there too', () => {
+test('a turn in Docker works in the coding folder: its relative names are found there first', () => {
   mkdirSync(join(places.workspace, 'app'))
   writeFileSync(join(places.workspace, 'app', 'main.py'), 'print(1)')
+  writeFileSync(join(places.workspace, 'app', 'report.md'), '# Q3 app')
   expect(findNamedFile(places, 'main.py')).toBeNull()
-  expect(findNamedFile({ ...places, cwd: 'app' }, 'main.py')?.byteLength).toBe(8)
-  // The workspace's own file comes first.
-  expect(findNamedFile({ ...places, cwd: 'app' }, 'report.md')?.byteLength).toBe(4)
+  const docker = { ...places, cwd: 'app' }
+  expect(findNamedFile(docker, 'main.py')?.byteLength).toBe(8)
+  // The file of the folder the turn worked in, not the workspace's of the same name.
+  expect(findNamedFile(docker, 'report.md')?.byteLength).toBe(8)
+  // A path that is not in that folder is still the workspace's.
+  expect(findNamedFile(docker, 'out/q3.csv')?.byteLength).toBe(7)
 })
 
 test('nothing outside the workspace and uploads is found, however it is named or linked', () => {
@@ -134,9 +147,16 @@ test("the notes of the files the owner sent become files, and leave the owner's 
   ).toEqual({
     content: 'Please look at these.',
     files: [
-      { path: '/inputs/1a2b3c4d-brief.pdf', name: 'brief.pdf', mimeType: 'application/pdf' },
+      {
+        path: '/inputs/1a2b3c4d-brief.pdf',
+        // The line as the Agent read it, for an edit of the message to send again.
+        note: note('/inputs/1a2b3c4d-brief.pdf', 'application/pdf'),
+        name: 'brief.pdf',
+        mimeType: 'application/pdf',
+      },
       {
         path: '/Users/me (work)/.bazilion/agents/a/uploads/0f0f0f0f-data.csv',
+        note: note('/Users/me (work)/.bazilion/agents/a/uploads/0f0f0f0f-data.csv', 'unknown'),
         name: 'data.csv',
         mimeType: 'text/csv',
       },

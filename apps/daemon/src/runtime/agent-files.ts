@@ -17,7 +17,10 @@ export interface AgentFilePlaces {
   workspace: string
   /** The Agent's uploads. */
   uploads: string
-  /** The Team's coding folder inside the workspace, where a turn in Docker works ('.' for none). */
+  /**
+   * The Team's coding folder inside the workspace, where a turn in Docker works ('.' for none);
+   * given only while turns run in Docker.
+   */
   cwd?: string
 }
 
@@ -39,6 +42,17 @@ function folders(places: AgentFilePlaces): { container: string; host: string }[]
   ]
 }
 
+/** Whether a host path is one of the folders' own or inside one, by its letters alone. */
+function within(places: AgentFilePlaces, path: string): boolean {
+  return folders(places).some(({ host }) => {
+    const own = [resolve(host)]
+    try {
+      own.push(realpathSync(host))
+    } catch {}
+    return own.some((folder) => isContained(folder, path))
+  })
+}
+
 /** The host paths a name may mean, the likeliest first. */
 function candidates(places: AgentFilePlaces, named: string): string[] {
   const path = named.trim()
@@ -50,12 +64,14 @@ function candidates(places: AgentFilePlaces, named: string): string[] {
       return [rest ? join(folder.host, ...rest.split('/')) : folder.host]
     }
   }
-  if (isAbsolute(path)) return [resolve(path)]
-  // Relative to the workspace, where a turn on this computer works; a turn in Docker works in
-  // the Team's coding folder inside it.
+  // A path anywhere else on this computer is never looked at: a name in a reply is no reason to
+  // reach a disk that may hang or mount.
+  if (isAbsolute(path)) return within(places, resolve(path)) ? [resolve(path)] : []
+  // Relative to where the turn worked: the Team's coding folder for a turn in Docker, the
+  // workspace on this computer; the workspace too for a path that is not in that folder.
   const own = [resolve(places.workspace, path)]
   if (places.cwd && places.cwd !== '.') {
-    own.push(resolve(places.workspace, ...places.cwd.split('/'), path))
+    own.unshift(resolve(places.workspace, ...places.cwd.split('/'), path))
   }
   return own
 }
@@ -165,11 +181,16 @@ const SENT_NOTE = /^\[file saved to (.+) \(([^,()]+), [^()]+\) — open it with 
  */
 export function sentFiles(content: string): { files: SentFile[]; content: string } {
   const files: SentFile[] = []
-  for (const [, path, mimeType] of content.matchAll(SENT_NOTE)) {
+  for (const [note, path, mimeType] of content.matchAll(SENT_NOTE)) {
     if (!path || !mimeType) continue
     // Saved as `<8 hex>-<name>`, so that two of the same name stay two.
     const name = basename(path).replace(/^[0-9a-f]{8}-/, '')
-    files.push({ path, name, mimeType: mimeType === 'unknown' ? mimeTypeOf(name) : mimeType })
+    files.push({
+      path,
+      note,
+      name,
+      mimeType: mimeType === 'unknown' ? mimeTypeOf(name) : mimeType,
+    })
   }
   if (files.length === 0) return { files, content }
   return { files, content: content.replace(SENT_NOTE, '').trimEnd() }

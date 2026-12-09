@@ -107,7 +107,11 @@ const show = defineCommand({
         ? `${body.conversation.title} (${usageSummary(body.usage)})`
         : body.conversation.title,
     )
-    for (const message of body.messages) console.log(`[${message.role}] ${message.content}`)
+    for (const message of body.messages) {
+      // The files sent with a message, as the Agent was told of them.
+      const notes = (message.files ?? []).map((file) => file.note)
+      console.log(`[${message.role}] ${[message.content, ...notes].filter(Boolean).join('\n')}`)
+    }
   },
 })
 

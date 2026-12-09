@@ -135,6 +135,32 @@ function record(
 }
 
 /** Write `bytes` as the file of result `id`: whole and on disk before it has that name. */
+/**
+ * Have the results folder's record of a file renamed into it on the disk, before the database
+ * counts it as saved: after a power cut the result is there, or it was never saved.
+ */
+function syncFolder(dir: string): void {
+  let folder: number | undefined
+  try {
+    folder = openSync(dir, 'r')
+    fsyncSync(folder)
+  } catch {
+    // Not every file system syncs a folder.
+  } finally {
+    if (folder !== undefined) closeSync(folder)
+  }
+}
+
+/** The bytes of a file another process wrote, on the disk before it becomes a result. */
+function syncFile(path: string): void {
+  const fd = openSync(path, 'r')
+  try {
+    fsyncSync(fd)
+  } finally {
+    closeSync(fd)
+  }
+}
+
 function writeResultFile(db: BazilionDb, id: string, bytes: Uint8Array): void {
   mkdirSync(resultsDir(db), { recursive: true, mode: 0o700 })
   const partial = `${resultFile(db, id)}.partial`
@@ -152,6 +178,7 @@ function writeResultFile(db: BazilionDb, id: string, bytes: Uint8Array): void {
   }
   closeSync(fd)
   renameSync(partial, resultFile(db, id))
+  syncFolder(resultsDir(db))
 }
 
 /** Save a file made in the daemon. Publishing the same tool call's file again returns the saved one. */
@@ -219,7 +246,9 @@ export async function publishFile(
     const sha256 = await digestOf(input.file)
     const id = randomUUID()
     mkdirSync(resultsDir(db), { recursive: true, mode: 0o700 })
+    syncFile(input.file)
     renameSync(input.file, resultFile(db, id))
+    syncFolder(resultsDir(db))
     return record(db, id, input, byteLength, sha256)
   } finally {
     rmSync(input.file, { force: true })
@@ -229,9 +258,25 @@ export async function publishFile(
 /**
  * Write the bytes that results saved before 0.86.0 kept in the database into their files, and
  * drop them there (`agent_result_bytes`). Run when the daemon starts, before anything reads a
- * result; a start cut short goes on with the rest the next time.
+ * result; a start cut short goes on with the rest the next time. Once any moved, the database is
+ * written again without the room they took: the pages they freed would otherwise keep them, in
+ * the database and in every backup of it, deleted results too.
  */
 export function moveSavedBytesOut(db: BazilionDb): number {
+  const moved = moveEach(db)
+  if (moved === 0) return moved
+  try {
+    db.raw.exec('VACUUM')
+  } catch (error) {
+    // It needs room for a second copy of the database. The results are in their files either way.
+    console.error(
+      `bazilion could not compact the database after moving saved files out of it: ${error instanceof Error ? error.message : error}`,
+    )
+  }
+  return moved
+}
+
+function moveEach(db: BazilionDb): number {
   let moved = 0
   for (;;) {
     // One at a time: a home may hold a gigabyte of them.
@@ -355,26 +400,14 @@ export function summaryByAgent(db: BazilionDb): Map<string, { count: number; las
  * The results an archive holds, oldest first, cut where their sizes pass `maxBytes`.
  * `truncated` says files were left out.
  */
-export function listForArchive(
-  db: BazilionDb,
-  filter: ResultFilter,
-  maxBytes: number,
-): { results: AgentResult[]; truncated: boolean } {
+export function listForArchive(db: BazilionDb, filter: ResultFilter): AgentResult[] {
   const { sql, params } = whereClause(filter)
-  const all = db.raw
+  return db.raw
     .query<AgentResult, string[]>(
       // Oldest first; files saved in the same millisecond keep the order they were saved in.
       `SELECT ${columns} FROM agent_results ${sql} ORDER BY created_at, rowid`,
     )
     .all(...params)
-  const results: AgentResult[] = []
-  let bytes = 0
-  for (const result of all) {
-    if (bytes + result.byteLength > maxBytes) return { results, truncated: true }
-    bytes += result.byteLength
-    results.push(result)
-  }
-  return { results, truncated: false }
 }
 
 export function remove(db: BazilionDb, id: string): boolean {
