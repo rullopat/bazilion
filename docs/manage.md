@@ -12,8 +12,8 @@ with the reason.
 | --- | --- | --- | --- |
 | Agents | `/agents` | Find an Agent, add one, archive, restore, move to another Team, delete | `bazilion agent list\|spawn\|archive\|unarchive\|move\|rm` |
 | Teams | `/teams` | Create a Team in a new folder or on a project folder; remove an empty one (rename one in its settings) | `bazilion team add\|edit\|list\|rm` |
-| Agent templates | `/templates/agents` | Create a template; edit its settings and files; add an Agent from it; delete an unused one | `bazilion agent-template create\|list\|show\|edit\|file\|rm` |
-| Team templates | `/templates/teams` | Create a roster; arrange its Agents and connections; use it for a Team; export and import it as a file | `bazilion team-template list\|create\|show\|spawn\|export\|import\|rm` |
+| Agent templates | `/templates/agents` | Create a template, or save an Agent as one; edit its settings, files and schedules; add an Agent from it; delete an unused one | `bazilion agent-template create\|save\|list\|show\|edit\|file\|schedule\|rm` |
+| Team templates | `/templates/teams` | Create a roster; arrange its Agents and connections; use it for a Team; export and import it as a file | `bazilion team-template list\|create\|show\|spawn\|save\|export\|import\|rm` |
 | Skills | `/skills` | Import from OpenClaw, a folder or a ZIP file; see what Agents wrote for themselves; read and edit a skill; read the scan's findings; remove ([skills](skills.md)) | `bazilion skill list\|show\|set\|import\|rm` |
 | Usage | `/usage` | Tokens and money per day, Team, Agent and model ([usage](usage.md)) | `bazilion usage` |
 
@@ -54,18 +54,34 @@ workspace's **Team** tab.
 
 ## Agent templates
 
-A template is what a new Agent starts with. Its page has two cards, each saved with one
-**Save**:
+A template is what a new Agent starts with. Its page has three cards:
 
-- **Settings**: the name (it cannot be blank; a template created without one takes its id), the
-  default model, and the skills attached at spawn (all installed skills, or chosen ones). A banner says when the default model is not in Chat: Agents spawned
-  from it are refused until it is.
+- **Settings**, saved with one **Save**: the name (it cannot be blank; a template created without
+  one takes its id), the default model, the fallback (Setup's, none, or a model), the reasoning
+  level, and the skills attached at spawn (all installed skills, or chosen ones). A banner says
+  when the default model is not in Chat: Agents spawned from it are refused until it is.
 - **Files**: SOUL.md (who the Agent is and how it works), IDENTITY.md and BOOTSTRAP.md, one at a
   time. A dot marks a file changed and not saved; **Save** keeps every changed file. A template
   without a BOOTSTRAP.md can add one, starting from the built-in text.
+- **Schedules**: the messages each new Agent gets at set times, as schedules of its own, set by
+  you and run in its selected conversation. They repeat (every few minutes, hourly, daily,
+  weekdays, weekly or a cron expression): a one-time schedule is tied to its date. One can start
+  paused or quiet. `bazilion agent-template schedule add|edit|list|rm|enable|disable|notify`.
 
-Agents already spawned keep their own copies. A template cannot be deleted while an Agent was
-spawned from it or a Team template uses it. A link to a template that no longer exists, Agent or
+Agents already spawned keep their own copies, and only the model is read from the template each
+turn (unless the Agent has its own). A template cannot be deleted while an Agent was spawned from
+it or a Team template uses it.
+
+**Save as a template** in an Agent's panel makes a template of the Agent as it is now
+(`bazilion agent-template save <agent> <template>`). A page shows what it takes, to choose and
+change before **Save the template**: the name and ID, its model, fallback and reasoning, the
+skills attached to it, its SOUL.md and IDENTITY.md, and its repeating schedules with their
+messages. A skill the Agent wrote for itself starts unticked: a template that names it keeps the
+Agent from rewriting it ([skills](skills.md)). BOOTSTRAP.md is left out, since the Agent knows who
+it is; **Ask who it is in its first conversation** adds the built-in one. The Agent stays as it
+is, and its conversations, memory, uploads, secrets, browser logins and Telegram are never
+copied. From the CLI, `--skills` chooses the skills, `--no-schedules` leaves the schedules and
+`--bootstrap` adds BOOTSTRAP.md; the files are edited afterwards with `agent-template file`. A link to a template that no longer exists, Agent or
 Team template, opens the list of them, which says so.
 
 ## Team templates
@@ -73,7 +89,11 @@ Team template, opens the list of them, which says so.
 A Team template is a roster: one Agent per slot, each from an Agent template, and the
 connections between them. Its page draws them as a Team's Connections map does: drag from one
 Agent to another to connect them, select a line to switch each direction, or choose **Table**;
-**Save** keeps the roster and where you placed each Agent. **Use this template** adds the Agents
+**Save** keeps the roster and where you placed each Agent. A Team's settings save the Team as a
+template: each Agent ticked there becomes an Agent template of its own, made from it as **Save as
+a template** makes one with what it ticks at first, named after the Agent (`<template>-<agent>`
+for an ID); one left unticked keeps the template it was spawned from, with its own model and
+reasoning (`bazilion team-template save <team> <template> --keep <agent>,…`). **Use this template** adds the Agents
 and connections to a new Team, which it asks a name and an ID for, as **Create a Team** does, or
 to one that exists ([team policy](team-policy.md)). **Export** in a template's **⋯** menu saves it
 as the JSON file `bazilion team-template export` prints; **Import…** at the top takes such a file

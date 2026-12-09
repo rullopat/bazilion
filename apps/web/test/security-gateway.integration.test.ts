@@ -36,15 +36,17 @@ async function waitFor(check: () => Promise<boolean>, timeoutMs = 20_000): Promi
 
 /**
  * `origin: null` names no public address in the web server's environment; `host` is where it
- * listens (this computer only, unless said).
+ * listens (this computer only, unless said). An origin that does not name the port leaves the
+ * port to the system (`BAZILION_PORT=0`), read from what the server prints: a port found free
+ * beforehand can be taken by a parallel test meanwhile, and on macOS a `0.0.0.0` listener still
+ * starts beside one on 127.0.0.1, so probes would reach the other process.
  */
 async function startWeb(
   daemonUrl: string,
   options: { port?: number; origin?: string | null; host?: string } = {},
 ): Promise<RunningWeb> {
-  const port = options.port ?? (await findFreePort())
-  const url = `http://127.0.0.1:${port}`
-  const origin = options.origin === null ? url : (options.origin ?? `https://127.0.0.1:${port}`)
+  const portNamed = options.port !== undefined || options.origin === undefined
+  const asked = options.port ?? (portNamed ? await findFreePort() : 0)
   let diagnostics = ''
   const process = spawn(
     'node',
@@ -53,10 +55,12 @@ async function startWeb(
       env: {
         ...globalThis.process.env,
         BAZILION_DAEMON: daemonUrl,
-        ...(options.origin === null ? {} : { BAZILION_PUBLIC_ORIGIN: origin }),
+        ...(options.origin === null
+          ? {}
+          : { BAZILION_PUBLIC_ORIGIN: options.origin ?? `https://127.0.0.1:${asked}` }),
         BAZILION_WEB_DIST: webDist,
         BAZILION_HOST: options.host ?? '127.0.0.1',
-        BAZILION_PORT: String(port),
+        BAZILION_PORT: String(asked),
       },
       stdio: ['ignore', 'pipe', 'pipe'],
     },
@@ -67,10 +71,15 @@ async function startWeb(
   process.stderr?.on('data', (chunk) => {
     diagnostics += String(chunk)
   })
+  /** The port it listens on: the one asked for, or the one it says it got. */
+  const listening = () =>
+    asked || Number(/web UI listening at http:\/\/\S+:(\d+)/.exec(diagnostics)?.[1] ?? 0)
   try {
     await waitFor(async () => {
       if (process.exitCode !== null) throw new Error(`web gateway exited: ${diagnostics}`)
-      const response = await fetch(`${url}/api/health`)
+      const port = listening()
+      if (!port) return false
+      const response = await fetch(`http://127.0.0.1:${port}/api/health`)
       if (response.status !== 200) {
         diagnostics += `probe ${response.status}: ${await response.text()}\n`
       }
@@ -80,6 +89,8 @@ async function startWeb(
     process.kill('SIGKILL')
     throw new Error(`${(error as Error).message}\n${diagnostics}`)
   }
+  const url = `http://127.0.0.1:${listening()}`
+  const origin = options.origin === null ? url : (options.origin ?? `https://127.0.0.1:${asked}`)
   return {
     process,
     url,

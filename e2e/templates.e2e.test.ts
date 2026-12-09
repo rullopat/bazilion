@@ -5,7 +5,7 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import type { Agent, LoadedProfile, TeamTemplate } from '@bazilion/api-types'
+import type { Agent, LoadedProfile, TeamTemplate } from '../packages/api-types/src/entities.ts'
 import { expect as pw } from '@playwright/test'
 import type { Browser } from 'playwright'
 import { afterAll, afterEach, beforeAll, expect, test } from 'vitest'
