@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-// Smoke test of the packed CLI: install the tarball into a scratch npm prefix, check that every
+// Smoke test of the packed CLI: install the tarball into a scratch npm prefix from a stand-in
+// registry, check that npm installed the tree its shrinkwrap names and that every
 // package the bundle imports is installed, serve a scratch home against a stub OpenAI-compatible
 // provider, run one chat turn through the bundled worker, render the bundled web login page, then
 // stop everything.
@@ -13,6 +14,7 @@ import { isBuiltin } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { promisify } from 'node:util'
+import { notAsShrinkwrapped } from './installed-tree.mjs'
 
 const execFileAsync = promisify(execFile)
 
@@ -138,15 +140,40 @@ const provider = createServer((request, response) => {
 })
 
 try {
-  step(`npm install -g ${tarball}`)
-  await run('npm', ['install', '-g', '--no-audit', '--no-fund', '--prefix', prefix, tarball], {
-    PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1',
-  })
+  // From a registry, as Bazilion is installed and updated: npm installs from a package's
+  // shrinkwrap only when the registry says it has one, never from a file named on its own.
+  step(`npm install -g bazilion@${expectedVersion}, from a registry serving ${tarball}`)
+  const registry = await startListening(
+    process.execPath,
+    [join(import.meta.dirname, 'release-registry.mjs'), '0', tarball],
+    {},
+    /release registry for \S+ \(latest \S+\) at (http:\/\/\S+)\n/,
+  )
+  await run(
+    'npm',
+    [
+      'install',
+      '-g',
+      '--no-audit',
+      '--no-fund',
+      '--prefer-online',
+      '--prefix',
+      prefix,
+      `bazilion@${expectedVersion}`,
+    ],
+    { PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1', npm_config_registry: registry },
+  )
 
   step('bazilion --version')
   const version = (await run(bin, ['--version'])).trim()
   if (version !== expectedVersion)
     throw new Error(`version ${version}, expected ${expectedVersion}`)
+
+  step('npm installed the tree that npm-shrinkwrap.json names')
+  const differing = notAsShrinkwrapped(packageDir)
+  if (differing.length > 0) {
+    throw new Error(`npm did not install what the shrinkwrap names:\n${differing.join('\n')}`)
+  }
 
   // The web server build is split per route, so a page render alone does not load every import.
   step('every package the bundle imports is a declared, installed dependency')

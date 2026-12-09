@@ -30,6 +30,7 @@
   },
   "files": [
     "dist",
+    "npm-shrinkwrap.json",
     "README.md"
   ],
   "scripts": {

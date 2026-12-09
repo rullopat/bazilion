@@ -24,6 +24,7 @@ import { join, resolve } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { pathToFileURL } from 'node:url'
 import { promisify } from 'node:util'
+import { notAsShrinkwrapped } from './installed-tree.mjs'
 
 const execFileAsync = promisify(execFile)
 const [from, to, ownChecks] = process.argv.slice(2)
@@ -350,6 +351,12 @@ try {
       Boolean(published?.dist?.attestations?.provenance),
     JSON.stringify({ user: published?._npmUser, attestations: published?.dist?.attestations }),
   )
+  // npm installs a package from its shrinkwrap only when the registry says it has one (0.90.0 on).
+  check(
+    `npm says ${to} carries its shrinkwrap`,
+    published?._hasShrinkwrap === true,
+    `_hasShrinkwrap: ${published?._hasShrinkwrap}`,
+  )
   const packed = join(scratch, 'packed')
   mkdirSync(packed)
   await execFileAsync(
@@ -430,6 +437,12 @@ try {
   await until(`${to} answers`, answers, 180)
   for (const feed of held) feed.close()
   check(`the installed release is ${to}`, (await cli(prefix, '--version')).trim() === to)
+  const differing = notAsShrinkwrapped(packageOf(prefix))
+  check(
+    `the update installed the tree that ${to}'s shrinkwrap names`,
+    differing.length === 0,
+    differing.slice(0, 20).join('\n'),
+  )
   const newest = (await cli(prefix, 'update', '--check')).trim()
   check(
     `${to} says it is the newest release`,

@@ -9,7 +9,8 @@
 #   upgrades   its daemon upgrades the database (a table more), then ends
 #   slow       its daemon waits twenty seconds before it starts
 #
-# The version is in package.json and, built in, in dist/cli.js and dist/daemon.js.
+# The version is in package.json, npm-shrinkwrap.json and, built in, in dist/cli.js and
+# dist/daemon.js.
 
 set -euo pipefail
 
@@ -27,6 +28,15 @@ was="$(sed -n 's/^  "version": "\(.*\)",$/\1/p' package.json)"
 [ -n "$was" ] || { echo "no version in package.json" >&2; exit 1; }
 # -i.bak works with both the BSD and the GNU sed.
 sed -i.bak "s/^  \"version\": \"${was}\",\$/  \"version\": \"${version}\",/" package.json
+# The shrinkwrap names it too, as a release's does (scripts/shrinkwrap.mjs).
+if [ -f npm-shrinkwrap.json ]; then
+  node -e '
+    const fs = require("node:fs")
+    const lock = JSON.parse(fs.readFileSync("npm-shrinkwrap.json", "utf8"))
+    lock.version = lock.packages[""].version = process.argv[1]
+    fs.writeFileSync("npm-shrinkwrap.json", `${JSON.stringify(lock, null, 2)}\n`)
+  ' "$version"
+fi
 for file in dist/cli.js dist/daemon.js; do
   grep -q "^  version: \"${was}\",\$" "$file" || { echo "no version in $file" >&2; exit 1; }
   sed -i.bak "s/^  version: \"${was}\",\$/  version: \"${version}\",/" "$file"

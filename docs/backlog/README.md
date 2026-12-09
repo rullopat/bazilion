@@ -32,7 +32,9 @@ Setup → Models by what Agents can do, with a fallback model (BAZ-127, BAZ-128,
 0.85.0), files shown as what they are (BAZ-129, shipped in 0.86.0) and a Markdown editor
 (BAZ-130, shipped in 0.87.0), then on 2026-12-09 a viewer that fills the screen and goes from
 one file to the next (BAZ-139, shipped in 0.88.0) and Agents and Teams saved as templates as they
-have become (BAZ-140, in 0.89.0). What comes after 1.0 was drafted on
+have become (BAZ-140, in 0.89.0). The first candidate for 1.0 is 0.90.0 (asked for on
+2026-12-09), with updates that install the packages a release was checked with (BAZ-141). What
+comes after 1.0 was drafted on
 2026-12-08: views beside the chat (BAZ-131), a terminal for you and for Agents (BAZ-132), and
 Bazilion as a building block for custom solutions (BAZ-134, MIT always), with packages, a public
 API, events, an MCP server and many Bazilions run from one place (BAZ-133, BAZ-135 to BAZ-138).
@@ -144,3 +146,4 @@ API, events, an MCP server and many Bazilions run from one place (BAZ-133, BAZ-1
 | [BAZ-130](done/BAZ-130-a-markdown-editor.md) | A Markdown editor wherever Markdown is written | 0.87.0 | [workspace](../workspace.md#writing-markdown) |
 | [BAZ-139](done/BAZ-139-a-viewer-that-fills-the-screen.md) | A viewer that fills the screen, from one file to the next | 0.88.0 | [results](../results.md#the-viewer) |
 | [BAZ-140](done/BAZ-140-agents-and-teams-saved-as-templates.md) | An Agent or a Team saved as a template, as it has become | 0.89.0 | [manage](../manage.md#agent-templates), [team policy](../team-policy.md) |
+| [BAZ-141](done/BAZ-141-an-update-installs-what-was-checked.md) | An update installs the packages its release was checked with | 0.90.0 | [upgrades](../upgrades.md#from-bazilion-itself) |
