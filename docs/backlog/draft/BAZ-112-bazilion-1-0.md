@@ -50,7 +50,8 @@ Stories exist where a number is given; the others get one when picked.
     model ([BAZ-127](../done/BAZ-127-models-by-what-agents-can-do.md),
     [BAZ-128](../done/BAZ-128-a-fallback-model.md), 0.85.0), files shown as what they are
     ([BAZ-129](../done/BAZ-129-files-shown-as-what-they-are.md), 0.86.0) and a Markdown editor
-    ([BAZ-130](../done/BAZ-130-a-markdown-editor.md), 0.87.0).
+    ([BAZ-130](../done/BAZ-130-a-markdown-editor.md), 0.87.0); on 2026-12-09, a viewer that fills
+    the screen ([BAZ-139](../done/BAZ-139-a-viewer-that-fills-the-screen.md), 0.88.0).
 15. **A release candidate:** frozen, on the owner's home; then the same code as 1.0.0. Not yet.
 
 ## Not in 1.0

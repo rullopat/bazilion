@@ -89,8 +89,15 @@ export function Composer({
   useLayoutEffect(() => {
     const element = inputRef.current
     if (!element) return
+    // The field is measured folded to one line. The form around it keeps its height meanwhile:
+    // shorter for that moment, it would leave the conversation above taller, and one at its end
+    // would be pulled up to fit and left there, a jolt at every key once the field had lines.
+    const form = element.parentElement
+    const held = form?.style.minHeight ?? ''
+    if (form) form.style.minHeight = `${form.offsetHeight}px`
     element.style.height = 'auto'
     element.style.height = `${Math.min(element.scrollHeight, MAX_INPUT_HEIGHT)}px`
+    if (form) form.style.minHeight = held
   }, [value, agentName])
 
   return (
