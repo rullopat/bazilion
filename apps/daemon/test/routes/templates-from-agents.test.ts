@@ -259,6 +259,11 @@ test("a template's schedules are added, changed and deleted, and only repeating 
     (await call<{ schedules: TemplateSchedule[] }>('/api/profiles/p/schedules')).body.schedules,
   ).toMatchObject([{ id, message: 'Plan the day' }])
   expect(
+    (await call<{ schedule: TemplateSchedule }>(`/api/template-schedules/${id}`)).body,
+  ).toMatchObject({
+    schedule: { id, message: 'Plan the day' },
+  })
+  expect(
     (await call('/api/profiles/p/schedules', { body: { kind: 'once', message: 'x' } })).status,
   ).toBe(400)
   expect((await call('/api/profiles/nope/schedules')).status).toBe(404)

@@ -4,6 +4,7 @@ import {
   type SpawnTeamTemplateRequest,
   type SpawnTeamTemplateResponse,
   type Team,
+  type TeamPolicy,
   type TeamTemplate,
   type TeamTemplateEndpoint,
   type TeamTemplateInput,
@@ -241,20 +242,54 @@ const save = defineCommand({
   meta: {
     name: 'save',
     description:
-      "Save a live Team's members, edges, mode, notes about you and whether it reads About you as a new template",
+      'Save a live Team as a new template: its Agents as they are (an Agent template each), edges, mode, notes about you and whether it reads About you',
   },
   args: {
     team: teamArg,
     id: positional('New template id'),
     name: { type: 'string', description: 'Display name (defaults to the id)' },
+    keep: {
+      type: 'string',
+      description:
+        'Agents, by name or id and comma-separated, whose slot names the template they were spawned from instead of a new one',
+    },
   },
   async run({ args }) {
-    const body: SaveTeamAsTemplateRequest = { id: args.id, name: args.name ?? args.id }
-    const saved = await createClient().post<TeamTemplate>(
+    const client = createClient()
+    const keep =
+      args.keep
+        ?.split(',')
+        .map((entry) => entry.trim())
+        .filter(Boolean) ?? []
+    let keepTemplates: string[] | undefined
+    if (keep.length > 0) {
+      const { members } = await client.get<TeamPolicy>(apiPath('teams', args.team, 'policy'))
+      keepTemplates = keep.map((given) => {
+        const lower = given.toLowerCase()
+        const found = members.filter(
+          (agent) => agent.id === given || agent.name.toLowerCase() === lower,
+        )
+        if (found.length !== 1) {
+          throw new UsageError(
+            `--keep: ${given} is ${found.length === 0 ? 'not' : 'more than one'} Agent of ${args.team}`,
+          )
+        }
+        return (found[0] as (typeof members)[number]).id
+      })
+    }
+    const body: SaveTeamAsTemplateRequest = {
+      id: args.id,
+      name: args.name ?? args.id,
+      ...(keepTemplates ? { keepTemplates } : {}),
+    }
+    const saved = await client.post<TeamTemplate>(
       apiPath('teams', args.team, 'policy', 'save-as-template'),
       body,
     )
     console.log(`saved Team ${args.team} as template ${saved.id} (${saved.slots.length} slots)`)
+    for (const slot of saved.slots) {
+      console.log(`  ${slot.agentName}\tfrom Agent template ${slot.profileId}`)
+    }
   },
 })
 

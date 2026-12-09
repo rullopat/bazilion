@@ -215,8 +215,15 @@ profilesRouter.put('/:id/files/:file', async (c) => {
   return c.body(null, 204)
 })
 
-/** /api/template-schedules/:id: one schedule of a template, changed or deleted. */
+/** /api/template-schedules/:id: one schedule of a template, read, changed or deleted. */
 export const templateSchedulesRouter = newRouter()
+
+templateSchedulesRouter.get('/:id', (c) => {
+  const id = c.req.param('id')
+  const schedule = profileTriggerRepo.get(getCtx().db, id)
+  if (!schedule) return c.json({ error: `schedule not found: ${id}` }, 404)
+  return c.json({ schedule } satisfies TemplateScheduleResponse)
+})
 
 templateSchedulesRouter.patch('/:id', async (c) => {
   const body = await jsonBody<UpdateTemplateScheduleRequest>(c)
