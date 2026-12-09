@@ -2,7 +2,8 @@
 
 | Path | Holds | Grows with |
 |------|-------|------------|
-| `bazilion.db` | Agents, messages, saved results, settings, encrypted secrets | Use |
+| `bazilion.db` | Agents, messages, the list of saved results, settings, encrypted secrets | Use |
+| `results/` | Saved results' files | Deliveries |
 | `agents/<id>/sessions/*.jsonl` | Conversation transcripts, tool output included | Turns |
 | `agents/<id>/uploads/` | Files attached to chats | Attachments |
 | `agents/<id>/requests/<conversation>/` | The requests sent to the model, each message and tool kept once | Turns, while [Developer tools](developer-tools.md) are on |
