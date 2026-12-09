@@ -75,8 +75,8 @@ it or a Team template uses it.
 **Save as a template** in an Agent's panel makes a template of the Agent as it is now
 (`bazilion agent-template save <agent> <template>`). A page shows what it takes, to choose and
 change before **Save the template**: the name and an ID no template has, its model, fallback and
-reasoning, the skills attached to it, its SOUL.md and IDENTITY.md, and its repeating schedules
-with their messages. A skill the Agent wrote for itself starts unticked: a template that names it
+reasoning, the skills attached to it, its SOUL.md and IDENTITY.md, and its repeating schedules,
+each with its message in view and who set it, you or the Agent. A skill the Agent wrote for itself starts unticked: a template that names it
 keeps the Agent from rewriting it ([skills](skills.md)). So does a schedule it set for itself,
 since each Agent spawned from the template gets it as one you set, in your words. A role it was
 given keeps its words, without who added it to which Team and when; an Agent spawned from the
@@ -93,11 +93,14 @@ Team template, opens the list of them, which says so.
 A Team template is a roster: one Agent per slot, each from an Agent template, and the
 connections between them. Its page draws them as a Team's Connections map does: drag from one
 Agent to another to connect them, select a line to switch each direction, or choose **Table**;
-**Save** keeps the roster and where you placed each Agent. A Team's settings save the Team as a
-template: each Agent ticked there becomes an Agent template of its own, made from it as **Save as
-a template** makes one with what it ticks at first, named after the Agent (`<template>-<agent>`
-for an ID); one left unticked keeps the template it was spawned from, with its own model and
-reasoning (`bazilion team-template save <team> <template> --keep <agent>,…`). **Use this template** adds the Agents
+**Save** keeps the roster and where you placed each Agent. **Save as a template…** in a Team's
+settings opens a page that saves the Team as a template. Each Agent keeps the Agent template it
+was spawned from, with its own model and reasoning, unless you choose **A new template made from**
+it: then the page shows that template as **Save as a template** does, to choose and change, with
+`<template>-<agent>` for an ID. Nothing is saved until **Save the Team template**, which makes the
+Team template and the new Agent templates together, or none of them. From the CLI,
+`bazilion team-template save <team> <template> --new <agent>[=<id>],…` makes a new one of each
+Agent named, with what the page ticks at first. **Use this template** adds the Agents
 and connections to a new Team, which it asks a name and an ID for, as **Create a Team** does, or
 to one that exists ([team policy](team-policy.md)). **Export** in a template's **⋯** menu saves it
 as the JSON file `bazilion team-template export` prints; **Import…** at the top takes such a file

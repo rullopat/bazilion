@@ -32,7 +32,7 @@ import { agentTemplateScheduleCommand, scheduleSpec } from './agent-template-sch
 
 const templateArg = positional('Agent template id')
 
-function splitCsv(v: string | undefined): string[] | undefined {
+export function splitCsv(v: string | undefined): string[] | undefined {
   if (!v) return undefined
   const out = v
     .split(',')
@@ -310,6 +310,69 @@ const rmCmd = defineCommand({
   },
 })
 
+/**
+ * The template an Agent becomes with what the save page ticks at first: all its skills but those
+ * it wrote, its repeating schedules but those it set for itself, no BOOTSTRAP.md. Also what it
+ * left out, to say so.
+ */
+export function templateFromAgent(
+  draft: AgentAsTemplate,
+  choices: {
+    id: string
+    name?: string
+    skills?: string[]
+    schedules?: boolean
+    bootstrap?: boolean
+  },
+): { body: CreateProfileRequest; leftSkills: string[]; itsOwnSchedules: number } {
+  const skills =
+    choices.skills ?? draft.skills.filter((skill) => !skill.writtenByIt).map((skill) => skill.name)
+  // One it set for itself would reach each new Agent as yours: added by hand if wanted.
+  const schedules =
+    choices.schedules === false
+      ? []
+      : draft.schedules
+          .filter((schedule) => !schedule.setByIt)
+          .map(({ setByIt: _, ...schedule }) => schedule)
+  return {
+    body: {
+      id: choices.id,
+      name: choices.name ?? draft.name,
+      defaultModel: draft.defaultModel,
+      reasoningLevel: draft.reasoningLevel,
+      fallbackModel: draft.fallbackModel,
+      skillsMode: 'selected',
+      defaultSkills: skills,
+      soul: draft.files.soul,
+      identity: draft.files.identity,
+      // Omitted, the daemon writes the built-in one.
+      ...(choices.bootstrap ? {} : { bootstrap: null }),
+      schedules,
+    },
+    leftSkills: draft.skills.filter((skill) => !skills.includes(skill.name)).map((s) => s.name),
+    itsOwnSchedules: choices.schedules === false ? 0 : draft.schedules.length - schedules.length,
+  }
+}
+
+/** What a template made from an Agent left out, a line each. */
+export function leftOut(
+  draft: AgentAsTemplate,
+  made: { leftSkills: string[]; itsOwnSchedules: number },
+  templateId: string,
+): string[] {
+  return [
+    ...(made.leftSkills.length > 0 ? [`left out the skills: ${made.leftSkills.join(', ')}`] : []),
+    ...(made.itsOwnSchedules > 0
+      ? [
+          `left out ${made.itsOwnSchedules} schedule(s) ${draft.name} set for itself: add one with \`bazilion agent-template schedule add ${templateId}\``,
+        ]
+      : []),
+    ...(draft.onceSchedules > 0
+      ? [`left out ${draft.onceSchedules} one-time schedule(s): a template's schedules repeat`]
+      : []),
+  ]
+}
+
 const saveCmd = defineCommand({
   meta: {
     name: 'save',
@@ -339,46 +402,16 @@ const saveCmd = defineCommand({
   async run({ args }) {
     const client = createClient()
     const draft = await client.get<AgentAsTemplate>(apiPath('agents', args.agent, 'as-template'))
-    const skills =
-      args.skills === undefined
-        ? draft.skills.filter((skill) => !skill.writtenByIt).map((skill) => skill.name)
-        : (splitCsv(args.skills) ?? [])
-    // One it set for itself would reach each new Agent as yours: added by hand if wanted.
-    const schedules =
-      args.schedules === false
-        ? []
-        : draft.schedules
-            .filter((schedule) => !schedule.setByIt)
-            .map(({ setByIt: _, ...schedule }) => schedule)
-    const itsOwn = args.schedules === false ? 0 : draft.schedules.length - schedules.length
-    const body: CreateProfileRequest = {
+    const made = templateFromAgent(draft, {
       id: args.id,
-      name: args.name ?? draft.name,
-      defaultModel: draft.defaultModel,
-      reasoningLevel: draft.reasoningLevel,
-      fallbackModel: draft.fallbackModel,
-      skillsMode: 'selected',
-      defaultSkills: skills,
-      soul: draft.files.soul,
-      identity: draft.files.identity,
-      // Omitted, the daemon writes the built-in one.
-      ...(args.bootstrap ? {} : { bootstrap: null }),
-      schedules,
-    }
-    const profile = await client.post<Profile>('/api/profiles', body)
-    const left = draft.skills.filter((skill) => !skills.includes(skill.name)).map((s) => s.name)
+      ...(args.name !== undefined ? { name: args.name } : {}),
+      ...(args.skills !== undefined ? { skills: splitCsv(args.skills) ?? [] } : {}),
+      schedules: args.schedules !== false,
+      bootstrap: Boolean(args.bootstrap),
+    })
+    const profile = await client.post<Profile>('/api/profiles', made.body)
     console.log(`saved ${draft.name} as Agent template ${profile.id} at ${profile.dir}`)
-    if (left.length > 0) console.log(`left out the skills: ${left.join(', ')}`)
-    if (itsOwn > 0) {
-      console.log(
-        `left out ${itsOwn} schedule(s) ${draft.name} set for itself: add one with \`bazilion agent-template schedule add ${profile.id}\``,
-      )
-    }
-    if (draft.onceSchedules > 0) {
-      console.log(
-        `left out ${draft.onceSchedules} one-time schedule(s): a template's schedules repeat`,
-      )
-    }
+    for (const line of leftOut(draft, made, profile.id)) console.log(line)
   },
 })
 

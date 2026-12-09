@@ -345,6 +345,7 @@ function pages(): string[] {
     '/templates/agents/default',
     `/templates/agents/from/${ids.mira}`,
     '/templates/teams',
+    '/templates/teams/from/launch',
     '/config',
     '/config/about-you',
     '/config/tools',

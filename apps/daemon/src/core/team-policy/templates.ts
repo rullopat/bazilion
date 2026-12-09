@@ -1,4 +1,4 @@
-import { rmSync } from 'node:fs'
+import { existsSync, rmSync } from 'node:fs'
 import {
   type Agent,
   OUTSIDE_TEAM,
@@ -10,9 +10,10 @@ import { spawnAgent } from '../agent/spawn.ts'
 import { type BazilionDb, inTx } from '../db/client.ts'
 import { DomainError } from '../errors.ts'
 import type { Paths } from '../paths.ts'
-import { freeProfileId, templateFromAgent } from '../profile/from-agent.ts'
+import { type CreateProfileInput, createProfile } from '../profile/create.ts'
 import { validateSlug } from '../profile/validate.ts'
 import * as agentRepo from '../repos/agents.ts'
+import * as profileRepo from '../repos/profiles.ts'
 import * as teamPolicyRepo from '../repos/teamPolicies.ts'
 import * as teamRepo from '../repos/teams.ts'
 import * as teamTemplateRepo from '../repos/teamTemplates.ts'
@@ -117,15 +118,16 @@ export function spawnTeamTemplate(
 }
 
 /**
- * Capture a live Team (members, edges, mode, USER.md) as a new template. Each Agent gets an Agent
- * template made from it as it is (BAZ-140), named after it, unless it is in `keepTemplates`: then
- * its slot names the template it was spawned from, with its own model and reasoning.
+ * Capture a live Team (members, edges, mode, USER.md) as a new template. Each Agent's slot names the
+ * template it was spawned from, with its own model and reasoning, unless `newTemplates` holds a new
+ * Agent template made from it (BAZ-140): then the slot names that one, which holds its model and
+ * reasoning. The new templates are made with the Team template or not at all.
  */
 export function saveTeamAsTemplate(
   db: BazilionDb,
   paths: Paths,
   teamId: string,
-  input: { id: string; name: string; keepTemplates?: readonly string[] },
+  input: { id: string; name: string; newTemplates?: Readonly<Record<string, CreateProfileInput>> },
 ): TeamTemplate {
   const team = teamRepo.get(db, teamId, paths)
   const policy = teamPolicyRepo.get(db, teamId)
@@ -135,19 +137,34 @@ export function saveTeamAsTemplate(
   if (teamTemplateRepo.get(db, input.id)) {
     throw new DomainError(400, `team template already exists: ${input.id}`)
   }
-  const keep = new Set(input.keepTemplates ?? [])
-  const strangers = [...keep].filter((id) => !policy.members.some((agent) => agent.id === id))
+  const fresh = new Map(Object.entries(input.newTemplates ?? {}))
+  const strangers = [...fresh.keys()].filter(
+    (id) => !policy.members.some((agent) => agent.id === id),
+  )
   if (strangers.length > 0) {
     throw new DomainError(400, `not an Agent of ${team.name}: ${strangers.join(', ')}`)
+  }
+  const ids = [...fresh.values()].map((template) => template.id)
+  const twice = ids.filter((id, at) => ids.indexOf(id) !== at)
+  if (twice.length > 0) {
+    throw new DomainError(400, `two new Agent templates have the id ${twice[0]}`)
+  }
+  for (const template of fresh.values()) {
+    validateSlug(template.id)
+    if (profileRepo.get(db, template.id)) {
+      throw new DomainError(400, `profile already exists: ${template.id}`)
+    }
   }
   const position = new Map(policy.members.map((agent, index) => [agent.id, index]))
   const endpoint = (end: string): TeamTemplateEndpoint =>
     end === OUTSIDE_TEAM ? OUTSIDE_TEAM : (position.get(end) ?? -1)
+  // Only folders this save made are removed when it fails.
   const made: string[] = []
   try {
     return inTx(db, () => {
       const slots = policy.members.map((agent) => {
-        if (keep.has(agent.id)) {
+        const template = fresh.get(agent.id)
+        if (!template) {
           return {
             profileId: agent.profileId,
             agentName: agent.name,
@@ -155,11 +172,10 @@ export function saveTeamAsTemplate(
             reasoningLevel: agent.reasoningLevel,
           }
         }
-        const profile = templateFromAgent(db, paths, agent.id, {
-          id: freeProfileId(db, paths, `${input.id}-${agent.name}`),
-          name: agent.name,
-        })
-        made.push(profile.dir)
+        const dir = paths.profileDir(template.id)
+        const existed = existsSync(dir)
+        const profile = createProfile(db, paths, template)
+        if (!existed) made.push(dir)
         // The template holds its model and reasoning: the slot leaves them to it.
         return { profileId: profile.id, agentName: agent.name }
       })

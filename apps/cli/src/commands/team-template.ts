@@ -1,5 +1,7 @@
 import { readFileSync } from 'node:fs'
 import {
+  type AgentAsTemplate,
+  type CreateProfileRequest,
   type SaveTeamAsTemplateRequest,
   type SpawnTeamTemplateRequest,
   type SpawnTeamTemplateResponse,
@@ -25,6 +27,7 @@ import {
 } from '../command-helpers.ts'
 import { UsageError } from '../errors.ts'
 import { leaveAboutYouOut } from '../team-about-you.ts'
+import { leftOut, splitCsv, templateFromAgent } from './agent-template.ts'
 import { edgeMaySend } from './team-policy.ts'
 
 const templateArg = positional('Template id')
@@ -242,56 +245,75 @@ const save = defineCommand({
   meta: {
     name: 'save',
     description:
-      'Save a live Team as a new template: its Agents as they are (an Agent template each), edges, mode, notes about you and whether it reads About you',
+      'Save a live Team as a new template: its Agents, each on the Agent template it was spawned from unless --new names it, edges, mode, notes about you and whether it reads About you',
   },
   args: {
     team: teamArg,
     id: positional('New template id'),
     name: { type: 'string', description: 'Display name (defaults to the id)' },
-    keep: {
+    new: {
       type: 'string',
       description:
-        'Agents, by name or id and comma-separated, whose slot names the template they were spawned from instead of a new one',
+        'Agents, comma-separated, each saved as a new Agent template as it is now (as `agent-template save` makes one) for its slot: <agent>[=<template id>], by name or id; the id defaults to <id>-<agent>',
     },
   },
   async run({ args }) {
     const client = createClient()
-    const keep =
-      args.keep
-        ?.split(',')
-        .map((entry) => entry.trim())
-        .filter(Boolean) ?? []
-    let keepTemplates: string[] | undefined
-    if (keep.length > 0) {
+    const asked = splitCsv(args.new) ?? []
+    const newTemplates: Record<string, CreateProfileRequest> = {}
+    const notes: string[] = []
+    if (asked.length > 0) {
       const { members } = await client.get<TeamPolicy>(apiPath('teams', args.team, 'policy'))
-      keepTemplates = keep.map((given) => {
+      for (const entry of asked) {
+        const [given = '', templateId] = entry.split('=').map((part) => part.trim())
         const lower = given.toLowerCase()
         const found = members.filter(
           (agent) => agent.id === given || agent.name.toLowerCase() === lower,
         )
         if (found.length !== 1) {
           throw new UsageError(
-            `--keep: ${given} is ${found.length === 0 ? 'not' : 'more than one'} Agent of ${args.team}`,
+            `--new: ${given} is ${found.length === 0 ? 'not' : 'more than one'} Agent of ${args.team}`,
           )
         }
-        return (found[0] as (typeof members)[number]).id
-      })
+        const agent = found[0] as (typeof members)[number]
+        const draft = await client.get<AgentAsTemplate>(apiPath('agents', agent.id, 'as-template'))
+        const id = templateId || `${args.id}-${slug(agent.name)}`
+        const made = templateFromAgent(draft, { id })
+        newTemplates[agent.id] = made.body
+        notes.push(...leftOut(draft, made, id).map((line) => `  ${agent.name}: ${line}`))
+      }
     }
     const body: SaveTeamAsTemplateRequest = {
       id: args.id,
       name: args.name ?? args.id,
-      ...(keepTemplates ? { keepTemplates } : {}),
+      ...(asked.length > 0 ? { newTemplates } : {}),
     }
     const saved = await client.post<TeamTemplate>(
       apiPath('teams', args.team, 'policy', 'save-as-template'),
       body,
     )
+    const made = new Set(Object.values(newTemplates).map((template) => template.id))
     console.log(`saved Team ${args.team} as template ${saved.id} (${saved.slots.length} slots)`)
     for (const slot of saved.slots) {
-      console.log(`  ${slot.agentName}\tfrom Agent template ${slot.profileId}`)
+      console.log(
+        `  ${slot.agentName}\t${made.has(slot.profileId) ? 'new' : 'from'} Agent template ${slot.profileId}`,
+      )
     }
+    for (const line of notes) console.log(line)
   },
 })
+
+/** A name as a template id takes it: lower case, what an id cannot hold made a hyphen. */
+function slug(name: string): string {
+  return (
+    name
+      .normalize('NFKD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '') || 'agent'
+  )
+}
 
 export const teamTemplateCommand = defineCommand({
   meta: { name: 'team-template', description: 'Reusable Team rosters with their allow edges' },

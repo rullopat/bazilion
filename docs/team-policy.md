@@ -116,7 +116,7 @@ This is separate from policy, which says who may message whom.
 | See the exchanges that stopped | `bazilion inbox stopped <agent>` | An Agent's mailbox: **Stopped exchanges** |
 | Manage templates | `bazilion team-template list\|show\|create\|export\|import\|rm` | Manage → Team templates; **Export** in a template's menu, **Import…** at the top |
 | Use a template for a Team | `bazilion team-template spawn <template> <team> [--name <name>]` | **Use** on Team templates, or **Use this template** on its page |
-| Save a Team as a template, an Agent template made of each Agent but those kept | `bazilion team-template save <team> <template> [--keep <agent>,…]` | Team tab → Settings → Save as a Team template, unticking the Agents kept |
+| Save a Team as a template, with a new Agent template for the Agents named | `bazilion team-template save <team> <template> [--new <agent>[=<id>],…]` | Team tab → Settings → **Save as a template…**, choosing **A new template made from** an Agent |
 
 On the map every Agent is a node with what it is doing, and every pair that is connected or that
 talked is one line: an arrowhead for each allowed direction (a full one for any message, an open
@@ -128,7 +128,8 @@ and selects its pair. Changes apply when you press **Save**. Where you drag the 
 remembered in the browser. `bazilion team policy show` says of each edge what it may send.
 
 HTTP: `GET` and `PATCH /api/teams/:id/policy`, `POST /api/teams/:id/policy/save-as-template`
-(`keepTemplates`: the Agents whose slot names the template they were spawned from),
+(`newTemplates`: a new Agent template, as `POST /api/profiles` takes one, for each Agent whose
+slot names it, made with the Team template or not at all),
 `GET /api/teams/:id/messages`, `GET /api/teams/:id/exchanges`, `POST /api/exchanges/:id/stop`,
 and `/api/team-templates` (`GET`, `POST`, `PUT /:id`,
 `DELETE /:id`, `POST /:id/spawn`).

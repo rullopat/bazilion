@@ -6,21 +6,17 @@ import {
   type AgentAsTemplate,
   type CreateProfileRequest,
   type FileContentResponse,
-  isReasoningLevel,
   type ListTemplateSchedulesResponse,
   PROFILE_FILES,
   type ProfileFileName,
   type ProfileSummary,
   type ProfileTemplates,
   type PutFileRequest,
-  type SkillsMode,
   type TemplateScheduleResponse,
   type UpdateProfileRequest,
   type UpdateTemplateScheduleRequest,
 } from '@bazilion/api-types'
 import type { Context } from 'hono'
-import { DomainError } from '../core/errors.ts'
-import { storedFallback } from '../core/fallback.ts'
 import {
   agentAsTemplate,
   agentRepo,
@@ -34,8 +30,14 @@ import {
   profileTriggerRepo,
   updateProfile,
 } from '../core/index.ts'
-import type { TemplateScheduleFields } from '../core/repos/profileTriggers.ts'
 import { getCtx } from '../lib/ctx.ts'
+import {
+  modelChoices,
+  profileInput,
+  scheduleFields,
+  stringList,
+  toSkillsMode,
+} from '../lib/profile-input.ts'
 import { repeatingTiming } from '../lib/trigger-timing.ts'
 import { jsonBody, newRouter, routeAgent } from './http.ts'
 
@@ -65,85 +67,13 @@ profilesRouter.get('/_/templates', (c) =>
   } satisfies ProfileTemplates),
 )
 
-function toSkillsMode(v: unknown): SkillsMode | undefined {
-  return v === 'all' || v === 'selected' ? v : undefined
-}
-
-function stringList(v: unknown): string[] | undefined {
-  return Array.isArray(v) ? v.filter((s): s is string => typeof s === 'string') : undefined
-}
-
-/** A schedule for a template from a request body, every field checked; a 400 says what is wrong. */
-function scheduleFields(raw: unknown): TemplateScheduleFields {
-  const body = (raw ?? {}) as Record<string, unknown>
-  if (typeof body.message !== 'string' || !body.message.trim()) {
-    throw new DomainError(400, 'A schedule needs the message its Agent gets.')
-  }
-  for (const key of ['enabled', 'notify'] as const) {
-    if (body[key] !== undefined && typeof body[key] !== 'boolean') {
-      throw new DomainError(400, `${key} is true or false`)
-    }
-  }
-  return {
-    ...repeatingTiming(body),
-    message: body.message,
-    ...(body.enabled === false ? { enabled: false } : {}),
-    ...(body.notify === false ? { notify: false } : {}),
-  }
-}
-
-/** The reasoning level and fallback a body names, checked; absent ones are left out. */
-function modelChoices(body: {
-  reasoningLevel?: unknown
-  fallbackModel?: unknown
-}): Pick<UpdateProfileRequest, 'reasoningLevel' | 'fallbackModel'> {
-  if (body.reasoningLevel !== undefined && !isReasoningLevel(body.reasoningLevel)) {
-    throw new DomainError(400, `invalid reasoningLevel: ${String(body.reasoningLevel)}`)
-  }
-  const fallback = body.fallbackModel === undefined ? undefined : storedFallback(body.fallbackModel)
-  if (fallback && 'problem' in fallback) throw new DomainError(400, fallback.problem)
-  return {
-    ...(body.reasoningLevel !== undefined ? { reasoningLevel: body.reasoningLevel } : {}),
-    ...(fallback ? { fallbackModel: fallback.value } : {}),
-  }
-}
-
 profilesRouter.post('/', async (c) => {
   const body = await jsonBody<CreateProfileRequest>(c)
   if (!body) return c.json({ error: 'invalid JSON body' }, 400)
-  const { id, defaultModel } = body
-  if (typeof id !== 'string' || !id || typeof defaultModel !== 'string' || !defaultModel) {
-    return c.json({ error: 'id and defaultModel are required' }, 400)
-  }
-
-  // BOOTSTRAP.md: a non-empty string overrides, `null` skips the file, and omitting it lets
-  // createProfile write the default.
-  const templates: { soul?: string; identity?: string; bootstrap?: string | null } = {}
-  if (typeof body.soul === 'string' && body.soul) templates.soul = body.soul
-  if (typeof body.identity === 'string' && body.identity) templates.identity = body.identity
-  if (body.bootstrap === null) templates.bootstrap = null
-  else if (typeof body.bootstrap === 'string' && body.bootstrap)
-    templates.bootstrap = body.bootstrap
-
-  if (body.schedules !== undefined && !Array.isArray(body.schedules)) {
-    return c.json({ error: 'schedules is a list' }, 400)
-  }
   // Every part is checked before anything is written.
-  const schedules = (body.schedules ?? []).map(scheduleFields)
-  const choices = modelChoices(body)
-
+  const input = profileInput(body)
   const { db, paths } = getCtx()
-  const profile = createProfile(db, paths, {
-    id,
-    name: typeof body.name === 'string' ? body.name : undefined,
-    defaultModel,
-    skillsMode: toSkillsMode(body.skillsMode) ?? 'selected',
-    defaultSkills: stringList(body.defaultSkills),
-    ...choices,
-    schedules,
-    ...(Object.keys(templates).length > 0 ? { templates } : {}),
-  })
-  return c.json(profile, 201)
+  return c.json(createProfile(db, paths, input), 201)
 })
 
 profilesRouter.get('/:id', (c) => c.json(loadProfile(getCtx().db, c.req.param('id'))))
