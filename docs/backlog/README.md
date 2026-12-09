@@ -31,10 +31,10 @@ shipped in 0.75.0. On 2026-12-08 three more joined it, one release each before t
 Setup → Models by what Agents can do, with a fallback model (BAZ-127, BAZ-128, shipped in
 0.85.0), files shown as what they are (BAZ-129, shipped in 0.86.0) and a Markdown editor
 (BAZ-130, shipped in 0.87.0), then on 2026-12-09 a viewer that fills the screen and goes from
-one file to the next (BAZ-139, shipped in 0.88.0). On 2026-12-08 brought what comes after 1.0: views beside the chat (BAZ-131), a terminal for you and for
-Agents (BAZ-132), and Bazilion as a building block for custom solutions (BAZ-134, MIT always),
-with packages, a public API, events, an MCP server and many Bazilions run from one place
-(BAZ-133, BAZ-135 to BAZ-138).
+one file to the next (BAZ-139, shipped in 0.88.0). What comes after 1.0 was drafted on
+2026-12-08: views beside the chat (BAZ-131), a terminal for you and for Agents (BAZ-132), and
+Bazilion as a building block for custom solutions (BAZ-134, MIT always), with packages, a public
+API, events, an MCP server and many Bazilions run from one place (BAZ-133, BAZ-135 to BAZ-138).
 
 | ID | Story | Release |
 | --- | --- | --- |

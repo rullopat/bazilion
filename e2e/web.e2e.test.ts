@@ -1492,6 +1492,50 @@ test('a reader at the end stays there while a long reply is written, and is offe
   })
 })
 
+test('typing lines in the chat box moves the conversation only to keep its end in sight', async () => {
+  await withWriter('Typist', async ({ session, page, log, way, say }) => {
+    await say('Write the plan out at length.')
+    await pw(log).toContainText('That is the whole plan.', { timeout: 60_000 })
+    await pw(log).toHaveAttribute('aria-busy', 'false', { timeout: 20_000 })
+    await pw.poll(() => page.evaluate(LEFT), { timeout: 5_000 }).toBeLessThan(2)
+    // Every move of the conversation from here, in every frame and at every scroll event: the box
+    // growing a line may take it down to keep the end in sight, and nothing may take it up (the
+    // box was measured folded to one line, which made the conversation taller for a moment and
+    // pulled it up from the end, at every key).
+    await page.evaluate(`(() => {
+      const log = document.querySelector('[role="log"]')
+      const seen = (window.__typed = { moves: 0, ups: 0, last: log.scrollTop })
+      const look = () => {
+        if (log.scrollTop < seen.last - 1) seen.ups++
+        if (log.scrollTop > seen.last + 1) seen.moves++
+        seen.last = log.scrollTop
+      }
+      log.addEventListener('scroll', look)
+      const frame = () => {
+        look()
+        requestAnimationFrame(frame)
+      }
+      frame()
+    })()`)
+    const box = page.getByPlaceholder('Message Typist')
+    await box.click()
+    for (const [n, line] of ['One line', 'and a second', 'a third', 'and a fourth one'].entries()) {
+      if (n > 0) await box.press('Shift+Enter')
+      await box.pressSequentially(line, { delay: 20 })
+    }
+    // The box grew to four lines, and the page has drawn what that did.
+    expect(await box.evaluate((field) => field.clientHeight)).toBeGreaterThan(80)
+    await page.waitForTimeout(300)
+    const seen = (await page.evaluate('window.__typed')) as { moves: number; ups: number }
+    // Taken down as the box grew, and never up.
+    expect(seen.moves).toBeGreaterThan(0)
+    expect(seen.ups).toBe(0)
+    expect(await page.evaluate(LEFT)).toBeLessThan(2)
+    await pw(way).toHaveCount(0)
+    expect(session.problems).toEqual([])
+  })
+})
+
 test('a reader who goes up while a reply is written is not taken back down, and is offered the way', async () => {
   await withWriter('Copyist', async ({ session, page, log, way, say }) => {
     await say('Write the plan out three times.')
@@ -3028,9 +3072,51 @@ test('a conversation compacted more than once opens at what the latest compactio
     await instance.chat(ledger.id, 'One more note: the harbour opens at six.')
     const toTheNew = page.getByRole('button', { name: /new messages?$/ })
     await pw(toTheNew).toHaveText('2 new messages', { timeout: 10_000 })
+    // Where the conversation goes from the click on: this step has failed now and then on Linux
+    // CI, and once in 60 runs here with the page's processor slowed 4 times, with the message out
+    // of the window though in the conversation's view, at its end. A failure says what it saw.
+    await page.evaluate(`(() => {
+      const el = document.querySelector('[role="log"]')
+      const seen = (window.__went = [])
+      const at = () => Math.round(el.scrollTop) + '/' + (el.scrollHeight - el.clientHeight)
+      el.addEventListener('scroll', () => seen.push('scroll ' + at()))
+      new ResizeObserver(() => seen.push('size ' + el.clientHeight + 'x' + el.scrollHeight + ' ' + at()))
+        .observe(el.firstElementChild ?? el)
+    })()`)
+    const sinceClick: string[] = []
+    page.on('request', (request) =>
+      sinceClick.push(`${request.method()} ${new URL(request.url()).pathname}`),
+    )
     await toTheNew.click()
     await pw(tail.nth(had)).toContainText('the harbour opens at six')
-    await pw(tail.nth(had)).toBeInViewport()
+    try {
+      await pw(tail.nth(had)).toBeInViewport()
+    } catch (error) {
+      const state = await page.evaluate(`(() => {
+        const el = document.querySelector('[role="log"]')
+        const message = el.querySelectorAll('[data-tail] [data-message]')[${had}]
+        return {
+          scroll: Math.round(el.scrollTop) + ' of ' + (el.scrollHeight - el.clientHeight) + ', view ' + el.clientHeight,
+          message: message ? Math.round(message.getBoundingClientRect().top - el.getBoundingClientRect().top) : null,
+          messages: el.querySelectorAll('[data-tail] [data-message]').length,
+          earlier: [...el.querySelectorAll('[data-earlier] button[aria-expanded]')].map((b) => b.getAttribute('aria-expanded')),
+          anchor: el.style.overflowAnchor,
+          window: innerWidth + 'x' + innerHeight + ' scrolled ' + scrollX + ',' + scrollY,
+          logInWindow: JSON.stringify(el.getBoundingClientRect()),
+          messageInWindow: message ? JSON.stringify(message.getBoundingClientRect()) : null,
+          scrolledAbove: (() => {
+            const out = []
+            for (let at = el.parentElement; at; at = at.parentElement)
+              if (at.scrollTop || at.scrollLeft) out.push(at.tagName + '.' + at.className.slice(0, 60) + ' ' + at.scrollTop + ',' + at.scrollLeft)
+            return out
+          })(),
+          went: window.__went.slice(-40),
+        }
+      })()`)
+      throw new Error(
+        `${(error as Error).message}\n${JSON.stringify({ state, sinceClick }, null, 1)}`,
+      )
+    }
     await pw(toTheNew).toHaveCount(0)
 
     // A turn from this page says how many messages the conversation holds up to the page's last
