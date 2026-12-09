@@ -845,6 +845,8 @@ const SHIPPED_MIGRATIONS: Record<string, string> = {
     '8522e528c8a2fa182c200af2b397a78f5cabbe834151c4ad75ecec0bf2b21acc',
   // 0.86.0: saved results are files in the home.
   '016-results-in-files.sql': 'c1cac472e444f316bcadff38fb9098730c0f211529cb04f046725209fb203f38',
+  // 0.89.0: templates hold reasoning, a fallback and schedules.
+  '017-templates-as-agents.sql': '3577b922419c92629d285185db453d700251a11bc7fdd6fd7b896018ef4b64ee',
 }
 
 test('migrations that releases shipped are unchanged', () => {
