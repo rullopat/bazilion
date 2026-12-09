@@ -236,7 +236,10 @@ test('a PDF you send is a tile in your message that opens in the viewer and down
   )
   await composer.press('Enter')
   await pw(log.getByText('read what I sent, again')).toBeVisible()
-  await pw(log).toContainText('I read it.')
+  // The edited message's own answer, and the turn over: the answer before it said the same, and a
+  // turn still running refuses the next test's message.
+  await pw(log.locator('[data-message]').last()).toContainText('I read it.', { timeout: 60_000 })
+  await pw(log).toHaveAttribute('aria-busy', 'false', { timeout: 60_000 })
   await pw(log.locator('figure').filter({ hasText: 'brief.pdf' })).toHaveCount(1)
   expect(session.problems).toEqual([])
 })
