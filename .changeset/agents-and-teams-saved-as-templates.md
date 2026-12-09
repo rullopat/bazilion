@@ -6,4 +6,4 @@ Added: **an Agent or a Team saved as a template, as it has become**. **Save as a
 
 Added: Agent templates hold a fallback model, a reasoning level and schedules, which every Agent spawned from them starts with: the Settings card and a Schedules card on the template's page, `--fallback-model` and `--reasoning` on `agent-template create` and `edit`, and `bazilion agent-template schedule add|edit|list|rm|enable|disable|notify`. A template's schedules repeat: a one-time one is tied to its date.
 
-Fixed: Bazilion told to stop while an update was being installed could wait for as long as a process npm was starting at that moment ran, since that process missed the stop and held npm's output open. Once npm has ended, what is left of it is ended too.
+Fixed: Bazilion told to stop while npm installed an update could wait for a process npm was starting at that moment, which missed the stop: with npm's `foreground-scripts` on, an install script runs with npm's output and kept it open. Once npm has ended after a stop, what is left of it is ended too.
