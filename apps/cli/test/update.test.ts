@@ -67,8 +67,9 @@ function installed(version: string): Install {
 prefix="$4"
 version="\${8#bazilion@}"
 if [ "$version" = 0.0.0 ]; then echo "npm error 404 no such release" >&2; exit 1; fi
-# A download that takes long: it ends when npm is told to stop.
-if [ "$version" = 9.9.9 ]; then touch "$prefix.started"; sleep 30 & wait $!; fi
+# A download that takes long: it ends when npm is told to stop. The mark comes once it runs: a stop
+# while the shell was still starting it could miss it, and it would hold npm's output for 30 s.
+if [ "$version" = 9.9.9 ]; then sleep 30 & touch "$prefix.started"; wait $!; fi
 mkdir -p "$prefix/lib/node_modules/bazilion/dist"
 [ "$version" = 0.0.1 ] || printf '%s' "$version" > "$prefix/lib/node_modules/bazilion/dist/cli.js"
 echo "added 1 package"
