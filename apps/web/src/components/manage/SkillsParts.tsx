@@ -15,7 +15,8 @@ import { Button } from '../Button'
 import { ConfirmDialog } from '../ConfirmDialog'
 import { Dialog, DialogActions } from '../Dialog'
 import { UnsavedChangesGuard } from '../UnsavedChangesGuard'
-import { CheckboxRow, ChoiceCards, FileDrop, TextAreaField, TextField } from '../ui/form'
+import { CheckboxRow, ChoiceCards, FileDrop, TextField } from '../ui/form'
+import { MarkdownEditor } from '../ui/MarkdownEditor'
 import { Notice } from '../ui/parts'
 
 /** A scan's findings, one to a line: what it found, and where. */
@@ -365,11 +366,10 @@ export function SkillDialog({
                 back.
               </Notice>
             )}
-            <TextAreaField
+            <MarkdownEditor
               label="SKILL.md"
               value={content}
               rows={18}
-              mono
               disabled={busy}
               hint="Its name and description between the --- lines, then the instructions. Markdown."
               onChange={setContent}

@@ -205,13 +205,35 @@ opening one shows its conversation at that message, marked for a moment
 
 | Keys | |
 | --- | --- |
-| ⌘K or Ctrl+K | Jump to |
+| ⌘K or Ctrl+K | Jump to (in a [Markdown editor](#writing-markdown), a link) |
 | `?` | The list of shortcuts |
 | `/` | Write to the open Agent |
 | ⌥↓ ⌥↑, or Alt+↓ Alt+↑ | The next or previous Agent in the list |
 | ⌘. or Ctrl+. | Show or hide the side panel |
 
 The keys without ⌘ or Ctrl wait while you type in a field or a list or menu is open.
+
+## Writing Markdown
+
+About you, a Team's notes, its memory notes, a skill's `SKILL.md` and an Agent template's files
+are written in one editor. It edits the Markdown itself, so what is saved is what you typed:
+nothing is rewritten on the way, which matters because Agents read these files as written.
+
+- **The toolbar**: heading (`#`, then `##`, `###`, then plain text again), bold, italic,
+  bulleted, numbered and check lists, link, quote and code (a block when the selection spans
+  lines). Bold, italic, code, the lists and quote take their marks off when pressed again.
+- **Keys**: ⌘B or Ctrl+B bold, ⌘I or Ctrl+I italic, ⌘K or Ctrl+K a link (there, not Jump to),
+  ⌘F or Ctrl+F find and replace. Enter goes on with a list; Tab puts an item under the one
+  above it and Shift+Tab takes it back; elsewhere Tab indents. **Escape then Tab** leaves the
+  text. In a dialog the first Escape is the editor's and the next closes the dialog.
+- **Pasting an address over selected words** makes them a link.
+- **Write, Split and Preview**: the preview is drawn as messages are in the chat. Where there is
+  no room for two columns (a phone, a narrow side panel), Split shows the text alone.
+- **The outline** (its button beside Write) lists the headings; picking one goes to it.
+- The editor grows with its text and the page scrolls; it never scrolls inside a small box.
+
+Its code is fetched only by a page that shows it. Should it fail to load, a plain text box takes
+its place, and the text can still be written and saved.
 
 ## The browser tab
 

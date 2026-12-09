@@ -18,7 +18,7 @@ const alt = (mac: boolean) => (mac ? '⌥' : 'Alt')
 export const SHORTCUTS: readonly Shortcut[] = [
   {
     keys: (mac) => [mod(mac), 'K'],
-    does: 'Jump to an Agent, a Team or a page, or run an action',
+    does: 'Jump to an Agent, a Team or a page, or run an action (in a Markdown editor: a link)',
     where: 'everywhere',
   },
   { keys: () => ['?'], does: 'Show these shortcuts', where: 'everywhere' },

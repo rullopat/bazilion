@@ -14,6 +14,7 @@ import { cn } from '../../lib/utils'
 import { Button } from '../Button'
 import { ModelMenu } from '../ModelMenu'
 import { SaveBar, saveStatus, TextField } from '../ui/form'
+import { MarkdownEditor } from '../ui/MarkdownEditor'
 import { CardForm, CardToolbar, SetupCard } from '../ui/parts'
 import { type FileKey, SkillsChoice, TEMPLATE_FILES } from './AgentTemplateParts'
 
@@ -343,17 +344,16 @@ export function TemplateFilesCard({
             file && (
               <>
                 <p className="m-0 text-sm text-muted-foreground">{file.hint}</p>
-                <textarea
+                <MarkdownEditor
                   key={file.key}
-                  // biome-ignore lint/a11y/noAutofocus: it appears in place of the button pressed to add it.
+                  label={`${file.name} contents`}
+                  hideLabel
+                  // It appears in place of the button pressed to add it.
                   autoFocus={added === file.key}
-                  aria-label={`${file.name} contents`}
                   value={content ?? ''}
                   disabled={busy}
-                  spellCheck={false}
                   rows={22}
-                  onChange={(event) => edit(file.key, event.target.value)}
-                  className="min-h-[18rem] resize-y font-mono text-sm leading-[1.6]"
+                  onChange={(value) => edit(file.key, value)}
                 />
               </>
             )

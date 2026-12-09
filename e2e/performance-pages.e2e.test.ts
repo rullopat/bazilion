@@ -578,6 +578,37 @@ test("an Agent template's form draws nothing of its models and skills while its 
   expect(session.problems).toEqual([])
 })
 
+test("typing in a long SOUL.md draws nothing of the template's models and skills (BAZ-130)", async () => {
+  const soulPath = '/api/profiles/default/files/SOUL.md'
+  const { content: before } = await instance.api<{ content: string }>(soulPath)
+  // A SOUL.md grown long: many rules, each a heading and its words.
+  const soul = Array.from({ length: 300 }, (_, n) => `## Rule ${n + 1}\n\n${phrase(40, n)}\n`)
+  await instance.api(soulPath, { method: 'PUT', body: { content: soul.join('\n') } })
+  try {
+    const session = await open()
+    const page = session.page
+    await session.go('/templates/agents/default', 2500)
+    const settings = 'section[aria-labelledby="template-settings"]'
+    await page.locator(settings).getByRole('radio', { name: 'Chosen skills' }).check()
+    await pw(page.locator(`${settings} input[type="checkbox"]`).nth(40)).toBeAttached()
+    const choices = await count(page, `${settings} input[type="checkbox"]`)
+    const text = page.getByRole('textbox', { name: 'SOUL.md contents' })
+    await pw(text).toBeVisible()
+    await text.click()
+    await page.keyboard.press('ControlOrMeta+End')
+    const words = ' Keep it short.'
+    const typing = await measure(page, () => page.keyboard.type(words, { delay: 25 }), [settings])
+    expectNotRedrawn('Agent template', 'typing in a long SOUL.md', choices, settings, typing, {
+      times: words.length,
+    })
+    // Written, not previewed: no Markdown is drawn while the keys go in.
+    expect(typing.parsed).toBe(0)
+    expect(session.problems).toEqual([])
+  } finally {
+    await instance.api(soulPath, { method: 'PUT', body: { content: before } })
+  }
+})
+
 test("an Agent's secrets and skills sheets draw only the row that changes", async () => {
   const agent = agentOf(5, 3)
   const SECRETS = 60
