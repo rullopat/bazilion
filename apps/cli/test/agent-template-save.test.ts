@@ -1,5 +1,5 @@
 // BAZ-140 from the command line: an Agent saved as a template, a template's schedules, and a Team
-// saved with an Agent template made of each Agent but those it keeps.
+// saved with a new Agent template only for the Agents it names.
 
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -151,25 +151,32 @@ test("a template's schedules are added, changed, paused and deleted, and none is
   expect(await ok(['agent-template', 'schedule', 'list', 'p'])).toContain('(no schedules)')
 })
 
-test('a Team saved as a template makes an Agent template of each Agent but those it keeps', async () => {
+test('a Team saved as a template makes a new Agent template only for the Agents it names', async () => {
   await ok(['agent-template', 'create', 'p', '--model', 'lmstudio:test-model'])
   await spawn('Lead')
   await spawn('Helper')
 
-  const stranger = await server.cli([
+  const stranger = await server.cli(['team-template', 'save', 'default', 'desk', '--new', 'Nobody'])
+  expect(stranger.exitCode).not.toBe(0)
+  expect(stranger.stderr).toContain('--new: Nobody is not Agent of default')
+
+  // As it is: nothing new is made.
+  const plain = await ok(['team-template', 'save', 'default', 'plain'])
+  expect(plain).toMatch(/Lead\tfrom Agent template p\n/)
+  expect(plain).toMatch(/Helper\tfrom Agent template p\n/)
+  expect(await ok(['agent-template', 'list'])).not.toContain('plain-')
+
+  const saved = await ok([
     'team-template',
     'save',
     'default',
     'desk',
-    '--keep',
-    'Nobody',
+    '--new',
+    'lead,Helper=desk-helper',
   ])
-  expect(stranger.exitCode).not.toBe(0)
-  expect(stranger.stderr).toContain('--keep: Nobody is not Agent of default')
-
-  const saved = await ok(['team-template', 'save', 'default', 'desk', '--keep', 'helper'])
   expect(saved).toContain('saved Team default as template desk (2 slots)')
-  expect(saved).toMatch(/Lead\tfrom Agent template desk-lead\n/)
-  expect(saved).toMatch(/Helper\tfrom Agent template p\n/)
+  expect(saved).toMatch(/Lead\tnew Agent template desk-lead\n/)
+  expect(saved).toMatch(/Helper\tnew Agent template desk-helper\n/)
   expect(await ok(['agent-template', 'show', 'desk-lead'])).toMatch(/name:\s+Lead/)
+  expect(await ok(['agent-template', 'show', 'desk-helper'])).toMatch(/bootstrap: no/)
 })

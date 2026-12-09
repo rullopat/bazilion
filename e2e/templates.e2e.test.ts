@@ -1,10 +1,12 @@
 // BAZ-140 in a real browser on the built package: an Agent saved as a template from its panel,
 // with its parts chosen and edited first; a template's schedules, fallback and reasoning on its
-// page; a Team saved as a template with an Agent template made of each Agent it ticks.
+// page; a Team saved as a template, with a new Agent template only for an Agent it asks one of,
+// and nothing saved before it is.
 
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { expect as pw } from '@playwright/test'
 import type { Browser } from 'playwright'
 import { afterAll, afterEach, beforeAll, expect, test } from 'vitest'
@@ -61,6 +63,17 @@ beforeAll(async () => {
   await instance.api(triggers, {
     body: { kind: 'once', runAt: Date.now() + 7 * 86_400_000, message: 'Next week' },
   })
+  // One Ravi set for itself, as its schedule tools would.
+  const own = await instance.api<{ trigger: { id: string } }>(triggers, {
+    body: { kind: 'interval', intervalSec: 3600, message: 'Tidy the harbour notes' },
+  })
+  const db = new DatabaseSync(join(instance.home, 'bazilion.db'))
+  try {
+    db.exec('PRAGMA busy_timeout = 5000')
+    db.prepare("UPDATE agent_triggers SET set_by = 'agent' WHERE id = ?").run(own.trigger.id)
+  } finally {
+    db.close()
+  }
 })
 
 afterEach(async () => {
@@ -97,6 +110,12 @@ test('an Agent is saved as a template from its panel, its parts chosen and edite
   await pw(skill).toBeChecked()
   const schedule = page.getByRole('checkbox', { name: 'Weekdays at 09:00', exact: true })
   await pw(schedule).toBeChecked()
+  // One Ravi set for itself starts unticked, its message in view, and says who set it.
+  const schedulesCard = page.locator('section[aria-labelledby="from-agent-schedules"]')
+  await pw(page.getByRole('checkbox', { name: 'Every hour', exact: true })).not.toBeChecked()
+  await pw(schedulesCard).toContainText('Tidy the harbour notes')
+  await pw(schedulesCard.getByText('Set by Ravi itself')).toBeVisible()
+  await pw(schedulesCard.getByText('Set by you')).toBeVisible()
   await pw(page.getByText('Ravi’s one-time schedule is not offered')).toBeVisible()
   await pw(
     page.getByRole('checkbox', {
@@ -151,7 +170,11 @@ test('an Agent is saved as a template from its panel, its parts chosen and edite
   const kept = await instance.api<{ triggers: Array<{ message: string }> }>(
     `/api/agents/${ravi.id}/triggers`,
   )
-  expect(kept.triggers.map((trigger) => trigger.message)).toEqual(['Morning check', 'Next week'])
+  expect(kept.triggers.map((trigger) => trigger.message)).toEqual([
+    'Morning check',
+    'Next week',
+    'Tidy the harbour notes',
+  ])
   expect(session.problems).toEqual([])
 })
 
@@ -216,22 +239,54 @@ test("a template's schedules, fallback and reasoning are changed on its page", a
   expect(session.problems).toEqual([])
 })
 
-test('a Team saved as a template makes an Agent template of each Agent it ticks', async () => {
+test('a Team saved as a template makes a new Agent template only for an Agent asked, and only on Save', async () => {
   const session = await open()
   const { page } = session
   await session.go(`/?team=${TEAM}&section=settings`)
-  const card = page.locator('section[aria-labelledby="team-save-template"]')
-  const keepLina = card.getByRole('checkbox', { name: /^Lina/ })
-  await pw(
-    card.getByRole('checkbox', { name: /^Ravi · a new template made from it/ }),
-  ).toBeChecked()
-  await keepLina.uncheck()
-  await pw(keepLina).toHaveAccessibleName(/Lina · the default template/i)
-  expect(await accessibilityProblems(page, "a Team's settings")).toEqual([])
-  await card.getByRole('textbox', { name: 'Template name' }).fill('Harbour crew')
-  await card.getByRole('button', { name: 'Save as a template' }).click()
-  await pw(page).toHaveURL(/\/templates\/teams\/harbour-crew$/)
+  await page
+    .locator('section[aria-labelledby="team-save-template"]')
+    .getByRole('link', { name: 'Save as a template…' })
+    .click()
+  await pw(page).toHaveURL(new RegExp(`/templates/teams/from/${TEAM}$`))
+  await pw(page.getByRole('heading', { name: 'Save Boats as a template' })).toBeVisible()
 
+  // Each Agent stays on the template it was spawned from unless asked otherwise.
+  const ravis = page.getByRole('region', { name: 'Ravi', exact: true })
+  const linas = page.getByRole('region', { name: 'Lina', exact: true })
+  await pw(linas.getByRole('radio', { name: /^The .+ template/ })).toBeChecked()
+  await pw(ravis.getByRole('radio', { name: /^The .+ template/ })).toBeChecked()
+  await pw(ravis.getByRole('textbox', { name: 'Name' })).toHaveCount(0)
+  await page.getByRole('textbox', { name: 'Template name' }).fill('Harbour crew')
+  await pw(page.getByRole('textbox', { name: 'Template ID' })).toHaveValue('harbour-crew')
+
+  // A new one for Ravi is reviewed here, its parts chosen and edited as on Ravi's own page.
+  await ravis.getByRole('radio', { name: 'A new template made from Ravi' }).check()
+  await pw(ravis.getByRole('textbox', { name: 'Name' })).toHaveValue('Ravi')
+  await pw(ravis.getByRole('textbox', { name: 'ID', exact: true })).toHaveValue('harbour-crew-ravi')
+  await pw(ravis.getByRole('checkbox', { name: 'Every hour', exact: true })).not.toBeChecked()
+  await pw(ravis).toContainText('Tidy the harbour notes')
+  await ravis.getByRole('textbox', { name: 'Message, weekdays at 09:00' }).fill('Check the boats.')
+  const save = page.locator('section[aria-labelledby="from-team-save"]')
+  await pw(save).toContainText('Ravi: a new Agent template Ravi harbour-crew-ravi')
+  await pw(save).toContainText(/Lina: the .+ template, as it is/)
+  expect(await accessibilityProblems(page, 'a Team saved as a template')).toEqual([])
+  const dark = await open({ dark: true })
+  await dark.go(`/templates/teams/from/${TEAM}`)
+  await dark.page
+    .getByRole('region', { name: 'Ravi', exact: true })
+    .getByRole('radio', { name: 'A new template made from Ravi' })
+    .check()
+  expect(await accessibilityProblems(dark.page, 'dark a Team saved as a template')).toEqual([])
+  expect(dark.problems).toEqual([])
+
+  // Nothing is saved until Save.
+  const profiles = async () =>
+    (await instance.api<Array<{ id: string }>>('/api/profiles')).map((profile) => profile.id)
+  expect(await profiles()).not.toContain('harbour-crew-ravi')
+  expect(await instance.api<TeamTemplate[]>('/api/team-templates')).toEqual([])
+
+  await save.getByRole('button', { name: 'Save the Team template' }).click()
+  await pw(page).toHaveURL(/\/templates\/teams\/harbour-crew$/)
   const saved = await instance.api<TeamTemplate>('/api/team-templates/harbour-crew')
   expect(saved.slots).toMatchObject([
     { agentName: 'Ravi', profileId: 'harbour-crew-ravi' },
@@ -240,6 +295,6 @@ test('a Team saved as a template makes an Agent template of each Agent it ticks'
   const made = await instance.api<LoadedProfile>('/api/profiles/harbour-crew-ravi')
   expect(made.profile).toMatchObject({ name: 'Ravi', reasoningLevel: 'high', fallbackModel: 'off' })
   expect(made.defaultSkills).toEqual([SKILL])
-  expect(made.schedules).toMatchObject([{ message: 'Morning check' }])
+  expect(made.schedules).toMatchObject([{ message: 'Check the boats.', notify: false }])
   expect(session.problems).toEqual([])
 })

@@ -31,15 +31,18 @@ schedules) was lost; an Agent could not be saved as a template at all.
 - **Templates hold more of an Agent**: a fallback model and a reasoning level on the Settings
   card, and a Schedules card (`bazilion agent-template schedule …`). An Agent spawned from a
   template starts with them.
-- **Save a Team as a template, its Agents as they are**: each Agent ticked becomes an Agent
-  template made from it; one unticked keeps the template it came from (`--keep`).
+- **Save a Team as a template** (as changed in 0.89.1, at the owner's word): each Agent keeps
+  the template it came from unless the owner chooses a new one made from it, reviewed on the same
+  page; nothing is saved before **Save the Team template**, and then all of it or nothing
+  (`--new`). Every schedule shows its message and who set it.
 - **Never copied**: conversations, memory, uploads, secrets, browser logins, Telegram.
 - Schema 17: `profiles.reasoning_level`, `profiles.fallback_model`, and `profile_triggers`.
 
 ## Checks
 
 - Daemon tests: an Agent read as a template; one saved with parts left out and edited, and the
-  Agents spawned from it; template schedules; a Team saved with a new template per Agent but one.
-- CLI tests: `agent-template save`, `agent-template schedule`, `team-template save --keep`.
-- Browser tests: the review page from the Agent's panel, the Schedules card and the Team save,
-  with axe light and dark; the review page in every-page checks.
+  Agents spawned from it; template schedules; a Team saved with no new template, refusals that
+  leave none, and one with a new template, taken back when the save fails.
+- CLI tests: `agent-template save`, `agent-template schedule`, `team-template save --new`.
+- Browser tests: the review page from the Agent's panel, the Schedules card and the Team save
+  page, nothing saved before Save, with axe light and dark; both pages in every-page checks.

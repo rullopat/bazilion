@@ -6,6 +6,7 @@ import type {
   TeamTemplateEdge,
   TeamTemplateSlot,
 } from './entities.ts'
+import type { CreateProfileRequest } from './profiles.ts'
 
 /** Body for `POST /api/team-templates` (with `id`) and `PUT /api/team-templates/:id`. */
 export interface TeamTemplateInput {
@@ -49,8 +50,9 @@ export interface SaveTeamAsTemplateRequest {
   id: string
   name: string
   /**
-   * The Agents whose slot names the template they were spawned from. Every other Agent gets a new
-   * Agent template, made from it as it is (BAZ-140).
+   * New Agent templates made with it, by the id of the Agent each is made from (BAZ-140): that
+   * Agent's slot names it. Every other Agent's slot names the template it was spawned from. Nothing
+   * is made unless the whole save is.
    */
-  keepTemplates?: string[]
+  newTemplates?: Record<string, CreateProfileRequest>
 }

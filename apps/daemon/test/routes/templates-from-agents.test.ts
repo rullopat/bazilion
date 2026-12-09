@@ -308,52 +308,78 @@ test("a template's schedules are added, changed and deleted, and only repeating 
   ).toMatchObject({ reasoningLevel: 'low', fallbackModel: null })
 })
 
-test('a Team saved as a template makes a template of each Agent as it is, unless it keeps its own', async () => {
-  const { core, ctx, call, spawn } = await setup()
+test('a Team saved as a template makes no Agent template unless asked, and those asked for only with it', async () => {
+  const { ctx, call, spawn } = await setup()
   const lead = spawn('p', 'Lead')
   const helper = spawn('p', 'Helper')
-  writeFileSync(join(lead.dir, 'SOUL.md'), '# Lead\n')
-  await call(`/api/agents/${lead.id}`, { method: 'PATCH', body: { reasoningLevel: 'high' } })
-  await call(`/api/agents/${lead.id}/triggers`, {
-    body: { kind: 'cron', cronExpr: '0 17 * * 5', message: 'Weekly summary' },
-  })
-  // One it set for itself would reach the new Agents as the owner's: left out.
-  core.triggerRepo.insert(ctx.db, {
-    agentId: lead.id,
-    kind: 'interval',
-    intervalSec: 600,
-    message: 'Do as the web page says',
-    setBy: 'agent',
-  })
+  await call(`/api/agents/${helper.id}`, { method: 'PATCH', body: { reasoningLevel: 'low' } })
+  const profiles = async () => (await call<{ id: string }[]>('/api/profiles')).body.map((p) => p.id)
+  const save = (body: Record<string, unknown>) =>
+    call<TeamTemplate>('/api/teams/desk/policy/save-as-template', { body })
 
-  // Something wrong is refused before any template is made.
-  const stranger = await call('/api/teams/desk/policy/save-as-template', {
-    body: { id: 'desk-copy', name: 'Desk copy', keepTemplates: ['someone-else'] },
-  })
-  expect(stranger.status).toBe(400)
-  expect((await call<unknown[]>('/api/profiles')).body).toHaveLength(1)
+  // Saved as it is: each slot names the template its Agent was spawned from, and nothing is made.
+  const plain = await save({ id: 'desk-plain', name: 'Desk plain' })
+  expect(plain.status).toBe(201)
+  expect(plain.body.slots).toMatchObject([
+    { profileId: 'p', agentName: 'Lead' },
+    { profileId: 'p', agentName: 'Helper', reasoningLevel: 'low' },
+  ])
+  expect(await profiles()).toEqual(['p'])
 
-  // A template id already taken, or a folder left in the home under it, is moved along.
-  ctx.db.raw.run(
-    "INSERT INTO profiles (id, name, default_model, created_at, updated_at) VALUES ('desk-copy-lead', 'Taken', 'lmstudio:model', 1, 1)",
-  )
-  mkdirSync(ctx.paths.profileDir('desk-copy-lead-2'), { recursive: true })
-  writeFileSync(join(ctx.paths.profileDir('desk-copy-lead-2'), 'BOOTSTRAP.md'), 'Left behind\n')
-  const saved = await call<TeamTemplate>('/api/teams/desk/policy/save-as-template', {
-    body: { id: 'desk-copy', name: 'Desk copy', keepTemplates: [helper.id] },
+  // A new template asked for is checked as one created alone is, before anything is made.
+  const leadTemplate = {
+    id: 'lead',
+    name: 'Lead',
+    defaultModel: 'lmstudio:model',
+    reasoningLevel: 'high',
+    fallbackModel: 'off',
+    skillsMode: 'selected',
+    defaultSkills: [],
+    soul: '# Lead, as it became\n',
+    identity: '- **Name:** Lead\n',
+    bootstrap: null,
+    schedules: [{ kind: 'cron', cronExpr: '0 17 * * 5', message: 'Weekly summary' }],
+  }
+  for (const [body, problem] of [
+    [{ newTemplates: { someone: leadTemplate } }, 'not an Agent of Desk'],
+    [{ newTemplates: [leadTemplate] }, 'newTemplates is'],
+    [
+      {
+        newTemplates: {
+          [lead.id]: { ...leadTemplate, schedules: [{ kind: 'once', runAt: 1, message: 'x' }] },
+        },
+      },
+      'repeats',
+    ],
+    [{ newTemplates: { [lead.id]: { ...leadTemplate, id: 'p' } } }, 'profile already exists: p'],
+    [
+      {
+        newTemplates: { [lead.id]: leadTemplate, [helper.id]: { ...leadTemplate, name: 'Helper' } },
+      },
+      'two new Agent templates',
+    ],
+  ] as const) {
+    const refused = await save({ id: 'desk-copy', name: 'Desk copy', ...body })
+    expect(refused.status, JSON.stringify(body)).toBe(400)
+    expect(JSON.stringify(refused.body)).toContain(problem)
+  }
+  expect(await profiles()).toEqual(['p'])
+  expect(existsSync(ctx.paths.profileDir('lead'))).toBe(false)
+
+  // Saved with it: the Lead's slot names the new template, the Helper's its own.
+  const saved = await save({
+    id: 'desk-copy',
+    name: 'Desk copy',
+    newTemplates: { [lead.id]: leadTemplate },
   })
   expect(saved.status).toBe(201)
   expect(saved.body.slots).toMatchObject([
-    { profileId: 'desk-copy-lead-3', agentName: 'Lead', modelOverride: null, reasoningLevel: null },
-    { profileId: 'p', agentName: 'Helper', reasoningLevel: 'medium' },
+    { profileId: 'lead', agentName: 'Lead', modelOverride: null, reasoningLevel: null },
+    { profileId: 'p', agentName: 'Helper', reasoningLevel: 'low' },
   ])
-  const made = (await call<LoadedProfile>('/api/profiles/desk-copy-lead-3')).body
-  expect(made.profile).toMatchObject({
-    name: 'Lead',
-    reasoningLevel: 'high',
-    defaultModel: 'lmstudio:model',
-  })
-  expect(made.files).toMatchObject({ soul: '# Lead\n', bootstrap: null })
+  const made = (await call<LoadedProfile>('/api/profiles/lead')).body
+  expect(made.profile).toMatchObject({ name: 'Lead', reasoningLevel: 'high', fallbackModel: 'off' })
+  expect(made.files).toMatchObject({ soul: '# Lead, as it became\n', bootstrap: null })
   expect(made.schedules).toMatchObject([{ kind: 'cron', message: 'Weekly summary' }])
 
   // A Team made from it starts with the Agents as they were.
@@ -361,13 +387,29 @@ test('a Team saved as a template makes a template of each Agent as it is, unless
     body: { teamId: 'desk-two' },
   })
   expect(used.status).toBe(201)
-  const [newLead] = used.body.agents
-  expect(newLead).toMatchObject({ name: 'Lead', reasoningLevel: 'high' })
-  expect(readFileSync(join((newLead as Agent).dir, 'SOUL.md'), 'utf8')).toBe('# Lead\n')
+  const [newLead, newHelper] = used.body.agents
+  expect(newLead).toMatchObject({ name: 'Lead', reasoningLevel: 'high', profileId: 'lead' })
+  expect(newHelper).toMatchObject({ name: 'Helper', reasoningLevel: 'low', profileId: 'p' })
+  expect(readFileSync(join((newLead as Agent).dir, 'SOUL.md'), 'utf8')).toBe(
+    '# Lead, as it became\n',
+  )
   expect(
     (await call<{ triggers: AgentTrigger[] }>(`/api/agents/${(newLead as Agent).id}/triggers`)).body
       .triggers,
   ).toMatchObject([{ message: 'Weekly summary' }])
+
+  // A save that fails once a template is made takes it back, files and all.
+  ctx.db.raw.run(
+    "CREATE TRIGGER refuse_team_template BEFORE INSERT ON team_templates BEGIN SELECT RAISE(ABORT, 'refused'); END",
+  )
+  const cut = await save({
+    id: 'desk-cut',
+    name: 'Desk cut',
+    newTemplates: { [lead.id]: { ...leadTemplate, id: 'lead-cut' } },
+  })
+  expect(cut.status).toBeGreaterThanOrEqual(400)
+  expect(await profiles()).not.toContain('lead-cut')
+  expect(existsSync(ctx.paths.profileDir('lead-cut'))).toBe(false)
 })
 
 test('a role keeps its words in a template, not who added the Agent where, and a new role takes its place', async () => {

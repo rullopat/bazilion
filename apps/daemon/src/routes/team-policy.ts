@@ -5,6 +5,7 @@ import type { SaveTeamAsTemplateRequest, UpdateTeamPolicyRequest } from '@bazili
 import { saveTeamAsTemplate, teamPolicyRepo } from '../core/index.ts'
 import { validateSlug } from '../core/profile/validate.ts'
 import { getCtx } from '../lib/ctx.ts'
+import { profileInput } from '../lib/profile-input.ts'
 import { jsonBody, newRouter } from './http.ts'
 
 export const teamPolicyRouter = newRouter()
@@ -33,18 +34,18 @@ teamPolicyRouter.post('/:id/policy/save-as-template', async (c) => {
   const templateId = typeof body?.id === 'string' ? body.id.trim() : ''
   const name = typeof body?.name === 'string' ? body.name.trim() : ''
   if (!templateId || !name) return c.json({ error: 'id and name are required' }, 400)
-  const keep = body?.keepTemplates
-  if (keep !== undefined && !(Array.isArray(keep) && keep.every((id) => typeof id === 'string'))) {
-    return c.json({ error: 'keepTemplates is a list of Agent ids' }, 400)
+  const raw = body?.newTemplates
+  if (raw !== undefined && (raw === null || typeof raw !== 'object' || Array.isArray(raw))) {
+    return c.json({ error: 'newTemplates is an Agent template for each Agent id' }, 400)
   }
   validateSlug(templateId)
+  // Each new template is checked as `POST /api/profiles` checks one, before anything is made.
+  const newTemplates = Object.fromEntries(
+    Object.entries(raw ?? {}).map(([agentId, template]) => [agentId, profileInput(template)]),
+  )
   const { db, paths } = getCtx()
   return c.json(
-    saveTeamAsTemplate(db, paths, c.req.param('id'), {
-      id: templateId,
-      name,
-      ...(keep ? { keepTemplates: keep } : {}),
-    }),
+    saveTeamAsTemplate(db, paths, c.req.param('id'), { id: templateId, name, newTemplates }),
     201,
   )
 })

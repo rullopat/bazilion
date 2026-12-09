@@ -165,7 +165,12 @@ test('a reply the provider refused says who did not reply, why and what to do, l
         await composer.press('Enter')
       }
       const refused = log.getByRole('note').filter({ hasText: 'did not reply' })
-      await pw(refused).toContainText(`LM Studio (${DEMO_MODEL}) did not reply`)
+      // The file's first turn, with a worker to start: a slow runner takes a while.
+      await pw(refused).toContainText(`LM Studio (${DEMO_MODEL}) did not reply`, {
+        timeout: 60_000,
+      })
+      // Over before the dark page opens it, and before Quill's conversation is chosen again.
+      await pw(log).toHaveAttribute('aria-busy', 'false', { timeout: 20_000 })
       await pw(refused).toContainText('You have reached your usage limit for this week.')
       await pw(log).not.toContainText('This reply failed.')
       await pw(log).not.toContainText('[error]')
@@ -345,6 +350,7 @@ function pages(): string[] {
     '/templates/agents/default',
     `/templates/agents/from/${ids.mira}`,
     '/templates/teams',
+    '/templates/teams/from/launch',
     '/config',
     '/config/about-you',
     '/config/tools',
