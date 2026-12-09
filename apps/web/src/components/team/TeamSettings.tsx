@@ -11,7 +11,7 @@ import {
   type TeamPolicy,
   type TeamTemplate,
 } from '@bazilion/api-types'
-import { useRouter } from '@tanstack/react-router'
+import { useNavigate, useRouter } from '@tanstack/react-router'
 import { FolderOpen, LayoutTemplate, MessagesSquare } from 'lucide-react'
 import { type FormEvent, useState } from 'react'
 import { api, errorMessage } from '../../lib/api'
@@ -144,6 +144,7 @@ function TopicNames({ team, sampleAgent }: { team: Team; sampleAgent: string }) 
 }
 
 function SaveAsTemplate({ team }: { team: Team }) {
+  const navigate = useNavigate()
   const [name, setName] = useState(`${team.name} template`)
   const [id, setId] = useState('')
   const [idTouched, setIdTouched] = useState(false)
@@ -180,7 +181,7 @@ function SaveAsTemplate({ team }: { team: Team }) {
           } satisfies SaveTeamAsTemplateRequest,
         },
       )
-      window.location.assign(`/templates/teams/${encodeURIComponent(template.id)}`)
+      await navigate({ to: '/templates/teams/$id', params: { id: template.id } })
     } catch (cause) {
       setError(errorMessage(cause))
       setBusy(false)
