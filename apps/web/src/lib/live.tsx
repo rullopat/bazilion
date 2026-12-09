@@ -104,7 +104,12 @@ export function LiveProvider({ enabled, children }: { enabled: boolean; children
     // Shared: one tab holds the stream for all. Otherwise each tab has its own and keeps its
     // events and its status to itself.
     const shared = Boolean(channel && typeof navigator !== 'undefined' && navigator.locks)
-    const post = (message: Message) => channel?.postMessage(message)
+    // A closed channel throws on a post, and one can still come after it closes: an event the
+    // stream had queued, or a status, reaches its listener once the page has let go.
+    let closed = false
+    const post = (message: Message) => {
+      if (!closed) channel?.postMessage(message)
+    }
     const share = (message: Message) => {
       if (shared) post(message)
     }
@@ -230,6 +235,7 @@ export function LiveProvider({ enabled, children }: { enabled: boolean; children
       window.removeEventListener('blur', reportFocus)
       document.removeEventListener('visibilitychange', reportFocus)
       window.removeEventListener('pagehide', leave)
+      closed = true
       channel?.close()
       setConnected(false)
     }

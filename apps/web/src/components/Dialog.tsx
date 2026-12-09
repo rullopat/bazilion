@@ -2,6 +2,7 @@ import { X } from 'lucide-react'
 import { Dialog as DialogPrimitive } from 'radix-ui'
 import { type ReactNode, useEffect, useLayoutEffect, useRef } from 'react'
 import { cn } from '../lib/utils'
+import { escapeIsTheEditors } from './ui/markdown-editor/escape'
 
 type FocusTarget = Element & { focus: (options?: FocusOptions) => void }
 
@@ -86,7 +87,8 @@ export function Dialog({
             opener.current = null
           }}
           onEscapeKeyDown={(event) => {
-            if (busy) event.preventDefault()
+            // A Markdown editor's first Escape lets Tab leave its text; the next one is the dialog's.
+            if (busy || escapeIsTheEditors(event.target)) event.preventDefault()
           }}
           onPointerDownOutside={(event) => {
             if (busy) event.preventDefault()

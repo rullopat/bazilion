@@ -71,6 +71,8 @@ export function TopBar({ settled }: { settled: boolean }) {
     if (setupOnly) return
     const onKey = (event: KeyboardEvent) => {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+        // In a Markdown editor ⌘K makes a link, and the editor has taken the key.
+        if (event.defaultPrevented) return
         event.preventDefault()
         // Not on top of another dialog: it keeps the focus until it is closed. One still fading
         // out after Escape (data-state="closed") is closed already.

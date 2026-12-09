@@ -3,7 +3,8 @@ import { type FormEvent, useEffect, useState } from 'react'
 import { ApiError, errorMessage } from '../lib/api'
 import { Button } from './Button'
 import { UnsavedChangesGuard } from './UnsavedChangesGuard'
-import { SaveBar, saveStatus, TextAreaField } from './ui/form'
+import { SaveBar, saveStatus } from './ui/form'
+import { MarkdownEditor } from './ui/MarkdownEditor'
 import { CardBody, CardForm, Notice, SetupCard } from './ui/parts'
 
 /** The daemon's cap, in bytes, for each text: both go into every turn's instructions. */
@@ -140,11 +141,10 @@ export function NotesEditor({
             </Notice>
           )}
           {settings?.controls}
-          <TextAreaField
+          <MarkdownEditor
             label={fieldLabel}
             value={text}
             rows={16}
-            mono
             disabled={busy}
             placeholder={placeholder}
             problem={

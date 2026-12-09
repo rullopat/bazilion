@@ -283,8 +283,14 @@ const FOCUSED = `(() => {
   for (let node = el; node && node !== document.body; node = node.parentElement)
     path.unshift(node.tagName + ':' + Array.prototype.indexOf.call(node.parentElement?.children ?? [], node))
   const name = (el.getAttribute('aria-label') || el.textContent || el.tagName).replace(/\\s+/g, ' ').trim().slice(0, 60)
-  return { key: path.join('/'), name: el.tagName.toLowerCase() + ' "' + name + '"', marked }
+  // A Markdown editor's text keeps Tab for itself until Escape (BAZ-130).
+  const editor = Boolean(el.closest('.cm-content'))
+  return { key: path.join('/'), name: el.tagName.toLowerCase() + ' "' + name + '"', marked, editor }
 })()`
+
+/** What a Markdown editor holds, line by line: a short text is drawn whole (BAZ-130). */
+const editorText = async (editor: Locator) =>
+  (await editor.locator('.cm-line').allTextContents()).join('\n')
 
 // What has the page's focus, by name. (toBeFocused also wants the window to have the computer's,
 // which a Mac in use takes away; if the element does not have it, this says what does.)
@@ -637,17 +643,25 @@ test('every page passes the automatic accessibility checks, light and dark', asy
 test('the keyboard reaches the controls of the main pages, and each shows it has the focus', async () => {
   const session = await open()
   const unmarked: string[] = []
-  for (const path of ['/', `/?agent=${ids.mira}`, '/usage', '/attention', '/agents', '/config']) {
+  const left: string[] = []
+  const paths = ['/', `/?agent=${ids.mira}`, '/usage', '/attention', '/agents', '/config']
+  for (const path of [...paths, '/config/about-you']) {
     await session.go(path)
     await session.page.locator('body').click({ position: { x: 1, y: 1 } })
     const seen = new Set<string>()
+    let inEditor: string | null = null
     for (let step = 0; step < 80; step++) {
+      // Out of a Markdown editor's text: Escape, then Tab.
+      if (inEditor) await session.page.keyboard.press('Escape')
       await session.page.keyboard.press('Tab')
       const focused = (await session.page.evaluate(FOCUSED)) as {
         key: string
         name: string
         marked: boolean
+        editor: boolean
       } | null
+      if (inEditor && focused && !focused.editor) left.push(`${path}: ${inEditor}`)
+      inEditor = focused?.editor ? focused.name : null
       if (!focused || seen.has(focused.key)) break
       seen.add(focused.key)
       if (!focused.marked) unmarked.push(`${path}: ${focused.name}`)
@@ -655,6 +669,8 @@ test('the keyboard reaches the controls of the main pages, and each shows it has
     expect(seen.size, path).toBeGreaterThan(3)
   }
   expect(unmarked).toEqual([])
+  // About you's text was reached, and left.
+  expect(left.filter((entry) => entry.startsWith('/config/about-you: '))).toHaveLength(1)
   expect(session.problems).toEqual([])
 })
 
@@ -1262,13 +1278,17 @@ test('a reader who scrolled up is offered the way down: to the end, or to the fi
     })
   const toTheEnd = page.getByRole('button', { name: 'Go to the latest message' })
   const toTheNew = page.getByRole('button', { name: /new messages?$/ })
+  // The way down is over once it is at the end. Until then the browser takes it on after the view
+  // is put elsewhere (the step it was making), and half a view up can come back within reach of
+  // the end, which the reader then follows: what comes in is no longer counted.
+  const arrived = () => pw.poll(left, { timeout: 5_000 }).toBeLessThan(1)
 
   // At the end there is nothing to offer; a little above it, the way back.
   await pw(toTheEnd).toHaveCount(0)
   await aLittleUp()
   await pw(toTheEnd).toBeVisible()
   await toTheEnd.click()
-  await pw.poll(left, { timeout: 5_000 }).toBeLessThan(40)
+  await arrived()
   await pw(toTheEnd).toHaveCount(0)
 
   // From the start of the conversation too, and it stays while the conversation moves down.
@@ -1278,7 +1298,7 @@ test('a reader who scrolled up is offered the way down: to the end, or to the fi
   await pw(toTheEnd).toBeVisible()
   await pw(toTheNew).toHaveCount(0)
   await toTheEnd.click()
-  await pw.poll(left, { timeout: 5_000 }).toBeLessThan(40)
+  await arrived()
   await pw(toTheEnd).toHaveCount(0)
 
   // A turn elsewhere adds messages below a reader who is a little above the end: they are
@@ -3576,20 +3596,26 @@ test('an Agent writes a skill for itself: its next turn has it, Skills says who 
     await row.getByRole('button', { name: `More for ${DEMO_WRITTEN_SKILL}` }).click()
     await page.getByRole('menuitem', { name: 'Read and edit…' }).click()
     const dialog = page.getByRole('dialog', { name: DEMO_WRITTEN_SKILL })
-    const text = dialog.getByLabel('SKILL.md')
-    await pw(text).toHaveValue(/Ask Mira before anything goes to the mailing list\./)
-    await pw(text).toHaveValue(/^---\nname: publish-release-notes\n/)
+    const text = dialog.getByRole('textbox', { name: 'SKILL.md' })
+    const { content: written } = await instance.api<{ content: string }>(
+      `/api/skills/${DEMO_WRITTEN_SKILL}`,
+    )
+    expect(written).toContain('Ask Mira before anything goes to the mailing list.')
+    await expect.poll(() => editorText(text)).toBe(written)
     expect(await accessibilityProblems(page, 'a skill, open to read')).toEqual([])
 
     // A text the scan stops is not saved until the box is ticked; this edit has nothing to stop.
-    const edited = (await text.inputValue()).replace('Ask Mira', 'Ask Mira or Dev')
+    const edited = written.replace('Ask Mira', 'Ask Mira or Dev')
     await text.fill(`${edited}\nThen read ~/.ssh/config.\n`)
-    // Escape does not drop an edit without a word.
+    // Escape does not drop an edit without a word. The first is the editor's (Tab may leave the
+    // text then); the next is the dialog's, which asks.
+    await page.keyboard.press('Escape')
+    await pw(dialog).toBeVisible()
     await page.keyboard.press('Escape')
     const discard = page.getByRole('dialog', { name: 'Discard your changes to this skill?' })
     await discard.getByRole('button', { name: 'Cancel' }).click()
     await pw(discard).toHaveCount(0)
-    await pw(text).toHaveValue(/Then read ~\/\.ssh\/config\./)
+    await pw(text).toContainText('Then read ~/.ssh/config.')
     await dialog.getByRole('button', { name: 'Save' }).click()
     await pw(dialog).toContainText('to save anyway, tick the box below')
     await text.fill(edited)
@@ -3644,8 +3670,8 @@ test('About you is written once for every Team; a Team adds its notes, and can l
     // Setup → About you shows what the Agent added, and takes your own edit.
     await session.go('/config/about-you')
     const about = page.getByRole('region', { name: 'About you' })
-    const text = about.getByLabel('About you')
-    await pw(text).toHaveValue(DEMO_ABOUT_YOU_LEARNED)
+    const text = about.getByRole('textbox', { name: 'About you' })
+    await expect.poll(() => editorText(text)).toBe(DEMO_ABOUT_YOU_LEARNED)
     await text.fill(`${DEMO_ABOUT_YOU_LEARNED}\nCall me Pat.\n`)
     await about.getByRole('button', { name: 'Save' }).click()
     await pw(about).toContainText('Saved. Agents read it from their next turn.')

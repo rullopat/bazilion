@@ -37,7 +37,7 @@ and when. From there, or with the CLI:
 | | Web | CLI |
 | --- | --- | --- |
 | Read it | **Read and edit…** in the row's menu | `bazilion skill show <name>` |
-| Change it | the same dialog | `bazilion skill set <name> --file <SKILL.md>` |
+| Change it | the same dialog, in the [Markdown editor](workspace.md#writing-markdown) | `bazilion skill set <name> --file <SKILL.md>` |
 | Take it from an Agent | the switch in the Agent's Skills sheet | `bazilion agent skill rm <agent> <name>` |
 | Delete it | **Remove…** | `bazilion skill rm <name>` |
 

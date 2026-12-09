@@ -13,7 +13,8 @@ import { cn } from '../../lib/utils'
 import { Button } from '../Button'
 import { ConfirmDialog } from '../ConfirmDialog'
 import { UnsavedChangesGuard } from '../UnsavedChangesGuard'
-import { SaveBar, saveStatus, TextAreaField, TextField } from '../ui/form'
+import { SaveBar, saveStatus, TextField } from '../ui/form'
+import { MarkdownEditor } from '../ui/MarkdownEditor'
 import {
   CARD_ROW,
   CardEmpty,
@@ -286,11 +287,10 @@ export function TeamMemory({ team, openKey }: { team: Team; openKey?: string }) 
                 <span className="font-mono text-xs text-muted-foreground">{current.key}</span>
               </div>
             )}
-            <TextAreaField
+            <MarkdownEditor
               label="Text"
               value={current.draft}
               rows={14}
-              mono
               disabled={busy}
               hint="Markdown. A first line such as “# Launch date” names the note."
               onChange={(value) => setOpen({ ...current, draft: value })}
