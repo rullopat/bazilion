@@ -70,6 +70,9 @@ if [ "$version" = 0.0.0 ]; then echo "npm error 404 no such release" >&2; exit 1
 # A download that takes long: it ends when npm is told to stop. The mark comes once it runs: a stop
 # while the shell was still starting it could miss it, and it would hold npm's output for 30 s.
 if [ "$version" = 9.9.9 ]; then sleep 30 & touch "$prefix.started"; wait $!; fi
+# One whose stop starts a process that misses it, as one npm was starting as the stop came would:
+# it holds npm's output open after npm has ended.
+if [ "$version" = 9.9.8 ]; then trap 'sleep 30 & exit 143' TERM; sleep 30 & touch "$prefix.started"; wait $!; fi
 mkdir -p "$prefix/lib/node_modules/bazilion/dist"
 [ "$version" = 0.0.1 ] || printf '%s' "$version" > "$prefix/lib/node_modules/bazilion/dist/cli.js"
 echo "added 1 package"
@@ -389,9 +392,10 @@ test('Bazilion told to stop while the release starts keeps both releases for the
   expect(readUpdateFile(home)?.state).toBe('starting')
 })
 
-test('Bazilion told to stop while npm installs stops npm and changes nothing', async () => {
+/** Bazilion told to stop while npm installs `version`: nothing changes, and nothing is waited for. */
+async function stoppedWhileInstalling(version: string): Promise<void> {
   const install = installed('1.0.0')
-  writeUpdateFile(home, request('9.9.9'))
+  writeUpdateFile(home, request(version))
   const stop = new AbortController()
   const bazilion = starter(install)
   const staging = join(install.prefix ?? '', 'lib', 'node_modules', '.bazilion-next')
@@ -408,9 +412,15 @@ test('Bazilion told to stop while npm installs stops npm and changes nothing', a
   expect(existsSync(staging)).toBe(false)
   expect(readUpdateFile(home)).toMatchObject({
     state: 'failed',
-    message: 'The update to Bazilion 9.9.9 was stopped before it was installed, so 1.0.0 runs on.',
+    message: `The update to Bazilion ${version} was stopped before it was installed, so 1.0.0 runs on.`,
   })
-})
+}
+
+test('Bazilion told to stop while npm installs stops npm and changes nothing', () =>
+  stoppedWhileInstalling('9.9.9'))
+
+test('a process npm started as Bazilion was told to stop, which missed it, ends with npm', () =>
+  stoppedWhileInstalling('9.9.8'))
 
 test('the previous release comes back by renames, so a cut leaves a whole release in place', () => {
   const install = installed('1.0.0')

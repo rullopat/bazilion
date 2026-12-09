@@ -243,16 +243,22 @@ export async function stageRelease(
   )
   const output = follow(child)
   // Bazilion told to stop meanwhile: npm stops too, and what it had installed is not used.
-  const end = (): void => {
+  const signal = (name: NodeJS.Signals): void => {
     if (child.pid === undefined) return
     try {
-      process.kill(-child.pid, 'SIGTERM')
+      process.kill(-child.pid, name)
     } catch {
-      // It has ended already.
+      // Nothing of it is left.
     }
   }
+  const end = (): void => signal('SIGTERM')
   if (stop?.aborted) end()
   stop?.addEventListener('abort', end, { once: true })
+  // A process npm was starting as the stop came can miss it, and would hold npm's output open
+  // for as long as it runs: once npm has ended, what is left of its group is ended too.
+  child.on('exit', () => {
+    if (stop?.aborted) signal('SIGKILL')
+  })
   const code = await new Promise<number | null>((resolve) => {
     child.on('error', () => resolve(null))
     child.on('close', resolve)
