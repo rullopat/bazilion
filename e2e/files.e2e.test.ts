@@ -8,7 +8,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect as pw } from '@playwright/test'
-import type { Browser } from 'playwright'
+import type { Browser, Locator } from 'playwright'
 import { afterAll, afterEach, beforeAll, expect, test } from 'vitest'
 import { accessibilityProblems } from './accessibility.ts'
 import { closeBrowser, launchBrowser, type Session, signIn } from './browser.ts'
@@ -143,7 +143,7 @@ test('what an Agent delivers shows as what it is in the chat, and opens in the v
   await pw(log.locator('img[data-pdf-page="1"]')).toHaveCount(1, {
     timeout: 15_000,
   })
-  await log.getByRole('button', { name: 'Open q3.pdf' }).first().click()
+  await log.getByRole('link', { name: 'Open q3.pdf' }).first().click()
   const viewer = page.getByRole('dialog', { name: 'q3.pdf' })
   await pw(viewer.getByText('Page 1 of 3')).toBeVisible({ timeout: 15_000 })
   await pw(viewer.getByRole('img', { name: 'Page 1' })).toBeVisible()
@@ -165,7 +165,7 @@ test('what an Agent delivers shows as what it is in the chat, and opens in the v
     .toBe(120)
 
   // Markdown rendered, a picture it names by a path shown by its words, with a Source switch.
-  await log.getByRole('button', { name: 'Open notes.md' }).first().click()
+  await log.getByRole('link', { name: 'Open notes.md' }).first().click()
   const notes = page.getByRole('dialog', { name: 'notes.md' })
   await pw(notes.getByRole('heading', { name: 'Launch notes' })).toBeVisible()
   await pw(notes.locator('.md-picture-words')).toHaveText([
@@ -177,7 +177,14 @@ test('what an Agent delivers shows as what it is in the chat, and opens in the v
     notes.locator('img, video, style, [style], [srcset], [poster], [background]'),
   ).toHaveCount(0)
   await pw(notes.getByText('A styled line')).toBeVisible()
-  await notes.getByRole('button', { name: 'Source' }).click()
+  // It says how it is shown: the preview first, then its source (the switch said Source either way).
+  const preview = notes.getByRole('button', { name: 'Preview' })
+  const source = notes.getByRole('button', { name: 'Source' })
+  await pw(preview).toHaveAttribute('aria-pressed', 'true')
+  await pw(source).toHaveAttribute('aria-pressed', 'false')
+  await source.click()
+  await pw(source).toHaveAttribute('aria-pressed', 'true')
+  await pw(preview).toHaveAttribute('aria-pressed', 'false')
   await pw(notes.locator('pre')).toContainText('![The revenue chart](chart.png)')
   await settled(session)
   expect(await accessibilityProblems(page, 'the viewer of a Markdown file')).toEqual([])
@@ -275,6 +282,195 @@ test('a path an Agent names opens the file in the viewer; a path to nothing stay
   const href = await link.getAttribute('href')
   expect(href).toContain(`agent=${reader}`)
   expect(href).toContain(`path=${encodeURIComponent('files/q3.pdf')}`)
+  expect(session.problems).toEqual([])
+})
+
+/** Where the viewer is among the files around it: "3 of 7" read as numbers. */
+async function placeOf(viewer: Locator): Promise<{ at: number; of: number }> {
+  const text = (await viewer.getByText(/^\d+ of \d+$/).textContent()) ?? ''
+  const [at, of] = text.split(' of ').map(Number)
+  return { at: at ?? 0, of: of ?? 0 }
+}
+
+test('the viewer fills the window and steps through the files of the conversation', async () => {
+  const session = await open()
+  const page = session.page
+  await session.go(`/?agent=${reader}&panel=none`)
+  const log = page.getByRole('log', { name: 'Conversation with Reader' })
+  await pw(log).toContainText('Delivered the report')
+  const at = () => page.evaluate('history.state?.__TSR_index')
+  const before = await at()
+  // The files the conversation shows, in order: four delivered, the PDF sent, two a reply names.
+  await log.getByRole('link', { name: 'Open q3.pdf' }).first().click()
+  const viewer = page.getByRole('dialog')
+  await pw(viewer).toHaveAccessibleName('q3.pdf')
+  await pw(page).toHaveURL(/[?&]shown=/)
+  const first = await placeOf(viewer)
+  expect(first).toEqual({ at: 1, of: 7 })
+  await pw(viewer.getByRole('button', { name: 'Previous', exact: true })).toBeDisabled()
+  // As large as the window, but for a margin.
+  const box = await viewer.boundingBox()
+  expect(box?.width).toBeGreaterThan(1440 * 0.95)
+  expect(box?.height).toBeGreaterThan(900 * 0.95)
+  await pw(viewer.getByText('Page 1 of 3')).toBeVisible({ timeout: 15_000 })
+  await settled(session)
+  expect(await accessibilityProblems(page, 'the viewer, a PDF among files')).toEqual([])
+
+  // Next: a picture, which zooms from its own size.
+  await viewer.getByRole('button', { name: 'Next', exact: true }).click()
+  await pw(viewer).toHaveAccessibleName('logo.svg')
+  const logo = viewer.getByRole('img', { name: 'logo.svg' })
+  await pw.poll(() => logo.evaluate((image) => (image as { width: number }).width)).toBe(120)
+  await viewer.getByRole('button', { name: 'Zoom in' }).click()
+  await pw.poll(() => logo.evaluate((image) => (image as { width: number }).width)).toBe(150)
+  await viewer.getByRole('button', { name: /^125%/ }).click()
+  await pw.poll(() => logo.evaluate((image) => (image as { width: number }).width)).toBe(120)
+
+  // The arrow keys step too: Markdown, which zooms as text.
+  await page.keyboard.press('ArrowRight')
+  await pw(viewer).toHaveAccessibleName('notes.md')
+  await pw(viewer.getByRole('heading', { name: 'Launch notes' })).toBeVisible()
+  await viewer.getByRole('button', { name: 'Zoom in' }).click()
+  await pw(viewer.locator('[style*="zoom"]')).toHaveCount(1)
+  await page.keyboard.press('ArrowRight')
+  await pw(viewer).toHaveAccessibleName('talk.avi')
+  // A file you sent is one of them, by its path.
+  await page.keyboard.press('ArrowRight')
+  // Named as it was kept in the uploads, as before.
+  await pw(viewer).toHaveAccessibleName(/brief\.pdf$/)
+  await pw(page).toHaveURL(/[?&]path=/)
+  await pw(page).not.toHaveURL(/[?&]shown=/)
+  await page.keyboard.press('ArrowLeft')
+  await pw(viewer).toHaveAccessibleName('talk.avi')
+  await page.keyboard.press('ArrowRight')
+  await page.keyboard.press('ArrowRight')
+  await pw(viewer).toHaveAccessibleName('q3.pdf')
+  await page.keyboard.press('ArrowRight')
+  await pw(viewer).toHaveAccessibleName('notes.md')
+  expect(await placeOf(viewer)).toEqual({ at: 7, of: 7 })
+  await pw(viewer.getByRole('button', { name: 'Next', exact: true })).toBeDisabled()
+
+  // Full screen is the browser's, asked for the viewer: a browser without a screen (this one)
+  // refuses it, and the viewer stays as it was.
+  await page.evaluate(`HTMLElement.prototype.requestFullscreen = function () {
+    window.filledBy = this.getAttribute('role')
+    return Promise.reject(new TypeError('no screen here'))
+  }`)
+  await viewer.getByRole('button', { name: 'Full screen' }).click()
+  await pw.poll(() => page.evaluate('window.filledBy')).toBe('dialog')
+  await pw(viewer).toHaveAccessibleName('notes.md')
+
+  // Close goes back to the page as it was, so that Back then leaves it, and focus is on the file
+  // shown last: here the link a reply names it by.
+  await page.keyboard.press('Escape')
+  await pw(viewer).toHaveCount(0)
+  await pw(page).not.toHaveURL(/[?&](shown|path)=/)
+  expect(await at()).toBe(before)
+  await pw(log.getByRole('link', { name: 'the notes' })).toBeFocused()
+
+  // Back closes it too, as it opened by the address; a step back to a file you sent and Close
+  // leave focus on that file's tile.
+  await log.getByRole('link', { name: 'Open logo.svg' }).first().click()
+  await pw(viewer).toHaveAccessibleName('logo.svg')
+  await page.goBack()
+  await pw(viewer).toHaveCount(0)
+  await pw(page).not.toHaveURL(/[?&](shown|path)=/)
+  await log.getByRole('link', { name: 'Open talk.avi' }).first().click()
+  await pw(viewer).toHaveAccessibleName('talk.avi')
+  await viewer.getByRole('button', { name: 'Next', exact: true }).click()
+  await pw(viewer).toHaveAccessibleName(/brief\.pdf$/)
+  await viewer.getByRole('button', { name: 'Close' }).click()
+  await pw(viewer).toHaveCount(0)
+  expect(await at()).toBe(before)
+  await pw(log.getByRole('link', { name: 'Open brief.pdf' })).toBeFocused()
+  expect(session.problems).toEqual([])
+})
+
+test('in Files, View opens the viewer, which steps through the gallery as it is filtered', async () => {
+  const session = await open()
+  const page = session.page
+  await session.go(`/?agent=${reader}&view=files`)
+  await page.getByRole('link', { name: 'Open q3.pdf' }).first().click()
+  const details = page.getByRole('complementary', { name: 'Details of q3.pdf' })
+  await details.getByRole('link', { name: /^View/ }).click()
+  const viewer = page.getByRole('dialog')
+  await pw(viewer).toHaveAccessibleName('q3.pdf')
+  const all = await placeOf(viewer)
+  expect(all.of).toBe(4)
+  // The step moves the gallery's choice along, so that closing leaves it on the last file.
+  await page.keyboard.press(all.at < all.of ? 'ArrowRight' : 'ArrowLeft')
+  await pw.poll(async () => (await placeOf(viewer)).at).not.toBe(all.at)
+  await pw(viewer).not.toHaveAccessibleName('q3.pdf')
+  // Named at once, from the gallery, while the file is found.
+  await pw(viewer).not.toHaveAccessibleName('This saved file')
+  const name = await viewer.locator('h2').first().textContent()
+  await page.keyboard.press('Escape')
+  await pw(viewer).toHaveCount(0)
+  await pw(page.getByRole('complementary', { name: `Details of ${name}` })).toBeVisible()
+  // Focus is on the file last shown, not on what opened the viewer.
+  await pw(page.getByRole('link', { name: `Open ${name}`, exact: true })).toBeFocused()
+
+  // Back undoes the steps with the opening: the choice is the file it opened on.
+  await page
+    .getByRole('complementary', { name: `Details of ${name}` })
+    .getByRole('link', { name: /^View/ })
+    .click()
+  await pw(viewer).toHaveAccessibleName(name ?? '')
+  await page.keyboard.press(all.at < all.of ? 'ArrowLeft' : 'ArrowRight')
+  await pw(viewer).not.toHaveAccessibleName(name ?? '')
+  await page.goBack()
+  await pw(viewer).toHaveCount(0)
+  await pw(page.getByRole('complementary', { name: `Details of ${name}` })).toBeVisible()
+
+  // Documents alone: the PDF and the notes.
+  await page
+    .getByRole('group', { name: 'Kind of file' })
+    .getByRole('button', { name: 'Documents' })
+    .click()
+  await page.getByRole('link', { name: 'Open q3.pdf' }).first().click()
+  await page
+    .getByRole('complementary', { name: 'Details of q3.pdf' })
+    .getByRole('link', { name: /^View/ })
+    .click()
+  await pw(viewer).toHaveAccessibleName('q3.pdf')
+  expect((await placeOf(viewer)).of).toBe(2)
+  await page.keyboard.press((await placeOf(viewer)).at === 1 ? 'ArrowRight' : 'ArrowLeft')
+  await pw(viewer).toHaveAccessibleName('notes.md')
+  await settled(session)
+  expect(await accessibilityProblems(page, 'the viewer over Files')).toEqual([])
+  expect(session.problems).toEqual([])
+})
+
+test('on a phone in the dark the viewer keeps the screen for the file, and Tab reaches it all', async () => {
+  const session = await signIn(browser, instance, { width: 390, height: 844, dark: true })
+  sessions.push(session)
+  const page = session.page
+  await session.go(`/?agent=${reader}&panel=none`)
+  const log = page.getByRole('log', { name: 'Conversation with Reader' })
+  await log.getByRole('link', { name: 'Open notes.md' }).first().click()
+  const viewer = page.getByRole('dialog')
+  await pw(viewer.getByRole('heading', { name: 'Launch notes' })).toBeVisible()
+  // The bar wraps; the file has the rest of the screen.
+  const box = await viewer.boundingBox()
+  const text = await viewer.getByRole('region', { name: 'notes.md' }).boundingBox()
+  // Edge to edge, but for the room the page keeps for its scroll bar.
+  expect(box?.width).toBeGreaterThan(390 - 24)
+  expect(text?.height).toBeGreaterThan(844 / 2)
+  await settled(session)
+  expect(await accessibilityProblems(page, 'the viewer on a phone, dark')).toEqual([])
+
+  // Tab goes round the viewer's controls and the file, and never behind it.
+  const reached = new Set<string>()
+  for (let step = 0; step < 16; step++) {
+    await page.keyboard.press('Tab')
+    const inside = await page.evaluate(
+      `document.activeElement?.closest('[role="dialog"]') ? (document.activeElement.getAttribute('aria-label') || document.activeElement.textContent?.trim()) : null`,
+    )
+    expect(inside).not.toBeNull()
+    reached.add(String(inside))
+  }
+  for (const control of ['Previous', 'Next', 'Download', 'Close', 'Preview', 'Source', 'Zoom in'])
+    expect([...reached].some((name) => name.includes(control))).toBe(true)
   expect(session.problems).toEqual([])
 })
 

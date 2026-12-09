@@ -84,6 +84,7 @@ const Markdown = memo(function Markdown({
   const place = (path: string): WorkspaceSearch => ({
     ...(router.state.location.search as WorkspaceSearch),
     path,
+    shown: undefined,
   })
   const fresh = (event: { target: EventTarget | null }) => {
     const link = fileLink(event.target)

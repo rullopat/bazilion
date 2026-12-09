@@ -30,6 +30,11 @@ export const SHORTCUTS: readonly Shortcut[] = [
     where: 'workspace',
   },
   { keys: (mac) => [mod(mac), '.'], does: 'Show or hide the side panel', where: 'workspace' },
+  {
+    keys: () => ['←', '→'],
+    does: 'Go to the previous (←) or next (→) file in the file viewer',
+    where: 'workspace',
+  },
   { keys: () => ['Esc'], does: 'Close a dialog, a menu or a sheet', where: 'everywhere' },
 ]
 

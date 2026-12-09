@@ -136,6 +136,8 @@ export function EarlierConversation({
       <div className="flex min-h-0 flex-1">
         <div
           ref={logRef}
+          // The viewer steps through the files the conversation shows (BAZ-139).
+          data-viewer-group=""
           // With its timeline, that is the scroll bar: the browser's own is not drawn beside it.
           className={`min-h-0 min-w-0 flex-1 overflow-y-auto px-5 py-4 ${timeline ? 'sm:scrollbar-none sm:pr-2' : ''}`}
         >

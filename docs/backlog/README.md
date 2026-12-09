@@ -30,7 +30,8 @@ asked for on 2026-11-30 and shipped in 0.71.0), and items that get a story when 
 shipped in 0.75.0. On 2026-12-08 three more joined it, one release each before the candidate:
 Setup → Models by what Agents can do, with a fallback model (BAZ-127, BAZ-128, shipped in
 0.85.0), files shown as what they are (BAZ-129, shipped in 0.86.0) and a Markdown editor
-(BAZ-130, shipped in 0.87.0). The same day brought what comes after 1.0: views beside the chat (BAZ-131), a terminal for you and for
+(BAZ-130, shipped in 0.87.0), then on 2026-12-09 a viewer that fills the screen and goes from
+one file to the next (BAZ-139, shipped in 0.88.0). On 2026-12-08 brought what comes after 1.0: views beside the chat (BAZ-131), a terminal for you and for
 Agents (BAZ-132), and Bazilion as a building block for custom solutions (BAZ-134, MIT always),
 with packages, a public API, events, an MCP server and many Bazilions run from one place
 (BAZ-133, BAZ-135 to BAZ-138).
@@ -140,3 +141,4 @@ with packages, a public API, events, an MCP server and many Bazilions run from o
 | [BAZ-128](done/BAZ-128-a-fallback-model.md) | A fallback model when a provider refuses a reply | 0.85.0 | [models](../models-and-providers.md#the-fallback-model), [conversations](../conversations.md) |
 | [BAZ-129](done/BAZ-129-files-shown-as-what-they-are.md) | Files shown as what they are, in Files and in the chat | 0.86.0 | [results](../results.md#the-viewer), [workspace](../workspace.md) |
 | [BAZ-130](done/BAZ-130-a-markdown-editor.md) | A Markdown editor wherever Markdown is written | 0.87.0 | [workspace](../workspace.md#writing-markdown) |
+| [BAZ-139](done/BAZ-139-a-viewer-that-fills-the-screen.md) | A viewer that fills the screen, from one file to the next | 0.88.0 | [results](../results.md#the-viewer) |

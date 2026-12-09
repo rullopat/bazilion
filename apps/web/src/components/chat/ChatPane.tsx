@@ -376,6 +376,8 @@ function AgentChat({
           onScroll={transcriptMoved}
           role="log"
           aria-label={`Conversation with ${agentName}`}
+          // The viewer steps through the files the conversation shows (BAZ-139).
+          data-viewer-group=""
           aria-live="polite"
           aria-relevant="additions"
           aria-busy={chat.turnBusy}

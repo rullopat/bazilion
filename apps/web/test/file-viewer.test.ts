@@ -85,14 +85,25 @@ const view = (file: ViewedFile, fill = false) =>
 test('the viewer draws a picture, an SVG too, as an image, which runs nothing', () => {
   const svg = view(result('logo.svg', 'image/svg+xml'), true)
   expect(svg).toContain('<img src="/api/results/id-logo.svg/file" alt="logo.svg"')
-  expect(svg).toContain('max-h-[75vh]')
-  expect(view(result('shot.png', 'image/png'))).toContain('max-h-[60vh]')
+  // Over the page it fills the window and zooms (BAZ-139); in a pane it has the pane's height.
+  expect(svg).toContain('aria-label="Zoom in"')
+  expect(svg).toContain('aria-label="100%, fit the window"')
+  const pane = view(result('shot.png', 'image/png'))
+  expect(pane).toContain('max-h-[60vh]')
+  expect(pane).not.toContain('Zoom in')
 })
 
 test('the viewer reads a text, a Markdown file and a PDF in parts, and offers anything else', () => {
-  expect(view(result('notes.md', 'text/markdown'))).toContain('>Source</button>')
-  expect(view(result('notes.md', 'text/markdown'))).toContain('Loading notes.md…')
+  // Markdown says how it is shown: its preview first, its source the other choice.
+  const notes = view(result('notes.md', 'text/markdown'))
+  expect(notes).toContain('aria-label="Show as"')
+  expect(notes).toMatch(/aria-pressed="true"[^>]*>Preview<\/button>/)
+  expect(notes).toMatch(/aria-pressed="false"[^>]*>Source<\/button>/)
+  expect(notes).toContain('Loading notes.md…')
   expect(view(result('build.py', 'application/octet-stream'))).not.toContain('Source')
+  // Text zooms over the page, and not in a pane.
+  expect(view(result('build.py', 'text/plain'), true)).toContain('aria-label="Zoom in"')
+  expect(notes).not.toContain('Zoom in')
   const pdf = view(result('q3.pdf', 'application/pdf'))
   expect(pdf).toContain('Previous page')
   expect(pdf).toContain('aria-label="Zoom in"')

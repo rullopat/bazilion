@@ -3,7 +3,7 @@
 
 import type { AgentResult, Team } from '@bazilion/api-types'
 import { Link, useRouter } from '@tanstack/react-router'
-import { Columns2, Download, MessageSquare, Trash2, X } from 'lucide-react'
+import { Columns2, Download, Maximize2, MessageSquare, Trash2, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { shortTime } from '../../lib/activity'
 import { ApiError, api } from '../../lib/api'
@@ -14,6 +14,7 @@ import { ConfirmDialog } from '../ConfirmDialog'
 import { CopyButton } from '../CopyButton'
 import { useWorkspace } from '../workspace/context'
 import { FocusFrame } from '../workspace/FocusFrame'
+import { WorkspaceLink } from '../workspace/WorkspaceLink'
 import { FileFilters, useFileFilters } from './FileFilters'
 import { FileView } from './FileView'
 import { ResultTile } from './ResultTile'
@@ -163,7 +164,11 @@ export function FilesView({ team }: { team: Team }) {
                   : 'No file of this kind among the ones loaded.'}
               </p>
             )}
-            <div className="grid grid-cols-[repeat(auto-fill,minmax(14rem,1fr))] gap-3">
+            {/* The viewer steps through the gallery as it is filtered (BAZ-139). */}
+            <div
+              data-viewer-group=""
+              className="grid grid-cols-[repeat(auto-fill,minmax(14rem,1fr))] gap-3"
+            >
               {shown.map((result) => (
                 <ResultTile
                   key={result.id}
@@ -214,10 +219,19 @@ export function FilesView({ team }: { team: Team }) {
             <FileView file={savedFile(selected)} />
 
             <div className="mt-3 flex flex-wrap gap-2">
+              <WorkspaceLink
+                search={{ shown: selected.id, path: undefined }}
+                merge
+                aria-label={`View ${selected.name} in the viewer`}
+                className="btn-primary min-h-9 px-3 py-1.5 text-sm no-underline"
+              >
+                <Maximize2 className="size-4" aria-hidden="true" />
+                View
+              </WorkspaceLink>
               <a
                 href={savedFile(selected).download}
                 download={selected.name}
-                className="btn-primary min-h-9 px-3 py-1.5 text-sm no-underline"
+                className="ghost-btn min-h-9 px-3 py-1.5 text-sm no-underline"
               >
                 <Download className="size-4" aria-hidden="true" />
                 Download

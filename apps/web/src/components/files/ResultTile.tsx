@@ -3,18 +3,17 @@ import { Download, FileText } from 'lucide-react'
 import { memo, useEffect, useState } from 'react'
 import { ApiError, api, errorMessage } from '../../lib/api'
 import type { WorkspaceSearch } from '../../lib/workspace'
-import { Button } from '../Button'
 import { WorkspaceLink } from '../workspace/WorkspaceLink'
 import { CanvasFrame } from './CanvasFrame'
 import { FileFace } from './FileFace'
 import { MediaPlayer } from './FileView'
-import { FileViewerDialog } from './FileViewer'
+import { resultEntry } from './FileViewer'
 import { formatBytes, kindLabel, kindOf, savedFile } from './viewed-file'
 
 /**
  * A saved file where it was delivered: a picture shows as a picture, a video or a sound plays, a
- * page shows in the sealed frame, a PDF or a text by its start; each opens in the viewer and
- * downloads (BAZ-129).
+ * page shows in the sealed frame, a PDF or a text by its start; each opens in the viewer over the
+ * page, a step from the files around it (BAZ-139), and downloads (BAZ-129).
  */
 interface TileProps {
   resultId: string
@@ -22,7 +21,7 @@ interface TileProps {
   result?: AgentResult
   /** A second line under the name, e.g. who delivered it and when. */
   detail?: string
-  /** Where clicking the picture leads (the Files view); a plain picture without it. */
+  /** Where its name leads (the Files view), or a compact tile's face. */
   open?: WorkspaceSearch
   /** `open` says only what changes in the address as it is when clicked. */
   merge?: boolean
@@ -51,7 +50,10 @@ export const ResultTile = memo(function ResultTile({
   const [fetched, setResult] = useState<AgentResult | null>(null)
   const result = preloaded ?? fetched
   const [error, setError] = useState('')
-  const [viewing, setViewing] = useState(false)
+  // What the viewer steps through: the tile is one of the files around it, loaded or not.
+  const entry = resultEntry(resultId)
+  // The viewer over the page, by the address: Back closes it.
+  const view = { shown: resultId, path: undefined }
 
   useEffect(() => {
     if (preloaded) return
@@ -73,7 +75,10 @@ export const ResultTile = memo(function ResultTile({
 
   if (!result) {
     return (
-      <div className="rounded-[10px] border border-border bg-muted p-3 text-sm text-muted-foreground">
+      <div
+        data-viewer-entry={entry}
+        className="rounded-[10px] border border-border bg-muted p-3 text-sm text-muted-foreground"
+      >
         {error ? <span role="alert">{error}</span> : <span role="status">Loading saved file…</span>}
       </div>
     )
@@ -106,7 +111,7 @@ export const ResultTile = memo(function ResultTile({
   if (compact) {
     const face = <FileFace file={file} />
     return (
-      <figure className={`m-0 ${frame}`}>
+      <figure data-viewer-entry={entry} data-viewer-name={result.name} className={`m-0 ${frame}`}>
         {onPick ? (
           // Named by words read out, not aria-label: the face shows text of its own (a kind, a
           // file's first lines), and a name should hold what is seen.
@@ -148,48 +153,38 @@ export const ResultTile = memo(function ResultTile({
     )
   }
 
+  // Its name leads to Files where there is one; the file opens in the viewer.
+  const name = open ? (
+    <WorkspaceLink
+      search={open}
+      merge={merge}
+      title={`${result.name} in Files`}
+      className="block truncate text-sm font-semibold text-foreground hover:text-sapphire"
+    >
+      {result.name}
+    </WorkspaceLink>
+  ) : (
+    <span className="block truncate text-sm font-semibold text-foreground">{result.name}</span>
+  )
+
   if (kind === 'picture') {
-    const picture = (
-      <img
-        src={file.url}
-        alt={result.name}
-        loading="lazy"
-        className="block max-h-80 w-full bg-card object-contain"
-      />
-    )
     return (
-      <figure className={`m-0 ${frame}`}>
-        {open ? (
-          <WorkspaceLink
-            search={open}
-            merge={merge}
-            aria-label={`Open ${result.name} in Files`}
-            className="block"
-          >
-            {picture}
-          </WorkspaceLink>
-        ) : (
-          <button
-            type="button"
-            onClick={() => setViewing(true)}
-            aria-label={`Open ${result.name}`}
-            className="unstyled block w-full"
-          >
-            {picture}
-          </button>
-        )}
+      <figure data-viewer-entry={entry} data-viewer-name={result.name} className={`m-0 ${frame}`}>
+        <WorkspaceLink search={view} merge aria-label={`Open ${result.name}`} className="block">
+          <img
+            src={file.url}
+            alt={result.name}
+            loading="lazy"
+            className="block max-h-80 w-full bg-card object-contain"
+          />
+        </WorkspaceLink>
         <figcaption className="flex items-center gap-2 py-1.5 pl-2.5 pr-1.5">
           <span className="min-w-0 flex-1">
-            <span className="block truncate text-sm font-semibold text-foreground">
-              {result.name}
-            </span>
+            {name}
             <span className="block truncate text-xs text-mocha">{detail ?? meta}</span>
           </span>
           {download}
         </figcaption>
-        {viewing && (
-          <FileViewerDialog file={file} title={result.name} onClose={() => setViewing(false)} />
-        )}
       </figure>
     )
   }
@@ -197,34 +192,22 @@ export const ResultTile = memo(function ResultTile({
   // A PDF or a text shows its start, which opens it in the viewer.
   const shown = kind === 'pdf' || kind === 'markdown' || kind === 'text'
   return (
-    <div className={frame}>
+    <div data-viewer-entry={entry} data-viewer-name={result.name} className={frame}>
       <div className="flex items-center gap-2.5 py-2 pl-2.5 pr-1.5">
         <FileText className="size-[18px] shrink-0 text-mocha" aria-hidden="true" />
         <span className="min-w-0 flex-1">
-          {open ? (
-            <WorkspaceLink
-              search={open}
-              merge={merge}
-              className="block truncate text-sm font-semibold text-foreground hover:text-sapphire"
-            >
-              {result.name}
-            </WorkspaceLink>
-          ) : (
-            <span className="block truncate text-sm font-semibold text-foreground">
-              {result.name}
-            </span>
-          )}
+          {name}
           <span className="block truncate text-xs text-mocha">{detail ?? meta}</span>
         </span>
         {kind !== 'other' && (
-          <Button
-            variant="ghost"
-            className="min-h-8 px-2.5 py-1 text-xs"
+          <WorkspaceLink
+            search={view}
+            merge
             aria-label={`Open ${result.name}`}
-            onClick={() => setViewing(true)}
+            className="ghost-btn min-h-8 px-2.5 py-1 text-xs no-underline"
           >
             Open
-          </Button>
+          </WorkspaceLink>
         )}
         {download}
       </div>
@@ -235,17 +218,14 @@ export const ResultTile = memo(function ResultTile({
         </div>
       )}
       {shown && (
-        <button
-          type="button"
-          onClick={() => setViewing(true)}
-          className="unstyled block max-h-48 w-full overflow-hidden border-t border-border"
+        <WorkspaceLink
+          search={view}
+          merge
+          className="block max-h-48 overflow-hidden border-t border-border"
         >
           <span className="sr-only">Open {result.name}</span>
           <FileFace file={file} />
-        </button>
-      )}
-      {viewing && (
-        <FileViewerDialog file={file} title={result.name} onClose={() => setViewing(false)} />
+        </WorkspaceLink>
       )}
     </div>
   )

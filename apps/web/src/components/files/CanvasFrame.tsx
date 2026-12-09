@@ -39,11 +39,14 @@ export function Frame({
   doc,
   title,
   fill = false,
+  fillHeight = 'h-[75vh]',
 }: {
   doc: string
   title: string
   /** Fill the space it is given (the full-size view) instead of growing to its page. */
   fill?: boolean
+  /** How tall it is when it fills: the viewer gives it its own height. */
+  fillHeight?: string
 }) {
   const ref = useRef<HTMLIFrameElement | null>(null)
   const [height, setHeight] = useState(START_HEIGHT_PX)
@@ -66,7 +69,7 @@ export function Frame({
       referrerPolicy="no-referrer"
       srcDoc={doc}
       style={fill ? undefined : { height }}
-      className={`block w-full border-0 bg-white ${fill ? 'h-[75vh]' : ''}`}
+      className={`block w-full border-0 bg-white ${fill ? fillHeight : ''}`}
     />
   )
 }

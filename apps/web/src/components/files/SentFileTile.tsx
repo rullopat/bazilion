@@ -6,6 +6,7 @@ import { memo } from 'react'
 import type { SentFileEntry } from '../chat/entries'
 import { WorkspaceLink } from '../workspace/WorkspaceLink'
 import { FileFace, KindFace } from './FileFace'
+import { pathEntry } from './FileViewer'
 import { agentFile, formatBytes, kindLabel, type ViewedFile } from './viewed-file'
 
 export const SentFileTile = memo(function SentFileTile({
@@ -31,7 +32,12 @@ export const SentFileTile = memo(function SentFileTile({
   return (
     <figure className="m-0 w-40 min-w-0 overflow-hidden rounded-[10px] border border-sapphire-light bg-sapphire-glow text-left">
       {there && file.path ? (
-        <WorkspaceLink search={{ path: file.path }} merge className="block bg-card">
+        <WorkspaceLink
+          search={{ path: file.path, shown: undefined }}
+          merge
+          className="block bg-card"
+          data-viewer-entry={pathEntry(file.path)}
+        >
           <span className="sr-only">Open {file.name}</span>
           <FileFace file={there} />
         </WorkspaceLink>
