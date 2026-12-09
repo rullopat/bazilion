@@ -210,6 +210,7 @@ opening one shows its conversation at that message, marked for a moment
 | `/` | Write to the open Agent |
 | ⌥↓ ⌥↑, or Alt+↓ Alt+↑ | The next or previous Agent in the list |
 | ⌘. or Ctrl+. | Show or hide the side panel |
+| ← or → | The previous or next file in the [file viewer](results.md#the-viewer) |
 
 The keys without ⌘ or Ctrl wait while you type in a field or a list or menu is open.
 
@@ -253,6 +254,7 @@ Everything on screen is in the query string of `/`, so a link lands on the same 
 | `view` | `connections`, `changes` or `files`: a full-width view of the Team |
 | `conversation` | An earlier conversation to read |
 | `file`, `result`, `note` | The changed path, saved file or memory note that is selected |
+| `shown`, `path` | The saved file, or the open Agent's file by its path, in the viewer |
 | `section` | The open sheet: `schedules`, `mailbox`, `jobs`, `helpers`, `skills`, `secrets`, `telegram`, `browser`, `requests`, `user-md`, `memory`, `settings` |
 
 [Attention](attention-notifications.md) items link here, for example

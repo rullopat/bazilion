@@ -11,12 +11,13 @@ turn, a reload or a restart, and changing or deleting the workspace file does no
 
 - **Chat:** the file appears where it was delivered: a picture as a picture, a video or a sound
   with a player, an HTML page in a sealed frame (see below), a PDF or a text by its start, each
-  with **Open** for the viewer and **Download**.
+  with **Open** for the viewer and **Download**. A picture opens the viewer too; a file's name
+  leads to it under Files.
 - **Web:** the **Files** tab of the side panel lists the Team's results, newest first, for the
   whole Team, the open Agent or the conversation on screen. The Files view is the gallery: filter
-  by Agent and by kind (pictures, video, audio, documents), open a file for its details (who delivered it, when, its checksum), put
-  two side by side, delete one, or open the conversation it came from. **Download all** saves the
-  listed files as one zip.
+  by Agent and by kind (pictures, video, audio, documents), open a file for its details (who
+  delivered it, when, its checksum) with **View** for the viewer, put two side by side, delete
+  one, or open the conversation it came from. **Download all** saves the listed files as one zip.
 - **CLI:** `bazilion agent chat` saves delivered files into the current directory, never over an
   existing file. Otherwise:
 
@@ -38,6 +39,16 @@ Every file shows the same way wherever it is: on a tile by its face, and at full
 viewer, with **Download**. What it is shown as goes by its type, or by its name when it was
 delivered without one; never by its size.
 
+The viewer is as large as the window, but for a margin (none on a phone), and **Full screen**
+gives it the whole screen where the browser can. **Previous** and **Next**, or ← and →, go to the
+files beside it, with where it is among them (`3 of 7`): in a conversation, the files it shows
+in order (delivered, sent, and named by a reply), an earlier one's too; in Files, the gallery as
+it is filtered, and **Close** leaves its choice on the file shown last. A PDF keeps its own
+**Previous page** and **Next page**. Pictures, PDFs and texts zoom: a picture from its size
+fitted to the window, a PDF from the width, a text from its own size; the percentage puts it
+back. The address names the file (`shown`, or `path` for a file of the Agent's), so a link
+opens it and Back closes it.
+
 - **Pictures** (PNG, JPEG, GIF, WebP, AVIF, BMP, icons and SVG) are drawn as images, which run
   nothing: an SVG's scripts do not run.
 - **Video and sound** play in the page, which asks the daemon for parts of the file as you seek.
@@ -46,7 +57,8 @@ delivered without one; never by its size.
   of the first page; the viewer pages and zooms. pdf.js runs nothing of a PDF's own and fetches
   nothing but the PDF: a PDF that relies on fonts it does not carry is drawn with the browser's,
   and pictures in JPEG 2000 are not drawn.
-- **Markdown** is rendered as chat messages are, with **Source** for its text. A picture it names
+- **Markdown** is rendered as chat messages are; **Preview** and **Source** switch to its text
+  and back, the one shown marked. A picture it names
   by a path or an address is not fetched; its alt text shows instead, or its file's name. Nothing
   else in it loads by itself either: no media, no styles.
 - **HTML** pages show in the sealed frame (below).

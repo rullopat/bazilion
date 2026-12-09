@@ -34,6 +34,8 @@ export interface WorkspaceSearch {
   result?: string
   /** A file of the open Agent's, in the viewer, by the path it was named by (BAZ-129). */
   path?: string
+  /** A saved file in the viewer over the page (BAZ-139). */
+  shown?: string
   /** An earlier conversation being read. */
   conversation?: string
   /** Words from a search: the conversation opens on a message holding them… */
@@ -92,6 +94,7 @@ export function parseWorkspaceSearch(search: Record<string, unknown>): Workspace
     file: text(search.file),
     result: text(search.result),
     path: text(search.path),
+    shown: text(search.shown),
     conversation: text(search.conversation),
     find: text(search.find),
     match: count(search.match),
