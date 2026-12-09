@@ -11,18 +11,24 @@ type PdfJs = typeof import('pdfjs-dist')
 let library: Promise<{ lib: PdfJs; worker: InstanceType<PdfJs['PDFWorker']> }> | null = null
 
 function load() {
-  library ??= Promise.all([
-    import('pdfjs-dist'),
-    import('pdfjs-dist/build/pdf.worker.min.mjs?url'),
-  ]).then(([lib, worker]) => {
-    lib.GlobalWorkerOptions.workerSrc = worker.default
-    return { lib, worker: new lib.PDFWorker({ verbosity: lib.VerbosityLevel.ERRORS }) }
-  })
-  // A failed load (the network went) is tried again the next time.
-  library.catch(() => {
-    library = null
-  })
-  return library
+  // Drawn in the browser only: the server's build of the page holds no pdf.js, which the
+  // published package does not install.
+  if (import.meta.env.SSR) {
+    return Promise.reject(new Error('PDFs are drawn in the browser'))
+  } else {
+    library ??= Promise.all([
+      import('pdfjs-dist'),
+      import('pdfjs-dist/build/pdf.worker.min.mjs?url'),
+    ]).then(([lib, worker]) => {
+      lib.GlobalWorkerOptions.workerSrc = worker.default
+      return { lib, worker: new lib.PDFWorker({ verbosity: lib.VerbosityLevel.ERRORS }) }
+    })
+    // A failed load (the network went) is tried again the next time.
+    library.catch(() => {
+      library = null
+    })
+    return library
+  }
 }
 
 /** Open the PDF at `url`; the caller lets it go (`loadingTask.destroy()`) once done with it. */
