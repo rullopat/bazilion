@@ -264,9 +264,10 @@ export function MarkdownEditor({
           )}
         >
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-frost px-1.5 py-1">
+            {/* The text it formats is named once it is there: the editor's code makes it. */}
             <Toolbar
               label="Formatting"
-              controls={textId}
+              controls={view ? textId : undefined}
               disabled={!view || disabled || mode === 'preview'}
               onAction={onAction}
             />
@@ -338,7 +339,7 @@ const Toolbar = memo(function Toolbar({
   onAction,
 }: {
   label: string
-  controls: string
+  controls: string | undefined
   disabled: boolean
   onAction: (action: Action) => void
 }) {

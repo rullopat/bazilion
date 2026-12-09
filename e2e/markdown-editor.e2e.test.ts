@@ -216,6 +216,35 @@ test('Split shows the text alone on a phone, and the editor passes the checks in
   expect(dark.problems).toEqual([])
 })
 
+test('while its code is on its way, the editor passes the checks and its toolbar names no text', async () => {
+  const session = await open({ dark: true })
+  // The editor's code held back, as a slow computer or network does (0.90.0's Mac runner).
+  let release = () => {}
+  const held = new Promise<void>((done) => {
+    release = done
+  })
+  await session.page.route('**/assets/editor-*.js', async (route) => {
+    await held
+    await route.continue()
+  })
+  await session.go('/config/about-you')
+  const about = session.page.getByRole('region', { name: 'About you' })
+  await pw(about.getByRole('status').filter({ hasText: 'Opening the editor…' })).toBeVisible()
+  await pw(about.getByRole('toolbar', { name: 'Formatting' })).not.toHaveAttribute('aria-controls')
+  expect(await accessibilityProblems(session.page, 'dark About you, opening the editor')).toEqual(
+    [],
+  )
+  release()
+  const text = about.getByRole('textbox', { name: 'About you' })
+  await pw(text).toBeVisible()
+  await pw(about.getByRole('toolbar', { name: 'Formatting' })).toHaveAttribute(
+    'aria-controls',
+    (await text.getAttribute('id')) ?? 'the text has no id',
+  )
+  await session.page.unrouteAll()
+  expect(session.problems).toEqual([])
+})
+
 /** Write `line` at the end of the text with the toolbar's bold, and see it in the preview. */
 async function addBoldLine(page: Page, around: Locator, text: Locator, line: string) {
   await text.click()

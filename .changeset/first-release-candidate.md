@@ -11,3 +11,5 @@ An update installs exactly the packages its release was checked with. The packag
 that moment, so a slip by any publisher could break it: on 2026-12-09 an update from 0.89.0
 failed with `ETARGET`, because an AWS package asked for a version of another that was published
 four minutes after it. That update put 0.89.0 back, as it should, and a retry worked.
+
+While a Markdown editor's code was still on its way, its Formatting toolbar named a text that was not there yet, which assistive technology could not follow and the accessibility check refused (seen on the Team save page on a slow Mac). The toolbar now names the text once the editor has made it.
