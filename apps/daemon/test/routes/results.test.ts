@@ -84,6 +84,18 @@ test('a changed file ends its answer short, a missing one is gone, a deleted res
   expect(await (await request('')).json()).toMatchObject({ results: [], total: 0 })
 })
 
+test('a HEAD says what the file is and sends nothing of it', async () => {
+  const result = publish()
+  for (const route of ['file', 'download']) {
+    const head = await request(`/${result.id}/${route}`, 'HEAD')
+    expect(head.status).toBe(200)
+    expect(head.headers.get('content-length')).toBe(String(result.byteLength))
+    expect(await head.text()).toBe('')
+  }
+  // The file was let go of: it can be removed and is gone at once.
+  expect((await request(`/${result.id}`, 'DELETE')).status).toBe(200)
+})
+
 test('a file is shown as what it is: media as itself, text and pages as inert text, the rest never', async () => {
   const save = (name: string, mimeType: string, bytes: Buffer | string, toolCallId: string) =>
     results.publish(env.db, {
