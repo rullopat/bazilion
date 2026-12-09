@@ -276,6 +276,13 @@ export function AgentPanel({ agent: resolved }: { agent: ResolvedAgent }) {
         <Button variant="ghost" onClick={() => setRenaming(true)}>
           Rename
         </Button>
+        <Link
+          to="/templates/agents/from/$agentId"
+          params={{ agentId: agent.id }}
+          className="ghost-btn no-underline"
+        >
+          Save as a template
+        </Link>
         {!archived && (
           <Button variant="ghost" onClick={() => setConfirm('archive')}>
             Archive

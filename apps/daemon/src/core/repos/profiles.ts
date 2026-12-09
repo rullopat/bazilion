@@ -1,5 +1,5 @@
 import { join } from 'node:path'
-import type { Profile, SkillsMode } from '@bazilion/api-types'
+import type { Profile, ReasoningLevel, SkillsMode } from '@bazilion/api-types'
 import type { BazilionDb } from '../db/client.ts'
 
 interface RawProfile {
@@ -9,6 +9,8 @@ interface RawProfile {
   skills_mode: string
   created_at: number
   updated_at: number
+  reasoning_level: string
+  fallback_model: string | null
 }
 
 function toProfile(db: BazilionDb, r: RawProfile): Profile {
@@ -18,6 +20,8 @@ function toProfile(db: BazilionDb, r: RawProfile): Profile {
     dir: join(db.home, 'profiles', r.id),
     defaultModel: r.default_model,
     skillsMode: r.skills_mode as SkillsMode,
+    reasoningLevel: r.reasoning_level as ReasoningLevel,
+    fallbackModel: r.fallback_model,
     createdAt: r.created_at,
     updatedAt: r.updated_at,
   }
@@ -25,13 +29,21 @@ function toProfile(db: BazilionDb, r: RawProfile): Profile {
 
 export function insert(
   db: BazilionDb,
-  p: Omit<Profile, 'dir' | 'createdAt' | 'updatedAt'>,
+  input: Omit<Profile, 'dir' | 'createdAt' | 'updatedAt' | 'reasoningLevel' | 'fallbackModel'> &
+    Partial<Pick<Profile, 'reasoningLevel' | 'fallbackModel'>>,
 ): Profile {
+  const p = {
+    ...input,
+    reasoningLevel: input.reasoningLevel ?? 'medium',
+    fallbackModel: input.fallbackModel ?? null,
+  }
   const now = Date.now()
   db.raw.run(
-    `INSERT INTO profiles (id, name, default_model, skills_mode, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?)`,
-    [p.id, p.name, p.defaultModel, p.skillsMode, now, now],
+    `INSERT INTO profiles
+       (id, name, default_model, skills_mode, reasoning_level, fallback_model, created_at,
+        updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    [p.id, p.name, p.defaultModel, p.skillsMode, p.reasoningLevel, p.fallbackModel, now, now],
   )
   return { ...p, dir: join(db.home, 'profiles', p.id), createdAt: now, updatedAt: now }
 }
@@ -55,13 +67,25 @@ export function remove(db: BazilionDb, id: string): void {
 export function update(
   db: BazilionDb,
   id: string,
-  fields: { name: string; defaultModel: string; skillsMode: SkillsMode },
+  fields: Pick<
+    Profile,
+    'name' | 'defaultModel' | 'skillsMode' | 'reasoningLevel' | 'fallbackModel'
+  >,
 ): void {
   db.raw.run(
     `UPDATE profiles
-     SET name = ?, default_model = ?, skills_mode = ?, updated_at = ?
+     SET name = ?, default_model = ?, skills_mode = ?, reasoning_level = ?, fallback_model = ?,
+       updated_at = ?
      WHERE id = ?`,
-    [fields.name, fields.defaultModel, fields.skillsMode, Date.now(), id],
+    [
+      fields.name,
+      fields.defaultModel,
+      fields.skillsMode,
+      fields.reasoningLevel,
+      fields.fallbackModel,
+      Date.now(),
+      id,
+    ],
   )
 }
 

@@ -72,6 +72,8 @@ const template = (id: string, more: Partial<ProfileSummary> = {}): ProfileSummar
   dir: `/home/profiles/${id}`,
   defaultModel: 'lmstudio:qwen3',
   skillsMode: 'all',
+  reasoningLevel: 'medium',
+  fallbackModel: null,
   createdAt: 0,
   updatedAt: 0,
   agentCount: 0,

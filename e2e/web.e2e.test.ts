@@ -343,6 +343,7 @@ function pages(): string[] {
     '/skills',
     '/templates/agents',
     '/templates/agents/default',
+    `/templates/agents/from/${ids.mira}`,
     '/templates/teams',
     '/config',
     '/config/about-you',

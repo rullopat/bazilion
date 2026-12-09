@@ -48,4 +48,9 @@ export interface UpdateTeamPolicyRequest {
 export interface SaveTeamAsTemplateRequest {
   id: string
   name: string
+  /**
+   * The Agents whose slot names the template they were spawned from. Every other Agent gets a new
+   * Agent template, made from it as it is (BAZ-140).
+   */
+  keepTemplates?: string[]
 }

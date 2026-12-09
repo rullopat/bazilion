@@ -38,7 +38,7 @@ function parseAt(text: string): number {
   return ms
 }
 
-const TIMING_ARGS = {
+export const TIMING_ARGS = {
   every: {
     type: 'string',
     description: 'Interval in seconds (e.g. --every 300 = every 5 minutes)',
@@ -54,7 +54,11 @@ const TIMING_ARGS = {
 } as const
 
 /** The timing the flags give: none, or exactly one of --every, --cron and --at. */
-function timingOf(args: { every?: string; cron?: string; at?: string }): TriggerTiming | null {
+export function timingOf(args: {
+  every?: string
+  cron?: string
+  at?: string
+}): TriggerTiming | null {
   const given = [args.every, args.cron, args.at].filter((value) => value !== undefined)
   if (given.length === 0) return null
   if (given.length > 1) throw new Error('give only one of --every, --cron and --at')

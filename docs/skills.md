@@ -21,7 +21,8 @@ this") or on its own. Nobody is asked first:
 - The skill is saved in the library and attached to its author, so its next turn has it. The
   conversation says **Wrote the skill** with its name.
 - It is its author's alone. A teammate gets it when you switch it on in that Agent's Skills
-  sheet; templates that take all skills leave it out.
+  sheet; templates that take all skills leave it out, and its author saved as a template
+  ([Manage](manage.md)) leaves it out unless you tick it.
 - An Agent rewrites only skills it wrote, whole, and only while nobody else has them. A skill
   you switched on for another Agent, or named in a template, is yours to change from then on:
   its author is refused and told so, so that it never changes what another Agent is told.

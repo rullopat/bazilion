@@ -1,19 +1,22 @@
 // The cards of an Agent template's page: its settings, and its files.
 
-import type {
-  ChatModelEntry,
-  LoadedProfile,
-  ProfileTemplates,
-  SkillInfo,
-  SkillsMode,
+import {
+  type ChatModelEntry,
+  type LoadedProfile,
+  type ProfileTemplates,
+  REASONING_LEVELS,
+  type ReasoningLevel,
+  type SkillInfo,
+  type SkillsMode,
 } from '@bazilion/api-types'
 import { FileCode2, SlidersHorizontal } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { api, errorMessage } from '../../lib/api'
+import { modelName } from '../../lib/model-facts'
 import { cn } from '../../lib/utils'
 import { Button } from '../Button'
 import { ModelMenu } from '../ModelMenu'
-import { SaveBar, saveStatus, TextField } from '../ui/form'
+import { SaveBar, SelectField, saveStatus, TextField } from '../ui/form'
 import { MarkdownEditor } from '../ui/MarkdownEditor'
 import { CardForm, CardToolbar, SetupCard } from '../ui/parts'
 import { type FileKey, SkillsChoice, TEMPLATE_FILES } from './AgentTemplateParts'
@@ -24,16 +27,29 @@ function sameSet(a: ReadonlySet<string>, b: ReadonlySet<string>): boolean {
   return a.size === b.size && [...a].every((name) => b.has(name))
 }
 
-/** Name, default model and skills, saved together. */
+/** A template's or an Agent's choice of no fallback (BAZ-128). */
+export const NO_FALLBACK = 'off'
+
+/** "Setup's: <model>", as the fallback menu offers Setup's own. */
+export function setupFallbackLabel(setup: string | null, chat: readonly ChatModelEntry[]): string {
+  if (!setup) return 'Setup’s: none'
+  const entry = chat.find((model) => model.value === setup)
+  return entry ? `Setup’s: ${modelName(entry)} (${entry.providerName})` : `Setup’s: ${setup}`
+}
+
+/** Name, default model, fallback, reasoning and skills, saved together. */
 export function TemplateSettingsCard({
   loaded,
   chat,
+  setupFallback,
   skills,
   onDirtyChange,
   onSaved,
 }: {
   loaded: LoadedProfile
   chat: readonly ChatModelEntry[]
+  /** Setup's fallback model, which a template without its own gives its Agents. */
+  setupFallback: string | null
   skills: readonly SkillInfo[]
   onDirtyChange: (dirty: boolean) => void
   /** Called after a save; resolves once the page has the new template. */
@@ -43,11 +59,16 @@ export function TemplateSettingsCard({
   const [stored, setStored] = useState(() => ({
     name: profile.name,
     model: profile.defaultModel,
+    // '' for Setup's.
+    fallback: profile.fallbackModel ?? '',
+    reasoning: profile.reasoningLevel,
     mode: profile.skillsMode,
     picked: new Set(loaded.defaultSkills),
   }))
   const [name, setName] = useState(stored.name)
   const [model, setModel] = useState(stored.model)
+  const [fallback, setFallback] = useState(stored.fallback)
+  const [reasoning, setReasoning] = useState<ReasoningLevel>(stored.reasoning)
   const [mode, setMode] = useState<SkillsMode>(stored.mode)
   const [picked, setPicked] = useState<Set<string>>(() => new Set(stored.picked))
   const [busy, setBusy] = useState(false)
@@ -56,6 +77,8 @@ export function TemplateSettingsCard({
   const dirty =
     name.trim() !== stored.name ||
     model !== stored.model ||
+    fallback !== stored.fallback ||
+    reasoning !== stored.reasoning ||
     mode !== stored.mode ||
     (mode === 'selected' && !sameSet(picked, stored.picked))
   useEffect(() => onDirtyChange(dirty), [dirty, onDirtyChange])
@@ -76,6 +99,8 @@ export function TemplateSettingsCard({
       const next = {
         name: name.trim(),
         model,
+        fallback,
+        reasoning,
         mode,
         picked: mode === 'selected' ? new Set(picked) : stored.picked,
       }
@@ -87,6 +112,8 @@ export function TemplateSettingsCard({
         body: {
           ...(next.name !== stored.name ? { name: next.name } : {}),
           ...(next.model !== stored.model ? { defaultModel: next.model } : {}),
+          ...(next.fallback !== stored.fallback ? { fallbackModel: next.fallback || null } : {}),
+          ...(next.reasoning !== stored.reasoning ? { reasoningLevel: next.reasoning } : {}),
           ...(skillsChanged
             ? {
                 skillsMode: next.mode,
@@ -112,7 +139,7 @@ export function TemplateSettingsCard({
       labelledBy="template-settings"
       icon={<SlidersHorizontal className="size-5" />}
       title="Settings"
-      description="What it is called, the model its Agents answer with, and the skills they start with."
+      description="What it is called, and the models, reasoning and skills its Agents start with."
     >
       <CardForm onSubmit={save}>
         <div className="grid items-start gap-x-3 gap-y-4 sm:grid-cols-2">
@@ -140,6 +167,29 @@ export function TemplateSettingsCard({
               setModel(value)
             }}
           />
+          <ModelMenu
+            kit
+            label="Fallback"
+            value={fallback}
+            models={chat}
+            inherited={{ label: setupFallbackLabel(setupFallback, chat) }}
+            none={{ value: NO_FALLBACK, label: 'None', detail: 'a refused reply fails' }}
+            onChange={(value) => {
+              touched()
+              setFallback(value)
+            }}
+          />
+          <SelectField<ReasoningLevel>
+            label="Reasoning"
+            value={reasoning}
+            options={REASONING_LEVELS.map((level) => ({ value: level, label: level }))}
+            disabled={busy}
+            className="max-w-none"
+            onChange={(value) => {
+              touched()
+              setReasoning(value)
+            }}
+          />
         </div>
         <SkillsChoice
           mode={mode}
@@ -163,7 +213,7 @@ export function TemplateSettingsCard({
             dirty,
             saved,
             savedText: 'Saved. Agents spawned from now on get these.',
-            footnote: 'Agents already spawned keep their own model and skills.',
+            footnote: 'Agents already spawned keep their own fallback, reasoning and skills.',
           })}
         />
       </CardForm>

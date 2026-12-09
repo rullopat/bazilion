@@ -28,7 +28,11 @@ import {
 } from './routes/messages.ts'
 import { miscRouter } from './routes/misc.ts'
 import { notificationsRouter } from './routes/notifications.ts'
-import { profilesRouter } from './routes/profiles.ts'
+import {
+  agentAsTemplateRouter,
+  profilesRouter,
+  templateSchedulesRouter,
+} from './routes/profiles.ts'
 import { presenceRouter, pushRouter } from './routes/push.ts'
 import { questionsRouter } from './routes/questions.ts'
 import { resultsRouter } from './routes/results.ts'
@@ -76,6 +80,7 @@ export function createApp(): Hono {
   app.route('/api/agents', agentSkillsRouter)
   app.route('/api/agents', agentTelegramRouter)
   app.route('/api/agents', agentTriggersRouter)
+  app.route('/api/agents', agentAsTemplateRouter)
   app.route('/api/agents', agentSecretsRouter)
   app.route('/api/agents', agentHelpersRouter)
   app.route('/api/agents', agentJobsRouter)
@@ -105,6 +110,7 @@ export function createApp(): Hono {
   app.route('/api/shell-approvals', shellApprovalsRouter)
   app.route('/api/command-rules', commandRulesRouter)
   app.route('/api/profiles', profilesRouter)
+  app.route('/api/template-schedules', templateSchedulesRouter)
   app.route('/api/skills', skillsRouter)
   app.route('/api/triggers', triggersRouter)
   app.route('/api/jobs', jobsRouter)

@@ -25,7 +25,7 @@ const spawnCmd = defineCommand({
     model: { type: 'string', description: "Override the template's default model" },
     reasoning: {
       type: 'string',
-      description: 'Reasoning level: off|minimal|low|medium|high|xhigh (default: medium)',
+      description: "Reasoning level: off|minimal|low|medium|high|xhigh (default: the template's)",
     },
     role: {
       type: 'string',

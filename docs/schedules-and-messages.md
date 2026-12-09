@@ -31,6 +31,13 @@ interval or a one-time schedule, which runs at the next start. A run that fails 
 [Attention](attention-notifications.md). By default your devices are notified when each run ends
 ([phone and tablet](phone.md)); a quiet schedule notifies nobody.
 
+An Agent template can hold schedules too, which every Agent spawned from it starts with as its own
+([Manage](manage.md)): only repeating ones, since a one-time schedule is tied to its date.
+`bazilion agent-template schedule add <template> --cron "0 9 * * 1-5" --message "Plan the day"`
+takes the same flags as `schedule add` but `--at`. An Agent saved as a template takes the
+repeating schedules you set; one it set for itself only when you tick it, since it then reaches
+each new Agent as yours.
+
 ## Messages between Agents
 
 Agents of a Team message each other with their mailbox tools, as its

@@ -87,6 +87,10 @@ export interface Profile {
   dir: string
   defaultModel: string
   skillsMode: SkillsMode
+  /** The reasoning level its Agents start with. */
+  reasoningLevel: ReasoningLevel
+  /** The fallback model its Agents start with: `provider:model`, `off` for none, null for Setup's. */
+  fallbackModel: string | null
   createdAt: Timestamp
   updatedAt: Timestamp
 }
@@ -166,6 +170,10 @@ export const REASONING_LEVELS: ReasoningLevel[] = [
   'high',
   'xhigh',
 ]
+
+export function isReasoningLevel(value: unknown): value is ReasoningLevel {
+  return REASONING_LEVELS.includes(value as ReasoningLevel)
+}
 
 /**
  * Telegram outbound-mirror verbosity per agent.
@@ -334,6 +342,26 @@ export interface AgentTrigger {
   notify: boolean
 }
 
+/** A repeating schedule: the kinds a template's schedules take. */
+export type RepeatingTriggerKind = Exclude<TriggerKind, 'once'>
+
+/**
+ * A schedule an Agent template gives every Agent it spawns (BAZ-140): copied as a schedule of the
+ * new Agent's, set by the owner and run in its selected conversation.
+ */
+export interface TemplateSchedule {
+  id: string
+  profileId: string
+  kind: RepeatingTriggerKind
+  intervalSec: number | null
+  cronExpr: string | null
+  message: string
+  /** The copy starts on, or paused. */
+  enabled: boolean
+  notify: boolean
+  createdAt: Timestamp
+}
+
 /** pending waits for a free Agent; each occurrence runs at most once. */
 export type TriggerDispatchStatus = 'pending' | 'running' | 'succeeded' | 'failed' | 'cancelled'
 
@@ -455,6 +483,8 @@ export interface McpToolInfo {
 export interface LoadedProfile {
   profile: Profile
   defaultSkills: string[]
+  /** The schedules every Agent spawned from it starts with. */
+  schedules: TemplateSchedule[]
   files: {
     soul: string
     identity: string

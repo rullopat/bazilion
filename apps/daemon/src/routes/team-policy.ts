@@ -33,7 +33,18 @@ teamPolicyRouter.post('/:id/policy/save-as-template', async (c) => {
   const templateId = typeof body?.id === 'string' ? body.id.trim() : ''
   const name = typeof body?.name === 'string' ? body.name.trim() : ''
   if (!templateId || !name) return c.json({ error: 'id and name are required' }, 400)
+  const keep = body?.keepTemplates
+  if (keep !== undefined && !(Array.isArray(keep) && keep.every((id) => typeof id === 'string'))) {
+    return c.json({ error: 'keepTemplates is a list of Agent ids' }, 400)
+  }
   validateSlug(templateId)
   const { db, paths } = getCtx()
-  return c.json(saveTeamAsTemplate(db, paths, c.req.param('id'), { id: templateId, name }), 201)
+  return c.json(
+    saveTeamAsTemplate(db, paths, c.req.param('id'), {
+      id: templateId,
+      name,
+      ...(keep ? { keepTemplates: keep } : {}),
+    }),
+    201,
+  )
 })

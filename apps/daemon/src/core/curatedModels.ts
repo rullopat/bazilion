@@ -32,11 +32,7 @@ export function replaceCuratedModels(
   if (target) {
     for (const profile of profileRepo.list(db)) {
       if (!removed.has(profile.defaultModel)) continue
-      profileRepo.update(db, profile.id, {
-        name: profile.name,
-        defaultModel: target,
-        skillsMode: profile.skillsMode,
-      })
+      profileRepo.update(db, profile.id, { ...profile, defaultModel: target })
       movedTemplates.push({ id: profile.id, name: profile.name, model: target })
     }
   }

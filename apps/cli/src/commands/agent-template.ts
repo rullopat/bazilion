@@ -4,6 +4,7 @@ import { readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type {
+  AgentAsTemplate,
   CreateProfileRequest,
   FileContentResponse,
   LoadedProfile,
@@ -17,6 +18,7 @@ import { PROFILE_FILES } from '@bazilion/api-types'
 import { defineCommand } from 'citty'
 import { createClient } from '../client.ts'
 import {
+  agentArg,
   apiPath,
   askFirst,
   givenText,
@@ -26,6 +28,7 @@ import {
   yesFlag,
 } from '../command-helpers.ts'
 import { UsageError } from '../errors.ts'
+import { agentTemplateScheduleCommand, scheduleSpec } from './agent-template-schedule.ts'
 
 const templateArg = positional('Agent template id')
 
@@ -36,6 +39,33 @@ function splitCsv(v: string | undefined): string[] | undefined {
     .map((s) => s.trim())
     .filter(Boolean)
   return out.length > 0 ? out : undefined
+}
+
+/** What its Agents start with besides files and skills, as `bazilion agent edit` names them. */
+const MODEL_CHOICE_ARGS = {
+  'fallback-model': {
+    type: 'string',
+    description:
+      'The model its Agents fall back to when a provider refuses a reply: provider:model, off for none, or "" for Setup\'s',
+  },
+  reasoning: {
+    type: 'string',
+    description: 'Reasoning level its Agents start with: off|minimal|low|medium|high|xhigh',
+  },
+} as const
+
+function modelChoices(args: {
+  'fallback-model'?: string
+  reasoning?: string
+}): Pick<UpdateProfileRequest, 'fallbackModel' | 'reasoningLevel'> {
+  return {
+    ...(args['fallback-model'] !== undefined
+      ? { fallbackModel: args['fallback-model'] === '' ? null : args['fallback-model'] }
+      : {}),
+    ...(args.reasoning !== undefined
+      ? { reasoningLevel: args.reasoning as UpdateProfileRequest['reasoningLevel'] }
+      : {}),
+  }
 }
 
 function parseSkillsMode(v: string | undefined): SkillsMode | undefined {
@@ -78,6 +108,7 @@ const createCmd = defineCommand({
       type: 'boolean',
       description: 'Skip the bootstrap file entirely (no first-run intro)',
     },
+    ...MODEL_CHOICE_ARGS,
   },
   async run({ args }) {
     const skillsMode = parseSkillsMode(args['skills-mode'])
@@ -92,6 +123,7 @@ const createCmd = defineCommand({
       soul: readTemplate(args['soul-file']),
       identity: readTemplate(args['identity-file']),
       bootstrap: args['skip-bootstrap'] ? null : readTemplate(args['bootstrap-file']),
+      ...modelChoices(args),
     }
     const profile = await createClient().post<Profile>('/api/profiles', body)
     console.log(`created Agent template ${profile.id} at ${profile.dir}`)
@@ -118,6 +150,8 @@ const showCmd = defineCommand({
     console.log(`name:           ${loaded.profile.name}`)
     console.log(`dir:            ${loaded.profile.dir}`)
     console.log(`default model:  ${loaded.profile.defaultModel}`)
+    console.log(`fallback model: ${loaded.profile.fallbackModel ?? "(Setup's)"}`)
+    console.log(`reasoning:      ${loaded.profile.reasoningLevel}`)
     console.log(`skills mode:    ${loaded.profile.skillsMode}`)
     console.log(
       `default skills: ${
@@ -125,6 +159,15 @@ const showCmd = defineCommand({
       }`,
     )
     console.log(`bootstrap: ${loaded.files.bootstrap !== null ? 'yes' : 'no'}`)
+    console.log(
+      `schedules: ${
+        loaded.schedules.length === 0
+          ? '(none)'
+          : loaded.schedules
+              .map((schedule) => `${scheduleSpec(schedule)}${schedule.enabled ? '' : ' (paused)'}`)
+              .join(', ')
+      }`,
+    )
     if (loaded.identity) {
       const fields = Object.entries(loaded.identity)
         .filter(([, v]) => typeof v === 'string' && v.length > 0)
@@ -225,12 +268,14 @@ const fileCmd = defineCommand({
 const editCmd = defineCommand({
   meta: {
     name: 'edit',
-    description: "Change an Agent template's settings (name, model, skills-mode, skills)",
+    description:
+      "Change an Agent template's settings (name, model, fallback model, reasoning, skills-mode, skills)",
   },
   args: {
     id: templateArg,
     name: { type: 'string', description: 'New display name' },
     model: { type: 'string', description: 'New default model' },
+    ...MODEL_CHOICE_ARGS,
     'skills-mode': {
       type: 'string',
       description: "Switch to 'all' or 'selected'",
@@ -238,7 +283,7 @@ const editCmd = defineCommand({
     skills: { type: 'string', description: 'Replacement default skills, comma-separated' },
   },
   async run({ args }) {
-    const body: UpdateProfileRequest = {}
+    const body: UpdateProfileRequest = { ...modelChoices(args) }
     if (args.name !== undefined) body.name = args.name
     if (args.model !== undefined) body.defaultModel = args.model
     const mode = parseSkillsMode(args['skills-mode'])
@@ -246,7 +291,7 @@ const editCmd = defineCommand({
     if (args.skills !== undefined) body.defaultSkills = splitCsv(args.skills) ?? []
     if (Object.keys(body).length === 0) {
       throw new UsageError(
-        'nothing to change: give at least one of --name, --model, --skills-mode, --skills',
+        'nothing to change: give at least one of --name, --model, --fallback-model, --reasoning, --skills-mode, --skills',
       )
     }
     const profile = await createClient().patch<Profile>(apiPath('profiles', args.id), body)
@@ -265,6 +310,78 @@ const rmCmd = defineCommand({
   },
 })
 
+const saveCmd = defineCommand({
+  meta: {
+    name: 'save',
+    description:
+      'Save an Agent as a new template: its files, model, fallback, reasoning, skills and repeating schedules',
+  },
+  args: {
+    agent: agentArg,
+    id: positional('New Agent template id, a slug'),
+    name: { type: 'string', description: "Display name (defaults to the Agent's name)" },
+    skills: {
+      type: 'string',
+      description:
+        'The skills it attaches, comma-separated, "" for none (default: all but those the Agent wrote for itself)',
+    },
+    schedules: {
+      type: 'boolean',
+      default: true,
+      description:
+        'Take its interval and cron schedules but those it set for itself (default true); --no-schedules to leave them',
+    },
+    bootstrap: {
+      type: 'boolean',
+      description: 'Add the built-in BOOTSTRAP.md, so that its Agents ask who they are',
+    },
+  },
+  async run({ args }) {
+    const client = createClient()
+    const draft = await client.get<AgentAsTemplate>(apiPath('agents', args.agent, 'as-template'))
+    const skills =
+      args.skills === undefined
+        ? draft.skills.filter((skill) => !skill.writtenByIt).map((skill) => skill.name)
+        : (splitCsv(args.skills) ?? [])
+    // One it set for itself would reach each new Agent as yours: added by hand if wanted.
+    const schedules =
+      args.schedules === false
+        ? []
+        : draft.schedules
+            .filter((schedule) => !schedule.setByIt)
+            .map(({ setByIt: _, ...schedule }) => schedule)
+    const itsOwn = args.schedules === false ? 0 : draft.schedules.length - schedules.length
+    const body: CreateProfileRequest = {
+      id: args.id,
+      name: args.name ?? draft.name,
+      defaultModel: draft.defaultModel,
+      reasoningLevel: draft.reasoningLevel,
+      fallbackModel: draft.fallbackModel,
+      skillsMode: 'selected',
+      defaultSkills: skills,
+      soul: draft.files.soul,
+      identity: draft.files.identity,
+      // Omitted, the daemon writes the built-in one.
+      ...(args.bootstrap ? {} : { bootstrap: null }),
+      schedules,
+    }
+    const profile = await client.post<Profile>('/api/profiles', body)
+    const left = draft.skills.filter((skill) => !skills.includes(skill.name)).map((s) => s.name)
+    console.log(`saved ${draft.name} as Agent template ${profile.id} at ${profile.dir}`)
+    if (left.length > 0) console.log(`left out the skills: ${left.join(', ')}`)
+    if (itsOwn > 0) {
+      console.log(
+        `left out ${itsOwn} schedule(s) ${draft.name} set for itself: add one with \`bazilion agent-template schedule add ${profile.id}\``,
+      )
+    }
+    if (draft.onceSchedules > 0) {
+      console.log(
+        `left out ${draft.onceSchedules} one-time schedule(s): a template's schedules repeat`,
+      )
+    }
+  },
+})
+
 export const agentTemplateCommand = defineCommand({
   meta: { name: 'agent-template', description: 'The templates Agents are made from' },
   subCommands: {
@@ -272,7 +389,9 @@ export const agentTemplateCommand = defineCommand({
     list: listCmd,
     show: showCmd,
     edit: editCmd,
+    save: saveCmd,
     file: fileCmd,
+    schedule: agentTemplateScheduleCommand,
     rm: rmCmd,
   },
 })
