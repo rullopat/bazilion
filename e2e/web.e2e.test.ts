@@ -1278,13 +1278,17 @@ test('a reader who scrolled up is offered the way down: to the end, or to the fi
     })
   const toTheEnd = page.getByRole('button', { name: 'Go to the latest message' })
   const toTheNew = page.getByRole('button', { name: /new messages?$/ })
+  // The way down is over once it is at the end. Until then the browser takes it on after the view
+  // is put elsewhere (the step it was making), and half a view up can come back within reach of
+  // the end, which the reader then follows: what comes in is no longer counted.
+  const arrived = () => pw.poll(left, { timeout: 5_000 }).toBeLessThan(1)
 
   // At the end there is nothing to offer; a little above it, the way back.
   await pw(toTheEnd).toHaveCount(0)
   await aLittleUp()
   await pw(toTheEnd).toBeVisible()
   await toTheEnd.click()
-  await pw.poll(left, { timeout: 5_000 }).toBeLessThan(40)
+  await arrived()
   await pw(toTheEnd).toHaveCount(0)
 
   // From the start of the conversation too, and it stays while the conversation moves down.
@@ -1294,7 +1298,7 @@ test('a reader who scrolled up is offered the way down: to the end, or to the fi
   await pw(toTheEnd).toBeVisible()
   await pw(toTheNew).toHaveCount(0)
   await toTheEnd.click()
-  await pw.poll(left, { timeout: 5_000 }).toBeLessThan(40)
+  await arrived()
   await pw(toTheEnd).toHaveCount(0)
 
   // A turn elsewhere adds messages below a reader who is a little above the end: they are
