@@ -7,6 +7,7 @@ import { ArrowLeft, Code2, Images, Network, Plus } from 'lucide-react'
 import { memo, useMemo, useState } from 'react'
 import { teamSummary, useAgentState, useAgentStates } from '../../lib/activity'
 import { MODE_NAME } from '../../lib/team-policy'
+import type { PanelTab } from '../../lib/workspace'
 import { AgentAvatar } from '../AgentAvatar'
 import { Button } from '../Button'
 import { TeamThread, useTeamMessages } from '../connections/TeamThread'
@@ -15,6 +16,7 @@ import { useResults } from '../files/use-results'
 import { SpawnDialog } from '../SpawnDialog'
 import { useWorkspace } from './context'
 import { useTeamCounts } from './counts'
+import { PanelToggle } from './PanelToggle'
 import { STATE_DOT } from './state-style'
 import { TeamToday } from './TeamToday'
 import { WorkspaceLink } from './WorkspaceLink'
@@ -28,7 +30,17 @@ const VIEWS = [
 const HEADING =
   'm-0 mb-2 mt-7 font-body text-xs font-bold uppercase tracking-[0.08em] text-muted-foreground'
 
-export function TeamHome({ team }: { team: Team }) {
+export function TeamHome({
+  team,
+  panel,
+  lastPanel,
+}: {
+  team: Team
+  /** The side panel's tab, or `none` when it is not on screen. */
+  panel: PanelTab | 'none'
+  /** The tab the panel reopens on. */
+  lastPanel: PanelTab
+}) {
   const { agents, profiles, teams } = useWorkspace()
   const [spawning, setSpawning] = useState(false)
   const members = useMemo(
@@ -43,8 +55,14 @@ export function TeamHome({ team }: { team: Team }) {
   return (
     <section
       aria-label={team.name}
-      className="flex h-full flex-col overflow-y-auto rounded-[16px] border border-border bg-card px-4 py-5 shadow-baziu-sm sm:px-8 sm:py-8"
+      className="relative flex h-full flex-col overflow-y-auto rounded-[16px] border border-border bg-card px-4 py-5 shadow-baziu-sm sm:px-8 sm:py-8"
     >
+      {/* Where it is above a conversation: the top right of the middle column. */}
+      <PanelToggle
+        panel={panel}
+        lastPanel={lastPanel}
+        className="absolute right-3 top-2.5 sm:right-4"
+      />
       <div className="mx-auto w-full max-w-2xl">
         <Link
           to="/"
@@ -54,7 +72,10 @@ export function TeamHome({ team }: { team: Team }) {
           <ArrowLeft className="size-3.5" aria-hidden="true" />
           All Teams
         </Link>
-        <h1 className="m-0 font-display text-[1.9rem] leading-tight text-charcoal">{team.name}</h1>
+        {/* Clear of the panel's switch, in a column narrow enough that the two would meet. */}
+        <h1 className="m-0 pr-6 font-display text-[1.9rem] leading-tight text-charcoal">
+          {team.name}
+        </h1>
         <p className="m-0 mt-1 text-sm text-mocha">
           {members.length} member{members.length === 1 ? '' : 's'}
           {summary ? ` · ${summary}` : ''}
@@ -63,8 +84,9 @@ export function TeamHome({ team }: { team: Team }) {
         {members.length === 0 ? (
           <div className="mt-6 rounded-2xl border border-dashed border-border bg-muted/40 px-5 py-8 text-center">
             <p className="m-0 text-sm font-semibold text-foreground">No Agents in this Team yet</p>
-            <p className="m-0 mt-1 text-sm text-muted-foreground">
-              Add the first one to start a conversation.
+            <p className="mx-auto mb-0 mt-1 max-w-md text-sm text-muted-foreground">
+              A Team's Agents share its folder and its memory, and hand work to each other. Add the
+              first one to start a conversation.
             </p>
             <Button variant="primary" className="mt-4" onClick={() => setSpawning(true)}>
               <Plus className="size-4" aria-hidden="true" />
@@ -94,7 +116,14 @@ export function TeamHome({ team }: { team: Team }) {
           </>
         )}
 
-        <div className="mt-8 grid grid-cols-1 gap-2 sm:grid-cols-3">
+        {/* As many to a row as the column has room for, the row filled: two cards when Changes is
+            left out, one above the other in a narrow column. Not for a Team without Agents, where
+            there is nothing in them yet and adding one is the only thing to do. */}
+        <div
+          className={`mt-8 grid-cols-[repeat(auto-fit,minmax(min(12rem,100%),1fr))] gap-2 ${
+            members.length === 0 ? 'hidden' : 'grid'
+          }`}
+        >
           {/* Changes only for a Team whose folder is a Git repository. */}
           {VIEWS.filter(({ view }) => view !== 'changes' || counts.repository !== false).map(
             ({ view, label, icon: Icon }) => (
@@ -106,7 +135,7 @@ export function TeamHome({ team }: { team: Team }) {
               >
                 <Icon className="size-[18px] shrink-0 text-mocha" aria-hidden="true" />
                 <span className="min-w-0">
-                  <span className="block text-sm font-semibold">{label}</span>
+                  <span className="block truncate text-sm font-semibold">{label}</span>
                   <span className="block truncate text-xs text-mocha">
                     {view === 'connections'
                       ? `${MODE_NAME[team.policyMode]} · ${

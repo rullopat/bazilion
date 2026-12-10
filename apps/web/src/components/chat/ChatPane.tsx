@@ -291,6 +291,8 @@ function AgentChat({
         replacedFrom={chat.replacedFrom}
         onEdit={onEdit}
         approvals={chat.approvals}
+        // Also a turn this tab does not stream (a follow-up, Telegram): its steps arrive as saved.
+        working={chat.agentBusy}
       />
     ),
     [
@@ -300,6 +302,7 @@ function AgentChat({
       chat.editableEntry,
       chat.replacedFrom,
       chat.approvals,
+      chat.agentBusy,
       onEdit,
     ],
   )

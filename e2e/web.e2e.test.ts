@@ -120,6 +120,18 @@ beforeAll(async () => {
           { text: 'Counted to thirty.' },
         ],
       },
+      // More steps than a group shows open once it is done, each a while after the one before:
+      // between two of them none runs, as while a model decides the next.
+      {
+        match: /go through the notes one by one/i,
+        steps: () => [
+          ...Array.from({ length: 8 }, (_, index) => ({
+            tools: [{ name: 'bash', args: { command: `echo note ${index + 1}` } }],
+            delay: 400,
+          })),
+          { text: 'All the notes are done.', delay: 400 },
+        ],
+      },
       ...demoScripts(() => known),
     ],
     { model: DEMO_MODEL },
@@ -1710,9 +1722,24 @@ test('the handle of the timeline while a reply is written: held at the end the r
       ])
       await page.mouse.move(0, 0)
     }
+    /**
+     * Until the conversation has come to rest: a press beside the handle takes it there smoothly,
+     * and it is on its way for a moment.
+     */
+    const atRest = async () => {
+      const until = Date.now() + 5_000
+      let top = (await sizes()).top
+      for (let still = 0; still < 5; ) {
+        if (Date.now() > until) throw new Error('the conversation does not come to rest')
+        await frame()
+        const now = (await sizes()).top
+        still = now === top ? still + 1 : 0
+        top = now
+      }
+    }
     /** Where the reader is stays where it is while more is written, far from the end. */
     const theyStay = async () => {
-      await page.waitForTimeout(250)
+      await atRest()
       const put = await sizes()
       await written(put)
       expect(Math.abs((await sizes()).top - put.top)).toBeLessThan(2)
@@ -1751,6 +1778,37 @@ test('the handle of the timeline while a reply is written: held at the end the r
     await written(await sizes())
     await pw.poll(left).toBeLessThan(2)
     await pw(way).toHaveCount(0)
+    expect(session.problems).toEqual([])
+  })
+})
+
+test('a long group of steps stays open while the Agent works through it, and folds when it is done', async () => {
+  await withWriter('Noter', async ({ session, page, log, say }) => {
+    await pw(log).toBeVisible()
+    // Every state the group was drawn in, and whether the reply had come by then.
+    await page.evaluate(`(() => {
+      const seen = (window.groupStates = [])
+      const log = document.querySelector('[role="log"]')
+      new MutationObserver(() => {
+        for (const button of log.querySelectorAll('button[aria-expanded]')) {
+          const steps = /^(\\d+) steps?/.exec(button.textContent ?? '')
+          if (!steps) continue
+          const state = steps[1] + ' ' + button.getAttribute('aria-expanded') + ' ' +
+            log.textContent.includes('All the notes are done.')
+          if (seen[seen.length - 1] !== state) seen.push(state)
+        }
+      }).observe(log, { subtree: true, childList: true, attributes: true, characterData: true })
+    })()`)
+    await say('Go through the notes one by one.')
+    await pw(log).toContainText('All the notes are done.', { timeout: 60_000 })
+    await pw(log).toHaveAttribute('aria-busy', 'false', { timeout: 20_000 })
+    const group = log.locator('button[aria-expanded]').filter({ hasText: /^8 steps/ })
+    // Done, and longer than a group shown open: it is folded to its line.
+    await pw(group).toHaveAttribute('aria-expanded', 'false')
+    const states = (await page.evaluate('window.groupStates')) as string[]
+    // It grew to all eight steps, and stayed open until the Agent wrote its reply.
+    expect(states).toContain('8 true false')
+    expect(states.filter((state) => state.endsWith(' false false'))).toEqual([])
     expect(session.problems).toEqual([])
   })
 })
@@ -1877,13 +1935,14 @@ test('Teams and Agents move in the list and stay there; the list is as wide as i
     .toBe(second.id)
   // The page shows the order the daemon keeps.
   const rail = session.page.getByRole('navigation', { name: 'Teams and Agents' })
-  await pw(rail.locator('summary').first()).toContainText(second.name)
+  const firstTeam = rail.getByRole('button', { name: /^Agents of / }).first()
+  await pw(firstTeam).toHaveAccessibleName(`Agents of ${second.name}`)
   // Back as it was, for the other tests, and shown so: the page redraws the list when it hears.
   await instance.api('/api/teams/order', {
     method: 'PUT',
     body: { ids: before.map((team) => team.id) },
   })
-  await pw(rail.locator('summary').first()).toContainText(before[0]?.name ?? '')
+  await pw(firstTeam).toHaveAccessibleName(`Agents of ${before[0]?.name ?? ''}`)
 
   const handle = session.page.getByRole('separator', { name: 'Width of the list of Teams' })
   await handle.focus()
@@ -2354,6 +2413,132 @@ test("a Team's overview shows its day so far", async () => {
   await pw(home.getByRole('link').filter({ hasText: 'Mira handed off to' }).first()).toBeVisible()
   await pw(home.getByRole('link').filter({ hasText: 'delivered' }).first()).toBeVisible()
   expect(session.problems).toEqual([])
+})
+
+test("a Team's page keeps its ways to Connections and Files whole, beside the panel and alone", async () => {
+  // A new Team, whose folder is no Git repository: Changes is left out, and two ways are left.
+  // With an Agent: a Team without one shows no ways yet.
+  await instance.api('/api/teams', { body: { id: 'apiary', name: 'Apiary Management' } })
+  const { agent: keeper } = await instance.api<{ agent: { id: string } }>('/api/agents', {
+    body: { profileId: 'default', name: 'Keeper', teamId: 'apiary' },
+  })
+  try {
+    const session = await open()
+    const page = session.page
+    for (const [width, panel, rail] of [
+      [1000, true, 20],
+      [1280, true, 18],
+      [1440, true, 18],
+      [1280, false, 18],
+      [390, false, 18],
+    ] as const) {
+      const at = `width ${width}, list ${rail}rem${panel ? ', panel' : ''}`
+      await session.context.addCookies([
+        { name: 'bz_rail_width', value: String(rail), domain: '127.0.0.1', path: '/' },
+      ])
+      await page.setViewportSize({ width, height: width < 600 ? 844 : 900 })
+      await session.go(`/?team=apiary${panel ? '&panel=team' : ''}`)
+      const home = page.getByRole('region', { name: 'Apiary Management' })
+      const ways = home.getByRole('link').filter({ hasText: /^(Connections|Changes|Files)/ })
+      await pw(ways, at).toHaveCount(2)
+      const cards = await ways.evaluateAll((links) =>
+        links.map((link) => {
+          const box = link.getBoundingClientRect()
+          const title = link.querySelector('.font-semibold')
+          return {
+            left: box.left,
+            right: box.right,
+            top: box.top,
+            bottom: box.bottom,
+            spills: link.scrollWidth > link.clientWidth,
+            cut: title ? title.scrollWidth > title.clientWidth : true,
+          }
+        }),
+      )
+      for (const card of cards) {
+        expect(card.spills, `${at}: nothing comes out of a card`).toBe(false)
+        expect(card.cut, `${at}: its name is whole`).toBe(false)
+      }
+      const [one, two] = cards
+      if (!one || !two) throw new Error('two ways')
+      const apart =
+        one.right <= two.left ||
+        two.right <= one.left ||
+        one.bottom <= two.top ||
+        two.bottom <= one.top
+      expect(apart, `${at}: the cards do not overlap`).toBe(true)
+    }
+    expect(session.problems).toEqual([])
+  } finally {
+    await removeAgent(keeper.id)
+    await instance.api('/api/teams/apiary', { method: 'DELETE' }).catch(() => {})
+  }
+})
+
+test("a Team's name opens it, its arrow folds it, and the panel's switch is the same above a Team and a conversation", async () => {
+  await instance.api('/api/teams', { body: { id: 'hive', name: 'Hive Office' } })
+  try {
+    for (const dark of [false, true]) {
+      const session = await open({ dark, width: 1440, height: 900 })
+      const page = session.page
+      // The panel hidden, as a reader may have left it.
+      await session.go('/?panel=none')
+      const rail = page.getByRole('navigation', { name: 'Teams and Agents' })
+      // The list has the panel's icon nowhere: a Team is opened by its name.
+      await pw(rail.getByRole('link', { name: /side panel|about you, memory/ })).toHaveCount(0)
+      const fold = rail.getByRole('button', { name: 'Agents of Hive Office' })
+      await pw(fold).toHaveAttribute('aria-expanded', 'false')
+      // The arrow shows the Team's Agents, here none, and goes nowhere.
+      await fold.click()
+      await pw(fold).toHaveAttribute('aria-expanded', 'true')
+      // In its own list: other tests leave empty Teams of their own.
+      const agents = rail.locator(`#${await fold.getAttribute('aria-controls')}`)
+      await pw(agents.getByText('No Agents in this Team')).toBeVisible()
+      await pw(page).not.toHaveURL(/team=hive/)
+      await fold.click()
+      await pw(agents.getByText('No Agents in this Team')).toBeHidden()
+
+      // The name opens the Team's page, and the panel stays as it was left: hidden.
+      await rail.getByRole('link', { name: /^Hive Office/ }).click()
+      await pw(page).toHaveURL(/team=hive/)
+      const home = page.getByRole('region', { name: 'Hive Office' })
+      await pw(home.getByRole('heading', { name: 'Hive Office', level: 1 })).toBeVisible()
+      await pw(rail.getByRole('link', { name: /^Hive Office/ })).toHaveAttribute(
+        'aria-current',
+        'page',
+      )
+      await pw(page.getByRole('complementary', { name: 'About the work' })).toHaveCount(0)
+      // Empty, it says what a Team is for and offers one thing: an Agent to add. The ways to
+      // Connections and Files wait until there is something in them.
+      await pw(home).toContainText('share its folder and its memory')
+      await pw(home.getByRole('button', { name: 'Add an Agent' })).toBeVisible()
+      await pw(home.getByRole('link').filter({ hasText: /^(Connections|Files)/ })).toHaveCount(0)
+      const label = `${dark ? 'dark ' : ''}an empty Team's page`
+      expect(await accessibilityProblems(page, label)).toEqual([])
+
+      // The page has the panel's switch where a conversation has it, and it opens the panel on
+      // the Team: no Agent tab while no Agent is open.
+      await home.getByRole('link', { name: 'Show the side panel' }).click()
+      const panel = page.getByRole('complementary', { name: 'About the work' })
+      await pw(panel).toBeVisible()
+      const tabs = panel.getByRole('tablist', { name: 'Side panel' })
+      await pw(tabs.getByRole('tab', { name: 'Team' })).toHaveAttribute('aria-selected', 'true')
+      await pw(tabs.getByRole('tab', { name: /^Agent/ })).toHaveCount(0)
+      expect(await accessibilityProblems(page, `${label}, with the panel`)).toEqual([])
+      await home.getByRole('link', { name: 'Hide the side panel' }).click()
+      await pw(panel).toHaveCount(0)
+
+      // The Team's menu in the list has its settings, as an Agent's has: the panel's Team tab.
+      await rail.getByRole('link', { name: /^Hive Office/ }).hover()
+      await rail.getByRole('button', { name: 'More for Hive Office' }).click()
+      await page.getByRole('menuitem', { name: 'Team settings' }).click()
+      await pw(tabs.getByRole('tab', { name: 'Team' })).toHaveAttribute('aria-selected', 'true')
+      await pw(panel).toContainText('About you in this Team')
+      expect(session.problems).toEqual([])
+    }
+  } finally {
+    await instance.api('/api/teams/hive', { method: 'DELETE' }).catch(() => {})
+  }
 })
 
 test('a common connection asks only for what it needs and keeps its secret', async () => {
@@ -3312,7 +3497,29 @@ test('the timeline at the right of a conversation marks your messages, the days 
       'the conversation has gone as much of its way as the handle of its own',
     ).toBeLessThan(0.01)
     await pw(way).toBeVisible()
-    // Held, it is dragged: it stays under the pointer, a move at a time.
+    // Away from the end, a press beside the handle takes the conversation there smoothly, as
+    // choosing a mark does: it is seen on its way, not only where it went.
+    const roomAbove = brought.handle.top - brought.top - length
+    const roomBelow = atEnd.handle.top - brought.handle.bottom
+    const away =
+      roomAbove > roomBelow
+        ? besideTheMarks(brought, brought.top + length / 2 + 4, brought.handle.top - 4)
+        : besideTheMarks(brought, brought.handle.bottom + 4, atEnd.handle.top - 4)
+    await page.evaluate(`(() => {
+      const log = document.querySelector('[role="log"]')
+      const seen = (window.scrollsSeen = [])
+      const done = new AbortController()
+      window.seenEnough = () => done.abort()
+      log.addEventListener('scroll', () => seen.push(log.scrollTop), { signal: done.signal })
+    })()`)
+    await page.mouse.click(atEnd.x, away)
+    await pw.poll(async () => Math.abs(middleOf(await railNow()) - away)).toBeLessThan(2)
+    const onItsWay = (await page.evaluate(
+      '(() => { window.seenEnough(); return window.scrollsSeen })()',
+    )) as number[]
+    expect(new Set(onItsWay).size, 'places the conversation passed on its way').toBeGreaterThan(2)
+    // Held, it is dragged: it stays under the pointer, a move at a time. Pressed beside the
+    // handle, as it is now, the drag counts from where the press sends the conversation.
     await page.mouse.move(atEnd.x, beside)
     await page.mouse.down()
     for (let step = 1; step <= 6; step++) await page.mouse.move(atEnd.x, beside + step * 4)

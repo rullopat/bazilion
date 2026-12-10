@@ -149,8 +149,9 @@ test('the list of Agents draws only what changed: another Agent at work, choosin
   expectNotRedrawn('Agent list', 'a side panel tab', items, RAIL, panel)
 
   const fold = await measure(page, async () => {
-    await rail.locator('summary', { hasText: 'Crew 03' }).click()
-    await pw(rail.locator('details[open] summary', { hasText: 'Crew 03' })).toBeVisible()
+    const arrow = rail.getByRole('button', { name: 'Agents of Crew 03' })
+    await arrow.click()
+    await pw(arrow).toHaveAttribute('aria-expanded', 'true')
   }, [RAIL])
   expectNotRedrawn('Agent list', 'opening a Team', items, RAIL, fold)
 

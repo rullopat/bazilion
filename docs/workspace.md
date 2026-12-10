@@ -13,17 +13,22 @@ Teams have no pages of their own: what used to be the Agent and Team pages is he
   same as the computer), notifications on this device (see below) and **Log out**.
 - **The overview** fills the middle while nothing is open: who is waiting for you, who is
   working, every Team with its members, the latest files from every Team, and the Agents that were
-  active last. A Team opened on its own shows its members with what each is doing, its views,
+  active last. A Team opens from its name in the list (the arrow beside the name folds its Agents
+  away and back), and its page shows its members with what each is doing, its views,
   **Today** (its day at a glance: hand-offs and replies between its Agents, files delivered,
   conversations worked in, questions and approvals waiting, newest first; `bazilion team today
-  <team>` prints the same), its latest files and what its Agents said to each other lately.
+  <team>` prints the same), its latest files and what its Agents said to each other lately. A
+  Team without Agents says what a Team is for and offers **Add an Agent**; its views wait until
+  it has Agents. The button at its top right shows or hides the side panel, as above a
+  conversation.
 - **The list on the left** shows every Team with its Agents. Each Agent has one line that says
   what it is doing: `Waiting for you: a question`, `Waiting for you: a command to approve`,
   `Working: writing theme.js`, `Follow-ups paused`, `2 new files`, `New activity` or `Idle`. A
   Team's header sums its Agents up (`1 waiting · 2 working`), or says how many there are
   (`4 Agents`) while none waits, works or has news. **New** spawns an Agent or a Team
-  template, or registers a Team; the menu beside an Agent renames or archives it.
-  Teams and their Agents are in your order: drag a Team by its header, or an Agent within its
+  template, or registers a Team; the menu beside an Agent renames or archives it, and the menu
+  beside a Team opens its **Team settings** in the side panel.
+  Teams and their Agents are in your order: drag a Team by its name, or an Agent within its
   Team, or use **Move up** and **Move down** in the Team's and the Agent's menus. A new Team goes
   at the end, a new Agent at the end of its Team. The order is kept in Bazilion, so every browser,
   Manage and `bazilion team list` / `agent list` show it; `bazilion team order <team>…` and
@@ -68,7 +73,7 @@ Teams have no pages of their own: what used to be the Agent and Team pages is he
   narrow column (beside the list and the side panel, or on a phone) what does not fit on the
   bar's line goes to the next, in this order: the Agent and its Team, the model, then the
   conversation menu with the panel button; none of them is cut.
-- **The side panel** has five tabs. **Agent**: model and reasoning, saved as soon as you pick
+- **The side panel** has five tabs, the **Agent** tab only while an Agent is open. **Agent**: model and reasoning, saved as soon as you pick
   them with an **Undo**; the Team it belongs to; the ways into its schedules, mailbox,
   background jobs, helpers, skills, secrets, Telegram topic and browser, each saying what it holds
   (the counts come from `GET /api/agents/:id/counts`; a list is read when its sheet opens), and
@@ -78,7 +83,8 @@ Teams have no pages of their own: what used to be the Agent and Team pages is he
   **Connections**: who may message whom and what they said lately. **Changes**: what the Team's
   workspace changed since a commit, shown only when the Team folder is a Git repository. **Files**:
   what its Agents delivered, by kind and by whom, with the same filters as the gallery. The panel
-  remembers its last tab; the button at the right of the bar hides it.
+  remembers its last tab, and stays shown or hidden as you left it when you open another Agent or
+  Team; the button at the top right of a conversation or a Team's page shows or hides it.
 - **Three full-width views** take the place of the conversation, with the list folded to avatars:
   the Connections map ([Team Policy](team-policy.md)), Changes ([change review](change-review.md))
   and the Files gallery ([results](results.md)).
