@@ -104,6 +104,11 @@ interface Held {
    * follows, the end moves with what is written, and where the drag counts from with it.
    */
   from: { top: number; end: number } | null
+  /**
+   * Where a press beside the handle sends the conversation. It goes there as to a mark, on its
+   * way for a moment: a drag counts from there, not from wherever it is on its way.
+   */
+  to: number | null
 }
 
 /**
@@ -314,9 +319,14 @@ export const Timeline = memo(function Timeline({
       view: element.clientHeight,
     })
     const on = clientY >= now.handle.top && clientY <= now.handle.bottom
+    press.to = null
     if (on) element.scrollTo({ top: element.scrollTop, behavior: 'instant' })
     else if (press.each !== null) {
-      element.scrollTop = Math.max(0, clientY - now.top - now.handle.height / 2) * press.each
+      const end = element.scrollHeight - element.clientHeight
+      const to = Math.min(Math.max(0, clientY - now.top - now.handle.height / 2) * press.each, end)
+      // As to a mark (`go`): smoothly, but at once from an end the transcript follows.
+      element.scrollTo({ top: to, behavior: following?.current ? 'auto' : 'smooth' })
+      press.to = to
     }
     press.y = clientY
     press.from = null
@@ -327,7 +337,7 @@ export const Timeline = memo(function Timeline({
     const element = log.current
     if (!element || press.each === null) return
     const end = element.scrollHeight - element.clientHeight
-    press.from ??= { top: element.scrollTop, end }
+    press.from ??= { top: press.to ?? element.scrollTop, end }
     // At the end, a hand that goes up a little is taken back there with the next words, as
     // any reader is: its way up counts from the end as it is now, or small moves would never
     // add up to leaving it. Once it has left the end, from where things stood.
@@ -349,6 +359,7 @@ export const Timeline = memo(function Timeline({
       y: event.clientY,
       each: null,
       from: null,
+      to: null,
     }
     held.current = press
     if (press.mark === null) take(press, event.clientY)

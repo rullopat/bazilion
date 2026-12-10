@@ -3355,7 +3355,29 @@ test('the timeline at the right of a conversation marks your messages, the days 
       'the conversation has gone as much of its way as the handle of its own',
     ).toBeLessThan(0.01)
     await pw(way).toBeVisible()
-    // Held, it is dragged: it stays under the pointer, a move at a time.
+    // Away from the end, a press beside the handle takes the conversation there smoothly, as
+    // choosing a mark does: it is seen on its way, not only where it went.
+    const roomAbove = brought.handle.top - brought.top - length
+    const roomBelow = atEnd.handle.top - brought.handle.bottom
+    const away =
+      roomAbove > roomBelow
+        ? besideTheMarks(brought, brought.top + length / 2 + 4, brought.handle.top - 4)
+        : besideTheMarks(brought, brought.handle.bottom + 4, atEnd.handle.top - 4)
+    await page.evaluate(`(() => {
+      const log = document.querySelector('[role="log"]')
+      const seen = (window.scrollsSeen = [])
+      const done = new AbortController()
+      window.seenEnough = () => done.abort()
+      log.addEventListener('scroll', () => seen.push(log.scrollTop), { signal: done.signal })
+    })()`)
+    await page.mouse.click(atEnd.x, away)
+    await pw.poll(async () => Math.abs(middleOf(await railNow()) - away)).toBeLessThan(2)
+    const onItsWay = (await page.evaluate(
+      '(() => { window.seenEnough(); return window.scrollsSeen })()',
+    )) as number[]
+    expect(new Set(onItsWay).size, 'places the conversation passed on its way').toBeGreaterThan(2)
+    // Held, it is dragged: it stays under the pointer, a move at a time. Pressed beside the
+    // handle, as it is now, the drag counts from where the press sends the conversation.
     await page.mouse.move(atEnd.x, beside)
     await page.mouse.down()
     for (let step = 1; step <= 6; step++) await page.mouse.move(atEnd.x, beside + step * 4)
