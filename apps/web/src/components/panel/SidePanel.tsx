@@ -1,5 +1,6 @@
 // The workspace's right side: everything about the work in the conversation, one tab each. The
-// Agent tab is about the open Agent; the other four are about its Team.
+// Agent tab is about the open Agent, and there only while one is; the other four are about its
+// Team.
 
 import { Link } from '@tanstack/react-router'
 import { X } from 'lucide-react'
@@ -17,8 +18,11 @@ import { TeamPanel } from './TeamPanel'
 export function SidePanel({ tab: asked }: { tab: PanelTab }) {
   const { agent, team, to } = useWorkspace()
   const counts = useTeamCounts(team?.id)
-  // Changes only for a Team whose folder is a Git repository; asked for anyway, the Team tab.
-  const tabs = PANEL_TABS.filter((id) => id !== 'changes' || counts.repository !== false)
+  // Changes only for a Team whose folder is a Git repository, the Agent tab only while an Agent is
+  // open; asked for anyway, the Team tab.
+  const tabs = PANEL_TABS.filter(
+    (id) => (id !== 'changes' || counts.repository !== false) && (id !== 'agent' || agent),
+  )
   const tab: PanelTab = tabs.includes(asked) ? asked : 'team'
   const strip = useRef<HTMLDivElement | null>(null)
   // biome-ignore lint/correctness/useExhaustiveDependencies: again when another tab is chosen.
@@ -76,12 +80,8 @@ export function SidePanel({ tab: asked }: { tab: PanelTab }) {
         </Link>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-5 pt-3.5">
-        {tab === 'agent' ? (
-          agent ? (
-            <AgentPanel key={agent.agent.id} agent={agent} />
-          ) : (
-            <Nothing>Open an Agent's conversation to see its settings here.</Nothing>
-          )
+        {tab === 'agent' && agent ? (
+          <AgentPanel key={agent.agent.id} agent={agent} />
         ) : !team ? (
           <Nothing>Pick an Agent or a Team on the left.</Nothing>
         ) : tab === 'team' ? (

@@ -1920,13 +1920,14 @@ test('Teams and Agents move in the list and stay there; the list is as wide as i
     .toBe(second.id)
   // The page shows the order the daemon keeps.
   const rail = session.page.getByRole('navigation', { name: 'Teams and Agents' })
-  await pw(rail.locator('summary').first()).toContainText(second.name)
+  const firstTeam = rail.getByRole('button', { name: /^Agents of / }).first()
+  await pw(firstTeam).toHaveAccessibleName(`Agents of ${second.name}`)
   // Back as it was, for the other tests, and shown so: the page redraws the list when it hears.
   await instance.api('/api/teams/order', {
     method: 'PUT',
     body: { ids: before.map((team) => team.id) },
   })
-  await pw(rail.locator('summary').first()).toContainText(before[0]?.name ?? '')
+  await pw(firstTeam).toHaveAccessibleName(`Agents of ${before[0]?.name ?? ''}`)
 
   const handle = session.page.getByRole('separator', { name: 'Width of the list of Teams' })
   await handle.focus()
@@ -2401,7 +2402,11 @@ test("a Team's overview shows its day so far", async () => {
 
 test("a Team's page keeps its ways to Connections and Files whole, beside the panel and alone", async () => {
   // A new Team, whose folder is no Git repository: Changes is left out, and two ways are left.
+  // With an Agent: a Team without one shows no ways yet.
   await instance.api('/api/teams', { body: { id: 'apiary', name: 'Apiary Management' } })
+  const { agent: keeper } = await instance.api<{ agent: { id: string } }>('/api/agents', {
+    body: { profileId: 'default', name: 'Keeper', teamId: 'apiary' },
+  })
   try {
     const session = await open()
     const page = session.page
@@ -2450,7 +2455,74 @@ test("a Team's page keeps its ways to Connections and Files whole, beside the pa
     }
     expect(session.problems).toEqual([])
   } finally {
+    await removeAgent(keeper.id)
     await instance.api('/api/teams/apiary', { method: 'DELETE' }).catch(() => {})
+  }
+})
+
+test("a Team's name opens it, its arrow folds it, and the panel's switch is the same above a Team and a conversation", async () => {
+  await instance.api('/api/teams', { body: { id: 'hive', name: 'Hive Office' } })
+  try {
+    for (const dark of [false, true]) {
+      const session = await open({ dark, width: 1440, height: 900 })
+      const page = session.page
+      // The panel hidden, as a reader may have left it.
+      await session.go('/?panel=none')
+      const rail = page.getByRole('navigation', { name: 'Teams and Agents' })
+      // The list has the panel's icon nowhere: a Team is opened by its name.
+      await pw(rail.getByRole('link', { name: /side panel|about you, memory/ })).toHaveCount(0)
+      const fold = rail.getByRole('button', { name: 'Agents of Hive Office' })
+      await pw(fold).toHaveAttribute('aria-expanded', 'false')
+      // The arrow shows the Team's Agents, here none, and goes nowhere.
+      await fold.click()
+      await pw(fold).toHaveAttribute('aria-expanded', 'true')
+      // In its own list: other tests leave empty Teams of their own.
+      const agents = rail.locator(`#${await fold.getAttribute('aria-controls')}`)
+      await pw(agents.getByText('No Agents in this Team')).toBeVisible()
+      await pw(page).not.toHaveURL(/team=hive/)
+      await fold.click()
+      await pw(agents.getByText('No Agents in this Team')).toBeHidden()
+
+      // The name opens the Team's page, and the panel stays as it was left: hidden.
+      await rail.getByRole('link', { name: /^Hive Office/ }).click()
+      await pw(page).toHaveURL(/team=hive/)
+      const home = page.getByRole('region', { name: 'Hive Office' })
+      await pw(home.getByRole('heading', { name: 'Hive Office', level: 1 })).toBeVisible()
+      await pw(rail.getByRole('link', { name: /^Hive Office/ })).toHaveAttribute(
+        'aria-current',
+        'page',
+      )
+      await pw(page.getByRole('complementary', { name: 'About the work' })).toHaveCount(0)
+      // Empty, it says what a Team is for and offers one thing: an Agent to add. The ways to
+      // Connections and Files wait until there is something in them.
+      await pw(home).toContainText('share its folder and its memory')
+      await pw(home.getByRole('button', { name: 'Add an Agent' })).toBeVisible()
+      await pw(home.getByRole('link').filter({ hasText: /^(Connections|Files)/ })).toHaveCount(0)
+      const label = `${dark ? 'dark ' : ''}an empty Team's page`
+      expect(await accessibilityProblems(page, label)).toEqual([])
+
+      // The page has the panel's switch where a conversation has it, and it opens the panel on
+      // the Team: no Agent tab while no Agent is open.
+      await home.getByRole('link', { name: 'Show the side panel' }).click()
+      const panel = page.getByRole('complementary', { name: 'About the work' })
+      await pw(panel).toBeVisible()
+      const tabs = panel.getByRole('tablist', { name: 'Side panel' })
+      await pw(tabs.getByRole('tab', { name: 'Team' })).toHaveAttribute('aria-selected', 'true')
+      await pw(tabs.getByRole('tab', { name: /^Agent/ })).toHaveCount(0)
+      expect(await accessibilityProblems(page, `${label}, with the panel`)).toEqual([])
+      await home.getByRole('link', { name: 'Hide the side panel' }).click()
+      await pw(panel).toHaveCount(0)
+
+      // The Team's menu in the list has its settings, as an Agent's has: the panel's Team tab.
+      await rail.getByRole('link', { name: /^Hive Office/ }).hover()
+      await rail.getByRole('button', { name: 'More for Hive Office' }).click()
+      await page.getByRole('menuitem', { name: 'Team settings' }).click()
+      await pw(tabs.getByRole('tab', { name: 'Team' })).toHaveAttribute('aria-selected', 'true')
+      await pw(panel).toContainText('About you in this Team')
+      expect(session.problems).toEqual([])
+    }
+  } finally {
+    await instance.api('/api/teams/hive', { method: 'DELETE' }).catch(() => {})
   }
 })
 

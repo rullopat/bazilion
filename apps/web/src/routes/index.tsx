@@ -509,7 +509,7 @@ function WorkspacePage() {
                     />
                   )
                 ) : team ? (
-                  <TeamHome team={team} />
+                  <TeamHome team={team} panel={shownPanel} lastPanel={memory.tab} />
                 ) : (
                   <Overview />
                 )}

@@ -24,7 +24,6 @@ import {
   GitCommitVertical,
   History,
   MessageSquare,
-  PanelRight,
   Pencil,
   Plus,
   ScanSearch,
@@ -44,6 +43,7 @@ import type { ChatControls } from '../chat/ChatPane'
 import { Dialog, DialogActions } from '../Dialog'
 import { useMenuFocus } from '../menu-focus'
 import { useWorkspace } from './context'
+import { PanelToggle } from './PanelToggle'
 import { WorkspaceLink } from './WorkspaceLink'
 
 // A chip gives way to a long name with an ellipsis, and always keeps a few letters of it.
@@ -128,20 +128,7 @@ export function ConversationHeader({
       {/* Which conversation, and the panel: they take what is left of their line, at the right. */}
       <div className="flex min-w-(--menu-least) flex-[1_1_100%] items-center justify-end gap-1.5 sm:basis-(--menu-least)">
         <ConversationMenu agentId={agent.agent.id} chat={chat} />
-        <Link
-          to="/"
-          search={to({ panel: panel === 'none' ? lastPanel : 'none', section: undefined })}
-          // A link, so no "pressed" state: its name says what it does next.
-          aria-label={panel === 'none' ? 'Show the side panel' : 'Hide the side panel'}
-          title={panel === 'none' ? 'Show the side panel' : 'Hide the side panel'}
-          className={`flex size-8 shrink-0 items-center justify-center rounded-[10px] border ${
-            panel === 'none'
-              ? 'border-border bg-card text-mocha hover:text-sapphire'
-              : 'border-primary/25 bg-accent text-accent-foreground'
-          }`}
-        >
-          <PanelRight className="size-4" aria-hidden="true" />
-        </Link>
+        <PanelToggle panel={panel} lastPanel={lastPanel} />
       </div>
     </div>
   )
