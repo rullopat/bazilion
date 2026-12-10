@@ -184,7 +184,9 @@ export function surfaceNestedResults(session: AgentSession): () => void {
 
 /**
  * What the model is told about `codemode` and `tool_search` before a turn adds the tools it can
- * call, for the context report: the extensions' own definitions, read without a session.
+ * call, for the context report: the extensions' own definitions, read without a session. The
+ * tools a script can call are listed in a prompt section that `codemode` writes as a turn starts
+ * (`before_agent_start`); with no turn, its handler is not kept.
  */
 export function reachToolDescriptions(
   withSearch: boolean,
@@ -195,6 +197,7 @@ export function reachToolDescriptions(
     getSettings: () => ({}),
     getAllTools: () => [],
     appendEntry: () => {},
+    on: () => {},
   }
   for (const factory of toolReachExtensions()) (factory as (api: unknown) => void)(pi)
   return registered.filter(

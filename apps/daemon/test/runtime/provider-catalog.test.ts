@@ -10,9 +10,19 @@ test('catalog lookups use Pi provider ids where they differ', () => {
   expect(listCatalogModelsSync('lmstudio')).toEqual([])
 })
 
+/**
+ * Pi chat providers Bazilion cannot offer. Google AI Ultra signs in only with an app's own Google
+ * client, which Google approves for that app alone: Pi's is approved for Pi, and Bazilion has
+ * none yet (Pi 1.9.0, `googleAiUltraProvider`).
+ */
+const NOT_OFFERED = new Set(['google-ai-ultra'])
+
 // Fails after a Pi upgrade that adds a chat provider or renames one (azure-openai -> azure).
 test('the provider table covers every Pi chat provider, and each hosted entry has a catalog', () => {
-  const covered = new Set(PROVIDERS.map((provider) => piProviderName(provider.id)))
+  const covered = new Set([
+    ...PROVIDERS.map((provider) => piProviderName(provider.id)),
+    ...NOT_OFFERED,
+  ])
   const piChatProviders = getBuiltinProviders().filter(
     (id) => getBuiltinModels(id as Parameters<typeof getBuiltinModels>[0]).length > 0,
   )
