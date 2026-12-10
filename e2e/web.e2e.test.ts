@@ -120,6 +120,18 @@ beforeAll(async () => {
           { text: 'Counted to thirty.' },
         ],
       },
+      // More steps than a group shows open once it is done, each a while after the one before:
+      // between two of them none runs, as while a model decides the next.
+      {
+        match: /go through the notes one by one/i,
+        steps: () => [
+          ...Array.from({ length: 8 }, (_, index) => ({
+            tools: [{ name: 'bash', args: { command: `echo note ${index + 1}` } }],
+            delay: 400,
+          })),
+          { text: 'All the notes are done.', delay: 400 },
+        ],
+      },
       ...demoScripts(() => known),
     ],
     { model: DEMO_MODEL },
@@ -1751,6 +1763,37 @@ test('the handle of the timeline while a reply is written: held at the end the r
     await written(await sizes())
     await pw.poll(left).toBeLessThan(2)
     await pw(way).toHaveCount(0)
+    expect(session.problems).toEqual([])
+  })
+})
+
+test('a long group of steps stays open while the Agent works through it, and folds when it is done', async () => {
+  await withWriter('Noter', async ({ session, page, log, say }) => {
+    await pw(log).toBeVisible()
+    // Every state the group was drawn in, and whether the reply had come by then.
+    await page.evaluate(`(() => {
+      const seen = (window.groupStates = [])
+      const log = document.querySelector('[role="log"]')
+      new MutationObserver(() => {
+        for (const button of log.querySelectorAll('button[aria-expanded]')) {
+          const steps = /^(\\d+) steps?/.exec(button.textContent ?? '')
+          if (!steps) continue
+          const state = steps[1] + ' ' + button.getAttribute('aria-expanded') + ' ' +
+            log.textContent.includes('All the notes are done.')
+          if (seen[seen.length - 1] !== state) seen.push(state)
+        }
+      }).observe(log, { subtree: true, childList: true, attributes: true, characterData: true })
+    })()`)
+    await say('Go through the notes one by one.')
+    await pw(log).toContainText('All the notes are done.', { timeout: 60_000 })
+    await pw(log).toHaveAttribute('aria-busy', 'false', { timeout: 20_000 })
+    const group = log.locator('button[aria-expanded]').filter({ hasText: /^8 steps/ })
+    // Done, and longer than a group shown open: it is folded to its line.
+    await pw(group).toHaveAttribute('aria-expanded', 'false')
+    const states = (await page.evaluate('window.groupStates')) as string[]
+    // It grew to all eight steps, and stayed open until the Agent wrote its reply.
+    expect(states).toContain('8 true false')
+    expect(states.filter((state) => state.endsWith(' false false'))).toEqual([])
     expect(session.problems).toEqual([])
   })
 })

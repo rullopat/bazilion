@@ -620,6 +620,7 @@ const WorkBlock = memo(WorkSteps, (before, after) => {
   const b = after.block
   return (
     before.dropped === after.dropped &&
+    before.working === after.working &&
     a.items.length === b.items.length &&
     a.items.every((item, index) => item === b.items[index]) &&
     a.resultIds.length === b.resultIds.length &&
@@ -630,14 +631,18 @@ const WorkBlock = memo(WorkSteps, (before, after) => {
 function WorkSteps({
   block,
   dropped,
+  working,
 }: {
   block: Extract<TranscriptBlock, { type: 'work' }>
   dropped: boolean
+  working: boolean
 }) {
   const { team } = useSurroundings()
   return (
     <>
-      {block.items.length > 0 && <StepsBlock items={block.items} dimmed={dropped} />}
+      {block.items.length > 0 && (
+        <StepsBlock items={block.items} dimmed={dropped} working={working} />
+      )}
       {block.resultIds.length > 0 && (
         <div
           className={`my-3 grid grid-cols-[repeat(auto-fit,minmax(min(15rem,100%),1fr))] gap-3 ${
@@ -669,10 +674,13 @@ export function TranscriptBlocks({
   replacedFrom = -1,
   onEdit,
   approvals,
+  working = false,
 }: {
   entries: readonly RenderEntry[]
   notes?: readonly TranscriptNote[]
   markdownReady: boolean
+  /** A turn of the Agent runs: the steps at the end are the ones it is at. */
+  working?: boolean
   /** The entry that offers "edit" (-1: none). */
   editableEntry?: number
   /** While editing, entries from here on are about to be replaced (-1: none). */
@@ -705,7 +713,9 @@ export function TranscriptBlocks({
   // are as old as the message that asked for them: a day that starts with steps (a summarized
   // conversation opens with what was kept, which may be an Agent at work) has its line above them.
   let day: string | null = null
-  for (const block of groupEntries(entries)) {
+  const blocks = groupEntries(entries)
+  const last = blocks[blocks.length - 1]
+  for (const block of blocks) {
     flush(block.index)
     const written =
       block.type === 'work' ? block.at : 'at' in block.entry ? block.entry.at : undefined
@@ -717,7 +727,13 @@ export function TranscriptBlocks({
     const dropped = replacedFrom >= 0 && block.index >= replacedFrom
     out.push(
       block.type === 'work' ? (
-        <WorkBlock key={block.index} block={block} dropped={dropped} />
+        <WorkBlock
+          key={block.index}
+          block={block}
+          dropped={dropped}
+          // The Agent is at the steps nothing follows yet; text after them means it moved on.
+          working={working && block === last}
+        />
       ) : (
         <Bubble
           key={block.index}

@@ -73,7 +73,19 @@ function argsOf(step: Step): Record<string, unknown> | null {
   return value
 }
 
-export function StepsBlock({ items, dimmed = false }: { items: ToolItem[]; dimmed?: boolean }) {
+/**
+ * `working`: the Agent is still at this group, as no text or other entry follows it in a turn that
+ * runs. It stays open meanwhile, also between two steps, while the Agent decides the next one.
+ */
+export function StepsBlock({
+  items,
+  dimmed = false,
+  working = false,
+}: {
+  items: ToolItem[]
+  dimmed?: boolean
+  working?: boolean
+}) {
   const { steps, progress, handoffs, written } = useMemo(() => {
     const all = pairSteps(items)
     const steps = all.filter((step) => step.name !== 'send_message' && step.name !== 'progress')
@@ -96,7 +108,7 @@ export function StepsBlock({ items, dimmed = false }: { items: ToolItem[]; dimme
   }, [items])
   return (
     <div className={dimmed ? 'opacity-40' : undefined}>
-      {steps.length > 0 && <StepList steps={steps} />}
+      {steps.length > 0 && <StepList steps={steps} working={working} />}
       {progress.length > 0 && <ProgressCards steps={progress} />}
       {handoffs.length > 0 && <Handoffs steps={handoffs} />}
       {written.length > 0 && <WrittenFiles paths={written} />}
@@ -119,12 +131,14 @@ function LiveNote({ steps }: { steps: Step[] }) {
   return <>{waiting ? ' · waiting for you' : ' · running'}</>
 }
 
-function StepList({ steps }: { steps: Step[] }) {
+function StepList({ steps, working }: { steps: Step[]; working: boolean }) {
   const live = steps.some((step) => step.status === 'running')
   const failed = steps.some((step) => step.status === 'failed')
   const [open, setOpen] = useState<boolean | null>(null)
-  // Until the reader chooses: short groups, running ones and failures show their steps.
-  const shown = open ?? (live || failed || steps.length <= OPEN_UP_TO)
+  // Until the reader chooses: a group the Agent is still at, short groups and failures show their
+  // steps. A running step alone would not do: between two steps none runs, and the group would
+  // close and open again at each one.
+  const shown = open ?? (working || live || failed || steps.length <= OPEN_UP_TO)
   const summary = useMemo(
     () => summarizeSteps(steps.map((step) => describeStep(step.name, argsOf(step)).kind)),
     [steps],

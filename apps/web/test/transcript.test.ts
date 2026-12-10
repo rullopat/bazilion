@@ -226,3 +226,32 @@ test('the line of a day stands above the steps the day starts with', () => {
   // One line for the day: the Agent's words after its steps are of the same day.
   expect(html.split('data-mark="day"')).toHaveLength(2)
 })
+
+test('a long group stays open while the Agent is at it, also between two steps', () => {
+  // Seven reads, each answered: between them none runs, while the Agent decides the next step.
+  const reads = Array.from({ length: 7 }, (_, index) => `r${index + 1}`)
+  const atWork: ProviderMessage[] = [
+    { role: 'user', content: 'Read the site.' },
+    {
+      role: 'assistant',
+      content: '',
+      toolCalls: reads.map((id) => call(id, 'read', { path: `site/${id}.html` })),
+    },
+    ...reads.map(
+      (id): ProviderMessage => ({ role: 'tool', toolCallId: id, toolName: 'read', content: 'ok' }),
+    ),
+  ]
+  const shown = (messages: ProviderMessage[], working: boolean) =>
+    renderToStaticMarkup(
+      createElement(TranscriptBlocks, {
+        entries: projectMessages(messages),
+        markdownReady: false,
+        working,
+      }),
+    ).includes('site/r7.html')
+  expect(shown(atWork, true)).toBe(true)
+  // The turn is over: the group folds to its line.
+  expect(shown(atWork, false)).toBe(false)
+  // The Agent wrote after the steps: it moved on, and the group folds while the turn goes on.
+  expect(shown([...atWork, { role: 'assistant', content: 'All read.' }], true)).toBe(false)
+})
