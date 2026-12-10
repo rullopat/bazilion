@@ -94,7 +94,9 @@ export function TeamHome({ team }: { team: Team }) {
           </>
         )}
 
-        <div className="mt-8 grid grid-cols-1 gap-2 sm:grid-cols-3">
+        {/* As many to a row as the column has room for, the row filled: two cards when Changes is
+            left out, one above the other in a narrow column. */}
+        <div className="mt-8 grid grid-cols-[repeat(auto-fit,minmax(min(12rem,100%),1fr))] gap-2">
           {/* Changes only for a Team whose folder is a Git repository. */}
           {VIEWS.filter(({ view }) => view !== 'changes' || counts.repository !== false).map(
             ({ view, label, icon: Icon }) => (
@@ -106,7 +108,7 @@ export function TeamHome({ team }: { team: Team }) {
               >
                 <Icon className="size-[18px] shrink-0 text-mocha" aria-hidden="true" />
                 <span className="min-w-0">
-                  <span className="block text-sm font-semibold">{label}</span>
+                  <span className="block truncate text-sm font-semibold">{label}</span>
                   <span className="block truncate text-xs text-mocha">
                     {view === 'connections'
                       ? `${MODE_NAME[team.policyMode]} · ${

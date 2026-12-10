@@ -2399,6 +2399,61 @@ test("a Team's overview shows its day so far", async () => {
   expect(session.problems).toEqual([])
 })
 
+test("a Team's page keeps its ways to Connections and Files whole, beside the panel and alone", async () => {
+  // A new Team, whose folder is no Git repository: Changes is left out, and two ways are left.
+  await instance.api('/api/teams', { body: { id: 'apiary', name: 'Apiary Management' } })
+  try {
+    const session = await open()
+    const page = session.page
+    for (const [width, panel, rail] of [
+      [1000, true, 20],
+      [1280, true, 18],
+      [1440, true, 18],
+      [1280, false, 18],
+      [390, false, 18],
+    ] as const) {
+      const at = `width ${width}, list ${rail}rem${panel ? ', panel' : ''}`
+      await session.context.addCookies([
+        { name: 'bz_rail_width', value: String(rail), domain: '127.0.0.1', path: '/' },
+      ])
+      await page.setViewportSize({ width, height: width < 600 ? 844 : 900 })
+      await session.go(`/?team=apiary${panel ? '&panel=team' : ''}`)
+      const home = page.getByRole('region', { name: 'Apiary Management' })
+      const ways = home.getByRole('link').filter({ hasText: /^(Connections|Changes|Files)/ })
+      await pw(ways, at).toHaveCount(2)
+      const cards = await ways.evaluateAll((links) =>
+        links.map((link) => {
+          const box = link.getBoundingClientRect()
+          const title = link.querySelector('.font-semibold')
+          return {
+            left: box.left,
+            right: box.right,
+            top: box.top,
+            bottom: box.bottom,
+            spills: link.scrollWidth > link.clientWidth,
+            cut: title ? title.scrollWidth > title.clientWidth : true,
+          }
+        }),
+      )
+      for (const card of cards) {
+        expect(card.spills, `${at}: nothing comes out of a card`).toBe(false)
+        expect(card.cut, `${at}: its name is whole`).toBe(false)
+      }
+      const [one, two] = cards
+      if (!one || !two) throw new Error('two ways')
+      const apart =
+        one.right <= two.left ||
+        two.right <= one.left ||
+        one.bottom <= two.top ||
+        two.bottom <= one.top
+      expect(apart, `${at}: the cards do not overlap`).toBe(true)
+    }
+    expect(session.problems).toEqual([])
+  } finally {
+    await instance.api('/api/teams/apiary', { method: 'DELETE' }).catch(() => {})
+  }
+})
+
 test('a common connection asks only for what it needs and keeps its secret', async () => {
   const session = await open()
   await session.go('/config/mcp')
