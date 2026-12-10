@@ -1,5 +1,47 @@
 # bazilion
 
+## 0.91.0
+
+### Minor Changes
+
+- [#225](https://github.com/rullopat/bazilion/pull/225) [`70b3a71`](https://github.com/rullopat/bazilion/commit/70b3a7103507832f233678311a321dc4ed994ce3) Thanks [@rullopat](https://github.com/rullopat)! - Bazilion runs on Pi 1.9.0. Code Mode's description, which the model reads at every turn, is
+  about a third as long. The tools a script can call are listed in the system prompt instead, and
+  a script looks up a tool's signature with `api()` before it first calls it. A script that writes
+  a tool's name in another case or spelling calls that tool, rather than failing. When an MCP
+  server started by a command ends on its own, the helper processes it started end with it.
+
+### Patch Changes
+
+- [#225](https://github.com/rullopat/bazilion/pull/225) [`70b3a71`](https://github.com/rullopat/bazilion/commit/70b3a7103507832f233678311a321dc4ed994ce3) Thanks [@rullopat](https://github.com/rullopat)! - A press on the timeline between its marks now takes the conversation there smoothly, as a press
+  on a mark does, instead of jumping. As with a mark, from the end of a conversation it goes at
+  once, since the end is followed there. A drag that starts with such a press counts from where
+  the press sends the conversation.
+
+- [#225](https://github.com/rullopat/bazilion/pull/225) [`70b3a71`](https://github.com/rullopat/bazilion/commit/70b3a7103507832f233678311a321dc4ed994ce3) Thanks [@rullopat](https://github.com/rullopat)! - A long group of steps no longer closes and opens again while an Agent works through it. Between
+  two steps none runs, while the Agent decides the next one, and a group of more than six steps
+  folded then, to open again at the next step. Now it stays open as long as the Agent is at it, and
+  folds to its line once the Agent writes or the turn ends. Shorter groups and groups with a failed
+  step stay open, as before.
+
+- [#225](https://github.com/rullopat/bazilion/pull/225) [`70b3a71`](https://github.com/rullopat/bazilion/commit/70b3a7103507832f233678311a321dc4ed994ce3) Thanks [@rullopat](https://github.com/rullopat)! - A Team opens from its name in the list, as an Agent opens from its own, and the side panel's icon
+  means one thing wherever it is. Before, a Team's name only folded its Agents away, and the way
+  into the Team was the panel's icon at the end of its line, the same icon that above a
+  conversation shows or hides the side panel. Now:
+
+  - the Team's name opens its page, the arrow beside it folds its Agents away and back, and the
+    Team's menu has **Team settings**, which opens its tab in the side panel;
+  - the panel's button is at the top right of a Team's page too, where it is above a conversation,
+    and it only shows or hides the panel, which stays as you left it when you open a Team;
+  - a Team without Agents says what a Team is for and offers one thing, **Add an Agent**: its
+    Connections and Files wait until it has Agents, and the side panel shows no Agent tab while no
+    Agent is open.
+
+- [#225](https://github.com/rullopat/bazilion/pull/225) [`70b3a71`](https://github.com/rullopat/bazilion/commit/70b3a7103507832f233678311a321dc4ed994ce3) Thanks [@rullopat](https://github.com/rullopat)! - On a Team's page, the ways to Connections, Changes and Files no longer overlap. A Team whose
+  folder is no Git repository has no Changes, and its two ways each took a third of the row, so
+  that beside the side panel "Connections" ran over the Files card. They now fill the row, as many
+  to a row as fit, and one above the other in a narrow column; a name too long for its card is cut
+  short within it.
+
 ## 0.90.0
 
 ### Minor Changes
