@@ -57,8 +57,11 @@ Stories exist where a number is given; the others get one when picked.
 15. **A release candidate:** 0.90.0 is the first (2026-12-09: "lets do the first release
     candidate"), numbered as a release so that **Update now** brings it to the owner's home, with
     updates that install the packages a release was checked with
-    ([BAZ-141](../done/BAZ-141-an-update-installs-what-was-checked.md)). From it on, only fixes:
-    each is the next candidate (0.90.1, …), and 1.0.0 is the code of the last one.
+    ([BAZ-141](../done/BAZ-141-an-update-installs-what-was-checked.md)). The second, 0.91.0
+    (2026-12-10), holds what the owner asked for while using the first: Pi 1.9.0, a group of
+    steps that stays open while its Agent works, a smooth press on the timeline, whole cards on a
+    Team's page and a Team opened by its name. From it on, only fixes: each is the next candidate
+    (0.91.1, …), and 1.0.0 is the code of the last one.
 
 ## Not in 1.0
 
