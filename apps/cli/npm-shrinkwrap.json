@@ -1,12 +1,12 @@
 {
   "name": "bazilion",
-  "version": "0.90.0",
+  "version": "0.91.0",
   "lockfileVersion": 3,
   "requires": true,
   "packages": {
     "": {
       "name": "bazilion",
-      "version": "0.90.0",
+      "version": "0.91.0",
       "dependencies": {
         "@earendil-works/pi-ai": "1.9.0",
         "@earendil-works/pi-coding-agent": "1.9.0",
