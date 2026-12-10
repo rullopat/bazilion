@@ -80,9 +80,10 @@ function lastActivityAt(db: BazilionDb, paths: Paths, agentId: string): number |
 }
 
 // What the roster digest covers: the rows behind the workspace's lists of Teams, Agents and
-// templates, from the web, the CLI or an Agent. Not what changes on its own as turns run (an
-// Agent's Telegram topic, the USER.md Agents keep up to date, which the Team panel loads again
-// when a turn ends).
+// templates, from the web, the CLI or an Agent, and what each Agent says of itself in its
+// IDENTITY.md (its emoji, its picture), which the lists show beside its name. Not what changes
+// on its own as turns run (an Agent's Telegram topic, the USER.md Agents keep up to date, which
+// the Team panel loads again when a turn ends).
 const ROSTER_QUERIES = [
   'SELECT id, name, policy_mode, telegram_icon_color, telegram_topic_name_format, position, reads_about_you FROM teams ORDER BY id',
   `SELECT id, profile_id, name, model_override, status, reasoning_level, team_id,
@@ -91,13 +92,29 @@ const ROSTER_QUERIES = [
   'SELECT id, name, updated_at FROM team_templates ORDER BY id',
 ] as const
 
+/**
+ * An Agent's IDENTITY.md as it stands: when it was last written, and its size. The Agent writes
+ * the file itself as it works (`home_write`, `home_edit`, its shell), with no write through the
+ * API to signal it, so the look of every second is what finds it changed.
+ */
+function identityStamp(paths: Paths, agentId: string): string {
+  try {
+    const file = statSync(join(paths.agentDir(agentId), 'IDENTITY.md'))
+    return `${file.mtimeMs}:${file.size}`
+  } catch {
+    return '-'
+  }
+}
+
 /** A short digest of the Teams, Agents and templates as they are now. */
-export function rosterRevision(db: BazilionDb): string {
+export function rosterRevision(db: BazilionDb, paths: Paths): string {
   const hash = createHash('sha256')
   for (const sql of ROSTER_QUERIES) {
     hash.update(JSON.stringify(db.raw.query<Record<string, unknown>, []>(sql).all()))
     hash.update('\n')
   }
+  for (const { id } of db.raw.query<{ id: string }, []>('SELECT id FROM agents ORDER BY id').all())
+    hash.update(`${id} ${identityStamp(paths, id)}\n`)
   return hash.digest('hex').slice(0, 16)
 }
 

@@ -78,7 +78,7 @@ test('the owner orders the Teams and the Agents of a Team; new ones go at the en
 
   // New Teams go at the end of the list.
   expect(teamIds()).toEqual(['default', 'launch', 'ops'])
-  const before = rosterRevision(ctx.db)
+  const before = rosterRevision(ctx.db, ctx.paths)
 
   // Named first, the others after them as they were.
   const teams = await put('/api/teams/order', ['ops'])
@@ -91,7 +91,7 @@ test('the owner orders the Teams and the Agents of a Team; new ones go at the en
   expect(teamIds()).toEqual(['ops', 'default', 'launch'])
   // The web's lists load again when another client changes the order, told at once: a move and
   // its undoing within the live feed's second would otherwise go unseen.
-  expect(rosterRevision(ctx.db)).not.toBe(before)
+  expect(rosterRevision(ctx.db, ctx.paths)).not.toBe(before)
   expect(signals).toBeGreaterThan(0)
   const told = signals
   await app.request('/api/teams', { headers })

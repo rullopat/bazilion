@@ -123,6 +123,24 @@ beforeAll(async () => {
       // More steps than a group shows open once it is done, each a while after the one before:
       // between two of them none runs, as while a model decides the next.
       {
+        // The Agent gives itself another emoji, in its own IDENTITY.md, as Agents do.
+        match: /take another emoji/i,
+        steps: () => [
+          {
+            tools: [
+              {
+                name: 'home_write',
+                args: {
+                  file: 'IDENTITY.md',
+                  content: '# IDENTITY.md\n\n- **Name:** Chameleon\n- **Emoji:** 🐙\n',
+                },
+              },
+            ],
+          },
+          { text: 'I am an octopus from now on.' },
+        ],
+      },
+      {
         match: /go through the notes one by one/i,
         steps: () => [
           ...Array.from({ length: 8 }, (_, index) => ({
@@ -2473,6 +2491,22 @@ test("a Team's page keeps its ways to Connections and Files whole, beside the pa
     await removeAgent(keeper.id)
     await instance.api('/api/teams/apiary', { method: 'DELETE' }).catch(() => {})
   }
+})
+
+test('an emoji an Agent gives itself shows in the list and above its conversation at once, with nothing else opened', async () => {
+  await withWriter('Chameleon', async ({ page, say }) => {
+    const rail = page.getByRole('navigation', { name: 'Teams and Agents' })
+    const row = rail.getByRole('link', { name: /^Chameleon/ })
+    const bar = page.getByRole('heading', { level: 1, name: 'Chameleon' }).locator('..')
+    await pw(row).not.toContainText('🐙')
+    const address = page.url()
+    await say('Take another emoji: an octopus.')
+    // It writes the file in its turn, with no write through the API; the page hears of it from
+    // the live feed, and shows it where it is.
+    await pw(row).toContainText('🐙', { timeout: 60_000 })
+    await pw(bar).toContainText('🐙')
+    expect(page.url()).toBe(address)
+  })
 })
 
 test("a Team's name opens it, its arrow folds it, and the panel's switch is the same above a Team and a conversation", async () => {

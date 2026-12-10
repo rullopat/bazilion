@@ -83,7 +83,8 @@ class LiveFeed {
    * that follows a moment later, by which time the two would have cancelled out.
    */
   roster(): string {
-    const digest = rosterRevision(getCtx().db)
+    const { db, paths } = getCtx()
+    const digest = rosterRevision(db, paths)
     if (digest !== this.#rosterSeen) {
       this.#rosterSeen = digest
       this.#rosterChanges++
