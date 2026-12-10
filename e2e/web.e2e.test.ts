@@ -1722,9 +1722,24 @@ test('the handle of the timeline while a reply is written: held at the end the r
       ])
       await page.mouse.move(0, 0)
     }
+    /**
+     * Until the conversation has come to rest: a press beside the handle takes it there smoothly,
+     * and it is on its way for a moment.
+     */
+    const atRest = async () => {
+      const until = Date.now() + 5_000
+      let top = (await sizes()).top
+      for (let still = 0; still < 5; ) {
+        if (Date.now() > until) throw new Error('the conversation does not come to rest')
+        await frame()
+        const now = (await sizes()).top
+        still = now === top ? still + 1 : 0
+        top = now
+      }
+    }
     /** Where the reader is stays where it is while more is written, far from the end. */
     const theyStay = async () => {
-      await page.waitForTimeout(250)
+      await atRest()
       const put = await sizes()
       await written(put)
       expect(Math.abs((await sizes()).top - put.top)).toBeLessThan(2)
