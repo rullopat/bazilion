@@ -108,11 +108,14 @@ describe('matchesCron across daylight-saving changes (daemon local time)', () =>
   test.each([
     ['America/New_York', '2026-03-07T07:30:00Z', '2026-03-08T06:00:00Z', '2026-03-09T06:30:00Z'],
     ['Europe/Berlin', '2026-03-28T01:30:00Z', '2026-03-29T00:00:00Z', '2026-03-30T00:30:00Z'],
-  ])('02:30 in %s matches around the spring-forward gap but not on the skipped day', (tz, dayBefore, gapStart, dayAfter) => {
-    expect(matching(tz, '30 2 * * *', dayBefore, 1)).toEqual([new Date(dayBefore).toISOString()])
-    expect(matching(tz, '30 2 * * *', gapStart, 180)).toEqual([])
-    expect(matching(tz, '30 2 * * *', dayAfter, 1)).toEqual([new Date(dayAfter).toISOString()])
-  })
+  ])(
+    '02:30 in %s matches around the spring-forward gap but not on the skipped day',
+    (tz, dayBefore, gapStart, dayAfter) => {
+      expect(matching(tz, '30 2 * * *', dayBefore, 1)).toEqual([new Date(dayBefore).toISOString()])
+      expect(matching(tz, '30 2 * * *', gapStart, 180)).toEqual([])
+      expect(matching(tz, '30 2 * * *', dayAfter, 1)).toEqual([new Date(dayAfter).toISOString()])
+    },
+  )
 
   test.each([
     [
@@ -129,9 +132,12 @@ describe('matchesCron across daylight-saving changes (daemon local time)', () =>
       '2026-10-25T00:30:00.000Z',
       '2026-10-25T01:30:00.000Z',
     ],
-  ])('a time in the repeated fall-back hour in %s matches both real instants', (tz, expression, start, first, second) => {
-    expect(matching(tz, expression, start, 240)).toEqual([first, second])
-  })
+  ])(
+    'a time in the repeated fall-back hour in %s matches both real instants',
+    (tz, expression, start, first, second) => {
+      expect(matching(tz, expression, start, 240)).toEqual([first, second])
+    },
+  )
 
   test('expressions follow the daemon local time, not UTC', () => {
     expect(matching('Europe/Berlin', '0 9 * * *', '2026-01-15T07:30:00Z', 120)).toEqual([

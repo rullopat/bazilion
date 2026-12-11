@@ -196,8 +196,8 @@ describe('ensureAgentTopic', () => {
       chatId: CHAT_ID,
       agentId: b.id,
     })
-    const colorA = (calls[0]?.opts as { icon_color: number }).icon_color
-    const colorB = (calls[1]?.opts as { icon_color: number }).icon_color
+    const colorA = (calls[0]?.opts as { icon_color: number } | undefined)?.icon_color
+    const colorB = (calls[1]?.opts as { icon_color: number } | undefined)?.icon_color
     expect(colorA).toBe(colorB)
   })
 })

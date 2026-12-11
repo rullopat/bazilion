@@ -78,18 +78,19 @@ describe('GET /:id/dispatches limit', () => {
   })
 })
 
-test.each([
-  0.5, 1.5, 0,
-])('an interval of %s seconds is refused instead of never firing', async (intervalSec) => {
-  const { trigger } = await setupTrigger()
-  const { agentTriggersRouter } = await import('../../src/routes/triggers.ts')
-  const response = await agentTriggersRouter.request(`/${trigger.agentId}/triggers`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ kind: 'interval', intervalSec, message: 'work' }),
-  })
-  expect(response.status).toBe(400)
-})
+test.each([0.5, 1.5, 0])(
+  'an interval of %s seconds is refused instead of never firing',
+  async (intervalSec) => {
+    const { trigger } = await setupTrigger()
+    const { agentTriggersRouter } = await import('../../src/routes/triggers.ts')
+    const response = await agentTriggersRouter.request(`/${trigger.agentId}/triggers`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ kind: 'interval', intervalSec, message: 'work' }),
+    })
+    expect(response.status).toBe(400)
+  },
+)
 
 test('a schedule says when it runs next; the scheduler being off says none does', async () => {
   const { ctx, trigger } = await setupTrigger()

@@ -179,15 +179,14 @@ async function refusal(): Promise<string> {
   }
 }
 
-test.each([
-  'include.path',
-  'filter.external.clean',
-  'core.excludesFile',
-])('unsupported configuration %s is refused, never executed or followed', async (key) => {
-  repo()
-  git('config', key, '/private/unavailable')
-  expect(await refusal()).toBe('unsupported_git_configuration')
-})
+test.each(['include.path', 'filter.external.clean', 'core.excludesFile'])(
+  'unsupported configuration %s is refused, never executed or followed',
+  async (key) => {
+    repo()
+    git('config', key, '/private/unavailable')
+    expect(await refusal()).toBe('unsupported_git_configuration')
+  },
+)
 
 test('external object links and alternates are refused', async () => {
   repo()
