@@ -146,9 +146,10 @@ const NODE_SIZE = { member: { w: 210, h: 62 }, outside: { w: 160, h: 46 } }
 /**
  * How the map first fits its frame: all of it, with a narrow margin, unless that would make a name
  * smaller than reads well (a phone, a large Team). Then the map opens at that size, on its middle,
- * and the rest is a drag away.
+ * and the rest is a drag away. The margin is a share of the frame on each side (the 0.08 that
+ * React Flow 12 took as a bare number).
  */
-const FIT = { padding: 0.08, maxZoom: 1, minZoom: 0.8 }
+const FIT = { padding: '3.7%', maxZoom: 1, minZoom: 0.8 } as const
 
 /** The sides of two nodes that face each other. */
 function facing(a: MapNode, b: MapNode): { from: string; to: string } {
@@ -325,6 +326,11 @@ function MapView({
         edgesReconnectable={false}
         fitView
         fitViewOptions={FIT}
+        // The map takes its colours from the palette (.policy-flow), in both themes: what it
+        // leaves to React Flow stays light, rather than following the system's colour scheme.
+        forceColorMode="light"
+        // A chosen line stays under the Agents it joins.
+        elevateEdgesOnSelect={false}
         proOptions={{ hideAttribution: true }}
         className="policy-flow"
       >
