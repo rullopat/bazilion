@@ -62,6 +62,8 @@ export function renderMd(
     install()
     const html = marked.parse(text, { async: false }) as string
     const fragment = DOMPurify.sanitize(html, { ...LOADS, RETURN_DOM_FRAGMENT: true })
+    // DOMPurify gives no fragment for what it cannot parse: the text is shown as it is.
+    if (!fragment) return escapeHtml(text)
     picturesAsWords(fragment)
     if (named.length > 0) linkNamedFiles(fragment, named)
     const box = document.createElement('div')
