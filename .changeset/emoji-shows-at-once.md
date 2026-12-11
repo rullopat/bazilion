@@ -1,5 +1,5 @@
 ---
-"bazilion": patch
+"bazilion": minor
 ---
 
 An emoji or picture an Agent gives itself shows in the list and above its conversation at once.
