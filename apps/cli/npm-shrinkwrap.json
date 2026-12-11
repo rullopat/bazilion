@@ -16,7 +16,7 @@
         "@tanstack/react-router": "1.171.0",
         "@tobilu/qmd": "^2.9.0",
         "@xyflow/react": "^12.12.1",
-        "adm-zip": "^0.5.17",
+        "adm-zip": "^0.6.1",
         "age-encryption": "0.3.1",
         "citty": "^0.2.2",
         "clsx": "^2.1.1",
@@ -3214,12 +3214,12 @@
       }
     },
     "node_modules/adm-zip": {
-      "version": "0.5.18",
-      "resolved": "https://registry.npmjs.org/adm-zip/-/adm-zip-0.5.18.tgz",
-      "integrity": "sha512-ufJnssQGbxzLNS1Ho9bCtX4rQKCCvoVuDLHoJyc3F9dOGDB4BkWs2Ci0kv53lqocAEQ/Cbi+I2XCsNYGqVYqng==",
+      "version": "0.6.1",
+      "resolved": "https://registry.npmjs.org/adm-zip/-/adm-zip-0.6.1.tgz",
+      "integrity": "sha512-Xwrja8nx9e5o2N1my4DsKCeKpdrnACyr1wtbPxBDgGzKzKyE9kRtBFA8mWldI+RVlD7CBZNWY/wQ2+ydwOR6kQ==",
       "license": "MIT",
       "engines": {
-        "node": ">=12.0"
+        "node": ">=14.0"
       }
     },
     "node_modules/age-encryption": {
