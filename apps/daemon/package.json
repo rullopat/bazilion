@@ -18,7 +18,7 @@
     "adm-zip": "^0.6.1",
     "age-encryption": "0.3.1",
     "grammy": "^1.48.0",
-    "hono": "^4.13.24",
+    "hono": "^5.0.1",
     "linkedom": "^0.18.15",
     "marked": "^18.4.1",
     "playwright": "^1.66.0",

@@ -222,7 +222,7 @@ importers:
         version: 1.9.1
       '@hono/node-server':
         specifier: ^2.1.11
-        version: 2.1.11(hono@4.13.24)
+        version: 2.1.11(hono@5.0.1)
       '@mozilla/readability':
         specifier: ^0.6.0
         version: 0.6.0
@@ -254,8 +254,8 @@ importers:
         specifier: ^1.48.0
         version: 1.48.0
       hono:
-        specifier: ^4.13.24
-        version: 4.13.24
+        specifier: ^5.0.1
+        version: 5.0.1
       linkedom:
         specifier: ^0.18.15
         version: 0.18.15
@@ -328,7 +328,7 @@ importers:
         version: 1.9.1
       '@hono/node-server':
         specifier: ^2.1.11
-        version: 2.1.11(hono@4.13.24)
+        version: 2.1.11(hono@5.0.1)
       '@mozilla/readability':
         specifier: ^0.6.0
         version: 0.6.0
@@ -345,8 +345,8 @@ importers:
         specifier: ^1.48.0
         version: 1.48.0
       hono:
-        specifier: ^4.13.24
-        version: 4.13.24
+        specifier: ^5.0.1
+        version: 5.0.1
       linkedom:
         specifier: ^0.18.15
         version: 0.18.15
@@ -3765,6 +3765,10 @@ packages:
     resolution: {integrity: sha512-p981GJXImXdtToFBi2P9SiopUeDDqGiFYj/J29F0bNw9QiiTS/pyU5MwA2VhJCOdg0BD9rCamVrxVSv23PxPeg==}
     engines: {node: '>=16.9.0'}
 
+  hono@5.0.1:
+    resolution: {integrity: sha512-siurwv4W+0FS3eK2HSrvq01HB3HPC4dQCKtjiKVArZfCFgZldKjAqjrSJwjGTFY3oDjOrholT29hcV/VzMiiWw==}
+    engines: {node: '>=22.12.0'}
+
   hosted-git-info@9.0.3:
     resolution: {integrity: sha512-Hc+ghLoSt6QaYZUv0WBiIvmMDZuZZ7oaDvdH8MbfOO4lOsxdXLEvuC6ePoGs9H1X9oCLyq6+NVN0MKqD+ydxyg==}
     engines: {node: ^20.17.0 || >=22.9.0}
@@ -6257,9 +6261,9 @@ snapshots:
       hono: 4.13.24
     optional: true
 
-  '@hono/node-server@2.1.11(hono@4.13.24)':
+  '@hono/node-server@2.1.11(hono@5.0.1)':
     dependencies:
-      hono: 4.13.24
+      hono: 5.0.1
 
   '@huggingface/jinja@0.5.13': {}
 
@@ -8797,7 +8801,10 @@ snapshots:
 
   highlight.js@10.7.3: {}
 
-  hono@4.13.24: {}
+  hono@4.13.24:
+    optional: true
+
+  hono@5.0.1: {}
 
   hosted-git-info@9.0.3:
     dependencies:
