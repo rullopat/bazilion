@@ -216,6 +216,8 @@ test('a failed spawn leaves no new Team or Agent directories behind', async () =
   // The dropped table makes the spawn fail inside the daemon.
   expect(failed.status).toBe(500)
   expect(existsSync(ctx.paths.teamDir('broken'))).toBe(false)
+  // Nor its memory, which would keep the next Team of that name from being made.
+  expect(existsSync(ctx.paths.teamMemoryDir('broken'))).toBe(false)
   expect(ctx.db.raw.query('SELECT id FROM agents').all()).toEqual([])
   expect(readdirSync(ctx.paths.agentsDir)).toEqual([])
 })

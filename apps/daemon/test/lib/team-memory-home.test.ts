@@ -4,6 +4,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  renameSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -65,7 +66,7 @@ test('a Team folder of notes is moved into the home whole, and the index made ag
   await memory.init()
   expect((await memory.search('Friday')).map((hit) => hit.key)).toEqual(['dashboard.md'])
   // A second start finds nothing to move.
-  expect(moveTeamMemory(old, team.memoryPath)).toBe('none')
+  expect(moveTeamMemory(old, [team.memoryPath])).toBe('none')
 })
 
 test("a project's memory/ leaves the project, which keeps everything else", () => {
@@ -86,7 +87,7 @@ test('a memory/ that holds other files too is left where it is: only its notes a
   writeFileSync(join(outside, 'secret.md'), 'not a note of the Team\n')
   symlinkSync(outside, join(old, 'up'))
   symlinkSync(join(outside, 'secret.md'), join(old, 'secret.md'))
-  expect(moveTeamMemory(old, team.memoryPath)).toBe('copied')
+  expect(moveTeamMemory(old, [team.memoryPath])).toBe('copied')
   // Links are never followed nor copied; the index is Bazilion's and goes.
   expect(files(team.memoryPath)).toEqual(['dashboard.md', 'decisions', 'decisions/pricing.md'])
   expect(files(old)).toEqual([
@@ -106,7 +107,7 @@ test('a note the home already holds with other text is kept beside it, never rep
   writeFileSync(join(team.memoryPath, 'dashboard.md'), '# Dashboard\n\nWritten meanwhile.\n')
   writeFileSync(join(team.memoryPath, 'decisions', 'pricing.md'), '# Pricing\n\nTwo plans.\n')
   writeFileSync(join(team.memoryPath, 'dashboard (2).md'), 'taken too\n')
-  expect(moveTeamMemory(old, team.memoryPath)).toBe('moved')
+  expect(moveTeamMemory(old, [team.memoryPath])).toBe('moved')
   expect(existsSync(old)).toBe(false)
   expect(files(team.memoryPath)).toEqual([
     'dashboard (2).md',
@@ -133,12 +134,57 @@ test('a move a stop cut short goes on with the rest the next time', () => {
   expect(files(team.memoryPath)).toEqual(['dashboard.md', 'decisions', 'decisions/pricing.md'])
 })
 
-test('a Team without memory in its folder, or whose project is not there, has nothing to move', () => {
+test('a Team whose project is not there now is moved at a later start, once it is', () => {
   const dir = project()
-  const linked = registerTeam(env.db, { id: 'away', link: dir }, env.paths)
-  rmSync(dir, { recursive: true })
-  expect(moveTeamMemory(join(linked.path, 'memory'), linked.memoryPath)).toBe('none')
+  const { team } = teamOfBefore('away', dir)
+  const away = `${dir}.away`
+  renameSync(dir, away)
+  moveTeamMemoriesHome(env.db, env.paths)
+  expect(existsSync(team.memoryPath)).toBe(false)
+  renameSync(away, dir)
+  moveTeamMemoriesHome(env.db, env.paths)
+  expect(readdirSync(dir)).toEqual([])
+  expect(files(team.memoryPath)).toEqual(['dashboard.md', 'decisions', 'decisions/pricing.md'])
+})
+
+test("the move is made once: a Team linked later keeps its project's own memory/", () => {
+  moveTeamMemoriesHome(env.db, env.paths)
+  const dir = project()
+  mkdirSync(join(dir, 'memory', 'incidents'), { recursive: true })
+  writeFileSync(join(dir, 'memory', 'onboarding.md'), '# Onboarding\n')
+  writeFileSync(join(dir, 'memory', 'incidents', '2026.md'), '# 2026\n')
+  const team = registerTeam(env.db, { id: 'handbook', link: dir }, env.paths)
+  moveTeamMemoriesHome(env.db, env.paths)
+  expect(files(join(dir, 'memory'))).toEqual(['incidents', 'incidents/2026.md', 'onboarding.md'])
+  expect(files(team.memoryPath)).toEqual([])
+})
+
+test('a folder left where it was is copied from once: a note deleted or changed since stays so', () => {
+  const dir = project()
+  const { team, old } = teamOfBefore('kept-there', dir)
+  writeFileSync(join(old, '.DS_Store'), 'Finder')
+  moveTeamMemoriesHome(env.db, env.paths)
+  rmSync(join(team.memoryPath, 'decisions', 'pricing.md'))
+  writeFileSync(join(team.memoryPath, 'dashboard.md'), '# Dashboard\n\nMoved to Monday.\n')
+  moveTeamMemoriesHome(env.db, env.paths)
+  moveTeamMemoriesHome(env.db, env.paths)
+  expect(files(team.memoryPath)).toEqual(['dashboard.md', 'decisions'])
+  expect(readFileSync(join(team.memoryPath, 'dashboard.md'), 'utf8')).toContain('Monday')
+})
+
+test('Teams linked to one project each get the notes they shared', () => {
+  const dir = project()
+  const { team: frontend } = teamOfBefore('frontend', dir)
+  const backend = registerTeam(env.db, { id: 'backend', link: dir }, env.paths)
+  rmSync(backend.memoryPath, { recursive: true })
+  moveTeamMemoriesHome(env.db, env.paths)
+  expect(readdirSync(dir)).toEqual([])
+  for (const team of [frontend, backend])
+    expect(files(team.memoryPath)).toEqual(['dashboard.md', 'decisions', 'decisions/pricing.md'])
+})
+
+test('a Team without memory in its folder has nothing to move', () => {
   const plain = registerTeam(env.db, { id: 'plain' }, env.paths)
-  expect(moveTeamMemory(join(plain.path, 'memory'), plain.memoryPath)).toBe('none')
+  expect(moveTeamMemory(join(plain.path, 'memory'), [plain.memoryPath])).toBe('none')
   expect(() => moveTeamMemoriesHome(env.db, env.paths)).not.toThrow()
 })

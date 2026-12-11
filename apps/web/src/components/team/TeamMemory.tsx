@@ -1,5 +1,6 @@
 // The Team's shared memory: Markdown notes every member reads, writes and searches (stored in
-// <team>/memory/). Notes are listed by their title and read formatted; Edit opens the text.
+// memory/<team>/ in the home). Notes are listed by their title and read formatted; Edit opens the
+// text.
 
 import type { MemoryEntry, MemoryHit, Team } from '@bazilion/api-types'
 import { NotebookText, Plus } from 'lucide-react'

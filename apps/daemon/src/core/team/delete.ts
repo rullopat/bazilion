@@ -26,10 +26,11 @@ export function deleteTeam(db: BazilionDb, paths: Paths, id: string): void {
   const staged = [g.path, g.memoryPath]
     .filter((path) => existsSync(path))
     .map((path) => ({ path, staged: `${path}.deleting-${randomUUID()}` }))
-  for (const { path, staged: to } of staged) renameSync(path, to)
   try {
+    for (const { path, staged: to } of staged) renameSync(path, to)
     teamRepo.remove(db, id)
   } catch (error) {
+    // What was set aside goes back, so a Team that is still there keeps its folder and memory.
     for (const { path, staged: to } of staged) if (existsSync(to)) renameSync(to, path)
     throw error
   }

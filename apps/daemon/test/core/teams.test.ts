@@ -1,9 +1,11 @@
 import {
+  chmodSync,
   existsSync,
   lstatSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
+  readFileSync,
   symlinkSync,
   writeFileSync,
 } from 'node:fs'
@@ -83,6 +85,24 @@ test('a new Team never starts with the memory another one left, and a deleted on
   // The project it was linked to is left as it was.
   expect(readdirSync(target)).toEqual(['app.txt'])
 })
+
+// Folders cannot refuse a renaming to root.
+test.skipIf(process.getuid?.() === 0)(
+  'a delete that cannot set the memory aside leaves the Team as it was, folder and all',
+  () => {
+    const g = registerTeam(env.db, { id: 'stuck' }, env.paths)
+    writeFileSync(join(g.path, 'work.txt'), 'the work\n')
+    chmodSync(env.paths.memoryDir, 0o555)
+    try {
+      expect(() => deleteTeam(env.db, env.paths, 'stuck')).toThrow()
+    } finally {
+      chmodSync(env.paths.memoryDir, 0o755)
+    }
+    expect(teamRepo.get(env.db, 'stuck', env.paths)).not.toBeNull()
+    expect(readFileSync(join(g.path, 'work.txt'), 'utf8')).toBe('the work\n')
+    expect(existsSync(g.memoryPath)).toBe(true)
+  },
+)
 
 test('registerTeam rejects invalid slug', () => {
   expect(() => registerTeam(env.db, { id: 'Bad Id' }, env.paths)).toThrow(/invalid slug/)

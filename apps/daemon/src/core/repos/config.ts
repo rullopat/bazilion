@@ -26,6 +26,12 @@ export const MODEL_WINDOWS_KEY = 'MODEL_CONTEXT_WINDOWS'
 /** When the home was closed to the other users of the computer; lib/ctx.ts does it once. */
 export const HOME_CLOSED_KEY = 'HOME_CLOSED_AT'
 
+/**
+ * The Teams whose memory a start has still to move into the home, as a JSON list of ids
+ * (lib/team-memory-home.ts): the Teams of the home at its first start of 0.92.0 or later.
+ */
+export const TEAM_MEMORY_TO_MOVE_KEY = 'TEAM_MEMORY_TO_MOVE'
+
 /** When Bazilion's extension for Chrome last proved itself to this home (extension-files.ts). */
 export const CHROME_EXTENSION_CONNECTED_KEY = 'CHROME_EXTENSION_CONNECTED_AT'
 
@@ -33,6 +39,7 @@ const INTERNAL_CONFIG_KEYS: readonly string[] = [
   PROVIDER_CHECKS_KEY,
   MODEL_WINDOWS_KEY,
   HOME_CLOSED_KEY,
+  TEAM_MEMORY_TO_MOVE_KEY,
   CHROME_EXTENSION_CONNECTED_KEY,
   // Telegram: polling watermark + derived topic/message ids.
   'TELEGRAM_LAST_UPDATE_ID',

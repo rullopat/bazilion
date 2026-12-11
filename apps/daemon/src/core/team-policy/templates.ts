@@ -106,7 +106,10 @@ export function spawnTeamTemplate(
     // registerTeam removes its own slot when it fails, and never touches one already on disk.
     try {
       for (const agent of created) rmSync(agent.dir, { recursive: true, force: true })
-      if (teamCreated) rmSync(paths.teamDir(input.teamId), { recursive: true, force: true })
+      if (teamCreated) {
+        rmSync(paths.teamDir(input.teamId), { recursive: true, force: true })
+        rmSync(paths.teamMemoryDir(input.teamId), { recursive: true, force: true })
+      }
     } catch (cleanup) {
       console.warn(`team template spawn cleanup failed: ${(cleanup as Error).message}`)
     }

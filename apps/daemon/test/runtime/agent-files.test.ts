@@ -26,13 +26,19 @@ let places: AgentFilePlaces
 beforeEach(() => {
   // Its real path: a path on this computer is compared by its letters before the disk is read.
   root = realpathSync(mkdtempSync(join(tmpdir(), 'bz-agent-files-')))
-  places = { workspace: join(root, 'workspace'), uploads: join(root, 'agent', 'uploads') }
+  places = {
+    workspace: join(root, 'workspace'),
+    memory: join(root, 'memory', 'team'),
+    uploads: join(root, 'agent', 'uploads'),
+  }
   mkdirSync(join(places.workspace, 'out'), { recursive: true })
   mkdirSync(places.uploads, { recursive: true })
   mkdirSync(join(root, 'outside'))
   writeFileSync(join(places.workspace, 'report.md'), '# Q3')
   writeFileSync(join(places.workspace, 'out', 'q3.csv'), 'a,b\n1,2')
   writeFileSync(join(places.uploads, '1a2b3c4d-brief.pdf'), '%PDF-1.7')
+  mkdirSync(join(places.memory, 'decisions'), { recursive: true })
+  writeFileSync(join(places.memory, 'decisions', 'launch.md'), '# Launch')
   writeFileSync(join(root, 'outside', 'secret.txt'), 'not the Agent’s')
 })
 afterEach(() => {
@@ -51,6 +57,8 @@ test('a file is found by the name its reply gave it: relative, on this computer,
   expect(findNamedFile(places, join(places.workspace, 'report.md'))?.name).toBe('report.md')
   expect(findNamedFile(places, '/workspace/out/q3.csv')?.path).toBe('/workspace/out/q3.csv')
   expect(findNamedFile(places, '/inputs/1a2b3c4d-brief.pdf')?.mimeType).toBe('application/pdf')
+  // A note of the Team's memory, as a turn in Docker sees it.
+  expect(findNamedFile(places, '/memory/decisions/launch.md')?.byteLength).toBe(8)
   expect(findNamedFile(places, join(places.uploads, '1a2b3c4d-brief.pdf'))?.byteLength).toBe(8)
 })
 
