@@ -112,7 +112,7 @@ export function dockerFileTools(
 function describedForDocker<T extends { description: string }>(tool: T): ToolDefinition {
   return {
     ...tool,
-    description: `${tool.description} Paths are the container's, as commands see them: /workspace (memory/ read-only), /inputs and /skills (read-only).`,
+    description: `${tool.description} Paths are the container's, as commands see them: /workspace, and /memory, /inputs and /skills (read-only).`,
   } as unknown as ToolDefinition
 }
 
@@ -222,5 +222,5 @@ export function dockerApplyPatchTool(
         }),
       remove: (path) => inContainer(p, () => p.remove(path)),
     }
-  }, " Paths are the container's: /workspace (memory/ read-only); /inputs and /skills are read-only.")
+  }, " Paths are the container's: /workspace; /memory, /inputs and /skills are read-only.")
 }

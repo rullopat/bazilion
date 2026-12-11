@@ -446,6 +446,7 @@ function turnSurface(opts: TurnOptions, recall: RecallSource) {
     docker: opts.docker,
     containerPrefix: homeContainerPrefix(paths.home),
     inputsDir: join(agent.agent.dir, 'uploads'),
+    memoryDir: agent.team.memoryPath,
     skillMounts: promptSkills.map((skill) => ({ source: skill.hostDir, target: skill.sandboxDir })),
     approvalHost: opts.bashApprovalHost,
     ...(opts.jobHost ? { jobHost: opts.jobHost } : {}),

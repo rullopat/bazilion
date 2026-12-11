@@ -52,23 +52,28 @@ test('team review lists changes, prints diffs on request and queues file feedbac
   const root = join(server.home, 'teams', 'default')
   git('init', '-q', '-b', 'main')
   writeFileSync(join(root, 'app.txt'), 'one\ntwo\n')
-  // The Team's memory, committed with the project as a `git add -A` would.
-  writeFileSync(join(root, 'memory', 'dashboard.md'), '# Dashboard\n')
-  git('add', 'app.txt', 'memory/dashboard.md')
+  writeFileSync(join(root, '.env'), 'TOKEN=one\n')
+  git('add', 'app.txt', '.env')
   git('commit', '-qm', 'base')
   writeFileSync(join(root, 'app.txt'), 'one\ntwo\nthree\n')
   writeFileSync(join(root, 'notes.md'), 'new notes\n')
-  writeFileSync(join(root, 'memory', 'dashboard.md'), '# Dashboard\n\nUpdated.\n')
+  writeFileSync(join(root, '.env'), 'TOKEN=two\n')
+  writeFileSync(join(root, '.env.local'), 'TOKEN=three\n')
 
   const shown = await server.cli(['team', 'review', 'show', 'default'])
   expect(shown.exitCode, shown.stderr).toBe(0)
   expect(shown.stdout).toMatch(/modified\s+app\.txt\s+1\+ 0-/)
   expect(shown.stdout).toMatch(/untracked\s+notes\.md/)
-  // A listed file whose content is withheld is said to be listed, with why, not counted apart.
-  expect(shown.stdout).toMatch(/modified\s+memory\/dashboard\.md\s+2\+ 0-\s+excluded/)
+  // A listed file whose content is withheld is said to be listed, with why, not counted apart;
+  // a new one with such a name is only counted.
+  expect(shown.stdout).toMatch(/modified\s+\.env\s+1\+ 1-\s+excluded/)
   expect(shown.stdout).toContain(
-    "note: 1 file belongs to the Team's memory: its content is not shown.",
+    'note: 1 file has a name that looks like a credential: its content is not shown.',
   )
+  expect(shown.stdout).toContain(
+    'note: 1 new file whose name looks like a credential is not listed.',
+  )
+  expect(shown.stdout).not.toContain('.env.local')
   expect(shown.stdout).not.toContain('withheld')
   // A new file has a diff too, fetched only when asked for.
   const patch = await server.cli(['team', 'review', 'show', 'default', '--patch', 'notes.md'])

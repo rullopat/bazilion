@@ -442,6 +442,7 @@ function resolvedAgent(agentDir: string, teamDir: string): ResolvedAgent {
       id: 'team-1',
       name: 'Team One',
       path: teamDir,
+      memoryPath: join(teamDir, '..', 'memory'),
       userMd: 'Pat edits the newsletter.',
       telegramTopicNameFormat: null,
       policyMode: 'open',

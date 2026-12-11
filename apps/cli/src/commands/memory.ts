@@ -3,7 +3,7 @@ import { defineCommand } from 'citty'
 import { createClient } from '../client.ts'
 import { apiPath, askFirst, positional, teamArg, yesFlag } from '../command-helpers.ts'
 
-const keyArg = positional('Memory key (path under memory/, ending in .md)')
+const keyArg = positional("Memory key (a note's path among the Team's notes, ending in .md)")
 
 /** A key's slashes stay path separators. */
 const entryPath = (team: string, key: string) => apiPath('teams', team, 'memory', ...key.split('/'))

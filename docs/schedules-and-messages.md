@@ -64,8 +64,12 @@ bazilion inbox stopped <agent>              # the exchanges it was in that were 
 
 ## Shared memory
 
-Each Team has Markdown notes in `memory/` in its folder, which its Agents read, search and write
-with their memory tools. Search finds notes by their words (BM25).
+Each Team has Markdown notes, which its Agents read, search and write with their memory tools.
+Search finds notes by their words (BM25). They are kept in the home (`memory/<team>/`), not in
+the Team's folder, so a project a Team works in never gets them in its Git repository, and every
+backup holds them. Until 0.92.0 they were a `memory/` folder in the Team's folder: Bazilion moves
+that into the home when it starts, and leaves a folder that holds other files too where it is,
+with its notes copied. If a project's repository tracked it, commit its removal.
 
 ```sh
 bazilion memory list <team>
@@ -75,5 +79,5 @@ bazilion memory write <team> decisions.md "We launch on the 3rd."
 bazilion memory rm <team> decisions.md      # asks first (--yes to skip)
 ```
 
-A note's key is its path under `memory/` and ends in `.md`. The notes are plain files: edit them
+A note's key is its path among the Team's notes and ends in `.md`. The notes are plain files: edit them
 with any editor too; search finds a change at its next look.

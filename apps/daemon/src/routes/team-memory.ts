@@ -1,7 +1,6 @@
 // /api/teams/:id/memory: the Team's shared memory store, the same one every member Agent's
 // memory_* tools use.
 
-import { join } from 'node:path'
 import type { MemoryNewestResponse } from '@bazilion/api-types'
 import type { Context } from 'hono'
 import { sanitizeNativeModuleError } from '../lib/native-module-error.ts'
@@ -19,7 +18,7 @@ teamMemoryRouter.onError((error, c) => {
 })
 
 async function openMemory(c: Context) {
-  const mem = qmdBackend(join(routeTeam(c).path, 'memory'))
+  const mem = qmdBackend(routeTeam(c).memoryPath)
   await mem.init()
   return mem
 }

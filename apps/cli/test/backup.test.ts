@@ -158,7 +158,7 @@ function tempEntries(prefix: string): Set<string> {
 
 test('backup create writes a tar.gz of the home around an online database snapshot', async () => {
   writeFileSync(join(server.home, 'marker.txt'), 'hello')
-  writeFileSync(join(server.home, 'teams', 'default', 'memory', '.qmd-index.sqlite'), 'cache')
+  writeFileSync(join(server.home, 'memory', 'default', '.qmd-index.sqlite'), 'cache')
   mkdirSync(join(server.home, 'browsers', 'agent-x'), { recursive: true })
   writeFileSync(join(server.home, 'browsers', 'agent-x', 'cookies.db'), 'site-credentials')
   mkdirSync(join(server.home, 'teams', 'default', 'browsers'), { recursive: true })
@@ -199,7 +199,7 @@ test('backup create writes a tar.gz of the home around an online database snapsh
     'bazilion.db-shm',
     DAEMON_PID_FILE,
     DAEMON_PORT_FILE,
-    'teams/default/memory/.qmd-index.sqlite',
+    'memory/default/.qmd-index.sqlite',
   ]) {
     expect(members).not.toContain(excluded)
   }
@@ -233,7 +233,7 @@ test('restore installs a backup into a new home that the daemon then starts on',
     expect((await server.cli(['config', 'set', key, value])).exitCode).toBe(0)
   }
   writeFileSync(join(server.home, 'agents', agentId, 'sessions', 'proof.jsonl'), '{"ok":true}\n')
-  writeFileSync(join(server.home, 'teams', 'default', 'memory', 'proof.md'), '# shared memory\n')
+  writeFileSync(join(server.home, 'memory', 'default', 'proof.md'), '# shared memory\n')
   mkdirSync(join(server.home, 'skills', 'backup-skill'))
   writeFileSync(join(server.home, 'skills', 'backup-skill', 'SKILL.md'), '# Backup skill\n')
   const archive = await createBackup()
@@ -250,7 +250,7 @@ test('restore installs a backup into a new home that the daemon then starts on',
   expect(
     readFileSync(join(target.home, 'agents', agentId, 'sessions', 'proof.jsonl'), 'utf8'),
   ).toBe('{"ok":true}\n')
-  expect(readFileSync(join(target.home, 'teams', 'default', 'memory', 'proof.md'), 'utf8')).toBe(
+  expect(readFileSync(join(target.home, 'memory', 'default', 'proof.md'), 'utf8')).toBe(
     '# shared memory\n',
   )
   expect(readFileSync(join(target.home, 'skills', 'backup-skill', 'SKILL.md'), 'utf8')).toBe(

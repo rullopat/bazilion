@@ -36,6 +36,13 @@ export interface Paths {
   skillsDir: string
   teamsDir: string
   /**
+   * Every Team's memory, a folder each (`teamMemoryDir`): the notes its Agents keep with the
+   * memory tools, and their search index. In the home rather than in the Team's folder, which may
+   * be a project of the owner's: its Git repository is not the place for them, and a backup,
+   * which keeps a linked Team as the link, takes them from here.
+   */
+  memoryDir: string
+  /**
    * Managed browser profiles, one owner-only slot per Agent. This sits
    * OUTSIDE both Agent inputs and Team workspaces so a browser
    * profile can never be mounted into a Docker sandbox or exposed
@@ -63,6 +70,7 @@ export interface Paths {
   agentDir(id: string): string
   skillDir(name: string): string
   teamDir(slug: string): string
+  teamMemoryDir(teamId: string): string
   browserDir(agentId: string): string
 }
 
@@ -78,6 +86,7 @@ export function resolvePaths(home?: string): Paths {
     agentsDir: join(root, 'agents'),
     skillsDir: join(root, 'skills'),
     teamsDir: join(root, 'teams'),
+    memoryDir: join(root, 'memory'),
     browsersDir: join(root, 'browsers'),
     browserUploadsDir: join(root, 'browsers', 'uploads'),
     upgradesDir: join(root, 'upgrades'),
@@ -94,6 +103,9 @@ export function resolvePaths(home?: string): Paths {
     },
     teamDir(slug) {
       return join(root, 'teams', slug)
+    },
+    teamMemoryDir(teamId) {
+      return join(root, 'memory', teamId)
     },
     browserDir(agentId) {
       return join(root, 'browsers', agentId)

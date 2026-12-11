@@ -48,7 +48,7 @@ test('spawnAgent creates dir, copies templates, inserts row, attaches default sk
   expect(existsSync(join(agent.dir, 'BOOTSTRAP.md'))).toBe(true)
   // Settings live in the DB only; no write-only agent.json mirror.
   expect(existsSync(join(agent.dir, 'agent.json'))).toBe(false)
-  // Memory now lives at the team level (`teams/<slug>/memory/`), shared
+  // Memory lives at the team level (`memory/<team>/` in the home), shared
   // by all member agents. The agent's private home only carries identity
   // files + sessions/.
   expect(existsSync(join(agent.dir, 'sessions'))).toBe(true)

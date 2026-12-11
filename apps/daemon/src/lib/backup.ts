@@ -179,7 +179,7 @@ export function createBackupArchive(paths: Paths, snapshot: BackupSnapshot) {
           /^auth\.json\.\d+\.partial$/.test(entry) ||
           entry === DAEMON_PID_FILE ||
           entry === DAEMON_PORT_FILE ||
-          /^teams\/[^/]+\/memory\/\.qmd-index\.sqlite/.test(entry) ||
+          /^memory\/[^/]+\/\.qmd-index\.sqlite/.test(entry) ||
           // The requests Developer tools recorded are a developer's record, not the home's work.
           /^agents\/[^/]+\/requests(\/|$)/.test(entry) ||
           entry === 'browsers' ||

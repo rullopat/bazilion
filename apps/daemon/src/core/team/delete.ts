@@ -21,20 +21,21 @@ export function deleteTeam(db: BazilionDb, paths: Paths, id: string): void {
       `cannot delete team "${id}": ${members.length} agent(s) still belong to it: ${names}. Move or delete them first.`,
     )
   }
-  // Its results go with it, and their files after them.
+  // Its results go with it, and their files after them; its memory too.
   const results = resultRepo.idsOfTeam(db, id)
-  const stagedPath = `${g.path}.deleting-${randomUUID()}`
-  const hadSlot = existsSync(g.path)
-  if (hadSlot) renameSync(g.path, stagedPath)
+  const staged = [g.path, g.memoryPath]
+    .filter((path) => existsSync(path))
+    .map((path) => ({ path, staged: `${path}.deleting-${randomUUID()}` }))
+  for (const { path, staged: to } of staged) renameSync(path, to)
   try {
     teamRepo.remove(db, id)
   } catch (error) {
-    if (hadSlot && existsSync(stagedPath)) renameSync(stagedPath, g.path)
+    for (const { path, staged: to } of staged) if (existsSync(to)) renameSync(to, path)
     throw error
   }
-  if (hadSlot && existsSync(stagedPath)) {
+  for (const { staged: to } of staged) {
     // For linked Teams this removes the renamed symlink only, never its target.
-    rmSync(stagedPath, { recursive: true, force: true })
+    if (existsSync(to)) rmSync(to, { recursive: true, force: true })
   }
   for (const result of results) resultRepo.removeFile(db, result)
 }

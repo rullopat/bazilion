@@ -106,7 +106,7 @@ export async function seedMemory(
   teamId: string,
   count: number,
 ): Promise<number> {
-  const dir = join(instance.home, 'teams', teamId, 'memory', 'notes')
+  const dir = join(instance.home, 'memory', teamId, 'notes')
   mkdirSync(dir, { recursive: true })
   for (let n = 0; n < count - 1; n++)
     writeFileSync(

@@ -53,6 +53,11 @@ export function registerTeam(db: BazilionDb, input: RegisterTeamInput, paths: Pa
   if (existsSync(slot)) {
     throw new DomainError(400, `team slot already on disk at ${slot} (move or remove it first)`)
   }
+  // A new Team starts with a memory of its own, never with notes another Team left.
+  const memory = paths.teamMemoryDir(input.id)
+  if (existsSync(memory)) {
+    throw new DomainError(400, `team memory already on disk at ${memory} (move or remove it first)`)
+  }
 
   // Make sure the parent `teams/` dir exists — the daemon's bootstrap creates
   // it but tests sometimes resolve a custom $BAZILION_HOME without going
@@ -72,9 +77,8 @@ export function registerTeam(db: BazilionDb, input: RegisterTeamInput, paths: Pa
     mkdirSync(slot, { recursive: true })
   }
 
-  // Memory subdir is the qmd index root for this team — created here so
-  // the first tool call doesn't have to ensure it.
-  mkdirSync(resolve(slot, 'memory'), { recursive: true })
+  // Its memory is in the home, not in its folder (`Paths.memoryDir`).
+  mkdirSync(memory, { recursive: true })
 
   try {
     return db.raw.transaction(() => {
@@ -94,6 +98,7 @@ export function registerTeam(db: BazilionDb, input: RegisterTeamInput, paths: Pa
     // Remove only the canonical slot. For linked Teams rmSync removes the
     // symlink itself and never touches its target.
     rmSync(slot, { recursive: true, force: true })
+    rmSync(memory, { recursive: true, force: true })
     throw error
   }
 }

@@ -25,6 +25,7 @@ const image = process.env.BAZILION_TEST_DOCKER_IMAGE ?? 'debian:bookworm-slim'
 
 let testDir: string
 let workspace: string
+let memory: string
 /** Covers every container this test home starts. */
 let homePrefix: string
 let turnPrefix: string
@@ -32,7 +33,9 @@ let turnPrefix: string
 beforeEach(() => {
   testDir = mkdtempSync(join(tmpdir(), 'bazilion-docker-integration-'))
   workspace = join(testDir, 'workspace')
-  mkdirSync(join(workspace, 'memory'), { recursive: true })
+  memory = join(testDir, 'memory', 'team')
+  mkdirSync(workspace, { recursive: true })
+  mkdirSync(memory, { recursive: true })
   homePrefix = homeContainerPrefix(testDir)
   turnPrefix = turnContainerPrefix(testDir)
 })
@@ -51,9 +54,7 @@ function sandbox(overrides: Partial<DockerSandbox> = {}): DockerSandbox {
     image,
     workspace: realpathSync(workspace),
     workdir: '/workspace',
-    readOnlyMounts: [
-      { source: realpathSync(join(workspace, 'memory')), target: '/workspace/memory' },
-    ],
+    readOnlyMounts: [{ source: realpathSync(memory), target: '/memory' }],
     containerPrefix: turnPrefix,
     ...overrides,
   }
@@ -101,7 +102,7 @@ describe.skipIf(!dockerEnabled)('Docker bash integration', () => {
     writeFileSync(sentinel, 'host-only')
     writeFileSync(join(workspace, 'inside.txt'), 'inside')
     writeFileSync(join(inputs, 'attached.txt'), 'attachment')
-    writeFileSync(join(workspace, 'memory', 'note.md'), 'memory')
+    writeFileSync(join(memory, 'note.md'), 'memory')
     writeFileSync(join(skill, 'helper.sh'), 'skill helper')
     process.env.HOST_ONLY_SECRET = 'must-not-enter-container'
     try {
@@ -113,8 +114,8 @@ describe.skipIf(!dockerEnabled)('Docker bash integration', () => {
           `printf "host_secret=%s\\n" "\${HOST_ONLY_SECRET-unset}"`,
           'test "$(cat /inputs/attached.txt)" = attachment',
           '{ printf blocked > /inputs/blocked.txt; } 2>/dev/null && exit 92 || true',
-          'test "$(cat /workspace/memory/note.md)" = memory',
-          '{ printf blocked > /workspace/memory/note.md; } 2>/dev/null && exit 93 || true',
+          'test "$(cat /memory/note.md)" = memory',
+          '{ printf blocked > /memory/note.md; } 2>/dev/null && exit 93 || true',
           'test "$(cat /skills/0-test/helper.sh)" = "skill helper"',
           '{ printf blocked > /skills/0-test/helper.sh; } 2>/dev/null && exit 95 || true',
           '{ printf blocked > /etc/blocked; } 2>/dev/null && exit 96 || true',

@@ -47,7 +47,8 @@ helpers (pidfile, schema), and CLI tests reach into the daemon for setup.
   daemon.pid                  # PID of the running daemon
   daemon.port                 # its port: the CLI sends its token there, and nowhere else
   agents/<id>/                # SOUL.md IDENTITY.md [BOOTSTRAP.md], sessions/, uploads/, [requests/]
-  teams/<slug>/               # Team workspace (a directory, or a symlink to a project); memory/
+  teams/<slug>/               # Team workspace (a directory, or a symlink to a project)
+  memory/<team>/              # a Team's memory notes and their search index
   results/<id>                # saved results; results/incoming/ holds deliveries being copied
   profiles/<id>/              # Agent templates
   skills/<name>/              # SKILL.md and helper files
@@ -61,7 +62,7 @@ helpers (pidfile, schema), and CLI tests reach into the daemon for setup.
 | About you | `about_you` | You (Setup → About you, `bazilion about-you`); Agents through `user_md_get` / `user_md_write` with an etag ([About you](about-you.md)) |
 | A Team's notes about you | `teams.user_md` | You (the Team's sheet, `bazilion team about-you`); its Agents through the same tools, part `team` |
 | Skills | `skills/<name>/`; who wrote one in `skill_meta` | Imports; an Agent's `skill_write` for a skill of its own; your edits under Manage → Skills ([skills](skills.md)) |
-| Team memory | `teams/<slug>/memory/` | `memory_*` tools, the Team's memory sheet in the web workspace, `bazilion memory`; the qmd index beside the notes is rebuilt from them |
+| Team memory | `memory/<team>/`, in the home, never in the Team's folder | `memory_*` tools, the Team's memory sheet in the web workspace, `bazilion memory`; the qmd index beside the notes is rebuilt from them |
 | Conversations | `agents/<id>/sessions/<id>.jsonl` | Pi; the database keeps titles and which one is active |
 | Uploaded files | `agents/<id>/uploads/` | The daemon, for non-image attachments |
 | Requests to the model | `agents/<id>/requests/<conversation-id>/` | The worker, while [Developer tools](developer-tools.md) record them; left out of backups |

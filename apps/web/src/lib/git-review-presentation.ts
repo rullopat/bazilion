@@ -37,8 +37,6 @@ export function changeSummary(change: ReviewChange): string {
   const label = changeStatusLabel(change.status)
   if (change.excludedReason === 'credential_shaped')
     return `${label} · content withheld (credential-shaped)`
-  if (change.excludedReason === 'bazilion_state')
-    return `${label} · content withheld (Bazilion state)`
   if (change.binary) return `${label} · binary`
   if (change.addedLines === null || change.deletedLines === null) return label
   return `${label} · +${change.addedLines} −${change.deletedLines}`

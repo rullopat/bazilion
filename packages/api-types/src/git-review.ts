@@ -11,7 +11,7 @@ export interface ReviewIssue {
 }
 
 /** Why a path may not be captured. */
-export type ReviewScopeReason = 'bazilion_state' | 'credential_shaped'
+export type ReviewScopeReason = 'credential_shaped'
 
 export interface RepositoryIdentity {
   /** Current branch name, or null when HEAD is detached. */
@@ -101,13 +101,9 @@ export interface RepositoryChanges {
 export function withheldNotes(changes: RepositoryChanges): string[] {
   const count = (reason: ReviewScopeReason) =>
     changes.changes.filter((change) => change.excludedReason === reason).length
-  const memory = count('bazilion_state')
   const credentials = count('credential_shaped')
   const unlisted = changes.withheld.untracked
   const notes: string[] = []
-  if (memory === 1) notes.push("1 file belongs to the Team's memory: its content is not shown.")
-  if (memory > 1)
-    notes.push(`${memory} files belong to the Team's memory: their content is not shown.`)
   if (credentials === 1)
     notes.push('1 file has a name that looks like a credential: its content is not shown.')
   if (credentials > 1)

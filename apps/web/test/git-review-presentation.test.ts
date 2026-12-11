@@ -47,37 +47,22 @@ test('a withheld file says so instead of looking like an empty diff', () => {
   expect(changeSummary(change({ excludedReason: 'credential_shaped' }))).toBe(
     'modified · content withheld (credential-shaped)',
   )
-  expect(changeSummary(change({ excludedReason: 'bazilion_state' }))).toBe(
-    'modified · content withheld (Bazilion state)',
-  )
   expect(changeStatusLabel('type_changed')).toBe('type changed')
 })
 
 test('what the list does not show says which files and why, never "not shown" for a listed file', () => {
   expect(withheldNotes(changes())).toEqual([])
-  const memory = (path: string) => change({ path, excludedReason: 'bazilion_state' })
+  const secret = (path: string) => change({ path, excludedReason: 'credential_shaped' })
   expect(
-    withheldNotes(
-      changes({
-        changes: [
-          memory('memory/.qmd-index.sqlite-shm'),
-          memory('memory/.qmd-index.sqlite-wal'),
-          memory('memory/dashboard.md'),
-          change(),
-        ],
-      }),
-    ),
-  ).toEqual(["3 files belong to the Team's memory: their content is not shown."])
-  expect(
-    withheldNotes(
-      changes({
-        changes: [memory('memory/a.md'), change({ excludedReason: 'credential_shaped' })],
-        withheld: { untracked: 2 },
-      }),
-    ),
-  ).toEqual([
-    "1 file belongs to the Team's memory: its content is not shown.",
-    '1 file has a name that looks like a credential: its content is not shown.',
+    withheldNotes(changes({ changes: [secret('.env'), secret('deploy.pem'), change()] })),
+  ).toEqual(['2 files have names that look like credentials: their content is not shown.'])
+  expect(withheldNotes(changes({ changes: [secret('.env')], withheld: { untracked: 1 } }))).toEqual(
+    [
+      '1 file has a name that looks like a credential: its content is not shown.',
+      '1 new file whose name looks like a credential is not listed.',
+    ],
+  )
+  expect(withheldNotes(changes({ withheld: { untracked: 2 } }))).toEqual([
     '2 new files whose names look like credentials are not listed.',
   ])
 })

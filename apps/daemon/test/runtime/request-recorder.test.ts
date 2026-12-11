@@ -527,6 +527,7 @@ function localAgent(agentDir: string, teamDir: string): ResolvedAgent {
       id: 'team-1',
       name: 'Team One',
       path: teamDir,
+      memoryPath: join(teamDir, '..', 'memory'),
       userMd: '',
       telegramTopicNameFormat: null,
       policyMode: 'open',

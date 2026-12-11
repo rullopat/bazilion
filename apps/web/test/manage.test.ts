@@ -46,6 +46,7 @@ const team = (id: string, name: string, more: Partial<Team> = {}): Team => ({
   id,
   name,
   path: `/home/teams/${id}`,
+  memoryPath: `/home/memory/${id}`,
   userMd: '',
   readsAboutYou: true,
   telegramTopicNameFormat: null,

@@ -18,6 +18,8 @@ const RESET_ENTRIES = [
   'profiles',
   'agents',
   'teams',
+  // Every Team's memory (from 0.92.0 in the home rather than in the Team's folder).
+  'memory',
   // Saved results: the files Agents delivered (BAZ-129).
   'results',
   'browsers',

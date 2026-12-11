@@ -260,6 +260,7 @@ describe('the browser guide comes with the browser tools', () => {
         id: 'team-1',
         name: 'Team One',
         path: teamDir,
+        memoryPath: join(teamDir, '..', 'memory'),
         userMd: '',
         telegramTopicNameFormat: null,
         policyMode: 'open',

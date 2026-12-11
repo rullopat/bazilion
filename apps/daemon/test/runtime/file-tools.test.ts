@@ -30,17 +30,19 @@ const toolContext = {
 let root: string
 let workspace: string
 let inputs: string
+let memory: string
 let outside: string
 beforeEach(() => {
   root = realpathSync(mkdtempSync(join(tmpdir(), 'bazilion-file-tools-')))
   workspace = join(root, 'team')
   inputs = join(root, 'agent', 'uploads')
+  memory = join(root, 'memory', 'team')
   outside = join(root, 'outside')
-  for (const dir of [workspace, join(workspace, 'memory'), inputs, outside]) {
+  for (const dir of [workspace, memory, inputs, outside]) {
     mkdirSync(dir, { recursive: true })
   }
   writeFileSync(join(workspace, 'notes.txt'), 'first line\nsecond line\n')
-  writeFileSync(join(workspace, 'memory', 'fact.md'), 'a fact\n')
+  writeFileSync(join(memory, 'fact.md'), 'a fact\n')
   writeFileSync(join(inputs, 'upload.csv'), 'a,b\n')
   writeFileSync(join(outside, 'secret.txt'), 'host secret\n')
   symlinkSync(outside, join(workspace, 'escape'))
@@ -51,7 +53,7 @@ function dockerTools(): Map<string, ToolDefinition> {
   const tools = createSessionShellTools(
     workspace,
     { BAZILION_BASH_SANDBOX: 'docker' },
-    { containerPrefix, inputsDir: inputs },
+    { containerPrefix, inputsDir: inputs, memoryDir: memory },
   )
   return new Map(tools.fileTools.map((tool) => [tool.name, tool]))
 }
@@ -87,9 +89,9 @@ test('read, write and edit work on /workspace and /inputs as commands see them',
 
 test('the file tools refuse read-only mounts, other paths and links that lead out', async () => {
   const tools = dockerTools()
-  await expect(
-    run(tools.get('write'), { path: '/workspace/memory/fact.md', content: 'x' }),
-  ).rejects.toThrow(/read-only/)
+  await expect(run(tools.get('write'), { path: '/memory/fact.md', content: 'x' })).rejects.toThrow(
+    /read-only/,
+  )
   await expect(run(tools.get('write'), { path: '/inputs/new.txt', content: 'x' })).rejects.toThrow(
     /read-only/,
   )
@@ -103,12 +105,12 @@ test('the file tools refuse read-only mounts, other paths and links that lead ou
     run(tools.get('write'), { path: 'escape/planted.txt', content: 'x' }),
   ).rejects.toThrow(/leads outside/)
   expect(existsSync(join(outside, 'planted.txt'))).toBe(false)
-  // A link inside the workspace that leads into memory/ cannot be written through.
-  symlinkSync(join(workspace, 'memory'), join(workspace, 'mem-link'))
+  // A link inside the workspace that leads into the memory cannot be written through.
+  symlinkSync(memory, join(workspace, 'mem-link'))
   await expect(run(tools.get('write'), { path: 'mem-link/fact.md', content: 'x' })).rejects.toThrow(
     /read-only/,
   )
-  expect(readFileSync(join(workspace, 'memory', 'fact.md'), 'utf8')).toBe('a fact\n')
+  expect(readFileSync(join(memory, 'fact.md'), 'utf8')).toBe('a fact\n')
 })
 
 test('grep, find and ls answer with container paths', async () => {
@@ -116,12 +118,13 @@ test('grep, find and ls answer with container paths', async () => {
   const grep = await run(tools.get('grep'), { pattern: 'second', path: '/workspace' })
   expect(grep).toContain('notes.txt')
   expect(grep).not.toContain(root)
-  const find = await run(tools.get('find'), { pattern: '*.md', path: '/workspace/memory' })
+  const find = await run(tools.get('find'), { pattern: '*.md', path: '/memory' })
   expect(find).toContain('fact.md')
   expect(find).not.toContain(root)
   const ls = await run(tools.get('ls'), { path: '/workspace' })
   expect(ls).toContain('notes.txt')
-  expect(ls).toContain('memory/')
+  // The Team's memory is not in its workspace.
+  expect(ls).not.toContain('memory')
   await expect(run(tools.get('grep'), { pattern: 'secret', path: 'escape' })).rejects.toThrow(
     /leads outside/,
   )
@@ -213,7 +216,9 @@ test('a file is copied whole for browser_upload, from what the file tools read a
   await expect(host.copyFile(join(outside, 'secret.txt'), refused)).rejects.toThrow(
     'is not in your workspace or uploads',
   )
-  await expect(host.copyFile('memory', refused)).rejects.toThrow(ContainedFileError)
+  // A folder is not a file.
+  mkdirSync(join(workspace, 'folder'))
+  await expect(host.copyFile('folder', refused)).rejects.toThrow(ContainedFileError)
   // What was refused made no file.
   expect(existsSync(refused)).toBe(false)
 })
@@ -309,10 +314,10 @@ test('apply_patch in Docker mode adds, changes, moves and deletes, all or nothin
   // Nor through a read-only mount.
   await expect(
     run(tools.get('apply_patch'), {
-      input: '*** Begin Patch\n*** Delete File: /workspace/memory/fact.md\n*** End Patch',
+      input: '*** Begin Patch\n*** Delete File: /memory/fact.md\n*** End Patch',
     }),
   ).rejects.toThrow(/read-only/)
-  expect(existsSync(join(workspace, 'memory', 'fact.md'))).toBe(true)
+  expect(existsSync(join(memory, 'fact.md'))).toBe(true)
 })
 
 function memoryFiles(initial: Record<string, string>): PatchFiles & { files: Map<string, string> } {

@@ -33,6 +33,7 @@ import {
   readApprovedLessons,
 } from './approved-lessons.ts'
 import { moveOldFilesIntoSoul } from './soul-only.ts'
+import { moveTeamMemoriesHome } from './team-memory-home.ts'
 
 let _db: BazilionDb | null = null
 let _paths: Paths | null = null
@@ -146,7 +147,13 @@ function bootstrap(paths: Paths): { db: BazilionDb; authToken: string } {
     throw new IncompatibleBootstrapIdentityError()
   }
 
-  for (const d of [paths.profilesDir, paths.agentsDir, paths.skillsDir, paths.teamsDir]) {
+  for (const d of [
+    paths.profilesDir,
+    paths.agentsDir,
+    paths.skillsDir,
+    paths.teamsDir,
+    paths.memoryDir,
+  ]) {
     mkdirSync(d, { recursive: true })
   }
 
@@ -223,6 +230,9 @@ function bootstrap(paths: Paths): { db: BazilionDb; authToken: string } {
 
     // An Agent home or template from before 0.67.0 still has AGENTS.md and TOOLS.md.
     moveOldFilesIntoSoul(paths)
+
+    // A Team's memory from before 0.92.0 is in the Team's folder, which may be a project.
+    moveTeamMemoriesHome(db, paths)
 
     // Where commands run, when it was said without the question (`core/setup.ts`).
     const kept = keepWhereCommandsRun(db, { upgrade })

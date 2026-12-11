@@ -162,9 +162,11 @@ function resetHome(home: string): void {
   providerModelRepo.replace(db, 'lmstudio', ['test-model'])
   providerModelRepo.replace(db, 'ollama', ['test-model'])
   openConfig(db).set(COMMANDS_SETTING, 'off')
-  // Wipe + re-create the teams directory so the auto-seeded slot is fresh.
-  removeUnderTheDaemon(paths.teamsDir)
-  mkdirSync(paths.teamsDir, { recursive: true })
+  // Wipe + re-create the teams directory and their memory so the auto-seeded slot is fresh.
+  for (const dir of [paths.teamsDir, paths.memoryDir]) {
+    removeUnderTheDaemon(dir)
+    mkdirSync(dir, { recursive: true })
+  }
   registerTeam(db, { id: 'default', name: 'Default' }, paths)
   db.close()
   for (const dir of [paths.profilesDir, paths.agentsDir, paths.skillsDir]) {

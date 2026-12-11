@@ -77,9 +77,8 @@ export async function listChanges(
   for (const path of untrackedNames) {
     const scoped = reviewScope(path)
     if (!scoped.included) {
-      // The Team's own memory store is not project content and is not mentioned; untracked
-      // credential-shaped names are withheld entirely, only counted.
-      if (scoped.reason !== 'bazilion_state') excludedUntracked++
+      // Untracked credential-shaped names are withheld entirely, only counted.
+      excludedUntracked++
       continue
     }
     entries.push({

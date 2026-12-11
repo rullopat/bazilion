@@ -1,9 +1,9 @@
 // Container paths for the file tools of a Docker turn. Commands see the Team workspace at
-// /workspace (memory/ read-only), uploads at /inputs and skills under /skills; the file tools take
-// the same paths and work on the host folders behind them. A path is checked by its real location,
-// so a symlink in the workspace cannot lead a tool outside the mounts, nor into a read-only one;
-// files are read and written through the contained-file helpers, which also refuse a link swapped
-// in while they open the file.
+// /workspace, and read-only its memory at /memory, uploads at /inputs and skills under /skills;
+// the file tools take the same paths and work on the host folders behind them. A path is checked
+// by its real location, so a symlink in the workspace cannot lead a tool outside the mounts, nor
+// into a read-only one; files are read and written through the contained-file helpers, which also
+// refuse a link swapped in while they open the file.
 
 import {
   accessSync,
@@ -48,7 +48,7 @@ export class ContainerPaths {
   readonly #mounts: RealMount[]
 
   constructor(mounts: readonly ContainerMount[]) {
-    // Longest target first, so /workspace/memory wins over /workspace.
+    // Longest target first, so that a mount inside another wins over it.
     this.#mounts = mounts
       .filter((mount) => existsSync(mount.source))
       .map((mount) => ({ ...mount, real: realpathSync(mount.source) }))
@@ -73,7 +73,7 @@ export class ContainerPaths {
     const mount = this.#mounts.find((m) => path === m.target || path.startsWith(`${m.target}/`))
     if (!mount) {
       throw new Error(
-        `${containerPath} is outside what the file tools can reach: /workspace, /inputs and /skills.`,
+        `${containerPath} is outside what the file tools can reach: /workspace, /memory, /inputs and /skills.`,
       )
     }
     const rel = posix.relative(mount.target, path)
