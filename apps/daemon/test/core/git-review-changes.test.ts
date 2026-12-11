@@ -141,7 +141,6 @@ test('a patch is bounded, truncated with a visible marker, and never runs for ex
       truncated: false,
       omitted: 'excluded',
     })
-    expect(report.withheld.excluded).toBeGreaterThan(0)
   })
 })
 

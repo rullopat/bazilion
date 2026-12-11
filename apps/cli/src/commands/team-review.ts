@@ -1,4 +1,4 @@
-import type { RepositoryChanges } from '@bazilion/api-types'
+import { type RepositoryChanges, withheldNotes } from '@bazilion/api-types'
 import { defineCommand } from 'citty'
 import { createClient } from '../client.ts'
 import { jsonFlag, printJson, printRows, teamArg } from '../command-helpers.ts'
@@ -74,12 +74,7 @@ const showCmd = defineCommand({
       '(no changes since baseline)',
     )
     if (changes.truncated) console.log('note: the change list is incomplete (file limit)')
-    const withheld = changes.withheld
-    if (withheld.excluded + withheld.untracked > 0) {
-      console.log(
-        `note: ${withheld.excluded} excluded and ${withheld.untracked} untracked path(s) withheld`,
-      )
-    }
+    for (const note of withheldNotes(changes)) console.log(`note: ${note}`)
     printIssues(changes)
   },
 })

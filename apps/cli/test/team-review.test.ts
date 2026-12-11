@@ -52,15 +52,24 @@ test('team review lists changes, prints diffs on request and queues file feedbac
   const root = join(server.home, 'teams', 'default')
   git('init', '-q', '-b', 'main')
   writeFileSync(join(root, 'app.txt'), 'one\ntwo\n')
-  git('add', 'app.txt')
+  // The Team's memory, committed with the project as a `git add -A` would.
+  writeFileSync(join(root, 'memory', 'dashboard.md'), '# Dashboard\n')
+  git('add', 'app.txt', 'memory/dashboard.md')
   git('commit', '-qm', 'base')
   writeFileSync(join(root, 'app.txt'), 'one\ntwo\nthree\n')
   writeFileSync(join(root, 'notes.md'), 'new notes\n')
+  writeFileSync(join(root, 'memory', 'dashboard.md'), '# Dashboard\n\nUpdated.\n')
 
   const shown = await server.cli(['team', 'review', 'show', 'default'])
   expect(shown.exitCode, shown.stderr).toBe(0)
   expect(shown.stdout).toMatch(/modified\s+app\.txt\s+1\+ 0-/)
   expect(shown.stdout).toMatch(/untracked\s+notes\.md/)
+  // A listed file whose content is withheld is said to be listed, with why, not counted apart.
+  expect(shown.stdout).toMatch(/modified\s+memory\/dashboard\.md\s+2\+ 0-\s+excluded/)
+  expect(shown.stdout).toContain(
+    "note: 1 file belongs to the Team's memory: its content is not shown.",
+  )
+  expect(shown.stdout).not.toContain('withheld')
   // A new file has a diff too, fetched only when asked for.
   const patch = await server.cli(['team', 'review', 'show', 'default', '--patch', 'notes.md'])
   expect(patch.exitCode, patch.stderr).toBe(0)

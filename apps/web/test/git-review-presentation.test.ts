@@ -1,4 +1,4 @@
-import type { RepositoryChanges, ReviewChange } from '@bazilion/api-types'
+import { type RepositoryChanges, type ReviewChange, withheldNotes } from '@bazilion/api-types'
 import { expect, test } from 'vitest'
 import {
   baseLabel,
@@ -29,7 +29,7 @@ function changes(overrides: Partial<RepositoryChanges> = {}): RepositoryChanges 
     identity: { branch: 'main', head: 'a'.repeat(40), headState: 'branch' },
     changes: [],
     truncated: false,
-    withheld: { untracked: 0, excluded: 0 },
+    withheld: { untracked: 0 },
     issues: [],
     ...overrides,
   }
@@ -51,6 +51,35 @@ test('a withheld file says so instead of looking like an empty diff', () => {
     'modified · content withheld (Bazilion state)',
   )
   expect(changeStatusLabel('type_changed')).toBe('type changed')
+})
+
+test('what the list does not show says which files and why, never "not shown" for a listed file', () => {
+  expect(withheldNotes(changes())).toEqual([])
+  const memory = (path: string) => change({ path, excludedReason: 'bazilion_state' })
+  expect(
+    withheldNotes(
+      changes({
+        changes: [
+          memory('memory/.qmd-index.sqlite-shm'),
+          memory('memory/.qmd-index.sqlite-wal'),
+          memory('memory/dashboard.md'),
+          change(),
+        ],
+      }),
+    ),
+  ).toEqual(["3 files belong to the Team's memory: their content is not shown."])
+  expect(
+    withheldNotes(
+      changes({
+        changes: [memory('memory/a.md'), change({ excludedReason: 'credential_shaped' })],
+        withheld: { untracked: 2 },
+      }),
+    ),
+  ).toEqual([
+    "1 file belongs to the Team's memory: its content is not shown.",
+    '1 file has a name that looks like a credential: its content is not shown.',
+    '2 new files whose names look like credentials are not listed.',
+  ])
 })
 
 test('the label distinguishes a branch, a detached head and an unborn branch', () => {

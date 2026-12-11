@@ -52,10 +52,8 @@ export async function listChanges(
 
   const counts = parseNumstat(numstat)
   const entries: ReviewChange[] = []
-  let excludedTracked = 0
   for (const header of parseRaw(raw)) {
     const scoped = reviewScope(header.path)
-    if (!scoped.included) excludedTracked++
     const count = counts.get(header.path) ?? null
     entries.push({
       path: header.path,
@@ -112,9 +110,8 @@ export async function listChanges(
     identity,
     changes: kept,
     truncated,
-    // Counts of what was *not* captured, so an omission is never invisible. Untracked
-    // credential-shaped names are counted here but never listed by name.
-    withheld: { untracked: excludedUntracked, excluded: excludedTracked },
+    // Untracked credential-shaped names are counted here but never listed by name.
+    withheld: { untracked: excludedUntracked },
     issues,
   }
 }
