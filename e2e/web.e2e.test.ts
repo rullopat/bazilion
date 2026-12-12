@@ -3256,6 +3256,15 @@ test('a conversation compacted more than once opens at what the latest compactio
     expect(asked).toEqual([])
     const left = () => log.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop)
     expect(await left()).toBeLessThan(40)
+    // The frame around the conversation has nothing to scroll: what is placed inside the
+    // conversation stays inside it. Otherwise bringing something into view (a click Playwright
+    // retries, a screen reader at a message) moves the whole frame, for good.
+    const frameOverflow = () =>
+      log.evaluate((el) => {
+        const frame = el.closest('section') ?? el
+        return frame.scrollHeight - frame.clientHeight
+      })
+    expect(await frameOverflow()).toBe(0)
 
     // The second part, asked for: it alone is read, and its messages follow its line, which
     // stays where it was.
@@ -3272,6 +3281,9 @@ test('a conversation compacted more than once opens at what the latest compactio
     expect(asked).toEqual([`?from=${ledger.second.from}&to=${ledger.second.to}`])
     const after = await second.getByRole('button', { name: 'Hide them' }).boundingBox()
     expect(Math.abs((after?.y ?? 0) - (before?.y ?? -100))).toBeLessThan(2)
+    // Whatever it says, the button is as wide: the line wraps the same, on any day and at any time
+    // its times are written with.
+    expect(Math.abs((after?.width ?? 0) - (before?.width ?? -100))).toBeLessThan(0.5)
     // The summary that replaced it stands where the latest part starts, once.
     await pw(log.getByText(/Older messages summarized/)).toHaveCount(1)
 
@@ -3301,51 +3313,10 @@ test('a conversation compacted more than once opens at what the latest compactio
     await instance.chat(ledger.id, 'One more note: the harbour opens at six.')
     const toTheNew = page.getByRole('button', { name: /new messages?$/ })
     await pw(toTheNew).toHaveText('2 new messages', { timeout: 10_000 })
-    // Where the conversation goes from the click on: this step has failed now and then on Linux
-    // CI, and once in 60 runs here with the page's processor slowed 4 times, with the message out
-    // of the window though in the conversation's view, at its end. A failure says what it saw.
-    await page.evaluate(`(() => {
-      const el = document.querySelector('[role="log"]')
-      const seen = (window.__went = [])
-      const at = () => Math.round(el.scrollTop) + '/' + (el.scrollHeight - el.clientHeight)
-      el.addEventListener('scroll', () => seen.push('scroll ' + at()))
-      new ResizeObserver(() => seen.push('size ' + el.clientHeight + 'x' + el.scrollHeight + ' ' + at()))
-        .observe(el.firstElementChild ?? el)
-    })()`)
-    const sinceClick: string[] = []
-    page.on('request', (request) =>
-      sinceClick.push(`${request.method()} ${new URL(request.url()).pathname}`),
-    )
     await toTheNew.click()
     await pw(tail.nth(had)).toContainText('the harbour opens at six')
-    try {
-      await pw(tail.nth(had)).toBeInViewport()
-    } catch (error) {
-      const state = await page.evaluate(`(() => {
-        const el = document.querySelector('[role="log"]')
-        const message = el.querySelectorAll('[data-tail] [data-message]')[${had}]
-        return {
-          scroll: Math.round(el.scrollTop) + ' of ' + (el.scrollHeight - el.clientHeight) + ', view ' + el.clientHeight,
-          message: message ? Math.round(message.getBoundingClientRect().top - el.getBoundingClientRect().top) : null,
-          messages: el.querySelectorAll('[data-tail] [data-message]').length,
-          earlier: [...el.querySelectorAll('[data-earlier] button[aria-expanded]')].map((b) => b.getAttribute('aria-expanded')),
-          anchor: el.style.overflowAnchor,
-          window: innerWidth + 'x' + innerHeight + ' scrolled ' + scrollX + ',' + scrollY,
-          logInWindow: JSON.stringify(el.getBoundingClientRect()),
-          messageInWindow: message ? JSON.stringify(message.getBoundingClientRect()) : null,
-          scrolledAbove: (() => {
-            const out = []
-            for (let at = el.parentElement; at; at = at.parentElement)
-              if (at.scrollTop || at.scrollLeft) out.push(at.tagName + '.' + at.className.slice(0, 60) + ' ' + at.scrollTop + ',' + at.scrollLeft)
-            return out
-          })(),
-          went: window.__went.slice(-40),
-        }
-      })()`)
-      throw new Error(
-        `${(error as Error).message}\n${JSON.stringify({ state, sinceClick }, null, 1)}`,
-      )
-    }
+    await pw(tail.nth(had)).toBeInViewport()
+    expect(await frameOverflow()).toBe(0)
     await pw(toTheNew).toHaveCount(0)
 
     // A turn from this page says how many messages the conversation holds up to the page's last

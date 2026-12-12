@@ -832,6 +832,9 @@ export const EarlierParts = memo(function EarlierParts({
   ))
 })
 
+/** What the button of an earlier part says, by turns. */
+const EARLIER_ACTIONS = ['Show them', 'Loading…', 'Hide them'] as const
+
 const EarlierMessages = memo(function EarlierMessages({
   part,
   state,
@@ -884,9 +887,18 @@ const EarlierMessages = memo(function EarlierMessages({
             aria-expanded={messages !== null}
             disabled={state?.status === 'loading'}
             onClick={() => (messages ? onHide(part) : onShow(part))}
-            className="unstyled font-semibold text-sapphire-deep hover:underline disabled:text-mocha disabled:no-underline"
+            className="unstyled inline-grid font-semibold text-sapphire-deep hover:underline disabled:text-mocha disabled:no-underline"
           >
-            {state?.status === 'loading' ? 'Loading…' : messages ? 'Hide them' : 'Show them'}
+            {/* As wide as its widest word, so that the line wraps the same whatever it says: a
+                line one word wraps and the next does not would move under the reader's pointer. */}
+            {EARLIER_ACTIONS.map((action) => (
+              <span key={action} aria-hidden="true" className="invisible col-start-1 row-start-1">
+                {action}
+              </span>
+            ))}
+            <span className="col-start-1 row-start-1">
+              {state?.status === 'loading' ? 'Loading…' : messages ? 'Hide them' : 'Show them'}
+            </span>
           </button>
         </p>
         <span className="h-px flex-1 bg-fawn" aria-hidden="true" />

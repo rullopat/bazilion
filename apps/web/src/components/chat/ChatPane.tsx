@@ -385,8 +385,11 @@ function AgentChat({
           aria-relevant="additions"
           aria-busy={chat.turnBusy}
           // The timeline stands in the margin at the right, where there is one, and is the scroll
-          // bar there: the browser's own is not drawn beside it.
-          className={`min-h-0 min-w-0 flex-1 overflow-y-auto px-5 py-4 ${timeline ? 'sm:scrollbar-none sm:pr-2' : ''}`}
+          // bar there: the browser's own is not drawn beside it. Positioned, so that what is placed
+          // inside it (a message's hidden "Agent") stays inside it: placed by the frame around it,
+          // it would hang below the frame, which would then scroll when anything is brought into
+          // view, and stay so.
+          className={`relative min-h-0 min-w-0 flex-1 overflow-y-auto px-5 py-4 ${timeline ? 'sm:scrollbar-none sm:pr-2' : ''}`}
         >
           <div className="mx-auto max-w-[50rem]">
             {empty && (
