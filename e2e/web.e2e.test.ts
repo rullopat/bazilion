@@ -3263,6 +3263,9 @@ test('a conversation compacted more than once opens at what the latest compactio
       el.scrollTop = 0
     })
     const second = lines.nth(1)
+    // The line says its times once the page runs in the browser, which can make it a line longer:
+    // where it stands is read then, not from the server's page while that is still being taken in.
+    await pw(second).toHaveAccessibleName(/^Earlier messages, /)
     const before = await second.getByRole('button', { name: 'Show them' }).boundingBox()
     await second.getByRole('button', { name: 'Show them' }).click()
     await pw(second.locator('[data-message]').first()).toBeVisible()
