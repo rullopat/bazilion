@@ -6,6 +6,7 @@ import {
   readFileSync,
   renameSync,
   rmSync,
+  statSync,
   symlinkSync,
   writeFileSync,
 } from 'node:fs'
@@ -13,7 +14,11 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, test } from 'vitest'
 import { registerTeam } from '../../src/core/team/register.ts'
-import { moveTeamMemoriesHome, moveTeamMemory } from '../../src/lib/team-memory-home.ts'
+import {
+  indexTeamMemories,
+  moveTeamMemoriesHome,
+  moveTeamMemory,
+} from '../../src/lib/team-memory-home.ts'
 import { qmdBackend } from '../../src/runtime/memory/qmd.ts'
 import { makeTestEnv, type TestEnv } from '../core/helpers.ts'
 
@@ -187,4 +192,18 @@ test('a Team without memory in its folder has nothing to move', () => {
   const plain = registerTeam(env.db, { id: 'plain' }, env.paths)
   expect(moveTeamMemory(join(plain.path, 'memory'), [plain.memoryPath])).toBe('none')
   expect(() => moveTeamMemoriesHome(env.db, env.paths)).not.toThrow()
+})
+
+test('a start indexes every memory that has no index, before any turn, and leaves the others', async () => {
+  const { team } = teamOfBefore('indexed')
+  moveTeamMemoriesHome(env.db, env.paths)
+  const index = join(team.memoryPath, '.qmd-index.sqlite')
+  expect(existsSync(index)).toBe(false)
+  await indexTeamMemories(env.db, env.paths)
+  expect(existsSync(index)).toBe(true)
+  const made = statSync(index).mtimeMs
+  await indexTeamMemories(env.db, env.paths)
+  expect(statSync(index).mtimeMs).toBe(made)
+  const memory = qmdBackend(team.memoryPath)
+  expect((await memory.search('plans')).map((hit) => hit.key)).toEqual(['decisions/pricing.md'])
 })

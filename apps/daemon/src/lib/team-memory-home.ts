@@ -36,8 +36,9 @@ import type { BazilionDb } from '../core/db/client.ts'
 import type { Paths } from '../core/paths.ts'
 import { openConfig, TEAM_MEMORY_TO_MOVE_KEY } from '../core/repos/config.ts'
 import * as teamRepo from '../core/repos/teams.ts'
+import { INDEX_FILENAME, qmdBackend } from '../runtime/memory/qmd.ts'
 
-/** The qmd index and SQLite's files beside it (`runtime/memory/qmd.ts`). */
+/** The qmd index (`INDEX_FILENAME`), and SQLite's files beside it. */
 const INDEX = /^\.qmd-index\.sqlite(-shm|-wal|-journal)?$/
 /** A copy on its way into the home's memory, at its top; what a cut-short start left is removed. */
 const PARTIAL = /^\.moving-[0-9a-f-]+$/
@@ -98,6 +99,26 @@ export function moveTeamMemoriesHome(db: BazilionDb, paths: Paths): void {
     }
   }
   config.set(TEAM_MEMORY_TO_MOVE_KEY, JSON.stringify([...left]))
+}
+
+/**
+ * The search index made for each Team's memory that has none: one the move left without it, one
+ * restored from a backup (which leaves indexes out), a new Team's. Made here, before the daemon
+ * takes requests, because the first turns of several Agents making one index at the same moment
+ * can find its database locked.
+ */
+export async function indexTeamMemories(db: BazilionDb, paths: Paths): Promise<void> {
+  for (const team of teamRepo.list(db, paths)) {
+    if (existsSync(join(team.memoryPath, INDEX_FILENAME))) continue
+    try {
+      await qmdBackend(team.memoryPath).init()
+    } catch (error) {
+      console.log(
+        `bazilion could not index the memory of the Team ${team.name}; its first turn tries ` +
+          `again: ${(error as Error).message}`,
+      )
+    }
+  }
 }
 
 /** The memory at `from` moved into `to` (the one Team's) or its notes copied into each of them. */

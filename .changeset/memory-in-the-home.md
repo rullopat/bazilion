@@ -14,3 +14,7 @@ are copied and the search index is removed. If your project's repository tracked
 commit its removal. A Team whose project is not there then is moved at a later start, once it is.
 From then on a `memory/` folder in a project is the project's own, and Bazilion leaves it alone.
 In the Docker sandbox, commands read the notes at `/memory` instead of `/workspace/memory`.
+
+Bazilion also builds a Team's memory search index when it starts, for a Team that has none (after
+the move, or a backup restored, which leaves the index out), before any turn runs: Agents that
+first searched or wrote at the same moment could fail with "database is locked".

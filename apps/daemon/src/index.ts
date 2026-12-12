@@ -42,6 +42,7 @@ import { startNotifications } from './lib/notifications.ts'
 import { startPushNotifier } from './lib/push/notifier.ts'
 import { startScheduledBackups } from './lib/scheduled-backup.ts'
 import { startScheduler } from './lib/scheduler.ts'
+import { indexTeamMemories } from './lib/team-memory-home.ts'
 import { isTelegramBotRunning, maybeStartTelegramBot, stopTelegramBot } from './lib/telegram/bot.ts'
 import { startUpdates, stopUpdates } from './lib/update.ts'
 import { startUserQueuePump } from './lib/user-queue.ts'
@@ -94,6 +95,9 @@ try {
   releasePidFile()
   process.exit(1)
 }
+
+// Every Team's memory has its search index before the first turn (lib/team-memory-home.ts).
+await indexTeamMemories(getCtx().db, resolvePaths())
 
 // Jobs a previous daemon left (their containers were removed above): stopped, and their Agents
 // told when the scheduler next runs.
