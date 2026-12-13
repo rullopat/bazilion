@@ -55,6 +55,7 @@ import {
   parseModelString,
   providerEndpoint,
   providersUsingField,
+  suggestedModels,
 } from '../core/providers.ts'
 import { TRANSCRIPTION_ROUTES } from '../core/transcription-config.ts'
 import {
@@ -180,7 +181,7 @@ function entryOf(provider: ProviderDef, snap: Snapshot, db: BazilionDb): Provide
     state,
     ...(check ? { check } : {}),
     models,
-    suggested: [...(provider.suggested ?? [])],
+    suggested: [...suggestedModels(provider)],
     catalogSize: chatCatalog(provider.id).length,
     ...(provider.media ? { media: true } : {}),
     gives: providerAbilities(provider),
@@ -395,7 +396,7 @@ export async function providerCatalog(
   // The catalog first, then models only the provider reports, then saved ids neither knows.
   const ids = [...new Set([...facts.keys(), ...listed, ...selected])]
   const dated = datedCopies(ids)
-  const suggested = new Set<string>(provider.suggested ?? [])
+  const suggested = new Set<string>(suggestedModels(provider))
   // A local server suggests nothing by name: offer what it lists first.
   if (provider.local && selected.length === 0 && listed[0]) suggested.add(listed[0])
   return {
@@ -625,7 +626,7 @@ export async function connectProvider(
     request.models === undefined
       ? saved.length > 0
         ? saved
-        : [...(provider.suggested ?? [])]
+        : [...suggestedModels(provider)]
       : cleanModels(request.models)
   if (models.some((model) => isImageModel(id, model))) {
     throw new DomainError(400, IMAGE_MODEL_AS_CHAT)

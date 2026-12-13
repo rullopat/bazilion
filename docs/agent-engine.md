@@ -381,9 +381,10 @@ The daemon and the packed CLI pin `@earendil-works/pi-ai`, `pi-agent-core`, `pi-
 
 - **Provider table.** `apps/daemon/src/core/providers.ts` has one `PROVIDERS` entry per provider:
   its fields, key and credential variables, Pi's id where it differs, an endpoint the operator
-  may set, local servers (LM Studio, Ollama, llama.cpp), live `/models` listings and the models
-  suggested when connecting. Pi's bundled catalog supplies the model ids with their names, sizes
-  and list prices. Model strings are `provider:model`.
+  may set, local servers (LM Studio, Ollama, llama.cpp) and live `/models` listings. The model
+  suggested when connecting is Pi's own default for the provider (`PI_DEFAULT_MODELS`, a copy of
+  Pi's table that a test keeps equal to it). Pi's bundled catalog supplies the model ids with their
+  names, sizes and list prices. Model strings are `provider:model`.
 - **Model runtime.** `runtime/providers/pi-runtime.ts:createPiModel` builds a Pi `ModelRuntime`
   whose credentials live in memory only; Pi reads no auth or model files and fetches no catalog.
   An id that is not in the catalog goes only to an endpoint the provider declares, otherwise it

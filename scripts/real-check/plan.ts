@@ -16,6 +16,7 @@ import {
   PROVIDERS,
   type ProviderDef,
   providerEndpoint,
+  suggestedModels,
 } from '../../apps/daemon/src/core/providers.ts'
 import { SERVICES } from '../../apps/daemon/src/core/services.ts'
 import { TRANSCRIPTION_ROUTES } from '../../apps/daemon/src/core/transcription-config.ts'
@@ -151,14 +152,15 @@ function cheapest(providerId: string, candidates: readonly string[]): string | u
 }
 
 /**
- * The model a provider check asks: the one named with `--model`, else the cheapest of the models
- * Setup suggests (the lighter one when they are not priced: the capable one is listed first),
- * else the cheapest chat model of Pi's catalog.
+ * The model a provider check asks: the one named with `--model`, else the one Setup suggests
+ * (Pi's default for the provider, the one an owner gets), else the cheapest chat model of Pi's
+ * catalog.
  */
 export function modelFor(provider: ProviderDef, models: ReadonlyMap<string, string>) {
   const named = models.get(provider.id)
   if (named) return named
-  if (provider.suggested?.length) return cheapest(provider.id, [...provider.suggested].reverse())
+  const [suggested] = suggestedModels(provider)
+  if (suggested) return suggested
   const chat = listCatalogEntries(provider.id)
     .map((model) => model.id)
     .filter((id) => !isImageModel(provider.id, id) && !isMediaModel(provider.id, id))

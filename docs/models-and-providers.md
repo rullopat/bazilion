@@ -18,8 +18,10 @@ A line above the cards says whether every provider answers, and names the one th
 ## Connect a provider
 
 A provider is connected in one step. In the web UI press **Add a provider**, choose one, paste its
-key (or sign in with ChatGPT, or give a local server's address), leave the suggested models ticked
-or choose others, and press **Connect and test**. From a terminal:
+key (or sign in with ChatGPT, or give a local server's address), leave the suggested model ticked
+or choose others, and press **Connect and test**. The suggested model is the one Pi itself uses by
+default for that provider (a local server's is the first it lists), and on a first run it becomes
+the Default template's model. From a terminal:
 
 ```sh
 bazilion provider connect anthropic                 # asks for the key without echoing it

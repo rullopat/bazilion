@@ -2,7 +2,7 @@
 // what its scratch daemon inherits, and that nothing shaped like a key is printed.
 
 import { describe, expect, test } from 'vitest'
-import { findProvider } from '../../apps/daemon/src/core/providers.ts'
+import { PI_DEFAULT_MODELS } from '../../apps/daemon/src/core/providers.ts'
 import {
   allChecks,
   type Check,
@@ -85,11 +85,11 @@ describe('which checks run', () => {
     expect(runs(plan)).toEqual(['openai', 'search:openai', 'image:openai', 'transcription:openai'])
   })
 
-  test("a provider's key runs its turn on its cheapest suggested model, or the one named", () => {
+  test("a provider's key runs its turn on its suggested model, or the one named", () => {
     const env = { ANTHROPIC_API_KEY: 'sk-ant-test-0000000000000' }
     const anthropic = byId(planChecks(env, none)).get('anthropic')
     expect(anthropic?.skip).toBeUndefined()
-    expect(findProvider('anthropic')?.suggested).toContain(anthropic?.model)
+    expect(anthropic?.model).toBe(PI_DEFAULT_MODELS.anthropic)
     // The OAuth token would win over the key: its daemon does not have it.
     expect(anthropic?.without).toEqual(['ANTHROPIC_OAUTH_TOKEN'])
     const named = { ...none, models: new Map([['anthropic', 'claude-test']]) }
