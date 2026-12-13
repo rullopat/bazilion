@@ -258,8 +258,8 @@ export async function attachBrowser(opts: AttachOptions): Promise<AgentBrowser> 
     pages: () => context.pages().filter((page) => owned.has(page)),
     owns: (page) => page !== null && owned.has(page),
     // The Chrome with the extension is on this computer and can read paths
-    // (`openThroughExtension`), but its tabs stay open when Bazilion lets go of them; one at a
-    // debugging address may be anywhere.
+    // (`openThroughExtension`), but a tab the owner takes with Cancel on Chrome's debugging bar
+    // stays open without Bazilion; one at a debugging address may be anywhere.
     takesFiles: relay ? 'whole-or-paths' : 'whole',
     async newPage() {
       const page = await context.newPage()
@@ -268,13 +268,10 @@ export async function attachBrowser(opts: AttachOptions): Promise<AgentBrowser> 
       if (relay && opts.group) await relay.group(page, opts.group).catch(() => {})
       return page
     },
-    close(options) {
+    close() {
       closed ??= (async () => {
-        // At shutdown the tabs stay open: once the connection goes, the extension lets go of
-        // them, and they are the owner's.
-        if (!options?.leaveTabs) {
-          await Promise.all([...owned].map((page) => page.close().catch(() => {})))
-        }
+        // At shutdown too: a tab left open would stay so, as nobody gets it back.
+        await Promise.all([...owned].map((page) => page.close().catch(() => {})))
         release(shared)
       })()
       return closed

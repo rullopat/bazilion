@@ -13,7 +13,8 @@
 // time per lane, so that one helper's long `browser_wait` holds up nobody else; starting the
 // browser runs one at a time per agent. A helper's tabs close when its turn ends, and a call still
 // queued in its lane is refused.
-// While the daemon stops, tabs in the owner's Chrome are left open rather than closed.
+// Tabs in the owner's Chrome close as the Agent's own browser does, the daemon's stop included:
+// left open, nobody would ever close them.
 //
 // A browser quits when idle for BAZILION_BROWSER_IDLE_MS, when the pool needs room (least
 // recently used idle browser first; only the Agents' own browsers count, since tabs in the owner's
@@ -50,7 +51,6 @@ import { isContained } from '../../runtime/safe-files.ts'
 import { uploadFolderPrefix } from '../../runtime/tools/browser.ts'
 import type { ToolResultPart } from '../../runtime/tools/types.ts'
 import { extractReadable } from '../../runtime/tools/web-extract.ts'
-import { isStopping } from '../agent-cancel.ts'
 import { ensureResourceReaper, resources } from '../resources.ts'
 import { attachBrowser } from './attach.ts'
 import type { BrowserConfig } from './config.ts'
@@ -132,11 +132,8 @@ export interface BrowserSession {
    * kept while its page is open: the browser reads a file when the page sends it.
    */
   uploadFolders: Set<string>
-  /**
-   * Remove the session from the pool and quit its browser. Never throws. With `leaveTabs`, an
-   * attached browser's tabs are let go of instead of closed: the daemon is stopping.
-   */
-  close(options?: { leaveTabs?: boolean }): Promise<void>
+  /** Remove the session from the pool and quit its browser (close its tabs). Never throws. */
+  close(): Promise<void>
 }
 
 // One browser call at a time per lane (`laneKey`), and one launch, stop or reset per agent.
@@ -300,7 +297,7 @@ function watch(session: BrowserSession, page: Page): void {
     if (lane !== undefined && !session.laneOf.has(popup)) {
       session.laneOf.set(popup, lane)
       // Its lane is closing, or has ended: so does the pop-up, which nobody would list or close.
-      if (laneGoing(session, lane)) void closeTabs(session, [popup])
+      if (laneGoing(session, lane)) void closeTabs([popup])
     }
     watch(session, popup)
   }
@@ -332,7 +329,7 @@ async function placeOpened(session: BrowserSession, page: Page): Promise<void> {
     // Its lane is closing or has ended, or its tabs were closed: so does the pop-up, which nobody
     // would list or close.
     if (laneGoing(session, lane) || (lane !== MAIN_LANE && !session.lanes.has(lane)))
-      void closeTabs(session, [page])
+      void closeTabs([page])
   } finally {
     session.opening--
   }
@@ -347,7 +344,7 @@ async function openTab(session: BrowserSession, lane: string): Promise<Page> {
     watch(session, page)
     // The lane was closed while its tab was being opened (its turn stopped or ended).
     if (!session.lanes.has(lane)) {
-      await closeTabs(session, [page])
+      await closeTabs([page])
       throw new Error('the browser call was stopped')
     }
     return page
@@ -356,13 +353,8 @@ async function openTab(session: BrowserSession, lane: string): Promise<Page> {
   }
 }
 
-/**
- * Close tabs a lane no longer works in. While the daemon stops, the Agent's tabs in the owner's
- * Chrome are left open instead, as the owner's: the extension lets go of them once the daemon's
- * link to it ends. Those of the Agent's own browser close, as the browser quits anyway.
- */
-async function closeTabs(session: BrowserSession, pages: Page[]): Promise<void> {
-  if (isStopping() && session.attached) return
+/** Close tabs a lane no longer works in, in the owner's Chrome too, the daemon's stop included. */
+async function closeTabs(pages: Page[]): Promise<void> {
   await Promise.all(pages.map((page) => page.close().catch(() => {})))
 }
 
@@ -378,7 +370,7 @@ async function closeLane(session: BrowserSession, lane: string): Promise<void> {
   // A pop-up one of them opens meanwhile goes with them (`watch`).
   session.closingLanes.add(lane)
   try {
-    await closeTabs(session, pages)
+    await closeTabs(pages)
   } finally {
     session.closingLanes.delete(lane)
   }
@@ -415,12 +407,12 @@ function startSession(
     unlisten: [],
     emulation: new WeakMap(),
     uploadFolders: new Set(),
-    close(options) {
+    close() {
       if (sessions.get(agentId) === session) sessions.delete(agentId)
       if (!closed) {
         for (const off of session.unlisten) off()
         // The files its pages were given go once nothing reads them any more.
-        const done = browser.close(options).finally(() => {
+        const done = browser.close().finally(() => {
           for (const folder of session.uploadFolders) removeUploadFolder(session, folder)
         })
         closed = done

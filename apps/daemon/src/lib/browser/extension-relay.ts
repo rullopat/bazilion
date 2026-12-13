@@ -5,8 +5,8 @@
 // own) is answered here with the extension's tabs; what it asks of a tab goes to that tab's
 // `chrome.debugger` session. A tab has one such session, so a second one Playwright opens on it
 // shares that session and hears its events too. Playwright never sees the owner's tabs, because
-// the extension holds none of them. One client at a time: when it leaves, the extension lets go
-// of the tabs, which stay open as the owner's.
+// the extension holds none of them. One client at a time: when it leaves, the extension closes
+// the tabs, which nobody drives any more.
 
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { createServer, type IncomingMessage } from 'node:http'
@@ -310,8 +310,8 @@ function serve(ws: WebSocket, link: ExtensionLink): Map<number, Tab> {
   })
   ws.once('close', () => {
     stop()
-    // Nobody drives the tabs any more, those still being opened included: the extension lets go
-    // of them, and they stay open.
+    // Nobody drives the tabs any more, those still being opened included: the extension closes
+    // them.
     void link.call('release').catch(() => {})
   })
   return tabs

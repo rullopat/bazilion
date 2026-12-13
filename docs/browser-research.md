@@ -180,9 +180,11 @@ What changes in this mode:
   or change settings only when you asked for exactly that. Use this mode with Agents and tasks you
   trust.
 - While an Agent works in your Chrome, Chrome shows its bar "Bazilion started debugging this
-  browser"; **Cancel** there takes the Agent's tabs from it. When an Agent's session ends (idle
-  timeout, **Stop it**), its tabs close. When Bazilion stops, the extension lets go of them and
-  they stay open, as yours: those of a call the stop cuts short, and a helper's, too.
+  browser"; **Cancel** there takes the Agent's tabs from it, and they stay open as yours.
+  Otherwise an Agent's tabs close when its session ends (idle timeout, **Stop it**), when
+  Bazilion stops or updates, and when the extension loses Bazilion (after the computer slept,
+  say): nobody would work in them again. Tabs open when Chrome itself quits are not closed:
+  Chrome brings them back if it continues where you left off, and they are yours then.
 - There is no proxy between your browser and the network. Bazilion checks each request of an
   Agent's tab against the same rules and refuses loopback and private addresses, but a service
   worker's requests, the first request of a tab that a page opened, and a host name whose address
@@ -197,8 +199,8 @@ What changes in this mode:
   (Playwright's limit for that): your tab then has them, whatever happens to Bazilion. Larger
   files, and files dropped on a page, Chrome reads itself from Bazilion's copy, at any size.
   The copy is kept while Bazilion holds the tab: a page that still has such a file to send
-  when Bazilion stops or updates, or when you press **Cancel** on Chrome's debugging bar, may
-  not find it any more, and the Agent gives it again. Chrome reads a file for an extension
+  when you press **Cancel** on Chrome's debugging bar may not find it any more, and the Agent
+  gives it again. Chrome reads a file for an extension
   that may read files, which one loaded with **Load unpacked** may: if you switched **Allow
   access to file URLs** off for Bazilion (`chrome://extensions`, **Details**), the Agent is
   told that it must be on for those. A Chrome that cannot see Bazilion's home (one boxed in

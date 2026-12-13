@@ -7,7 +7,8 @@
 // key only that home holds. The extension connects to it on this computer, and each side proves it
 // holds the key before anything else is said. It obeys nobody else, and drives only the tabs it
 // opened for an Agent and the tabs those opened: the owner's own tabs are never attached, read or
-// closed. When Bazilion goes away it lets go of every tab, which stay open as the owner's.
+// closed. When Bazilion goes away, the tabs it held close: nobody drives them any more, and no
+// Bazilion gets them back. Those the owner takes with Cancel on Chrome's debugging bar stay theirs.
 
 /** @typedef {import('../chrome-api.ts').ChromeApi} ChromeApi */
 /** @typedef {import('../chrome-api.ts').DebuggeeTarget} DebuggeeTarget */
@@ -109,11 +110,12 @@ function tell(method, params) {
     socket.send(JSON.stringify({ method, params }))
 }
 
-/** Let go of every tab: they stay open, as the owner's. */
-async function releaseAll() {
+/** Close every tab Bazilion held: once it has gone, nobody works in them. */
+async function closeAll() {
   const tabs = [...own]
   own.clear()
-  await Promise.all(tabs.map((tabId) => chrome.debugger.detach({ tabId }).catch(() => {})))
+  // One at a time: Chrome refuses a list that names a tab closed meanwhile, the rest with it.
+  await Promise.all(tabs.map((tabId) => chrome.tabs.remove(tabId).catch(() => {})))
 }
 
 /** @param {number} tabId */
@@ -198,8 +200,9 @@ async function handle(method, params) {
       const commandParams = /** @type {object | undefined} */ (params.params)
       return (await chrome.debugger.sendCommand(target, command, commandParams)) ?? {}
     }
+    // Bazilion is done with its tabs (Playwright left: it is stopping).
     case 'release':
-      await releaseAll()
+      await closeAll()
       return {}
     default:
       throw new Error(`unknown command ${method}`)
@@ -321,7 +324,7 @@ async function connect() {
     socket = undefined
     ready = false
     generation++
-    void releaseAll()
+    void closeAll()
     // Another Chrome is connected, or the key did not match: the alarm tries again.
     if (event.code === 4409 || event.code === 4401 || event.code === 4426) return
     scheduleRetry()
@@ -412,16 +415,15 @@ chrome.downloads.onCreated.addListener((item) => {
   started.push({ id: item.id, urls: [item.url, item.finalUrl], at: Date.now() })
 })
 
-// A worker Chrome stopped and started again knows none of the tabs it held: let go of them.
-async function releaseLeftovers() {
+// A worker Chrome stopped and started again knows none of the tabs it held, and its connection
+// to Bazilion ended with it: those tabs close, as at any other end of it.
+async function closeLeftovers() {
   const targets = await chrome.debugger.getTargets().catch(() => [])
   await Promise.all(
     targets
       .filter((target) => target.attached && target.extensionId === chrome.runtime.id)
       .map((target) =>
-        target.tabId === undefined
-          ? undefined
-          : chrome.debugger.detach({ tabId: target.tabId }).catch(() => {}),
+        target.tabId === undefined ? undefined : chrome.tabs.remove(target.tabId).catch(() => {}),
       ),
   )
 }
@@ -429,6 +431,6 @@ async function releaseLeftovers() {
 chrome.alarms.onAlarm.addListener(() => void connect())
 chrome.runtime.onStartup.addListener(() => void connect())
 void chrome.alarms.create('connect', { periodInMinutes: ALARM_MINUTES })
-void releaseLeftovers().then(connect)
+void closeLeftovers().then(connect)
 
 export {}

@@ -215,7 +215,9 @@ Paths in this section are relative to `apps/daemon/`.
   `/chrome-extension` on the daemon's port, and each side proves the key before anything else
   (`extension-link.ts`); `extension-relay.ts` turns its tabs into a browser Playwright connects
   to. It drives only the tabs it opened for an Agent and those they opened: keep it that way, and
-  keep the proof both ways, since whoever it obeys drives the owner's logins.
+  keep the proof both ways, since whoever it obeys drives the owner's logins. Those tabs close
+  whenever Bazilion is done with them, at its stop and when the extension loses it too, since
+  nothing would close them later; only those the owner takes with Cancel stay.
 - Inside an Agent's one browser, its own turns and each helper work in tabs of their own, a lane
   each (`src/lib/browser/pool.ts`), with their own snapshot, logs and downloads; calls queue per
   lane, and a hung or stopped call closes its lane's tabs, not the browser. A turn never lists,
@@ -237,8 +239,8 @@ Paths in this section are relative to `apps/daemon/`.
   it is gone (`removeUploadsLeftBy`). How a browser takes the copies
   is said where it is connected (`AgentBrowser.takesFiles`). The Agent's own reads them by
   their path. The owner's Chrome can too (Chrome lets an extension name a file as long as the
-  extension may read files), but its tabs stay open when Bazilion lets go of them, at a stop,
-  an update or the owner's Cancel, and the copies go then: so a page there is sent the files
+  extension may read files), but a tab the owner takes with Cancel on Chrome's debugging bar
+  stays open without Bazilion, and the copies go then: so a page there is sent the files
   whole where Playwright sends that much, and only larger ones, and a drop, go by path. One at
   a debugging address is sent them whole or not at all. A drop is Chrome's own drag events
   with those paths (`dropFiles`), and a file dialog that an Agent's click or key opens is

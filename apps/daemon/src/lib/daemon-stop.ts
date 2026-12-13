@@ -1,7 +1,7 @@
 // What the daemon stops when it stops, and in which order (index.ts). The turns first: that marks
-// the daemon as stopping (`isStopping`), so what they and their helpers leave in the owner's
-// Chrome is let go of rather than closed (browser/pool.ts), and the extension lets go of it. Then,
-// once they have ended, the resources they used: browsers, the link to Chrome, MCP servers.
+// the daemon as stopping (`isStopping`). Then, once they have ended, the resources they used:
+// browsers (the Agents' tabs in the owner's Chrome close with them), the link to Chrome, MCP
+// servers.
 
 import type { Paths } from '../core/paths.ts'
 import { stopAgentTurns } from './agent-cancel.ts'

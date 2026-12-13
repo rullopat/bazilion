@@ -108,8 +108,9 @@ recoverMedia(resolvePaths())
 // What a daemon killed during a backup left in the temporary folder: the database and its token.
 removeStaleBackupSnapshots(resolvePaths().home)
 // Files a previous daemon's browsers were given by their path for their pages. Its own
-// browsers ended with it; a tab it left open in the owner's Chrome was let go of, and what
-// Chrome was to read for it there goes with that (`giveFiles` in lib/browser/pool.ts).
+// browsers ended with it, and so did its tabs in the owner's Chrome, but for those the owner took
+// (Cancel on Chrome's debugging bar): what Chrome was to read for one of those goes with that
+// (`giveFiles` in lib/browser/pool.ts).
 rmSync(resolvePaths().browserUploadsDir, { recursive: true, force: true })
 // Files a previous daemon's workers were copying for deliver_file, and the files of results that
 // are gone: a save cut short, a removed Team's.
@@ -195,7 +196,7 @@ const shutdown = (reason: NodeJS.Signals | 'update'): void => {
   notificationPump?.stop()
   pushNotifier?.stop()
   // Turns, helpers, jobs, media, the scheduler, the follow-up queue and a scheduled backup being
-  // written; once they have ended, browsers (the Agents' tabs in the owner's Chrome stay open),
+  // written; once they have ended, browsers (the Agents' tabs in the owner's Chrome close too),
   // the link to Chrome and MCP servers (lib/daemon-stop.ts).
   const resourcesStop = stopDaemonWork(resolvePaths(), [queuePump, backupPump])
   console.log(
