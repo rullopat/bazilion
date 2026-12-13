@@ -1,4 +1,9 @@
-import type { RepositoryChanges, ReviewChange, ReviewChangeAuthor } from '@bazilion/api-types'
+import {
+  type RepositoryChanges,
+  type ReviewChange,
+  type ReviewChangeAuthor,
+  withheldNotes,
+} from '@bazilion/api-types'
 import { MessageSquare } from 'lucide-react'
 import { memo, useMemo } from 'react'
 import { changeSummary } from '../../lib/git-review-presentation'
@@ -66,12 +71,11 @@ export function FileList({
           This list is incomplete: more files changed than a review shows.
         </p>
       )}
-      {(changes.withheld.excluded > 0 || changes.withheld.untracked > 0) && (
-        <p className="m-0 mt-2 text-xs text-muted-foreground">
-          Not shown: {changes.withheld.excluded} excluded and {changes.withheld.untracked} untracked
-          path{changes.withheld.excluded + changes.withheld.untracked === 1 ? '' : 's'}.
+      {withheldNotes(changes).map((note) => (
+        <p key={note} className="m-0 mt-2 text-xs text-muted-foreground">
+          {note}
         </p>
-      )}
+      ))}
       {changes.issues.map((issue) => (
         <p
           key={`${issue.code}:${issue.message}`}

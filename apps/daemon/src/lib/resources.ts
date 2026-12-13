@@ -89,15 +89,13 @@ export async function shutdownResources(): Promise<void> {
     r.reaper = null
   }
   // Browsers first: the shared proxy closes after they are gone. The Agents' tabs in the owner's
-  // Chrome are not closed: the connection goes, the extension lets go of them, and they stay
-  // open as the owner's.
+  // Chrome close too, while the connection to it is still there: left open, they would stay so,
+  // as nobody gets them back.
   await Promise.all(
-    [...r.browsers.values(), ...r.attached.values()].map((session) =>
-      session.close({ leaveTabs: true }),
-    ),
+    [...r.browsers.values(), ...r.attached.values()].map((session) => session.close()),
   )
   await disconnectRunningBrowsers()
-  // Chrome lets go of the tabs it held for Agents; the extension finds the next start itself.
+  // The extension closes whatever tab it still held for Agents, and finds the next start itself.
   closeExtensionLink()
   const { shutdownMcpConnections } = await import('./mcp/pool.ts')
   await shutdownMcpConnections()

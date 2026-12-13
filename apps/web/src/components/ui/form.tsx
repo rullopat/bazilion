@@ -4,7 +4,7 @@
 
 import { Check, ChevronDown } from 'lucide-react'
 import { Select } from 'radix-ui'
-import { type ReactNode, useId, useMemo, useRef, useState } from 'react'
+import { memo, type ReactNode, useCallback, useId, useMemo, useRef, useState } from 'react'
 import type { Tone } from '../../lib/model-facts'
 import { cn } from '../../lib/utils'
 import { Button } from '../Button'
@@ -303,22 +303,7 @@ const FILTER_TRIGGER =
 const ITEM =
   'relative flex cursor-pointer select-none items-baseline gap-x-3 rounded-lg py-2 pl-8 pr-3 text-sm outline-none data-[disabled]:cursor-not-allowed data-[disabled]:opacity-50 data-[highlighted]:bg-accent data-[highlighted]:text-accent-foreground'
 
-/**
- * The app's one dropdown, drawn like the model menu: the choice in a field, the options in a list
- * with a tick by the chosen one. The keyboard works as in any list (arrows, letters, Enter).
- */
-export function SelectMenu<Value extends string>({
-  value,
-  options,
-  onChange,
-  disabled,
-  id,
-  labelledBy,
-  ariaLabel,
-  placeholder,
-  compact = false,
-  className,
-}: {
+interface SelectMenuProps<Value extends string> {
   value: Value
   options: readonly SelectOption<Value>[]
   onChange: (value: Value) => void
@@ -334,7 +319,44 @@ export function SelectMenu<Value extends string>({
   /** A toolbar filter: small, as wide as its choice. */
   compact?: boolean
   className?: string
-}) {
+}
+
+/**
+ * The app's one dropdown, drawn like the model menu: the choice in a field, the options in a list
+ * with a tick by the chosen one. The keyboard works as in any list (arrows, letters, Enter).
+ *
+ * Radix's list gives its options new context at each render of its root, so each render of the
+ * list draws every option again. It is drawn again only when what it shows changes: not at each
+ * key typed in a field beside it, whatever new function the form passes. A choice reaches the
+ * function of the latest render.
+ */
+export function SelectMenu<Value extends string>(props: SelectMenuProps<Value>) {
+  const latest = useRef(props.onChange)
+  latest.current = props.onChange
+  const onChange = useCallback((value: Value) => latest.current(value), [])
+  return <SelectMenuList {...props} onChange={onChange} />
+}
+
+const SelectMenuList = memo(SelectMenuView, (a, b) =>
+  (Object.keys({ ...a, ...b }) as (keyof typeof a)[]).every((key) =>
+    key === 'options'
+      ? JSON.stringify(a.options) === JSON.stringify(b.options)
+      : Object.is(a[key], b[key]),
+  ),
+) as typeof SelectMenuView
+
+function SelectMenuView<Value extends string>({
+  value,
+  options,
+  onChange,
+  disabled,
+  id,
+  labelledBy,
+  ariaLabel,
+  placeholder,
+  compact = false,
+  className,
+}: SelectMenuProps<Value>) {
   const valueId = useId()
   const trigger = useRef<HTMLButtonElement>(null)
   const chosen = options.find((option) => option.value === value)

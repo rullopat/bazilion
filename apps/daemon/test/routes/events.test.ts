@@ -142,7 +142,7 @@ test('a change of the lists that is undone at once still tells the pages: they m
   const { liveFeed } = await import('../../src/lib/live.ts')
   const { signalLiveChange } = await import('../../src/lib/live-signal.ts')
   const { rosterRevision } = await import('../../src/lib/activity.ts')
-  const { db } = getCtx()
+  const { db, paths } = getCtx()
   const controller = new AbortController()
   const response = await app.request('/api/events', { headers: auth, signal: controller.signal })
   const body = response.body
@@ -151,7 +151,7 @@ test('a change of the lists that is undone at once still tells the pages: they m
   const rosters = (events: LiveEvent[]) =>
     events.flatMap((event) => (event.type === 'activity' ? [event.roster] : []))
   let moved = false
-  const digest = rosterRevision(db)
+  const digest = rosterRevision(db, paths)
   const events = await readEvents(body, (seen) => {
     if (!moved && seen.length === 2) {
       moved = true
@@ -164,7 +164,7 @@ test('a change of the lists that is undone at once still tells the pages: they m
     return new Set(rosters(seen)).size > 1
   })
   // The lists are what they were, and the revision is another one.
-  expect(rosterRevision(db)).toBe(digest)
+  expect(rosterRevision(db, paths)).toBe(digest)
   const [first, second] = rosters(events)
   expect(first).toMatch(new RegExp(`^${digest}\\.\\d+$`))
   expect(second).toMatch(new RegExp(`^${digest}\\.\\d+$`))

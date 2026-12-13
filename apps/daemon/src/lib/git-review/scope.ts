@@ -1,15 +1,10 @@
 /**
- * What may be captured from a Team tree.
- *
- * Two separate decisions, deliberately not one name blocklist:
- *
- * 1. **Bazilion-owned state.** The Team-shared memory store is Bazilion's own private data, not the
- *    project's source. Only `memory/` at the Team root is excluded — *not* any directory that merely
- *    happens to be called `memory`, `dist`, `build` or similar, because hiding legitimate source on
- *    a name match is exactly the failure this rules against.
- * 2. **Credential-shaped paths.** These are never captured automatically. Tracked entries may still
- *    appear in a change list (the change is real and the operator asked for the repository), but no
- *    content is attached; untracked credential-shaped names are withheld entirely and only counted.
+ * What may be captured from a Team tree: everything but credential-shaped paths. These are never
+ * captured automatically. Tracked entries may still appear in a change list (the change is real
+ * and the operator asked for the repository), but no content is attached; untracked
+ * credential-shaped names are withheld entirely and only counted. Nothing else is hidden on a
+ * name match (`memory`, `dist`, `build`): hiding legitimate source is the failure this rules
+ * against. The Team's memory is not in its tree but in the home (`Paths.teamMemoryDir`).
  */
 
 import type { ReviewScopeReason } from '@bazilion/api-types'
@@ -17,9 +12,6 @@ import type { ReviewScopeReason } from '@bazilion/api-types'
 export type { ReviewScopeReason as ScopeReason }
 
 export type ScopeDecision = { included: true } | { included: false; reason: ReviewScopeReason }
-
-/** Bazilion-owned paths inside a Team tree, relative to the Team root. */
-const BAZILION_STATE_PREFIXES = ['memory/']
 
 const CREDENTIAL_SEGMENTS = new Set(['.ssh', '.gnupg', '.aws', '.docker'])
 
@@ -53,11 +45,6 @@ export function reviewScope(path: string): ScopeDecision {
   const segments = path.split('/')
   const basename = segments[segments.length - 1] ?? ''
 
-  for (const prefix of BAZILION_STATE_PREFIXES) {
-    if (path === prefix.slice(0, -1) || path.startsWith(prefix)) {
-      return { included: false, reason: 'bazilion_state' }
-    }
-  }
   if (segments.some((segment) => CREDENTIAL_SEGMENTS.has(segment.toLowerCase()))) {
     return { included: false, reason: 'credential_shaped' }
   }

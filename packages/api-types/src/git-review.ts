@@ -11,7 +11,7 @@ export interface ReviewIssue {
 }
 
 /** Why a path may not be captured. */
-export type ReviewScopeReason = 'bazilion_state' | 'credential_shaped'
+export type ReviewScopeReason = 'credential_shaped'
 
 export interface RepositoryIdentity {
   /** Current branch name, or null when HEAD is detached. */
@@ -85,9 +85,35 @@ export interface RepositoryChanges {
   changes: ReviewChange[]
   /** True when the change list itself was cut by the file limit. */
   truncated: boolean
-  /** Counts of what was *not* listed or captured, so an omission is never invisible. */
-  withheld: { untracked: number; excluded: number }
+  /**
+   * What was left out of the list, so an omission is never invisible: new files with
+   * credential-shaped names are counted, never named. A listed file whose content is withheld
+   * says so itself (`excludedReason`).
+   */
+  withheld: { untracked: number }
   issues: ReviewIssue[]
+}
+
+/**
+ * What a change list does not show, a sentence each, for the web UI and the CLI alike: the listed
+ * files whose content is withheld, by why, and the new files that are only counted.
+ */
+export function withheldNotes(changes: RepositoryChanges): string[] {
+  const count = (reason: ReviewScopeReason) =>
+    changes.changes.filter((change) => change.excludedReason === reason).length
+  const credentials = count('credential_shaped')
+  const unlisted = changes.withheld.untracked
+  const notes: string[] = []
+  if (credentials === 1)
+    notes.push('1 file has a name that looks like a credential: its content is not shown.')
+  if (credentials > 1)
+    notes.push(
+      `${credentials} files have names that look like credentials: their content is not shown.`,
+    )
+  if (unlisted === 1) notes.push('1 new file whose name looks like a credential is not listed.')
+  if (unlisted > 1)
+    notes.push(`${unlisted} new files whose names look like credentials are not listed.`)
+  return notes
 }
 
 /**

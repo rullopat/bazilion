@@ -84,7 +84,7 @@ async function openAgentTurn(
     for (const file of output.files) emit({ kind: 'event', event: { type: 'file', ...file } })
     return output
   }
-  const memory = qmdBackend(`${input.agent.team.path}/memory`)
+  const memory = qmdBackend(input.agent.team.memoryPath)
   await memory.init()
   return createBazilionSession({
     agent: input.agent,

@@ -148,37 +148,37 @@ test('teammates prepare turns at the same time, each with the workspace instruct
   }
 })
 
-test.each([
-  'off',
-  'docker',
-] as const)('an unattended turn follows BAZILION_BASH_SANDBOX=%s exactly like chat', async (sandbox) => {
-  process.env.BAZILION_BASH_SANDBOX = sandbox
-  vi.resetModules()
-  const { prepareAgentTurn, releasePreparedAgentTurn } = await import(
-    '../../src/lib/turn-preparation.ts'
-  )
-  const prepared = await prepareAgentTurn({
-    origin: 'trigger',
-    attemptId: `trigger-${sandbox}:1000`,
-    agentId,
-    message: 'unattended message',
-    attachments: [],
-    claim: { controller: new AbortController() },
-  })
-  try {
-    // Host execution with the sandbox off; the same Docker settings as chat with it on.
-    if (sandbox === 'off') expect(prepared.docker).toBeUndefined()
-    else
-      expect(prepared.docker).toEqual({
-        image: 'debian:bookworm-slim',
-        cwd: '.',
-        containerPrefix: expect.stringMatching(/^bazilion-[0-9a-f]{12}-[0-9a-f]{12}-$/),
-      })
-    expect(prepared.bashApprovalMode).toBe('auto_deny')
-  } finally {
-    releasePreparedAgentTurn(prepared)
-  }
-})
+test.each(['off', 'docker'] as const)(
+  'an unattended turn follows BAZILION_BASH_SANDBOX=%s exactly like chat',
+  async (sandbox) => {
+    process.env.BAZILION_BASH_SANDBOX = sandbox
+    vi.resetModules()
+    const { prepareAgentTurn, releasePreparedAgentTurn } = await import(
+      '../../src/lib/turn-preparation.ts'
+    )
+    const prepared = await prepareAgentTurn({
+      origin: 'trigger',
+      attemptId: `trigger-${sandbox}:1000`,
+      agentId,
+      message: 'unattended message',
+      attachments: [],
+      claim: { controller: new AbortController() },
+    })
+    try {
+      // Host execution with the sandbox off; the same Docker settings as chat with it on.
+      if (sandbox === 'off') expect(prepared.docker).toBeUndefined()
+      else
+        expect(prepared.docker).toEqual({
+          image: 'debian:bookworm-slim',
+          cwd: '.',
+          containerPrefix: expect.stringMatching(/^bazilion-[0-9a-f]{12}-[0-9a-f]{12}-$/),
+        })
+      expect(prepared.bashApprovalMode).toBe('auto_deny')
+    } finally {
+      releasePreparedAgentTurn(prepared)
+    }
+  },
+)
 
 test('a busy Agent refuses a Telegram turn without registering it', async () => {
   vi.resetModules()
@@ -211,40 +211,40 @@ test('a busy Agent refuses a Telegram turn without registering it', async () => 
   releasePreparedAgentTurn(prepared)
 })
 
-test.each([
-  'trigger',
-  'inbox',
-] as const)('a %s turn takes over the scheduler registration', async (origin) => {
-  vi.resetModules()
-  const { isActiveAgent, registerAgent } = await import('../../src/lib/agent-cancel.ts')
-  const { prepareAgentTurn, releasePreparedAgentTurn } = await import(
-    '../../src/lib/turn-preparation.ts'
-  )
-  const scheduled = (controller: AbortController) =>
-    prepareAgentTurn({
-      origin,
-      attemptId: `${origin}-1`,
-      agentId,
-      message: 'scheduled work',
-      attachments: [],
-      causalParentMessageId: origin === 'inbox' ? 'message-1' : undefined,
-      claim: { controller },
-    })
+test.each(['trigger', 'inbox'] as const)(
+  'a %s turn takes over the scheduler registration',
+  async (origin) => {
+    vi.resetModules()
+    const { isActiveAgent, registerAgent } = await import('../../src/lib/agent-cancel.ts')
+    const { prepareAgentTurn, releasePreparedAgentTurn } = await import(
+      '../../src/lib/turn-preparation.ts'
+    )
+    const scheduled = (controller: AbortController) =>
+      prepareAgentTurn({
+        origin,
+        attemptId: `${origin}-1`,
+        agentId,
+        message: 'scheduled work',
+        attachments: [],
+        causalParentMessageId: origin === 'inbox' ? 'message-1' : undefined,
+        claim: { controller },
+      })
 
-  const controller = new AbortController()
-  registerAgent(agentId, controller)
-  const prepared = await scheduled(controller)
-  expect(prepared.controller).toBe(controller)
-  expect(prepared.questions).toBe(false)
-  expect(prepared.bashApprovalMode).toBe('auto_deny')
-  expect(isActiveAgent(agentId)).toBe(true)
-  releasePreparedAgentTurn(prepared)
-  expect(isActiveAgent(agentId)).toBe(false)
+    const controller = new AbortController()
+    registerAgent(agentId, controller)
+    const prepared = await scheduled(controller)
+    expect(prepared.controller).toBe(controller)
+    expect(prepared.questions).toBe(false)
+    expect(prepared.bashApprovalMode).toBe('auto_deny')
+    expect(isActiveAgent(agentId)).toBe(true)
+    releasePreparedAgentTurn(prepared)
+    expect(isActiveAgent(agentId)).toBe(false)
 
-  // A turn that cannot start gives the registration back.
-  providerStateRepo.setEnabled(env.db, 'lmstudio', false)
-  const refused = new AbortController()
-  registerAgent(agentId, refused)
-  await expect(scheduled(refused)).rejects.toThrow(/switched off/)
-  expect(isActiveAgent(agentId)).toBe(false)
-})
+    // A turn that cannot start gives the registration back.
+    providerStateRepo.setEnabled(env.db, 'lmstudio', false)
+    const refused = new AbortController()
+    registerAgent(agentId, refused)
+    await expect(scheduled(refused)).rejects.toThrow(/switched off/)
+    expect(isActiveAgent(agentId)).toBe(false)
+  },
+)

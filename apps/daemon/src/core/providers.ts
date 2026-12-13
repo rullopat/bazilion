@@ -47,11 +47,6 @@ export interface ProviderDef {
    * connecting it saves its key and Chat never lists it.
    */
   media?: boolean
-  /**
-   * The models the connect form ticks to begin with, the capable one first: it becomes the
-   * Default template's model on a first run. Kept by hand; a test fails when Pi's catalog drops one.
-   */
-  suggested?: readonly string[]
 }
 
 function apiKey(
@@ -124,7 +119,6 @@ export const PROVIDERS: readonly ProviderDef[] = [
     fields: [],
     plan: true,
     popular: true,
-    suggested: ['gpt-6.2-sol', 'gpt-6-luna'],
   },
   {
     ...apiKey('openai', 'OpenAI', 'OPENAI_API_KEY', {
@@ -132,7 +126,6 @@ export const PROVIDERS: readonly ProviderDef[] = [
       placeholder: 'sk-...',
     }),
     popular: true,
-    suggested: ['gpt-6.2-sol', 'gpt-6-luna'],
   },
   {
     id: 'anthropic',
@@ -151,7 +144,6 @@ export const PROVIDERS: readonly ProviderDef[] = [
       },
     ],
     popular: true,
-    suggested: ['claude-fable-5-2', 'claude-haiku-5-5'],
   },
   {
     ...apiKey('google', 'Google Gemini', 'GEMINI_API_KEY', {
@@ -159,7 +151,6 @@ export const PROVIDERS: readonly ProviderDef[] = [
       placeholder: 'AIza...',
     }),
     popular: true,
-    suggested: ['gemini-4-argon', 'gemini-3.8-flash'],
   },
   {
     id: 'google-vertex',
@@ -365,7 +356,6 @@ export const PROVIDERS: readonly ProviderDef[] = [
       modelsUrl: 'https://openrouter.ai/api/v1',
     }),
     popular: true,
-    suggested: ['~anthropic/claude-sonnet-latest', '~anthropic/claude-haiku-latest'],
   },
   {
     id: 'vercel-ai-gateway',
@@ -440,6 +430,68 @@ export function parseModelString(model: string): { providerName: string; modelId
     throw new Error(`invalid model string "${model}": expected "provider:model"`)
   }
   return { providerName: model.slice(0, at), modelId: model.slice(at + 1) }
+}
+
+/**
+ * Pi's own default model for each provider, by Pi's name for it: `defaultModelPerProvider` in
+ * pi-coding-agent's `dist/core/model-resolver.js`, which the package does not export. Copied as
+ * it is; a test fails when a Pi upgrade changes it (`test/routes/provider-setup.test.ts`).
+ */
+export const PI_DEFAULT_MODELS: Readonly<Record<string, string>> = {
+  'amazon-bedrock': 'us.anthropic.claude-opus-5-5',
+  'ant-ling': 'Ling-3.1-flash',
+  anthropic: 'claude-opus-5-5',
+  openai: 'gpt-6.2-sol',
+  azure: 'gpt-6.2-sol',
+  'openai-codex': 'gpt-6.2-sol',
+  radius: 'deepseek-v4.1-flash',
+  nvidia: 'nvidia/nemotron-3.5-super-vl-120b-a12b',
+  deepseek: 'deepseek-v4-pro',
+  google: 'gemini-4-argon',
+  'google-vertex': 'gemini-4-argon',
+  'google-ai-ultra': 'gemini-4-hydrogen',
+  'github-copilot': 'gpt-6.1-sol',
+  openrouter: 'moonshotai/kimi-k2.7-code',
+  'vercel-ai-gateway': 'zai/glm-5.3',
+  xai: 'grok-4.7',
+  groq: 'openai/gpt-oss-120b',
+  cerebras: 'gpt-oss-120b',
+  zai: 'glm-5.3',
+  'zai-coding-cn': 'glm-5.3',
+  mistral: 'mistral-medium-latest',
+  minimax: 'MiniMax-M3',
+  'minimax-cn': 'MiniMax-M3',
+  moonshotai: 'kimi-k2.7-code',
+  'moonshotai-cn': 'kimi-k2.7-code',
+  huggingface: 'moonshotai/Kimi-K2.7-Code',
+  fireworks: 'accounts/fireworks/models/kimi-k3',
+  together: 'moonshotai/Kimi-K3',
+  baseten: 'zai-org/GLM-5.3',
+  opencode: 'kimi-k3.1-pro',
+  'opencode-go': 'kimi-k3.1-pro',
+  'kimi-coding': 'kimi-for-coding',
+  meta: 'muse-spark-1.3',
+  'cloudflare-workers-ai': '@cf/zai-org/glm-5.3',
+  'cloudflare-ai-gateway': 'workers-ai/@cf/zai-org/glm-5.3',
+  'qwen-token-plan': 'qwen3.8-max',
+  'qwen-token-plan-cn': 'qwen3.8-max',
+  'qwen-token-plan-individual': 'qwen3.8-max',
+  'qwen-token-plan-individual-cn': 'qwen3.8-max',
+  xiaomi: 'mimo-v2.6-pro',
+  'xiaomi-token-plan-cn': 'mimo-v2.6-pro',
+  'xiaomi-token-plan-ams': 'mimo-v2.6-pro',
+  'xiaomi-token-plan-sgp': 'mimo-v2.6-pro',
+}
+
+/**
+ * The model the connect form ticks to begin with: Pi's default for the provider, which becomes
+ * the Default template's model on a first run. None for a local server (Setup offers what it
+ * lists first) or a media account.
+ */
+export function suggestedModels(provider: ProviderDef): string[] {
+  if (provider.local || provider.media) return []
+  const model = PI_DEFAULT_MODELS[provider.piName ?? provider.id]
+  return model ? [model] : []
 }
 
 export function piProviderName(id: string): string {

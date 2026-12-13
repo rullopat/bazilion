@@ -51,8 +51,19 @@ function event<Listener>() {
   return { listeners, addListener: (listener: Listener) => listeners.push(listener) }
 }
 
-/** Load the extension into a fresh stand-in Chrome; it connects at once. */
-async function start() {
+/** A tab Chrome's debugger is attached to, as `chrome.debugger.getTargets` lists it. */
+interface DebuggerTarget {
+  tabId?: number
+  type: string
+  attached: boolean
+  extensionId?: string
+}
+
+/**
+ * Load the extension into a fresh stand-in Chrome; it connects at once. `targets`: what Chrome's
+ * debugger is attached to as the extension's worker starts.
+ */
+async function start({ targets = [] }: { targets?: DebuggerTarget[] } = {}) {
   sockets = []
   const key = randomBytes(32).toString('base64url')
   let nextTab = 100
@@ -65,7 +76,7 @@ async function start() {
     debugger: {
       attach: vi.fn(() => attach()),
       detach: vi.fn(async () => {}),
-      getTargets: async () => [],
+      getTargets: async () => targets,
       sendCommand: vi.fn(async (_target: unknown, method: string) =>
         method === 'Target.getTargetInfo' ? { targetInfo: { targetId: 'T', type: 'page' } } : {},
       ),
@@ -95,7 +106,7 @@ async function start() {
         return id
       }),
       move: vi.fn(async () => {}),
-      remove: vi.fn(async () => {}),
+      remove: vi.fn(async (_tabId: number) => {}),
       update: async () => undefined,
       onRemoved: event(),
     },
@@ -191,7 +202,7 @@ test('a Bazilion that proves itself is obeyed, and only in the tabs opened for i
   )
 })
 
-test('a tab being opened when Bazilion goes away is let go, not kept', async () => {
+test('a tab being opened when Bazilion goes away is closed, not kept', async () => {
   const { chrome, socket, prove, holdAttach } = await start()
   await prove()
   let attached: () => void = () => {}
@@ -201,7 +212,6 @@ test('a tab being opened when Bazilion goes away is let go, not kept', async () 
   socket.close(1006)
   attached()
   await vi.waitFor(() => expect(chrome.tabs.remove).toHaveBeenCalledWith(100))
-  expect(chrome.debugger.detach).toHaveBeenCalledWith({ tabId: 100 })
   expect(answers(socket)).toEqual([])
 })
 
@@ -242,4 +252,57 @@ test("an Agent's tab goes into its group, made once, and a tab it opens joins it
   socket.deliver({ id: 5, method: 'tab.group', params: { tabId: 42, ...group } })
   await vi.waitFor(() => expect(answers(socket)).toHaveLength(5))
   expect(answers(socket).at(-1)).toEqual({ id: 5, error: 'not a tab of Bazilion' })
+})
+
+type DetachListener = (source: { tabId?: number }, reason: string) => void
+
+test('when Bazilion goes away, the tabs it held close, but for one the owner took', async () => {
+  const { chrome, socket, prove } = await start()
+  await prove()
+  for (const id of [1, 2, 3]) socket.deliver({ id, method: 'tab.open', params: {} })
+  await vi.waitFor(() => expect(answers(socket)).toHaveLength(3))
+  // The owner presses Cancel on Chrome's debugging bar while 102 is the one they look at: Chrome
+  // lets go of it, and it is theirs.
+  for (const listener of chrome.debugger.onDetach.listeners as DetachListener[]) {
+    listener({ tabId: 102 }, 'canceled_by_user')
+  }
+  socket.close(1006)
+  await vi.waitFor(() => expect(chrome.tabs.remove).toHaveBeenCalledTimes(2))
+  expect(chrome.tabs.remove).toHaveBeenCalledWith(100)
+  expect(chrome.tabs.remove).toHaveBeenCalledWith(101)
+  expect(chrome.tabs.remove).not.toHaveBeenCalledWith(102)
+})
+
+test('a Bazilion done with its tabs has them closed, each on its own', async () => {
+  const { chrome, socket, prove } = await start()
+  await prove()
+  for (const id of [1, 2]) socket.deliver({ id, method: 'tab.open', params: {} })
+  await vi.waitFor(() => expect(answers(socket)).toHaveLength(2))
+  // One of them the owner closed meanwhile: Chrome refuses to close it again, and the other
+  // closes all the same.
+  chrome.tabs.remove.mockImplementation(async (tabId: number) => {
+    if (tabId === 100) throw new Error(`No tab with id: ${tabId}.`)
+  })
+  socket.deliver({ id: 3, method: 'release', params: {} })
+  await vi.waitFor(() => expect(answers(socket)).toHaveLength(3))
+  expect(answers(socket).at(-1)).toEqual({ id: 3, result: {} })
+  expect(chrome.tabs.remove).toHaveBeenCalledWith(100)
+  expect(chrome.tabs.remove).toHaveBeenCalledWith(101)
+  // They are no longer Bazilion's: nothing more is done in them.
+  socket.deliver({ id: 4, method: 'cdp', params: { tabId: 101, method: 'Page.reload' } })
+  await vi.waitFor(() => expect(answers(socket)).toHaveLength(4))
+  expect(answers(socket).at(-1)).toEqual({ id: 4, error: 'not a tab of Bazilion' })
+})
+
+test('a worker Chrome started again closes the tabs it held before, and only those', async () => {
+  const { chrome } = await start({
+    targets: [
+      { tabId: 50, type: 'page', attached: true, extensionId: 'self' },
+      // Another extension's, a tab nobody debugs, and a worker: none of them its own.
+      { tabId: 51, type: 'page', attached: true, extensionId: 'other' },
+      { tabId: 52, type: 'page', attached: false },
+      { type: 'service_worker', attached: true, extensionId: 'self' },
+    ],
+  })
+  expect(chrome.tabs.remove.mock.calls).toEqual([[50]])
 })

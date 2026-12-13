@@ -96,8 +96,8 @@ Each command runs in a fresh container ([coding](coding-environments.md#host-or-
 
 - no network, a read-only system, no capabilities, your user id, at most 256 processes, a local
   image that is never pulled;
-- it sees the Team's folder (its `memory/` read-only), the Agent's uploads and its attached
-  skills, and nothing else of this computer: not `auth.json`, the database, other Teams or the
+- it sees the Team's folder, and read-only its memory notes, the Agent's uploads and its
+  attached skills, and nothing else of this computer: not `auth.json`, the database, other Teams or the
   browser profiles;
 - its environment holds no key of yours, only the secrets given to that Agent, by name;
 - the file tools take the container's paths and are checked by where a path really leads.

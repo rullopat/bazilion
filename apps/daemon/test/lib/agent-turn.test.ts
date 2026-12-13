@@ -100,40 +100,40 @@ function offered({ spec, hosts }: Awaited<ReturnType<typeof runTurn>>) {
   }
 }
 
-test.each([
-  'trigger',
-  'inbox',
-] as const)('%s: an unattended turn gets the same tools as chat, and auto-denies dangerous commands', async (origin) => {
-  const chat = await runTurn('http')
-  const unattended = await runTurn(origin)
+test.each(['trigger', 'inbox'] as const)(
+  '%s: an unattended turn gets the same tools as chat, and auto-denies dangerous commands',
+  async (origin) => {
+    const chat = await runTurn('http')
+    const unattended = await runTurn(origin)
 
-  // The same tools whoever started the turn, so the start of each request stays the same and the
-  // provider's cache holds (#178).
-  expect(offered(unattended)).toEqual(offered(chat))
-  expect(unattended.hosts.teamHost).toBeDefined()
-  expect(unattended.hosts.questionHost).toBeDefined()
-  // Agents add teammates when the operator asks, never on their own: the tool refuses.
-  expect(() =>
-    unattended.hosts.teamHost?.createAgent({ name: 'Echo', role: 'Echoes things.' }),
-  ).toThrow(/only in a turn the user started/)
-  // Nobody is there to answer a question, here or in a follow-up the chat queued.
-  for (const call of [unattended, chat]) {
-    expect(() => call.hosts.questionHost?.ask({ questions: [] })).toThrow(/Nobody can answer/)
-    expect(() => call.hosts.questionHost?.askSecret({ name: 'TOKEN' }, false)).toThrow(
-      /Nobody can answer/,
-    )
-  }
-  expect(chat.spec.withOperator).toBe(true)
-  expect(unattended.spec.withOperator).toBe(false)
-  expect(unattended.spec.mcpTools).toEqual([mcpTool])
-  expect(unattended.hosts.browserHost).toBeDefined()
-  expect(unattended.hosts.webSearchHost).toBeDefined()
-  expect(unattended.hosts.mcpHost).toBe(mcpHost)
-  // With BAZILION_BASH_SANDBOX unset (off) both run host bash; no Docker runtime is prepared.
-  expect(unattended.spec.docker).toBeUndefined()
-  expect(chat.spec.bashApprovalMode).toBe('interactive')
-  expect(unattended.spec.bashApprovalMode).toBe('auto_deny')
-})
+    // The same tools whoever started the turn, so the start of each request stays the same and the
+    // provider's cache holds (#178).
+    expect(offered(unattended)).toEqual(offered(chat))
+    expect(unattended.hosts.teamHost).toBeDefined()
+    expect(unattended.hosts.questionHost).toBeDefined()
+    // Agents add teammates when the operator asks, never on their own: the tool refuses.
+    expect(() =>
+      unattended.hosts.teamHost?.createAgent({ name: 'Echo', role: 'Echoes things.' }),
+    ).toThrow(/only in a turn the user started/)
+    // Nobody is there to answer a question, here or in a follow-up the chat queued.
+    for (const call of [unattended, chat]) {
+      expect(() => call.hosts.questionHost?.ask({ questions: [] })).toThrow(/Nobody can answer/)
+      expect(() => call.hosts.questionHost?.askSecret({ name: 'TOKEN' }, false)).toThrow(
+        /Nobody can answer/,
+      )
+    }
+    expect(chat.spec.withOperator).toBe(true)
+    expect(unattended.spec.withOperator).toBe(false)
+    expect(unattended.spec.mcpTools).toEqual([mcpTool])
+    expect(unattended.hosts.browserHost).toBeDefined()
+    expect(unattended.hosts.webSearchHost).toBeDefined()
+    expect(unattended.hosts.mcpHost).toBe(mcpHost)
+    // With BAZILION_BASH_SANDBOX unset (off) both run host bash; no Docker runtime is prepared.
+    expect(unattended.spec.docker).toBeUndefined()
+    expect(chat.spec.bashApprovalMode).toBe('interactive')
+    expect(unattended.spec.bashApprovalMode).toBe('auto_deny')
+  },
+)
 
 test('a provider that cannot serve the Agent is refused at admission, before any worker starts', async () => {
   // An admission refusal (HTTP 409, a failed queue item, inbox messages left unread for a retry),

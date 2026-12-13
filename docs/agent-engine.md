@@ -56,7 +56,7 @@ creates an IPC client and opens the session with `createBazilionSession`
 (`apps/daemon/src/runtime/pi/session.ts`). The worker has no handle on Bazilion's database: every
 daemon-backed tool (messages, USER.md, results, questions, web search, image generation, browser,
 MCP, shell approval, ChatGPT token refresh) is a proxy over IPC. Only Team memory is opened
-directly, as the qmd index inside `<team>/memory/`.
+directly, as the qmd index inside `memory/<team>/` in the home.
 
 `createBazilionSession` opens the conversation file the daemon chose (a missing or unreadable one
 is an error, never a silent fresh start) and builds a Pi `AgentSession` with:
@@ -180,8 +180,8 @@ can reconcile its view. The JSONL file is the only record of the conversation.
 
 `runtime/pi/tools.ts:createBazilionCustomTools` builds Bazilion's tools and adapts each to Pi:
 
-- `memory_write|read|search|list`: the Team's shared qmd (BM25) store in `<team>/memory/`; keys
-  are Markdown paths such as `notes/topic.md`.
+- `memory_write|read|search|list`: the Team's shared qmd (BM25) store in `memory/<team>/` in the
+  home; keys are Markdown paths such as `notes/topic.md`.
 - `recall`: the messages of the conversation that its latest compaction summarized, read from
   the session file as it stands, so a compaction made during the turn counts at once
   (`runtime/tools/recall.ts`). `query` lists the latest 12 that hold every word, tool calls and
@@ -263,7 +263,7 @@ The coding tools depend on `BAZILION_BASH_SANDBOX` and `BAZILION_BASH_APPROVAL`
 - **off**: Pi's own `read`, `bash`, `edit`, `write`, `grep`, `find` and `ls` run on the host, in
   the Team directory.
 - **docker**: a custom `bash` runs each command in a fresh container (`runtime/shell/docker.ts`)
-  with the Team directory at `/workspace`, `memory/`, `/inputs` and attached skills read-only, no
+  with the Team directory at `/workspace`, `/memory`, `/inputs` and attached skills read-only, no
   network and no host environment. A Docker failure is the command's error, never a host
   fallback. The file tools are Bazilion's own on container paths (`runtime/shell/file-tools.ts`,
   `container-paths.ts`).
@@ -381,9 +381,10 @@ The daemon and the packed CLI pin `@earendil-works/pi-ai`, `pi-agent-core`, `pi-
 
 - **Provider table.** `apps/daemon/src/core/providers.ts` has one `PROVIDERS` entry per provider:
   its fields, key and credential variables, Pi's id where it differs, an endpoint the operator
-  may set, local servers (LM Studio, Ollama, llama.cpp), live `/models` listings and the models
-  suggested when connecting. Pi's bundled catalog supplies the model ids with their names, sizes
-  and list prices. Model strings are `provider:model`.
+  may set, local servers (LM Studio, Ollama, llama.cpp) and live `/models` listings. The model
+  suggested when connecting is Pi's own default for the provider (`PI_DEFAULT_MODELS`, a copy of
+  Pi's table that a test keeps equal to it). Pi's bundled catalog supplies the model ids with their
+  names, sizes and list prices. Model strings are `provider:model`.
 - **Model runtime.** `runtime/providers/pi-runtime.ts:createPiModel` builds a Pi `ModelRuntime`
   whose credentials live in memory only; Pi reads no auth or model files and fetches no catalog.
   An id that is not in the catalog goes only to an endpoint the provider declares, otherwise it

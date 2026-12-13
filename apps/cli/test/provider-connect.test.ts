@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { afterAll, beforeAll, expect, test } from 'vitest'
+import { PI_DEFAULT_MODELS } from '../../daemon/src/core/providers.ts'
 import { type MockLlm, reply, startLmStudioMock } from './fixtures/mock-lmstudio.ts'
 import { startTestServer, type TestServer } from './server-fixture.ts'
 
@@ -173,10 +174,11 @@ test('a hosted provider connects with its suggested models; the key is never pri
   expect(connected.exitCode).toBe(0)
   expect(connected.stdout).toContain('anthropic: connected')
   expect(connected.stdout).toContain('not tested')
-  expect(connected.stdout).toContain('models: claude-fable-5-2, claude-haiku-5-5')
+  // Pi's own default for the provider.
+  expect(connected.stdout).toContain(`models: ${PI_DEFAULT_MODELS.anthropic}\n`)
   expect(connected.stdout + connected.stderr).not.toContain(key)
   expect((await server.cli(['provider', 'list'])).stdout).toMatch(
-    /anthropic\s+not tested\s+2 models/,
+    /anthropic\s+not tested\s+1 model\b/,
   )
 
   const models = await server.cli(['provider', 'models', 'anthropic'])
@@ -191,10 +193,6 @@ test('a hosted provider connects with its suggested models; the key is never pri
   expect(media.stdout).toContain('elevenlabs: connected')
   expect(media.stdout + media.stderr).not.toContain('el-secret-1234')
 
-  // No suggestions for this one: the models have to be named.
-  const unnamed = await server.cli(['provider', 'connect', 'mistral', '--key', 'k', '--no-test'])
-  expect(unnamed.exitCode).not.toBe(0)
-  expect(unnamed.stderr).toContain('--models')
   // Switching on without credentials is refused, with the way out.
   const bare = await server.cli(['provider', 'enable', 'groq'])
   expect(bare.exitCode).not.toBe(0)

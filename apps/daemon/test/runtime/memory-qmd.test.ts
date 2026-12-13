@@ -74,6 +74,24 @@ test('search scores more relevant documents higher', async () => {
   expect(hits[0]?.key).toBe('a.md')
 })
 
+test('search finds a note whose name holds spaces or #, and a dotted number in it', async () => {
+  // Before qmd 2.6.3 the index kept such a name slugged, so the hit named no note and was dropped.
+  await mem.write('release notes.md', 'We shipped version 2026.4.10 of the widget.')
+  await mem.write('# Meeting - 12 June.md', 'The lighthouse budget was approved.')
+  await mem.write('other.md', 'unrelated content')
+  expect((await mem.search('widget')).map((hit) => hit.key)).toEqual(['release notes.md'])
+  expect((await mem.search('2026.4.10')).map((hit) => hit.key)).toEqual(['release notes.md'])
+  expect((await mem.search('lighthouse')).map((hit) => hit.key)).toEqual(['# Meeting - 12 June.md'])
+})
+
+test('a note rewritten at once with text of the same length is searched as it is now', async () => {
+  await mem.write('note.md', 'pizza')
+  expect((await mem.search('pizza')).map((hit) => hit.key)).toEqual(['note.md'])
+  await mem.write('note.md', 'pasta')
+  expect(await mem.search('pizza')).toEqual([])
+  expect((await mem.search('pasta')).map((hit) => hit.key)).toEqual(['note.md'])
+})
+
 test('remove deletes the entry and drops it from search', async () => {
   await mem.write('temp.md', 'tmp content with pizza')
   let hits = await mem.search('pizza')

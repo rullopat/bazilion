@@ -40,7 +40,7 @@ export function RouteErrorState({ error }: ErrorComponentProps) {
       >
         <h1 className="text-2xl">Could not load this page</h1>
         <pre className="mt-4 overflow-auto whitespace-pre-wrap rounded-md bg-ivory p-3 text-xs">
-          {error.message}
+          {error instanceof Error ? error.message : String(error)}
         </pre>
         <div className="mt-4 flex flex-wrap gap-2">
           {/* A whole reload: the server may have come back as a newer build (an upgrade), which

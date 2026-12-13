@@ -369,6 +369,7 @@ function turnHosts(
     if (!docker) throw new Error('the turn has no Docker settings')
     return buildDockerSandbox(agent.team.path, docker, {
       inputsDir: join(agent.agent.dir, 'uploads'),
+      memoryDir: agent.team.memoryPath,
       secretEnv,
       skillMounts: loadPromptSkills(paths.skillsDir, agent.skills).map((skill) => ({
         source: skill.hostDir,

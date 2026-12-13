@@ -292,13 +292,23 @@ describe('recipientOf', () => {
 
 describe('rosterRevision', () => {
   test('moves when an Agent is renamed, not when its Telegram topic is made', () => {
-    const before = rosterRevision(env.db)
+    const before = rosterRevision(env.db, env.paths)
     env.db.raw.run('UPDATE agents SET telegram_topic_id = 320 WHERE id = ?', [sally])
     // An Agent keeping USER.md up to date does not reload every open page either.
     env.db.raw.run("UPDATE teams SET user_md = 'Prefers short answers.' WHERE id = ?", [env.teamId])
-    expect(rosterRevision(env.db)).toBe(before)
+    expect(rosterRevision(env.db, env.paths)).toBe(before)
     agentRepo.setName(env.db, sally, 'Sally')
-    expect(rosterRevision(env.db)).not.toBe(before)
+    expect(rosterRevision(env.db, env.paths)).not.toBe(before)
+  })
+
+  test('moves when an Agent writes another emoji in its IDENTITY.md, which no API write signals', () => {
+    const file = join(env.paths.agentDir(sally), 'IDENTITY.md')
+    writeFileSync(file, '# IDENTITY.md\n\n- **Name:** Sally\n- **Emoji:** 🦊\n')
+    const before = rosterRevision(env.db, env.paths)
+    expect(rosterRevision(env.db, env.paths), 'nothing written: the same').toBe(before)
+    // Another emoji of the same length in bytes: the file's size alone would not tell.
+    writeFileSync(file, '# IDENTITY.md\n\n- **Name:** Sally\n- **Emoji:** 🐙\n')
+    expect(rosterRevision(env.db, env.paths)).not.toBe(before)
   })
 })
 

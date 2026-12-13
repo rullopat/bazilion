@@ -9,33 +9,33 @@
 // Additionally, you should also exclude this file from your linter and/or formatter to prevent it from being checked or modified.
 
 import { Route as rootRouteImport } from './routes/__root'
-import { Route as WelcomeRouteImport } from './routes/welcome'
-import { Route as LoginRouteImport } from './routes/login'
 import { Route as IndexRouteImport } from './routes/index'
-import { Route as UsageIndexRouteImport } from './routes/usage/index'
-import { Route as TemplatesIndexRouteImport } from './routes/templates/index'
-import { Route as TeamsIndexRouteImport } from './routes/teams/index'
-import { Route as SkillsIndexRouteImport } from './routes/skills/index'
-import { Route as ConfigIndexRouteImport } from './routes/config/index'
-import { Route as AttentionIndexRouteImport } from './routes/attention/index'
+import { Route as LoginRouteImport } from './routes/login'
+import { Route as WelcomeRouteImport } from './routes/welcome'
 import { Route as AgentsIndexRouteImport } from './routes/agents/index'
-import { Route as ConfigToolsRouteImport } from './routes/config/tools'
-import { Route as ConfigTelegramRouteImport } from './routes/config/telegram'
-import { Route as ConfigSystemRouteImport } from './routes/config/system'
-import { Route as ConfigMcpRouteImport } from './routes/config/mcp'
-import { Route as ConfigAccessRouteImport } from './routes/config/access'
-import { Route as ConfigAboutYouRouteImport } from './routes/config/about-you'
 import { Route as ApiSplatRouteImport } from './routes/api/$'
-import { Route as TemplatesTeamsIndexRouteImport } from './routes/templates/teams/index'
+import { Route as AttentionIndexRouteImport } from './routes/attention/index'
+import { Route as ConfigIndexRouteImport } from './routes/config/index'
+import { Route as ConfigAboutYouRouteImport } from './routes/config/about-you'
+import { Route as ConfigAccessRouteImport } from './routes/config/access'
+import { Route as ConfigMcpRouteImport } from './routes/config/mcp'
+import { Route as ConfigSystemRouteImport } from './routes/config/system'
+import { Route as ConfigTelegramRouteImport } from './routes/config/telegram'
+import { Route as ConfigToolsRouteImport } from './routes/config/tools'
+import { Route as SkillsIndexRouteImport } from './routes/skills/index'
+import { Route as TeamsIndexRouteImport } from './routes/teams/index'
+import { Route as TemplatesIndexRouteImport } from './routes/templates/index'
+import { Route as UsageIndexRouteImport } from './routes/usage/index'
 import { Route as TemplatesAgentsIndexRouteImport } from './routes/templates/agents/index'
-import { Route as TemplatesTeamsIdIndexRouteImport } from './routes/templates/teams/$id/index'
+import { Route as TemplatesTeamsIndexRouteImport } from './routes/templates/teams/index'
 import { Route as TemplatesAgentsIdIndexRouteImport } from './routes/templates/agents/$id/index'
-import { Route as TemplatesTeamsFromTeamIdRouteImport } from './routes/templates/teams/from/$teamId'
 import { Route as TemplatesAgentsFromAgentIdRouteImport } from './routes/templates/agents/from/$agentId'
+import { Route as TemplatesTeamsIdIndexRouteImport } from './routes/templates/teams/$id/index'
+import { Route as TemplatesTeamsFromTeamIdRouteImport } from './routes/templates/teams/from/$teamId'
 
-const WelcomeRoute = WelcomeRouteImport.update({
-  id: '/welcome',
-  path: '/welcome',
+const IndexRoute = IndexRouteImport.update({
+  id: '/',
+  path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
 const LoginRoute = LoginRouteImport.update({
@@ -43,39 +43,9 @@ const LoginRoute = LoginRouteImport.update({
   path: '/login',
   getParentRoute: () => rootRouteImport,
 } as any)
-const IndexRoute = IndexRouteImport.update({
-  id: '/',
-  path: '/',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const UsageIndexRoute = UsageIndexRouteImport.update({
-  id: '/usage/',
-  path: '/usage/',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const TemplatesIndexRoute = TemplatesIndexRouteImport.update({
-  id: '/templates/',
-  path: '/templates/',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const TeamsIndexRoute = TeamsIndexRouteImport.update({
-  id: '/teams/',
-  path: '/teams/',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const SkillsIndexRoute = SkillsIndexRouteImport.update({
-  id: '/skills/',
-  path: '/skills/',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const ConfigIndexRoute = ConfigIndexRouteImport.update({
-  id: '/config/',
-  path: '/config/',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const AttentionIndexRoute = AttentionIndexRouteImport.update({
-  id: '/attention/',
-  path: '/attention/',
+const WelcomeRoute = WelcomeRouteImport.update({
+  id: '/welcome',
+  path: '/welcome',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AgentsIndexRoute = AgentsIndexRouteImport.update({
@@ -83,29 +53,19 @@ const AgentsIndexRoute = AgentsIndexRouteImport.update({
   path: '/agents/',
   getParentRoute: () => rootRouteImport,
 } as any)
-const ConfigToolsRoute = ConfigToolsRouteImport.update({
-  id: '/config/tools',
-  path: '/config/tools',
+const ApiSplatRoute = ApiSplatRouteImport.update({
+  id: '/api/$',
+  path: '/api/$',
   getParentRoute: () => rootRouteImport,
 } as any)
-const ConfigTelegramRoute = ConfigTelegramRouteImport.update({
-  id: '/config/telegram',
-  path: '/config/telegram',
+const AttentionIndexRoute = AttentionIndexRouteImport.update({
+  id: '/attention/',
+  path: '/attention/',
   getParentRoute: () => rootRouteImport,
 } as any)
-const ConfigSystemRoute = ConfigSystemRouteImport.update({
-  id: '/config/system',
-  path: '/config/system',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const ConfigMcpRoute = ConfigMcpRouteImport.update({
-  id: '/config/mcp',
-  path: '/config/mcp',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const ConfigAccessRoute = ConfigAccessRouteImport.update({
-  id: '/config/access',
-  path: '/config/access',
+const ConfigIndexRoute = ConfigIndexRouteImport.update({
+  id: '/config/',
+  path: '/config/',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ConfigAboutYouRoute = ConfigAboutYouRouteImport.update({
@@ -113,14 +73,49 @@ const ConfigAboutYouRoute = ConfigAboutYouRouteImport.update({
   path: '/config/about-you',
   getParentRoute: () => rootRouteImport,
 } as any)
-const ApiSplatRoute = ApiSplatRouteImport.update({
-  id: '/api/$',
-  path: '/api/$',
+const ConfigAccessRoute = ConfigAccessRouteImport.update({
+  id: '/config/access',
+  path: '/config/access',
   getParentRoute: () => rootRouteImport,
 } as any)
-const TemplatesTeamsIndexRoute = TemplatesTeamsIndexRouteImport.update({
-  id: '/templates/teams/',
-  path: '/templates/teams/',
+const ConfigMcpRoute = ConfigMcpRouteImport.update({
+  id: '/config/mcp',
+  path: '/config/mcp',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ConfigSystemRoute = ConfigSystemRouteImport.update({
+  id: '/config/system',
+  path: '/config/system',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ConfigTelegramRoute = ConfigTelegramRouteImport.update({
+  id: '/config/telegram',
+  path: '/config/telegram',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ConfigToolsRoute = ConfigToolsRouteImport.update({
+  id: '/config/tools',
+  path: '/config/tools',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SkillsIndexRoute = SkillsIndexRouteImport.update({
+  id: '/skills/',
+  path: '/skills/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const TeamsIndexRoute = TeamsIndexRouteImport.update({
+  id: '/teams/',
+  path: '/teams/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const TemplatesIndexRoute = TemplatesIndexRouteImport.update({
+  id: '/templates/',
+  path: '/templates/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const UsageIndexRoute = UsageIndexRouteImport.update({
+  id: '/usage/',
+  path: '/usage/',
   getParentRoute: () => rootRouteImport,
 } as any)
 const TemplatesAgentsIndexRoute = TemplatesAgentsIndexRouteImport.update({
@@ -128,9 +123,9 @@ const TemplatesAgentsIndexRoute = TemplatesAgentsIndexRouteImport.update({
   path: '/templates/agents/',
   getParentRoute: () => rootRouteImport,
 } as any)
-const TemplatesTeamsIdIndexRoute = TemplatesTeamsIdIndexRouteImport.update({
-  id: '/templates/teams/$id/',
-  path: '/templates/teams/$id/',
+const TemplatesTeamsIndexRoute = TemplatesTeamsIndexRouteImport.update({
+  id: '/templates/teams/',
+  path: '/templates/teams/',
   getParentRoute: () => rootRouteImport,
 } as any)
 const TemplatesAgentsIdIndexRoute = TemplatesAgentsIdIndexRouteImport.update({
@@ -138,16 +133,21 @@ const TemplatesAgentsIdIndexRoute = TemplatesAgentsIdIndexRouteImport.update({
   path: '/templates/agents/$id/',
   getParentRoute: () => rootRouteImport,
 } as any)
-const TemplatesTeamsFromTeamIdRoute =
-  TemplatesTeamsFromTeamIdRouteImport.update({
-    id: '/templates/teams/from/$teamId',
-    path: '/templates/teams/from/$teamId',
-    getParentRoute: () => rootRouteImport,
-  } as any)
 const TemplatesAgentsFromAgentIdRoute =
   TemplatesAgentsFromAgentIdRouteImport.update({
     id: '/templates/agents/from/$agentId',
     path: '/templates/agents/from/$agentId',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const TemplatesTeamsIdIndexRoute = TemplatesTeamsIdIndexRouteImport.update({
+  id: '/templates/teams/$id/',
+  path: '/templates/teams/$id/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const TemplatesTeamsFromTeamIdRoute =
+  TemplatesTeamsFromTeamIdRouteImport.update({
+    id: '/templates/teams/from/$teamId',
+    path: '/templates/teams/from/$teamId',
     getParentRoute: () => rootRouteImport,
   } as any)
 
@@ -333,11 +333,11 @@ export interface RootRouteChildren {
 
 declare module '@tanstack/react-router' {
   interface FileRoutesByPath {
-    '/welcome': {
-      id: '/welcome'
-      path: '/welcome'
-      fullPath: '/welcome'
-      preLoaderRoute: typeof WelcomeRouteImport
+    '/': {
+      id: '/'
+      path: '/'
+      fullPath: '/'
+      preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/login': {
@@ -347,53 +347,11 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof LoginRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/': {
-      id: '/'
-      path: '/'
-      fullPath: '/'
-      preLoaderRoute: typeof IndexRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/usage/': {
-      id: '/usage/'
-      path: '/usage'
-      fullPath: '/usage/'
-      preLoaderRoute: typeof UsageIndexRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/templates/': {
-      id: '/templates/'
-      path: '/templates'
-      fullPath: '/templates/'
-      preLoaderRoute: typeof TemplatesIndexRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/teams/': {
-      id: '/teams/'
-      path: '/teams'
-      fullPath: '/teams/'
-      preLoaderRoute: typeof TeamsIndexRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/skills/': {
-      id: '/skills/'
-      path: '/skills'
-      fullPath: '/skills/'
-      preLoaderRoute: typeof SkillsIndexRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/config/': {
-      id: '/config/'
-      path: '/config'
-      fullPath: '/config/'
-      preLoaderRoute: typeof ConfigIndexRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/attention/': {
-      id: '/attention/'
-      path: '/attention'
-      fullPath: '/attention/'
-      preLoaderRoute: typeof AttentionIndexRouteImport
+    '/welcome': {
+      id: '/welcome'
+      path: '/welcome'
+      fullPath: '/welcome'
+      preLoaderRoute: typeof WelcomeRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/agents/': {
@@ -403,39 +361,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AgentsIndexRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/config/tools': {
-      id: '/config/tools'
-      path: '/config/tools'
-      fullPath: '/config/tools'
-      preLoaderRoute: typeof ConfigToolsRouteImport
+    '/api/$': {
+      id: '/api/$'
+      path: '/api/$'
+      fullPath: '/api/$'
+      preLoaderRoute: typeof ApiSplatRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/config/telegram': {
-      id: '/config/telegram'
-      path: '/config/telegram'
-      fullPath: '/config/telegram'
-      preLoaderRoute: typeof ConfigTelegramRouteImport
+    '/attention/': {
+      id: '/attention/'
+      path: '/attention'
+      fullPath: '/attention/'
+      preLoaderRoute: typeof AttentionIndexRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/config/system': {
-      id: '/config/system'
-      path: '/config/system'
-      fullPath: '/config/system'
-      preLoaderRoute: typeof ConfigSystemRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/config/mcp': {
-      id: '/config/mcp'
-      path: '/config/mcp'
-      fullPath: '/config/mcp'
-      preLoaderRoute: typeof ConfigMcpRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/config/access': {
-      id: '/config/access'
-      path: '/config/access'
-      fullPath: '/config/access'
-      preLoaderRoute: typeof ConfigAccessRouteImport
+    '/config/': {
+      id: '/config/'
+      path: '/config'
+      fullPath: '/config/'
+      preLoaderRoute: typeof ConfigIndexRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/config/about-you': {
@@ -445,18 +389,67 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ConfigAboutYouRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/api/$': {
-      id: '/api/$'
-      path: '/api/$'
-      fullPath: '/api/$'
-      preLoaderRoute: typeof ApiSplatRouteImport
+    '/config/access': {
+      id: '/config/access'
+      path: '/config/access'
+      fullPath: '/config/access'
+      preLoaderRoute: typeof ConfigAccessRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/templates/teams/': {
-      id: '/templates/teams/'
-      path: '/templates/teams'
-      fullPath: '/templates/teams/'
-      preLoaderRoute: typeof TemplatesTeamsIndexRouteImport
+    '/config/mcp': {
+      id: '/config/mcp'
+      path: '/config/mcp'
+      fullPath: '/config/mcp'
+      preLoaderRoute: typeof ConfigMcpRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/config/system': {
+      id: '/config/system'
+      path: '/config/system'
+      fullPath: '/config/system'
+      preLoaderRoute: typeof ConfigSystemRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/config/telegram': {
+      id: '/config/telegram'
+      path: '/config/telegram'
+      fullPath: '/config/telegram'
+      preLoaderRoute: typeof ConfigTelegramRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/config/tools': {
+      id: '/config/tools'
+      path: '/config/tools'
+      fullPath: '/config/tools'
+      preLoaderRoute: typeof ConfigToolsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/skills/': {
+      id: '/skills/'
+      path: '/skills'
+      fullPath: '/skills/'
+      preLoaderRoute: typeof SkillsIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/teams/': {
+      id: '/teams/'
+      path: '/teams'
+      fullPath: '/teams/'
+      preLoaderRoute: typeof TeamsIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/templates/': {
+      id: '/templates/'
+      path: '/templates'
+      fullPath: '/templates/'
+      preLoaderRoute: typeof TemplatesIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/usage/': {
+      id: '/usage/'
+      path: '/usage'
+      fullPath: '/usage/'
+      preLoaderRoute: typeof UsageIndexRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/templates/agents/': {
@@ -466,11 +459,11 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof TemplatesAgentsIndexRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/templates/teams/$id/': {
-      id: '/templates/teams/$id/'
-      path: '/templates/teams/$id'
-      fullPath: '/templates/teams/$id/'
-      preLoaderRoute: typeof TemplatesTeamsIdIndexRouteImport
+    '/templates/teams/': {
+      id: '/templates/teams/'
+      path: '/templates/teams'
+      fullPath: '/templates/teams/'
+      preLoaderRoute: typeof TemplatesTeamsIndexRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/templates/agents/$id/': {
@@ -480,18 +473,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof TemplatesAgentsIdIndexRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/templates/teams/from/$teamId': {
-      id: '/templates/teams/from/$teamId'
-      path: '/templates/teams/from/$teamId'
-      fullPath: '/templates/teams/from/$teamId'
-      preLoaderRoute: typeof TemplatesTeamsFromTeamIdRouteImport
-      parentRoute: typeof rootRouteImport
-    }
     '/templates/agents/from/$agentId': {
       id: '/templates/agents/from/$agentId'
       path: '/templates/agents/from/$agentId'
       fullPath: '/templates/agents/from/$agentId'
       preLoaderRoute: typeof TemplatesAgentsFromAgentIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/templates/teams/$id/': {
+      id: '/templates/teams/$id/'
+      path: '/templates/teams/$id'
+      fullPath: '/templates/teams/$id/'
+      preLoaderRoute: typeof TemplatesTeamsIdIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/templates/teams/from/$teamId': {
+      id: '/templates/teams/from/$teamId'
+      path: '/templates/teams/from/$teamId'
+      fullPath: '/templates/teams/from/$teamId'
+      preLoaderRoute: typeof TemplatesTeamsFromTeamIdRouteImport
       parentRoute: typeof rootRouteImport
     }
   }

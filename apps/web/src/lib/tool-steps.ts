@@ -283,7 +283,10 @@ export function describeStep(tool: string, args: Record<string, unknown> | null)
         verb: 'Looked at',
         target: (() => {
           const count = ['paths', 'urls', 'results']
-            .map((key) => (Array.isArray(args?.[key]) ? (args?.[key] as unknown[]).length : 0))
+            .map((key) => {
+              const given = args?.[key]
+              return Array.isArray(given) ? given.length : 0
+            })
             .reduce((a, b) => a + b, 0)
           return count === 1 ? 'a picture' : `${count} pictures`
         })(),

@@ -198,7 +198,9 @@ describe('mirrorAgentTurnFrame', () => {
     })
     expect(sends.length).toBe(1)
     expect(sends[0]?.text).toBe('hello world')
-    expect((sends[0]?.opts as { message_thread_id?: number }).message_thread_id).toBe(42)
+    expect((sends[0]?.opts as { message_thread_id?: number } | undefined)?.message_thread_id).toBe(
+      42,
+    )
   })
 
   test('assistant_message Markdown is converted to Telegram HTML with parse_mode', async () => {
@@ -213,7 +215,7 @@ describe('mirrorAgentTurnFrame', () => {
     })
     expect(sends.length).toBe(1)
     expect(sends[0]?.text).toBe('▎ <b>Title</b>\n\n<b>bold</b> and <code>code</code>')
-    expect((sends[0]?.opts as { parse_mode?: string }).parse_mode).toBe('HTML')
+    expect((sends[0]?.opts as { parse_mode?: string } | undefined)?.parse_mode).toBe('HTML')
   })
 
   test('errors/tool lines are NOT HTML — sent as plain text, no parse_mode', async () => {
@@ -228,7 +230,7 @@ describe('mirrorAgentTurnFrame', () => {
     })
     expect(sends.length).toBe(1)
     expect(sends[0]?.text).toBe('❌ Error: boom <not a tag>')
-    expect((sends[0]?.opts as { parse_mode?: string }).parse_mode).toBeUndefined()
+    expect((sends[0]?.opts as { parse_mode?: string } | undefined)?.parse_mode).toBeUndefined()
 
     // A reply the provider refused: who did not reply and why, the same for every provider.
     await mirrorAgentTurnFrame(a.id, {
@@ -275,7 +277,7 @@ describe('mirrorAgentTurnFrame', () => {
     expect(calls).toBe(2)
     expect(sends.length).toBe(1)
     expect(sends[0]?.text).toBe('hi there')
-    expect((sends[0]?.opts as { parse_mode?: string }).parse_mode).toBeUndefined()
+    expect((sends[0]?.opts as { parse_mode?: string } | undefined)?.parse_mode).toBeUndefined()
   })
 
   test('minimal mode: tool_call / tool_result do NOT mirror', async () => {
@@ -318,8 +320,10 @@ describe('mirrorAgentTurnFrame', () => {
     })
     // Photo sent into the topic with the result as caption; no text message.
     expect(photos.length).toBe(1)
-    expect((photos[0]?.opts as { message_thread_id?: number }).message_thread_id).toBe(42)
-    expect((photos[0]?.opts as { caption?: string }).caption).toBe(
+    expect((photos[0]?.opts as { message_thread_id?: number } | undefined)?.message_thread_id).toBe(
+      42,
+    )
+    expect((photos[0]?.opts as { caption?: string } | undefined)?.caption).toBe(
       'Screenshot of https://example.com',
     )
     expect(sends.length).toBe(0)
@@ -341,7 +345,7 @@ describe('mirrorAgentTurnFrame', () => {
         images: [{ data: Buffer.from('png').toString('base64'), mimeType: 'image/png' }],
       },
     })
-    expect((photos[0]?.opts as { caption?: string }).caption).toBe(
+    expect((photos[0]?.opts as { caption?: string } | undefined)?.caption).toBe(
       'Screenshot of https://example.com',
     )
   })
@@ -371,8 +375,10 @@ describe('mirrorAgentTurnFrame', () => {
       },
     })
     expect(documents.length).toBe(1)
-    expect((documents[0]?.opts as { caption?: string }).caption).toBe('report.pdf')
-    expect((documents[0]?.opts as { message_thread_id?: number }).message_thread_id).toBe(42)
+    expect((documents[0]?.opts as { caption?: string } | undefined)?.caption).toBe('report.pdf')
+    expect(
+      (documents[0]?.opts as { message_thread_id?: number } | undefined)?.message_thread_id,
+    ).toBe(42)
     expect(sends.length).toBe(0)
   })
 
@@ -720,7 +726,9 @@ describe('mirrorTypingStart / mirrorTypingStop', () => {
       // Immediate first fire.
       expect(typings.length).toBe(1)
       expect(typings[0]?.action).toBe('typing')
-      expect((typings[0]?.opts as { message_thread_id?: number }).message_thread_id).toBe(42)
+      expect(
+        (typings[0]?.opts as { message_thread_id?: number } | undefined)?.message_thread_id,
+      ).toBe(42)
 
       // Advance ~5s — second fire lands.
       await vi.advanceTimersByTimeAsync(4_500)

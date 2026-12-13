@@ -1,3 +1,5 @@
+import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import type {
   ConnectProviderResponse,
   LocalProvidersResponse,
@@ -22,7 +24,7 @@ import {
 } from '../../src/core/index.ts'
 import { readModelWindows } from '../../src/core/model-windows.ts'
 import { readProviderChecks } from '../../src/core/provider-checks.ts'
-import { PROVIDERS } from '../../src/core/providers.ts'
+import { PI_DEFAULT_MODELS, PROVIDERS, suggestedModels } from '../../src/core/providers.ts'
 import { configRouter } from '../../src/routes/config.ts'
 import { saveLoginCredentials } from '../../src/runtime/auth/openai-codex.ts'
 import { listCatalogModelsSync } from '../../src/runtime/providers/catalog.ts'
@@ -215,12 +217,20 @@ test('a server that is off, and a missing key, are said in plain words', async (
     failure: { kind: 'model', title: 'Ollama lists no models' },
   })
   expect((await provider('ollama')).enabled).toBe(false)
-  // A hosted provider without suggestions needs its models named, and is not asked for a list.
-  expect(await connect('mistral', { fields: { MISTRAL_API_KEY: 'made-up' } })).toMatchObject({
+  // A hosted provider given no model has nothing to ask, and is not asked for a list.
+  const noModel = await connect('mistral', { fields: { MISTRAL_API_KEY: 'made-up' }, models: [] })
+  expect(noModel).toMatchObject({
     connected: false,
     failure: { kind: 'model', title: 'No chat model was chosen for Mistral' },
   })
   expect(openSecrets(env.db, 'test-only').get('MISTRAL_API_KEY')).toBeUndefined()
+  // Given none at all, it takes Pi's default for it (saved here without a test: nothing is sent).
+  const piDefault = await connect('mistral', {
+    fields: { MISTRAL_API_KEY: 'made-up' },
+    test: false,
+  })
+  expect(piDefault).toMatchObject({ connected: true, check: null })
+  expect((await provider('mistral')).models).toEqual([PI_DEFAULT_MODELS.mistral])
   // Saving without a test stays possible with no model.
   const unasked = await connect('ollama', { fields: { OLLAMA_URL: empty }, test: false })
   expect(unasked).toMatchObject({ connected: true, check: null })
@@ -393,9 +403,12 @@ test('the catalog carries names, sizes and prices; a local server lists what it 
     name: 'Claude Fable 5.2',
     images: true,
     reasoning: true,
-    suggested: true,
     selected: false,
   })
+  // Pi's own default for the provider is the one suggested.
+  expect(anthropic.models.filter((model) => model.suggested).map((model) => model.id)).toEqual([
+    PI_DEFAULT_MODELS.anthropic,
+  ])
   expect(fable?.contextWindow).toBeGreaterThan(100_000)
   expect(fable?.price?.output).toBeGreaterThan(fable?.price?.input ?? 0)
   // A dated copy is marked, and its undated twin loses Pi's "(latest)".
@@ -671,12 +684,24 @@ test('every provider has a group; suggested models exist in the bundled catalog'
   ])
   expect(providers.every((entry) => !entry.listed && entry.state === 'off')).toBe(true)
   expect(providers.find((entry) => entry.id === 'openai-codex')?.connect).toBe('signin')
-  // Fails after a Pi upgrade that drops a suggested model: choose its successor in providers.ts.
+  // Every hosted chat provider suggests a model of its own catalog: Pi's default for it.
   for (const entry of PROVIDERS) {
-    const catalog = listCatalogModelsSync(entry.id)
-    expect(
-      (entry.suggested ?? []).filter((model) => !catalog.includes(model)),
-      `suggested models of ${entry.id}`,
-    ).toEqual([])
+    if (entry.local || entry.media) continue
+    const suggested = suggestedModels(entry)
+    expect(suggested, `suggested model of ${entry.id}`).toHaveLength(1)
+    expect(listCatalogModelsSync(entry.id), `catalog of ${entry.id}`).toContain(suggested[0])
   }
+})
+
+test("the suggested models are Pi's own defaults, copied as they are", async () => {
+  // pi-coding-agent does not export its table: it is read from the file that holds it. A Pi
+  // upgrade that changes a default fails here: copy the new table into PI_DEFAULT_MODELS.
+  const file = join(
+    import.meta.dirname,
+    '../../node_modules/@earendil-works/pi-coding-agent/dist/core/model-resolver.js',
+  )
+  const { defaultModelPerProvider } = (await import(pathToFileURL(file).href)) as {
+    defaultModelPerProvider: Record<string, string>
+  }
+  expect(PI_DEFAULT_MODELS).toEqual(defaultModelPerProvider)
 })

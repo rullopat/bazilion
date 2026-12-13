@@ -39,26 +39,26 @@ async function childOutput(mode: string) {
   }
 }
 
-test.each([
-  'done',
-  'fatal',
-  'cancel',
-])('bounded output drain preserves large %s frames with a slow reader', async (mode) => {
-  const result = await childOutput(mode)
-  expect(result.code).toBe(mode === 'fatal' ? 1 : 0)
-  const frames = result.text
-    .trim()
-    .split('\n')
-    .map((line) => JSON.parse(line))
-  if (mode === 'done')
-    expect(frames).toEqual([{ kind: 'done', messages: [{ role: 'assistant', content }] }])
-  else if (mode === 'fatal') expect(frames).toEqual([{ kind: 'fatal', error: content }])
-  else
-    expect(frames).toEqual([
-      { kind: 'event', event: { type: 'assistant_delta', delta: content } },
-      { kind: 'event', event: { type: 'error', error: 'cancelled' } },
-    ])
-}, 12_000)
+test.each(['done', 'fatal', 'cancel'])(
+  'bounded output drain preserves large %s frames with a slow reader',
+  async (mode) => {
+    const result = await childOutput(mode)
+    expect(result.code).toBe(mode === 'fatal' ? 1 : 0)
+    const frames = result.text
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line))
+    if (mode === 'done')
+      expect(frames).toEqual([{ kind: 'done', messages: [{ role: 'assistant', content }] }])
+    else if (mode === 'fatal') expect(frames).toEqual([{ kind: 'fatal', error: content }])
+    else
+      expect(frames).toEqual([
+        { kind: 'event', event: { type: 'assistant_delta', delta: content } },
+        { kind: 'event', event: { type: 'error', error: 'cancelled' } },
+      ])
+  },
+  12_000,
+)
 
 test('a blocked protocol reader cannot pin the worker or produce a successful exit', async () => {
   const result = await childOutput('blocked')

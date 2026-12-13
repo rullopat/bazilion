@@ -201,9 +201,11 @@ test('browser_tabs addresses tabs by id, not by position', () => {
   const tabs = browserTools({ invoke: async () => [] }, 'a').find(
     (tool) => tool.def.name === 'browser_tabs',
   )
-  const props = (tabs?.def.parameters as { properties: Record<string, unknown> }).properties
-  expect(props.index).toBeUndefined()
-  expect(props.tabId).toBeDefined()
+  const props = (tabs?.def.parameters as { properties: Record<string, unknown> } | undefined)
+    ?.properties
+  expect(props).toBeDefined()
+  expect(props?.index).toBeUndefined()
+  expect(props?.tabId).toBeDefined()
 })
 
 describe('the browser guide comes with the browser tools', () => {
@@ -260,6 +262,7 @@ describe('the browser guide comes with the browser tools', () => {
         id: 'team-1',
         name: 'Team One',
         path: teamDir,
+        memoryPath: join(teamDir, '..', 'memory'),
         userMd: '',
         telegramTopicNameFormat: null,
         policyMode: 'open',
@@ -340,7 +343,11 @@ describe('the browser guide comes with the browser tools', () => {
       expect(result?.content).toEqual([{ type: 'text', text: 'given' }])
       const [call] = calls
       expect(call?.action).toBe('upload')
-      const { ref, files, folder } = call?.args as { ref: string; files: string[]; folder: string }
+      const { ref, files, folder } = (call?.args ?? {}) as {
+        ref: string
+        files: string[]
+        folder: string
+      }
       expect(ref).toBe('e3')
       expect(dirname(folder)).toBe(paths.browserUploadsDir)
       expect(files.map((file) => basename(file))).toEqual(['report.txt'])
@@ -397,7 +404,11 @@ describe('browser_upload', () => {
     const [call] = calls
     expect(call?.agentId).toBe('agent-1')
     expect(call?.action).toBe('upload')
-    const { ref, files, folder } = call?.args as { ref: string; files: string[]; folder: string }
+    const { ref, files, folder } = (call?.args ?? {}) as {
+      ref: string
+      files: string[]
+      folder: string
+    }
     expect(ref).toBe('e7')
     expect(dirname(folder)).toBe(dir)
     // Named after the process that made it: the daemon finds what an ended worker left by it.

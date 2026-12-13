@@ -11,6 +11,8 @@ export interface Team {
   id: string
   name: string
   path: string
+  /** Its memory: the notes its Agents keep with the memory tools, in the home, not in `path`. */
+  memoryPath: string
   /**
    * The Team's own notes about the human: what holds in this Team only. In the system prompt of
    * its Agents, who keep it with the human; never a file on disk.

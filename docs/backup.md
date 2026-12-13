@@ -17,11 +17,12 @@ so.
 
 The backup works while the daemon runs: the archive is a tar.gz of the home around an online,
 integrity-checked SQLite snapshot, with the `auth.json` that snapshot goes with (the bootstrap
-token may be replaced while the archive is still being read). Left out: browser profiles (they hold site logins), the qmd
-search indexes (rebuilt from the memory notes), the databases kept from before upgrades
-(`upgrades/`), the requests to the model [Developer tools](developer-tools.md) recorded
-(`agents/<id>/requests/`) and the pidfile. A Team registered with `--link`
-is archived as the link only, not the project it points to: back that up yourself.
+token may be replaced while the archive is still being read). Every Team's memory notes are in
+it (`memory/`). Left out: browser profiles (they hold site logins), the qmd search indexes
+(rebuilt from the memory notes), the databases kept from before upgrades (`upgrades/`), the
+requests to the model [Developer tools](developer-tools.md) recorded (`agents/<id>/requests/`)
+and the pidfile. A Team registered with `--link` is archived as the link only, not the project it
+points to: back that up yourself.
 
 Without `--recipient` the archive is plaintext and holds every stored credential, together with
 the `auth.json` that decrypts them. The CLI refuses to overwrite a file or to write inside the
@@ -102,10 +103,10 @@ bazilion uninstall --yes --all    # also delete installed skills, then the empti
 ```
 
 The reset deletes `bazilion.db` (and its journals), `auth.json`, `profiles/`, `agents/`, `teams/`,
-`browsers/`, `upgrades/` and `chrome-extension/`, and keeps `skills/`; the next `bazilion serve`
-bootstraps a fresh home. `--all` also deletes `skills/` and then the home directory, unless it
-holds files Bazilion does not manage (they are listed and kept) or `BAZILION_HOME` is a symlink to
-it.
+`memory/`, `results/`, `browsers/`, `upgrades/` and `chrome-extension/`, and keeps `skills/`; the
+next `bazilion serve` bootstraps a fresh home. `--all` also deletes `skills/` and then the home
+directory, unless it holds files Bazilion does not manage (they are listed and kept) or
+`BAZILION_HOME` is a symlink to it.
 
 Uninstall refuses while the daemon runs, refuses your home directory itself, and refuses a
 directory without `bazilion.db` that holds other files. Linked Team slots are unlinked; the

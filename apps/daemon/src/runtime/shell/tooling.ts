@@ -30,7 +30,7 @@ import { resolveShellSecurityConfig, type ShellSecurityConfig } from './security
 const HOST_FILE_TOOL_NAMES = ['read', 'edit', 'write', 'grep', 'find', 'ls'] as const
 
 export const SANDBOX_INPUTS_DIR = '/inputs'
-const SANDBOX_MEMORY_DIR = `${CONTAINER_WORKSPACE}/memory`
+export const SANDBOX_MEMORY_DIR = '/memory'
 
 /** One turn's Docker settings, chosen by the daemon from the Team defaults. */
 export interface DockerTurn {
@@ -48,6 +48,8 @@ export interface SessionShellToolOptions {
   containerPrefix?: string
   /** Agent-private uploaded files, mounted read-only at /inputs when present. */
   inputsDir?: string
+  /** The Team's memory (`Team.memoryPath`), mounted read-only at /memory. */
+  memoryDir?: string
   /** Attached skill directories, each mounted read-only at its /skills path. */
   skillMounts?: readonly DockerMount[]
   /** Turn-scoped dangerous-command approval bridge. Omit to deny risky commands. */
@@ -87,14 +89,15 @@ export interface SessionShellTools {
 
 /**
  * The container one command (or background job) of a Docker turn runs in: the Team workspace at
- * /workspace, its memory/ read-only, uploads at /inputs and skills under /skills. Evaluated when
- * it is used, so the mounts are checked then.
+ * /workspace, its memory at /memory read-only, uploads at /inputs and skills under /skills.
+ * Evaluated when it is used, so the mounts are checked then.
  */
 export function buildDockerSandbox(
   cwd: string,
   turn: DockerTurn,
   mounts: {
     inputsDir?: string
+    memoryDir?: string
     skillMounts?: readonly DockerMount[]
     secretEnv?: Readonly<Record<string, string>>
   } = {},
@@ -105,14 +108,16 @@ export function buildDockerSandbox(
     !statSync(join(workspace, turn.cwd), { throwIfNoEntry: false })?.isDirectory()
   )
     throw new Error(`Working directory does not exist: ${containerWorkdir(turn.cwd)}`)
-  // The memory store is always mounted read-only, so a command cannot create it either.
-  mkdirSync(join(workspace, 'memory'), { recursive: true })
+  // The memory store is made when missing, so that it is always there to mount.
+  if (mounts.memoryDir) mkdirSync(mounts.memoryDir, { recursive: true })
   return {
     image: turn.image,
     workspace,
     workdir: containerWorkdir(turn.cwd),
     readOnlyMounts: [
-      readOnlyMount(join(workspace, 'memory'), SANDBOX_MEMORY_DIR, workspace),
+      ...(mounts.memoryDir
+        ? [readOnlyMount(mounts.memoryDir, SANDBOX_MEMORY_DIR, dirname(mounts.memoryDir))]
+        : []),
       ...(mounts.inputsDir && existsSync(mounts.inputsDir)
         ? [readOnlyMount(mounts.inputsDir, SANDBOX_INPUTS_DIR, dirname(mounts.inputsDir))]
         : []),
@@ -260,7 +265,7 @@ export function createSessionShellTools(
   const bash = defineTool({
     ...base,
     label: 'bash (Docker sandbox)',
-    description: `${base.description} Each command runs in a fresh network-disabled Docker container. The Team workspace is ${CONTAINER_WORKSPACE} (memory/ is read-only), uploaded files are under ${SANDBOX_INPUTS_DIR} and attached skills under /skills, all read-only; the rest of the filesystem is read-only except /tmp, which does not persist. Host files and credentials are unavailable.`,
+    description: `${base.description} Each command runs in a fresh network-disabled Docker container. The Team workspace is ${CONTAINER_WORKSPACE}; the Team's memory notes are under ${SANDBOX_MEMORY_DIR}, uploaded files under ${SANDBOX_INPUTS_DIR} and attached skills under /skills, all read-only; the rest of the filesystem is read-only except /tmp, which does not persist. Host files and credentials are unavailable.`,
   })
   // The file tools reach what commands see: the same mounts, checked at each use.
   const containerPaths = () => {

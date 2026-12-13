@@ -881,7 +881,7 @@ describe.skipIf(!available)("agents in the operator's Chrome, through the extens
     await closeBrowserSession('ext-dl')
   })
 
-  test('Bazilion stopped mid-call while Chrome stays open: the tabs stay, and the extension comes back by itself', {
+  test("Bazilion stopped mid-call while Chrome stays open: the agent's tabs close, and the extension comes back by itself", {
     timeout: 60_000,
   }, async () => {
     const helper = 'helper-1'
@@ -915,8 +915,8 @@ describe.skipIf(!available)("agents in the operator's Chrome, through the extens
     await settled(() => expect(resources().attached.get('ext-restart')?.busy).toBe(2))
     try {
       // The daemon stops, as it does (index.ts, lib/daemon-stop.ts): its turns, then its
-      // resources, then its server. The Agent's tabs are not closed, those of the calls cut short
-      // neither: the extension lets go of them, and they stay open as the operator's.
+      // resources, then its server. The Agent's tabs close, those of the calls cut short too:
+      // left open, nobody would ever close them.
       await stopDaemonWork(paths)
       for (const call of waiting) await expect(call).rejects.toThrow()
     } finally {
@@ -924,31 +924,37 @@ describe.skipIf(!available)("agents in the operator's Chrome, through the extens
     }
     await closeServer(server)
     expect(resources().attached.has('ext-restart')).toBe(false)
-    expect(await allTabs()).toEqual(
-      expect.arrayContaining([`${origin.origin}/agent-before`, `${origin.origin}/agent-helper`]),
-    )
+    expect(await allTabs()).toEqual([`${origin.origin}/operator-tab`])
 
     // And starts again on the same port: nothing is asked of the operator.
     server = await daemonServer(() => key, port)
-    // The tab was let go of: no debugger is attached to any tab.
-    await vi.waitFor(
-      async () =>
-        expect(
-          await inExtension(
-            "chrome.debugger.getTargets().then((targets) => targets.filter((target) => target.type === 'page' && target.attached).length)",
-          ),
-        ).toBe(0),
-      { timeout: 10_000 },
-    )
-    expect(await allTabs()).toEqual(
-      expect.arrayContaining([`${origin.origin}/agent-before`, `${origin.origin}/agent-helper`]),
-    )
     await vi.waitFor(() => expect(extensionState().connected).toBe(true), { timeout: 30_000 })
     await run('ext-restart', 'navigate', { url: `${origin.origin}/agent-after` })
     const tabs = textOf(await run('ext-restart', 'tabs', { op: 'list' }))
     expect(tabs).toContain('/agent-after')
     expect(tabs).not.toContain('/agent-before')
     await closeBrowserSession('ext-restart')
+  })
+
+  test("Bazilion's link to Chrome lost while it keeps running: the agent's tabs close, and the next call opens one again", {
+    timeout: 60_000,
+  }, async () => {
+    await run('ext-lost', 'navigate', { url: `${origin.origin}/agent-before` })
+    // The link ends, as after the computer slept, with the daemon's sessions still there. Nobody
+    // closes the tab from Bazilion's side: the extension does, as no Bazilion gets it back.
+    closeExtensionLink()
+    await settled(async () => expect(await allTabs()).toEqual([`${origin.origin}/operator-tab`]))
+
+    // Bazilion takes the extension's next try (the link above took no other).
+    await closeServer(server)
+    server = await daemonServer(() => key, port)
+    await vi.waitFor(() => expect(extensionState().connected).toBe(true), { timeout: 30_000 })
+    await run('ext-lost', 'navigate', { url: `${origin.origin}/agent-after` })
+    const tabs = textOf(await run('ext-lost', 'tabs', { op: 'list' }))
+    expect(tabs).toContain('/agent-after')
+    expect(tabs).not.toContain('/agent-before')
+    await closeBrowserSession('ext-lost')
+    expect(await allTabs()).toEqual([`${origin.origin}/operator-tab`])
   })
 
   test('Chrome restarted while Bazilion keeps running: the extension comes back by itself', {

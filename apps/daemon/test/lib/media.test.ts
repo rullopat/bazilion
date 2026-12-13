@@ -370,7 +370,7 @@ test('transcripts come with their lines and times where the model gives them', a
   expect(
     timedText(await transcribeAudio(whisper, audio, { fetchImpl: groq.fetch, timed: true })),
   ).toBe('[1:02:05] Hi')
-  expect((groq.sent[0]?.body as FormData).get('response_format')).toBe('verbose_json')
+  expect((groq.sent[0]?.body as FormData | undefined)?.get('response_format')).toBe('verbose_json')
 
   const failing = network([
     [

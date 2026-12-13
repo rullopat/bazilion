@@ -20,7 +20,8 @@ test('team add + list + rm (slug-only, real dir under teams/)', async () => {
   const slot = join(server.home, 'teams', 'shared1')
   expect(existsSync(slot)).toBe(true)
   expect(lstatSync(slot).isSymbolicLink()).toBe(false)
-  expect(existsSync(join(slot, 'memory'))).toBe(true)
+  const memory = join(server.home, 'memory', 'shared1')
+  expect(existsSync(memory)).toBe(true)
 
   r = await server.cli(['team', 'list'])
   expect(r.stdout).toContain('shared1')
@@ -28,6 +29,8 @@ test('team add + list + rm (slug-only, real dir under teams/)', async () => {
 
   r = await server.cli(['team', 'rm', 'shared1', '--yes'])
   expect(r.exitCode).toBe(0)
+  // Its memory goes with it.
+  expect(existsSync(memory)).toBe(false)
 
   r = await server.cli(['team', 'list'])
   // Auto-seeded 'default' team from the fixture stays; only the removed one is gone.

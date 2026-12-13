@@ -1,8 +1,19 @@
-import { existsSync, lstatSync, mkdtempSync, symlinkSync } from 'node:fs'
+import {
+  chmodSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, test } from 'vitest'
 import * as teamRepo from '../../src/core/repos/teams.ts'
+import { deleteTeam } from '../../src/core/team/delete.ts'
 import { registerTeam } from '../../src/core/team/register.ts'
 import { makeTestEnv, type TestEnv } from './helpers.ts'
 
@@ -21,7 +32,10 @@ test('registerTeam creates a real directory under teams/<slug>/', () => {
   expect(teamRepo.get(env.db, 'g1', env.paths)?.userMd).toBe('')
   expect(existsSync(g.path)).toBe(true)
   expect(lstatSync(g.path).isSymbolicLink()).toBe(false)
-  expect(existsSync(join(g.path, 'memory'))).toBe(true)
+  // Its memory is in the home, not in its folder.
+  expect(g.memoryPath).toBe(join(env.paths.home, 'memory', 'g1'))
+  expect(existsSync(g.memoryPath)).toBe(true)
+  expect(existsSync(join(g.path, 'memory'))).toBe(false)
   // +1 over the auto-seeded test-team from makeTestEnv.
   expect(teamRepo.list(env.db, env.paths).length).toBe(2)
 })
@@ -31,8 +45,9 @@ test('registerTeam with --link materializes the slot as a symlink', () => {
   const g = registerTeam(env.db, { id: 'linked', link: target }, env.paths)
   expect(g.path).toBe(env.paths.teamDir('linked'))
   expect(lstatSync(g.path).isSymbolicLink()).toBe(true)
-  // memory subdir gets created via the symlink — ends up inside the target.
-  expect(existsSync(join(target, 'memory'))).toBe(true)
+  // Nothing of Bazilion's is put in the project: the Team's memory is in the home.
+  expect(readdirSync(target)).toEqual([])
+  expect(existsSync(g.memoryPath)).toBe(true)
 })
 
 test('registerTeam --link fails when target does not exist', () => {
@@ -52,6 +67,42 @@ test('registerTeam refuses if the on-disk slot already exists', () => {
   symlinkSync(env.home, slot, 'dir')
   expect(() => registerTeam(env.db, { id: 'preexisting' }, env.paths)).toThrow(/slot already/)
 })
+
+test('a new Team never starts with the memory another one left, and a deleted one takes its own', () => {
+  const left = env.paths.teamMemoryDir('again')
+  mkdirSync(left, { recursive: true })
+  writeFileSync(join(left, 'old.md'), 'not yours\n')
+  expect(() => registerTeam(env.db, { id: 'again' }, env.paths)).toThrow(/memory already on disk/)
+  expect(existsSync(env.paths.teamDir('again'))).toBe(false)
+
+  const target = mkdtempSync(join(tmpdir(), 'bazilion-link-'))
+  const g = registerTeam(env.db, { id: 'gone', link: target }, env.paths)
+  writeFileSync(join(g.memoryPath, 'note.md'), 'a note\n')
+  writeFileSync(join(target, 'app.txt'), 'the project\n')
+  deleteTeam(env.db, env.paths, 'gone')
+  expect(existsSync(g.memoryPath)).toBe(false)
+  expect(existsSync(g.path)).toBe(false)
+  // The project it was linked to is left as it was.
+  expect(readdirSync(target)).toEqual(['app.txt'])
+})
+
+// Folders cannot refuse a renaming to root.
+test.skipIf(process.getuid?.() === 0)(
+  'a delete that cannot set the memory aside leaves the Team as it was, folder and all',
+  () => {
+    const g = registerTeam(env.db, { id: 'stuck' }, env.paths)
+    writeFileSync(join(g.path, 'work.txt'), 'the work\n')
+    chmodSync(env.paths.memoryDir, 0o555)
+    try {
+      expect(() => deleteTeam(env.db, env.paths, 'stuck')).toThrow()
+    } finally {
+      chmodSync(env.paths.memoryDir, 0o755)
+    }
+    expect(teamRepo.get(env.db, 'stuck', env.paths)).not.toBeNull()
+    expect(readFileSync(join(g.path, 'work.txt'), 'utf8')).toBe('the work\n')
+    expect(existsSync(g.memoryPath)).toBe(true)
+  },
+)
 
 test('registerTeam rejects invalid slug', () => {
   expect(() => registerTeam(env.db, { id: 'Bad Id' }, env.paths)).toThrow(/invalid slug/)

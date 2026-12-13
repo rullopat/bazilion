@@ -324,7 +324,7 @@ agentChatRouter.post('/:id/chat/compact', async (c) => {
     const { db, paths, authToken } = getCtx()
     const resolved = resolveAgent(db, paths, id)
     assertProviderReady(db, authToken, resolved.model)
-    const memory = qmdBackend(join(resolved.team.path, 'memory'))
+    const memory = qmdBackend(resolved.team.memoryPath)
     await memory.init()
     const handle = await createBazilionSession({
       agent: resolved,
@@ -402,7 +402,7 @@ agentChatRouter.get('/:id/chat/context', (c) =>
       agent: resolved,
       paths,
       env,
-      memory: qmdBackend(join(resolved.team.path, 'memory')),
+      memory: qmdBackend(resolved.team.memoryPath),
       messagingHost: createDbMessagingHost(db),
       userMdHost: createDbUserMdHost(db, paths),
       skillHost: { write: reportOnly },

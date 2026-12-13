@@ -662,63 +662,64 @@ test('production gateway preserves streaming, downloads, and uploads while strip
 }, 30_000)
 
 // A GET is the live feed a closed tab held, a POST the answer of a turn it was reading.
-test.each([
-  'GET',
-  'POST',
-])('production gateway propagates a client disconnect to the upstream daemon request, and prints nothing (%s)', async (method) => {
-  const upstream = await startFakeUpstream()
-  const proxy = await startWeb(upstream.url)
-  try {
-    const target = new URL(proxy.url)
-    await new Promise<void>((resolve, reject) => {
-      const req = httpRequest(
-        {
-          hostname: target.hostname,
-          port: target.port,
-          path: '/api/abort',
-          method,
-          headers: { authorization: 'Bearer native-fixture', 'content-type': 'application/json' },
-        },
-        (res) => {
-          res.once('data', () => {
-            res.destroy()
-            req.destroy()
-            resolve()
-          })
-        },
-      )
-      req.once('error', (error) => {
-        if ((error as NodeJS.ErrnoException).code !== 'ECONNRESET') reject(error)
-      })
-      req.end(method === 'POST' ? '{}' : undefined)
-    })
-
-    let abortTimeout: ReturnType<typeof setTimeout> | undefined
+test.each(['GET', 'POST'])(
+  'production gateway propagates a client disconnect to the upstream daemon request, and prints nothing (%s)',
+  async (method) => {
+    const upstream = await startFakeUpstream()
+    const proxy = await startWeb(upstream.url)
     try {
-      await Promise.race([
-        upstream.abortObserved,
-        new Promise<never>((_, reject) => {
-          abortTimeout = setTimeout(
-            () => reject(new Error('upstream request was not aborted')),
-            5_000,
-          )
-        }),
-      ])
+      const target = new URL(proxy.url)
+      await new Promise<void>((resolve, reject) => {
+        const req = httpRequest(
+          {
+            hostname: target.hostname,
+            port: target.port,
+            path: '/api/abort',
+            method,
+            headers: { authorization: 'Bearer native-fixture', 'content-type': 'application/json' },
+          },
+          (res) => {
+            res.once('data', () => {
+              res.destroy()
+              req.destroy()
+              resolve()
+            })
+          },
+        )
+        req.once('error', (error) => {
+          if ((error as NodeJS.ErrnoException).code !== 'ECONNRESET') reject(error)
+        })
+        req.end(method === 'POST' ? '{}' : undefined)
+      })
+
+      let abortTimeout: ReturnType<typeof setTimeout> | undefined
+      try {
+        await Promise.race([
+          upstream.abortObserved,
+          new Promise<never>((_, reject) => {
+            abortTimeout = setTimeout(
+              () => reject(new Error('upstream request was not aborted')),
+              5_000,
+            )
+          }),
+        ])
+      } finally {
+        clearTimeout(abortTimeout)
+      }
+      expect(upstream.seen.find((entry) => entry.path === '/api/abort')).toMatchObject({
+        headers: expect.objectContaining({ authorization: 'Bearer native-fixture' }),
+      })
+      // Nobody is left to be told, and the server prints a body that fails as an error: a line
+      // for every stream a closed tab held. Stopped, it has said all it had to say.
+      await proxy.stop()
+      expect(proxy.said()).not.toMatch(/abort|closed|error/i)
     } finally {
-      clearTimeout(abortTimeout)
+      await proxy.stop()
+      await upstream.stop()
     }
-    expect(upstream.seen.find((entry) => entry.path === '/api/abort')).toMatchObject({
-      headers: expect.objectContaining({ authorization: 'Bearer native-fixture' }),
-    })
-    // Nobody is left to be told, and the server prints a body that fails as an error: a line
-    // for every stream a closed tab held. Stopped, it has said all it had to say.
-    await proxy.stop()
-    expect(proxy.said()).not.toMatch(/abort|closed|error/i)
-  } finally {
-    await proxy.stop()
-    await upstream.stop()
-  }
-}, 30_000)
+  },
+  30_000,
+)
 
 test('production gateway passes an answer the daemon breaks off on as a broken one, and prints nothing', async () => {
   const upstream = await startFakeUpstream()
@@ -1010,178 +1011,193 @@ function sent(cookies: string[]): string {
 test.each([
   ['saved as a setting', false],
   ['named in the environment', true],
-])('with the address for other devices %s, that address and this computer both answer, each with its own session', async (_how, named) => {
-  const env = named ? { BAZILION_PUBLIC_ORIGIN: PUBLIC_ORIGIN } : {}
-  const own = await startTestServer(env)
-  const site = await startWeb(own.url, { origin: named ? PUBLIC_ORIGIN : null })
-  const local = { host: localHost(site) }
-  const remote = throughTheGateway(PUBLIC_HOST)
-  const page = (headers: Record<string, string>) =>
-    rawRequest(site, '/login', { method: 'GET', headers })
-  try {
-    if (!named) {
-      // A new home answers this computer only. The device is told why, in words.
-      expect((await page(local)).status).toBe(200)
-      const refused = await page(remote)
-      expect(refused.status).toBe(403)
-      expect(await refused.text()).toContain('not set to answer at this address')
-      const saved = await own.cli(['config', 'set', 'BAZILION_PUBLIC_ORIGIN', `${PUBLIC_ORIGIN}/`])
-      expect(saved.exitCode, saved.stderr).toBe(0)
-    }
+])(
+  'with the address for other devices %s, that address and this computer both answer, each with its own session',
+  async (_how, named) => {
+    const env = named ? { BAZILION_PUBLIC_ORIGIN: PUBLIC_ORIGIN } : {}
+    const own = await startTestServer(env)
+    const site = await startWeb(own.url, { origin: named ? PUBLIC_ORIGIN : null })
+    const local = { host: localHost(site) }
+    const remote = throughTheGateway(PUBLIC_HOST)
+    const page = (headers: Record<string, string>) =>
+      rawRequest(site, '/login', { method: 'GET', headers })
+    try {
+      if (!named) {
+        // A new home answers this computer only. The device is told why, in words.
+        expect((await page(local)).status).toBe(200)
+        const refused = await page(remote)
+        expect(refused.status).toBe(403)
+        expect(await refused.text()).toContain('not set to answer at this address')
+        const saved = await own.cli([
+          'config',
+          'set',
+          'BAZILION_PUBLIC_ORIGIN',
+          `${PUBLIC_ORIGIN}/`,
+        ])
+        expect(saved.exitCode, saved.stderr).toBe(0)
+      }
 
-    // Both addresses answer, from the next request on. Only the public one is said to be HTTPS
-    // for good.
-    const there = await page(remote)
-    expect(there.status).toBe(200)
-    expect(there.headers.get('strict-transport-security')).toContain('max-age=')
-    const here = await page(local)
-    expect(here.status).toBe(200)
-    expect(here.headers.get('strict-transport-security')).toBeNull()
+      // Both addresses answer, from the next request on. Only the public one is said to be HTTPS
+      // for good.
+      const there = await page(remote)
+      expect(there.status).toBe(200)
+      expect(there.headers.get('strict-transport-security')).toContain('max-age=')
+      const here = await page(local)
+      expect(here.status).toBe(200)
+      expect(here.headers.get('strict-transport-security')).toBeNull()
 
-    // A device signs in at the public address: `__Host-` cookies, over TLS only.
-    const device = await signInAt(site, own.token, remote, PUBLIC_ORIGIN)
-    expect(device.status).toBe(200)
-    expect(device.cookies.join('\n')).toMatch(/__Host-bz_session=[^;]+;.*Secure/i)
-    expect(device.cookies.join('\n')).not.toContain('bz_session_dev')
-    // The computer itself signs in at its own, over plain HTTP.
-    const computer = await signInAt(site, own.token, local, site.url)
-    expect(computer.status).toBe(200)
-    expect(computer.cookies.join('\n')).toContain('bz_session_dev=')
-    expect(computer.cookies.join('\n')).not.toContain('__Host-')
-    expect(computer.cookies.join('\n')).not.toMatch(/Secure/i)
+      // A device signs in at the public address: `__Host-` cookies, over TLS only.
+      const device = await signInAt(site, own.token, remote, PUBLIC_ORIGIN)
+      expect(device.status).toBe(200)
+      expect(device.cookies.join('\n')).toMatch(/__Host-bz_session=[^;]+;.*Secure/i)
+      expect(device.cookies.join('\n')).not.toContain('bz_session_dev')
+      // The computer itself signs in at its own, over plain HTTP.
+      const computer = await signInAt(site, own.token, local, site.url)
+      expect(computer.status).toBe(200)
+      expect(computer.cookies.join('\n')).toContain('bz_session_dev=')
+      expect(computer.cookies.join('\n')).not.toContain('__Host-')
+      expect(computer.cookies.join('\n')).not.toMatch(/Secure/i)
 
-    const whoami = (headers: Record<string, string>, cookies: string[]) =>
-      rawRequest(site, '/api/auth/whoami', {
-        method: 'GET',
-        headers: { ...headers, cookie: sent(cookies) },
-      })
-    const owner = await whoami(remote, device.cookies)
-    expect(owner.status).toBe(200)
-    expect(((await owner.json()) as { publicOrigin: string }).publicOrigin).toBe(PUBLIC_ORIGIN)
-    expect((await whoami(local, computer.cookies)).status).toBe(200)
-    // A page rendered on the server reads the session of the address it was asked at.
-    const rendered = (headers: Record<string, string>, cookies: string[]) =>
-      rawRequest(site, '/config/access', {
-        method: 'GET',
-        headers: { ...headers, cookie: sent(cookies) },
-      })
-    const onDevice = await rendered(remote, device.cookies)
-    expect(onDevice.status).toBe(200)
-    expect(await onDevice.text()).toContain('From other devices')
-    expect((await rendered(local, computer.cookies)).status).toBe(200)
-    expect((await rendered(remote, computer.cookies)).status).not.toBe(200)
-    expect((await rendered(local, device.cookies)).status).not.toBe(200)
-    // A session of one address is not read at the other.
-    expect((await whoami(local, device.cookies)).status).toBe(401)
-    expect((await whoami(remote, computer.cookies)).status).toBe(401)
-
-    // A signed-in page sends a large body at either address: the daemon is asked about the
-    // session with the cookies of the address the request came by, says it knows it, and the
-    // body reaches it (which has no such route).
-    const large = JSON.stringify({ pad: 'x'.repeat(64 * 1024) })
-    const upload = (
-      headers: Record<string, string>,
-      origin: string,
-      cookies: string[],
-      csrfCookie: string,
-    ) =>
-      rawRequest(site, '/api/no-such-route', {
-        method: 'POST',
-        headers: {
-          ...headers,
-          origin,
-          cookie: sent(cookies),
-          'x-bazilion-csrf': cookieValue(cookies, csrfCookie),
-          'content-type': 'application/json',
-        },
-        body: large,
-      })
-    expect((await upload(remote, PUBLIC_ORIGIN, device.cookies, '__Host-bz_csrf')).status).toBe(404)
-    expect((await upload(local, site.url, computer.cookies, 'bz_csrf_dev')).status).toBe(404)
-    const other = await upload(remote, PUBLIC_ORIGIN, computer.cookies, 'bz_csrf_dev')
-    // The cookies of the other address are not a credential here: an anonymous body's cap.
-    expect([other.status, await other.text()]).toEqual([413, 'request body too large'])
-
-    // A device of the tailnet that names this computer through the gateway is not this
-    // computer: what the gateway passes on always says it was passed on.
-    const posing = throughTheGateway(local.host)
-    expect((await page(posing)).status).toBe(403)
-    expect((await whoami(posing, computer.cookies)).status).toBe(403)
-    for (const header of ['x-forwarded-for', 'x-forwarded-host', 'x-forwarded-proto', 'forwarded'])
-      expect((await page({ ...local, [header]: 'x' })).status, header).toBe(403)
-    // Nor does a client say for itself which address it came by.
-    const claiming = await signInAt(
-      site,
-      own.token,
-      { ...local, 'x-bazilion-address': 'public' },
-      site.url,
-    )
-    expect(claiming.cookies.join('\n')).toContain('bz_session_dev=')
-    expect(claiming.cookies.join('\n')).not.toContain('__Host-')
-
-    // What came in through Tailscale Funnel, from the whole internet, is answered at no
-    // address, with or without a session: Serve marks it, and takes that mark off whatever a
-    // device sent.
-    const funnelled = { 'tailscale-funnel-request': '?1' }
-    const fromTheInternet = await page({ ...remote, ...funnelled })
-    expect(fromTheInternet.status).toBe(403)
-    expect(await fromTheInternet.text()).toContain('does not answer over Tailscale Funnel')
-    expect((await whoami({ ...remote, ...funnelled }, device.cookies)).status).toBe(403)
-    expect((await page({ ...local, ...funnelled })).status).toBe(403)
-    const signedIn = await signInAt(site, own.token, { ...remote, ...funnelled }, PUBLIC_ORIGIN)
-    expect(signedIn.status).toBe(403)
-    expect(signedIn.cookies).toEqual([])
-
-    // Any other name is neither address.
-    expect((await page(throughTheGateway('other.example.ts.net'))).status).toBe(403)
-    expect((await page(throughTheGateway(`${PUBLIC_HOST}:8443`))).status).toBe(403)
-    expect((await page({ host: 'attacker.invalid' })).status).toBe(403)
-    // A page elsewhere cannot write through a session of this computer, even with that
-    // session's CSRF token: where the request comes from is what refuses it.
-    const write = (origin: string) =>
-      rawRequest(site, '/api/logout', {
-        method: 'POST',
-        headers: {
-          ...local,
-          origin,
-          cookie: sent(computer.cookies),
-          'x-bazilion-csrf': cookieValue(computer.cookies, 'bz_csrf_dev'),
-        },
-      })
-    for (const elsewhere of [PUBLIC_ORIGIN, 'https://attacker.invalid', 'null']) {
-      const crossSite = await write(elsewhere)
-      expect(crossSite.status, elsewhere).toBe(403)
-      expect(await crossSite.text(), elsewhere).toBe('origin validation failed')
-    }
-    // Nor at the public address from this computer's own, or over plain HTTP.
-    for (const elsewhere of [site.url, `http://${PUBLIC_HOST}`]) {
-      const crossSite = await rawRequest(site, '/api/logout', {
-        method: 'POST',
-        headers: {
-          ...remote,
-          origin: elsewhere,
-          cookie: sent(device.cookies),
-          'x-bazilion-csrf': cookieValue(device.cookies, '__Host-bz_csrf'),
-        },
-      })
-      expect(crossSite.status, elsewhere).toBe(403)
-      expect(await crossSite.text(), elsewhere).toBe('origin validation failed')
-    }
-
-    if (!named) {
-      // Taken away again: this computer only, from the next request on.
-      const cleared = await own.cli(['config', 'rm', 'BAZILION_PUBLIC_ORIGIN'])
-      expect(cleared.exitCode, cleared.stderr).toBe(0)
-      expect((await page(remote)).status).toBe(403)
-      expect((await whoami(remote, device.cookies)).status).toBe(403)
-      expect((await page(local)).status).toBe(200)
+      const whoami = (headers: Record<string, string>, cookies: string[]) =>
+        rawRequest(site, '/api/auth/whoami', {
+          method: 'GET',
+          headers: { ...headers, cookie: sent(cookies) },
+        })
+      const owner = await whoami(remote, device.cookies)
+      expect(owner.status).toBe(200)
+      expect(((await owner.json()) as { publicOrigin: string }).publicOrigin).toBe(PUBLIC_ORIGIN)
       expect((await whoami(local, computer.cookies)).status).toBe(200)
+      // A page rendered on the server reads the session of the address it was asked at.
+      const rendered = (headers: Record<string, string>, cookies: string[]) =>
+        rawRequest(site, '/config/access', {
+          method: 'GET',
+          headers: { ...headers, cookie: sent(cookies) },
+        })
+      const onDevice = await rendered(remote, device.cookies)
+      expect(onDevice.status).toBe(200)
+      expect(await onDevice.text()).toContain('From other devices')
+      expect((await rendered(local, computer.cookies)).status).toBe(200)
+      expect((await rendered(remote, computer.cookies)).status).not.toBe(200)
+      expect((await rendered(local, device.cookies)).status).not.toBe(200)
+      // A session of one address is not read at the other.
+      expect((await whoami(local, device.cookies)).status).toBe(401)
+      expect((await whoami(remote, computer.cookies)).status).toBe(401)
+
+      // A signed-in page sends a large body at either address: the daemon is asked about the
+      // session with the cookies of the address the request came by, says it knows it, and the
+      // body reaches it (which has no such route).
+      const large = JSON.stringify({ pad: 'x'.repeat(64 * 1024) })
+      const upload = (
+        headers: Record<string, string>,
+        origin: string,
+        cookies: string[],
+        csrfCookie: string,
+      ) =>
+        rawRequest(site, '/api/no-such-route', {
+          method: 'POST',
+          headers: {
+            ...headers,
+            origin,
+            cookie: sent(cookies),
+            'x-bazilion-csrf': cookieValue(cookies, csrfCookie),
+            'content-type': 'application/json',
+          },
+          body: large,
+        })
+      expect((await upload(remote, PUBLIC_ORIGIN, device.cookies, '__Host-bz_csrf')).status).toBe(
+        404,
+      )
+      expect((await upload(local, site.url, computer.cookies, 'bz_csrf_dev')).status).toBe(404)
+      const other = await upload(remote, PUBLIC_ORIGIN, computer.cookies, 'bz_csrf_dev')
+      // The cookies of the other address are not a credential here: an anonymous body's cap.
+      expect([other.status, await other.text()]).toEqual([413, 'request body too large'])
+
+      // A device of the tailnet that names this computer through the gateway is not this
+      // computer: what the gateway passes on always says it was passed on.
+      const posing = throughTheGateway(local.host)
+      expect((await page(posing)).status).toBe(403)
+      expect((await whoami(posing, computer.cookies)).status).toBe(403)
+      for (const header of [
+        'x-forwarded-for',
+        'x-forwarded-host',
+        'x-forwarded-proto',
+        'forwarded',
+      ])
+        expect((await page({ ...local, [header]: 'x' })).status, header).toBe(403)
+      // Nor does a client say for itself which address it came by.
+      const claiming = await signInAt(
+        site,
+        own.token,
+        { ...local, 'x-bazilion-address': 'public' },
+        site.url,
+      )
+      expect(claiming.cookies.join('\n')).toContain('bz_session_dev=')
+      expect(claiming.cookies.join('\n')).not.toContain('__Host-')
+
+      // What came in through Tailscale Funnel, from the whole internet, is answered at no
+      // address, with or without a session: Serve marks it, and takes that mark off whatever a
+      // device sent.
+      const funnelled = { 'tailscale-funnel-request': '?1' }
+      const fromTheInternet = await page({ ...remote, ...funnelled })
+      expect(fromTheInternet.status).toBe(403)
+      expect(await fromTheInternet.text()).toContain('does not answer over Tailscale Funnel')
+      expect((await whoami({ ...remote, ...funnelled }, device.cookies)).status).toBe(403)
+      expect((await page({ ...local, ...funnelled })).status).toBe(403)
+      const signedIn = await signInAt(site, own.token, { ...remote, ...funnelled }, PUBLIC_ORIGIN)
+      expect(signedIn.status).toBe(403)
+      expect(signedIn.cookies).toEqual([])
+
+      // Any other name is neither address.
+      expect((await page(throughTheGateway('other.example.ts.net'))).status).toBe(403)
+      expect((await page(throughTheGateway(`${PUBLIC_HOST}:8443`))).status).toBe(403)
+      expect((await page({ host: 'attacker.invalid' })).status).toBe(403)
+      // A page elsewhere cannot write through a session of this computer, even with that
+      // session's CSRF token: where the request comes from is what refuses it.
+      const write = (origin: string) =>
+        rawRequest(site, '/api/logout', {
+          method: 'POST',
+          headers: {
+            ...local,
+            origin,
+            cookie: sent(computer.cookies),
+            'x-bazilion-csrf': cookieValue(computer.cookies, 'bz_csrf_dev'),
+          },
+        })
+      for (const elsewhere of [PUBLIC_ORIGIN, 'https://attacker.invalid', 'null']) {
+        const crossSite = await write(elsewhere)
+        expect(crossSite.status, elsewhere).toBe(403)
+        expect(await crossSite.text(), elsewhere).toBe('origin validation failed')
+      }
+      // Nor at the public address from this computer's own, or over plain HTTP.
+      for (const elsewhere of [site.url, `http://${PUBLIC_HOST}`]) {
+        const crossSite = await rawRequest(site, '/api/logout', {
+          method: 'POST',
+          headers: {
+            ...remote,
+            origin: elsewhere,
+            cookie: sent(device.cookies),
+            'x-bazilion-csrf': cookieValue(device.cookies, '__Host-bz_csrf'),
+          },
+        })
+        expect(crossSite.status, elsewhere).toBe(403)
+        expect(await crossSite.text(), elsewhere).toBe('origin validation failed')
+      }
+
+      if (!named) {
+        // Taken away again: this computer only, from the next request on.
+        const cleared = await own.cli(['config', 'rm', 'BAZILION_PUBLIC_ORIGIN'])
+        expect(cleared.exitCode, cleared.stderr).toBe(0)
+        expect((await page(remote)).status).toBe(403)
+        expect((await whoami(remote, device.cookies)).status).toBe(403)
+        expect((await page(local)).status).toBe(200)
+        expect((await whoami(local, computer.cookies)).status).toBe(200)
+      }
+    } finally {
+      await site.stop()
+      await own.stop()
     }
-  } finally {
-    await site.stop()
-    await own.stop()
-  }
-})
+  },
+)
 
 test('while the daemon is away, the address it last confirmed goes on being let in', async () => {
   const own = await startTestServer()

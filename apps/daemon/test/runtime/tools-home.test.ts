@@ -31,24 +31,23 @@ test('home_read rejects files outside the whitelist', async () => {
   ).rejects.toThrow(/must be one of/)
 })
 
-test.each([
-  'HEARTBEAT.md',
-  'AGENTS.md',
-  'TOOLS.md',
-])('home tools do not expose or edit a %s left from an older version', async (file) => {
-  const legacy = '# legacy instructions\n'
-  writeFileSync(join(agentDir, file), legacy, 'utf8')
-  const tools = createToolRegistry(homeTools(agentDir))
+test.each(['HEARTBEAT.md', 'AGENTS.md', 'TOOLS.md'])(
+  'home tools do not expose or edit a %s left from an older version',
+  async (file) => {
+    const legacy = '# legacy instructions\n'
+    writeFileSync(join(agentDir, file), legacy, 'utf8')
+    const tools = createToolRegistry(homeTools(agentDir))
 
-  await expect(tools.invoke('home_read', JSON.stringify({ file }))).rejects.toThrow(
-    /must be one of/,
-  )
-  await expect(
-    tools.invoke('home_write', JSON.stringify({ file, content: '# replacement\n' })),
-  ).rejects.toThrow(/must be one of/)
-  expect(await tools.invoke('home_list', '{}')).not.toContain(file)
-  expect(readFileSync(join(agentDir, file), 'utf8')).toBe(legacy)
-})
+    await expect(tools.invoke('home_read', JSON.stringify({ file }))).rejects.toThrow(
+      /must be one of/,
+    )
+    await expect(
+      tools.invoke('home_write', JSON.stringify({ file, content: '# replacement\n' })),
+    ).rejects.toThrow(/must be one of/)
+    expect(await tools.invoke('home_list', '{}')).not.toContain(file)
+    expect(readFileSync(join(agentDir, file), 'utf8')).toBe(legacy)
+  },
+)
 
 test('home_read surfaces a helpful error if the file is missing', async () => {
   const tools = createToolRegistry(homeTools(agentDir))

@@ -186,7 +186,7 @@ live(
     expect(missed).toMatch(/Waited up to 0.3 s for "Never there" to show, and it did not happen/)
 
     const snapshot = textOf(await run('live-app', 'snapshot'))
-    const heading = refOf(snapshot, /heading "App" \[level=1\] \[ref=(e\d+)\]/)
+    const heading = refOf(snapshot, /heading "App" \[level=1\] \[ref=((?:f\d+)?e\d+)\]/)
     const shot = await run('live-app', 'take_screenshot', { ref: heading })
     expect(shot.some((part) => part.type === 'image')).toBe(true)
 
@@ -195,7 +195,10 @@ live(
     expect(pdfPath.startsWith(join(paths.agentDir('live-app'), 'uploads', 'browser'))).toBe(true)
     expect(readFileSync(pdfPath).subarray(0, 4).toString()).toBe('%PDF')
 
-    const link = refOf(textOf(await run('live-app', 'snapshot')), /link "Report" \[ref=(e\d+)\]/)
+    const link = refOf(
+      textOf(await run('live-app', 'snapshot')),
+      /link "Report" \[ref=((?:f\d+)?e\d+)\]/,
+    )
     // The click's own result names the download when it is quick; a wait names it otherwise.
     let said = textOf(await run('live-app', 'click', { ref: link }))
     if (!said.includes('Downloaded report.csv'))
@@ -224,12 +227,12 @@ live(
       const kept = () => keptUploads(paths)
 
       const page = textOf(await run('live-upload', 'navigate', { url: `${site.origin}/` }))
-      const field = refOf(page, /button "Document" \[ref=(e\d+)\]/)
+      const field = refOf(page, /button "Document" \[ref=((?:f\d+)?e\d+)\]/)
       const given = await upload(field, ['report.txt'])
       expect(given).toContain('picked report.txt of 26 bytes')
       // The file dialog of a hidden field, opened by a button: answered, with two files of one
       // name from two folders.
-      const button = refOf(given, /button "Choose pictures" \[ref=(e\d+)\]/)
+      const button = refOf(given, /button "Choose pictures" \[ref=((?:f\d+)?e\d+)\]/)
       const pictures = await upload(button, ['photo.png', 'other/photo.png'])
       expect(pictures).toContain('picked photo.png of 13 bytes')
       expect(pictures).toContain('picked photo.png of 25 bytes')
@@ -250,7 +253,7 @@ live(
       expect(kept()).toHaveLength(3)
       expect(kept()).not.toContain(left)
       rmSync(join(paths.browserUploadsDir, another), { recursive: true })
-      const send = refOf(pictures, /button "Send" \[ref=(e\d+)\]/)
+      const send = refOf(pictures, /button "Send" \[ref=((?:f\d+)?e\d+)\]/)
       await run('live-upload', 'click', { ref: send })
       const sent = textOf(await run('live-upload', 'wait', { seconds: 10, text: 'received 1' }))
       expect(sent).toContain('Done waiting')
@@ -282,7 +285,7 @@ live(
         )
       }
       // Nor is a file kept that the page did not take.
-      const plain = refOf(pictures, /button "Nothing to pick" \[ref=(e\d+)\]/)
+      const plain = refOf(pictures, /button "Nothing to pick" \[ref=((?:f\d+)?e\d+)\]/)
       expect(await upload(plain, ['photo.png'])).toContain(
         `pressing ${plain} opened no file dialog`,
       )
@@ -294,7 +297,7 @@ live(
       await run('live-upload', 'navigate', { url: `${site.origin}/again` })
       expect(kept()).toHaveLength(2)
       const again = textOf(await run('live-upload', 'tabs', { op: 'new', url: `${site.origin}/` }))
-      await upload(refOf(again, /button "Document" \[ref=(e\d+)\]/), ['photo.png'])
+      await upload(refOf(again, /button "Document" \[ref=((?:f\d+)?e\d+)\]/), ['photo.png'])
       expect(kept()).toHaveLength(3)
       const listed = textOf(await run('live-upload', 'tabs', { op: 'list' }))
       const second = /^\* (\S+)/m.exec(listed)?.[1] ?? ''
@@ -328,28 +331,28 @@ live(
       const page = textOf(await run('live-drop', 'navigate', { url: `${site.origin}/` }))
       // Dropped as a hand drops them: the browser's own events, each file a file of the computer
       // (the page says so when it is otherwise), several at once.
-      const area = refOf(page, /region "Drop files here" \[ref=(e\d+)\]/)
+      const area = refOf(page, /region "Drop files here" \[ref=((?:f\d+)?e\d+)\]/)
       const dropped = await upload(area, ['clip.mp4', 'photo.png'], { drop: true })
       expect(dropped).toMatch(/dropped clip\.mp4 of 3145728 bytes\n/)
       expect(dropped).toMatch(/dropped photo\.png of 13 bytes\n/)
       // An area that takes files only once they have been over it a moment gets that moment,
       // and it may name a move as what its drop does.
-      const late = refOf(page, /region "Attach by dropping" \[ref=(e\d+)\]/)
+      const late = refOf(page, /region "Attach by dropping" \[ref=((?:f\d+)?e\d+)\]/)
       expect(await upload(late, ['photo.png'], { drop: true })).toMatch(
         /dropped photo\.png of 13 bytes, late\n/,
       )
       // One taller than the view is given them where it shows.
-      const tall = refOf(page, /region "Drop anywhere" \[ref=(e\d+)\]/)
+      const tall = refOf(page, /region "Drop anywhere" \[ref=((?:f\d+)?e\d+)\]/)
       expect(await upload(tall, ['photo.png'], { drop: true })).toMatch(
         /dropped photo\.png of 13 bytes, anywhere\n/,
       )
       // What takes no files is told so, hears that they left, and gets none.
-      const plain = refOf(page, /button "Nothing to pick" \[ref=(e\d+)\]/)
+      const plain = refOf(page, /button "Nothing to pick" \[ref=((?:f\d+)?e\d+)\]/)
       const refused = await upload(plain, ['photo.png'], { drop: true })
       expect(refused).toContain(`nothing took the files held over ${plain}`)
       expect(refused).toContain('files left the button')
       // A frame hears nothing of what is held over it: what is inside it does.
-      const frame = refOf(page, /iframe \[ref=(e\d+)\]/)
+      const frame = refOf(page, /iframe \[ref=((?:f\d+)?e\d+)\]/)
       expect(await upload(frame, ['photo.png'], { drop: true })).toContain(
         `${frame} did not hear of the files held over it`,
       )
@@ -362,7 +365,7 @@ live(
 
       // A plain click on what opens a file dialog: the dialog is caught, the Agent is told, and
       // the same ref takes the files.
-      const button = refOf(page, /button "Choose pictures" \[ref=(e\d+)\]/)
+      const button = refOf(page, /button "Choose pictures" \[ref=((?:f\d+)?e\d+)\]/)
       const clicked = textOf(await run('live-drop', 'click', { ref: button }))
       expect(clicked).toMatch(
         new RegExp(
@@ -381,7 +384,7 @@ live(
       )
 
       // What was dropped is sent as it is.
-      const send = refOf(page, /button "Send" \[ref=(e\d+)\]/)
+      const send = refOf(page, /button "Send" \[ref=((?:f\d+)?e\d+)\]/)
       await run('live-drop', 'click', { ref: send })
       const sent = textOf(await run('live-drop', 'wait', { seconds: 10, text: 'received 1' }))
       expect(sent).toContain('Done waiting')
@@ -441,13 +444,13 @@ live(
     const page = textOf(await run('live-a', 'navigate', { url: `${origin}/ticker` }))
     const typed = textOf(
       await run('live-a', 'type', {
-        ref: refOf(page, /textbox "Query" \[ref=(e\d+)\]/),
+        ref: refOf(page, /textbox "Query" \[ref=((?:f\d+)?e\d+)\]/),
         text: 'purr',
       }),
     )
     expect(typed).toMatch(/textbox "Query"[^\n]*: purr/)
     const clicked = textOf(
-      await run('live-a', 'click', { ref: refOf(typed, /button "Press" \[ref=(e\d+)\]/) }),
+      await run('live-a', 'click', { ref: refOf(typed, /button "Press" \[ref=((?:f\d+)?e\d+)\]/) }),
     )
     expect(clicked).toContain('clicked')
 
@@ -516,7 +519,10 @@ live(
     // Each reads and acts on its own page, whatever the others did since.
     expect(textOf(await as('helper-1', 'text'))).toContain('Readable article text')
     expect(textOf(await as(undefined, 'text'))).toContain('Hello Bazilion')
-    const press = refOf(textOf(await as('helper-2', 'snapshot')), /button "Press" \[ref=(e\d+)\]/)
+    const press = refOf(
+      textOf(await as('helper-2', 'snapshot')),
+      /button "Press" \[ref=((?:f\d+)?e\d+)\]/,
+    )
     await as(undefined, 'navigate', { url: `${origin}/long` })
     expect(textOf(await as('helper-2', 'click', { ref: press }))).toContain('clicked')
 

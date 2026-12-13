@@ -6,10 +6,13 @@ test.each([
   'Request was aborted.',
   'The operation was aborted.',
   'aborted',
-])('a signalled worker reports known abort %s canonically without rewriting the transcript', (message) => {
-  expect(workerFailureMessage(message, true)).toBe('cancelled')
-  expect(workerFailureMessage(message, false)).toBe(message)
-})
+])(
+  'a signalled worker reports known abort %s canonically without rewriting the transcript',
+  (message) => {
+    expect(workerFailureMessage(message, true)).toBe('cancelled')
+    expect(workerFailureMessage(message, false)).toBe(message)
+  },
+)
 test.each([
   'provider authentication failed',
   'worker exited with code 1',

@@ -75,15 +75,16 @@ test('a tool error reaches the caller with its text and the connection stays ope
   expect(count(f, 'tools/call')).toBe(2)
 })
 
-test.each([
-  401, 429, 500,
-])('HTTP %i fails the call once, without a retry or OAuth', async (status) => {
-  const { f, server } = await setup()
-  f.setStatus(status)
-  await expect(callMcpTool(server, 'foo', {}, { connect: bearer })).rejects.toThrow()
-  expect(count(f, 'tools/call')).toBe(1)
-  expect(count(f, 'initialize')).toBe(1)
-})
+test.each([401, 429, 500])(
+  'HTTP %i fails the call once, without a retry or OAuth',
+  async (status) => {
+    const { f, server } = await setup()
+    f.setStatus(status)
+    await expect(callMcpTool(server, 'foo', {}, { connect: bearer })).rejects.toThrow()
+    expect(count(f, 'tools/call')).toBe(1)
+    expect(count(f, 'initialize')).toBe(1)
+  },
+)
 
 test('a redirect is refused, not followed with the bearer token', async () => {
   const { f, server } = await setup()

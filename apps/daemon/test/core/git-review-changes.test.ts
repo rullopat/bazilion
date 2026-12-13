@@ -71,13 +71,14 @@ test('the inventory reports every change kind with truthful counts', async () =>
 
   await review(async (captured, base) => {
     const report = await listChanges(captured, base, await readRepositoryIdentity(captured))
-    // The Team's memory store is neither listed nor counted as withheld project content.
+    // A project's own memory/ is listed like any other folder: the Team's memory is in the home.
     expect(report.withheld.untracked).toBe(0)
     const byPath = new Map(report.changes.map((change) => [change.path, change]))
     expect([...byPath.keys()].sort()).toEqual([
       '.gitignore',
       'added.txt',
       'del.txt',
+      'memory/note.md',
       'mod.txt',
       'moved.txt',
       'untracked.txt',
@@ -141,7 +142,6 @@ test('a patch is bounded, truncated with a visible marker, and never runs for ex
       truncated: false,
       omitted: 'excluded',
     })
-    expect(report.withheld.excluded).toBeGreaterThan(0)
   })
 })
 
@@ -302,8 +302,8 @@ test('a pinned base does not move when the branch advances mid-review', async ()
 })
 
 test.each([
-  ['memory/notes.md', false, 'bazilion_state'],
-  ['memory', false, 'bazilion_state'],
+  ['memory/notes.md', true, null],
+  ['memory', true, null],
   ['src/memory/store.ts', true, null],
   ['dist/bundle.js', true, null],
   ['.env', false, 'credential_shaped'],

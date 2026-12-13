@@ -31,8 +31,6 @@ interface FakeBrowser extends AgentBrowser {
   closed: boolean
   alive: boolean
   tabs: FakePage[]
-  /** The options of each close: an attached browser lets go of its tabs at daemon stop. */
-  closes: Array<{ leaveTabs?: boolean } | undefined>
   /** The tab that opened each tab, as the browser noted it when the tab was made. */
   openers: Map<FakePage, FakePage>
   /** Tell the context's listeners of a new tab. */
@@ -123,7 +121,6 @@ function fakeBrowser(): FakeBrowser {
     alive: true,
     takesFiles: 'paths',
     tabs: [],
-    closes: [],
     openers: new Map(),
     announce: (page) => {
       for (const listener of pageListeners) listener(page)
@@ -149,9 +146,8 @@ function fakeBrowser(): FakeBrowser {
     get running() {
       return browser.alive
     },
-    async close(options) {
+    async close() {
       browser.closed = true
-      browser.closes.push(options)
     },
   }
   // A new browser has one tab.
@@ -547,11 +543,9 @@ test('tabs in the owner’s Chrome do not count against BAZILION_BROWSER_MAX_SES
   await run('e', own)
   expect(launched[0]?.closed).toBe(true)
   expect(attached.every((browser) => !browser.closed)).toBe(true)
-  // Daemon stop lets go of the tabs in the owner's Chrome instead of closing them.
+  // Daemon stop closes the tabs in the owner's Chrome too: left open, nobody would close them.
   await shutdownResources()
-  expect(attached.map((browser) => browser.closes)).toEqual(
-    attached.map(() => [{ leaveTabs: true }]),
-  )
+  expect(attached.map((browser) => browser.closed)).toEqual(attached.map(() => true))
 })
 
 test('a call still queued in a helper’s lane when its turn ends opens nothing', async () => {
@@ -568,14 +562,18 @@ test('a call still queued in a helper’s lane when its turn ends opens nothing'
   expect(launched[0]?.tabs.map((tab) => tab.url())).toEqual(['about:blank'])
 })
 
-test('while the daemon stops, the tabs of the Agent’s own browser still close', async () => {
-  const helper = await holdBusy('a', config(), 'helper-1')
-  helper.release()
-  await helper.done
-  const helperTab = launched[0]?.tabs[1]
+test('while the daemon stops, a helper’s tabs still close, in the owner’s Chrome too', async () => {
+  chromeReachable = true
+  for (const cfg of [config(), config({ attach: true })]) {
+    const helper = await holdBusy('a', cfg, 'helper-1')
+    helper.release()
+    await helper.done
+  }
+  const helperTabs = [launched[0]?.tabs[1], attached[0]?.tabs[1]]
+  expect(helperTabs.every(Boolean)).toBe(true)
   await stopAgentTurns()
   await closeBrowserLane('a', 'helper-1')
-  expect(helperTab?.closed).toBe(true)
+  expect(helperTabs.map((tab) => tab?.closed)).toEqual([true, true])
 })
 
 test('a lane cannot switch the browser under another lane’s call', async () => {

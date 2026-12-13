@@ -3,18 +3,20 @@ import { basename, isAbsolute, join, posix, resolve } from 'node:path'
 import { type AgentFile, mimeTypeOf, type SentFile } from '@bazilion/api-types'
 import { isContained, openContainedFile } from './safe-files.ts'
 import { CONTAINER_WORKSPACE } from './shell/docker.ts'
-import { SANDBOX_INPUTS_DIR } from './shell/tooling.ts'
+import { SANDBOX_INPUTS_DIR, SANDBOX_MEMORY_DIR } from './shell/tooling.ts'
 
 // A file an Agent names (a path in its reply, a file the owner sent it), found as its file tools
-// reach it: in its Team's workspace or its uploads, and nowhere else. The name is the one the
-// Agent used: relative to its working folder, a path on this computer, or a container path
-// (/workspace, /inputs) of a turn in Docker, whichever way that turn ran. Links are followed, and
+// reach it: in its Team's workspace, its Team's memory or its uploads, and nowhere else. The name
+// is the one the Agent used: relative to its working folder, a path on this computer, or a
+// container path (/workspace, /memory, /inputs) of a turn in Docker, whichever way that turn ran. Links are followed, and
 // one that leads out of those folders leads nowhere. No database: the worker finds them too.
 
 /** Where an Agent's files are. */
 export interface AgentFilePlaces {
   /** The Team's workspace (`team.path`, which may be a link). */
   workspace: string
+  /** The Team's memory (`team.memoryPath`). */
+  memory: string
   /** The Agent's uploads. */
   uploads: string
   /**
@@ -25,11 +27,12 @@ export interface AgentFilePlaces {
 }
 
 export function agentFilePlaces(
-  agent: { team: { path: string }; agent: { dir: string } },
+  agent: { team: { path: string; memoryPath: string }; agent: { dir: string } },
   cwd?: string,
 ): AgentFilePlaces {
   return {
     workspace: agent.team.path,
+    memory: agent.team.memoryPath,
     uploads: join(agent.agent.dir, 'uploads'),
     ...(cwd ? { cwd } : {}),
   }
@@ -38,6 +41,7 @@ export function agentFilePlaces(
 function folders(places: AgentFilePlaces): { container: string; host: string }[] {
   return [
     { container: CONTAINER_WORKSPACE, host: places.workspace },
+    { container: SANDBOX_MEMORY_DIR, host: places.memory },
     { container: SANDBOX_INPUTS_DIR, host: places.uploads },
   ]
 }
@@ -95,7 +99,7 @@ function rootOf(places: AgentFilePlaces, host: string): string | null {
 
 /**
  * The file an Agent names, opened to be read (the caller closes `fd`), or null when it is not a
- * regular file of its workspace or uploads, links resolved.
+ * regular file of its workspace, its memory or its uploads, links resolved.
  */
 export function openNamedFile(
   places: AgentFilePlaces,

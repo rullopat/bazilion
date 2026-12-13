@@ -19,7 +19,7 @@ import { DomainError } from '../../core/errors.ts'
 import { withNativeModuleErrorBoundary } from '../../lib/native-module-error.ts'
 import type { MemoryBackend } from './types.ts'
 
-const INDEX_FILENAME = '.qmd-index.sqlite'
+export const INDEX_FILENAME = '.qmd-index.sqlite'
 const COLLECTION_NAME = 'memory'
 const PATTERN = '**/*.md'
 const QMD_NATIVE_ERROR_OPTIONS = { subject: 'Bazilion memory' } as const

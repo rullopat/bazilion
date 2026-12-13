@@ -92,7 +92,7 @@ function sandbox(overrides: Partial<DockerSandbox> = {}): DockerSandbox {
     image: 'local/toolchain:1',
     workspace: '/srv/team',
     workdir: '/workspace',
-    readOnlyMounts: [{ source: '/srv/team/memory', target: '/workspace/memory' }],
+    readOnlyMounts: [{ source: '/srv/memory/team', target: '/memory' }],
     containerPrefix: prefix,
     ...overrides,
   }
@@ -116,7 +116,7 @@ describe('docker run arguments', () => {
     expect(args).toContain('--read-only')
     expect(args).toContain('type=bind,source=/srv/team,target=/workspace,bind-recursive=disabled')
     expect(args).toContain(
-      'type=bind,source=/srv/team/memory,target=/workspace/memory,readonly,bind-recursive=disabled',
+      'type=bind,source=/srv/memory/team,target=/memory,readonly,bind-recursive=disabled',
     )
     // The environment is fixed: nothing from the host is passed.
     expect(args.filter((_, i) => args[i - 1] === '--env')).toEqual([
@@ -188,7 +188,7 @@ describe('Docker bash operations', () => {
 
   test('a mount problem fails the command before Docker runs', async () => {
     const operations = createDockerBashOperations(() => {
-      throw new Error('Docker sandbox read-only mount must be a real directory: /srv/team/memory')
+      throw new Error('Docker sandbox read-only mount must be a real directory: /srv/memory/team')
     })
     await expect(operations.exec('true', '/workspace', { onData: () => {} })).rejects.toThrow(
       /must be a real directory/,
@@ -255,16 +255,18 @@ describe('the Docker bash tool', () => {
     const { dir, agent, skill } = team()
     mkdirSync(join(dir, 'app'))
     mkdirSync(join(agent, 'uploads'))
+    const memory = join(root, 'memory', 'team')
     await run(dir, {
       docker: { image: 'team/image:2', cwd: 'app', containerPrefix: prefix },
       inputsDir: join(agent, 'uploads'),
+      memoryDir: memory,
       skillMounts: [{ source: skill, target: '/skills/0-audit' }],
     })
     const args = calls()[0] ?? []
     const real = realpathSync(dir)
     expect(args).toContain(`type=bind,source=${real},target=/workspace,bind-recursive=disabled`)
     expect(args).toContain(
-      `type=bind,source=${real}/memory,target=/workspace/memory,readonly,bind-recursive=disabled`,
+      `type=bind,source=${realpathSync(memory)},target=/memory,readonly,bind-recursive=disabled`,
     )
     expect(args).toContain(
       `type=bind,source=${realpathSync(join(agent, 'uploads'))},target=/inputs,readonly,bind-recursive=disabled`,
@@ -274,14 +276,16 @@ describe('the Docker bash tool', () => {
     )
     expect(args.join(' ')).toContain('--workdir /workspace/app')
     expect(args.at(-3)).toBe('team/image:2')
-    // The memory store is created so that it is always mounted read-only.
-    expect(existsSync(join(dir, 'memory'))).toBe(true)
+    // The memory store is created so that it is always mounted, and nothing is put in the Team.
+    expect(existsSync(memory)).toBe(true)
+    expect(existsSync(join(dir, 'memory'))).toBe(false)
   })
 
   test('refuses a memory store that is a symlink, and a missing working directory', async () => {
     const { dir } = team()
-    symlinkSync(mkdtempSync(join(root, 'outside-')), join(dir, 'memory'))
-    await expect(run(dir, { containerPrefix: prefix })).rejects.toThrow(
+    const memory = join(root, 'memory-link')
+    symlinkSync(mkdtempSync(join(root, 'outside-')), memory)
+    await expect(run(dir, { containerPrefix: prefix, memoryDir: memory })).rejects.toThrow(
       /read-only mount must be a real directory/,
     )
     await expect(

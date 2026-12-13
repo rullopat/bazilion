@@ -13,7 +13,11 @@ let root: string
 let places: AgentFilePlaces
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), 'bz-history-files-'))
-  places = { workspace: join(root, 'workspace'), uploads: join(root, 'uploads') }
+  places = {
+    workspace: join(root, 'workspace'),
+    memory: join(root, 'memory'),
+    uploads: join(root, 'uploads'),
+  }
   mkdirSync(join(places.workspace, 'out'), { recursive: true })
   mkdirSync(places.uploads)
   writeFileSync(join(places.workspace, 'out', 'q3.csv'), 'a,b\n1,2')
