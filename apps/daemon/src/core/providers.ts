@@ -124,7 +124,7 @@ export const PROVIDERS: readonly ProviderDef[] = [
     fields: [],
     plan: true,
     popular: true,
-    suggested: ['gpt-6.2-sol', 'gpt-6-luna'],
+    suggested: ['gpt-6.3-astra', 'gpt-6-luna'],
   },
   {
     ...apiKey('openai', 'OpenAI', 'OPENAI_API_KEY', {
@@ -132,7 +132,7 @@ export const PROVIDERS: readonly ProviderDef[] = [
       placeholder: 'sk-...',
     }),
     popular: true,
-    suggested: ['gpt-6.2-sol', 'gpt-6-luna'],
+    suggested: ['gpt-6.3-astra', 'gpt-6-luna'],
   },
   {
     id: 'anthropic',
