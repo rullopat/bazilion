@@ -132,7 +132,8 @@ export const PROVIDERS: readonly ProviderDef[] = [
       placeholder: 'sk-...',
     }),
     popular: true,
-    suggested: ['gpt-6.3-astra', 'gpt-6-luna'],
+    // Sol, not Astra, which costs four times as much on a key (a ChatGPT plan pays the same).
+    suggested: ['gpt-6.2-sol', 'gpt-6-luna'],
   },
   {
     id: 'anthropic',
