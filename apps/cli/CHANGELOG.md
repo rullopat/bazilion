@@ -1,5 +1,75 @@
 # bazilion
 
+## 0.92.0
+
+### Minor Changes
+
+- [#227](https://github.com/rullopat/bazilion/pull/227) [`9dc64e3`](https://github.com/rullopat/bazilion/commit/9dc64e3482e484eeaffc2abc8c1b3469f7048405) Thanks [@rullopat](https://github.com/rullopat)! - An emoji or picture an Agent gives itself shows in the list and above its conversation at once.
+  An Agent keeps them in its own IDENTITY.md, which it writes itself, and the page only heard of
+  changes made through Bazilion's API: the new emoji showed once another Agent was opened. The
+  page now hears of the file too, within a second of the Agent writing it.
+
+- [#227](https://github.com/rullopat/bazilion/pull/227) [`9dc64e3`](https://github.com/rullopat/bazilion/commit/9dc64e3482e484eeaffc2abc8c1b3469f7048405) Thanks [@rullopat](https://github.com/rullopat)! - A Team's memory is kept in Bazilion's home (`~/.bazilion/memory/<team>/`), no longer in a
+  `memory/` folder in the Team's folder. For a Team linked to a project, that folder was inside the
+  project: its Git repository took the notes and their search index along, and backups, which keep
+  a linked Team as the link, held neither. Now every backup holds every Team's notes, a deleted
+  Team takes its memory with it, and Changes shows a project's own `memory/` folder like any other.
+
+  The first time 0.92.0 starts, it moves each Team's `memory/` folder into the home; Teams linked to
+  one project each get its notes. A folder that holds other files too stays where it is: its notes
+  are copied and the search index is removed. If your project's repository tracked `memory/`,
+  commit its removal. A Team whose project is not there then is moved at a later start, once it is.
+  From then on a `memory/` folder in a project is the project's own, and Bazilion leaves it alone.
+  In the Docker sandbox, commands read the notes at `/memory` instead of `/workspace/memory`.
+
+  Bazilion also builds a Team's memory search index when it starts, for a Team that has none (after
+  the move, or a backup restored, which leaves the index out), before any turn runs: Agents that
+  first searched or wrote at the same moment could fail with "database is locked".
+
+### Patch Changes
+
+- [#227](https://github.com/rullopat/bazilion/pull/227) [`9dc64e3`](https://github.com/rullopat/bazilion/commit/9dc64e3482e484eeaffc2abc8c1b3469f7048405) Thanks [@rullopat](https://github.com/rullopat)! - Agents' tabs no longer pile up in your Chrome. Whenever Bazilion stopped or updated, or the
+  extension lost it (after the computer slept, say), the extension let go of every Agent's tab and
+  left it open, and nothing closed it later: each time added more. Bazilion now closes them when
+  it stops, and the extension closes the ones it held when it loses Bazilion, as an Agent's tabs
+  already closed when it stopped working in them for a while. **Cancel** on Chrome's debugging bar
+  still leaves the tabs open, as yours.
+
+  The daemon's part works at once. The extension's part takes effect at Chrome's next start, or
+  after reloading Bazilion's extension at `chrome://extensions`. Tabs left open before this release
+  stay open until you close them: closing a Bazilion tab group closes all of its tabs.
+
+- [#227](https://github.com/rullopat/bazilion/pull/227) [`9dc64e3`](https://github.com/rullopat/bazilion/commit/9dc64e3482e484eeaffc2abc8c1b3469f7048405) Thanks [@rullopat](https://github.com/rullopat)! - Changes no longer says "Not shown: 3 excluded" under three files it lists. It says which listed
+  files show no content and why ("1 file has a name that looks like a credential: its content is
+  not shown"), and counts the new files with such names that it leaves out.
+  `bazilion team review show` prints the same notes.
+
+- [#227](https://github.com/rullopat/bazilion/pull/227) [`9dc64e3`](https://github.com/rullopat/bazilion/commit/9dc64e3482e484eeaffc2abc8c1b3469f7048405) Thanks [@rullopat](https://github.com/rullopat)! - A conversation can no longer slide up out of its frame, out of reach until the page is reloaded.
+  The hidden "Agent" label of each reply hung below the frame and let the frame scroll, so whatever
+  brought one of them into view (a screen reader moving to a reply) could move it. The **Show them**
+  button of an earlier part no longer moves under the pointer either: it is as wide as **Hide
+  them**, so the line around it wraps the same whatever it says.
+
+- [#227](https://github.com/rullopat/bazilion/pull/227) [`9dc64e3`](https://github.com/rullopat/bazilion/commit/9dc64e3482e484eeaffc2abc8c1b3469f7048405) Thanks [@rullopat](https://github.com/rullopat)! - Bazilion's other dependencies are updated too. Among them, skills imported from a zip are read
+  with adm-zip 0.6.1, which fixes CVE-2026-39244: an archive that declared a huge size could make
+  Bazilion run out of memory.
+
+- [#227](https://github.com/rullopat/bazilion/pull/227) [`9dc64e3`](https://github.com/rullopat/bazilion/commit/9dc64e3482e484eeaffc2abc8c1b3469f7048405) Thanks [@rullopat](https://github.com/rullopat)! - Bazilion runs on Pi 1.10.0 and qmd 2.9.0. GPT-6.3 Astra can be chosen with ChatGPT and with
+  OpenAI; it always thinks, so its reasoning level Off is taken as the lowest it allows. Memory
+  search now finds a note whose name holds spaces or `#` (before, such a note was listed but never
+  found), and finds a number such as `2026.4.10`. Agents of one Team that write to memory at the
+  same moment no longer fail with "constraint failed". Pi now names the model in what it tells the
+  model, which some models need to reason on every turn. Qwen Token Plan models with a thinking
+  switch (Qwen 3.8, DeepSeek V4, Kimi K3.1) no longer think when their reasoning level is Off.
+
+- [#227](https://github.com/rullopat/bazilion/pull/227) [`9dc64e3`](https://github.com/rullopat/bazilion/commit/9dc64e3482e484eeaffc2abc8c1b3469f7048405) Thanks [@rullopat](https://github.com/rullopat)! - Connecting a provider ticks the model Pi itself uses by default for it, and on a first run that
+  model becomes the Default template's. Every hosted provider now suggests one: GPT-6.2 Sol for
+  ChatGPT and OpenAI, Claude Opus 5.5 for Anthropic (Claude Fable 5.2 and Haiku 5.5 before), Gemini
+  4 Argon for Google, Kimi K2.7 Code for OpenRouter (Claude Sonnet and Haiku before), and one for
+  each of the others, which suggested none, so `bazilion provider connect` no longer needs
+  `--models` for them. A second, cheaper model is no longer ticked: choose more on the same screen
+  or with `--models`. Providers and models already connected keep the models they have.
+
 ## 0.91.0
 
 ### Minor Changes
