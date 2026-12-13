@@ -60,8 +60,10 @@ Stories exist where a number is given; the others get one when picked.
     ([BAZ-141](../done/BAZ-141-an-update-installs-what-was-checked.md)). The second, 0.91.0
     (2026-12-10), holds what the owner asked for while using the first: Pi 1.9.0, a group of
     steps that stays open while its Agent works, a smooth press on the timeline, whole cards on a
-    Team's page and a Team opened by its name. From it on, only fixes: each is the next candidate
-    (0.91.1, …), and 1.0.0 is the code of the last one.
+    Team's page and a Team opened by its name. The third, 0.92.0 (2026-12-13), holds what the
+    owner found while using the second: an emoji shown at once, a Team's memory kept in the home,
+    Pi 1.10.0 and Pi's own suggested models, and an Agent's tabs in Chrome that no longer pile up.
+    Each candidate is the next number the owner chooses, and 1.0.0 is the code of the last one.
 
 ## Not in 1.0
 

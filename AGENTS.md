@@ -346,7 +346,8 @@ Daemon paths are again relative to `apps/daemon/`.
   ports with a scratch home and a stand-in model, updates itself to it as **Update now** does,
   installing the tree the shrinkwrap names; the new one then answers a turn and prints nothing for readers that leave or for a daemon
   that stops, and the previous release opens the home again when the schema is the same.
-  `checks.mjs` is what that one release says it does: written for it, and not kept here.
+  `checks.mjs` is what that one release says it does: written for it, and not kept here; its
+  `before` export runs on the previous release before the update, for what the update carries over.
 
 ## Conventions
 

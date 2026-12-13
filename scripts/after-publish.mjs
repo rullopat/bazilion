@@ -10,8 +10,9 @@
 // Run it from a checkout of the new release (`main`, once its version is merged): `to` must be the
 // release npm calls the latest, since that is the one an update takes, and the smoke test expects
 // this checkout's version. `checks.mjs` is what this one release says it does, written for it and
-// kept out of the repository: its default export is called with the running release (see `own`
-// below).
+// kept out of the repository: its default export is called with the running release, and its
+// `before` export, if it has one, with the previous release before it updates, for what the update
+// is to carry over (see `checks` below).
 //
 // Nothing here uses your Bazilion's ports or home: every call names its server and its home.
 
@@ -413,6 +414,25 @@ try {
     replies.join('\n'),
   )
   const schemaBefore = schemaVersion()
+  const checks = ownChecks ? await import(pathToFileURL(resolve(ownChecks)).href) : undefined
+
+  if (checks?.before) {
+    step(`what ${from} leaves for ${to} to carry over (${ownChecks})`)
+    await checks.before({
+      from,
+      to,
+      check,
+      note,
+      agentId,
+      home,
+      /** A folder of this run's own, removed with it, for what the checks make outside the home. */
+      scratch,
+      /** `bazilion …` against the running release; resolves with what it printed. */
+      cli: (...args) => cli(prefix, ...args),
+      /** A GET of the daemon's API with the home's token: `{ status, body }`. */
+      api,
+    })
+  }
 
   step(`Update now: ${from} updates itself to ${to} from npm, with three live feeds held open`)
   // The daemon asks the registry by itself, a while after it starts.
@@ -495,16 +515,16 @@ try {
     60,
   )
 
-  if (ownChecks) {
+  if (checks) {
     step(`what ${to} says it does (${ownChecks})`)
-    const own = (await import(pathToFileURL(resolve(ownChecks)).href)).default
-    await own({
+    await checks.default({
       from,
       to,
       check,
       note,
       agentId,
       home,
+      scratch,
       /** The installed package, for what it holds. */
       packageDir: packageOf(prefix),
       /** `bazilion …` against the running release; resolves with what it printed. */
