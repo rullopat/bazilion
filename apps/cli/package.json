@@ -40,9 +40,9 @@
     "node": "^26.12.1"
   },
   "dependencies": {
-    "@earendil-works/pi-ai": "1.9.1",
-    "@earendil-works/pi-coding-agent": "1.9.1",
-    "@earendil-works/pi-mcp": "1.9.1",
+    "@earendil-works/pi-ai": "1.10.0",
+    "@earendil-works/pi-coding-agent": "1.10.0",
+    "@earendil-works/pi-mcp": "1.10.0",
     "@hono/node-server": "^2.1.11",
     "@mozilla/readability": "^0.6.0",
     "@tanstack/react-router": "1.171.0",

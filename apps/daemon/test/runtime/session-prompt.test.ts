@@ -87,6 +87,48 @@ describe('session prompt boundary', () => {
     expect(providerSystemPrompt).not.toContain('# Browser research')
   })
 
+  test('once the fallback takes a turn over, the prompt it is sent names it, not the model before', async () => {
+    const root = temporaryRoot()
+    const paths = resolvePaths(root)
+    const agentDir = paths.agentDir('agent-1')
+    const teamDir = paths.teamDir('team-1')
+    mkdirSync(join(agentDir, 'sessions'), { recursive: true })
+    const handle = await createBazilionSession({
+      repositoryInstructions: loadRepositoryInstructions(teamDir),
+      conversation: seedConversationTarget(join(agentDir, 'sessions'), teamDir),
+      agent: { ...resolvedAgent(agentDir, teamDir), skills: [] },
+      paths,
+      env: { BAZILION_BASH_SANDBOX: 'off', BAZILION_BASH_APPROVAL: 'off' },
+      memory: memoryBackend(),
+      apiKey: 'session-prompt-access-token',
+      fallback: { model: 'openai-codex:gpt-6-luna', contextWindowSetting: null },
+    })
+    // Each request as the model is sent it, with the model Pi's prompt says it is: the prompt Code
+    // Mode adds its part to as a turn starts. Pi keeps the prompt as sections in the conversation,
+    // so after a switch the latest one says.
+    const sent: { model: string; told: string | undefined }[] = []
+    handle.session.agent.streamFunction = (model, context) => {
+      const told = [
+        ...JSON.stringify(context).matchAll(/You are powered by the model [^(]*\(id: ([^,]+)/g),
+      ]
+      sent.push({ model: model.id, told: told.at(-1)?.[1] })
+      return completedStream(model)
+    }
+    try {
+      await handle.session.prompt('first')
+      if (!handle.fallback) throw new Error('the turn has its fallback')
+      await handle.fallback.takeOver()
+      await handle.session.prompt('second')
+    } finally {
+      handle.dispose()
+    }
+
+    expect(sent).toEqual([
+      { model: 'gpt-5.6-sol', told: 'gpt-5.6-sol' },
+      { model: 'gpt-6-luna', told: 'gpt-6-luna' },
+    ])
+  })
+
   test('a Docker-sandboxed session tells the model container paths, never host paths', async () => {
     const root = temporaryRoot()
     const paths = resolvePaths(root)
