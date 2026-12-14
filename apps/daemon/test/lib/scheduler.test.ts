@@ -419,7 +419,7 @@ describe('scheduler', () => {
     agentRepo.insert(env.db, {
       id: 'a2',
       profileId: 'p',
-      name: 'Sales Director',
+      name: 'Trip Planner',
       modelOverride: null,
       reasoningLevel: 'medium',
       status: 'idle',
@@ -432,9 +432,7 @@ describe('scheduler', () => {
     })
     await scheduler._tickOnce()
     const alone = turnCalls.at(-1)?.message ?? ''
-    expect(alone).toContain(
-      `--- from Sales Director (a2) (message ${passed.id}, no reply asked) ---`,
-    )
+    expect(alone).toContain(`--- from Trip Planner (a2) (message ${passed.id}, no reply asked) ---`)
     expect(alone).toContain('No reply was asked for the message marked "no reply asked"')
     expect(alone).toContain('do not send its sender anything back')
     expect(alone).not.toContain('You MUST reply')
@@ -451,7 +449,7 @@ describe('scheduler', () => {
     })
     await scheduler._tickOnce()
     const mixed = turnCalls.at(-1)?.message ?? ''
-    expect(mixed).toContain(`--- from Sales Director (a2) (message ${asked.id}) ---`)
+    expect(mixed).toContain(`--- from Trip Planner (a2) (message ${asked.id}) ---`)
     expect(mixed).toContain('You MUST reply to the 1 new message above')
     expect(mixed).toContain('No reply was asked for the message marked "no reply asked"')
   })
@@ -460,7 +458,7 @@ describe('scheduler', () => {
     agentRepo.insert(env.db, {
       id: 'a2',
       profileId: 'p',
-      name: 'Sales Director',
+      name: 'Trip Planner',
       modelOverride: null,
       reasoningLevel: 'medium',
       status: 'idle',
@@ -478,7 +476,7 @@ describe('scheduler', () => {
     const woken = turnCalls.at(-1)?.message ?? ''
     expect(woken).toContain('You MUST reply to the 1 new message above')
     expect(woken).toContain(
-      'Team Policy lets you only answer Sales Director: for each of these messages your reply is the one message you can send its sender.',
+      'Team Policy lets you only answer Trip Planner: for each of these messages your reply is the one message you can send its sender.',
     )
     expect(woken).toContain('send the reply with the result, not an acknowledgement')
   })

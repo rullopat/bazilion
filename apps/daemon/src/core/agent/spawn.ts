@@ -11,6 +11,12 @@ import {
 import type { BazilionDb } from '../db/client.ts'
 import { DomainError } from '../errors.ts'
 import type { Paths } from '../paths.ts'
+import {
+  type GivenIdentity,
+  givenIdentityProblem,
+  identityMarkdown,
+  withOwnName,
+} from '../profile/identity.ts'
 import { loadProfile } from '../profile/load.ts'
 import * as agentRepo from '../repos/agents.ts'
 import * as profileTriggerRepo from '../repos/profileTriggers.ts'
@@ -46,6 +52,11 @@ export interface SpawnAgentInput {
   reasoningLevel?: ReasoningLevel
   /** What it is for; it then starts knowing its job, without the get-to-know questions. */
   role?: string
+  /**
+   * Its emoji, creature and vibe, from the Agent that adds it (`agent_create`): written into its
+   * IDENTITY.md with its name, as its first conversation would, since it has none.
+   */
+  identity?: GivenIdentity
   /** Who added it, said under its role: "the operator" unless an Agent did. */
   addedBy?: { id: string; name: string }
   /**
@@ -65,6 +76,8 @@ export function spawnAgent(db: BazilionDb, paths: Paths, input: SpawnAgentInput)
   if (role && role.length > AGENT_ROLE_MAX) {
     throw new DomainError(400, `A role is at most ${AGENT_ROLE_MAX} characters.`)
   }
+  const identityProblem = input.identity ? givenIdentityProblem(input.identity) : null
+  if (identityProblem) throw new DomainError(400, identityProblem)
   const loaded = loadProfile(db, input.profileId)
   const id = randomUUID()
   const dir = paths.agentDir(id)
@@ -80,7 +93,6 @@ export function spawnAgent(db: BazilionDb, paths: Paths, input: SpawnAgentInput)
       // is a pure conversation: the agent asks, the human answers, IDENTITY.md
       // is populated from that exchange.
       writeFileSync(join(dir, 'SOUL.md'), loaded.files.soul)
-      writeFileSync(join(dir, 'IDENTITY.md'), loaded.files.identity)
       if (loaded.files.bootstrap !== null) {
         writeFileSync(join(dir, 'BOOTSTRAP.md'), loaded.files.bootstrap)
       }
@@ -112,6 +124,13 @@ export function spawnAgent(db: BazilionDb, paths: Paths, input: SpawnAgentInput)
         status: 'idle',
         teamId: team.id,
       })
+      // Its own name, never its template's: one saved from an Agent keeps that Agent's (BAZ-140).
+      writeFileSync(
+        join(dir, 'IDENTITY.md'),
+        input.identity
+          ? identityMarkdown(agent.name, input.identity)
+          : withOwnName(loaded.files.identity, agent.name),
+      )
 
       // The template's schedules, as the owner's: in the Agent's selected conversation (BAZ-140).
       for (const schedule of loaded.schedules) {

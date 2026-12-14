@@ -36,7 +36,7 @@ export function recipientOf(db: BazilionDb, from: string, ref: string): string {
     if (teammates.length > 1) {
       throw new Error(`send_message: more than one teammate is named "${wanted}"; use the id`)
     }
-    // The name a teammate gave itself ("Sally" for the Sales Director) reaches it too.
+    // The name a teammate gave itself ("Juniper" for the Trip Planner) reaches it too.
     const calling = team.filter(
       (agent) =>
         chosenName({

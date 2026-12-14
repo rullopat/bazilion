@@ -22,7 +22,7 @@ import {
 import { TemplateSchedulesCard } from '../../../../components/manage/TemplateSchedules'
 import { SpawnDialog } from '../../../../components/SpawnDialog'
 import { UnsavedChangesGuard } from '../../../../components/UnsavedChangesGuard'
-import { Banner, RowMenu } from '../../../../components/ui/parts'
+import { Banner } from '../../../../components/ui/parts'
 import { api } from '../../../../lib/api'
 import { daemonClient } from '../../../../lib/daemon-client'
 import {
@@ -100,22 +100,30 @@ function AgentTemplatePage() {
         </>
       }
       actions={
-        <>
-          <Button variant="primary" onClick={() => setSpawning(true)}>
-            Add an Agent
-          </Button>
-          <RowMenu
-            label={`More for ${name}`}
-            items={[
-              {
-                label: 'Delete template…',
-                danger: true,
-                disabledReason: blocker,
-                onSelect: () => setDeleting(true),
-              },
-            ]}
-          />
-        </>
+        <div className="flex flex-col gap-1.5 sm:items-end">
+          <div className="flex flex-wrap items-center gap-2">
+            <Button variant="primary" onClick={() => setSpawning(true)}>
+              Add an Agent
+            </Button>
+            <Button
+              variant="danger"
+              disabled={blocker !== null}
+              aria-describedby={blocker ? 'delete-blocked' : undefined}
+              onClick={() => setDeleting(true)}
+            >
+              Delete template…
+            </Button>
+          </div>
+          {blocker && (
+            // As wide as the buttons above it, whatever its length: it wraps rather than widens them.
+            <p
+              id="delete-blocked"
+              className="m-0 w-0 min-w-full text-xs text-muted-foreground sm:text-right"
+            >
+              {blocker}
+            </p>
+          )}
+        </div>
       }
     >
       <UnsavedChangesGuard when={settingsDirty || filesDirty} subject="template changes" />

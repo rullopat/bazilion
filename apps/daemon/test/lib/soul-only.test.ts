@@ -173,7 +173,7 @@ test('a role with a --- line of its own moves whole, and the default does not co
     '',
     'Sources: primary only.',
     '',
-    'Sally (Agent id a1) added you to the Team Sales on 2026-11-20, when the operator asked. Report back to Sally unless the operator says otherwise.',
+    'Iris (Agent id a1) added you to the Team Garden on 2026-11-20, when the operator asked. Report back to Iris unless the operator says otherwise.',
   ].join('\n')
   const moved = soulWithOldFiles(OLD.soul, { 'AGENTS.md': `${role}\n\n---\n\n${OLD.agents}` })
   expect(moved).toBe(`${role}\n\n---\n\n${DEFAULT_SOUL}`)

@@ -1,5 +1,8 @@
-import { readFileSync } from 'node:fs'
-import { basename, extname } from 'node:path'
+import { spawn } from 'node:child_process'
+import { randomBytes } from 'node:crypto'
+import { readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { basename, extname, join } from 'node:path'
 import { createInterface } from 'node:readline'
 import type { Attachment, SkillScanFinding } from '@bazilion/api-types'
 import { columnize } from './columnize.ts'
@@ -57,6 +60,27 @@ export async function givenText(args: {
   if (args.file) return readFileSync(args.file, 'utf8')
   if (args.text !== undefined) return args.text
   throw new UsageError('provide --file, --from-stdin, or --text')
+}
+
+/**
+ * `text` as the user leaves it in their editor ($EDITOR, else $VISUAL, else vi), opened on a
+ * temporary file of theirs alone whose name ends in `name` (`SOUL.md`), so the editor knows it.
+ */
+export async function editInEditor(text: string, name: string): Promise<string> {
+  const path = join(tmpdir(), `bazilion-${randomBytes(4).toString('hex')}-${name}`)
+  writeFileSync(path, text, { mode: 0o600 })
+  try {
+    const editor = process.env.EDITOR ?? process.env.VISUAL ?? 'vi'
+    const code: number = await new Promise((resolve, reject) => {
+      const child = spawn(editor, [path], { stdio: 'inherit' })
+      child.on('error', reject)
+      child.on('close', (c) => resolve(c ?? 0))
+    })
+    if (code !== 0) throw new Error(`editor exited with code ${code}`)
+    return readFileSync(path, 'utf8')
+  } finally {
+    rmSync(path, { force: true })
+  }
 }
 
 export const jsonFlag = { type: 'boolean', description: 'Emit JSON' } as const

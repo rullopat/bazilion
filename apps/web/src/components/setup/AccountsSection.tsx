@@ -20,7 +20,7 @@ import {
 import { cn } from '../../lib/utils'
 import { Button } from '../Button'
 import { ConfirmDialog } from '../ConfirmDialog'
-import { CARD_ROW as ROW, RowMenu, SetupCard } from '../ui/parts'
+import { CARD_ROW as ROW, SetupCard } from '../ui/parts'
 import { ModelWindowDialog } from './ModelWindowDialog'
 import { ProviderAvatar, StateChip } from './provider-parts'
 
@@ -258,7 +258,7 @@ function ChatModels({
         <span className="w-24 shrink-0">Reasoning</span>
         <span className="min-w-0 flex-[1.4] basis-40">Window</span>
         <span className="min-w-0 flex-[1.4] basis-40">In use</span>
-        <span className="w-9 shrink-0" />
+        <span className="w-20 shrink-0" />
       </div>
       {models.map((model) => (
         <ModelLine
@@ -377,10 +377,14 @@ const ModelLine = memo(function ModelLine({
       <div className="min-w-0 flex-[1.4] basis-40 text-sm text-muted-foreground">
         {inUseLine(model)}
       </div>
-      <RowMenu
-        label={`More for ${name}`}
-        items={[{ label: 'Remove from Chat', danger: true, onSelect: () => onRemove(model) }]}
-      />
+      <Button
+        variant="danger"
+        className="min-h-8 w-20 shrink-0 px-3 py-1 text-xs"
+        aria-label={`Remove ${name} from Chat`}
+        onClick={() => onRemove(model)}
+      >
+        Remove
+      </Button>
     </div>
   )
 })

@@ -61,7 +61,6 @@ agentsRouter.post('/', async (c) => {
     ...(typeof body.model === 'string' && body.model ? { modelOverride: body.model } : {}),
     ...(body.reasoningLevel ? { reasoningLevel: body.reasoningLevel } : {}),
     ...(typeof body.teamId === 'string' && body.teamId ? { teamId: body.teamId } : {}),
-    ...(typeof body.role === 'string' && body.role.trim() ? { role: body.role } : {}),
   })
   notifyDirectoryDirty()
   return c.json({ agent }, 201)

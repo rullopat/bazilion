@@ -42,7 +42,7 @@ beforeEach(() => {
   senderId = spawnAgent(env.db, env.paths, {
     profileId: 'test',
     teamId: env.teamId,
-    name: 'Sales Director',
+    name: 'Trip Planner',
   }).id
 })
 afterEach(() => {
@@ -108,7 +108,7 @@ test('the next turn is given the quiet mail in full, and the mail is read once i
     {
       id: brief.id,
       from: senderId,
-      fromName: 'Sales Director',
+      fromName: 'Trip Planner',
       sentAt: brief.createdAt,
       text: 'The owner will write to you about the brief; no need to answer.',
       replyTo: null,

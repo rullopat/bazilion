@@ -290,7 +290,7 @@ export function JumpPalette({
     const agentDestination = (agent: Agent, group: Group): Destination => ({
       key: `agent:${agent.id}`,
       group,
-      // Found by either name: "Sales Director · Sally".
+      // Found by either name: "Trip Planner · Juniper".
       label: chosenName(agent) ? `${agent.name} · ${chosenName(agent)}` : agent.name,
       hint: `${teamName.get(agent.teamId) ?? agent.teamId} · ${agentState(byAgent.get(agent.id), undefined).text}`,
       agent,

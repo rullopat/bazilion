@@ -65,7 +65,10 @@ bazilion inbox stopped <agent>              # the exchanges it was in that were 
 ## Shared memory
 
 Each Team has Markdown notes, which its Agents read, search and write with their memory tools.
-Search finds notes by their words (BM25). They are kept in the home (`memory/<team>/`), not in
+Search finds notes by their words (BM25): those that hold every word of the search first, then
+those that hold some of them, the rarer words counting more, so a question finds the notes that
+answer it in its words. A word also finds longer words that start with it, "quotes" match a
+phrase, and a word after `-` leaves out the notes that have it. They are kept in the home (`memory/<team>/`), not in
 the Team's folder, so a project a Team works in never gets them in its Git repository, and every
 backup holds them. Until 0.92.0 they were a `memory/` folder in the Team's folder: the first time
 0.92.0 starts, it moves that into the home (each Team linked to one project gets the notes), and

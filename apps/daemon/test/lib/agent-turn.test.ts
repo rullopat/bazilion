@@ -113,7 +113,13 @@ test.each(['trigger', 'inbox'] as const)(
     expect(unattended.hosts.questionHost).toBeDefined()
     // Agents add teammates when the operator asks, never on their own: the tool refuses.
     expect(() =>
-      unattended.hosts.teamHost?.createAgent({ name: 'Echo', role: 'Echoes things.' }),
+      unattended.hosts.teamHost?.createAgent({
+        name: 'Echo',
+        role: 'Echoes things.',
+        emoji: '📣',
+        creature: 'an echo',
+        vibe: 'loud',
+      }),
     ).toThrow(/only in a turn the user started/)
     // Nobody is there to answer a question, here or in a follow-up the chat queued.
     for (const call of [unattended, chat]) {

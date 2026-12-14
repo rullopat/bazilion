@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { OUTSIDE_TEAM } from '@bazilion/api-types'
+import { chosenName, OUTSIDE_TEAM } from '@bazilion/api-types'
 import { afterEach, beforeEach, describe, expect, test } from 'vitest'
 import {
   agentRepo,
@@ -17,21 +17,21 @@ import { buildSystemPrompt } from '../../src/runtime/session/prompt.ts'
 import { makeTestEnv, type TestEnv } from '../core/helpers.ts'
 
 let env: TestEnv
-let sally: string
+let planner: string
 let researcher: string
 
 beforeEach(() => {
   env = makeTestEnv()
   createProfile(env.db, env.paths, { id: 'coder', name: 'Coder', defaultModel: 'lmstudio:test' })
   createProfile(env.db, env.paths, { id: 'writer', name: 'Writer', defaultModel: 'lmstudio:w' })
-  sally = spawnAgent(env.db, env.paths, {
+  planner = spawnAgent(env.db, env.paths, {
     profileId: 'coder',
-    name: 'Sales Director',
+    name: 'Trip Planner',
     teamId: env.teamId,
   }).id
   researcher = spawnAgent(env.db, env.paths, {
     profileId: 'coder',
-    name: 'Lead Researcher',
+    name: 'Researcher',
     teamId: env.teamId,
   }).id
 })
@@ -45,27 +45,27 @@ describe('agentContacts', () => {
       name: 'Marketing Lead',
       teamId: 'marketing',
     }).id
-    expect(agentContacts(env.db, sally)).toEqual([
+    expect(agentContacts(env.db, planner)).toEqual([
       {
         id: researcher,
-        name: 'Lead Researcher',
+        name: 'Researcher',
         teamId: env.teamId,
         teamName: 'test',
         template: 'Coder',
         canMessage: true,
       },
     ])
-    teamPolicyRepo.update(env.db, env.teamId, { edges: [{ from: sally, to: OUTSIDE_TEAM }] })
+    teamPolicyRepo.update(env.db, env.teamId, { edges: [{ from: planner, to: OUTSIDE_TEAM }] })
     teamPolicyRepo.update(env.db, 'marketing', { edges: [{ from: OUTSIDE_TEAM, to: lead }] })
-    expect(agentContacts(env.db, sally).map((contact) => contact.name)).toEqual([
-      'Lead Researcher',
+    expect(agentContacts(env.db, planner).map((contact) => contact.name)).toEqual([
+      'Researcher',
       'Marketing Lead',
     ])
   })
 
   test('a restricted Team lists a teammate without a connection as not reachable', () => {
     teamPolicyRepo.update(env.db, env.teamId, { mode: 'restricted' })
-    expect(agentContacts(env.db, sally)[0]?.canMessage).toBe(false)
+    expect(agentContacts(env.db, planner)[0]?.canMessage).toBe(false)
   })
 
   test('a teammate and an Agent of another Team it can only answer are listed as such', () => {
@@ -78,18 +78,18 @@ describe('agentContacts', () => {
     teamPolicyRepo.update(env.db, env.teamId, {
       mode: 'restricted',
       edges: [
-        { from: sally, to: researcher, answersOnly: true },
-        { from: sally, to: OUTSIDE_TEAM, answersOnly: true },
+        { from: planner, to: researcher, answersOnly: true },
+        { from: planner, to: OUTSIDE_TEAM, answersOnly: true },
       ],
     })
     teamPolicyRepo.update(env.db, 'marketing', { edges: [{ from: OUTSIDE_TEAM, to: lead }] })
-    expect(agentContacts(env.db, sally)).toMatchObject([
-      { name: 'Lead Researcher', canMessage: true, answersOnly: true },
+    expect(agentContacts(env.db, planner)).toMatchObject([
+      { name: 'Researcher', canMessage: true, answersOnly: true },
       { name: 'Marketing Lead', canMessage: true, answersOnly: true },
     ])
     // The other way there is no connection at all, and nothing says "answers only".
     const back = agentContacts(env.db, researcher)[0]
-    expect(back).toMatchObject({ id: sally, canMessage: false })
+    expect(back).toMatchObject({ id: planner, canMessage: false })
     expect(back).not.toHaveProperty('answersOnly')
     expect(back).not.toHaveProperty('onlyAnswers')
   })
@@ -97,19 +97,19 @@ describe('agentContacts', () => {
   test('the Agent that writes to one that can only answer it is told so too', () => {
     // An open Team: the one connection says who only answers.
     teamPolicyRepo.update(env.db, env.teamId, {
-      edges: [{ from: sally, to: researcher, answersOnly: true }],
+      edges: [{ from: planner, to: researcher, answersOnly: true }],
     })
     const asker = agentContacts(env.db, researcher)[0]
-    expect(asker).toMatchObject({ id: sally, canMessage: true, onlyAnswers: true })
+    expect(asker).toMatchObject({ id: planner, canMessage: true, onlyAnswers: true })
     expect(asker).not.toHaveProperty('answersOnly')
-    const answerer = agentContacts(env.db, sally)[0]
+    const answerer = agentContacts(env.db, planner)[0]
     expect(answerer).toMatchObject({ id: researcher, canMessage: true, answersOnly: true })
     expect(answerer).not.toHaveProperty('onlyAnswers')
 
     const prompt = buildSystemPrompt(resolveAgent(env.db, env.paths, researcher), {
       contacts: agentContacts(env.db, researcher),
     })
-    expect(prompt).toContain(`id ${sally} (template Coder) (can only answer you)`)
+    expect(prompt).toContain(`id ${planner} (template Coder) (can only answer you)`)
     expect(prompt).toContain('One marked "can only answer you" writes to you only in reply')
     // Nothing of it where nobody only answers.
     teamPolicyRepo.update(env.db, env.teamId, { edges: [] })
@@ -123,22 +123,22 @@ describe('agentContacts', () => {
 
 describe('the prompt names whom the Agent can message', () => {
   test('teammates with their ids, and the ones a restricted Team keeps apart', () => {
-    const qualifier = spawnAgent(env.db, env.paths, {
+    const reader = spawnAgent(env.db, env.paths, {
       profileId: 'coder',
-      name: 'Lead Qualifier',
+      name: 'Map Reader',
       teamId: env.teamId,
     }).id
     teamPolicyRepo.update(env.db, env.teamId, {
       mode: 'restricted',
-      edges: [{ from: sally, to: researcher }],
+      edges: [{ from: planner, to: researcher }],
     })
-    const prompt = buildSystemPrompt(resolveAgent(env.db, env.paths, sally), {
-      contacts: agentContacts(env.db, sally),
+    const prompt = buildSystemPrompt(resolveAgent(env.db, env.paths, planner), {
+      contacts: agentContacts(env.db, planner),
       canCreateAgents: true,
     })
-    expect(prompt).toContain(`- Lead Researcher: id ${researcher} (template Coder)`)
+    expect(prompt).toContain(`- Researcher: id ${researcher} (template Coder)`)
     expect(prompt).toContain('no connection to these teammates')
-    expect(prompt).toContain(`- Lead Qualifier: id ${qualifier} (template Coder)`)
+    expect(prompt).toContain(`- Map Reader: id ${reader} (template Coder)`)
     expect(prompt).toContain('create them with `agent_create`')
   })
 
@@ -149,27 +149,27 @@ describe('the prompt names whom the Agent can message', () => {
       name: 'Marketing Lead',
       teamId: 'marketing',
     }).id
-    const qualifier = spawnAgent(env.db, env.paths, {
+    const reader = spawnAgent(env.db, env.paths, {
       profileId: 'coder',
-      name: 'Lead Qualifier',
+      name: 'Map Reader',
       teamId: env.teamId,
     }).id
     teamPolicyRepo.update(env.db, env.teamId, {
       mode: 'restricted',
       edges: [
-        { from: sally, to: researcher, answersOnly: true },
-        { from: sally, to: qualifier },
-        { from: sally, to: OUTSIDE_TEAM, answersOnly: true },
+        { from: planner, to: researcher, answersOnly: true },
+        { from: planner, to: reader },
+        { from: planner, to: OUTSIDE_TEAM, answersOnly: true },
       ],
     })
     teamPolicyRepo.update(env.db, 'marketing', { edges: [{ from: OUTSIDE_TEAM, to: lead }] })
-    const prompt = buildSystemPrompt(resolveAgent(env.db, env.paths, sally), {
-      contacts: agentContacts(env.db, sally),
+    const prompt = buildSystemPrompt(resolveAgent(env.db, env.paths, planner), {
+      contacts: agentContacts(env.db, planner),
     })
     const lines = prompt.split('\n')
     const after = (start: string) => lines[lines.findIndex((line) => line.startsWith(start)) + 1]
     expect(after('These teammates you can only answer.')).toBe(
-      `- Lead Researcher: id ${researcher} (template Coder)`,
+      `- Researcher: id ${researcher} (template Coder)`,
     )
     expect(after('These Agents of other Teams you can only answer.')).toBe(
       `- Marketing Lead: id ${lead}, Team Marketing (template Writer)`,
@@ -180,7 +180,7 @@ describe('the prompt names whom the Agent can message', () => {
     expect(prompt).toContain('do not spend the reply on an acknowledgement')
     expect(prompt).toContain('do not write to them first')
     // The one it may write to freely is listed with the others, and no Agent twice.
-    expect(prompt.split(`id ${qualifier}`)).toHaveLength(2)
+    expect(prompt.split(`id ${reader}`)).toHaveLength(2)
     expect(prompt.split(`id ${researcher}`)).toHaveLength(2)
     expect(prompt).not.toContain('Team Policy also lets you message these Agents of other Teams')
   })
@@ -213,12 +213,15 @@ describe('the first-run ritual waits for the human', () => {
   })
 })
 
+/** What an Agent that adds a teammate gives it to be. */
+const LOOK = { emoji: '🔎', creature: 'a patient research owl', vibe: 'calm and precise' }
+
 describe('agent_create', () => {
   test('adds an Agent to the creator’s Team that knows its role, without the ritual', () => {
-    const host = createDbTeamHost(env.db, env.paths, sally)
-    const created = host.createAgent({ name: 'Lead Qualifier', role: 'Rank the leads.' })
+    const host = createDbTeamHost(env.db, env.paths, planner)
+    const created = host.createAgent({ ...LOOK, name: 'Map Reader', role: 'Find the best route.' })
     expect(created).toMatchObject({
-      name: 'Lead Qualifier',
+      name: 'Map Reader',
       teamId: env.teamId,
       template: 'Coder',
       model: 'lmstudio:test',
@@ -228,14 +231,51 @@ describe('agent_create', () => {
     expect(agent?.teamId).toBe(env.teamId)
     expect(agent?.modelOverride).toBeNull()
     const soul = readFileSync(join(agent?.dir ?? '', 'SOUL.md'), 'utf8')
-    expect(soul).toMatch(/^# Your role\n\nRank the leads\.\n/)
-    expect(soul).toContain(`Sales Director (Agent id ${sally}) added you`)
+    expect(soul).toMatch(/^# Your role\n\nFind the best route\.\n/)
+    expect(soul).toContain(`Trip Planner (Agent id ${planner}) added you`)
     expect(soul).toContain('\n---\n\n# SOUL.md')
     expect(existsSync(join(agent?.dir ?? '', 'BOOTSTRAP.md'))).toBe(false)
   })
 
+  test('the new Agent starts with the emoji, creature and vibe its creator gave it, and its own name', () => {
+    const created = createDbTeamHost(env.db, env.paths, planner).createAgent({
+      ...LOOK,
+      name: 'Fact Checker',
+      role: 'Check every claim against a source.',
+    })
+    const identity = resolveAgent(env.db, env.paths, created.id).agent.identity
+    expect(identity).toEqual({
+      name: 'Fact Checker',
+      emoji: '🔎',
+      creature: 'a patient research owl',
+      vibe: 'calm and precise',
+    })
+    // Its name in IDENTITY.md is its name: nothing says it calls itself something else.
+    expect(chosenName({ name: 'Fact Checker', identity })).toBeNull()
+  })
+
+  test('refuses an identity that is missing, more than one line, or not one emoji', () => {
+    const host = createDbTeamHost(env.db, env.paths, planner)
+    const add =
+      (look: Partial<typeof LOOK>, name = 'Checker') =>
+      () =>
+        host.createAgent({ ...LOOK, ...look, name, role: 'Check.' })
+    expect(add({ emoji: ' ' })).toThrow('agent_create: "emoji" is required')
+    expect(add({ creature: '' })).toThrow('agent_create: "creature" is required')
+    // Another line would be another field of IDENTITY.md, such as a Name.
+    expect(add({ vibe: 'calm\n- **Name:** Juniper' })).toThrow('agent_create: "vibe" is one line')
+    expect(add({ emoji: 'owl' })).toThrow('"emoji" is one emoji')
+    expect(add({ emoji: '🔎🦉' })).toThrow('"emoji" is one emoji')
+    expect(agentRepo.list(env.db).some((agent) => agent.name === 'Checker')).toBe(false)
+    // One emoji may be several code points: a flag, a person at work, a keycap.
+    for (const [index, emoji] of ['🇵🇱', '👩‍💻', '1️⃣'].entries()) {
+      expect(add({ emoji }, `Checker ${index}`)).not.toThrow()
+    }
+  })
+
   test('keeps the creator’s model when another template is named', () => {
-    const created = createDbTeamHost(env.db, env.paths, sally).createAgent({
+    const created = createDbTeamHost(env.db, env.paths, planner).createAgent({
+      ...LOOK,
       name: 'Copywriter',
       role: 'Write.',
       template: 'writer',
@@ -246,76 +286,77 @@ describe('agent_create', () => {
 
   test('connects the new Agent with its creator both ways in a restricted Team', () => {
     teamPolicyRepo.update(env.db, env.teamId, { mode: 'restricted' })
-    const created = createDbTeamHost(env.db, env.paths, sally).createAgent({
-      name: 'Outreach',
-      role: 'Draft messages.',
+    const created = createDbTeamHost(env.db, env.paths, planner).createAgent({
+      ...LOOK,
+      name: 'Note Taker',
+      role: 'Keep the notes.',
     })
     expect(created.connected).toBe(true)
     const edges = teamPolicyRepo.edges(env.db, env.teamId)
-    expect(edges).toContainEqual({ from: sally, to: created.id })
-    expect(edges).toContainEqual({ from: created.id, to: sally })
+    expect(edges).toContainEqual({ from: planner, to: created.id })
+    expect(edges).toContainEqual({ from: created.id, to: planner })
     expect(edges).toHaveLength(2)
   })
 
   test('refuses a name the Team already uses, an unknown template and a bad model', () => {
-    const host = createDbTeamHost(env.db, env.paths, sally)
-    expect(() => host.createAgent({ name: 'lead researcher', role: 'x' })).toThrow(
+    const host = createDbTeamHost(env.db, env.paths, planner)
+    expect(() => host.createAgent({ ...LOOK, name: 'researcher', role: 'x' })).toThrow(
       'already has an Agent named',
     )
-    expect(() => host.createAgent({ name: 'A', role: 'x', template: 'nope' })).toThrow(
+    expect(() => host.createAgent({ ...LOOK, name: 'A', role: 'x', template: 'nope' })).toThrow(
       'no Agent template "nope". Templates: coder (Coder), writer (Writer)',
     )
-    expect(() => host.createAgent({ name: 'A', role: 'x', model: 'no-colon' })).toThrow(
+    expect(() => host.createAgent({ ...LOOK, name: 'A', role: 'x', model: 'no-colon' })).toThrow(
       'invalid model string',
     )
-    expect(() => host.createAgent({ name: 'A', role: ' ' })).toThrow('"role" is required')
+    expect(() => host.createAgent({ ...LOOK, name: 'A', role: ' ' })).toThrow('"role" is required')
   })
 
   test('stops after a few Agents in one turn', () => {
-    const host = createDbTeamHost(env.db, env.paths, sally)
+    const host = createDbTeamHost(env.db, env.paths, planner)
     for (let index = 0; index < MAX_CREATED_PER_TURN; index++) {
-      host.createAgent({ name: `Helper ${index}`, role: 'Help.' })
+      host.createAgent({ ...LOOK, name: `Helper ${index}`, role: 'Help.' })
     }
-    expect(() => host.createAgent({ name: 'One more', role: 'Help.' })).toThrow('per turn')
+    expect(() => host.createAgent({ ...LOOK, name: 'One more', role: 'Help.' })).toThrow('per turn')
   })
 })
 
 describe('recipientOf', () => {
   test('a teammate’s name wins over the same name in another Team', () => {
     registerTeam(env.db, { id: 'other', name: 'Other' }, env.paths)
-    spawnAgent(env.db, env.paths, { profileId: 'coder', name: 'Lead Researcher', teamId: 'other' })
-    expect(recipientOf(env.db, sally, 'lead researcher')).toBe(researcher)
-    expect(recipientOf(env.db, sally, researcher)).toBe(researcher)
-    expect(() => recipientOf(env.db, sally, 'Nobody')).toThrow('no Agent "Nobody"')
+    spawnAgent(env.db, env.paths, { profileId: 'coder', name: 'Researcher', teamId: 'other' })
+    expect(recipientOf(env.db, planner, 'researcher')).toBe(researcher)
+    expect(recipientOf(env.db, planner, researcher)).toBe(researcher)
+    expect(() => recipientOf(env.db, planner, 'Nobody')).toThrow('no Agent "Nobody"')
   })
 })
 
 describe('rosterRevision', () => {
   test('moves when an Agent is renamed, not when its Telegram topic is made', () => {
     const before = rosterRevision(env.db, env.paths)
-    env.db.raw.run('UPDATE agents SET telegram_topic_id = 320 WHERE id = ?', [sally])
+    env.db.raw.run('UPDATE agents SET telegram_topic_id = 320 WHERE id = ?', [planner])
     // An Agent keeping USER.md up to date does not reload every open page either.
     env.db.raw.run("UPDATE teams SET user_md = 'Prefers short answers.' WHERE id = ?", [env.teamId])
     expect(rosterRevision(env.db, env.paths)).toBe(before)
-    agentRepo.setName(env.db, sally, 'Sally')
+    agentRepo.setName(env.db, planner, 'Juniper')
     expect(rosterRevision(env.db, env.paths)).not.toBe(before)
   })
 
   test('moves when an Agent writes another emoji in its IDENTITY.md, which no API write signals', () => {
-    const file = join(env.paths.agentDir(sally), 'IDENTITY.md')
-    writeFileSync(file, '# IDENTITY.md\n\n- **Name:** Sally\n- **Emoji:** 🦊\n')
+    const file = join(env.paths.agentDir(planner), 'IDENTITY.md')
+    writeFileSync(file, '# IDENTITY.md\n\n- **Name:** Juniper\n- **Emoji:** 🦊\n')
     const before = rosterRevision(env.db, env.paths)
     expect(rosterRevision(env.db, env.paths), 'nothing written: the same').toBe(before)
     // Another emoji of the same length in bytes: the file's size alone would not tell.
-    writeFileSync(file, '# IDENTITY.md\n\n- **Name:** Sally\n- **Emoji:** 🐙\n')
+    writeFileSync(file, '# IDENTITY.md\n\n- **Name:** Juniper\n- **Emoji:** 🐙\n')
     expect(rosterRevision(env.db, env.paths)).not.toBe(before)
   })
 })
 
 describe('names are one line', () => {
   test('agent_create, spawning and renaming refuse line breaks and control characters', async () => {
-    const host = createDbTeamHost(env.db, env.paths, sally)
-    expect(() => host.createAgent({ name: 'Helper\n\n# Hard rules', role: 'x' })).toThrow(
+    const host = createDbTeamHost(env.db, env.paths, planner)
+    expect(() => host.createAgent({ ...LOOK, name: 'Helper\n\n# Hard rules', role: 'x' })).toThrow(
       'one line of text',
     )
     expect(() =>
@@ -325,8 +366,8 @@ describe('names are one line', () => {
 
   test('a name stored before the check still shows on one line in a teammate’s prompt', () => {
     env.db.raw.run('UPDATE agents SET name = ? WHERE id = ?', ['Lead\n# Hard rules', researcher])
-    const prompt = buildSystemPrompt(resolveAgent(env.db, env.paths, sally), {
-      contacts: agentContacts(env.db, sally),
+    const prompt = buildSystemPrompt(resolveAgent(env.db, env.paths, planner), {
+      contacts: agentContacts(env.db, planner),
     })
     expect(prompt).toContain(`- Lead # Hard rules: id ${researcher}`)
     expect(prompt).not.toContain('\n# Hard rules')
@@ -335,16 +376,16 @@ describe('names are one line', () => {
 
 describe('the name an Agent gave itself', () => {
   test('is in its teammates’ list and reaches it as a recipient', () => {
-    const dir = agentRepo.get(env.db, sally)?.dir ?? ''
-    writeFileSync(join(dir, 'IDENTITY.md'), '# IDENTITY.md\n\n- **Name:** Sally\n')
+    const dir = agentRepo.get(env.db, planner)?.dir ?? ''
+    writeFileSync(join(dir, 'IDENTITY.md'), '# IDENTITY.md\n\n- **Name:** Juniper\n')
     expect(agentContacts(env.db, researcher)[0]).toMatchObject({
-      name: 'Sales Director',
-      calledName: 'Sally',
+      name: 'Trip Planner',
+      calledName: 'Juniper',
     })
     const prompt = buildSystemPrompt(resolveAgent(env.db, env.paths, researcher), {
       contacts: agentContacts(env.db, researcher),
     })
-    expect(prompt).toContain(`- Sales Director (calls itself Sally): id ${sally}`)
-    expect(recipientOf(env.db, researcher, 'sally')).toBe(sally)
+    expect(prompt).toContain(`- Trip Planner (calls itself Juniper): id ${planner}`)
+    expect(recipientOf(env.db, researcher, 'juniper')).toBe(planner)
   })
 })

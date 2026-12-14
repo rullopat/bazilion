@@ -63,6 +63,11 @@ Stories exist where a number is given; the others get one when picked.
     Team's page and a Team opened by its name. The third, 0.92.0 (2026-12-13), holds what the
     owner found while using the second: an emoji shown at once, a Team's memory kept in the home,
     Pi 1.10.0 and Pi's own suggested models, and an Agent's tabs in Chrome that no longer pile up.
+    The fourth, 0.93.0 (2026-12-14), holds the owner's next findings: a lone action as a button,
+    no role asked when adding an Agent, an identity for Agents that other Agents add, an Agent's
+    SOUL.md and IDENTITY.md edited from its panel, and memory search that answers a question.
+    Memory searched by meaning ([BAZ-142](BAZ-142-memory-searched-by-meaning.md), 0.94.0) joined
+    1.0 the same day.
     Each candidate is the next number the owner chooses, and 1.0.0 is the code of the last one.
 
 ## Not in 1.0

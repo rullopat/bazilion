@@ -41,7 +41,7 @@ export const DEFAULT_TEAM_ID = 'default'
 /** The longest Agent name, the same in the web, the CLI and the API. */
 export const AGENT_NAME_MAX = 120
 
-/** The longest role an Agent can be given when it is added ("What is it for?"). */
+/** The longest role an Agent can be given by the Agent that adds it (`agent_create`). */
 export const AGENT_ROLE_MAX = 4_000
 
 /**
@@ -399,7 +399,7 @@ export interface AgentIdentityFile {
 
 /**
  * The name an Agent gave itself (its IDENTITY.md, usually in its first conversation), when it is
- * not the name it has in the list: "Sales Director" that calls itself Sally. Null otherwise.
+ * not the name it has in the list: "Trip Planner" that calls itself Juniper. Null otherwise.
  */
 export function chosenName(agent: {
   name: string

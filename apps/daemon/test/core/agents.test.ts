@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, writeFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, test } from 'vitest'
 import { archiveAgent } from '../../src/core/agent/archive.ts'
@@ -88,6 +88,35 @@ test('resolveAgent surfaces parsed identity from the agent IDENTITY.md', () => {
     creature: 'house spirit',
     avatar: 'https://example.com/s.png',
   })
+})
+
+test('a new Agent never takes the name in its template’s IDENTITY.md, only the rest of it', () => {
+  // A template saved from an Agent that calls itself Iris keeps that Agent's IDENTITY.md.
+  createProfile(env.db, env.paths, {
+    id: 'saved',
+    defaultModel: 'anthropic:claude-opus-4-6',
+    templates: {
+      identity:
+        '# IDENTITY.md\n\n- **Name:** Iris\n- **Creature:** a tidy fox\n- **Vibe:** warm\n- **Emoji:** 🦊\n',
+    },
+  })
+  const first = spawn({ profileId: 'saved', name: 'Planner' })
+  const second = spawn({ profileId: 'saved' })
+  for (const agent of [first, second]) {
+    expect(resolveAgent(env.db, env.paths, agent.id).agent.identity).toEqual({
+      name: agent.name,
+      creature: 'a tidy fox',
+      vibe: 'warm',
+      emoji: '🦊',
+    })
+  }
+  // The built-in template's Name is a placeholder: the first conversation fills it in.
+  seedProfile()
+  const fresh = spawn({ name: 'Newcomer' })
+  expect(readFileSync(join(fresh.dir, 'IDENTITY.md'), 'utf8')).toContain(
+    '- **Name:** _(pick something you like)_',
+  )
+  expect(resolveAgent(env.db, env.paths, fresh.id).agent.identity).toBeNull()
 })
 
 test('backwards-compat: an old 3-field placeholder IDENTITY.md resolves to null identity', () => {
@@ -277,14 +306,14 @@ test('a name is the same name whatever its case, in every alphabet, and after a 
   spawn({ name: 'Éva' })
   // SQLite's lower() would not see these as one name.
   expect(() => spawn({ name: 'éva' })).toThrow('already has an Agent named')
-  const sally = spawn({ name: 'Sally' })
-  archiveAgent(env.db, sally.id)
+  const iris = spawn({ name: 'Iris' })
+  archiveAgent(env.db, iris.id)
   // Archived, its name is free; restored, it would be taken twice.
-  const other = spawn({ name: 'sally' })
-  expect(() => unarchiveAgent(env.db, sally.id)).toThrow('another Agent named Sally')
+  const other = spawn({ name: 'iris' })
+  expect(() => unarchiveAgent(env.db, iris.id)).toThrow('another Agent named Iris')
   agentRepo.setName(env.db, other.id, 'Sal')
-  unarchiveAgent(env.db, sally.id)
-  expect(agentRepo.get(env.db, sally.id)?.status).not.toBe('archived')
+  unarchiveAgent(env.db, iris.id)
+  expect(agentRepo.get(env.db, iris.id)?.status).not.toBe('archived')
 })
 
 test('agentRepo.get prefers exact name over prefix collision', () => {

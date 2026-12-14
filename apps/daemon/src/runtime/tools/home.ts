@@ -169,6 +169,28 @@ export function homeTools(agentDir: string): ToolHandler[] {
   ]
 }
 
+/**
+ * One of an Agent's home files, read as its tools read it (no link followed), for the owner's
+ * editor: empty when the Agent has none.
+ */
+export function readHomeFile(agentDir: string, file: (typeof HOME_FILES_WRITABLE)[number]): string {
+  try {
+    return readRegularFileNoFollow(privateHomeFile(resolvePrivateHomeRoot(agentDir), file))
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return ''
+    throw error
+  }
+}
+
+/** Replace one of an Agent's home files for the owner, as `home_write` does for the Agent. */
+export function replaceHomeFile(
+  agentDir: string,
+  file: (typeof HOME_FILES_WRITABLE)[number],
+  content: string,
+): void {
+  writeHomeFile(resolvePrivateHomeRoot(agentDir), file, content, 'saving')
+}
+
 /** Replace a home file's content, refusing a link or anything but a regular file. */
 function writeHomeFile(homeRoot: string, file: string, content: string, tool: string): void {
   const path = privateHomeFile(homeRoot, file)

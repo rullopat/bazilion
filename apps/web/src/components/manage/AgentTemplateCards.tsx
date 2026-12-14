@@ -13,9 +13,9 @@ import { FileCode2, SlidersHorizontal } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { api, errorMessage } from '../../lib/api'
 import { modelName } from '../../lib/model-facts'
-import { cn } from '../../lib/utils'
 import { Button } from '../Button'
 import { ModelMenu } from '../ModelMenu'
+import { FileTabs } from '../ui/FileTabs'
 import { SaveBar, SelectField, saveStatus, TextField } from '../ui/form'
 import { MarkdownEditor } from '../ui/MarkdownEditor'
 import { CardForm, CardToolbar, SetupCard } from '../ui/parts'
@@ -260,33 +260,7 @@ export function TemplateFilesCard({
     setDraft((current) => ({ ...current, [key]: value }))
   }
 
-  // Arrow keys move between the files, as in any tab list; Tab leaves the list.
   const tabs = useRef<Partial<Record<FileKey, HTMLButtonElement | null>>>({})
-  function openTab(key: FileKey) {
-    setOpen(key)
-    tabs.current[key]?.focus()
-  }
-  function onTabKey(event: React.KeyboardEvent, index: number) {
-    const last = TEMPLATE_FILES.length - 1
-    const next =
-      event.key === 'ArrowRight'
-        ? index === last
-          ? 0
-          : index + 1
-        : event.key === 'ArrowLeft'
-          ? index === 0
-            ? last
-            : index - 1
-          : event.key === 'Home'
-            ? 0
-            : event.key === 'End'
-              ? last
-              : null
-    const target = next === null ? undefined : TEMPLATE_FILES[next]
-    if (!target) return
-    event.preventDefault()
-    openTab(target.key)
-  }
   // A file added with its button is ready to be typed in.
   const [added, setAdded] = useState<FileKey | null>(null)
 
@@ -324,49 +298,17 @@ export function TemplateFilesCard({
       description="Each Agent spawned from this template gets its own copy of these, and may change it."
     >
       <CardToolbar>
-        <div
-          role="tablist"
-          aria-label="Template files"
-          className="flex max-w-full gap-1 overflow-x-auto rounded-xl border border-border bg-muted/50 p-1"
-        >
-          {TEMPLATE_FILES.map((entry, index) => {
-            const selected = entry.key === open
-            const absent = draft[entry.key] === null
-            const changed = draft[entry.key] !== stored[entry.key]
-            return (
-              <button
-                key={entry.key}
-                type="button"
-                role="tab"
-                id={`template-file-${entry.key}`}
-                ref={(node) => {
-                  tabs.current[entry.key] = node
-                }}
-                aria-selected={selected}
-                aria-controls="template-file-panel"
-                tabIndex={selected ? 0 : -1}
-                onClick={() => setOpen(entry.key)}
-                onKeyDown={(event) => onTabKey(event, index)}
-                className={cn(
-                  'unstyled inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border px-2.5 py-1.5 font-mono text-xs font-semibold transition-colors sm:px-3',
-                  selected
-                    ? 'border-border bg-card text-foreground shadow-baziu-sm'
-                    : 'border-transparent hover:bg-card/70 hover:text-foreground',
-                  !selected && (absent ? 'text-muted-foreground/70' : 'text-muted-foreground'),
-                )}
-              >
-                {entry.name}
-                {changed && (
-                  <span
-                    className="size-1.5 rounded-full bg-warning"
-                    role="img"
-                    aria-label="not saved"
-                  />
-                )}
-              </button>
-            )
-          })}
-        </div>
+        <FileTabs
+          label="Template files"
+          idPrefix="template-file"
+          panelId="template-file-panel"
+          files={TEMPLATE_FILES}
+          open={open}
+          onOpen={setOpen}
+          changed={(key) => draft[key] !== stored[key]}
+          absent={(key) => draft[key] === null}
+          refs={tabs}
+        />
       </CardToolbar>
       <div id="template-file-panel" role="tabpanel" aria-labelledby={`template-file-${open}`}>
         <CardForm onSubmit={save}>

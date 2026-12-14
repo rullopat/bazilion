@@ -22,7 +22,6 @@ import {
   CardForm,
   CardToolbar,
   Notice,
-  RowMenu,
   SearchField,
   SetupCard,
 } from '../ui/parts'
@@ -257,12 +256,9 @@ export function TeamMemory({ team, openKey }: { team: Team; openKey?: string }) 
               >
                 Edit
               </Button>
-              <RowMenu
-                label={`More for ${heading}`}
-                items={[
-                  { label: 'Delete…', danger: true, onSelect: () => setRemoving(current.key) },
-                ]}
-              />
+              <Button variant="danger" onClick={() => setRemoving(current.key)}>
+                Delete…
+              </Button>
             </div>
             <div
               className="md-content max-h-[60dvh] overflow-y-auto border-t border-border px-4 py-4 text-base leading-[1.6] text-chocolate sm:px-5"
