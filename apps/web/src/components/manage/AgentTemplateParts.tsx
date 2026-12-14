@@ -39,7 +39,7 @@ export const TEMPLATE_FILES: readonly TemplateFile[] = [
   {
     key: 'identity',
     name: 'IDENTITY.md',
-    hint: 'Name, creature, vibe, emoji and avatar: filled in during the first conversation.',
+    hint: 'Name, creature, vibe, emoji and avatar: filled in during the first conversation. Each Agent has its own name here, never the template’s.',
     optional: false,
   },
   {

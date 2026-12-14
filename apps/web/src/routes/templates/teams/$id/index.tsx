@@ -8,7 +8,6 @@ import { ConfirmDialog } from '../../../../components/ConfirmDialog'
 import { ManagePage } from '../../../../components/ManagePage'
 import { SpawnTeamModal } from '../../../../components/SpawnTeamModal'
 import { TeamPolicyEditor } from '../../../../components/team-policy/TeamPolicyEditor'
-import { RowMenu } from '../../../../components/ui/parts'
 import { api } from '../../../../lib/api'
 import { daemonClient } from '../../../../lib/daemon-client'
 import { count } from '../../../../lib/manage'
@@ -65,16 +64,9 @@ function TeamTemplatePage() {
           >
             Use this template
           </Button>
-          <RowMenu
-            label={`More for ${template.name}`}
-            items={[
-              {
-                label: 'Delete template…',
-                danger: true,
-                onSelect: () => setDeleting(true),
-              },
-            ]}
-          />
+          <Button variant="danger" onClick={() => setDeleting(true)}>
+            Delete template…
+          </Button>
         </>
       }
     >

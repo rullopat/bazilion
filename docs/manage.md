@@ -28,15 +28,21 @@ the Agent was spawned from and the model it answers with, and says so when that 
 Chat. An archived Agent keeps its files and conversations and takes no work; **Restore** brings
 it back. **Move to another Team** keeps its conversations and files and leaves its connections
 behind. **Delete permanently** removes everything, after asking. A row shows the name an Agent
-gave itself in IDENTITY.md when it differs (`· calls itself Sales Director`).
+gave itself in IDENTITY.md when it differs (`· calls itself Juniper`).
 
-**Add an Agent** asks for a template, a Team, a name and **What is it for?**. With a role the
-Agent starts working at once: the role goes on top of its SOUL.md with who added it, and it skips
-the first-run ritual that would ask you its name and purpose. Without one it starts with that
-ritual. From the CLI: `bazilion agent spawn --template <template> --name Ana --role "Runs the
-weekly newsletter"`. Names are unique within a Team, whatever their case: adding, renaming or
-moving an Agent to a Team that has one by that name is refused (an Agent added without a name
-takes its template's, numbered when taken: `Writer 2`).
+An Agent's SOUL.md and IDENTITY.md open under **Soul and identity** in its side panel, one at a
+time, to read and edit (`bazilion agent file show|set|edit <agent> [SOUL.md|IDENTITY.md]`). The
+Agent reads them at the start of every turn and changes them itself as it learns, so a save from
+the web or `edit` is refused when the Agent changed the file since it was opened, and says so;
+nothing it wrote is lost. `set` replaces the file whatever it holds.
+
+**Add an Agent** asks for a template, a Team, a name and a model. An Agent whose template has a
+BOOTSTRAP.md starts with a first conversation that asks its name and look and about you. Tell it
+what it is for in a conversation, and ask it to keep that in its SOUL.md so that later
+conversations start knowing it, or write it there yourself. From the CLI: `bazilion agent spawn --template <template> --name
+Ana`. Names are unique within a Team, whatever their case: adding, renaming or moving an Agent to a
+Team that has one by that name is refused (an Agent added without a name takes its template's,
+numbered when taken: `Writer 2`).
 
 ## Teams
 
@@ -80,8 +86,9 @@ each with its message in view and who set it, you or the Agent. A skill the Agen
 keeps the Agent from rewriting it ([skills](skills.md)). So does a schedule it set for itself,
 since each Agent spawned from the template gets it as one you set, in your words. A role it was
 given keeps its words, without who added it to which Team and when; an Agent spawned from the
-template with a role of its own has that one instead. BOOTSTRAP.md is left out, since the Agent
-knows who it is; **Ask who it is in its first conversation** adds the built-in one. The Agent
+template with a role of its own has that one instead. The Name in its IDENTITY.md is not passed
+on: each Agent spawned from the template has its own name there, and takes the rest (creature,
+vibe, emoji, avatar). BOOTSTRAP.md is left out, since the Agent knows who it is; **Ask who it is in its first conversation** adds the built-in one. The Agent
 stays as it is, and its conversations, memory, uploads, secrets, browser logins and Telegram are
 never copied. From the CLI, `--skills` chooses the skills, `--no-schedules` leaves the schedules
 (those it set for itself are always left, and named) and `--bootstrap` adds BOOTSTRAP.md; the

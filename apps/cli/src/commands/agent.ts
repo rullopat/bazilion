@@ -12,6 +12,7 @@ import { UsageError } from '../errors.ts'
 import { browserCommand } from './agent-browser.ts'
 import { chatCommand } from './agent-chat.ts'
 import { contextCommands } from './agent-context.ts'
+import { agentFileCommand } from './agent-file.ts'
 import { agentHelpersCommand } from './agent-helpers.ts'
 import { agentSecretCommand } from './agent-secrets.ts'
 import { agentSkillCommand } from './agent-skills.ts'
@@ -27,11 +28,6 @@ const spawnCmd = defineCommand({
       type: 'string',
       description: "Reasoning level: off|minimal|low|medium|high|xhigh (default: the template's)",
     },
-    role: {
-      type: 'string',
-      description:
-        'What it is for: it starts knowing its job, without the get-to-know questions of a first conversation',
-    },
   },
   async run({ args }) {
     const body: SpawnAgentRequest = {
@@ -40,7 +36,6 @@ const spawnCmd = defineCommand({
       model: args.model,
       reasoningLevel: args.reasoning as SpawnAgentRequest['reasoningLevel'],
       teamId: args.team ?? 'default',
-      ...(args.role ? { role: args.role } : {}),
     }
     const { agent } = await createClient().post<{ agent: Agent }>('/api/agents', body)
     console.log(`spawned agent ${agent.id} (${agent.name})`)
@@ -241,6 +236,7 @@ export const agentCommand = defineCommand({
     chat: chatCommand,
     ...contextCommands,
     cancel: cancelCmd,
+    file: agentFileCommand,
     skill: agentSkillCommand,
     move: moveCmd,
     order: orderCmd,

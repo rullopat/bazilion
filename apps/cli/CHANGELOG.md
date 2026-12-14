@@ -707,7 +707,7 @@
 
   **Give an Agent its job when you add it.** **Add an Agent** has a **What is it for?** field (`bazilion agent spawn --role`). With a role the Agent starts working straight away: the role goes on top of its AGENTS.md, and it skips the first-run ritual that asks its name and purpose.
 
-  **One name per Agent.** The name an Agent gave itself in IDENTITY.md shows next to its own in the list, the conversation header and Jump to (`Sally · Sales Director`) and in Manage (`calls itself Sales Director`), and the Agent tab offers to make it its name. Teammates find each other by either name. Two Agents of one Team can no longer share a name, whatever its case: adding, renaming, moving or restoring one is refused with a clear message, and a Team template numbers a name that is taken.
+  **One name per Agent.** The name an Agent gave itself in IDENTITY.md shows next to its own in the list, the conversation header and Jump to (`Trip Planner · Juniper`) and in Manage (`calls itself Juniper`), and the Agent tab offers to make it its name. Teammates find each other by either name. Two Agents of one Team can no longer share a name, whatever its case: adding, renaming, moving or restoring one is refused with a clear message, and a Team template numbers a name that is taken.
 
   **A Team's day at a glance.** A Team's overview has **Today**: hand-offs and replies between its Agents, files delivered, conversations worked in, and the questions and approvals waiting, newest first. `bazilion team today <team>` prints the same.
 

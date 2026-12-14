@@ -15,10 +15,10 @@ beforeEach(() => {
 afterEach(() => env.cleanup())
 
 test('a Team’s day: hand-offs, replies and conversations worked in since a moment, newest first', () => {
-  const sally = spawnAgent(env.db, env.paths, { profileId: 'p', name: 'Sally', teamId: env.teamId })
-  const reachy = spawnAgent(env.db, env.paths, {
+  const iris = spawnAgent(env.db, env.paths, { profileId: 'p', name: 'Iris', teamId: env.teamId })
+  const ben = spawnAgent(env.db, env.paths, {
     profileId: 'p',
-    name: 'Reachy',
+    name: 'Ben',
     teamId: env.teamId,
   })
   registerTeam(env.db, { id: 'other', name: 'Other' }, env.paths)
@@ -30,51 +30,51 @@ test('a Team’s day: hand-offs, replies and conversations worked in since a mom
 
   const since = Date.now() - 1_000
   const brief = messageRepo.send(env.db, {
-    from: sally.id,
-    to: reachy.id,
-    payload: JSON.stringify({ text: 'Find 20 leads in Krakow.' }),
+    from: iris.id,
+    to: ben.id,
+    payload: JSON.stringify({ text: 'Find three recipes for dinner.' }),
   })
   messageRepo.send(env.db, {
-    from: reachy.id,
-    to: sally.id,
+    from: ben.id,
+    to: iris.id,
     payload: JSON.stringify({ text: 'Here are the first 10.' }),
     replyTo: brief.id,
   })
   // Another Team's own talk is not this Team's day.
   messageRepo.send(env.db, { from: stranger.id, to: stranger.id, payload: '{"text":"x"}' })
 
-  const conversation = conversations.create(env.db, reachy.id, 'c1', 'Krakow leads')
-  const sessions = join(env.paths.agentDir(reachy.id), 'sessions')
+  const conversation = conversations.create(env.db, ben.id, 'c1', 'Dinner recipes')
+  const sessions = join(env.paths.agentDir(ben.id), 'sessions')
   mkdirSync(sessions, { recursive: true })
   writeFileSync(join(sessions, `${conversation.id}.jsonl`), '{}\n')
   // A conversation last written yesterday is not today's.
-  const old = conversations.create(env.db, sally.id, 'c2', 'Yesterday')
-  const oldFile = join(env.paths.agentDir(sally.id), 'sessions', `${old.id}.jsonl`)
+  const old = conversations.create(env.db, iris.id, 'c2', 'Yesterday')
+  const oldFile = join(env.paths.agentDir(iris.id), 'sessions', `${old.id}.jsonl`)
   writeFileSync(oldFile, '{}\n')
   utimesSync(oldFile, new Date(since - 86_400_000), new Date(since - 86_400_000))
 
   const day = teamDay(env.db, env.paths, env.teamId, since)
   expect(day.events.map((event) => [event.kind, event.agentName, event.text])).toEqual(
     expect.arrayContaining([
-      ['handoff', 'Sally', 'Find 20 leads in Krakow.'],
-      ['reply', 'Reachy', 'Here are the first 10.'],
-      ['worked', 'Reachy', 'Krakow leads'],
+      ['handoff', 'Iris', 'Find three recipes for dinner.'],
+      ['reply', 'Ben', 'Here are the first 10.'],
+      ['worked', 'Ben', 'Dinner recipes'],
     ]),
   )
   expect(day.events).toHaveLength(3)
-  expect(day.events.find((event) => event.kind === 'handoff')?.otherAgentName).toBe('Reachy')
+  expect(day.events.find((event) => event.kind === 'handoff')?.otherAgentName).toBe('Ben')
   const times = day.events.map((event) => event.at)
   expect([...times].sort((a, b) => b - a)).toEqual(times)
 })
 
 test('a day busier than what is read says it is incomplete', () => {
-  const sally = spawnAgent(env.db, env.paths, { profileId: 'p', name: 'Sally', teamId: env.teamId })
+  const iris = spawnAgent(env.db, env.paths, { profileId: 'p', name: 'Iris', teamId: env.teamId })
   const since = Date.now() - 1_000
   for (let i = 0; i < 150; i++)
-    messageRepo.send(env.db, { from: sally.id, to: sally.id, payload: `{"text":"${i}"}` })
+    messageRepo.send(env.db, { from: iris.id, to: iris.id, payload: `{"text":"${i}"}` })
   expect(teamDay(env.db, env.paths, env.teamId, since).truncated).toBe(false)
   for (let i = 0; i < 400; i++)
-    messageRepo.send(env.db, { from: sally.id, to: sally.id, payload: `{"text":"${i}"}` })
+    messageRepo.send(env.db, { from: iris.id, to: iris.id, payload: `{"text":"${i}"}` })
   // 550 hand-offs today: more than the answer holds, and it says so.
   expect(teamDay(env.db, env.paths, env.teamId, since).truncated).toBe(true)
 })

@@ -8,7 +8,7 @@ import { api, errorMessage } from '../lib/api'
 import { Button } from './Button'
 import { ConfirmDialog } from './ConfirmDialog'
 import { SaveBar, SelectField, saveStatus, TextField } from './ui/form'
-import { CardForm, Chip, Fact, Facts, Notice, RowMenu, SetupCard } from './ui/parts'
+import { CardForm, Chip, Fact, Facts, Notice, SetupCard } from './ui/parts'
 
 const MIRROR: readonly { value: TelegramMirrorMode; label: string }[] = [
   { value: 'minimal', label: 'Its replies' },
@@ -74,16 +74,7 @@ export function AgentTelegram({ agent }: { agent: Agent }) {
       title="Telegram topic"
       description={`${agent.name}’s own topic in the Telegram group: its turns show there, and a message there starts one.`}
       action={
-        <div className="flex items-center gap-2">
-          {bound ? <Chip tone="success">Has a topic</Chip> : <Chip tone="neutral">No topic</Chip>}
-          {bound && (
-            <RowMenu
-              label={`More for ${agent.name}’s topic`}
-              disabled={busy}
-              items={[{ label: 'Unbind…', danger: true, onSelect: () => setConfirmUnbind(true) }]}
-            />
-          )}
-        </div>
+        bound ? <Chip tone="success">Has a topic</Chip> : <Chip tone="neutral">No topic</Chip>
       }
     >
       {error && (
@@ -100,6 +91,11 @@ export function AgentTelegram({ agent }: { agent: Agent }) {
             <Button variant="ghost" onClick={() => void bind()} disabled={busy}>
               {bound ? 'Open in Telegram' : busy ? 'Making it…' : 'Make its topic'}
             </Button>
+            {bound && (
+              <Button variant="danger" onClick={() => setConfirmUnbind(true)} disabled={busy}>
+                Unbind…
+              </Button>
+            )}
           </span>
         </Fact>
       </Facts>

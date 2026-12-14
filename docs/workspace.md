@@ -68,13 +68,14 @@ Teams have no pages of their own: what used to be the Agent and Team pages is he
   read an earlier conversation, continue it, start a new one, rename one, and **Requests to the
   model** while Developer tools are on or the conversation has some recorded. It lists the newest
   conversations; **Show older** adds the next ones. An Agent that gave
-  itself another name in its IDENTITY.md shows it too (`Sally · Sales Director`);
+  itself another name in its IDENTITY.md shows it too (`Trip Planner · Juniper`);
   the Agent tab offers to make it its name. Within a Team every Agent has its own name. In a
   narrow column (beside the list and the side panel, or on a phone) what does not fit on the
   bar's line goes to the next, in this order: the Agent and its Team, the model, then the
   conversation menu with the panel button; none of them is cut.
 - **The side panel** has five tabs, the **Agent** tab only while an Agent is open. **Agent**: model and reasoning, saved as soon as you pick
-  them with an **Undo**; the Team it belongs to; the ways into its schedules, mailbox,
+  them with an **Undo**; the Team it belongs to; the ways into its SOUL.md and IDENTITY.md
+  (**Soul and identity**), schedules, mailbox,
   background jobs, helpers, skills, secrets, Telegram topic and browser, each saying what it holds
   (the counts come from `GET /api/agents/:id/counts`; a list is read when its sheet opens), and
   its requests to the model as the conversation menu has them. **Team**: members (left out beside a Team's own overview),
@@ -261,7 +262,7 @@ Everything on screen is in the query string of `/`, so a link lands on the same 
 | `conversation` | An earlier conversation to read |
 | `file`, `result`, `note` | The changed path, saved file or memory note that is selected |
 | `shown`, `path` | The saved file, or the open Agent's file by its path, in the viewer |
-| `section` | The open sheet: `schedules`, `mailbox`, `jobs`, `helpers`, `skills`, `secrets`, `telegram`, `browser`, `requests`, `user-md`, `memory`, `settings` |
+| `section` | The open sheet: `soul`, `schedules`, `mailbox`, `jobs`, `helpers`, `skills`, `secrets`, `telegram`, `browser`, `requests`, `user-md`, `memory`, `settings` |
 
 [Attention](attention-notifications.md) items link here, for example
 `/?agent=<id>&section=schedules`. A link to an Agent that no longer exists says so above the

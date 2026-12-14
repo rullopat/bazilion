@@ -9,6 +9,7 @@ import { AgentBrowserCard } from '../AgentBrowserCard'
 import { AgentSkillsSheet } from '../AgentSkills'
 import { AgentTelegram } from '../AgentTelegram'
 import { AgentHelpers } from '../agent/AgentHelpers'
+import { AgentHomeFiles } from '../agent/AgentHomeFiles'
 import { AgentJobs } from '../agent/AgentJobs'
 import { AgentMailbox } from '../agent/AgentMailbox'
 import { AgentSchedules } from '../agent/AgentSchedules'
@@ -34,6 +35,10 @@ export function Sheets() {
     if (!agent) return null
     const { name, id } = agent.agent
     switch (section) {
+      case 'soul':
+        title = `${name}’s soul and identity`
+        body = <AgentHomeFiles key={id} agent={agent.agent} />
+        break
       case 'schedules':
         title = `${name}’s schedules`
         body = <AgentSchedules key={id} agent={agent.agent} />

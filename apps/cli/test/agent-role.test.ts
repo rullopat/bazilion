@@ -10,45 +10,42 @@ beforeAll(async () => {
 })
 afterAll(() => server.stop())
 
-test('an Agent added with a role starts knowing its job, without the first-run questions', async () => {
+test('an Agent added from the CLI is given no role, and a Team has each name once', async () => {
   await server.cli(['agent-template', 'create', 'p', '--model', 'm'])
-  const asking = extractAgentId(
-    (await server.cli(['agent', 'spawn', '--template', 'p', '--name', 'Asker'])).stdout,
-  )
-  const working = await server.cli([
+  const added = await server.cli(['agent', 'spawn', '--template', 'p', '--name', 'Researcher'])
+  expect(added.exitCode, added.stderr).toBe(0)
+  const dir = join(server.home, 'agents', extractAgentId(added.stdout))
+  // It starts with the first-run questions of its template.
+  expect(existsSync(join(dir, 'BOOTSTRAP.md'))).toBe(true)
+  expect(readFileSync(join(dir, 'SOUL.md'), 'utf8')).not.toMatch(/^# Your role/)
+  // A role is no longer given when an Agent is added.
+  const withRole = await server.cli([
     'agent',
     'spawn',
     '--template',
     'p',
     '--name',
-    'Lead Researcher',
+    'Writer',
     '--role',
-    'Find leads in Krakow and hand them to the Sales Director.',
+    'Write the newsletter.',
   ])
-  expect(working.exitCode, working.stderr).toBe(0)
-  const id = extractAgentId(working.stdout)
-  const dir = join(server.home, 'agents', id)
-  expect(readFileSync(join(dir, 'SOUL.md'), 'utf8')).toMatch(
-    /^# Your role\n\nFind leads in Krakow and hand them to the Sales Director\.\n\nThe operator added you to the Team Default/,
-  )
-  expect(existsSync(join(dir, 'BOOTSTRAP.md'))).toBe(false)
-  // Without a role it asks who it is in its first conversation.
-  expect(existsSync(join(server.home, 'agents', asking, 'BOOTSTRAP.md'))).toBe(true)
+  expect(withRole.exitCode).not.toBe(0)
+  expect(withRole.stderr).toContain('has no --role flag')
   // A name the Team already has is refused.
-  const again = await server.cli(['agent', 'spawn', '--template', 'p', '--name', 'lead researcher'])
+  const again = await server.cli(['agent', 'spawn', '--template', 'p', '--name', 'researcher'])
   expect(again.exitCode).not.toBe(0)
   expect(again.stderr).toContain('already has an Agent named')
 })
 
 test('team today lists the hand-offs of the day', async () => {
   const from = extractAgentId(
-    (await server.cli(['agent', 'spawn', '--template', 'p', '--name', 'Sally'])).stdout,
+    (await server.cli(['agent', 'spawn', '--template', 'p', '--name', 'Iris'])).stdout,
   )
   const to = extractAgentId(
-    (await server.cli(['agent', 'spawn', '--template', 'p', '--name', 'Reachy'])).stdout,
+    (await server.cli(['agent', 'spawn', '--template', 'p', '--name', 'Ben'])).stdout,
   )
-  expect((await server.cli(['send', from, to, 'Find 20 leads in Krakow.'])).exitCode).toBe(0)
+  expect((await server.cli(['send', from, to, 'Find three recipes for dinner.'])).exitCode).toBe(0)
   const today = await server.cli(['team', 'today', 'default'])
   expect(today.exitCode, today.stderr).toBe(0)
-  expect(today.stdout).toMatch(/Sally -> Reachy\s+handed off\s+Find 20 leads in Krakow\./)
+  expect(today.stdout).toMatch(/Iris -> Ben\s+handed off\s+Find three recipes for dinner\./)
 })

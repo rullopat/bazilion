@@ -2,7 +2,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSy
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, test } from 'vitest'
-import { qmdBackend } from '../../src/runtime/memory/qmd.ts'
+import { qmdBackend, queryParts } from '../../src/runtime/memory/qmd.ts'
 import type { MemoryBackend } from '../../src/runtime/memory/types.ts'
 
 let root: string
@@ -72,6 +72,42 @@ test('search scores more relevant documents higher', async () => {
   expect(hits.length).toBeGreaterThanOrEqual(2)
   // BM25 should rank the term-dense doc first.
   expect(hits[0]?.key).toBe('a.md')
+})
+
+test('a question finds the notes that hold some of its words, those with every word first', async () => {
+  await mem.write(
+    'decisions/launch.md',
+    '# Launch\n\nWe ship version 2 on Friday, after the review.\n',
+  )
+  await mem.write('people/designers.md', 'The designers prefer feedback in writing, not calls.\n')
+  await mem.write('notes/pricing.md', 'The yearly plan is cheaper than the monthly one.\n')
+  const keys = async (query: string) => (await mem.search(query)).map((hit) => hit.key)
+  // No note holds every word of these: the one that holds the rarest is first.
+  expect((await keys('what did we decide about the launch date'))[0]).toBe('decisions/launch.md')
+  expect((await keys('when do we ship'))[0]).toBe('decisions/launch.md')
+  expect((await keys('how do the designers like feedback'))[0]).toBe('people/designers.md')
+  expect((await keys('is the yearly subscription cheaper'))[0]).toBe('notes/pricing.md')
+  // A note with every word comes before one with more of a single word.
+  await mem.write('notes/plans.md', 'Plans, plans and plans: every plan we drew up this year.\n')
+  expect(await keys('yearly plan')).toEqual(['notes/pricing.md', 'notes/plans.md'])
+  // What no note holds finds nothing; a word after - still leaves its notes out.
+  expect(await keys('quarterly budget')).toEqual([])
+  expect(await keys('when do we ship -review')).not.toContain('decisions/launch.md')
+  // As many as asked for, no more.
+  expect(await mem.search('the', { limit: 2 })).toHaveLength(2)
+  expect(await mem.search('the plan we ship', { limit: 2 })).toHaveLength(2)
+})
+
+test('a query is read in parts as qmd reads it: words, phrases, and what to leave out', () => {
+  expect(queryParts('launch "release date" -draft -"old plan" go-live')).toEqual({
+    positive: ['launch', '"release date"', 'go-live'],
+    negative: ['-draft', '-"old plan"'],
+  })
+  expect(queryParts('  "unclosed phrase')).toEqual({
+    positive: ['"unclosed phrase"'],
+    negative: [],
+  })
+  expect(queryParts('- "" -')).toEqual({ positive: [], negative: [] })
 })
 
 test('search finds a note whose name holds spaces or #, and a dotted number in it', async () => {

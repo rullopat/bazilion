@@ -340,19 +340,31 @@ const ManagedAgent = memo(function ManagedAgent({
               Restore
             </Button>
           )}
-          <RowMenu
-            label={`More for ${agent.name}`}
-            disabled={busy}
-            items={[
-              movable && { label: 'Move to another Team…', onSelect: () => actions.move(agent) },
-              !isArchived && { label: 'Archive', onSelect: () => actions.archive(agent) },
-              {
-                label: 'Delete permanently…',
-                danger: true,
-                onSelect: () => actions.remove(agent),
-              },
-            ]}
-          />
+          {/* Archived, with no other Team to move to, deleting is all there is to do: no menu for it. */}
+          {isArchived && !movable ? (
+            <Button
+              variant="danger"
+              disabled={busy}
+              aria-label={`Delete ${agent.name} permanently`}
+              onClick={() => actions.remove(agent)}
+            >
+              Delete…
+            </Button>
+          ) : (
+            <RowMenu
+              label={`More for ${agent.name}`}
+              disabled={busy}
+              items={[
+                movable && { label: 'Move to another Team…', onSelect: () => actions.move(agent) },
+                !isArchived && { label: 'Archive', onSelect: () => actions.archive(agent) },
+                {
+                  label: 'Delete permanently…',
+                  danger: true,
+                  onSelect: () => actions.remove(agent),
+                },
+              ]}
+            />
+          )}
         </>
       }
     />

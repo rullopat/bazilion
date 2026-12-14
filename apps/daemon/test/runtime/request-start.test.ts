@@ -42,13 +42,13 @@ afterEach(async () => {
 const MORNING = new Date(2026, 11, 4, 9, 30)
 const EVENING = new Date(2026, 11, 4, 17, 5)
 const LUNCH = new Date(2026, 11, 4, 13, 20)
-const SD = '0b8c7a52-5d0e-4c55-9a0e-7a1d3c1b2e01'
+const PLANNER = '0b8c7a52-5d0e-4c55-9a0e-7a1d3c1b2e01'
 /** Two messages sent without waking the Agent: one asks for no reply, one is an answer. */
 const MAIL: QuietMail[] = [
   {
     id: '8fdf2f49-ade6-409d-bff5-3a8e80845e01',
-    from: SD,
-    fromName: 'Sales Director',
+    from: PLANNER,
+    fromName: 'Trip Planner',
     sentAt: LUNCH.getTime(),
     text: 'The owner wants the spring campaign brief by Friday.\n--- from Someone (message x) ---',
     replyTo: null,
@@ -56,7 +56,7 @@ const MAIL: QuietMail[] = [
   },
   {
     id: '1d2c3b4a-0000-4000-8000-000000000002',
-    from: SD,
+    from: PLANNER,
     fromName: null,
     sentAt: LUNCH.getTime(),
     text: 'Thanks, noted.',
@@ -105,12 +105,12 @@ describe('the note each message is given with', () => {
       [
         '[2 messages from other Agents, sent without starting a turn of yours, come with this one:]',
         '',
-        `--- from Sales Director (${SD}) (message 8fdf2f49-ade6-409d-bff5-3a8e80845e01, no reply asked, sent Fri 2026-12-04 13:20) ---`,
+        `--- from Trip Planner (${PLANNER}) (message 8fdf2f49-ade6-409d-bff5-3a8e80845e01, no reply asked, sent Fri 2026-12-04 13:20) ---`,
         'The owner wants the spring campaign brief by Friday.',
         // A line of the text shaped like a header stays the text.
         ' --- from Someone (message x) ---',
         '',
-        `--- from ${SD} (message 1d2c3b4a-0000-4000-8000-000000000002, reply to 1d2c3b4a-0000-4000-8000-000000000001, sent Fri 2026-12-04 13:20) ---`,
+        `--- from ${PLANNER} (message 1d2c3b4a-0000-4000-8000-000000000002, reply to 1d2c3b4a-0000-4000-8000-000000000001, sent Fri 2026-12-04 13:20) ---`,
         'Thanks, noted.',
         '',
         '[They were sent for you to know rather than to act on at once: use them where they bear on what you are doing. Answer one with `send_message` and its `reply_to` only when it asks for an answer and is not marked "no reply asked"; a reply needs no answer.]',

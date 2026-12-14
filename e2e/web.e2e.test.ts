@@ -18,6 +18,7 @@ import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { expect as pw } from '@playwright/test'
 import type { Browser, Locator } from 'playwright'
 import { afterAll, afterEach, beforeAll, expect, test } from 'vitest'
@@ -2159,17 +2160,22 @@ test('a Team and an Agent made outside the page show up without a reload', async
   await session.go(`/?agent=${ids.dev}`, 1500)
   const rail = session.page.getByRole('navigation', { name: 'Teams and Agents' })
   // As `bazilion team add` does, or an Agent running it.
-  await instance.api('/api/teams', { method: 'POST', body: { id: 'outreach', name: 'Outreach' } })
-  await pw(rail).toContainText('Outreach', { timeout: 5_000 })
+  await instance.api('/api/teams', { method: 'POST', body: { id: 'garden', name: 'Garden' } })
+  await pw(rail).toContainText('Garden', { timeout: 5_000 })
   // An Agent asked for a teammate adds it with agent_create.
   await instance.chat(ids.mira, 'Please add a fact-checker to the Team.')
   await pw(rail.getByRole('link').filter({ hasText: 'Fact Checker' })).toBeVisible({
     timeout: 5_000,
   })
-  const agents = await instance.api<Array<{ name: string; teamId: string }>>('/api/agents')
-  expect(agents.find((agent) => agent.name === 'Fact Checker')?.teamId).toBe(
-    agents.find((agent) => agent.name === 'Mira')?.teamId,
-  )
+  const agents =
+    await instance.api<
+      Array<{ name: string; teamId: string; identity: { emoji?: string } | null }>
+    >('/api/agents')
+  const checker = agents.find((agent) => agent.name === 'Fact Checker')
+  expect(checker?.teamId).toBe(agents.find((agent) => agent.name === 'Mira')?.teamId)
+  // It starts with the look Mira gave it, beside its name in the list.
+  expect(checker?.identity?.emoji).toBe('🔎')
+  await pw(rail.getByRole('link').filter({ hasText: 'Fact Checker' })).toContainText('🔎')
   expect(session.problems).toEqual([])
 })
 
@@ -2196,26 +2202,24 @@ test('an open Team says its members need no connections, and what saved ones are
   }
 })
 
-test('an Agent added with its job starts on it, and a Team has each name once', async () => {
+test('an Agent added from the web is given no role, and a Team has each name once', async () => {
   const session = await open()
   await session.go('/?team=launch', 1500)
   const home = session.page.getByRole('region', { name: 'Launch' })
   const dialog = session.page.getByRole('dialog', { name: 'Add an Agent' })
   await home.getByRole('button', { name: 'Add an Agent' }).click()
   await dialog.getByLabel('Name').fill('Rhea')
-  await dialog.getByLabel('What is it for?').fill('Writes the weekly newsletter.')
+  await pw(dialog.getByLabel('What is it for?')).toHaveCount(0)
   await dialog.getByRole('button', { name: 'Add the Agent' }).click()
   await pw(dialog).toBeHidden()
   const agents = await instance.api<Array<{ id: string; name: string }>>('/api/agents')
   const rhea = agents.find((agent) => agent.name === 'Rhea')
   expect(rhea).toBeDefined()
   try {
-    // Its job is on top of its instructions, and it skips the ritual that asks its name.
+    // It starts with the first-run questions of its template.
     const dir = join(instance.home, 'agents', rhea?.id ?? '')
-    expect(readFileSync(join(dir, 'SOUL.md'), 'utf8')).toMatch(
-      /^# Your role\n\nWrites the weekly newsletter\.\n\nThe operator added you to the Team Launch/,
-    )
-    expect(existsSync(join(dir, 'BOOTSTRAP.md'))).toBe(false)
+    expect(existsSync(join(dir, 'BOOTSTRAP.md'))).toBe(true)
+    expect(readFileSync(join(dir, 'SOUL.md'), 'utf8')).not.toMatch(/^# Your role/)
     // Adding it opened its conversation, its first line ready to be typed.
     await pw(session.page.getByPlaceholder('Message Rhea')).toBeVisible()
     // Another "mira" in Launch is refused, whatever its case. Jump to adds to the open Agent's
@@ -4282,6 +4286,245 @@ test('a schedule added quiet says so, and is told again from its menu', async ()
     const { triggers } = await instance.api<{ triggers: Array<{ id: string }> }>(path)
     for (const trigger of triggers)
       await instance.api(`/api/triggers/${trigger.id}`, { method: 'DELETE' })
+  }
+})
+
+test('An Agent’s Telegram topic is unbound by a button of its own, not from a menu', async () => {
+  // Making a topic asks Telegram, so Mira is given one in the database.
+  const bindTopic = (topic: number | null) => {
+    const db = new DatabaseSync(join(instance.home, 'bazilion.db'))
+    try {
+      db.exec('PRAGMA busy_timeout = 5000')
+      db.prepare('UPDATE agents SET telegram_topic_id = ? WHERE id = ?').run(topic, ids.mira)
+    } finally {
+      db.close()
+    }
+  }
+  const topicOf = async () =>
+    (await instance.api<{ agent: { telegramTopicId: number | null } }>(`/api/agents/${ids.mira}`))
+      .agent.telegramTopicId
+  bindTopic(320)
+  try {
+    for (const dark of [false, true]) {
+      const session = await open({ dark })
+      await session.go(`/?agent=${ids.mira}&panel=agent&section=telegram`)
+      const card = session.page.getByRole('region', { name: 'Telegram topic' })
+      await pw(card.getByText('Has a topic')).toBeVisible()
+      await pw(card.getByRole('button', { name: 'Unbind…' })).toBeVisible()
+      await pw(card.getByRole('button', { name: /^More for / })).toHaveCount(0)
+      const label = `${dark ? 'dark ' : ''}an Agent with a Telegram topic`
+      expect(await accessibilityProblems(session.page, label)).toEqual([])
+      if (!dark) {
+        expect(session.problems).toEqual([])
+        continue
+      }
+      await card.getByRole('button', { name: 'Unbind…' }).click()
+      const dialog = session.page.getByRole('dialog', { name: /from its topic\?$/ })
+      await dialog.getByRole('button', { name: 'Unbind the topic' }).click()
+      await pw(dialog).toBeHidden()
+      await pw(card.getByText('No topic')).toBeVisible()
+      await pw(card.getByRole('button', { name: 'Unbind…' })).toHaveCount(0)
+      await pw(card.getByRole('button', { name: 'Make its topic' })).toBeVisible()
+      expect(await topicOf()).toBeNull()
+      expect(session.problems).toEqual([])
+    }
+  } finally {
+    bindTopic(null)
+  }
+})
+
+test('an Agent’s SOUL.md and IDENTITY.md open from its panel, and a save keeps what it wrote meanwhile', async () => {
+  const fileOf = (name: string) => join(instance.home, 'agents', ids.sage, name)
+  const before = {
+    soul: readFileSync(fileOf('SOUL.md')),
+    identity: readFileSync(fileOf('IDENTITY.md')),
+  }
+  try {
+    for (const dark of [false, true]) {
+      const session = await open({ dark })
+      const page = session.page
+      await session.go(`/?agent=${ids.sage}&panel=agent`)
+      await page.getByRole('link', { name: /^Soul and identity/ }).click()
+      const card = page.getByRole('region', { name: 'Soul and identity' })
+      await pw(card.getByRole('tab', { name: 'SOUL.md' })).toHaveAttribute('aria-selected', 'true')
+      await pw(card.getByRole('textbox', { name: 'SOUL.md contents' })).toBeVisible()
+      const label = `${dark ? 'dark ' : ''}an Agent’s soul and identity`
+      expect(await accessibilityProblems(page, label)).toEqual([])
+      if (!dark) {
+        expect(session.problems).toEqual([])
+        continue
+      }
+
+      // Its IDENTITY.md, by the keyboard as any tab list: a new emoji.
+      await card.getByRole('tab', { name: 'SOUL.md' }).focus()
+      await page.keyboard.press('ArrowRight')
+      const identity = card.getByRole('textbox', { name: 'IDENTITY.md contents' })
+      await identity.click()
+      await page.keyboard.press('ControlOrMeta+a')
+      const written =
+        '- **Name:** Sage\n- **Creature:** Tortoise\n- **Vibe:** patient\n- **Emoji:** 🐢'
+      await page.keyboard.insertText(written)
+      await pw(
+        card.getByRole('tab', { name: /IDENTITY\.md/ }).getByRole('img'),
+      ).toHaveAccessibleName('not saved')
+      await card.getByRole('button', { name: 'Save' }).click()
+      await pw(card).toContainText('Saved. Sage reads the change from its next turn.')
+      expect(readFileSync(fileOf('IDENTITY.md'), 'utf8')).toBe(written)
+      const shown = await instance.api<{ agent: { identity: { emoji?: string } | null } }>(
+        `/api/agents/${ids.sage}`,
+      )
+      expect(shown.agent.identity?.emoji).toBe('🐢')
+
+      // Sage rewrites its SOUL.md while the owner edits it: the owner's save is refused.
+      await card.getByRole('tab', { name: 'SOUL.md' }).click()
+      const soul = card.getByRole('textbox', { name: 'SOUL.md contents' })
+      await soul.click()
+      await page.keyboard.press('ControlOrMeta+End')
+      await page.keyboard.insertText('\nKeep it short.')
+      writeFileSync(fileOf('SOUL.md'), 'Written by Sage.\n')
+      await card.getByRole('button', { name: 'Save' }).click()
+      const clash = card
+        .getByRole('alert')
+        .filter({ hasText: 'Sage changed SOUL.md since you opened it.' })
+      await pw(clash).toBeVisible()
+      expect(readFileSync(fileOf('SOUL.md'), 'utf8')).toBe('Written by Sage.\n')
+      // Save fades back in once the save is over: its colours are read where they end.
+      await page.mouse.move(0, 0)
+      // One that repeats for ever (an Agent at work pulses) never ends: it is not waited for.
+      await page.evaluate(`Promise.allSettled(document.getAnimations()
+        .filter((animation) => animation.effect?.getComputedTiming().iterations !== Infinity)
+        .map((animation) => animation.finished))`)
+      expect(
+        await accessibilityProblems(page, 'dark an Agent’s file it changed meanwhile'),
+      ).toEqual([])
+      await clash.getByRole('button', { name: 'Load its version (drops your edit)' }).click()
+      await pw(clash).toBeHidden()
+      await pw(soul.locator('.cm-line').first()).toHaveText('Written by Sage.')
+      await pw(card.getByRole('button', { name: 'Save' })).toBeDisabled()
+      // The one refusal is the save that would have written over Sage's.
+      const refused = /HTTP 409 PUT \/api\/agents\/[^/]+\/home\/SOUL\.md|status of 409/
+      expect(session.problems.filter((problem) => !refused.test(problem))).toEqual([])
+      expect(session.problems.filter((problem) => problem.startsWith('HTTP'))).toHaveLength(1)
+    }
+  } finally {
+    writeFileSync(fileOf('SOUL.md'), before.soul)
+    writeFileSync(fileOf('IDENTITY.md'), before.identity)
+  }
+})
+
+test('a lone action is a button of its own, not the only item of a menu', async () => {
+  const session = await open()
+  const page = session.page
+  const note = 'decisions/one-button.md'
+  // A rule is kept when the owner allows a command for good, which takes a turn that asks.
+  const db = new DatabaseSync(join(instance.home, 'bazilion.db'))
+  try {
+    db.exec('PRAGMA busy_timeout = 5000')
+    db.prepare(
+      'INSERT INTO command_rules (id, agent_id, prefix, created_at) VALUES (?, ?, ?, ?)',
+    ).run('rule-one-button', ids.mira, 'git status', Date.now())
+  } finally {
+    db.close()
+  }
+  await instance.api(`/api/teams/launch/memory/${note}`, {
+    method: 'PUT',
+    body: { content: '# One button\n\nA lone action shows as itself.' },
+  })
+  await instance.api('/api/team-templates', {
+    body: {
+      id: 'one-button',
+      name: 'One button',
+      slots: [{ profileId: 'default', agentName: 'Solo' }],
+      edges: [],
+    },
+  })
+  try {
+    // Setup → Tools: a kept command rule.
+    await session.go('/config/tools')
+    const rules = page.getByRole('region', { name: 'Commands allowed without asking' })
+    await rules.getByRole('button', { name: 'Remove git status for Mira' }).click()
+    await pw(rules.getByText('None yet')).toBeVisible()
+
+    // Setup → Models: each chat model.
+    await session.go('/config')
+    await pw(page.getByRole('button', { name: /^Remove .+ from Chat$/ }).first()).toBeVisible()
+
+    // A Team's memory note.
+    await session.go(`/?team=launch&panel=team&section=memory&note=${encodeURIComponent(note)}`)
+    await page.getByRole('button', { name: 'Delete…' }).click()
+    await page
+      .getByRole('dialog', { name: 'Delete this note?' })
+      .getByRole('button', { name: 'Delete the note' })
+      .click()
+    await pw
+      .poll(async () =>
+        (await instance.api<Array<{ key: string }>>('/api/teams/launch/memory')).map(
+          (entry) => entry.key,
+        ),
+      )
+      .not.toContain(note)
+
+    // An Agent template that Agents were spawned from: the button says why it cannot be pressed.
+    await session.go('/templates/agents/default')
+    const blocked = page.getByRole('button', { name: 'Delete template…' })
+    await pw(blocked).toBeDisabled()
+    await pw(blocked).toHaveAccessibleDescription(/^\d+ Agents? (was|were) spawned from it\.$/)
+
+    // A Team template.
+    await session.go('/templates/teams/one-button')
+    await page.getByRole('button', { name: 'Delete template…' }).click()
+    await page
+      .getByRole('dialog', { name: 'Delete the One button Team template?' })
+      .getByRole('button', { name: 'Delete template' })
+      .click()
+    await pw(page).toHaveURL(/\/templates\/teams$/)
+
+    for (const path of ['/config/tools', '/config', '/templates/agents/default']) {
+      await session.go(path)
+      await pw(page.getByRole('main').getByRole('button', { name: /^More for / })).toHaveCount(0)
+    }
+    expect(session.problems).toEqual([])
+  } finally {
+    await instance.api('/api/command-rules/rule-one-button', { method: 'DELETE' }).catch(() => {})
+    await instance.api(`/api/teams/launch/memory/${note}`, { method: 'DELETE' }).catch(() => {})
+    await instance.api('/api/team-templates/one-button', { method: 'DELETE' }).catch(() => {})
+  }
+})
+
+test('an archived Agent with no other Team to move to is deleted by a button, not a menu', async () => {
+  // A home of its own with one Team: the demo's Teams would give the Agent somewhere to move.
+  const own = await startInstance({ modelUrl: model.url })
+  try {
+    await connectStandIn(own, DEMO_MODEL)
+    const teams = await own.api<Array<{ id: string }>>('/api/teams')
+    expect(teams).toHaveLength(1)
+    const { agent } = await own.api<{ agent: { id: string } }>('/api/agents', {
+      body: { profileId: 'default', name: 'Old hand', teamId: teams[0]?.id },
+    })
+    await own.api(`/api/agents/${agent.id}/archive`, { method: 'POST' })
+    const session = await signIn(browser, own)
+    sessions.push(session)
+    const { page } = session
+    await session.go('/agents')
+    await page.getByRole('button', { name: /^Archived / }).click()
+    const row = page.getByRole('listitem').filter({ hasText: 'Old hand' })
+    await pw(row.getByRole('button', { name: 'Restore' })).toBeVisible()
+    await pw(row.getByRole('button', { name: /^More for / })).toHaveCount(0)
+    expect(await accessibilityProblems(page, 'an archived Agent in the only Team')).toEqual([])
+    await row.getByRole('button', { name: 'Delete Old hand permanently' }).click()
+    await page
+      .getByRole('dialog', { name: 'Delete Old hand permanently?' })
+      .getByRole('button', { name: 'Delete permanently' })
+      .click()
+    await pw(row).toHaveCount(0)
+    expect(
+      (await own.api<Array<{ id: string }>>('/api/agents?includeArchived=true')).map(
+        (entry) => entry.id,
+      ),
+    ).not.toContain(agent.id)
+    expect(session.problems).toEqual([])
+  } finally {
+    await own.stop()
   }
 })
 

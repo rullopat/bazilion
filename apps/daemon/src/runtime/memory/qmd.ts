@@ -274,6 +274,30 @@ function walkMd(root: string, dir: string, prefix: string, out: MemoryEntry[]): 
 }
 
 /**
+ * A query's parts as qmd reads them: words and "quoted phrases" to find, and those after a `-`
+ * to leave out, each as it is written (a phrase with its quotes, a left-out one with its `-`).
+ */
+export function queryParts(query: string): { positive: string[]; negative: string[] } {
+  const positive: string[] = []
+  const negative: string[] = []
+  for (const match of query.matchAll(/(-?)("[^"]*"?|[^\s"]+)/g)) {
+    const [, minus, body] = match
+    if (!body || body === '"' || body === '""') continue
+    // An unclosed quote runs to the end, as qmd reads it.
+    const part = body.startsWith('"') && !body.endsWith('"') ? `${body}"` : body
+    if (part === '""' || part === '-') continue
+    if (minus) negative.push(`-${part}`)
+    else positive.push(part)
+  }
+  return { positive, negative }
+}
+
+/** qmd's score of a keyword hit, `|bm25| / (1 + |bm25|)`, as the BM25 it was made from. */
+function rawBm25(score: number): number {
+  return score / (1 - score)
+}
+
+/**
  * Memory backend backed by @tobilu/qmd — BM25 keyword search over markdown
  * files under `root`. Writes markdown to disk, then asks qmd to reindex.
  *
@@ -331,14 +355,41 @@ export function qmdBackend(root: string, options: QmdBackendOptions = {}): Memor
       const safe = safeRoot()
       assertSafeTree(safe)
       const store = await getStore(safe, storeFactory)
-      const results = await withNativeModuleErrorBoundary(
-        () =>
-          store.searchLex(query, {
-            limit,
-            collection: COLLECTION_NAME,
-          }),
-        QMD_NATIVE_ERROR_OPTIONS,
-      )
+      const lex = (text: string, count: number) =>
+        withNativeModuleErrorBoundary(
+          () => store.searchLex(text, { limit: count, collection: COLLECTION_NAME }),
+          QMD_NATIVE_ERROR_OPTIONS,
+        )
+      // qmd finds the notes that hold every word. A query in plain words (a question, as models
+      // write them) has some no note holds, so the notes that hold some of them follow.
+      const every = await lex(query, limit)
+      const { positive, negative } = queryParts(query)
+      let results = every
+      if (every.length < limit && positive.length > 1) {
+        const { totalDocuments } = await withNativeModuleErrorBoundary(
+          () => store.getStatus(),
+          QMD_NATIVE_ERROR_OPTIONS,
+        )
+        // A note's BM25 for several words is the sum of its BM25 for each (the rarer a word,
+        // the more it counts): one search per word, each for all the notes that have it.
+        const some = new Map<string, { result: (typeof every)[number]; bm25: number }>()
+        for (const part of positive) {
+          for (const result of await lex([part, ...negative].join(' '), totalDocuments)) {
+            const bm25 = rawBm25(result.score)
+            const seen = some.get(result.displayPath)
+            if (seen) seen.bm25 += bm25
+            else some.set(result.displayPath, { result, bm25 })
+          }
+        }
+        const inEvery = new Set(every.map((result) => result.displayPath))
+        const rest = [...some.values()]
+          .filter(({ result }) => !inEvery.has(result.displayPath))
+          .sort(
+            (a, b) => b.bm25 - a.bm25 || a.result.displayPath.localeCompare(b.result.displayPath),
+          )
+          .map(({ result, bm25 }) => ({ ...result, score: bm25 / (1 + bm25) }))
+        results = [...every, ...rest].slice(0, limit)
+      }
       const hits: MemoryHit[] = []
       for (const r of results) {
         // qmd's filepath is a synthetic URI (`qmd://<collection>/<path>`);

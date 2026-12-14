@@ -245,12 +245,12 @@ test('an exchange going on lists its Agents, the turn working on it, and what it
 })
 
 test('a woken Agent reads the exchange so far, how it began and its latest messages', async () => {
-  const a = agent('Sales Director')
-  const b = agent('Lead Researcher')
+  const a = agent('Trip Planner')
+  const b = agent('Researcher')
   const first = sendAgentMessage(env.db, {
     from: a.id,
     to: b.id,
-    payload: JSON.stringify({ text: 'Find ten leads in Berlin.' }),
+    payload: JSON.stringify({ text: 'Find three hotels by the sea.' }),
     origin: 'test',
   })
   expect(exchangeSoFar(env.db, [first], first.id)).toBeNull()
@@ -264,12 +264,12 @@ test('a woken Agent reads the exchange so far, how it began and its latest messa
   if (!woke) throw new Error('missing message')
   const text = exchangeSoFar(env.db, [woke], woke.id) ?? ''
   expect(text).toContain(
-    "These messages continue an exchange between Agents that began with Sales Director's message to Lead Researcher. Before them:",
+    "These messages continue an exchange between Agents that began with Trip Planner's message to Researcher. Before them:",
   )
-  expect(text).toContain('- Sales Director → Lead Researcher: Find ten leads in Berlin.')
+  expect(text).toContain('- Trip Planner → Researcher: Find three hotels by the sea.')
   // The first message, then the latest eight before the one that woke it.
   expect(text).toContain('- (3 more messages)')
-  expect(text).toContain('- Lead Researcher → Sales Director: Round 11.')
+  expect(text).toContain('- Researcher → Trip Planner: Round 11.')
   expect(text).not.toContain('Round 12.')
   expect(text).not.toContain('Round 3.')
   // Each message shows its first 160 characters.

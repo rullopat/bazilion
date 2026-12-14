@@ -13,8 +13,8 @@ release: v0.57.0
 
 The owner asked for a release of polish and bug fixes, starting from three bugs they met: the
 conversation lost its scroll position when they went to another Agent and back; a Team and
-Agent that General Lee created through `bazilion` needed a reload to show; the Sales Director
-could not create its teammates and needed their ids pasted into the chat to message them. A
+Agent that General Lee created through `bazilion` needed a reload to show; one of their
+Agents could not create its teammates and needed their ids pasted into the chat to message them. A
 walk of the built app on a demo home found sixteen more, most fixed here.
 
 ## Scope

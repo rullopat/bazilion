@@ -34,7 +34,8 @@ Setup → Models by what Agents can do, with a fallback model (BAZ-127, BAZ-128,
 one file to the next (BAZ-139, shipped in 0.88.0) and Agents and Teams saved as templates as they
 have become (BAZ-140, in 0.89.0). The first candidate for 1.0 is 0.90.0 (asked for on
 2026-12-09), with updates that install the packages a release was checked with (BAZ-141); the
-second is 0.91.0 (2026-12-10), with what the owner asked for while using the first. What
+second is 0.91.0 (2026-12-10), with what the owner asked for while using the first. Team memory
+searched by meaning with qmd's whole pipeline joined 1.0 on 2026-12-14 (BAZ-142, 0.94.0). What
 comes after 1.0 was drafted on
 2026-12-08: views beside the chat (BAZ-131), a terminal for you and for Agents (BAZ-132), and
 Bazilion as a building block for custom solutions (BAZ-134, MIT always), with packages, a public
@@ -43,6 +44,7 @@ API, events, an MCP server and many Bazilions run from one place (BAZ-133, BAZ-1
 | ID | Story | Release |
 | --- | --- | --- |
 | [BAZ-112](draft/BAZ-112-bazilion-1-0.md) | Bazilion 1.0 (epic) | 1.0 |
+| [BAZ-142](draft/BAZ-142-memory-searched-by-meaning.md) | Team memory searched by meaning, with qmd's whole pipeline | 0.94.0 |
 | [BAZ-131](draft/BAZ-131-views-beside-the-chat.md) | Views beside the chat: ones Bazilion ships, ones Agents make | later |
 | [BAZ-132](draft/BAZ-132-a-terminal-for-you-and-agents.md) | A terminal for you and for Agents | later |
 | [BAZ-134](draft/BAZ-134-bazilion-as-a-building-block.md) | Bazilion as a building block for custom solutions (epic) | later |

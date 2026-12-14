@@ -17,14 +17,12 @@ const open: PolicyDocument = {
 }
 
 test('a teammate connection in an open Team asks to switch first; one to other Teams does not', () => {
-  expect(connectionNeedsSwitch(open, 'sally', 'reachy', true)).toBe(true)
-  expect(connectionNeedsSwitch(open, 'sally', OUTSIDE, true)).toBe(false)
-  expect(connectionNeedsSwitch(open, 'sally', 'reachy', false)).toBe(false)
-  expect(connectionNeedsSwitch({ ...open, mode: 'restricted' }, 'sally', 'reachy', true)).toBe(
-    false,
-  )
-  expect(switchAndConnect(open, 'sally', 'reachy')).toMatchObject({
+  expect(connectionNeedsSwitch(open, 'iris', 'ben', true)).toBe(true)
+  expect(connectionNeedsSwitch(open, 'iris', OUTSIDE, true)).toBe(false)
+  expect(connectionNeedsSwitch(open, 'iris', 'ben', false)).toBe(false)
+  expect(connectionNeedsSwitch({ ...open, mode: 'restricted' }, 'iris', 'ben', true)).toBe(false)
+  expect(switchAndConnect(open, 'iris', 'ben')).toMatchObject({
     mode: 'restricted',
-    edges: [{ from: 'sally', to: 'reachy' }],
+    edges: [{ from: 'iris', to: 'ben' }],
   })
 })

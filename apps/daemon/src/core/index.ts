@@ -27,7 +27,7 @@ export { makeHome, resolvePaths } from './paths.ts'
 export { createProfile } from './profile/create.ts'
 export { deleteProfile } from './profile/delete.ts'
 export { agentAsTemplate } from './profile/from-agent.ts'
-export { loadIdentityFromFile } from './profile/identity.ts'
+export { givenIdentityProblem, loadIdentityFromFile } from './profile/identity.ts'
 export { loadProfile } from './profile/load.ts'
 export { ensureSetupSeeded } from './profile/seed.ts'
 export {

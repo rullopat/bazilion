@@ -229,7 +229,7 @@ export interface JobOutputResult {
 export interface AgentContact {
   id: string
   name: string
-  /** The name it gave itself, when it is not `name` ("Sales Director" calls itself Sally). */
+  /** The name it gave itself, when it is not `name` ("Trip Planner" calls itself Juniper). */
   calledName?: string
   teamId: string
   teamName: string
@@ -248,6 +248,10 @@ export interface CreateAgentArgs {
   name: string
   /** What the new Agent is for: written at the top of its SOUL.md, so it starts knowing its job. */
   role: string
+  /** Its IDENTITY.md, with its name: it has no first conversation to fill it in. */
+  emoji: string
+  creature: string
+  vibe: string
   /** An Agent template id; the creator's own template when omitted. */
   template?: string
   /** `provider:model`; the creator's model when omitted. */

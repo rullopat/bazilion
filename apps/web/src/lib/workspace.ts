@@ -50,6 +50,8 @@ export interface WorkspaceSearch {
 
 /** Sheets of the Agent tab. */
 export const AGENT_SECTIONS = [
+  // Its SOUL.md and IDENTITY.md.
+  'soul',
   'schedules',
   'mailbox',
   'jobs',

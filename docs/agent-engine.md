@@ -181,7 +181,9 @@ can reconcile its view. The JSONL file is the only record of the conversation.
 `runtime/pi/tools.ts:createBazilionCustomTools` builds Bazilion's tools and adapts each to Pi:
 
 - `memory_write|read|search|list`: the Team's shared qmd (BM25) store in `memory/<team>/` in the
-  home; keys are Markdown paths such as `notes/topic.md`.
+  home; keys are Markdown paths such as `notes/topic.md`. `memory_search` lists the notes with
+  every word first, then those with some of them by the sum of each word's BM25
+  (`runtime/memory/qmd.ts`).
 - `recall`: the messages of the conversation that its latest compaction summarized, read from
   the session file as it stands, so a compaction made during the turn counts at once
   (`runtime/tools/recall.ts`). `query` lists the latest 12 that hold every word, tool calls and
@@ -193,7 +195,8 @@ can reconcile its view. The JSONL file is the only record of the conversation.
   (`lib/recall-host.ts`).
 - `home_read|write|edit|list`: the Agent's own documents (`SOUL.md`, `IDENTITY.md`, and
   `BOOTSTRAP.md`, read-only), by name only. `home_edit` changes one passage or adds to the end, so a
-  rule is added without rewriting the rest.
+  rule is added without rewriting the rest. You read and edit the first two too
+  (`routes/agent-home.ts`: **Soul and identity** in the Agent's panel, `bazilion agent file`).
 - `bootstrap_done`: removes `BOOTSTRAP.md`.
 - `web_fetch`: a guarded page fetch (no private addresses, also after redirects) turned into
   Markdown. `web_search`, when a search backend is ready, runs in the daemon, and so does
@@ -212,10 +215,12 @@ can reconcile its view. The JSONL file is the only record of the conversation.
   connection for [answers only](team-policy.md#answers-only) a message is delivered as the first
   reply (`reply_to`) to a message its recipient sent it since the connection is so and that asked
   for a reply, and refused otherwise with the reason (`core/team-policy/authorization.ts`).
-- `agent_create`: adds an Agent to the Agent's own Team (name, role, optional template and model,
-  by default its own), only in a turn you started and at most six per turn
-  (`lib/team-host.ts`). The new Agent's `SOUL.md` starts with its role and who made it, it gets
-  no first-run ritual, and in a restricted Team it is connected with its creator both ways.
+- `agent_create`: adds an Agent to the Agent's own Team (name, role, emoji, creature and vibe,
+  optional template and model, by default its own), only in a turn you started and at most six per
+  turn (`lib/team-host.ts`). The new Agent's `SOUL.md` starts with its role and who made it, its
+  `IDENTITY.md` holds its name and the emoji, creature and vibe it was given (one line each, the
+  emoji a single one), it gets no first-run ritual, and in a restricted Team it is connected with
+  its creator both ways.
 - `secret_request` (where `ask_user` is) and `secret_list`: secrets by name; the value goes from a
   masked card to the daemon's store and reaches the Agent's commands as an environment variable
   and `web_fetch` headers written `{{secret:NAME}}` (`lib/agent-secrets.ts`); see

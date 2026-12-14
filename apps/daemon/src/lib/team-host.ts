@@ -1,13 +1,15 @@
 // An Agent's view of its Team: whom it can message (for its system prompt), and adding a teammate
 // with `agent_create`. A teammate is added only in a turn the operator started, to the Agent's own
-// Team, at most a few per turn; it starts knowing its role and who made it, without the first-run
-// ritual, and in a restricted Team it is connected with its creator both ways.
+// Team, at most a few per turn; it starts knowing its role and who made it, with the emoji, creature
+// and vibe its creator gave it, without the first-run ritual, and in a restricted Team it is
+// connected with its creator both ways.
 
 import { join } from 'node:path'
 import { AGENT_ROLE_MAX, agentNameProblem, chosenName } from '@bazilion/api-types'
 import {
   agentRepo,
   type BazilionDb,
+  givenIdentityProblem,
   loadIdentityFromFile,
   messageReach,
   type Paths,
@@ -94,6 +96,13 @@ export function createDbTeamHost(
       if (role.length > AGENT_ROLE_MAX) {
         throw new Error(`agent_create: a role is at most ${AGENT_ROLE_MAX} characters`)
       }
+      const identity = {
+        emoji: String(input.emoji ?? ''),
+        creature: String(input.creature ?? ''),
+        vibe: String(input.vibe ?? ''),
+      }
+      const identityProblem = givenIdentityProblem(identity)
+      if (identityProblem) throw new Error(`agent_create: ${identityProblem}`)
       if (created >= MAX_CREATED_PER_TURN) {
         throw new Error(
           `agent_create: at most ${MAX_CREATED_PER_TURN} Agents per turn; ask the operator before adding more`,
@@ -122,8 +131,9 @@ export function createDbTeamHost(
         name,
         ...(model && model !== template.defaultModel ? { modelOverride: model } : {}),
         teamId: creator.teamId,
-        // It starts knowing its job and who to report to.
+        // It starts knowing its job and who to report to, and who it is.
         role,
+        identity,
         addedBy: { id: creator.id, name: creator.name },
       })
       created++

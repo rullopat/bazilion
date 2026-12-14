@@ -6,7 +6,8 @@ import { ShieldCheck } from 'lucide-react'
 import { useState } from 'react'
 import { api, errorMessage } from '../../lib/api'
 import { useHydrated, useResource } from '../../lib/use-resource'
-import { CardEmpty, CardList, ListRow, Notice, RowMenu, SetupCard } from '../ui/parts'
+import { Button } from '../Button'
+import { CardEmpty, CardList, ListRow, Notice, SetupCard } from '../ui/parts'
 
 export function CommandRulesCard() {
   const data = useResource(async (signal) => {
@@ -24,14 +25,19 @@ export function CommandRulesCard() {
   }, [])
   const hydrated = useHydrated()
   const [error, setError] = useState<string | null>(null)
+  // The rule on its way out: its button, a click away, is not pressed twice.
+  const [removing, setRemoving] = useState<string | null>(null)
 
   async function remove(rule: CommandRule) {
     setError(null)
+    setRemoving(rule.id)
     try {
       await api(`/api/command-rules/${encodeURIComponent(rule.id)}`, { method: 'DELETE' })
       await data.reload()
     } catch (cause) {
       setError(errorMessage(cause))
+    } finally {
+      setRemoving(null)
     }
   }
 
@@ -71,10 +77,14 @@ export function CommandRulesCard() {
                   </>
                 }
                 actions={
-                  <RowMenu
-                    label={`More for ${rule.prefix}`}
-                    items={[{ label: 'Remove', danger: true, onSelect: () => void remove(rule) }]}
-                  />
+                  <Button
+                    variant="danger"
+                    aria-label={`Remove ${rule.prefix} for ${agent}`}
+                    disabled={removing === rule.id}
+                    onClick={() => void remove(rule)}
+                  >
+                    Remove
+                  </Button>
                 }
               />
             )

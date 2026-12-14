@@ -11,6 +11,7 @@ import {
   KeyRound,
   type LucideIcon,
   ScanSearch,
+  ScrollText,
   Send,
   Sparkles,
   SquareTerminal,
@@ -88,6 +89,12 @@ export function AgentPanel({ agent: resolved }: { agent: ResolvedAgent }) {
 
   const info = glance.data
   const rows: Array<{ section: AgentSection; icon: LucideIcon; label: string; detail: string }> = [
+    {
+      section: 'soul',
+      icon: ScrollText,
+      label: 'Soul and identity',
+      detail: 'SOUL.md, IDENTITY.md',
+    },
     {
       section: 'schedules',
       icon: CalendarClock,

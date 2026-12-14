@@ -1,8 +1,4 @@
-import { spawn } from 'node:child_process'
-import { randomBytes } from 'node:crypto'
-import { readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { readFileSync } from 'node:fs'
 import type {
   AgentAsTemplate,
   CreateProfileRequest,
@@ -21,6 +17,7 @@ import {
   agentArg,
   apiPath,
   askFirst,
+  editInEditor,
   givenText,
   positional,
   printRows,
@@ -233,27 +230,14 @@ const fileEditCmd = defineCommand({
     const client = createClient()
     const path = apiPath('profiles', args.id, 'files', file)
     const { content } = await client.get<FileContentResponse>(path)
-    const tmpPath = join(tmpdir(), `bazilion-${args.id}-${file}-${randomBytes(4).toString('hex')}`)
-    writeFileSync(tmpPath, content)
-    try {
-      const editor = process.env.EDITOR ?? process.env.VISUAL ?? 'vi'
-      const code: number = await new Promise((resolve, reject) => {
-        const child = spawn(editor, [tmpPath], { stdio: 'inherit' })
-        child.on('error', reject)
-        child.on('close', (c) => resolve(c ?? 0))
-      })
-      if (code !== 0) throw new Error(`editor exited with code ${code}`)
-      const updated = readFileSync(tmpPath, 'utf8')
-      if (updated === content) {
-        console.log('(no changes)')
-        return
-      }
-      const body: PutFileRequest = { content: updated }
-      await client.put(path, body)
-      console.log(`saved ${file}`)
-    } finally {
-      rmSync(tmpPath, { force: true })
+    const updated = await editInEditor(content, file)
+    if (updated === content) {
+      console.log('(no changes)')
+      return
     }
+    const body: PutFileRequest = { content: updated }
+    await client.put(path, body)
+    console.log(`saved ${file}`)
   },
 })
 

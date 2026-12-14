@@ -32,7 +32,7 @@ export function memoryTools(memory: MemoryBackend): ToolHandler[] {
       def: {
         name: 'memory_search',
         description:
-          'Search the team-shared memory by substring. Returns matching entry keys with short snippets around the match.',
+          'Search the team-shared memory by keywords: the words a note would contain, not a question. Notes that hold every word come first, then those that hold some of them (the rarer the word, the more it counts). A word also finds longer words that start with it; "quotes" match a phrase exactly; a word after - leaves out the notes that have it. Returns matching entry keys with short snippets around the match.',
         parameters: {
           type: 'object',
           properties: {
