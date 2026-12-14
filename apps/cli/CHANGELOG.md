@@ -1,5 +1,48 @@
 # bazilion
 
+## 0.93.0
+
+### Minor Changes
+
+- [#229](https://github.com/rullopat/bazilion/pull/229) [`3136dc8`](https://github.com/rullopat/bazilion/commit/3136dc833091b1f4cc310eea331764c7fc6e49ef) Thanks [@rullopat](https://github.com/rullopat)! - An Agent's SOUL.md and IDENTITY.md can be read and edited from its side panel: **Soul and
+  identity** opens them one at a time, as an Agent template's files are. From the CLI:
+  `bazilion agent file show|set|edit <agent> [SOUL.md|IDENTITY.md]`. The Agent keeps these files
+  up to date itself, so a save is refused when it changed the file since you opened it, and you can
+  load its version; nothing it wrote is lost. Until now an Agent's own files could be changed only by
+  asking it.
+
+### Patch Changes
+
+- [#229](https://github.com/rullopat/bazilion/pull/229) [`3136dc8`](https://github.com/rullopat/bazilion/commit/3136dc833091b1f4cc310eea331764c7fc6e49ef) Thanks [@rullopat](https://github.com/rullopat)! - An Agent added by another Agent now has an identity: `agent_create` asks for its emoji, creature
+  and vibe, and Bazilion writes them into its IDENTITY.md with its name. Until now such Agents had
+  none, since they skip the first conversation that asks it: no emoji, nothing under their name. An
+  Agent spawned from a template no longer takes the name in the template's IDENTITY.md. A template
+  saved from an Agent kept that Agent's name, so every Agent spawned from it called itself the same
+  ("Quill"), and teammates could no longer write to it by that name. Each now has its own name
+  there; the creature, vibe, emoji and avatar still come from the template.
+
+- [#229](https://github.com/rullopat/bazilion/pull/229) [`3136dc8`](https://github.com/rullopat/bazilion/commit/3136dc833091b1f4cc310eea331764c7fc6e49ef) Thanks [@rullopat](https://github.com/rullopat)! - An action that was the only item of a ⋯ menu is now a button you see at once: **Unbind…** beside
+  **Open in Telegram** on an Agent's Telegram sheet, **Remove** on each command rule (Setup → Tools)
+  and on each chat model (Setup → Models), **Delete…** on a Team's memory note, and **Delete
+  template…** on an Agent template's and a Team template's page. An Agent template that Agents were
+  spawned from, or that a Team template uses, shows the button greyed out with the reason under it.
+  Under Manage → Agents, an archived Agent with no other Team to move to has **Delete…** beside
+  **Restore**.
+
+- [#229](https://github.com/rullopat/bazilion/pull/229) [`3136dc8`](https://github.com/rullopat/bazilion/commit/3136dc833091b1f4cc310eea331764c7fc6e49ef) Thanks [@rullopat](https://github.com/rullopat)! - Searching Team memory finds notes for a question, not only for keywords. A search used to find only
+  the notes that held every one of its words, so an Agent that asked "what did we decide about the
+  launch date" was told there were no matches, and took it that nothing had been written down. Notes
+  that hold every word still come first; then come those that hold some of them, the rarer words
+  counting more. `memory_search` also says how it searches: it described itself as a substring
+  search, which it never was. The same search is under a Team's shared memory in the web UI and in
+  `bazilion memory search`.
+
+- [#229](https://github.com/rullopat/bazilion/pull/229) [`3136dc8`](https://github.com/rullopat/bazilion/commit/3136dc833091b1f4cc310eea331764c7fc6e49ef) Thanks [@rullopat](https://github.com/rullopat)! - **Add an Agent** no longer asks **What is it for?**, and `bazilion agent spawn` no longer takes
+  `--role`. Writing a role there also skipped the Agent's first conversation, the one that asks its
+  name and look and about you. Tell a new Agent what it is for in a conversation instead, and ask it
+  to keep that in its SOUL.md, or write it there yourself under **Soul and identity** in its side
+  panel. An Agent that adds another still gives it its role.
+
 ## 0.92.0
 
 ### Minor Changes
