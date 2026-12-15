@@ -13,6 +13,7 @@ import type {
 } from '@bazilion/api-types'
 import { agentRepo, deleteTeam, registerTeam, renameTeam, teamRepo } from '../core/index.ts'
 import { getCtx } from '../lib/ctx.ts'
+import { forgetTeamMemory } from '../lib/memory/service.ts'
 import { startOfToday, teamDay } from '../lib/team-day.ts'
 import { syncTeamTopicNames } from '../lib/telegram/topic-rename.ts'
 import { USER_MD_MAX_BYTES } from '../lib/user-md-host.ts'
@@ -110,9 +111,14 @@ teamsRouter.patch('/:id', async (c) => {
   return c.json(teamRepo.get(db, team.id, paths))
 })
 
-teamsRouter.delete('/:id', (c) => {
+teamsRouter.delete('/:id', async (c) => {
   const { db, paths } = getCtx()
-  deleteTeam(db, paths, routeTeam(c).id)
+  const { id } = routeTeam(c)
+  deleteTeam(db, paths, id)
+  // Its notes leave the home's search index too.
+  await forgetTeamMemory(db, paths, id).catch((error) =>
+    console.warn(`memory: the deleted Team ${id} stays in the index: ${(error as Error).message}`),
+  )
   return c.body(null, 204)
 })
 

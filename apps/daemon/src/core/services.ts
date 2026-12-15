@@ -36,6 +36,7 @@ export type FieldInput =
         | 'folder'
         | 'docker-image'
         | 'model'
+        | 'embedding-model'
         | 'age-recipient'
         | 'https-origin'
     }
@@ -568,6 +569,56 @@ export const SERVICES: ServiceDef[] = [
         input: { type: 'text', format: 'docker-image' },
         advanced: true,
         when: [{ envVar: 'BAZILION_BASH_SANDBOX', is: ['docker'] }],
+      },
+    ],
+  },
+
+  {
+    id: 'memory-search',
+    displayName: 'Memory search',
+    category: 'tool',
+    hint: 'How Agents find what their Team wrote down: by its words, or by what it means.',
+    footnote:
+      "The models are downloaded once into Bazilion's home and run on this computer; until they are there, notes are found by their words.",
+    fields: [
+      {
+        envVar: 'BAZILION_MEMORY_SEARCH',
+        kind: 'config',
+        label: 'Find notes',
+        description:
+          'By meaning unless you choose otherwise. Reranking is worth it on a computer with a graphics processor the models can use: what this one has is said below.',
+        input: {
+          type: 'choice',
+          default: 'meaning',
+          options: [
+            {
+              value: 'keywords',
+              label: 'By their words',
+              hint: 'Nothing to download: a note is found by the words it holds.',
+            },
+            {
+              value: 'meaning',
+              label: 'By meaning',
+              hint: 'An embedding model (about 330 MB) also finds a note that says it in other words.',
+            },
+            {
+              value: 'reranked',
+              label: 'By meaning, reranked',
+              hint: 'Two more models (about 1.9 GB) widen the question and order what is found. Slow without a graphics processor.',
+            },
+          ],
+        },
+      },
+      {
+        envVar: 'BAZILION_MEMORY_EMBEDDINGS',
+        kind: 'config',
+        label: 'Embedding model',
+        placeholder: 'openai:text-embedding-3-small',
+        description:
+          "A provider's embedding model, as provider:model, instead of the one on this computer: OpenAI, Mistral, Ollama, LM Studio or llama.cpp. The notes are then sent to it.",
+        input: { type: 'text', format: 'embedding-model' },
+        advanced: true,
+        when: [{ envVar: 'BAZILION_MEMORY_SEARCH', is: ['meaning', 'reranked'] }],
       },
     ],
   },

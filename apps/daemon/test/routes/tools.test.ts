@@ -62,7 +62,7 @@ const optionNote = (card: ServiceCard, envVar: string, value: string) => {
     : undefined
 }
 
-test('four tools on a new home, each with what it is doing', async () => {
+test('five tools on a new home, each with what it is doing', async () => {
   const { tools: cards, functions } = await tools()
   expect(cards.map((card) => [card.id, card.displayName, card.state])).toEqual([
     // No key, no address and no OpenAI or ChatGPT model: nothing can search.
@@ -71,6 +71,9 @@ test('four tools on a new home, each with what it is doing', async () => {
     ['browser', 'Browser', { label: 'On: a browser per Agent', tone: 'on' }],
     // A new home is asked where commands run; until then the card names no place.
     ['commands', 'Commands', { label: 'Not chosen yet', tone: 'warning' }],
+    // The tests' homes find notes by their words (vitest.setup.ts).
+    // By meaning, as a new home is, found by their words until its model is downloaded.
+    ['memory-search', 'Memory search', { label: 'By their words for now', tone: 'on' }],
   ])
   expect(functions.map((card) => card.id)).toEqual([
     'image-generation',
@@ -391,5 +394,29 @@ test('every tool setting has a label people can read and a default that passes i
         for (const option of input.options) expect(option.label).toBeTruthy()
       }
     }
+  }
+})
+
+test("memory search's embedding model names a provider that has one", () => {
+  const field = SERVICES.flatMap((service) => service.fields).find(
+    (setting) => setting.envVar === 'BAZILION_MEMORY_EMBEDDINGS',
+  )
+  if (!field) throw new Error('no BAZILION_MEMORY_EMBEDDINGS field')
+  for (const value of [
+    'openai:text-embedding-3-small',
+    'mistral:mistral-embed',
+    'ollama:nomic-embed-text',
+  ]) {
+    expect(normalizeSetting(field, value), value).toEqual({ value })
+  }
+  // Gemini's replies lack what qmd requires; Anthropic has no embeddings.
+  for (const value of [
+    'google:gemini-embedding-001',
+    'anthropic:anything',
+    'text-embedding-3-small',
+  ]) {
+    expect(normalizeSetting(field, value), value).toMatchObject({
+      error: expect.stringContaining('openai'),
+    })
   }
 })

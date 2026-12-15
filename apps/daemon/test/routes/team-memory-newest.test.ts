@@ -23,8 +23,8 @@ beforeEach(() => {
     content: `# Note ${n}`,
     updatedAt: 1_000 + ((n * 5) % 8),
   }))
-  vi.doMock('../../src/runtime/memory/qmd.ts', () => ({
-    qmdBackend: () => ({ init: async () => {}, list: async () => notes }),
+  vi.doMock('../../src/lib/memory/service.ts', () => ({
+    teamMemory: () => ({ list: async () => notes }),
   }))
 })
 
@@ -38,7 +38,7 @@ afterEach(async () => {
   if (oldScheduler === undefined) delete process.env.BAZILION_SCHEDULER
   else process.env.BAZILION_SCHEDULER = oldScheduler
   rmSync(home, { recursive: true, force: true })
-  vi.doUnmock('../../src/runtime/memory/qmd.ts')
+  vi.doUnmock('../../src/lib/memory/service.ts')
   vi.resetModules()
 })
 

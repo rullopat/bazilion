@@ -44,7 +44,6 @@ API, events, an MCP server and many Bazilions run from one place (BAZ-133, BAZ-1
 | ID | Story | Release |
 | --- | --- | --- |
 | [BAZ-112](draft/BAZ-112-bazilion-1-0.md) | Bazilion 1.0 (epic) | 1.0 |
-| [BAZ-142](draft/BAZ-142-memory-searched-by-meaning.md) | Team memory searched by meaning, with qmd's whole pipeline | 0.94.0 |
 | [BAZ-131](draft/BAZ-131-views-beside-the-chat.md) | Views beside the chat: ones Bazilion ships, ones Agents make | later |
 | [BAZ-132](draft/BAZ-132-a-terminal-for-you-and-agents.md) | A terminal for you and for Agents | later |
 | [BAZ-134](draft/BAZ-134-bazilion-as-a-building-block.md) | Bazilion as a building block for custom solutions (epic) | later |
@@ -150,3 +149,4 @@ API, events, an MCP server and many Bazilions run from one place (BAZ-133, BAZ-1
 | [BAZ-139](done/BAZ-139-a-viewer-that-fills-the-screen.md) | A viewer that fills the screen, from one file to the next | 0.88.0 | [results](../results.md#the-viewer) |
 | [BAZ-140](done/BAZ-140-agents-and-teams-saved-as-templates.md) | An Agent or a Team saved as a template, as it has become | 0.89.0 | [manage](../manage.md#agent-templates), [team policy](../team-policy.md) |
 | [BAZ-141](done/BAZ-141-an-update-installs-what-was-checked.md) | An update installs the packages its release was checked with | 0.90.0 | [upgrades](../upgrades.md#from-bazilion-itself) |
+| [BAZ-142](done/BAZ-142-memory-searched-by-meaning.md) | Team memory searched by meaning, with qmd's whole pipeline | 0.94.0 | [memory](../schedules-and-messages.md#how-notes-are-found) |

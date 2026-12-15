@@ -1,6 +1,6 @@
 // The Team's shared memory: Markdown notes every member reads, writes and searches (stored in
 // memory/<team>/ in the home). Notes are listed by their title and read formatted; Edit opens the
-// text.
+// text. Under them, what each folder holds (MemoryFolders).
 
 import type { MemoryEntry, MemoryHit, Team } from '@bazilion/api-types'
 import { NotebookText, Plus } from 'lucide-react'
@@ -25,6 +25,7 @@ import {
   SearchField,
   SetupCard,
 } from '../ui/parts'
+import { MemoryFolders } from './MemoryFolders'
 
 interface NoteRow {
   key: string
@@ -167,54 +168,57 @@ export function TeamMemory({ team, openKey }: { team: Team; openKey?: string }) 
     <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,21rem)_minmax(0,1fr)]">
       <UnsavedChangesGuard when={dirty} subject="note" />
 
-      <SetupCard
-        labelledBy="team-notes"
-        icon={<NotebookText className="size-5" />}
-        title="Notes"
-        description={total === 1 ? '1 note' : `${total} notes`}
-        action={
-          <Button
-            variant="ghost"
-            onClick={() =>
-              leave(() => {
-                setSaved(false)
-                setOpen({ mode: 'new', key: '', draft: '' })
-              })
-            }
-          >
-            <Plus className="size-4" aria-hidden="true" />
-            New note
-          </Button>
-        }
-      >
-        <CardToolbar>
-          <SearchField
-            label="Search the notes"
-            placeholder="Search the notes"
-            value={query}
-            onChange={setQuery}
-            className="flex-1"
-          />
-        </CardToolbar>
-        {rows.length === 0 ? (
-          <CardEmpty title={searching ? 'No note matches' : 'No notes yet'}>
-            {searching
-              ? 'Try another word.'
-              : 'Agents keep here what the whole Team should remember; you can write notes too.'}
-          </CardEmpty>
-        ) : (
-          <ul className="m-0 max-h-[56dvh] list-none overflow-y-auto p-0">
-            {rows.map((row) => (
-              <NoteItem
-                key={row.key}
-                row={row}
-                selected={row.key === selectedKey}
-                onOpen={openNote}
-              />
-            ))}
-          </ul>
-        )}
-      </SetupCard>
+      <div className="grid min-w-0 gap-5">
+        <SetupCard
+          labelledBy="team-notes"
+          icon={<NotebookText className="size-5" />}
+          title="Notes"
+          description={total === 1 ? '1 note' : `${total} notes`}
+          action={
+            <Button
+              variant="ghost"
+              onClick={() =>
+                leave(() => {
+                  setSaved(false)
+                  setOpen({ mode: 'new', key: '', draft: '' })
+                })
+              }
+            >
+              <Plus className="size-4" aria-hidden="true" />
+              New note
+            </Button>
+          }
+        >
+          <CardToolbar>
+            <SearchField
+              label="Search the notes"
+              placeholder="Search the notes"
+              value={query}
+              onChange={setQuery}
+              className="flex-1"
+            />
+          </CardToolbar>
+          {rows.length === 0 ? (
+            <CardEmpty title={searching ? 'No note matches' : 'No notes yet'}>
+              {searching
+                ? 'Try another word.'
+                : 'Agents keep here what the whole Team should remember; you can write notes too.'}
+            </CardEmpty>
+          ) : (
+            <ul className="m-0 max-h-[56dvh] list-none overflow-y-auto p-0">
+              {rows.map((row) => (
+                <NoteItem
+                  key={row.key}
+                  row={row}
+                  selected={row.key === selectedKey}
+                  onOpen={openNote}
+                />
+              ))}
+            </ul>
+          )}
+        </SetupCard>
+        <MemoryFolders teamId={team.id} />
+      </div>
 
       <section
         aria-label={heading || 'Note'}

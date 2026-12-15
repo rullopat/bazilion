@@ -7,7 +7,6 @@ export {
   loginOpenAICodex,
   saveLoginCredentials as saveOpenAICodexLoginCredentials,
 } from './auth/openai-codex.ts'
-export { qmdBackend } from './memory/qmd.ts'
 export {
   conversationImageUrl,
   isShownMessage,

@@ -1,15 +1,20 @@
 // /api/teams/:id/memory: the Team's shared memory store, the same one every member Agent's
 // memory_* tools use.
 
-import type { MemoryNewestResponse } from '@bazilion/api-types'
+import type {
+  DescribeMemoryFolderRequest,
+  MemoryNewestResponse,
+  MemoryWhere,
+} from '@bazilion/api-types'
 import type { Context } from 'hono'
+import { getCtx } from '../lib/ctx.ts'
+import { teamMemory } from '../lib/memory/service.ts'
 import { sanitizeNativeModuleError } from '../lib/native-module-error.ts'
-import { qmdBackend } from '../runtime/index.ts'
 import { jsonBody, newRouter, onRouteError, routeTeam } from './http.ts'
 
 export const teamMemoryRouter = newRouter()
 
-// qmd's native SQLite diagnostics can contain absolute checkout paths. qmdBackend already
+// qmd's native SQLite diagnostics can contain absolute checkout paths. The memory index already
 // sanitizes them; repeat it here so no route error can expose one.
 teamMemoryRouter.onError((error, c) => {
   const safe = sanitizeNativeModuleError(error, { subject: 'Bazilion memory' })
@@ -18,9 +23,38 @@ teamMemoryRouter.onError((error, c) => {
 })
 
 async function openMemory(c: Context) {
-  const mem = qmdBackend(routeTeam(c).memoryPath)
-  await mem.init()
-  return mem
+  const { db, paths } = getCtx()
+  return teamMemory(db, paths, routeTeam(c))
+}
+
+/**
+ * `where=field=value`, repeatable: the front-matter fields every note found has. A field named
+ * more than once matches any of its values; a value that reads as a number or true/false also
+ * matches the text it was written as.
+ */
+export function parseWhere(
+  pairs: readonly string[],
+): { where: MemoryWhere | undefined } | { error: string } {
+  const where: Record<string, (string | number | boolean)[]> = {}
+  for (const pair of pairs) {
+    const split = pair.indexOf('=')
+    const field = split > 0 ? pair.slice(0, split).trim() : ''
+    if (field === '') return { error: `where must be field=value: ${pair}` }
+    const text = pair.slice(split + 1).trim()
+    const typed = text === 'true' || text === 'false' ? text === 'true' : Number(text)
+    const values =
+      typeof typed === 'boolean' || (text !== '' && Number.isFinite(typed)) ? [text, typed] : [text]
+    where[field] = [...(where[field] ?? []), ...values]
+  }
+  if (Object.keys(where).length === 0) return { where: undefined }
+  return {
+    where: Object.fromEntries(
+      Object.entries(where).map(([field, values]) => [
+        field,
+        values.length === 1 ? (values[0] as string) : values,
+      ]),
+    ),
+  }
 }
 
 teamMemoryRouter.get('/:id/memory', async (c) => c.json(await (await openMemory(c)).list()))
@@ -42,7 +76,29 @@ teamMemoryRouter.get('/:id/memory/search', async (c) => {
   const q = c.req.query('q')
   if (!q) return c.json({ error: 'q is required' }, 400)
   const limit = Number.parseInt(c.req.query('limit') ?? '10', 10)
-  return c.json(await (await openMemory(c)).search(q, { limit }))
+  const parsed = parseWhere(c.req.queries('where') ?? [])
+  if ('error' in parsed) return c.json({ error: parsed.error }, 400)
+  const { where } = parsed
+  return c.json(await (await openMemory(c)).search(q, { limit, ...(where ? { where } : {}) }))
+})
+
+// What each folder of the memory holds: given with every search hit in it.
+teamMemoryRouter.get('/:id/memory-folders', async (c) =>
+  c.json(await (await openMemory(c)).folders()),
+)
+
+teamMemoryRouter.put('/:id/memory-folders', async (c) => {
+  const body = await jsonBody<DescribeMemoryFolderRequest>(c)
+  if (
+    typeof body?.path !== 'string' ||
+    !(typeof body.description === 'string' || body.description === null)
+  ) {
+    return c.json(
+      { error: 'body must be {"path": "<folder>/", "description": "<text>" | null}' },
+      400,
+    )
+  }
+  return c.json(await (await openMemory(c)).describeFolder(body.path, body.description))
 })
 
 // `:key{.+}` matches multi-segment keys (e.g. `notes/2026-04-25.md`); a plain param would only

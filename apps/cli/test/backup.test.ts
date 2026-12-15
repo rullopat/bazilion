@@ -158,7 +158,11 @@ function tempEntries(prefix: string): Set<string> {
 
 test('backup create writes a tar.gz of the home around an online database snapshot', async () => {
   writeFileSync(join(server.home, 'marker.txt'), 'hello')
-  writeFileSync(join(server.home, 'memory', 'default', '.qmd-index.sqlite'), 'cache')
+  writeFileSync(join(server.home, 'memory', '.index.sqlite-wal'), 'cache')
+  writeFileSync(join(server.home, 'memory', '.qmd-embed.lock.sqlite'), 'a lock')
+  mkdirSync(join(server.home, 'models'), { recursive: true })
+  writeFileSync(join(server.home, 'models', 'embedding.gguf'), 'a model')
+  writeFileSync(join(server.home, 'memory', 'default', 'note.md'), 'a note')
   mkdirSync(join(server.home, 'browsers', 'agent-x'), { recursive: true })
   writeFileSync(join(server.home, 'browsers', 'agent-x', 'cookies.db'), 'site-credentials')
   mkdirSync(join(server.home, 'teams', 'default', 'browsers'), { recursive: true })
@@ -199,10 +203,15 @@ test('backup create writes a tar.gz of the home around an online database snapsh
     'bazilion.db-shm',
     DAEMON_PID_FILE,
     DAEMON_PORT_FILE,
-    'memory/default/.qmd-index.sqlite',
+    'memory/.index.sqlite',
+    'memory/.index.sqlite-wal',
+    'memory/.qmd-embed.lock.sqlite',
   ]) {
     expect(members).not.toContain(excluded)
   }
+  // Notes are the Team's work; the models memory search runs on are downloaded again.
+  expect(members).toContain('memory/default/note.md')
+  expect(members.some((path) => path === 'models' || path.startsWith('models/'))).toBe(false)
   // Browser profiles hold site logins and never leave the home.
   expect(members.some((path) => path === 'browsers' || path.startsWith('browsers/'))).toBe(false)
   // Databases kept from before schema upgrades belong to this home, not to its backups.

@@ -47,6 +47,11 @@ export interface ProviderDef {
    * connecting it saves its key and Chat never lists it.
    */
   media?: boolean
+  /**
+   * An OpenAI-compatible `POST /embeddings` that memory search by meaning can use instead of the
+   * model on this computer (BAZ-142): at `url`, or at a local server's own address.
+   */
+  embeddings?: { url?: string }
 }
 
 function apiKey(
@@ -102,6 +107,8 @@ function localServer(
     keyEnv: [provider.keyEnv],
     endpoint: { env: provider.urlEnv, fallback: provider.url },
     local: provider.local,
+    // Each serves an OpenAI-compatible /embeddings beside its chat (llama-server with --embeddings).
+    embeddings: {},
     fields: [
       { envVar: provider.urlEnv, kind: 'config', label: 'Address', placeholder: provider.url },
       { envVar: provider.keyEnv, kind: 'secret', advanced: true, ...provider.keyField },
@@ -126,6 +133,7 @@ export const PROVIDERS: readonly ProviderDef[] = [
       placeholder: 'sk-...',
     }),
     popular: true,
+    embeddings: { url: 'https://api.openai.com/v1' },
   },
   {
     id: 'anthropic',
@@ -151,6 +159,8 @@ export const PROVIDERS: readonly ProviderDef[] = [
       placeholder: 'AIza...',
     }),
     popular: true,
+    // No `embeddings`: the first vector of a reply of Gemini's OpenAI compatibility has no `index`
+    // (protobuf leaves out a zero), which qmd refuses.
   },
   {
     id: 'google-vertex',
@@ -218,10 +228,13 @@ export const PROVIDERS: readonly ProviderDef[] = [
   apiKey('deepseek', 'DeepSeek', 'DEEPSEEK_API_KEY', {
     hint: 'DeepSeek V4 Flash / Pro · platform.deepseek.com',
   }),
-  apiKey('mistral', 'Mistral', 'MISTRAL_API_KEY', {
-    hint: 'mistral.ai',
-    modelsUrl: 'https://api.mistral.ai/v1',
-  }),
+  {
+    ...apiKey('mistral', 'Mistral', 'MISTRAL_API_KEY', {
+      hint: 'mistral.ai',
+      modelsUrl: 'https://api.mistral.ai/v1',
+    }),
+    embeddings: { url: 'https://api.mistral.ai/v1' },
+  },
   apiKey('xai', 'xAI', 'XAI_API_KEY', { hint: 'Grok · x.ai', modelsUrl: 'https://api.x.ai/v1' }),
   apiKey('groq', 'Groq', 'GROQ_API_KEY', {
     hint: 'Fast inference · groq.com',

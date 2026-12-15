@@ -1,20 +1,68 @@
 // The paid tools of `pnpm check:real`: each one called once through Bazilion's own adapter, as the
 // daemon calls it for a turn, without a turn around it. What they make stays in memory.
 
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { imageRoute } from '../../apps/daemon/src/core/image-generation-config.ts'
-import { audioRoute, speechRoute, videoRoute } from '../../apps/daemon/src/core/media-routes.ts'
+import {
+  audioRoute,
+  providerKey,
+  speechRoute,
+  videoRoute,
+} from '../../apps/daemon/src/core/media-routes.ts'
+import { findProvider } from '../../apps/daemon/src/core/providers.ts'
 import { transcriptionRoute } from '../../apps/daemon/src/core/transcription-config.ts'
 import { requestImages } from '../../apps/daemon/src/lib/image-generation.ts'
 import { AUDIO_LENGTHS, generateAudio } from '../../apps/daemon/src/lib/media/audio.ts'
 import { wavFromPcm } from '../../apps/daemon/src/lib/media/http.ts'
 import { synthesize } from '../../apps/daemon/src/lib/media/speech.ts'
 import { generateVideo, VIDEO_CHOICES } from '../../apps/daemon/src/lib/media/video.ts'
+import { MEMORY_EMBEDDINGS_KEY } from '../../apps/daemon/src/lib/memory/settings.ts'
 import { transcribeAudio } from '../../apps/daemon/src/lib/transcription.ts'
 import { createWebSearchHost, type SearchBackend } from '../../apps/daemon/src/lib/web-search.ts'
 import { createXSearchHost, X_SEARCH_DEFAULT_MODEL } from '../../apps/daemon/src/lib/x-search.ts'
+import { openMemoryIndex } from '../../apps/daemon/src/runtime/memory/qmd.ts'
 import { pictureType } from '../../apps/daemon/src/runtime/tools/pictures.ts'
 import { firecrawlScrape } from '../../apps/daemon/src/runtime/tools/web.ts'
 import { type Check, FETCH_URL, oneLine, SEARCH_QUERY, SPOKEN_WORD } from './plan.ts'
+
+/**
+ * A scratch memory index on the provider's embedding model, as the daemon opens one when the
+ * setting names it: three notes embedded, and a question that shares no word with its answer.
+ */
+async function embeddingsCheck(check: Check, env: NodeJS.ProcessEnv): Promise<string> {
+  const provider = findProvider(check.provider ?? '')
+  const url = provider?.embeddings?.url
+  const key = providerKey(check.provider ?? '', env)
+  if (!url || !key) throw new Error(`${check.provider} has no embeddings address or key`)
+  const dir = mkdtempSync(join(tmpdir(), 'bazilion-real-embeddings-'))
+  const root = join(dir, 'team')
+  mkdirSync(root)
+  process.env[MEMORY_EMBEDDINGS_KEY] = key
+  const index = openMemoryIndex({
+    dbPath: join(dir, '.index.sqlite'),
+    teams: [{ id: 'team', root }],
+    method: 'meaning',
+    models: { embed: `${url}#${check.model}`, embedOptions: { apiKeyEnv: MEMORY_EMBEDDINGS_KEY } },
+  })
+  try {
+    const memory = index.team({ id: 'team', root })
+    await memory.write('garden.md', 'Water the tomatoes at dusk, so that the leaves dry.')
+    await memory.write('trip.md', 'We take the night train to the coast on Friday.')
+    await memory.write('car.md', 'The tyres were changed in March; the service is in autumn.')
+    await index.embed()
+    const { waiting } = await index.status()
+    if (waiting > 0) throw new Error(`${waiting} notes were not embedded`)
+    const [first] = await memory.search('when do we travel')
+    if (first?.key !== 'trip.md') throw new Error(`the question found ${first?.key ?? 'nothing'}`)
+    return 'found the note by meaning'
+  } finally {
+    await index.close()
+    delete process.env[MEMORY_EMBEDDINGS_KEY]
+    rmSync(dir, { recursive: true, force: true })
+  }
+}
 
 export interface Spoken {
   bytes: Buffer
@@ -164,6 +212,8 @@ export async function runTool(check: Check, ctx: ToolContext): Promise<string> {
       )
       return `${seconds} s: ${size(video.bytes)} of ${video.mimeType}`
     }
+    case 'embeddings':
+      return await embeddingsCheck(check, env)
     case 'provider':
       throw new Error('a provider is checked with a turn, not as a tool')
   }

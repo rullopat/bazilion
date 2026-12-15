@@ -14,7 +14,7 @@ import {
   countSessionMessages,
   seedSessionMessages,
 } from '../../daemon/test/fixtures/conversation.ts'
-import { type MockLlm, reply, startLmStudioMock } from './fixtures/mock-lmstudio.ts'
+import { type MockLlm, reply, sseFromCanned, startLmStudioMock } from './fixtures/mock-lmstudio.ts'
 import { extractAgentId } from './helpers.ts'
 import { startTestServer, type TestServer } from './server-fixture.ts'
 
@@ -581,19 +581,26 @@ test('memory persists across chat invocations', async () => {
         },
       ],
     },
-    {
-      choices: [
-        {
-          message: { role: 'assistant', content: 'You like hiking on Sundays.' },
-          finish_reason: 'stop',
-        },
-      ],
+    // What the search gave the model, read from the request that carries it.
+    (req: IncomingMessage, res: ServerResponse) => {
+      let body = ''
+      req.on('data', (chunk) => {
+        body += chunk
+      })
+      req.on('end', () => {
+        const { messages } = JSON.parse(body) as { messages: { role: string; content: unknown }[] }
+        searched = String(messages.findLast((message) => message.role === 'tool')?.content)
+        sseFromCanned(res, reply('You like hiking on Sundays.'))
+      })
     },
   ])
+  let searched = ''
   r = await server.cli(['agent', 'chat', agentId, '--message', 'what do I like to do on weekends?'])
   expect(r.exitCode).toBe(0)
   expect(r.stdout).toContain('hiking')
   expect(r.stdout).toContain('You like hiking on Sundays')
+  // The turn's worker asked the daemon, whose index holds the note the first turn wrote.
+  expect(searched).toBe('prefs.md:1: User likes hiking on Sundays.')
 })
 
 test('BOOTSTRAP.md is removed when bootstrap_done tool is called', async () => {

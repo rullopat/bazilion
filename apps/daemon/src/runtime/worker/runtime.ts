@@ -6,6 +6,7 @@ import type {
   BashApprovalMode,
   ChatFrame,
   ConversationTarget,
+  MemorySearchMethod,
   ResolvedAgent,
 } from '@bazilion/api-types'
 import type { QuietMail } from '../pi/message-notes.ts'
@@ -38,6 +39,8 @@ export interface AgentTurnWorkerSpec {
   /** The turn's Docker settings; present exactly when BAZILION_BASH_SANDBOX is docker. */
   docker?: DockerTurn
   repositoryInstructions: RepositoryInstructions
+  /** How the Team's memory is searched now, which memory_search describes. */
+  memorySearch: MemorySearchMethod
   mcpTools?: InjectedMcpTool[]
   turnId: string
   bashApprovalMode: BashApprovalMode

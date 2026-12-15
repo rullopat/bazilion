@@ -28,6 +28,7 @@ test.each(['answered', 'unsupported'] as const)(
       for await (const frame of spawnWorkerTurn(
         {
           kind: 'agent_turn',
+          memorySearch: 'keywords',
           repositoryInstructions: [],
           agent: resolveAgent(env.db, env.paths, agent.id),
           conversation: { id: target.id },

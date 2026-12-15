@@ -20,3 +20,7 @@ delete process.env.BAZILION_BASH_SANDBOX
 // A daemon a test boots must not ask the npm registry which release is the latest (BAZ-113);
 // the tests of that check point it at a registry of their own.
 process.env.BAZILION_UPDATE_CHECK ??= 'false'
+
+// Nor download the models memory search by meaning runs on (BAZ-142): notes are searched by
+// keywords; the tests of the models set what they need.
+process.env.BAZILION_MEMORY_SEARCH = 'keywords'

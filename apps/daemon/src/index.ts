@@ -38,11 +38,11 @@ import { claimDaemonPidFile } from './lib/daemon-liveness.ts'
 import { stopDaemonWork } from './lib/daemon-stop.ts'
 import { recoverJobs } from './lib/jobs.ts'
 import { recoverMedia } from './lib/media/background.ts'
+import { closeMemory, startMemory } from './lib/memory/service.ts'
 import { startNotifications } from './lib/notifications.ts'
 import { startPushNotifier } from './lib/push/notifier.ts'
 import { startScheduledBackups } from './lib/scheduled-backup.ts'
 import { startScheduler } from './lib/scheduler.ts'
-import { indexTeamMemories } from './lib/team-memory-home.ts'
 import { isTelegramBotRunning, maybeStartTelegramBot, stopTelegramBot } from './lib/telegram/bot.ts'
 import { startUpdates, stopUpdates } from './lib/update.ts'
 import { startUserQueuePump } from './lib/user-queue.ts'
@@ -96,8 +96,9 @@ try {
   process.exit(1)
 }
 
-// Every Team's memory has its search index before the first turn (lib/team-memory-home.ts).
-await indexTeamMemories(getCtx().db, resolvePaths())
+// Every Team's memory is in the home's search index before the first turn, and the models the
+// search needs start downloading (lib/memory/service.ts).
+await startMemory(getCtx().db, resolvePaths())
 
 // Jobs a previous daemon left (their containers were removed above): stopped, and their Agents
 // told when the scheduler next runs.
@@ -198,7 +199,15 @@ const shutdown = (reason: NodeJS.Signals | 'update'): void => {
   // Turns, helpers, jobs, media, the scheduler, the follow-up queue and a scheduled backup being
   // written; once they have ended, browsers (the Agents' tabs in the owner's Chrome close too),
   // the link to Chrome and MCP servers (lib/daemon-stop.ts).
-  const resourcesStop = stopDaemonWork(resolvePaths(), [queuePump, backupPump])
+  const resourcesStop = stopDaemonWork(resolvePaths(), [queuePump, backupPump]).then(() =>
+    // The memory index, once no turn uses it.
+    closeMemory(getCtx().db).catch((error) =>
+      console.error(
+        'memory: closing the index failed:',
+        error instanceof Error ? error.message : error,
+      ),
+    ),
+  )
   console.log(
     reason === 'update'
       ? '\nbazilion daemon is stopping for the update…'

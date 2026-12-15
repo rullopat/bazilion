@@ -79,7 +79,8 @@ Teams have no pages of their own: what used to be the Agent and Team pages is he
   background jobs, helpers, skills, secrets, Telegram topic and browser, each saying what it holds
   (the counts come from `GET /api/agents/:id/counts`; a list is read when its sheet opens), and
   its requests to the model as the conversation menu has them. **Team**: members (left out beside a Team's own overview),
-  About you in this Team (its own notes; [About you](about-you.md)), shared memory, settings,
+  About you in this Team (its own notes; [About you](about-you.md)), shared memory (its notes,
+  and under **Folders** what each folder holds), settings,
   and the Team folder behind **Show the folder**.
   **Connections**: who may message whom and what they said lately. **Changes**: what the Team's
   workspace changed since a commit, shown only when the Team folder is a Git repository. **Files**:

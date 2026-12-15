@@ -223,6 +223,8 @@ describe('the browser guide comes with the browser tools', () => {
       throw new Error('unused')
     },
     search: async () => [],
+    folders: async () => [],
+    describeFolder: async () => [],
     list: async () => [],
     remove: async () => {},
   })

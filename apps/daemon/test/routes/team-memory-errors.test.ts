@@ -19,31 +19,30 @@ beforeEach(() => {
   process.env.BAZILION_HOME = home
   process.env.BAZILION_SCHEDULER = 'off'
   vi.resetModules()
-  vi.doMock('../../src/runtime/memory/qmd.ts', () => ({
-    qmdBackend: () => ({
-      init: async () => {
-        throw new Error(RAW_NATIVE_MISMATCH)
-      },
-      read: async () => {
-        throw new Error('unreachable')
-      },
-      write: async () => {
-        throw new Error('unreachable')
-      },
-      search: async () => {
-        throw new Error('unreachable')
-      },
-      list: async () => {
-        throw new Error('unreachable')
-      },
-      remove: async () => {
-        throw new Error('unreachable')
-      },
-    }),
-  }))
+  // The index as it is, on a store whose native module does not load.
+  vi.doMock('../../src/runtime/memory/qmd.ts', async () => {
+    const actual = await vi.importActual<typeof import('../../src/runtime/memory/qmd.ts')>(
+      '../../src/runtime/memory/qmd.ts',
+    )
+    return {
+      ...actual,
+      openMemoryIndex: (options: Parameters<typeof actual.openMemoryIndex>[0]) =>
+        actual.openMemoryIndex({
+          ...options,
+          createStore: async () => {
+            throw new Error(RAW_NATIVE_MISMATCH)
+          },
+        }),
+    }
+  })
 })
 
 afterEach(async () => {
+  try {
+    const { closeMemory } = await import('../../src/lib/memory/service.ts')
+    const { getCtx } = await import('../../src/lib/ctx.ts')
+    await closeMemory(getCtx().db)
+  } catch {}
   try {
     const { getCtx } = await import('../../src/lib/ctx.ts')
     getCtx().db.close()
@@ -64,7 +63,7 @@ test('Team memory reports native qmd failures as sanitized server errors', async
   registerTeam(ctx.db, { id: 'g' }, ctx.paths)
   const { teamMemoryRouter } = await import('../../src/routes/team-memory.ts')
 
-  const response = await teamMemoryRouter.request('/g/memory')
+  const response = await teamMemoryRouter.request('/g/memory/search?q=plans')
   expect(response.status).toBe(500)
   const body = (await response.json()) as { error: string }
   expect(body.error).toMatch(

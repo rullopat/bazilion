@@ -6,6 +6,7 @@ import { isAbsolute } from 'node:path'
 import type { ServiceFieldState, SettingInput } from '@bazilion/api-types'
 import { Encrypter } from 'age-encryption'
 import { type BazilionDb, openConfig, openSecrets } from '../core/index.ts'
+import { findProvider, PROVIDERS } from '../core/providers.ts'
 import type { FieldInput, ServiceField } from '../core/services.ts'
 import { checkPublicOrigin } from './public-origin.ts'
 
@@ -134,6 +135,14 @@ export function normalizeSetting(
         return { error: `${name} is not a Docker image name, such as debian:bookworm-slim` }
       } else if (input.format === 'model' && !/^[a-z0-9-]+:\S+$/.test(value)) {
         return { error: `${name} must be a model as provider:model, such as openai:gpt-5-mini` }
+      } else if (input.format === 'embedding-model') {
+        const provider = /^([a-z0-9-]+):\S+$/.exec(value)?.[1]
+        if (!provider || !findProvider(provider)?.embeddings) {
+          const names = PROVIDERS.filter((known) => known.embeddings).map((known) => known.id)
+          return {
+            error: `${name} must be an embedding model as provider:model, such as openai:text-embedding-3-small, of ${names.join(', ')}`,
+          }
+        }
       }
       // A secret is stored as pasted, without the blanks around it.
       return { value }

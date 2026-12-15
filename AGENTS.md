@@ -257,7 +257,9 @@ bazilion.db  auth.json  daemon.pid  daemon.port
 agents/<id>/        SOUL.md IDENTITY.md [BOOTSTRAP.md] sessions/ uploads/ [requests/]
 chrome-extension/   Bazilion's extension for Chrome, and its connection.json
 teams/<slug>/       the Team workspace (or a symlink to a project)
-memory/<team>/      the Team's memory (qmd notes and index): never in its workspace, a project
+memory/<team>/      the Team's memory notes: never in its workspace, a project
+memory/.index.sqlite  the daemon's search index of every Team's notes (one qmd collection each)
+models/             the models memory search by meaning runs on, downloaded once (not in backups)
 results/<id>        saved results (`agent_results` records them); incoming/ holds deliveries
                     being copied, which a start removes
 profiles/<id>/  skills/<name>/  browsers/<agent-id>/

@@ -65,12 +65,8 @@ bazilion inbox stopped <agent>              # the exchanges it was in that were 
 ## Shared memory
 
 Each Team has Markdown notes, which its Agents read, search and write with their memory tools.
-Search finds notes by their words (BM25): those that hold every word of the search first, then
-those that hold some of them, the rarer words counting more, so a question finds the notes that
-answer it in its words. A word also finds longer words that start with it, "quotes" match a
-phrase, and a word after `-` leaves out the notes that have it. They are kept in the home (`memory/<team>/`), not in
-the Team's folder, so a project a Team works in never gets them in its Git repository, and every
-backup holds them. Until 0.92.0 they were a `memory/` folder in the Team's folder: the first time
+They are kept in the home (`memory/<team>/`), not in the Team's folder, so a project a Team works
+in never gets them in its Git repository, and every backup holds them. Until 0.92.0 they were a `memory/` folder in the Team's folder: the first time
 0.92.0 starts, it moves that into the home (each Team linked to one project gets the notes), and
 leaves a folder that holds other files too where it is, with its notes copied. If a project's
 repository tracked it, commit its removal. From then on a `memory/` folder in a Team's folder is
@@ -86,3 +82,63 @@ bazilion memory rm <team> decisions.md      # asks first (--yes to skip)
 
 A note's key is its path among the Team's notes and ends in `.md`. The notes are plain files: edit them
 with any editor too; search finds a change at its next look.
+
+### How notes are found
+
+Setup → Tools → **Memory search** says how (`BAZILION_MEMORY_SEARCH`):
+
+- **By their words** (`keywords`): the notes that hold every word of the search first, then those
+  that hold some of them, the rarer words counting more. A word also finds longer words that
+  start with it.
+- **By meaning** (`meaning`): also the notes that say it in other words ("the train leaves on
+  Friday" for "when do we travel"), found by an embedding model of about 330 MB.
+- **By meaning, reranked** (`reranked`): two more models (about 1.9 GB) widen the question with
+  other wordings and put what is found in order of how well it answers. Quick with a graphics
+  processor; on a computer without one a search can take many seconds.
+
+A home searches by meaning until you choose otherwise. Its model downloads by itself into
+`models/` in the home, once; **How notes are found now**, under the card, shows how far, and
+offers **Try again** when a download failed. Until it is there, notes are found by their words.
+The card also says whether this computer has a graphics processor the models can use (Apple's
+Metal, CUDA or Vulkan): with one it offers **Turn on reranking**; without one, reranking would
+take tens of seconds a search, and the card says so. Models a search no longer uses (the
+reranker's, once reranking is off) stay until you **Remove them**; choosing **By their words**
+removes every model. Whatever the search, "quotes" match a phrase and a word after `-` leaves out
+the notes that have it, and a note written a moment ago is found by its words before its meaning
+is embedded.
+
+The models run on this computer, and the notes never leave it. Under **Advanced**, the card can
+name a provider's embedding model instead (`BAZILION_MEMORY_EMBEDDINGS`, as `provider:model`):
+OpenAI or Mistral with the key saved for them, or Ollama, LM Studio or llama.cpp
+at their addresses (llama-server started with `--embeddings`). The notes are then sent to it to
+be embedded, and the reranker and query expansion still run here. Another embedding model embeds
+every note again. Until it has, and while a provider does not answer, notes are found by their
+words: the card says why embedding failed, and the daemon's log why a search by meaning did.
+
+Each search hit says the line it was found on; an Agent reads on from there
+(`memory_read` with `from_line` and `lines`) rather than the whole note. A folder can say what
+it holds (`recipes/`: dishes we cooked and liked), and every hit in it says so too: Agents set
+it with `memory_folder`, you under **Folders** in the Team's memory, or with the CLI. A note can
+start with front matter, and a search can keep to the notes whose fields match:
+
+```markdown
+---
+status: open
+tags: [garden, tools]
+---
+# Fix the gate latch
+```
+
+```sh
+bazilion memory search <team> "gate" --where status=open [--where tags=tools]
+bazilion memory folder set <team> recipes/ "Dishes we cooked and liked"
+bazilion memory folder list <team>
+bazilion memory folder remove <team> recipes/
+bazilion memory status         # how notes are found now, the models, and what this computer has
+bazilion memory download       # downloads again what failed
+bazilion memory remove-models  # removes the models not in use (asks first; --yes)
+```
+
+`--where` with a field named twice matches either value; a list field (`tags`) matches when it
+holds the value. A note written from the CLI that starts with `---` goes after `--`:
+`bazilion memory write <team> fence.md -- "$(cat fence.md)"`.

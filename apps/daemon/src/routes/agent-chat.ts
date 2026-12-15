@@ -33,6 +33,7 @@ import { assertProviderReady, resolveAgentApiKey } from '../lib/api-key.ts'
 import { isBrowserEnabled } from '../lib/browser/config.ts'
 import { selectedConversationTarget } from '../lib/conversation-target.ts'
 import { getCtx } from '../lib/ctx.ts'
+import { teamMemory } from '../lib/memory/service.ts'
 import { createDbMessagingHost } from '../lib/messaging-host.ts'
 import { agentContacts } from '../lib/team-host.ts'
 import { telegramLive } from '../lib/telegram/live.ts'
@@ -53,7 +54,6 @@ import {
   openConversation,
   type PromptSection,
   piMessagesToProviderView,
-  qmdBackend,
 } from '../runtime/index.ts'
 import { envSecretValues } from '../runtime/worker/runtime.ts'
 import { jsonBody, newRouter, routeAgent } from './http.ts'
@@ -324,8 +324,7 @@ agentChatRouter.post('/:id/chat/compact', async (c) => {
     const { db, paths, authToken } = getCtx()
     const resolved = resolveAgent(db, paths, id)
     assertProviderReady(db, authToken, resolved.model)
-    const memory = qmdBackend(resolved.team.memoryPath)
-    await memory.init()
+    const memory = teamMemory(db, paths, resolved.team)
     const handle = await createBazilionSession({
       agent: resolved,
       conversation: target,
@@ -402,7 +401,7 @@ agentChatRouter.get('/:id/chat/context', (c) =>
       agent: resolved,
       paths,
       env,
-      memory: qmdBackend(resolved.team.memoryPath),
+      memory: teamMemory(db, paths, resolved.team),
       messagingHost: createDbMessagingHost(db),
       userMdHost: createDbUserMdHost(db, paths),
       skillHost: { write: reportOnly },
