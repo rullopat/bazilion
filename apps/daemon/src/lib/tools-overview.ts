@@ -2,6 +2,7 @@
 // and what a choice would meet on this installation.
 
 import type {
+  MemorySearchMethod,
   ServiceCard,
   ServiceFieldState,
   ServiceState,
@@ -22,6 +23,9 @@ import { hasCredentials as codexSignedIn } from '../runtime/auth/openai-codex.ts
 import { checkDockerImage } from '../runtime/shell/docker.ts'
 import { resolveShellSecurityConfig } from '../runtime/shell/security.ts'
 import { isBrowserEnabled, resolveBrowserConfig } from './browser/config.ts'
+import { getCtx } from './ctx.ts'
+import { memorySearchInUse } from './memory/service.ts'
+import { chosenMethod } from './memory/settings.ts'
 import { fieldStates, readStoredSettings, type StoredSettings } from './setting-fields.ts'
 
 /** Docker is asked on every load of the page: it gets a moment, not the page. */
@@ -192,6 +196,21 @@ async function describeCommands(env: NodeJS.ProcessEnv, said: boolean): Promise<
   }
 }
 
+const FOUND: Record<MemorySearchMethod, string> = {
+  keywords: 'By their words',
+  meaning: 'By meaning',
+  reranked: 'By meaning, reranked',
+}
+
+/** How notes are found now: by their words while the chosen search's models download. */
+function describeMemorySearch(db: BazilionDb): Described {
+  const inUse = memorySearchInUse(db, getCtx().paths)
+  const chosen = chosenMethod(db)
+  return {
+    state: on(inUse === chosen ? FOUND[inUse] : `${FOUND[inUse]} for now`),
+  }
+}
+
 async function describe(
   def: ServiceDef,
   db: BazilionDb,
@@ -216,6 +235,8 @@ async function describe(
       }
     case 'commands':
       return describeCommands(env, setupState(db).commands)
+    case 'memory-search':
+      return describeMemorySearch(db)
     default:
       return undefined
   }

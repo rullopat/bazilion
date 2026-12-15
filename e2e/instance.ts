@@ -244,6 +244,8 @@ export async function startInstance({
         BAZILION_HOME: home,
         BAZILION_SCHEDULER: 'off',
         PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1',
+        // Nor the models of memory search by meaning (BAZ-142): notes are found by keywords.
+        BAZILION_MEMORY_SEARCH: 'keywords',
         ...(modelUrl ? { LMSTUDIO_URL: modelUrl } : {}),
         npm_config_registry: `http://127.0.0.1:${registryPort}`,
         ...env,

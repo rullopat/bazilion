@@ -465,6 +465,8 @@ function memoryBackend(): MemoryBackend {
       throw new Error('unused')
     },
     search: async () => [],
+    folders: async () => [],
+    describeFolder: async () => [],
     list: async () => [],
     remove: async () => {},
   }

@@ -52,6 +52,7 @@ import { createImageGenerationHost } from './image-generation.ts'
 import { createJobHost } from './jobs.ts'
 import { resolveMcpForTurn } from './mcp/resolve.ts'
 import { mediaHosts } from './media-host.ts'
+import { memorySearchInUse, teamMemory } from './memory/service.ts'
 import { createDbMessagingHost } from './messaging-host.ts'
 import { recordingRequests } from './model-requests/index.ts'
 import { notifyTurnEnd, turnReply } from './push/notifier.ts'
@@ -160,6 +161,7 @@ export async function* runAgentTurn(turn: PreparedAgentTurn): AsyncGenerator<Cha
         ...(fallback ? { fallback } : {}),
         ...(turn.docker ? { docker: turn.docker } : {}),
         repositoryInstructions: turn.repositoryInstructions,
+        memorySearch: memorySearchInUse(db, paths),
         mcpTools: mcp?.tools,
         turnId: turn.request.attemptId,
         bashApprovalMode: turn.bashApprovalMode,
@@ -506,6 +508,7 @@ function turnHosts(
             ),
         })
       : undefined,
+    memoryHost: teamMemory(db, paths, agent.team),
     // recall with everywhere: the Agent's other conversations, read here.
     recallHost: createRecallHost({
       db,

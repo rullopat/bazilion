@@ -8,6 +8,7 @@ import {
   usesChromeExtension,
 } from '../../components/setup/ChromeExtensionCard'
 import { CommandRulesCard } from '../../components/setup/CommandRulesCard'
+import { MemorySearchCard } from '../../components/setup/MemorySearchCard'
 import { ToolCard } from '../../components/setup/ToolCard'
 import { daemonClient } from '../../lib/daemon-client'
 
@@ -32,24 +33,31 @@ function ToolsPage() {
       title="Tools"
       description="What Agents can do besides thinking: search, read pages, browse and run commands. Every setting here applies to all Agents."
     >
-      {tools.map((card) => (
-        <Fragment key={card.id}>
-          <ToolCard
-            key={`${card.id}:${saves[card.id] ?? 0}`}
-            card={card}
-            justSaved={lastSaved === card.id}
-            onSaved={async () => {
-              await router.invalidate({ sync: true })
-              setLastSaved(card.id)
-              setSaves((current) => ({ ...current, [card.id]: (current[card.id] ?? 0) + 1 }))
-            }}
-          />
-          {/* The rules belong with the commands they let run. */}
-          {card.id === 'commands' && <CommandRulesCard />}
-          {/* How Agents reach the owner's Chrome, unless a browser's own address is given. */}
-          {card.id === 'browser' && usesChromeExtension(card) && <ChromeExtensionCard />}
-        </Fragment>
-      ))}
+      {tools.map((card) => {
+        const saved = async () => {
+          await router.invalidate({ sync: true })
+          setLastSaved(card.id)
+          setSaves((current) => ({ ...current, [card.id]: (current[card.id] ?? 0) + 1 }))
+        }
+        return (
+          <Fragment key={card.id}>
+            <ToolCard
+              key={`${card.id}:${saves[card.id] ?? 0}`}
+              card={card}
+              justSaved={lastSaved === card.id}
+              onSaved={saved}
+            />
+            {/* The rules belong with the commands they let run. */}
+            {card.id === 'commands' && <CommandRulesCard />}
+            {/* How Agents reach the owner's Chrome, unless a browser's own address is given. */}
+            {card.id === 'browser' && usesChromeExtension(card) && <ChromeExtensionCard />}
+            {/* The models the chosen search downloads, and how far they are. */}
+            {card.id === 'memory-search' && (
+              <MemorySearchCard key={saves[card.id] ?? 0} onSettingChanged={saved} />
+            )}
+          </Fragment>
+        )
+      })}
     </ConfigPage>
   )
 }

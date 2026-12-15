@@ -1,16 +1,35 @@
-import type { MemoryEntry, MemoryHit } from '@bazilion/api-types'
+import type {
+  MemoryEntry,
+  MemoryFolder,
+  MemoryHit,
+  MemorySearchMethod,
+  MemoryWhere,
+} from '@bazilion/api-types'
 
+export interface MemorySearchOptions {
+  limit?: number
+  /** Front-matter fields every note found has: a value, or a list of values one of which it has. */
+  where?: MemoryWhere
+}
+
+/** One Team's memory: its notes, searched in the home's index. */
 export interface MemoryBackend {
+  /** How `search` finds notes now: by keywords when not said. */
+  readonly method?: MemorySearchMethod
   /** Initialize storage. Idempotent. */
   init(): Promise<void>
   /** Read a memory entry by key. Throws if missing. */
   read(key: string): Promise<MemoryEntry>
   /** Write or overwrite a memory entry. */
   write(key: string, content: string): Promise<MemoryEntry>
-  /** Search memory for matches against a query string. */
-  search(query: string, opts?: { limit?: number }): Promise<MemoryHit[]>
+  /** Search memory for the notes that answer a query, best first. */
+  search(query: string, opts?: MemorySearchOptions): Promise<MemoryHit[]>
   /** List all entries (sorted by key). */
   list(): Promise<MemoryEntry[]>
   /** Delete an entry. No-op if missing. */
   remove(key: string): Promise<void>
+  /** What each described folder of notes holds, by path. */
+  folders(): Promise<MemoryFolder[]>
+  /** Describe a folder (`decisions/`), or forget its description with `null`; answers them all. */
+  describeFolder(folder: string, description: string | null): Promise<MemoryFolder[]>
 }

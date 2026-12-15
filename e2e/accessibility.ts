@@ -36,8 +36,19 @@ const RUN = `(async () => {
   }))
 })()`
 
+// Animations that are playing and end, played to their end: a dialog still fading in has its
+// text lighter than it is, which axe would measure. One that never ends (a pulse, a spinner) or
+// is paused would never be over, so it is not waited for.
+const SETTLE = `Promise.all(
+  document.getAnimations()
+    .filter((animation) => animation.playState === 'running')
+    .filter((animation) => Number.isFinite(animation.effect?.getComputedTiming().endTime))
+    .map((animation) => animation.finished.catch(() => undefined)),
+)`
+
 /** What axe finds wrong on the page, one line per rule; empty when it finds nothing. */
 export async function accessibilityProblems(page: Page, where: string): Promise<string[]> {
+  await page.evaluate(SETTLE)
   await page.evaluate(AXE)
   const violations = (await page.evaluate(RUN)) as Violation[]
   return violations.map(

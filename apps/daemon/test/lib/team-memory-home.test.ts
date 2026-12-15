@@ -6,20 +6,23 @@ import {
   readFileSync,
   renameSync,
   rmSync,
-  statSync,
   symlinkSync,
   writeFileSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, test } from 'vitest'
+import { openConfig } from '../../src/core/repos/config.ts'
+import { SERVICES } from '../../src/core/services.ts'
 import { registerTeam } from '../../src/core/team/register.ts'
 import {
-  indexTeamMemories,
-  moveTeamMemoriesHome,
-  moveTeamMemory,
-} from '../../src/lib/team-memory-home.ts'
-import { qmdBackend } from '../../src/runtime/memory/qmd.ts'
+  closeMemory,
+  memorySearchStatus,
+  startMemory,
+  teamMemory,
+} from '../../src/lib/memory/service.ts'
+import { chosenMethod, MEMORY_SEARCH } from '../../src/lib/memory/settings.ts'
+import { moveTeamMemoriesHome, moveTeamMemory } from '../../src/lib/team-memory-home.ts'
 import { makeTestEnv, type TestEnv } from '../core/helpers.ts'
 
 let env: TestEnv
@@ -27,7 +30,8 @@ const projects: string[] = []
 beforeEach(() => {
   env = makeTestEnv()
 })
-afterEach(() => {
+afterEach(async () => {
+  await closeMemory(env.db)
   env.cleanup()
   for (const project of projects.splice(0)) rmSync(project, { recursive: true, force: true })
 })
@@ -67,8 +71,7 @@ test('a Team folder of notes is moved into the home whole, and the index made ag
   expect(existsSync(old)).toBe(false)
   expect(team.memoryPath).toBe(join(env.paths.home, 'memory', 'kept'))
   expect(files(team.memoryPath)).toEqual(['dashboard.md', 'decisions', 'decisions/pricing.md'])
-  const memory = qmdBackend(team.memoryPath)
-  await memory.init()
+  const memory = teamMemory(env.db, env.paths, team)
   expect((await memory.search('Friday')).map((hit) => hit.key)).toEqual(['dashboard.md'])
   // A second start finds nothing to move.
   expect(moveTeamMemory(old, [team.memoryPath])).toBe('none')
@@ -194,16 +197,64 @@ test('a Team without memory in its folder has nothing to move', () => {
   expect(() => moveTeamMemoriesHome(env.db, env.paths)).not.toThrow()
 })
 
-test('a start indexes every memory that has no index, before any turn, and leaves the others', async () => {
+test("a start indexes every Team's memory in the home's index, and removes the index each had", async () => {
   const { team } = teamOfBefore('indexed')
   moveTeamMemoriesHome(env.db, env.paths)
-  const index = join(team.memoryPath, '.qmd-index.sqlite')
-  expect(existsSync(index)).toBe(false)
-  await indexTeamMemories(env.db, env.paths)
-  expect(existsSync(index)).toBe(true)
-  const made = statSync(index).mtimeMs
-  await indexTeamMemories(env.db, env.paths)
-  expect(statSync(index).mtimeMs).toBe(made)
-  const memory = qmdBackend(team.memoryPath)
+  // As 0.93.0 left it: the Team's own index in its memory folder.
+  const old = ['.qmd-index.sqlite', '.qmd-index.sqlite-wal'].map((name) =>
+    join(team.memoryPath, name),
+  )
+  for (const file of old) writeFileSync(file, 'an index')
+  await startMemory(env.db, env.paths)
+  for (const file of old) expect(existsSync(file)).toBe(false)
+  expect(existsSync(join(env.paths.memoryDir, '.index.sqlite'))).toBe(true)
+  const memory = teamMemory(env.db, env.paths, team)
   expect((await memory.search('plans')).map((hit) => hit.key)).toEqual(['decisions/pricing.md'])
+})
+
+test("at the daemon's stop the home's memory closes, and nothing opens it again", async () => {
+  const { team } = teamOfBefore('stopping')
+  moveTeamMemoriesHome(env.db, env.paths)
+  await startMemory(env.db, env.paths)
+  const memory = teamMemory(env.db, env.paths, team)
+  await closeMemory(env.db)
+  // Setup asking how the search is going, or a turn still ending, while the daemon stops.
+  await expect(memory.search('plans')).rejects.toMatchObject({
+    status: 409,
+    message: 'Bazilion is stopping',
+  })
+  await expect(memorySearchStatus(env.db, env.paths)).rejects.toMatchObject({
+    status: 409,
+    message: 'Bazilion is stopping',
+  })
+})
+
+test('a home searches by meaning until the owner chooses otherwise, and stores nothing for it', () => {
+  const field = SERVICES.flatMap((service) => service.fields).find(
+    (setting) => setting.envVar === MEMORY_SEARCH,
+  )
+  const before = process.env[MEMORY_SEARCH]
+  delete process.env[MEMORY_SEARCH]
+  try {
+    expect(chosenMethod(env.db)).toBe('meaning')
+    expect(field?.input).toMatchObject({ type: 'choice', default: chosenMethod(env.db) })
+    expect(openConfig(env.db).get(MEMORY_SEARCH)).toBeUndefined()
+  } finally {
+    if (before === undefined) delete process.env[MEMORY_SEARCH]
+    else process.env[MEMORY_SEARCH] = before
+  }
+})
+
+test('what this computer has for the models is said for a search by meaning only', async () => {
+  // By their words, as the tests run: nothing to ask of the computer.
+  expect(await memorySearchStatus(env.db, env.paths)).not.toHaveProperty('graphicsProcessor')
+  const before = process.env[MEMORY_SEARCH]
+  process.env[MEMORY_SEARCH] = 'meaning'
+  try {
+    const { graphicsProcessor } = await memorySearchStatus(env.db, env.paths)
+    expect(graphicsProcessor === false || typeof graphicsProcessor === 'string').toBe(true)
+  } finally {
+    if (before === undefined) delete process.env[MEMORY_SEARCH]
+    else process.env[MEMORY_SEARCH] = before
+  }
 })

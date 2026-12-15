@@ -305,6 +305,19 @@ const RPC_HANDLERS: RpcHandlers = {
   jobInput: (args, { hosts }) => host(hosts.jobHost, 'job').input(args),
   jobStop: (args, { hosts }) => host(hosts.jobHost, 'job').stop(args),
   recallSearch: ({ query }, { hosts }) => host(hosts.recallHost, 'recall').search(query),
+  memoryRead: ({ key }, { hosts }) => host(hosts.memoryHost, 'memory').read(key),
+  memoryWrite: ({ key, content }, { hosts }) =>
+    host(hosts.memoryHost, 'memory').write(key, content),
+  memorySearch: ({ query, opts }, { hosts }) =>
+    host(hosts.memoryHost, 'memory').search(query, opts),
+  memoryList: (_args, { hosts }) => host(hosts.memoryHost, 'memory').list(),
+  memoryRemove: async ({ key }, { hosts }) => {
+    await host(hosts.memoryHost, 'memory').remove(key)
+    return null
+  },
+  memoryFolders: (_args, { hosts }) => host(hosts.memoryHost, 'memory').folders(),
+  memoryDescribeFolder: ({ folder, description }, { hosts }) =>
+    host(hosts.memoryHost, 'memory').describeFolder(folder, description),
   recallRead: ({ conversationId, from, count }, { hosts }) =>
     host(hosts.recallHost, 'recall').read(conversationId, from, count),
   skillWrite: (args, { hosts }) => host(hosts.skillHost, 'skill').write(args),

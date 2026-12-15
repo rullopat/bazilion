@@ -24,8 +24,9 @@ Inspect sizes with `du -sh ~/.bazilion/* ~/.bazilion/agents/*`, and the database
 To reclaim space: delete an Agent you no longer need (`bazilion agent rm`, which removes its
 directory and sessions), reset its browser (`bazilion agent browser reset`), or delete results.
 A conversation's recorded requests go with `bazilion conversation requests rm <agent> <id>`.
-A Team's `memory/<team>/.qmd-index.sqlite` in the home can be deleted at any time; it is rebuilt
-from the Markdown notes. Do not delete session files by hand: the database still lists those conversations, and the
+The memory search index, `memory/.index.sqlite` in the home, can be deleted while Bazilion is
+stopped; the next start makes it again from the Markdown notes, and embeds them again. The models
+in `models/` (up to 2.25 GB) go when Setup → Tools → Memory search is set to By their words. Do not delete session files by hand: the database still lists those conversations, and the
 active one's next turn continues from its file.
 
 Background jobs' folders and the copies in `upgrades/` are kept until you delete them: a job's

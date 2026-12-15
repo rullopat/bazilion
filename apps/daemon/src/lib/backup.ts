@@ -179,7 +179,11 @@ export function createBackupArchive(paths: Paths, snapshot: BackupSnapshot) {
           /^auth\.json\.\d+\.partial$/.test(entry) ||
           entry === DAEMON_PID_FILE ||
           entry === DAEMON_PORT_FILE ||
-          /^memory\/[^/]+\/\.qmd-index\.sqlite/.test(entry) ||
+          // The search index, made again from the notes at the next start, and qmd's lock of it.
+          /^memory\/\.(?:index\.sqlite|qmd-embed\.lock)/.test(entry) ||
+          // The models memory search runs on, downloaded again when needed.
+          entry === 'models' ||
+          entry.startsWith('models/') ||
           // The requests Developer tools recorded are a developer's record, not the home's work.
           /^agents\/[^/]+\/requests(\/|$)/.test(entry) ||
           entry === 'browsers' ||

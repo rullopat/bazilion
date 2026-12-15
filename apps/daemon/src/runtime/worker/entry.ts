@@ -8,7 +8,7 @@ import type { AssistantMessage } from '@earendil-works/pi-ai'
 import type { AgentSession } from '@earendil-works/pi-coding-agent'
 import { resolvePaths } from '../../core/index.ts'
 import { agentFilePlaces, namedFileFinder } from '../agent-files.ts'
-import { qmdBackend } from '../memory/qmd.ts'
+import type { MemoryBackend } from '../memory/types.ts'
 import {
   conversationImageUrl,
   paceToolProgress,
@@ -84,8 +84,20 @@ async function openAgentTurn(
     for (const file of output.files) emit({ kind: 'event', event: { type: 'file', ...file } })
     return output
   }
-  const memory = qmdBackend(input.agent.team.memoryPath)
-  await memory.init()
+  // The Team's memory is the daemon's: its index is open there, with the models it runs on.
+  const memory: MemoryBackend = {
+    method: input.memorySearch,
+    init: async () => {},
+    read: (key) => call('memoryRead', { key }),
+    write: (key, content) => call('memoryWrite', { key, content }),
+    search: (query, opts) => call('memorySearch', { query, ...(opts ? { opts } : {}) }),
+    list: () => call('memoryList', {}),
+    remove: async (key) => {
+      await call('memoryRemove', { key })
+    },
+    folders: () => call('memoryFolders', {}),
+    describeFolder: (folder, description) => call('memoryDescribeFolder', { folder, description }),
+  }
   return createBazilionSession({
     agent: input.agent,
     conversation: input.conversation,

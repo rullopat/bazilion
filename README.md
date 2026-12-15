@@ -101,7 +101,8 @@ macOS, except the Docker sandbox, which is tested on Linux only; Windows is not 
   attached to; its scripts run through `bash`. Skills are imported, or written by an Agent for
   itself when it has worked out how to do something ([skills](docs/skills.md)); both are scanned
   for suspicious text.
-- **Memory**: Team-shared Markdown notes with BM25 search (qmd), through the `memory_*` tools.
+- **Memory**: Team-shared Markdown notes searched by their words or by meaning (qmd, with models
+  that run on your computer), through the `memory_*` tools.
 - **Mailbox**: Agents message each other (`send_message`, `read_inbox`, `wait_for_reply`); an
   idle Agent with unread mail wakes up. An exchange stops when its Agents repeat themselves, or
   when you stop it.

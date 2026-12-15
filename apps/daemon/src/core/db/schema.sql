@@ -24,6 +24,15 @@ CREATE TABLE about_you (
   text TEXT NOT NULL,
   updated_at INTEGER NOT NULL
 );
+-- What a folder of a Team's memory holds (0.94.0): given with every search hit in it.
+CREATE TABLE memory_folders (
+  team_id TEXT NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
+  -- The folder in the Team's memory, ending in `/` (`decisions/`); `/` alone is the whole memory.
+  path TEXT NOT NULL,
+  description TEXT NOT NULL,
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY (team_id, path)
+);
 CREATE TABLE profiles (
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL,

@@ -39,6 +39,8 @@ const DEADLINE_MS: Record<CheckKind, number> = {
   search: 30_000,
   fetch: 60_000,
   'x-search': 90_000,
+  // Three short notes and a question.
+  embeddings: 60_000,
   image: 180_000,
   speech: 60_000,
   transcription: 60_000,

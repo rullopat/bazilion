@@ -1,20 +1,61 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import type { MemoryWhere } from '@bazilion/api-types'
 import { afterEach, beforeEach, expect, test } from 'vitest'
-import { qmdBackend, queryParts } from '../../src/runtime/memory/qmd.ts'
+import {
+  type MemoryIndex,
+  type MemoryIndexOptions,
+  openMemoryIndex,
+  queryParts,
+} from '../../src/runtime/memory/qmd.ts'
 import type { MemoryBackend } from '../../src/runtime/memory/types.ts'
 
+let home: string
 let root: string
 let mem: MemoryBackend
+const opened: MemoryIndex[] = []
+
+/** The home's index, by keywords, beside the Team's memory folder as in a home. */
+function indexOf(
+  teams: MemoryIndexOptions['teams'],
+  options: Partial<MemoryIndexOptions> = {},
+): MemoryIndex {
+  const index = openMemoryIndex({
+    dbPath: join(home, '.index.sqlite'),
+    teams,
+    method: 'keywords',
+    ...options,
+  })
+  opened.push(index)
+  return index
+}
+
+/** A Team's memory in a newly opened index. */
+async function backendAt(dir: string, options: Partial<MemoryIndexOptions> = {}) {
+  const team = { id: 'team', root: dir }
+  const backend = indexOf([team], options).team(team)
+  await backend.init()
+  return backend
+}
 
 beforeEach(async () => {
-  root = mkdtempSync(join(tmpdir(), 'bazilion-mem-qmd-'))
-  mem = qmdBackend(root)
-  await mem.init()
+  home = mkdtempSync(join(tmpdir(), 'bazilion-mem-qmd-'))
+  root = join(home, 'team')
+  mkdirSync(root)
+  mem = await backendAt(root)
 })
-afterEach(() => {
-  rmSync(root, { recursive: true, force: true })
+afterEach(async () => {
+  for (const index of opened.splice(0)) await index.close()
+  rmSync(home, { recursive: true, force: true })
 })
 
 test('write then read returns the content', async () => {
@@ -46,10 +87,10 @@ test('list returns all entries sorted by key', async () => {
   expect(all.map((e) => e.key)).toEqual(['a.md', 'b.md', 'nested/c.md'])
 })
 
-test('list ignores the .qmd-index.sqlite file', async () => {
+test("the index is the home's, outside the Team's memory folder", async () => {
   await mem.write('a.md', 'one')
-  // After init(), the index file exists alongside the markdown
-  expect(existsSync(join(root, '.qmd-index.sqlite'))).toBe(true)
+  expect(existsSync(join(home, '.index.sqlite'))).toBe(true)
+  expect(existsSync(join(root, '.qmd-index.sqlite'))).toBe(false)
   const all = await mem.list()
   expect(all.map((e) => e.key)).toEqual(['a.md'])
 })
@@ -197,8 +238,8 @@ test('rejects a symlinked directory ancestor before writing outside the root', a
 
 test('persistence: a new backend instance sees previously written entries', async () => {
   await mem.write('persist.md', 'survives restart')
-  const fresh = qmdBackend(root)
-  await fresh.init()
+  for (const index of opened.splice(0)) await index.close()
+  const fresh = await backendAt(root)
   const entry = await fresh.read('persist.md')
   expect(entry.content).toBe('survives restart')
   const hits = await fresh.search('survives')
@@ -212,14 +253,12 @@ test('sanitizes a direct qmd native ABI mismatch without retaining its checkout 
       'a different Node.js version using NODE_MODULE_VERSION 141. This version of Node.js ' +
       'requires NODE_MODULE_VERSION 147.',
   )
-  const broken = qmdBackend(brokenRoot, {
-    createStore: async () => {
-      throw raw
-    },
-  })
-
   try {
-    const error = await broken.init().catch((caught: unknown) => caught)
+    const error = await backendAt(brokenRoot, {
+      createStore: async () => {
+        throw raw
+      },
+    }).catch((caught: unknown) => caught)
     expect(error).toMatchObject({
       name: 'NativeModuleAbiMismatchError',
       code: 'native_module_abi_mismatch',
@@ -232,4 +271,112 @@ test('sanitizes a direct qmd native ABI mismatch without retaining its checkout 
   } finally {
     rmSync(brokenRoot, { recursive: true, force: true })
   }
+})
+
+test('each Team searches its own notes, one added after the index opened too', async () => {
+  const other = join(home, 'other')
+  mkdirSync(other)
+  const index = indexOf([{ id: 'first', root }])
+  const first = index.team({ id: 'first', root })
+  await first.write('trip.md', 'The ferry leaves at seven.')
+  // A Team made while the daemon runs joins the open index at its first use.
+  const second = index.team({ id: 'second', root: other })
+  await second.write('trip.md', 'The train leaves at nine.')
+  expect((await first.search('leaves')).map((hit) => hit.snippet)).toEqual([
+    expect.stringContaining('ferry'),
+  ])
+  expect((await second.search('leaves')).map((hit) => hit.snippet)).toEqual([
+    expect.stringContaining('train'),
+  ])
+  await index.forget('second')
+  expect(await first.search('train')).toEqual([])
+})
+
+test('a hit says the line it was found on', async () => {
+  await mem.write(
+    'garden.md',
+    ['# Garden', '', 'Tomatoes need sun.', '', 'Basil goes beside them.', 'Water at dusk.'].join(
+      '\n',
+    ),
+  )
+  const [hit] = await mem.search('basil')
+  expect(hit).toMatchObject({ key: 'garden.md', line: 5 })
+  expect(hit?.snippet).toContain('Basil goes beside them.')
+})
+
+test('front matter filters a search, and the note keeps its lines', async () => {
+  const note = (status: string, tags: string) =>
+    [
+      '---',
+      `status: ${status}`,
+      `tags: [${tags}]`,
+      'priority: 2',
+      '---',
+      '',
+      'Fix the gate latch.',
+    ].join('\n')
+  await mem.write('open.md', note('open', 'garden, tools'))
+  await mem.write('done.md', note('done', 'garden'))
+  await mem.write('plain.md', 'Fix the gate latch, no front matter.')
+  const keys = async (where: Parameters<MemoryBackend['search']>[1]) =>
+    (await mem.search('latch', where)).map((hit) => hit.key).sort()
+
+  expect(await keys({})).toEqual(['done.md', 'open.md', 'plain.md'])
+  expect(await keys({ where: { status: 'open' } })).toEqual(['open.md'])
+  expect(await keys({ where: { status: ['open', 'done'] } })).toEqual(['done.md', 'open.md'])
+  expect(await keys({ where: { tags: 'tools' } })).toEqual(['open.md'])
+  expect(await keys({ where: { priority: 2, status: 'done' } })).toEqual(['done.md'])
+  // A value given as both a text and a number (`--where priority=2`), and a list of both kinds.
+  expect(await keys({ where: { priority: ['2', 2] } })).toEqual(['done.md', 'open.md'])
+  expect(await keys({ where: { status: ['open', 3, 'done'] } })).toEqual(['done.md', 'open.md'])
+  // The line is the note's own, front matter counted.
+  expect((await mem.search('latch', { where: { status: 'open' } }))[0]?.line).toBe(7)
+
+  // A field qmd would not keep leaves the others searchable: qmd's limits, at their edges.
+  const fields = (extra: string[]) =>
+    ['---', 'status: open', ...extra, '---', 'Mend the fence.'].join('\n')
+  const longest = 'a'.repeat(1024)
+  await mem.write('kept.md', fields([`summary: ${longest}`, `${'k'.repeat(128)}: yes`]))
+  await mem.write('long.md', fields([`summary: ${longest}a`, `${'k'.repeat(129)}: yes`]))
+  await mem.write(
+    'list.md',
+    fields([
+      `tags: [${Array.from({ length: 129 }, (_, i) => `t${i}`).join(', ')}]`,
+      ...Array.from({ length: 70 }, (_, i) => `field${i}: ${i}`),
+    ]),
+  )
+  const fence = async (where: MemoryWhere) =>
+    (await mem.search('fence', { where })).map((hit) => hit.key).sort()
+  expect(await fence({ status: 'open' })).toEqual(['kept.md', 'list.md', 'long.md'])
+  expect(await fence({ summary: longest })).toEqual(['kept.md'])
+  expect(await fence({ ['k'.repeat(128)]: 'yes' })).toEqual(['kept.md'])
+  // Of more fields than qmd keeps, the first ones are.
+  expect(await fence({ field62: 62 })).toEqual(['list.md'])
+  expect(await fence({ field63: 63 })).toEqual([])
+  // What is read is the note as written.
+  expect((await mem.read('open.md')).content).toBe(note('open', 'garden, tools'))
+})
+
+test('a described folder is given with every hit in it', async () => {
+  await mem.write('recipes/soup.md', 'Lentil soup with cumin.')
+  await mem.write('shopping.md', 'Buy lentils.')
+  expect(await mem.describeFolder('recipes', 'Dishes we cooked and liked')).toEqual([
+    { path: 'recipes/', description: 'Dishes we cooked and liked' },
+  ])
+  const hits = await mem.search('lentil')
+  expect(hits.find((hit) => hit.key === 'recipes/soup.md')?.folder).toBe(
+    'Dishes we cooked and liked',
+  )
+  expect(hits.find((hit) => hit.key === 'shopping.md')?.folder).toBeUndefined()
+  expect(await mem.describeFolder('recipes/', null)).toEqual([])
+  expect((await mem.search('soup'))[0]?.folder).toBeUndefined()
+  await expect(mem.describeFolder('../elsewhere', 'no')).rejects.toMatchObject({ status: 400 })
+})
+
+test('folder descriptions the daemon keeps hold again after the index is opened again', async () => {
+  await mem.write('recipes/soup.md', 'Lentil soup with cumin.')
+  for (const index of opened.splice(0)) await index.close()
+  const team = { id: 'team', root, folders: { 'recipes/': 'Dishes we cooked and liked' } }
+  const again = indexOf([team]).team(team)
+  expect((await again.search('soup'))[0]?.folder).toBe('Dishes we cooked and liked')
 })

@@ -32,12 +32,19 @@ export type CheckKind =
   | 'search'
   | 'fetch'
   | 'x-search'
+  | 'embeddings'
   | 'image'
   | 'speech'
   | 'transcription'
   | 'sound'
   | 'music'
   | 'video'
+
+/** An embedding model of each provider that has one for memory search, with its key. */
+export const EMBEDDING_MODELS: readonly (readonly [string, string])[] = [
+  ['openai', 'text-embedding-3-small'],
+  ['mistral', 'mistral-embed'],
+]
 
 /** These cost far more per call: they run only when `--only` names their kind or id. */
 const COSTLY: ReadonlySet<CheckKind> = new Set(['music', 'video'])
@@ -338,6 +345,21 @@ function toolChecks(env: Env, options: Options): Check[] {
     Boolean(providerKey('xai', env)),
     noKey('xai'),
   )
+  // Memory search by meaning with a provider's embedding model (BAZ-142), as qmd calls it.
+  for (const [provider, model] of EMBEDDING_MODELS) {
+    tool(
+      {
+        id: `embeddings:${provider}`,
+        kind: 'embeddings',
+        tag: provider,
+        provider,
+        model,
+        calls: `${model} embeds three notes, and a question finds one by meaning`,
+      },
+      Boolean(providerKey(provider, env)),
+      noKey(provider),
+    )
+  }
   const drawn = new Set<string>()
   for (const route of IMAGE_ROUTES) {
     // One picture per account: the routes of one provider share its code.

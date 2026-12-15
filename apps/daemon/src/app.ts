@@ -21,6 +21,7 @@ import { eventsRouter } from './routes/events.ts'
 import { agentHelpersRouter } from './routes/helpers.ts'
 import { agentJobsRouter, jobsRouter } from './routes/jobs.ts'
 import { mcpRouter } from './routes/mcp.ts'
+import { memorySearchRouter } from './routes/memory-search.ts'
 import {
   agentMessagesRouter,
   exchangesRouter,
@@ -123,6 +124,8 @@ export function createApp(): Hono {
   // Mounted before /api/config so it claims /api/config/telegram*, which the generic
   // /fields/:envVar handler would otherwise shadow.
   app.route('/api/config/telegram', telegramRouter)
+  // The Memory search card's status, there during first run as the Tools page is.
+  app.route('/api/config/memory-search', memorySearchRouter)
   app.route('/api/config', configRouter)
   // These two hold handlers under several top-level paths (/health, /backup, /tokens; /auth/*,
   // /providers/test, /login, /sessions), so they mount at the API root.

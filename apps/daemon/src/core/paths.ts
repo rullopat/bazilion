@@ -43,6 +43,11 @@ export interface Paths {
    */
   memoryDir: string
   /**
+   * The model files memory search by meaning runs on (BAZ-142), downloaded once. They can be
+   * downloaded again, so no backup takes them.
+   */
+  modelsDir: string
+  /**
    * Managed browser profiles, one owner-only slot per Agent. This sits
    * OUTSIDE both Agent inputs and Team workspaces so a browser
    * profile can never be mounted into a Docker sandbox or exposed
@@ -87,6 +92,7 @@ export function resolvePaths(home?: string): Paths {
     skillsDir: join(root, 'skills'),
     teamsDir: join(root, 'teams'),
     memoryDir: join(root, 'memory'),
+    modelsDir: join(root, 'models'),
     browsersDir: join(root, 'browsers'),
     browserUploadsDir: join(root, 'browsers', 'uploads'),
     upgradesDir: join(root, 'upgrades'),

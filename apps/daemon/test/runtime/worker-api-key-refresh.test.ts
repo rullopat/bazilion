@@ -112,6 +112,7 @@ test('spawned worker refreshes end-to-end without putting either token in ChatFr
     for await (const frame of spawnWorkerTurn(
       {
         kind: 'agent_turn',
+        memorySearch: 'keywords',
         repositoryInstructions: [],
         conversation: { id: '11111111-1111-4111-8111-111111111111' },
         agent,
@@ -286,6 +287,8 @@ test('Bazilion session gives pi the IPC-backed refresher for openai-codex', asyn
       throw new Error('unused')
     },
     search: async () => [],
+    folders: async () => [],
+    describeFolder: async () => [],
     list: async () => [],
     remove: async () => {},
   }

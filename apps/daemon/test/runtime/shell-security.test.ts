@@ -160,6 +160,8 @@ test("the tool environment keeps provider keys but never Bazilion's own credenti
         TELEGRAM_BOT_TOKEN: '123:old',
         MCP_TOKEN_ABC123: 'mcp-bearer',
         BAZILION_TOKEN: 'cli-bearer',
+        // The key memory search's embedding model is reached with, put where qmd reads it.
+        BAZILION_MEMORY_EMBEDDINGS_KEY: 'embeddings-key',
         COPIED_BOOTSTRAP: 'bootstrap-token',
         // What the dashboard told this daemon about updates is not for a Bazilion an Agent starts.
         BAZILION_SUPERVISED: '1',

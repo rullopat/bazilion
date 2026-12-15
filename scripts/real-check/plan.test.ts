@@ -82,7 +82,13 @@ describe('which checks run', () => {
     const plan = planChecks({ OPENAI_API_KEY: 'sk-test-openai-000000000000' }, none)
     for (const id of ['openai-codex', 'search:openai-codex', 'image:openai-codex'])
       expect(byId(plan).get(id)?.skip, id).toMatch(/needs a sign-in/)
-    expect(runs(plan)).toEqual(['openai', 'search:openai', 'image:openai', 'transcription:openai'])
+    expect(runs(plan)).toEqual([
+      'openai',
+      'search:openai',
+      'embeddings:openai',
+      'image:openai',
+      'transcription:openai',
+    ])
   })
 
   test("a provider's key runs its turn on its suggested model, or the one named", () => {

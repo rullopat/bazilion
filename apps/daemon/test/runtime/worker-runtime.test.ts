@@ -95,6 +95,7 @@ describe('minimal worker runtime', () => {
       for await (const frame of spawnWorkerTurn(
         {
           kind: 'agent_turn',
+          memorySearch: 'keywords',
           agent: prepared.agent,
           repositoryInstructions: prepared.repositoryInstructions,
           conversation: prepared.conversation,
@@ -278,6 +279,8 @@ describe('minimal worker runtime', () => {
         throw new Error('unused')
       },
       search: async () => [],
+      folders: async () => [],
+      describeFolder: async () => [],
       list: async () => [],
       remove: async () => {},
     }
@@ -473,6 +476,7 @@ function turnFixture(root: string): {
   return {
     spec: {
       kind: 'agent_turn',
+      memorySearch: 'keywords',
       repositoryInstructions: [],
       conversation: seedConversationTarget(sessionsDir, teamDir),
       agent: resolvedAgent(agentDir, teamDir),

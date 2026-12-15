@@ -18,6 +18,8 @@ import type { ServiceField } from '../core/services.ts'
 import { BACKUP_SETTINGS, backupSettingProblems } from '../lib/backup-settings.ts'
 import { chromeExtensionStatus } from '../lib/browser/extension-link.ts'
 import { getCtx } from '../lib/ctx.ts'
+import { memorySettingsChanged } from '../lib/memory/service.ts'
+import { MEMORY_EMBEDDINGS, MEMORY_SEARCH } from '../lib/memory/settings.ts'
 import {
   connectProvider,
   disconnectProvider,
@@ -171,6 +173,11 @@ function refusedTogether(changes: Record<string, string>): Record<string, string
 /** After a write: what follows a setting without waiting for its next look. */
 function settingsStored(envVars: readonly string[]): void {
   if (envVars.some((envVar) => BACKUP_SETTINGS.includes(envVar))) backupSettingsChanged()
+  // The models follow the search chosen: the missing ones start downloading, the others go.
+  if (envVars.some((envVar) => envVar === MEMORY_SEARCH || envVar === MEMORY_EMBEDDINGS)) {
+    const { db, paths } = getCtx()
+    memorySettingsChanged(db, paths)
+  }
 }
 
 // Several settings saved together, as one card of the Tools page does: every value is checked

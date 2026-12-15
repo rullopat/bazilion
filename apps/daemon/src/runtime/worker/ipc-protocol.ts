@@ -17,10 +17,14 @@ import type {
   CommandRisk,
   Helper,
   Job,
+  MemoryEntry,
+  MemoryFolder,
+  MemoryHit,
   Message,
   ResultReference,
   WorkspaceAction,
 } from '@bazilion/api-types'
+import type { MemoryBackend, MemorySearchOptions } from '../memory/types.ts'
 import type { ToolResultPart } from '../tools/types.ts'
 
 /** Every worker-to-daemon call: its arguments and the daemon's answer. */
@@ -69,6 +73,16 @@ export interface RpcMethods {
   jobInput: { args: { id: string; text?: string; interrupt?: boolean }; result: Job }
   jobStop: { args: { id: string }; result: Job }
   recallSearch: { args: { query: string }; result: string }
+  memoryRead: { args: { key: string }; result: MemoryEntry }
+  memoryWrite: { args: { key: string; content: string }; result: MemoryEntry }
+  memorySearch: { args: { query: string; opts?: MemorySearchOptions }; result: MemoryHit[] }
+  memoryList: { args: Record<string, never>; result: MemoryEntry[] }
+  memoryRemove: { args: { key: string }; result: null }
+  memoryFolders: { args: Record<string, never>; result: MemoryFolder[] }
+  memoryDescribeFolder: {
+    args: { folder: string; description: string | null }
+    result: MemoryFolder[]
+  }
   recallRead: { args: { conversationId: string; from: number; count?: number }; result: string }
   skillWrite: { args: SkillWriteArgs; result: SkillWriteResult }
   scheduleAdd: { args: ScheduleAddArgs; result: ScheduleEntry }
@@ -636,6 +650,8 @@ export interface WorkerHosts {
   teamHost?: TeamHost
   jobHost?: JobHost
   recallHost?: RecallHost
+  /** The Team's memory, searched in the daemon's index (every turn has it). */
+  memoryHost?: MemoryBackend
   scheduleHost?: ScheduleHost
   /** Not in a helper's turn: a skill is written in the Agent's own turns. */
   skillHost?: SkillHost
