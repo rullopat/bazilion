@@ -146,7 +146,7 @@ test('memory remove-models removes, when asked, the models the search does not u
   const file = join(models, 'embeddinggemma-300M-Q8_0.gguf')
   writeFileSync(file, Buffer.concat([Buffer.from('GGUF'), Buffer.alloc(1024)]))
   r = await server.cli(['memory', 'status'])
-  expect(r.stdout).toContain('Embedding model (EmbeddingGemma 300M): here (1.0 KiB) but not in use')
+  expect(r.stdout).toContain('Embedding model (EmbeddingGemma 300M): here (1 KB) but not in use')
 
   r = await server.cli(['memory', 'remove-models', '--yes'])
   expect(r.exitCode, r.stderr).toBe(0)

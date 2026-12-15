@@ -83,6 +83,22 @@ function closingLine(lines: readonly string[]): number | undefined {
   return end > 1 ? end : undefined
 }
 
+/**
+ * What an excerpt of a note is cut from, and the index of its first line in the note: the text
+ * under the note's front matter, from its first line that holds something. The fields are what a
+ * search filters by, and their lines say nothing of what the note is about (`--- status: open
+ * ---`); a note that holds nothing else gives them alone, without the lines around them.
+ */
+export function excerptText(text: string): { text: string; from: number } {
+  const lines = text.split('\n')
+  const end = closingLine(lines)
+  if (end === undefined) return { text, from: 0 }
+  const from = lines.findIndex((line, index) => index > end && line.trim() !== '')
+  return from < 0
+    ? { text: lines.slice(1, end).join('\n'), from: 1 }
+    : { text: lines.slice(from).join('\n'), from }
+}
+
 /** What qmd indexes of a note: see the top of this file. */
 export function indexedNote(text: string): string {
   const lines = text.split('\n')

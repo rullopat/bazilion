@@ -357,6 +357,28 @@ test('front matter filters a search, and the note keeps its lines', async () => 
   expect((await mem.read('open.md')).content).toBe(note('open', 'garden, tools'))
 })
 
+test("a hit's excerpt is the note's text, never its front matter", async () => {
+  await mem.write(
+    'fence.md',
+    ['---', 'status: open', '---', 'Mend the fence.', 'Paint it after.'].join('\n'),
+  )
+  await mem.write('gate.md', ['---', 'status: open', 'tags: [gate]', '---', ''].join('\n'))
+  const [fence] = await mem.search('fence')
+  expect(fence).toMatchObject({
+    key: 'fence.md',
+    line: 4,
+    snippet: 'Mend the fence.\nPaint it after.',
+  })
+  // Found by a field alone: the note's text, or its fields when it holds nothing else.
+  const byField = Object.fromEntries(
+    (await mem.search('open')).map((hit) => [hit.key, { line: hit.line, snippet: hit.snippet }]),
+  )
+  expect(byField).toEqual({
+    'fence.md': { line: 4, snippet: 'Mend the fence.\nPaint it after.' },
+    'gate.md': { line: 2, snippet: 'status: open\ntags: [gate]' },
+  })
+})
+
 test('a described folder is given with every hit in it', async () => {
   await mem.write('recipes/soup.md', 'Lentil soup with cumin.')
   await mem.write('shopping.md', 'Buy lentils.')

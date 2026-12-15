@@ -7,7 +7,7 @@ import type {
   MemorySearchMethod,
   MemorySearchStatus,
 } from '@bazilion/api-types'
-import { graphicsProcessorName } from '@bazilion/api-types'
+import { graphicsProcessorName, modelSize } from '@bazilion/api-types'
 import { defineCommand } from 'citty'
 import { createClient } from '../client.ts'
 import { apiPath, askFirst, positional, teamArg, yesFlag } from '../command-helpers.ts'
@@ -119,22 +119,16 @@ const SEARCH_NAMES: Record<MemorySearchMethod, string> = {
   reranked: 'by meaning, reranked',
 }
 
-function size(bytes: number): string {
-  if (bytes < 1024 ** 2) return `${(bytes / 1024).toFixed(1)} KiB`
-  if (bytes < 1024 ** 3) return `${(bytes / 1024 ** 2).toFixed(1)} MiB`
-  return `${(bytes / 1024 ** 3).toFixed(2)} GiB`
-}
-
 function modelLine(model: MemoryModel): string {
   switch (model.state) {
     case 'ready':
       return model.needed
-        ? `${model.label}: here (${size(model.bytes)})`
-        : `${model.label}: here (${size(model.bytes)}) but not in use; \`bazilion memory remove-models\` removes it`
+        ? `${model.label}: here (${modelSize(model.bytes)})`
+        : `${model.label}: here (${modelSize(model.bytes)}) but not in use; \`bazilion memory remove-models\` removes it`
     case 'downloading':
       return model.total
-        ? `${model.label}: downloading, ${size(model.bytes)} of ${size(model.total)} (${Math.floor((model.bytes / model.total) * 100)}%)`
-        : `${model.label}: downloading, ${size(model.bytes)}`
+        ? `${model.label}: downloading, ${modelSize(model.bytes)} of ${modelSize(model.total)} (${Math.floor((model.bytes / model.total) * 100)}%)`
+        : `${model.label}: downloading, ${modelSize(model.bytes)}`
     case 'waiting':
       return `${model.label}: waiting to download`
     case 'failed':
@@ -227,7 +221,7 @@ const removeModelsCmd = defineCommand({
     if (unused.length === 0) return console.log('every model here is in use')
     const bytes = unused.reduce((sum, model) => sum + model.bytes, 0)
     const names = unused.map((model) => model.label).join(', ')
-    if (!(await askFirst(args.yes, `Remove ${names} (${size(bytes)})?`))) {
+    if (!(await askFirst(args.yes, `Remove ${names} (${modelSize(bytes)})?`))) {
       return console.log('nothing was changed')
     }
     printStatus(await client.del<MemorySearchStatus>('/api/config/memory-search/models'))

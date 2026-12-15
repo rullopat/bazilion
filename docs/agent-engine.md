@@ -189,8 +189,9 @@ can reconcile its view. The JSONL file is the only record of the conversation.
   model's vectors fused; or reranked, qmd's whole pipeline with the question widened and what is
   found reranked. The notes that hold the words follow those found by meaning, so a note written a
   moment ago, not yet embedded, is found. Each hit has its line, where `memory_read` reads on
-  (`from_line`, `lines`), and what its folder holds (`memory_folder`, kept in `memory_folders`
-  and given to qmd as its contexts). `where` keeps to notes whose front matter has the fields
+  (`from_line`, `lines`), an excerpt cut from the text under the note's front matter, and what
+  its folder holds (`memory_folder`, kept in `memory_folders` and given to qmd as its
+  contexts). `where` keeps to notes whose front matter has the fields
   given: plain front matter is handed to qmd as its metadata, the note's lines kept in place
   (`runtime/memory/front-matter.ts`).
 - `recall`: the messages of the conversation that its latest compaction summarized, read from

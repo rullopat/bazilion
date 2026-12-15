@@ -9,7 +9,7 @@ import type {
   MemorySearchStatus,
   SetFieldsResponse,
 } from '@bazilion/api-types'
-import { graphicsProcessorName } from '@bazilion/api-types'
+import { graphicsProcessorName, modelSize } from '@bazilion/api-types'
 import { BrainCircuit } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { api, errorMessage } from '../../lib/api'
@@ -26,20 +26,13 @@ const FOUND: Record<MemorySearchMethod, string> = {
   reranked: 'By meaning, reranked',
 }
 
-/** A size as the setting's choices say theirs: in thousands, as file managers count. */
-function size(bytes: number): string {
-  if (bytes < 1000 ** 2) return `${Math.round(bytes / 1000)} KB`
-  if (bytes < 1000 ** 3) return `${Math.round(bytes / 1000 ** 2)} MB`
-  return `${(bytes / 1000 ** 3).toFixed(2)} GB`
-}
-
 function ModelState({ model }: { model: MemoryModel }) {
   switch (model.state) {
     case 'ready':
       return model.needed ? (
-        <>Downloaded ({size(model.bytes)})</>
+        <>Downloaded ({modelSize(model.bytes)})</>
       ) : (
-        <>Here ({size(model.bytes)}), not in use</>
+        <>Here ({modelSize(model.bytes)}), not in use</>
       )
     case 'waiting':
       return <>Waiting to download</>
@@ -51,8 +44,8 @@ function ModelState({ model }: { model: MemoryModel }) {
       return (
         <span className="grid gap-1.5">
           <span>
-            Downloading, {size(model.bytes)}
-            {model.total ? ` of ${size(model.total)}` : ''}
+            Downloading, {modelSize(model.bytes)}
+            {model.total ? ` of ${modelSize(model.total)}` : ''}
           </span>
           {model.total ? (
             <progress
@@ -252,8 +245,8 @@ export function MemorySearchCard({
             }
           >
             The models marked not in use (
-            {size(unused.reduce((sum, model) => sum + model.bytes, 0))}) stay on this computer from
-            a search chosen before. Removing them frees the space; choosing that search again
+            {modelSize(unused.reduce((sum, model) => sum + model.bytes, 0))}) stay on this computer
+            from a search chosen before. Removing them frees the space; choosing that search again
             downloads them again.
           </Notice>
         </CardBody>

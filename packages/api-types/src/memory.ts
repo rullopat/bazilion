@@ -89,6 +89,16 @@ export interface MemorySearchStatus {
   error?: string
 }
 
+/**
+ * A model's size as the search's choices in Setup say theirs (about 330 MB): in thousands, as file
+ * managers count. The Memory search card and `bazilion memory status` both say it this way.
+ */
+export function modelSize(bytes: number): string {
+  if (bytes < 1000 ** 2) return `${Math.round(bytes / 1000)} KB`
+  if (bytes < 1000 ** 3) return `${Math.round(bytes / 1000 ** 2)} MB`
+  return `${(bytes / 1000 ** 3).toFixed(2)} GB`
+}
+
 /** A graphics processor as qmd names it (`metal`, `cuda`, `vulkan`), as people know it. */
 export function graphicsProcessorName(id: string): string {
   const known: Record<string, string> = { metal: 'Metal', cuda: 'CUDA', vulkan: 'Vulkan' }

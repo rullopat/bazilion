@@ -28,7 +28,8 @@ function found(role: MemoryModelRole, paths: TestEnv['paths']): string | undefin
 
 const NOTES: Record<string, string> = {
   'garden.md': '# Garden\n\nWater the tomatoes at dusk, so that the leaves dry before night.\n',
-  'car.md': '# Car\n\nThe tyres were changed in March; the next service is due in the autumn.\n',
+  'car.md':
+    '---\nstatus: open\n---\n# Car\n\nThe tyres were changed in March; the next service is due in the autumn.\n',
   'trip.md':
     '# Trip\n\nWe take the night train to the coast. The tickets are in the blue folder.\n',
 }
@@ -76,9 +77,11 @@ describe.skipIf(!folder)('memory search with the real models', () => {
     const memory = await memoryFor('meaning')
     expect(memory.method).toBe('meaning')
     const [first] = await memory.search('vehicle maintenance schedule')
-    // The note is one piece of text to the model: the hit is where that piece starts.
-    expect(first).toMatchObject({ key: 'car.md', line: 1 })
+    // The note is one piece of text to the model: the hit is where that piece starts, under the
+    // note's front matter.
+    expect(first).toMatchObject({ key: 'car.md', line: 4 })
     expect(first?.snippet).toContain('next service is due')
+    expect(first?.snippet).not.toContain('status')
   }, 180_000)
 
   test('reranked, the question is widened and what is found put in order', async () => {
