@@ -1,5 +1,11 @@
 # bazilion
 
+## 0.94.1
+
+### Patch Changes
+
+- [#233](https://github.com/rullopat/bazilion/pull/233) [`1c7552c`](https://github.com/rullopat/bazilion/commit/1c7552c304e079c265ac9cef5da11c71e5cbcd26) Thanks [@rullopat](https://github.com/rullopat)! - Fixed: a memory search hit's excerpt could show the note's front matter as it is written (`--- status: open ---`) when what was found was near the top of the note, or found by its meaning alone. The excerpt is now the note's text under its front matter, and its line is that text's, so `memory_read` reads on from it; a note that holds nothing but front matter shows its fields alone. `bazilion memory status` also says the models' sizes as Setup does, in thousands (334 MB, no longer 318.1 MiB).
+
 ## 0.94.0
 
 ### Minor Changes
