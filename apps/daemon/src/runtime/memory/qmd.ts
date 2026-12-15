@@ -21,7 +21,7 @@ import {
 } from '@tobilu/qmd'
 import { DomainError } from '../../core/errors.ts'
 import { withNativeModuleErrorBoundary } from '../../lib/native-module-error.ts'
-import { frontMatterProcessor, INDEXED_NOTE } from './front-matter.ts'
+import { excerptText, frontMatterProcessor, INDEXED_NOTE } from './front-matter.ts'
 import {
   assertRootUnchanged,
   assertSafeTree,
@@ -332,11 +332,14 @@ export function openMemoryIndex(options: MemoryIndexOptions): MemoryIndex {
       const info = inspectSafePath(safe, path)
       if (!info) return undefined
       if (!info.isFile()) throw unsafeMemoryPath(path, 'search result is not a regular file')
-      const content = readSafeFile(safe, path).content
+      const excerpt = excerptText(readSafeFile(safe, path).content)
       // The indexed text has the note's lines in their places: a position in it is on the line
-      // with the same number in the note.
-      const at = position ? lineStart(content, lineAt(position.body, position.at)) : undefined
-      const { snippet, line } = extractSnippet(content, query, undefined, at)
+      // with the same number in the note, `from` lines further up in the excerpt's text (on its
+      // first line when the position is above it, in the front matter).
+      const at = position
+        ? lineStart(excerpt.text, Math.max(1, lineAt(position.body, position.at) - excerpt.from))
+        : undefined
+      const { snippet, line } = extractSnippet(excerpt.text, query, undefined, at)
       return {
         key,
         // qmd heads it with where it is in the note (`@@ -4,2 @@ (3 before, 0 after)`): the hit
@@ -346,7 +349,7 @@ export function openMemoryIndex(options: MemoryIndexOptions): MemoryIndex {
           .replace(/^(?:[ \t]*\r?\n)+/, '')
           .trimEnd(),
         score: found.score,
-        line,
+        line: line + excerpt.from,
         ...(found.context ? { folder: found.context } : {}),
       }
     }

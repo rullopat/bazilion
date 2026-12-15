@@ -1,5 +1,9 @@
 import { expect, test } from 'vitest'
-import { frontMatterFields, indexedNote } from '../../src/runtime/memory/front-matter.ts'
+import {
+  excerptText,
+  frontMatterFields,
+  indexedNote,
+} from '../../src/runtime/memory/front-matter.ts'
 
 test('front matter gives its top-level fields that qmd can store', () => {
   const text = [
@@ -39,4 +43,15 @@ test('a note without front matter, or with qmd fields of its own, is indexed as 
   expect(indexedNote(own)).toBe(own)
   const unclosed = ['---', 'status: open', 'Body'].join('\n')
   expect(indexedNote(unclosed)).toBe(unclosed)
+})
+
+test("an excerpt is cut from the note's text under its front matter, or from its fields alone", () => {
+  const note = ['---', 'status: open', '---', '', 'Mend the fence.', 'Paint it after.'].join('\n')
+  expect(excerptText(note)).toEqual({ text: 'Mend the fence.\nPaint it after.', from: 4 })
+  const fields = ['---', 'status: open', 'tags: [gate]', '---', ''].join('\n')
+  expect(excerptText(fields)).toEqual({ text: 'status: open\ntags: [gate]', from: 1 })
+  // Without front matter, or with one that never closes, the note is all text.
+  expect(excerptText('Just text\n---\nmore')).toEqual({ text: 'Just text\n---\nmore', from: 0 })
+  const unclosed = ['---', 'status: open', 'Body'].join('\n')
+  expect(excerptText(unclosed)).toEqual({ text: unclosed, from: 0 })
 })

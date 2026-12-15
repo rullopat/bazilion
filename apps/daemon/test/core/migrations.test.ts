@@ -847,6 +847,8 @@ const SHIPPED_MIGRATIONS: Record<string, string> = {
   '016-results-in-files.sql': 'c1cac472e444f316bcadff38fb9098730c0f211529cb04f046725209fb203f38',
   // 0.89.0: templates hold reasoning, a fallback and schedules.
   '017-templates-as-agents.sql': '3577b922419c92629d285185db453d700251a11bc7fdd6fd7b896018ef4b64ee',
+  // 0.94.0: descriptions of the folders of a Team's memory.
+  '018-memory-folders.sql': 'b05d947a638b756f61c4af1179f90934299a97c6beaf819fa71d147e2d53b136',
 }
 
 test('migrations that releases shipped are unchanged', () => {

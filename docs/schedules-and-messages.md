@@ -115,11 +115,12 @@ be embedded, and the reranker and query expansion still run here. Another embedd
 every note again. Until it has, and while a provider does not answer, notes are found by their
 words: the card says why embedding failed, and the daemon's log why a search by meaning did.
 
-Each search hit says the line it was found on; an Agent reads on from there
-(`memory_read` with `from_line` and `lines`) rather than the whole note. A folder can say what
-it holds (`recipes/`: dishes we cooked and liked), and every hit in it says so too: Agents set
-it with `memory_folder`, you under **Folders** in the Team's memory, or with the CLI. A note can
-start with front matter, and a search can keep to the notes whose fields match:
+Each search hit says the line it was found on, with the lines around it from the note's text
+(never its front matter); an Agent reads on from there (`memory_read` with `from_line` and
+`lines`) rather than the whole note. A folder can say what it holds (`recipes/`: dishes we
+cooked and liked), and every hit in it says so too: Agents set it with `memory_folder`, you
+under **Folders** in the Team's memory, or with the CLI. A note can start with front matter,
+and a search can keep to the notes whose fields match:
 
 ```markdown
 ---
