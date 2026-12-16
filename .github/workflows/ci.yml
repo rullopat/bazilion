@@ -1,15 +1,15 @@
 name: CI
 
-# Runs only when asked: `gh workflow run ci.yml --ref <branch>`. A change is signed off on the
-# owner's computer with `pnpm signoff` (scripts/signoff.sh), which runs these checks there; ask for
-# this run for what needs GitHub's Linux runners: the picture comparison and the installer on
-# Ubuntu.
+# Runs on every pull request to main, which merges once it is green, and when asked for a branch
+# without one: `gh workflow run ci.yml --ref <branch>`.
 on:
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 
-# A new run of the same branch cancels the older one.
+# A new push to the same pull request, or a new run of the same branch, cancels the older run.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 permissions: {}
