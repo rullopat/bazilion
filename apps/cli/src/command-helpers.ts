@@ -63,14 +63,16 @@ export async function givenText(args: {
 }
 
 /**
- * `text` as the user leaves it in their editor ($EDITOR, else $VISUAL, else vi), opened on a
- * temporary file of theirs alone whose name ends in `name` (`SOUL.md`), so the editor knows it.
+ * `text` as the user leaves it in their editor ($EDITOR, else $VISUAL, else vi, or Notepad on
+ * Windows), opened on a temporary file of theirs alone whose name ends in `name` (`SOUL.md`), so
+ * the editor knows it.
  */
 export async function editInEditor(text: string, name: string): Promise<string> {
   const path = join(tmpdir(), `bazilion-${randomBytes(4).toString('hex')}-${name}`)
   writeFileSync(path, text, { mode: 0o600 })
   try {
-    const editor = process.env.EDITOR ?? process.env.VISUAL ?? 'vi'
+    const editor =
+      process.env.EDITOR ?? process.env.VISUAL ?? (process.platform === 'win32' ? 'notepad' : 'vi')
     const code: number = await new Promise((resolve, reject) => {
       const child = spawn(editor, [path], { stdio: 'inherit' })
       child.on('error', reject)

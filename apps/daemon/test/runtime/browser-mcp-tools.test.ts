@@ -11,7 +11,7 @@ import {
   writeFileSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { basename, dirname, join } from 'node:path'
+import { basename, dirname, join, sep } from 'node:path'
 import type { ResolvedAgent } from '@bazilion/api-types'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { resolvePaths } from '../../src/core/paths.ts'
@@ -28,6 +28,7 @@ import { browserTools } from '../../src/runtime/tools/browser.ts'
 import { mcpProxyTools } from '../../src/runtime/tools/mcp.ts'
 import type { ToolResultPart } from '../../src/runtime/tools/types.ts'
 import type { BrowserHost, McpHost } from '../../src/runtime/worker/ipc-protocol.ts'
+import { expectMode } from '../expect-mode.ts'
 import { seedConversationTarget } from '../fixtures/conversation.ts'
 import { createToolRegistry } from '../fixtures/tool-registry.ts'
 
@@ -420,10 +421,10 @@ describe('browser_upload', () => {
     expect(new Set(files.map((file) => dirname(file))).size).toBe(2)
     // For their owner alone, like the folder they are in.
     for (const file of files) {
-      expect(file.startsWith(`${folder}/`)).toBe(true)
-      expect(statSync(file).mode & 0o777).toBe(0o600)
+      expect(file.startsWith(`${folder}${sep}`)).toBe(true)
+      expectMode(file, 0o600)
     }
-    expect(statSync(folder).mode & 0o777).toBe(0o700)
+    expectMode(folder, 0o700)
     // Handed on, the folder is the daemon's: it removes it when the page has no more use of it.
     expect(readdirSync(dir)).toEqual([basename(folder)])
     // Set on a field or handed to a dialog unless a drop is asked for.

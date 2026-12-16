@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, utimesSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { chosenName, OUTSIDE_TEAM } from '@bazilion/api-types'
 import { afterEach, beforeEach, describe, expect, test } from 'vitest'
@@ -345,6 +345,9 @@ describe('rosterRevision', () => {
   test('moves when an Agent writes another emoji in its IDENTITY.md, which no API write signals', () => {
     const file = join(env.paths.agentDir(planner), 'IDENTITY.md')
     writeFileSync(file, '# IDENTITY.md\n\n- **Name:** Juniper\n- **Emoji:** 🦊\n')
+    // Written a while ago: Windows dates two writes within its clock's step (some 16 ms) alike.
+    const earlier = new Date(Date.now() - 60_000)
+    utimesSync(file, earlier, earlier)
     const before = rosterRevision(env.db, env.paths)
     expect(rosterRevision(env.db, env.paths), 'nothing written: the same').toBe(before)
     // Another emoji of the same length in bytes: the file's size alone would not tell.

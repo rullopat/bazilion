@@ -34,37 +34,45 @@ import {
 const scratch = mkdtempSync(join(tmpdir(), 'baz-mac-app-'))
 const realAgents = join(userInfo().homedir, 'Library', 'LaunchAgents')
 const agentsBefore = existsSync(realAgents) ? readdirSync(realAgents) : []
-// Every test runs with a scratch HOME, so nothing lands in the user's own Library.
-beforeEach(() => vi.stubEnv('HOME', join(scratch, 'user')))
+// Every test runs with a scratch HOME, so nothing lands in the user's own Library (USERPROFILE is
+// the home on Windows).
+beforeEach(() => {
+  vi.stubEnv('HOME', join(scratch, 'user'))
+  vi.stubEnv('USERPROFILE', join(scratch, 'user'))
+})
 afterEach(() => vi.unstubAllEnvs())
 afterAll(() => {
   rmSync(scratch, { recursive: true, force: true })
   expect(existsSync(realAgents) ? readdirSync(realAgents) : []).toEqual(agentsBefore)
 })
 
-test('the default home has the plain service; another home, or HOME, keeps to itself', () => {
-  const own = appLayout(join(userInfo().homedir, '.bazilion'))
-  expect(own.label).toBe('com.bazilion.dashboard')
-  expect(own.customHome).toBe(false)
-  const other = appLayout(join(scratch, 'home'), join(scratch, 'Apps'))
-  expect(other.label).toMatch(/^com\.bazilion\.dashboard\.[0-9a-f]{10}$/)
-  expect(other.customHome).toBe(true)
-  expect(other.app).toBe(join(scratch, 'Apps', 'Bazilion.app'))
-  expect(appLayout(join(scratch, 'home')).label).toBe(other.label)
-  expect(appLayout(join(scratch, 'elsewhere')).label).not.toBe(other.label)
+// Not on Windows: the home directory there is USERPROFILE's, and the app is macOS's.
+test.skipIf(process.platform === 'win32')(
+  'the default home has the plain service; another home, or HOME, keeps to itself',
+  () => {
+    const own = appLayout(join(userInfo().homedir, '.bazilion'))
+    expect(own.label).toBe('com.bazilion.dashboard')
+    expect(own.customHome).toBe(false)
+    const other = appLayout(join(scratch, 'home'), join(scratch, 'Apps'))
+    expect(other.label).toMatch(/^com\.bazilion\.dashboard\.[0-9a-f]{10}$/)
+    expect(other.customHome).toBe(true)
+    expect(other.app).toBe(join(scratch, 'Apps', 'Bazilion.app'))
+    expect(appLayout(join(scratch, 'home')).label).toBe(other.label)
+    expect(appLayout(join(scratch, 'elsewhere')).label).not.toBe(other.label)
 
-  // A scratch HOME (every test here has one) keeps the service file, the log and the app inside it.
-  expect(homedir()).toBe(join(scratch, 'user'))
-  const kept = appLayout(join(scratch, 'home'))
-  expect(kept.customUserHome).toBe(true)
-  expect(kept.plist).toBe(join(scratch, 'user', 'Library', 'LaunchAgents', `${kept.label}.plist`))
-  expect(kept.log.startsWith(join(scratch, 'user', 'Library', 'Logs', 'Bazilion'))).toBe(true)
-  expect(kept.app).toBe(join(scratch, 'user', 'Applications', 'Bazilion.app'))
-  const env = serviceEnvironment(kept)
-  expect(env.HOME).toBe(join(scratch, 'user'))
-  expect(env.BAZILION_HOME).toBe(kept.home)
-  expect(env.PATH?.split(':')[0]).toBe(join(process.execPath, '..'))
-})
+    // A scratch HOME (every test here has one) keeps the service file, the log and the app inside it.
+    expect(homedir()).toBe(join(scratch, 'user'))
+    const kept = appLayout(join(scratch, 'home'))
+    expect(kept.customUserHome).toBe(true)
+    expect(kept.plist).toBe(join(scratch, 'user', 'Library', 'LaunchAgents', `${kept.label}.plist`))
+    expect(kept.log.startsWith(join(scratch, 'user', 'Library', 'Logs', 'Bazilion'))).toBe(true)
+    expect(kept.app).toBe(join(scratch, 'user', 'Applications', 'Bazilion.app'))
+    const env = serviceEnvironment(kept)
+    expect(env.HOME).toBe(join(scratch, 'user'))
+    expect(env.BAZILION_HOME).toBe(kept.home)
+    expect(env.PATH?.split(':')[0]).toBe(join(process.execPath, '..'))
+  },
+)
 
 test('the service runs the dashboard from login on, restarts it when it fails, and says its ports', () => {
   const layout = appLayout(join(scratch, 'home'), join(scratch, 'Apps'))

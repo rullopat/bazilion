@@ -65,8 +65,10 @@ export function removeStaleBackupSnapshots(home: string): void {
     if (snapshotDirs.has(directory)) continue
     try {
       // Only folders of this user: another user of the computer can make one with this name,
-      // which must neither be removed nor stop the daemon from starting.
-      if (lstatSync(directory).uid !== process.getuid?.()) continue
+      // which must neither be removed nor stop the daemon from starting. Windows has no user
+      // ids, and gives each user a temporary folder of their own.
+      const uid = process.getuid?.()
+      if (uid !== undefined && lstatSync(directory).uid !== uid) continue
       rmSync(directory, { recursive: true, force: true })
     } catch {
       // What cannot be removed stays; the next start tries again.

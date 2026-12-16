@@ -33,6 +33,7 @@ import {
   type SentLine,
 } from '../../src/runtime/pi/request-store.ts'
 import { createBazilionSession } from '../../src/runtime/pi/session.ts'
+import { expectMode } from '../expect-mode.ts'
 import { seedConversationTarget } from '../fixtures/conversation.ts'
 import { type MockServer, startMockServer } from './mock-server.ts'
 
@@ -187,10 +188,9 @@ test("each request is kept as Pi finally sends it, its parts once, its body rebu
   // Kept for the owner alone, as the rest of the home.
   for (const part of parts)
     expect(readFileSync(join(dir, PARTS_DIR, part)).length).toBeGreaterThan(0)
-  const { statSync } = await import('node:fs')
-  expect(statSync(dir).mode & 0o777).toBe(0o700)
-  expect(statSync(join(dir, 'requests.jsonl')).mode & 0o777).toBe(0o600)
-  expect(statSync(join(dir, PARTS_DIR, parts[0] as string)).mode & 0o777).toBe(0o600)
+  expectMode(dir, 0o700)
+  expectMode(join(dir, 'requests.jsonl'), 0o600)
+  expectMode(join(dir, PARTS_DIR, parts[0] as string), 0o600)
   expect(lastRequestNumber(dir)).toBe(2)
 })
 

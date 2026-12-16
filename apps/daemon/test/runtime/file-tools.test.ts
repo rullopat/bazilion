@@ -17,6 +17,10 @@ import { ContainedFileError } from '../../src/runtime/safe-files.ts'
 import { createSessionShellTools } from '../../src/runtime/shell/tooling.ts'
 import { applyPatch, type PatchFiles } from '../../src/runtime/tools/apply-patch.ts'
 import { deliverFileTool } from '../../src/runtime/tools/deliver-file.ts'
+import { expectMode } from '../expect-mode.ts'
+
+// Not on Windows: the Docker sandbox is not offered there.
+const posix = test.skipIf(process.platform === 'win32')
 
 const containerPrefix = `bazilion-${'1'.repeat(12)}-`
 const toolContext = {
@@ -64,7 +68,7 @@ async function run(tool: ToolDefinition | undefined, params: Record<string, unkn
   return result.content.map((part) => ('text' in part ? part.text : '')).join('\n')
 }
 
-test('Docker mode has the file tools on container paths, and apply_patch', () => {
+posix('Docker mode has the file tools on container paths, and apply_patch', () => {
   expect([...dockerTools().keys()].sort()).toEqual(
     ['apply_patch', 'edit', 'find', 'grep', 'ls', 'read', 'write'].sort(),
   )
@@ -74,7 +78,7 @@ test('Docker mode has the file tools on container paths, and apply_patch', () =>
   ])
 })
 
-test('read, write and edit work on /workspace and /inputs as commands see them', async () => {
+posix('read, write and edit work on /workspace and /inputs as commands see them', async () => {
   const tools = dockerTools()
   expect(await run(tools.get('read'), { path: 'notes.txt' })).toContain('second line')
   expect(await run(tools.get('read'), { path: '/inputs/upload.csv' })).toContain('a,b')
@@ -87,7 +91,7 @@ test('read, write and edit work on /workspace and /inputs as commands see them',
   expect(readFileSync(join(workspace, 'notes.txt'), 'utf8')).toBe('first line\nchanged line\n')
 })
 
-test('the file tools refuse read-only mounts, other paths and links that lead out', async () => {
+posix('the file tools refuse read-only mounts, other paths and links that lead out', async () => {
   const tools = dockerTools()
   await expect(run(tools.get('write'), { path: '/memory/fact.md', content: 'x' })).rejects.toThrow(
     /read-only/,
@@ -113,7 +117,7 @@ test('the file tools refuse read-only mounts, other paths and links that lead ou
   expect(readFileSync(join(memory, 'fact.md'), 'utf8')).toBe('a fact\n')
 })
 
-test('grep, find and ls answer with container paths', async () => {
+posix('grep, find and ls answer with container paths', async () => {
   const tools = dockerTools()
   const grep = await run(tools.get('grep'), { pattern: 'second', path: '/workspace' })
   expect(grep).toContain('notes.txt')
@@ -130,98 +134,106 @@ test('grep, find and ls answer with container paths', async () => {
   )
 })
 
-test('deliver_file in Docker mode delivers from /workspace and /inputs, and nothing a link or .. leads to', async () => {
-  const tools = createSessionShellTools(
-    workspace,
-    { BAZILION_BASH_SANDBOX: 'docker' },
-    { containerPrefix, inputsDir: inputs },
-  )
-  const sent: Array<{ name: string; data: string }> = []
-  const incoming = join(workspace, '..', 'incoming')
-  const deliver = deliverFileTool({ copy: tools.copyFile, dir: incoming }, async (file) => {
-    sent.push({ name: file.name, data: readFileSync(file.file).toString('base64') })
-    return { resultId: `result-${sent.length}` }
-  })
-  const delivered = (path: string) => deliver.invoke({ path }, { toolCallId: 'call' })
-  // What a tool saved with the uploads is named at /inputs, as commands see it.
-  mkdirSync(join(inputs, 'browser'))
-  writeFileSync(join(inputs, 'browser', 'page.pdf'), '%PDF-1.7 page')
-  symlinkSync(join(outside, 'secret.txt'), join(inputs, 'link.txt'))
-  await delivered('/inputs/browser/page.pdf')
-  await delivered('/workspace/notes.txt')
-  await delivered('notes.txt')
-  expect(sent.map((file) => [file.name, Buffer.from(file.data, 'base64').toString()])).toEqual([
-    ['page.pdf', '%PDF-1.7 page'],
-    ['notes.txt', 'first line\nsecond line\n'],
-    ['notes.txt', 'first line\nsecond line\n'],
-  ])
-  await expect(delivered('/inputs/link.txt')).rejects.toThrow(/leads outside/)
-  await expect(delivered('/inputs/../etc/passwd')).rejects.toThrow(/outside what the file tools/)
-  await expect(delivered('escape/secret.txt')).rejects.toThrow(/leads outside/)
-  await expect(delivered(join(inputs, 'browser', 'page.pdf'))).rejects.toThrow(
-    /outside what the file tools/,
-  )
-  await expect(delivered('/inputs/none.pdf')).rejects.toThrow('deliver_file: no such file')
-  expect(sent).toHaveLength(3)
-})
-
-test('a file is copied whole for browser_upload, from what the file tools read and nothing else', async () => {
-  const docker = createSessionShellTools(
-    workspace,
-    { BAZILION_BASH_SANDBOX: 'docker' },
-    { containerPrefix, inputsDir: inputs },
-  )
-  const host = createSessionShellTools(workspace, {}, { inputsDir: inputs })
-  // Longer than one read of the copy, and not a whole number of them.
-  const long = Buffer.alloc(2 * 1024 * 1024 + 7, 'copy me ')
-  writeFileSync(join(workspace, 'long.bin'), long)
-  symlinkSync(join(outside, 'secret.txt'), join(inputs, 'link.txt'))
-  const copies = join(root, 'copies')
-  mkdirSync(copies)
-  let made = 0
-  const to = () => join(copies, String(made++))
-
-  for (const [tools, named] of [
-    [docker, ['/workspace/long.bin', 'long.bin', '/inputs/upload.csv']],
-    [host, ['long.bin', join(workspace, 'long.bin'), join(inputs, 'upload.csv')]],
-  ] as const) {
-    const [absolute, relative, upload] = await Promise.all(
-      named.map(async (path) => {
-        const copy = to()
-        return { copy, bytes: await tools.copyFile(path, copy) }
-      }),
+posix(
+  'deliver_file in Docker mode delivers from /workspace and /inputs, and nothing a link or .. leads to',
+  async () => {
+    const tools = createSessionShellTools(
+      workspace,
+      { BAZILION_BASH_SANDBOX: 'docker' },
+      { containerPrefix, inputsDir: inputs },
     )
-    expect(absolute?.bytes).toBe(long.length)
-    expect(readFileSync(absolute?.copy ?? '').equals(long)).toBe(true)
-    expect(readFileSync(relative?.copy ?? '').equals(long)).toBe(true)
-    expect(readFileSync(upload?.copy ?? '', 'utf8')).toBe('a,b\n')
-    // The copy is its owner's alone, and never written over a file that is there.
-    expect(statSync(absolute?.copy ?? '').mode & 0o777).toBe(0o600)
-    await expect(tools.copyFile(named[0], absolute?.copy ?? '')).rejects.toThrow(/EEXIST/)
-    // And a file that was there is left as it was.
-    expect(readFileSync(absolute?.copy ?? '').equals(long)).toBe(true)
-  }
+    const sent: Array<{ name: string; data: string }> = []
+    const incoming = join(workspace, '..', 'incoming')
+    const deliver = deliverFileTool({ copy: tools.copyFile, dir: incoming }, async (file) => {
+      sent.push({ name: file.name, data: readFileSync(file.file).toString('base64') })
+      return { resultId: `result-${sent.length}` }
+    })
+    const delivered = (path: string) => deliver.invoke({ path }, { toolCallId: 'call' })
+    // What a tool saved with the uploads is named at /inputs, as commands see it.
+    mkdirSync(join(inputs, 'browser'))
+    writeFileSync(join(inputs, 'browser', 'page.pdf'), '%PDF-1.7 page')
+    symlinkSync(join(outside, 'secret.txt'), join(inputs, 'link.txt'))
+    await delivered('/inputs/browser/page.pdf')
+    await delivered('/workspace/notes.txt')
+    await delivered('notes.txt')
+    expect(sent.map((file) => [file.name, Buffer.from(file.data, 'base64').toString()])).toEqual([
+      ['page.pdf', '%PDF-1.7 page'],
+      ['notes.txt', 'first line\nsecond line\n'],
+      ['notes.txt', 'first line\nsecond line\n'],
+    ])
+    await expect(delivered('/inputs/link.txt')).rejects.toThrow(/leads outside/)
+    await expect(delivered('/inputs/../etc/passwd')).rejects.toThrow(/outside what the file tools/)
+    await expect(delivered('escape/secret.txt')).rejects.toThrow(/leads outside/)
+    await expect(delivered(join(inputs, 'browser', 'page.pdf'))).rejects.toThrow(
+      /outside what the file tools/,
+    )
+    await expect(delivered('/inputs/none.pdf')).rejects.toThrow('deliver_file: no such file')
+    expect(sent).toHaveLength(3)
+  },
+)
 
-  const refused = to()
-  await expect(docker.copyFile('/inputs/link.txt', refused)).rejects.toThrow(/leads outside/)
-  await expect(docker.copyFile('escape/secret.txt', refused)).rejects.toThrow(/leads outside/)
-  await expect(docker.copyFile('/etc/hosts', refused)).rejects.toThrow(
-    /outside what the file tools/,
-  )
-  await expect(docker.copyFile(join(workspace, 'long.bin'), refused)).rejects.toThrow(
-    /outside what the file tools/,
-  )
-  await expect(host.copyFile(join(inputs, 'link.txt'), refused)).rejects.toThrow(ContainedFileError)
-  await expect(host.copyFile('escape/secret.txt', refused)).rejects.toThrow(ContainedFileError)
-  await expect(host.copyFile(join(outside, 'secret.txt'), refused)).rejects.toThrow(
-    'is not in your workspace or uploads',
-  )
-  // A folder is not a file.
-  mkdirSync(join(workspace, 'folder'))
-  await expect(host.copyFile('folder', refused)).rejects.toThrow(ContainedFileError)
-  // What was refused made no file.
-  expect(existsSync(refused)).toBe(false)
-})
+posix(
+  'a file is copied whole for browser_upload, from what the file tools read and nothing else',
+  async () => {
+    const docker = createSessionShellTools(
+      workspace,
+      { BAZILION_BASH_SANDBOX: 'docker' },
+      { containerPrefix, inputsDir: inputs },
+    )
+    const host = createSessionShellTools(workspace, {}, { inputsDir: inputs })
+    // Longer than one read of the copy, and not a whole number of them.
+    const long = Buffer.alloc(2 * 1024 * 1024 + 7, 'copy me ')
+    writeFileSync(join(workspace, 'long.bin'), long)
+    symlinkSync(join(outside, 'secret.txt'), join(inputs, 'link.txt'))
+    const copies = join(root, 'copies')
+    mkdirSync(copies)
+    let made = 0
+    const to = () => join(copies, String(made++))
+
+    for (const [tools, named] of [
+      [docker, ['/workspace/long.bin', 'long.bin', '/inputs/upload.csv']],
+      [host, ['long.bin', join(workspace, 'long.bin'), join(inputs, 'upload.csv')]],
+    ] as const) {
+      const [absolute, relative, upload] = await Promise.all(
+        named.map(async (path) => {
+          const copy = to()
+          return { copy, bytes: await tools.copyFile(path, copy) }
+        }),
+      )
+      expect(absolute?.bytes).toBe(long.length)
+      expect(readFileSync(absolute?.copy ?? '').equals(long)).toBe(true)
+      expect(readFileSync(relative?.copy ?? '').equals(long)).toBe(true)
+      expect(readFileSync(upload?.copy ?? '', 'utf8')).toBe('a,b\n')
+      // The copy is its owner's alone, and never written over a file that is there.
+      expectMode(absolute?.copy ?? '', 0o600)
+      await expect(tools.copyFile(named[0], absolute?.copy ?? '')).rejects.toThrow(/EEXIST/)
+      // And a file that was there is left as it was.
+      expect(readFileSync(absolute?.copy ?? '').equals(long)).toBe(true)
+    }
+
+    const refused = to()
+    await expect(docker.copyFile('/inputs/link.txt', refused)).rejects.toThrow(/leads outside/)
+    await expect(docker.copyFile('escape/secret.txt', refused)).rejects.toThrow(/leads outside/)
+    await expect(docker.copyFile('/etc/hosts', refused)).rejects.toThrow(
+      /outside what the file tools/,
+    )
+    await expect(docker.copyFile(join(workspace, 'long.bin'), refused)).rejects.toThrow(
+      /outside what the file tools/,
+    )
+    await expect(host.copyFile(join(inputs, 'link.txt'), refused)).rejects.toThrow(
+      ContainedFileError,
+    )
+    await expect(host.copyFile('escape/secret.txt', refused)).rejects.toThrow(ContainedFileError)
+    await expect(host.copyFile(join(outside, 'secret.txt'), refused)).rejects.toThrow(
+      'is not in your workspace or uploads',
+    )
+    // A folder is not a file.
+    mkdirSync(join(workspace, 'folder'))
+    await expect(host.copyFile('folder', refused)).rejects.toThrow(ContainedFileError)
+    // What was refused made no file.
+    expect(existsSync(refused)).toBe(false)
+  },
+)
 
 test('a copy does not hold up the process that makes it, and a stop ends it with nothing left', async () => {
   // A turn's worker hears its stop only between the things it does: a copy made in one go
@@ -273,7 +285,7 @@ test('a copy does not hold up the process that makes it, and a stop ends it with
   expect(existsSync(never)).toBe(false)
 })
 
-test('apply_patch in Docker mode adds, changes, moves and deletes, all or nothing', async () => {
+posix('apply_patch in Docker mode adds, changes, moves and deletes, all or nothing', async () => {
   const tools = dockerTools()
   writeFileSync(join(workspace, 'gone.txt'), 'bye\n')
   const result = await run(tools.get('apply_patch'), {

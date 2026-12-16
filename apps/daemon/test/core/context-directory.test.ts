@@ -6,6 +6,10 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { ContextDirectory } from '../../src/lib/git/context-directory.ts'
 
+// Not on Windows: it serves change review alone, which Windows does not have yet, and FIFOs are
+// POSIX's.
+const posix = test.skipIf(process.platform === 'win32')
+
 let home: string
 let root: string
 const directories: ContextDirectory[] = []
@@ -71,7 +75,7 @@ test('replacement root and child directories cannot validate an old capture', ()
   }
 })
 
-test('nested directory and leaf links do not disclose outside content', () => {
+posix('nested directory and leaf links do not disclose outside content', () => {
   const outside = join(home, 'outside')
   fs.mkdirSync(outside)
   fs.writeFileSync(join(outside, 'AGENTS.md'), 'PRIVATE-SYNTHETIC')
@@ -122,7 +126,7 @@ test('file changes during bounded descriptor reads are rejected', () => {
   expect(changed).toBe(true)
 })
 
-test('byte overflow and FIFO inputs never become successful truncated reads', () => {
+posix('byte overflow and FIFO inputs never become successful truncated reads', () => {
   fs.writeFileSync(join(root, 'large'), 'x'.repeat(101))
   const directory = capture()
   expect(() => directory.read('large', 100)).toThrow('byte_limit')

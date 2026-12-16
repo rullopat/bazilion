@@ -1,18 +1,11 @@
 import { createHash, randomUUID } from 'node:crypto'
-import {
-  existsSync,
-  mkdirSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  statSync,
-  writeFileSync,
-} from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { spawnAgent } from '../../src/core/agent/spawn.ts'
 import { createProfile } from '../../src/core/profile/create.ts'
 import * as results from '../../src/core/repos/results.ts'
+import { expectMode } from '../expect-mode.ts'
 import { makeTestEnv, type TestEnv } from './helpers.ts'
 
 let env: TestEnv
@@ -71,7 +64,7 @@ describe('saved results', () => {
     const file = join(env.paths.resultsDir, saved.id)
     expect(results.resultFile(env.db, saved.id)).toBe(file)
     expect(readFileSync(file, 'utf8')).toBe('Original report')
-    expect(statSync(file).mode & 0o777).toBe(0o600)
+    expectMode(file, 0o600)
     expect(readdirSync(env.paths.resultsDir)).toEqual([saved.id])
   })
 

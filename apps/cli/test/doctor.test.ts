@@ -48,26 +48,30 @@ test('actual doctor exits zero for a healthy install and states the runtime rule
   expect(result.stdout).not.toContain('installation issues found')
 })
 
-test('actual doctor reports Docker readiness and remediation when the sandbox is docker', async () => {
-  const set = await server.cli(['config', 'set', 'BAZILION_BASH_SANDBOX', 'docker'])
-  expect(set.exitCode, set.stderr).toBe(0)
-  try {
-    const report = await health()
-    expect(report.shellSecurity).toMatchObject({
-      ok: true,
-      sandboxMode: 'docker',
-      docker: { ready: false, image: 'bazilion-doctor-definitely-missing:v0' },
-    })
-    const result = await server.cli(['doctor'])
-    expect(result.exitCode, result.stderr).toBe(0)
-    expect(result.stdout).toContain('sandbox: docker (bazilion-doctor-definitely-missing:v0)')
-    expect(result.stdout).toContain('✗ Docker ready (bazilion-doctor-definitely-missing:v0)')
-    expect(result.stdout).toContain('remediation:')
-  } finally {
-    const reset = await server.cli(['config', 'set', 'BAZILION_BASH_SANDBOX', 'off'])
-    expect(reset.exitCode, reset.stderr).toBe(0)
-  }
-})
+// Not on Windows: the Docker sandbox is not offered there.
+test.skipIf(process.platform === 'win32')(
+  'actual doctor reports Docker readiness and remediation when the sandbox is docker',
+  async () => {
+    const set = await server.cli(['config', 'set', 'BAZILION_BASH_SANDBOX', 'docker'])
+    expect(set.exitCode, set.stderr).toBe(0)
+    try {
+      const report = await health()
+      expect(report.shellSecurity).toMatchObject({
+        ok: true,
+        sandboxMode: 'docker',
+        docker: { ready: false, image: 'bazilion-doctor-definitely-missing:v0' },
+      })
+      const result = await server.cli(['doctor'])
+      expect(result.exitCode, result.stderr).toBe(0)
+      expect(result.stdout).toContain('sandbox: docker (bazilion-doctor-definitely-missing:v0)')
+      expect(result.stdout).toContain('✗ Docker ready (bazilion-doctor-definitely-missing:v0)')
+      expect(result.stdout).toContain('remediation:')
+    } finally {
+      const reset = await server.cli(['config', 'set', 'BAZILION_BASH_SANDBOX', 'off'])
+      expect(reset.exitCode, reset.stderr).toBe(0)
+    }
+  },
+)
 
 test('actual doctor still exits nonzero for a structural installation fault', async () => {
   rmSync(join(server.home, 'profiles'), { recursive: true })

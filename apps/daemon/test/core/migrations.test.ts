@@ -6,7 +6,6 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
-  statSync,
   writeFileSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -29,6 +28,7 @@ import {
 import { openConfig } from '../../src/core/repos/config.ts'
 import * as results from '../../src/core/repos/results.ts'
 import { openSecrets } from '../../src/core/repos/secrets.ts'
+import { expectMode } from '../expect-mode.ts'
 
 const shipped = shippedSchema()
 const baseline = shipped.migrations[0] as Migration
@@ -633,7 +633,7 @@ test('an upgrade keeps every row, copies the database first and stamps the new v
 
     if (outcome.kind !== 'upgraded' || !outcome.copy) throw new Error('no copy was made')
     expect(readdirSync(join(home, 'upgrades'))).toHaveLength(1)
-    expect(statSync(outcome.copy).mode & 0o777).toBe(0o600)
+    expectMode(outcome.copy, 0o600)
     const copy = openDb(outcome.copy)
     try {
       expect(readHomeSchema(read(copy), userVersion(copy) ?? -1, planWith(migrationV2))).toEqual({

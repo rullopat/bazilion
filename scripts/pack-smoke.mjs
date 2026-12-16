@@ -7,7 +7,7 @@
 //
 //   node scripts/pack-smoke.mjs <path/to/bazilion-x.y.z.tgz>
 
-import { execFile, spawn } from 'node:child_process'
+import { execFile, execFileSync, spawn } from 'node:child_process'
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { isBuiltin } from 'node:module'
@@ -31,20 +31,45 @@ const REPLY = 'pack smoke reply'
 const scratch = mkdtempSync(join(tmpdir(), 'bazilion-pack-smoke-'))
 const prefix = join(scratch, 'prefix')
 const home = join(scratch, 'home')
-const packageDir = join(prefix, 'lib', 'node_modules', 'bazilion')
-const bin = join(prefix, 'bin', 'bazilion')
+const WINDOWS = process.platform === 'win32'
+// npm's global layout: `<prefix>/lib/node_modules` and `<prefix>/bin`, on Windows
+// `<prefix>\node_modules` and the commands in the prefix itself.
+const packageDir = WINDOWS
+  ? join(prefix, 'node_modules', 'bazilion')
+  : join(prefix, 'lib', 'node_modules', 'bazilion')
+const bin = WINDOWS ? join(prefix, 'bazilion.cmd') : join(prefix, 'bin', 'bazilion')
+/**
+ * What runs `bazilion`: its command, but on Windows the package's entry under this Node, since
+ * Node starts a `.cmd` only through a shell. The command itself is tried there once, below.
+ */
+const bazilion = WINDOWS ? [process.execPath, join(packageDir, 'dist', 'cli.js')] : [bin]
 /** Static and dynamic imports of a bare package name (group 1), ignoring any subpath. */
 const BARE_IMPORT =
   /(?:\bfrom\s*|\bimport\s*\(?\s*)["']((?:@[\w.-]+\/)?\w[\w.-]*)(?:\/[^"']*)?["']/g
-/** Long-running children, each the leader of its own process group. */
+/** Long-running children, each the leader of its own process group (on Windows, of its tree). */
 const children = []
 
 function step(name) {
   console.log(`==> ${name}`)
 }
 
-/** Signal a child's whole process group: `bazilion serve` runs the daemon as its own child. */
+/**
+ * Signal a child's whole process group: `bazilion serve` runs the daemon as its own child. On
+ * Windows, which has no signals to send, the tree is ended.
+ */
 function signalGroup(child, signal) {
+  if (WINDOWS) {
+    try {
+      execFileSync(
+        join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'taskkill.exe'),
+        ['/F', '/T', '/PID', String(child.pid)],
+        { stdio: 'ignore', windowsHide: true },
+      )
+    } catch {
+      // Ended already.
+    }
+    return
+  }
   try {
     process.kill(-child.pid, signal)
   } catch (error) {
@@ -63,7 +88,12 @@ for (const signal of ['SIGINT', 'SIGTERM'])
 /** Run a command to completion and return its stdout; a failure reports the command's stderr. */
 async function run(command, args, env = {}) {
   // Asynchronous on purpose: the stub provider below is served from this process.
-  const { stdout } = await execFileAsync(command, args, { env: { ...process.env, ...env } })
+  const { stdout } = await execFileAsync(command, args, {
+    env: { ...process.env, ...env },
+    // npm and the bazilion command are `.cmd` files on Windows, which only a shell runs.
+    shell: WINDOWS && /\.cmd$|^npm$/.test(command),
+    windowsHide: true,
+  })
   return stdout
 }
 
@@ -72,7 +102,8 @@ function startListening(command, args, env, pattern) {
   const child = spawn(command, args, {
     env: { ...process.env, ...env },
     stdio: ['ignore', 'pipe', 'pipe'],
-    detached: true,
+    detached: !WINDOWS,
+    windowsHide: true,
   })
   // 'close' waits for every process holding the output pipes, the daemon included.
   const closed = new Promise((done) => child.once('close', done))
@@ -192,8 +223,8 @@ try {
   step('bazilion serve on a fresh home')
   await new Promise((done) => provider.listen(0, '127.0.0.1', done))
   const daemonUrl = await startListening(
-    bin,
-    ['serve', '--daemon-port', '0'],
+    bazilion[0],
+    [...bazilion.slice(1), 'serve', '--daemon-port', '0'],
     {
       BAZILION_HOME: home,
       LMSTUDIO_URL: `http://127.0.0.1:${provider.address().port}/v1`,
@@ -216,7 +247,11 @@ try {
   }
 
   step('configure a provider, spawn an Agent and chat through the bundled worker')
-  const cli = (...args) => run(bin, args, { BAZILION_HOME: home, BAZILION_SERVER: daemonUrl })
+  const cli = (...args) =>
+    run(bazilion[0], [...bazilion.slice(1), ...args], {
+      BAZILION_HOME: home,
+      BAZILION_SERVER: daemonUrl,
+    })
   await cli('provider', 'enable', 'lmstudio')
   await cli('provider', 'models', 'lmstudio', 'smoke-model')
   // A new home is asked where commands run, and no Agent is made before the answer.

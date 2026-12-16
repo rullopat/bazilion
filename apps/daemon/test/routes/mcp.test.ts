@@ -79,7 +79,10 @@ test('/test reports why a server cannot start', async () => {
   const { server } = (await created.json()) as { server: McpServer }
   const tested = await (await router()).request(`/${server.id}/test`, { method: 'POST' })
   expect(tested.status).toBe(502)
-  expect(((await tested.json()) as { error: string }).error).toMatch(/failed to start: .*ENOENT/)
+  expect(((await tested.json()) as { error: string }).error).toMatch(
+    // Windows says so in its own words.
+    /failed to start: [\s\S]*(ENOENT|cannot find the path)/,
+  )
 })
 
 test('disabling or deleting a server stops a running turn from calling it', async () => {

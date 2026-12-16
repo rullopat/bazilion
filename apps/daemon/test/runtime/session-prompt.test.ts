@@ -129,62 +129,70 @@ describe('session prompt boundary', () => {
     ])
   })
 
-  test('a Docker-sandboxed session tells the model container paths, never host paths', async () => {
-    const root = temporaryRoot()
-    const paths = resolvePaths(root)
-    const agentDir = paths.agentDir('agent-1')
-    const teamDir = paths.teamDir('team-1')
-    const skillDir = join(paths.skillsDir, 'audit-skill')
-    for (const path of [join(agentDir, 'sessions'), join(teamDir, 'memory'), join(teamDir, 'app')])
-      mkdirSync(path, { recursive: true })
-    mkdirSync(skillDir, { recursive: true })
-    writeFileSync(
-      join(skillDir, 'SKILL.md'),
-      '---\nname: audit-skill\ndescription: A test skill.\n---\nUse the mounted helper when needed.',
-    )
-    writeFileSync(join(teamDir, 'AGENTS.md'), 'ROOT_REPOSITORY_SENTINEL\n')
-    writeFileSync(join(teamDir, 'app', 'AGENTS.md'), 'APP_REPOSITORY_SENTINEL\n')
-    const handle = await createBazilionSession({
-      repositoryInstructions: loadRepositoryInstructions(teamDir, 'app'),
-      conversation: seedConversationTarget(join(agentDir, 'sessions'), teamDir),
-      agent: resolvedAgent(agentDir, teamDir),
-      paths,
-      env: { BAZILION_BASH_SANDBOX: 'docker', BAZILION_BASH_APPROVAL: 'off' },
-      docker: {
-        image: 'test:image',
-        cwd: 'app',
-        containerPrefix: `bazilion-${'1'.repeat(12)}-${'2'.repeat(12)}-`,
-      },
-      memory: memoryBackend(),
-      apiKey: 'session-prompt-access-token',
-    })
-    const tools = handle.session.agent.state.tools
-    expect(tools.map((tool) => tool.name)).toContain('bash')
-    // The file tools are there, but Bazilion's own on container paths, never Pi's host ones.
-    for (const name of ['read', 'edit', 'write', 'grep', 'find', 'ls', 'apply_patch']) {
-      const tool = tools.find((candidate) => candidate.name === name)
-      expect(tool?.description, name).toMatch(/Paths are the container's/)
-      expect(tool?.description, name).not.toContain(teamDir)
-    }
-    let providerSystemPrompt = ''
-    handle.session.agent.streamFunction = (model) => completedStream(model)
-    try {
-      await handle.session.prompt('inspect the prompt')
-      providerSystemPrompt = handle.session.systemPrompt
-    } finally {
-      handle.dispose()
-    }
+  // Not on Windows: the Docker sandbox is not offered there.
+  test.skipIf(process.platform === 'win32')(
+    'a Docker-sandboxed session tells the model container paths, never host paths',
+    async () => {
+      const root = temporaryRoot()
+      const paths = resolvePaths(root)
+      const agentDir = paths.agentDir('agent-1')
+      const teamDir = paths.teamDir('team-1')
+      const skillDir = join(paths.skillsDir, 'audit-skill')
+      for (const path of [
+        join(agentDir, 'sessions'),
+        join(teamDir, 'memory'),
+        join(teamDir, 'app'),
+      ])
+        mkdirSync(path, { recursive: true })
+      mkdirSync(skillDir, { recursive: true })
+      writeFileSync(
+        join(skillDir, 'SKILL.md'),
+        '---\nname: audit-skill\ndescription: A test skill.\n---\nUse the mounted helper when needed.',
+      )
+      writeFileSync(join(teamDir, 'AGENTS.md'), 'ROOT_REPOSITORY_SENTINEL\n')
+      writeFileSync(join(teamDir, 'app', 'AGENTS.md'), 'APP_REPOSITORY_SENTINEL\n')
+      const handle = await createBazilionSession({
+        repositoryInstructions: loadRepositoryInstructions(teamDir, 'app'),
+        conversation: seedConversationTarget(join(agentDir, 'sessions'), teamDir),
+        agent: resolvedAgent(agentDir, teamDir),
+        paths,
+        env: { BAZILION_BASH_SANDBOX: 'docker', BAZILION_BASH_APPROVAL: 'off' },
+        docker: {
+          image: 'test:image',
+          cwd: 'app',
+          containerPrefix: `bazilion-${'1'.repeat(12)}-${'2'.repeat(12)}-`,
+        },
+        memory: memoryBackend(),
+        apiKey: 'session-prompt-access-token',
+      })
+      const tools = handle.session.agent.state.tools
+      expect(tools.map((tool) => tool.name)).toContain('bash')
+      // The file tools are there, but Bazilion's own on container paths, never Pi's host ones.
+      for (const name of ['read', 'edit', 'write', 'grep', 'find', 'ls', 'apply_patch']) {
+        const tool = tools.find((candidate) => candidate.name === name)
+        expect(tool?.description, name).toMatch(/Paths are the container's/)
+        expect(tool?.description, name).not.toContain(teamDir)
+      }
+      let providerSystemPrompt = ''
+      handle.session.agent.streamFunction = (model) => completedStream(model)
+      try {
+        await handle.session.prompt('inspect the prompt')
+        providerSystemPrompt = handle.session.systemPrompt
+      } finally {
+        handle.dispose()
+      }
 
-    expect(providerSystemPrompt).toContain('ROOT_REPOSITORY_SENTINEL')
-    expect(providerSystemPrompt).toContain('/workspace/AGENTS.md')
-    expect(providerSystemPrompt).toContain('APP_REPOSITORY_SENTINEL')
-    expect(providerSystemPrompt).toContain('/workspace/app/AGENTS.md')
-    expect(providerSystemPrompt).toContain('- team-1 (Team One): /workspace\n')
-    // Pi's working directory is the container's: the Team's coding cwd under /workspace.
-    expect(providerSystemPrompt).toContain('<cwd>\n/workspace/app\n</cwd>')
-    expect(providerSystemPrompt).toContain('Runtime directory: `/skills/0-audit-skill`')
-    expect(providerSystemPrompt).not.toContain(root)
-  })
+      expect(providerSystemPrompt).toContain('ROOT_REPOSITORY_SENTINEL')
+      expect(providerSystemPrompt).toContain('/workspace/AGENTS.md')
+      expect(providerSystemPrompt).toContain('APP_REPOSITORY_SENTINEL')
+      expect(providerSystemPrompt).toContain('/workspace/app/AGENTS.md')
+      expect(providerSystemPrompt).toContain('- team-1 (Team One): /workspace\n')
+      // Pi's working directory is the container's: the Team's coding cwd under /workspace.
+      expect(providerSystemPrompt).toContain('<cwd>\n/workspace/app\n</cwd>')
+      expect(providerSystemPrompt).toContain('Runtime directory: `/skills/0-audit-skill`')
+      expect(providerSystemPrompt).not.toContain(root)
+    },
+  )
 
   test('the context description matches the tools and prompt a session gets', async () => {
     const root = temporaryRoot()

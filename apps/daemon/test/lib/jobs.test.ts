@@ -130,25 +130,29 @@ test('a job started in a turn of a conversation with the owner says so when it e
   expect(takeWakes('a1')[0]).toMatchObject({ id: `job:${job.id}`, forOwner: true })
 })
 
-test('interrupt stops a job as Ctrl-C would; job_stop stops one without waking anyone', async () => {
-  const jobs = host()
-  const sleeper = await jobs.start({
-    command: 'trap "echo interrupted; exit 130" INT; sleep 30 & wait',
-  })
-  await new Promise((resolve) => setTimeout(resolve, 200))
-  await jobs.input({ id: sleeper.job.id, interrupt: true })
-  await waitFor(
-    () => listJobs(env.paths, 'a1').find((j) => j.id === sleeper.job.id)?.status !== 'running',
-  )
-  expect(jobDetail(env.paths, sleeper.job.id)?.output).toContain('interrupted')
-  takeWakes('a1')
+// Not on Windows: a job there cannot be interrupted, only stopped.
+test.skipIf(process.platform === 'win32')(
+  'interrupt stops a job as Ctrl-C would; job_stop stops one without waking anyone',
+  async () => {
+    const jobs = host()
+    const sleeper = await jobs.start({
+      command: 'trap "echo interrupted; exit 130" INT; sleep 30 & wait',
+    })
+    await new Promise((resolve) => setTimeout(resolve, 200))
+    await jobs.input({ id: sleeper.job.id, interrupt: true })
+    await waitFor(
+      () => listJobs(env.paths, 'a1').find((j) => j.id === sleeper.job.id)?.status !== 'running',
+    )
+    expect(jobDetail(env.paths, sleeper.job.id)?.output).toContain('interrupted')
+    takeWakes('a1')
 
-  const server = await jobs.start({ command: 'sleep 30' })
-  const stopped = await jobs.stop({ id: server.job.id })
-  expect(stopped).toMatchObject({ status: 'stopped', stoppedBy: 'agent', exitCode: null })
-  expect(takeWakes('a1')).toEqual([])
-  await expect(jobs.input({ id: server.job.id, text: 'x' })).rejects.toThrow(/was stopped by you/)
-})
+    const server = await jobs.start({ command: 'sleep 30' })
+    const stopped = await jobs.stop({ id: server.job.id })
+    expect(stopped).toMatchObject({ status: 'stopped', stoppedBy: 'agent', exitCode: null })
+    expect(takeWakes('a1')).toEqual([])
+    await expect(jobs.input({ id: server.job.id, text: 'x' })).rejects.toThrow(/was stopped by you/)
+  },
+)
 
 test('a job stopped by the owner wakes its Agent; another Agent cannot reach it', async () => {
   const { job } = await host().start({ command: 'sleep 30' })

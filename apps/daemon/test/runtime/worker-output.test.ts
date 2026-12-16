@@ -4,6 +4,8 @@ import { fileURLToPath } from 'node:url'
 import { expect, test } from 'vitest'
 import { WorkerOutput } from '../../src/runtime/worker/output.ts'
 
+// Linux and macOS only: Node writes to a pipe there as one call that waits for the reader, so these readers that start late, or never, hold the worker until it is killed. The daemon reads a worker's output all along, and kills one it stops.
+
 const fixture = fileURLToPath(new URL('../fixtures/worker-drain-entry.ts', import.meta.url))
 const content = '日本語🌍'.repeat(160_000)
 
@@ -39,7 +41,7 @@ async function childOutput(mode: string) {
   }
 }
 
-test.each(['done', 'fatal', 'cancel'])(
+test.skipIf(process.platform === 'win32').each(['done', 'fatal', 'cancel'])(
   'bounded output drain preserves large %s frames with a slow reader',
   async (mode) => {
     const result = await childOutput(mode)
@@ -60,38 +62,48 @@ test.each(['done', 'fatal', 'cancel'])(
   12_000,
 )
 
-test('a blocked protocol reader cannot pin the worker or produce a successful exit', async () => {
-  const result = await childOutput('blocked')
-  expect(result.code).toBe(1)
-}, 12_000)
+test.skipIf(process.platform === 'win32')(
+  'a blocked protocol reader cannot pin the worker or produce a successful exit',
+  async () => {
+    const result = await childOutput('blocked')
+    expect(result.code).toBe(1)
+  },
+  12_000,
+)
 
-test('output errors fail draining without an unhandled error or payload disclosure', async () => {
-  const stream = new Writable({
-    write(_chunk, _encoding, callback) {
-      callback(new Error('EPIPE'))
-    },
-  })
-  const output = new WorkerOutput(stream)
-  output.write('private fixture bytes\n')
-  expect(await output.finish(100)).toBe(false)
-})
+test.skipIf(process.platform === 'win32')(
+  'output errors fail draining without an unhandled error or payload disclosure',
+  async () => {
+    const stream = new Writable({
+      write(_chunk, _encoding, callback) {
+        callback(new Error('EPIPE'))
+      },
+    })
+    const output = new WorkerOutput(stream)
+    output.write('private fixture bytes\n')
+    expect(await output.finish(100)).toBe(false)
+  },
+)
 
-test('drain seals late output and repeated finish calls share one bounded result', async () => {
-  const writes: string[] = []
-  let unblock: (() => void) | undefined
-  const stream = new Writable({
-    write(chunk, _encoding, callback) {
-      writes.push(chunk.toString())
-      unblock = () => callback()
-    },
-  })
-  const output = new WorkerOutput(stream)
-  output.write('first\n')
-  const result = output.finish(20)
-  expect(output.finish(10_000)).toBe(result)
-  output.write('too late\n')
-  expect(await result).toBe(false)
-  expect(writes).toEqual(['first\n'])
-  unblock?.()
-  stream.destroy()
-})
+test.skipIf(process.platform === 'win32')(
+  'drain seals late output and repeated finish calls share one bounded result',
+  async () => {
+    const writes: string[] = []
+    let unblock: (() => void) | undefined
+    const stream = new Writable({
+      write(chunk, _encoding, callback) {
+        writes.push(chunk.toString())
+        unblock = () => callback()
+      },
+    })
+    const output = new WorkerOutput(stream)
+    output.write('first\n')
+    const result = output.finish(20)
+    expect(output.finish(10_000)).toBe(result)
+    output.write('too late\n')
+    expect(await result).toBe(false)
+    expect(writes).toEqual(['first\n'])
+    unblock?.()
+    stream.destroy()
+  },
+)

@@ -4,6 +4,7 @@
 import { spawn } from 'node:child_process'
 import { createServer } from 'node:net'
 import type { AuthPrompt } from '@earendil-works/pi-ai'
+import { windowsOpener } from './windows-opener.ts'
 
 const OPENAI_CODEX_CALLBACK_PORT = 1455
 export const WEB_OPENAI_LOGIN_TIMEOUT_MS = 10 * 60_000
@@ -39,22 +40,27 @@ export async function preflightOpenAICodexCallback(
 /**
  * The opener for the sign-in page. macOS names the system binary: the daemon inherits the PATH of
  * the terminal that started it, where a terminal app's own `open` can send the page to its
- * built-in browser, out of sight of the person who clicked Connect.
+ * built-in browser, out of sight of the person who clicked Connect. Windows has its own
+ * (windows-opener.ts).
  */
-export function openAICodexBrowserCommand(platform: NodeJS.Platform = process.platform): string {
-  return platform === 'darwin' ? '/usr/bin/open' : 'xdg-open'
+export function openAICodexBrowserCommand(
+  url: string,
+  platform: NodeJS.Platform = process.platform,
+): { command: string; args: string[] } {
+  if (platform === 'win32') return windowsOpener(url)
+  return { command: platform === 'darwin' ? '/usr/bin/open' : 'xdg-open', args: [url] }
 }
 
 /** Open the sign-in page on this machine; `onFailure` hears about an opener that failed. */
 export function launchOpenAICodexBrowser(url: string, onFailure: (error: Error) => void): void {
-  const command = openAICodexBrowserCommand()
+  const { command, args } = openAICodexBrowserCommand(url)
   const fail = (detail: string) =>
     onFailure(
       new Error(
         `Could not open the OpenAI sign-in page with ${command}: ${detail}. Run ${DEVICE_CODE_FALLBACK}.`,
       ),
     )
-  const child = spawn(command, [url], { stdio: 'ignore', detached: true })
+  const child = spawn(command, args, { stdio: 'ignore', detached: true, windowsHide: true })
   child.once('error', (error) => fail(error.message))
   child.once('exit', (code, signal) => {
     if (code !== 0) fail(code === null ? `terminated by ${signal}` : `exited ${code}`)

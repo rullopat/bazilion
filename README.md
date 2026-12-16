@@ -24,7 +24,7 @@ phone when they have finished. You ask in plain words, as you would ask a person
 
 It works with the AI account you already have: sign in with ChatGPT, use a key from Anthropic,
 OpenAI, Google and many others, or a model that runs on your computer. It is free and open
-source, on macOS and Linux. [What it can do](https://bazilion.com/use-cases/) goes through
+source, on macOS and Linux, and on Windows in beta. [What it can do](https://bazilion.com/use-cases/) goes through
 each case, and [Phone and tablet](docs/phone.md) shows how to add your phone.
 
 ## How it works
@@ -47,7 +47,13 @@ curl -fsSL https://bazilion.com/install.sh | bash
 It brings its own Node.js and installs Bazilion for your user only. On a Mac it also adds the
 **Bazilion** app to Applications, keeps Bazilion running in the background from login on, and
 opens it in your browser, signed in; on Linux with systemd it runs in the background too
-([installing](docs/install.md)). With Node.js `^26.12.1` already installed, npm works too:
+([installing](docs/install.md)). On Windows, in beta, in PowerShell:
+
+```powershell
+powershell -c "irm https://bazilion.com/install.ps1 | iex"
+```
+
+With Node.js `^26.12.1` already installed, npm works too:
 
 ```sh
 npm install -g bazilion         # or run each command below as `npx bazilion …`
@@ -84,7 +90,8 @@ bazilion agent chat <agent-id> --message "say hi"
 See [models and providers](docs/models-and-providers.md).
 
 `bazilion serve` starts only the daemon. Developed on Linux; every change is tested on Linux and
-macOS, except the Docker sandbox, which is tested on Linux only; Windows is not supported.
+macOS, except the Docker sandbox, which is tested on Linux only. Windows is in beta
+([installing](docs/install.md#windows-beta)), checked on GitHub's Windows runners.
 
 ## Concepts
 

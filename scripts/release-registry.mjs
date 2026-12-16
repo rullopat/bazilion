@@ -9,11 +9,11 @@
 // `npm_config_registry=http://127.0.0.1:<port>` and both its check for a newer release and the
 // npm that installs it ask here. POST /latest/<version> changes which release is the latest.
 
-import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { Readable } from 'node:stream'
+import { gunzipSync } from 'node:zlib'
 
 const UPSTREAM = 'https://registry.npmjs.org'
 const [port, ...files] = process.argv.slice(2)
@@ -22,16 +22,41 @@ if (!port || files.length === 0) {
   process.exit(2)
 }
 
+/**
+ * The files of a package file, by name. npm packs a plain (ustar) tar, read here rather than by a
+ * `tar` command, which is not the same everywhere: Git for Windows' takes `D:\…` for a host.
+ */
+function filesOf(bytes) {
+  const tar = gunzipSync(bytes)
+  const found = new Map()
+  for (let at = 0; at + 512 <= tar.length; ) {
+    const header = tar.subarray(at, at + 512)
+    if (header.every((byte) => byte === 0)) break
+    const field = (from, to) =>
+      header
+        .subarray(from, to)
+        .toString('utf8')
+        .replace(/\0[\s\S]*$/, '')
+    const size = Number.parseInt(field(124, 136).trim() || '0', 8)
+    const prefix = field(257, 262) === 'ustar' ? field(345, 500) : ''
+    const path = prefix ? `${prefix}/${field(0, 100)}` : field(0, 100)
+    if (['0', ''].includes(field(156, 157)))
+      found.set(path, tar.subarray(at + 512, at + 512 + size))
+    at += 512 + Math.ceil(size / 512) * 512
+  }
+  return found
+}
+
 const releases = new Map()
 let name = ''
 for (const file of files) {
-  const manifest = JSON.parse(
-    execFileSync('tar', ['-xzOf', file, 'package/package.json'], { encoding: 'utf8' }),
-  )
   const bytes = readFileSync(file)
+  const contents = filesOf(bytes)
+  const packageJson = contents.get('package/package.json')
+  if (!packageJson) throw new Error(`${file} has no package/package.json`)
+  const manifest = JSON.parse(packageJson.toString('utf8'))
   // The registry says whether a package carries a shrinkwrap, and npm installs from it only then.
-  const listed = execFileSync('tar', ['-tzf', file], { encoding: 'utf8' }).split('\n')
-  const hasShrinkwrap = listed.includes('package/npm-shrinkwrap.json')
+  const hasShrinkwrap = contents.has('package/npm-shrinkwrap.json')
   name ||= manifest.name
   if (manifest.name !== name) throw new Error(`${file} is ${manifest.name}, not ${name}`)
   releases.set(manifest.version, { manifest, bytes, hasShrinkwrap })

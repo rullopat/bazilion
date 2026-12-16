@@ -26,46 +26,54 @@ function editor(name: string, script: string): string {
   return path
 }
 
-test("an Agent's SOUL.md and IDENTITY.md are shown, set and edited, never over the Agent's own write", async () => {
-  await server.cli(['agent-template', 'create', 'p', '--model', 'm'])
-  const added = await server.cli(['agent', 'spawn', '--template', 'p', '--name', 'Ana'])
-  expect(added.exitCode, added.stderr).toBe(0)
-  const dir = join(server.home, 'agents', extractAgentId(added.stdout))
-  const onDisk = (file: string) => readFileSync(join(dir, file), 'utf8')
+// Not on Windows: the editor it opens is a shell script.
+test.skipIf(process.platform === 'win32')(
+  "an Agent's SOUL.md and IDENTITY.md are shown, set and edited, never over the Agent's own write",
+  async () => {
+    await server.cli(['agent-template', 'create', 'p', '--model', 'm'])
+    const added = await server.cli(['agent', 'spawn', '--template', 'p', '--name', 'Ana'])
+    expect(added.exitCode, added.stderr).toBe(0)
+    const dir = join(server.home, 'agents', extractAgentId(added.stdout))
+    const onDisk = (file: string) => readFileSync(join(dir, file), 'utf8')
 
-  const soul = await server.cli(['agent', 'file', 'show', 'Ana'])
-  expect(soul.exitCode, soul.stderr).toBe(0)
-  expect(soul.stdout).toBe(onDisk('SOUL.md'))
+    const soul = await server.cli(['agent', 'file', 'show', 'Ana'])
+    expect(soul.exitCode, soul.stderr).toBe(0)
+    expect(soul.stdout).toBe(onDisk('SOUL.md'))
 
-  const identity = '- **Name:** Ana\n- **Creature:** a night owl\n- **Emoji:** 🦉\n'
-  const set = await server.cli(['agent', 'file', 'set', 'Ana', 'IDENTITY.md', '--text', identity])
-  expect(set.exitCode, set.stderr).toBe(0)
-  expect(onDisk('IDENTITY.md')).toBe(identity)
-  expect((await server.cli(['agent', 'file', 'show', 'Ana', 'IDENTITY.md'])).stdout).toBe(identity)
+    const identity = '- **Name:** Ana\n- **Creature:** a night owl\n- **Emoji:** 🦉\n'
+    const set = await server.cli(['agent', 'file', 'set', 'Ana', 'IDENTITY.md', '--text', identity])
+    expect(set.exitCode, set.stderr).toBe(0)
+    expect(onDisk('IDENTITY.md')).toBe(identity)
+    expect((await server.cli(['agent', 'file', 'show', 'Ana', 'IDENTITY.md'])).stdout).toBe(
+      identity,
+    )
 
-  // The Agent writes these files: what it wrote cannot drive the terminal, unless asked for raw.
-  writeFileSync(join(dir, 'SOUL.md'), 'Plain \u001b[31mred\u001b[0m.\n')
-  expect((await server.cli(['agent', 'file', 'show', 'Ana'])).stdout).not.toContain('\u001b')
-  expect((await server.cli(['agent', 'file', 'show', 'Ana', '--raw'])).stdout).toBe(
-    'Plain \u001b[31mred\u001b[0m.\n',
-  )
+    // The Agent writes these files: what it wrote cannot drive the terminal, unless asked for raw.
+    writeFileSync(join(dir, 'SOUL.md'), 'Plain \u001b[31mred\u001b[0m.\n')
+    expect((await server.cli(['agent', 'file', 'show', 'Ana'])).stdout).not.toContain('\u001b')
+    expect((await server.cli(['agent', 'file', 'show', 'Ana', '--raw'])).stdout).toBe(
+      'Plain \u001b[31mred\u001b[0m.\n',
+    )
 
-  const appends = editor('appends', `printf 'Answer in short sentences.\\n' >> "$1"`)
-  const edited = await server.cli(['agent', 'file', 'edit', 'Ana'], { EDITOR: appends })
-  expect(edited.exitCode, edited.stderr).toBe(0)
-  expect(onDisk('SOUL.md')).toBe('Plain \u001b[31mred\u001b[0m.\nAnswer in short sentences.\n')
+    const appends = editor('appends', `printf 'Answer in short sentences.\\n' >> "$1"`)
+    const edited = await server.cli(['agent', 'file', 'edit', 'Ana'], { EDITOR: appends })
+    expect(edited.exitCode, edited.stderr).toBe(0)
+    expect(onDisk('SOUL.md')).toBe('Plain \u001b[31mred\u001b[0m.\nAnswer in short sentences.\n')
 
-  // The Agent rewrites SOUL.md while the editor is open: the edit is refused, its text kept.
-  const racing = editor(
-    'racing',
-    `printf 'Written by Ana.\\n' > '${join(dir, 'SOUL.md')}'\nprintf 'Mine.\\n' >> "$1"`,
-  )
-  const refused = await server.cli(['agent', 'file', 'edit', 'Ana', 'SOUL.md'], { EDITOR: racing })
-  expect(refused.exitCode).not.toBe(0)
-  expect(refused.stderr).toContain('SOUL.md changed since you opened it')
-  expect(onDisk('SOUL.md')).toBe('Written by Ana.\n')
+    // The Agent rewrites SOUL.md while the editor is open: the edit is refused, its text kept.
+    const racing = editor(
+      'racing',
+      `printf 'Written by Ana.\\n' > '${join(dir, 'SOUL.md')}'\nprintf 'Mine.\\n' >> "$1"`,
+    )
+    const refused = await server.cli(['agent', 'file', 'edit', 'Ana', 'SOUL.md'], {
+      EDITOR: racing,
+    })
+    expect(refused.exitCode).not.toBe(0)
+    expect(refused.stderr).toContain('SOUL.md changed since you opened it')
+    expect(onDisk('SOUL.md')).toBe('Written by Ana.\n')
 
-  const other = await server.cli(['agent', 'file', 'show', 'Ana', 'BOOTSTRAP.md'])
-  expect(other.exitCode).toBe(2)
-  expect(other.stderr).toContain('Its files: SOUL.md, IDENTITY.md')
-})
+    const other = await server.cli(['agent', 'file', 'show', 'Ana', 'BOOTSTRAP.md'])
+    expect(other.exitCode).toBe(2)
+    expect(other.stderr).toContain('Its files: SOUL.md, IDENTITY.md')
+  },
+)

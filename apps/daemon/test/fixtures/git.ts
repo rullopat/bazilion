@@ -5,7 +5,10 @@ export function runGit(root: string, home: string, ...args: string[]): string {
   return execFileSync('git', ['-C', root, ...args], {
     encoding: 'utf8',
     env: {
-      PATH: '/usr/bin:/bin',
+      // Git for Windows is wherever it was installed; it reads /dev/null as its own NUL.
+      ...(process.platform === 'win32'
+        ? { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot }
+        : { PATH: '/usr/bin:/bin' }),
       HOME: home,
       GIT_CONFIG_NOSYSTEM: '1',
       GIT_CONFIG_GLOBAL: '/dev/null',

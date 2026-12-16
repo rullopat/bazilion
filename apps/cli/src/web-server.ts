@@ -6,6 +6,7 @@ import { DEFAULT_WEB_PORT } from '@bazilion/api-types'
 import { serve } from '@hono/node-server'
 import { serveStatic } from '@hono/node-server/serve-static'
 import { Hono } from 'hono'
+import { onAskedToStop } from '../../daemon/src/lib/process-tree.ts'
 
 const host = process.env.BAZILION_HOST ?? '127.0.0.1'
 const port = Number.parseInt(process.env.BAZILION_PORT ?? String(DEFAULT_WEB_PORT), 10)
@@ -121,3 +122,5 @@ const shutdown = (signal: NodeJS.Signals): void => {
 process.on('SIGINT', () => shutdown('SIGINT'))
 process.on('SIGTERM', () => shutdown('SIGTERM'))
 process.on('SIGHUP', () => shutdown('SIGHUP'))
+// On Windows, where there is no SIGTERM, the dashboard asks the same through the IPC channel.
+onAskedToStop(() => shutdown('SIGTERM'))

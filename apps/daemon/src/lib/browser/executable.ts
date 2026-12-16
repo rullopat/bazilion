@@ -5,7 +5,7 @@
 
 import { accessSync, constants, readdirSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { basename, isAbsolute, join } from 'node:path'
+import { basename, isAbsolute, join, posix, win32 } from 'node:path'
 
 export interface BrowserExecutable {
   path: string
@@ -39,15 +39,33 @@ const MAC_APPS: Array<{ app: string; name: string }> = [
   { app: 'Chromium', name: 'Chromium' },
 ]
 
-/** The usual install paths on `platform`; on macOS, in /Applications then ~/Applications. */
+// On Windows, under each of the folders a browser installs into (for every user, or for one).
+const WINDOWS_APPS: Array<{ path: string[]; name: string }> = [
+  { path: ['Google', 'Chrome', 'Application', 'chrome.exe'], name: 'Google Chrome' },
+  { path: ['BraveSoftware', 'Brave-Browser', 'Application', 'brave.exe'], name: 'Brave' },
+  { path: ['Microsoft', 'Edge', 'Application', 'msedge.exe'], name: 'Microsoft Edge' },
+  { path: ['Chromium', 'Application', 'chrome.exe'], name: 'Chromium' },
+]
+
+/**
+ * The usual install paths on `platform`; on macOS, in /Applications then ~/Applications; on
+ * Windows, in Program Files, Program Files (x86), then the user's own programs.
+ */
 export function installedBrowserPaths(
   platform: NodeJS.Platform = process.platform,
   home = homedir(),
+  env: NodeJS.ProcessEnv = process.env,
 ): BrowserExecutable[] {
+  if (platform === 'win32') {
+    const roots = [env.ProgramFiles, env['ProgramFiles(x86)'], env.LOCALAPPDATA]
+    return WINDOWS_APPS.flatMap(({ path, name }) =>
+      roots.flatMap((root) => (root ? [{ path: win32.join(root, ...path), name }] : [])),
+    )
+  }
   if (platform !== 'darwin') return LINUX_INSTALLED
-  return ['/Applications', join(home, 'Applications')].flatMap((root) =>
+  return ['/Applications', posix.join(home, 'Applications')].flatMap((root) =>
     MAC_APPS.map(({ app, name }) => ({
-      path: join(root, `${app}.app`, 'Contents', 'MacOS', app),
+      path: posix.join(root, `${app}.app`, 'Contents', 'MacOS', app),
       name,
     })),
   )
@@ -57,6 +75,8 @@ export function installedBrowserPaths(
 const BUNDLED_LAYOUTS = [
   ['chrome-linux64', 'chrome'],
   ['chrome-linux', 'chrome'],
+  ['chrome-win64', 'chrome.exe'],
+  ['chrome-win', 'chrome.exe'],
   ...['chrome-mac-arm64', 'chrome-mac-x64', 'chrome-mac'].flatMap((dir) =>
     ['Google Chrome for Testing', 'Chromium'].map((app) => [
       dir,
@@ -83,12 +103,16 @@ export function playwrightCacheDir(
   platform: NodeJS.Platform = process.platform,
   home = homedir(),
 ): string {
-  return (
-    process.env.PLAYWRIGHT_BROWSERS_PATH ||
-    (platform === 'darwin'
-      ? join(home, 'Library', 'Caches', 'ms-playwright')
-      : join(home, '.cache', 'ms-playwright'))
-  )
+  if (process.env.PLAYWRIGHT_BROWSERS_PATH) return process.env.PLAYWRIGHT_BROWSERS_PATH
+  // Each platform's own separators, whichever this one is.
+  if (platform === 'darwin') return posix.join(home, 'Library', 'Caches', 'ms-playwright')
+  if (platform === 'win32') {
+    return win32.join(
+      process.env.LOCALAPPDATA ?? win32.join(home, 'AppData', 'Local'),
+      'ms-playwright',
+    )
+  }
+  return posix.join(home, '.cache', 'ms-playwright')
 }
 
 /** The newest full Chromium in Playwright's browser cache (never the headless shell). */

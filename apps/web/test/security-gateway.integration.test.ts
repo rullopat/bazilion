@@ -8,6 +8,7 @@ import {
 import { join } from 'node:path'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { findFreePort, startTestServer, type TestServer } from '../../cli/test/server-fixture.ts'
+import { askToStop, WINDOWS } from '../../daemon/src/lib/process-tree.ts'
 
 const root = join(import.meta.dirname, '..', '..', '..')
 const webDist = join(root, 'apps', 'web', 'dist')
@@ -62,7 +63,8 @@ async function startWeb(
         BAZILION_HOST: options.host ?? '127.0.0.1',
         BAZILION_PORT: String(asked),
       },
-      stdio: ['ignore', 'pipe', 'pipe'],
+      // On Windows it is asked to stop over an IPC channel, as the dashboard asks it.
+      stdio: WINDOWS ? ['ignore', 'pipe', 'pipe', 'ipc'] : ['ignore', 'pipe', 'pipe'],
     },
   )
   process.stdout?.on('data', (chunk) => {
@@ -98,10 +100,12 @@ async function startWeb(
     said: () => diagnostics,
     stop: () =>
       new Promise((resolve) => {
-        if (process.exitCode !== null) return resolve()
+        // Ended: by itself, or by a signal, which Windows carries out by ending it at once.
+        const ended = () => process.exitCode !== null || process.signalCode !== null
+        if (ended()) return resolve()
         process.once('close', () => resolve())
-        process.kill('SIGTERM')
-        setTimeout(() => process.exitCode === null && process.kill('SIGKILL'), 5_000).unref()
+        askToStop(process)
+        setTimeout(() => !ended() && process.kill('SIGKILL'), 5_000).unref()
       }),
   }
 }
@@ -170,6 +174,8 @@ beforeAll(async () => {
   execFileSync('pnpm', ['--filter', '@bazilion/web', 'build'], {
     cwd: root,
     stdio: 'inherit',
+    // pnpm is a .cmd script on Windows, which only a shell runs.
+    shell: process.platform === 'win32',
   })
   const port = await findFreePort()
   const origin = `https://127.0.0.1:${port}`

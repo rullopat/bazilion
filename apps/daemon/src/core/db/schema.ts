@@ -212,8 +212,11 @@ function setUserVersion(db: BazilionDb, version: number): void {
   db.raw.exec(`PRAGMA user_version = ${version}`)
 }
 
+/** Windows flushes a file only through a handle that may write it, and syncs no folder. */
+const WINDOWS = process.platform === 'win32'
+
 function fsyncPath(path: string): void {
-  const fd = openSync(path, 'r')
+  const fd = openSync(path, WINDOWS ? 'r+' : 'r')
   try {
     fsyncSync(fd)
   } finally {
@@ -236,7 +239,8 @@ function copyBeforeUpgrade(db: BazilionDb, dir: string, version: number): string
     chmodSync(partial, 0o600)
     fsyncPath(partial)
     renameSync(partial, file)
-    fsyncPath(dir)
+    // NTFS keeps the folder's record of the rename in its own journal.
+    if (!WINDOWS) fsyncPath(dir)
   } catch (error) {
     rmSync(partial, { force: true })
     throw error
