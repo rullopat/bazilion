@@ -14,6 +14,7 @@ import {
   resolvePaths,
   webTokenRepo,
 } from '../../daemon/src/core/index.ts'
+import { askToStop } from '../../daemon/src/lib/process-tree.ts'
 import { type CliResult, runCli } from './helpers.ts'
 
 // Tests boot the standalone daemon (apps/daemon/src/index.ts) — the
@@ -222,7 +223,7 @@ async function bootTestServer(
   preserveOnFailure = false,
 ): Promise<TestServer> {
   // BAZILION_DAEMON_PORT=0 lets the daemon pick its own port, so parallel fixtures never race for one.
-  // On Windows it is asked to stop as the dashboard asks it, by the end of an IPC channel
+  // On Windows it is asked to stop as the dashboard asks it, over an IPC channel
   // (daemon lib/process-tree.ts): Windows has no signal to ask with.
   const proc: ChildProcess = spawn('node', ['--import', 'tsx/esm', daemonEntry], {
     env: {
@@ -268,7 +269,7 @@ async function bootTestServer(
     async stop(options = {}) {
       const signal = options.signal ?? 'SIGTERM'
       if (proc.exitCode === null && proc.signalCode === null) {
-        if (WINDOWS && signal === 'SIGTERM' && proc.connected) proc.disconnect()
+        if (signal === 'SIGTERM') askToStop(proc)
         else proc.kill(signal)
       }
       const timer = setTimeout(() => {

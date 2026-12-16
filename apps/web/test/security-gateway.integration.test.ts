@@ -170,6 +170,8 @@ beforeAll(async () => {
   execFileSync('pnpm', ['--filter', '@bazilion/web', 'build'], {
     cwd: root,
     stdio: 'inherit',
+    // pnpm is a .cmd script on Windows, which only a shell runs.
+    shell: process.platform === 'win32',
   })
   const port = await findFreePort()
   const origin = `https://127.0.0.1:${port}`

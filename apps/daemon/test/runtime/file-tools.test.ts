@@ -68,7 +68,7 @@ async function run(tool: ToolDefinition | undefined, params: Record<string, unkn
   return result.content.map((part) => ('text' in part ? part.text : '')).join('\n')
 }
 
-test('Docker mode has the file tools on container paths, and apply_patch', () => {
+posix('Docker mode has the file tools on container paths, and apply_patch', () => {
   expect([...dockerTools().keys()].sort()).toEqual(
     ['apply_patch', 'edit', 'find', 'grep', 'ls', 'read', 'write'].sort(),
   )
@@ -285,7 +285,7 @@ test('a copy does not hold up the process that makes it, and a stop ends it with
   expect(existsSync(never)).toBe(false)
 })
 
-test('apply_patch in Docker mode adds, changes, moves and deletes, all or nothing', async () => {
+posix('apply_patch in Docker mode adds, changes, moves and deletes, all or nothing', async () => {
   const tools = dockerTools()
   writeFileSync(join(workspace, 'gone.txt'), 'bye\n')
   const result = await run(tools.get('apply_patch'), {

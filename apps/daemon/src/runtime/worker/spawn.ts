@@ -17,7 +17,7 @@ import { fileURLToPath } from 'node:url'
 import type { ChatFrame, CommandApproval } from '@bazilion/api-types'
 import { parseModelString } from '../../core/providers.ts'
 import { formatNativeModuleAbiMismatch } from '../../lib/native-module-error.ts'
-import { OWN_TREE, signalTree, WINDOWS } from '../../lib/process-tree.ts'
+import { askToStop, OWN_TREE, signalTree, WINDOWS } from '../../lib/process-tree.ts'
 import { refreshApiKeyForTurn } from './api-key-refresh.ts'
 import type {
   IpcReply,
@@ -150,11 +150,8 @@ async function* runWorker(run: WorkerRun): AsyncGenerator<WorkerFrame, void, voi
   const stopWorker = (): void => {
     ipcLifetime.abort()
     if (exited || killTimer) return
-    if (WINDOWS) {
-      try {
-        child.disconnect()
-      } catch {}
-    } else if (!signalGroup('SIGTERM')) return
+    if (WINDOWS) askToStop(child)
+    else if (!signalGroup('SIGTERM')) return
     killTimer = setTimeout(() => signalGroup('SIGKILL'), KILL_GRACE_MS)
     killTimer.unref()
   }

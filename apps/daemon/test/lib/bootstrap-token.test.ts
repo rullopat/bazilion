@@ -104,7 +104,7 @@ test('a replaced token stops signing in, and the secrets open with the new one',
   expect(daemon.mergeSecretsIntoEnv(db, old, {}).ANTHROPIC_API_KEY).toBe('sk-ant-one')
 
   // The file from before is kept for the database copies made until now.
-  expect(replaced.kept).toMatch(/upgrades\/auth-until-.*\.json$/)
+  expect(replaced.kept).toMatch(/upgrades[\\/]auth-until-.*\.json$/)
   expect(JSON.parse(readFileSync(replaced.kept, 'utf8')).token).toBe(old)
   expectMode(replaced.kept, 0o600)
 

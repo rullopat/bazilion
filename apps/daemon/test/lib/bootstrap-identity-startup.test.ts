@@ -63,29 +63,33 @@ test('a fresh home is owner-only: the home, the database and auth.json', async (
   }
 })
 
-test('a home that was open to other users is closed to them once; one opened again on purpose stays', async () => {
-  // As every home made before 0.69.0 is.
-  chmodSync(home, 0o755)
-  const said = vi.spyOn(console, 'log').mockImplementation(() => {})
-  try {
-    const first = await import('../../src/lib/ctx.ts')
-    first.getCtx()
-    expectMode(home, 0o700)
-    expect(said.mock.calls.flat().join('\n')).toContain('its mode was 755, and is now 700')
-    first.closeCtxForShutdown()
+// Not on Windows: a folder there has no mode to close (lib/ctx.ts).
+test.skipIf(process.platform === 'win32')(
+  'a home that was open to other users is closed to them once; one opened again on purpose stays',
+  async () => {
+    // As every home made before 0.69.0 is.
+    chmodSync(home, 0o755)
+    const said = vi.spyOn(console, 'log').mockImplementation(() => {})
+    try {
+      const first = await import('../../src/lib/ctx.ts')
+      first.getCtx()
+      expectMode(home, 0o700)
+      expect(said.mock.calls.flat().join('\n')).toContain('its mode was 755, and is now 700')
+      first.closeCtxForShutdown()
 
-    // Its owner opens it for a group (a backup user): the next start leaves it alone.
-    chmodSync(home, 0o750)
-    said.mockClear()
-    vi.resetModules()
-    const second = await import('../../src/lib/ctx.ts')
-    second.getCtx()
-    expectMode(home, 0o750)
-    expect(said.mock.calls.flat().join('\n')).not.toContain('closed')
-  } finally {
-    said.mockRestore()
-  }
-})
+      // Its owner opens it for a group (a backup user): the next start leaves it alone.
+      chmodSync(home, 0o750)
+      said.mockClear()
+      vi.resetModules()
+      const second = await import('../../src/lib/ctx.ts')
+      second.getCtx()
+      expectMode(home, 0o750)
+      expect(said.mock.calls.flat().join('\n')).not.toContain('closed')
+    } finally {
+      said.mockRestore()
+    }
+  },
+)
 
 test('folders missing above a new home are ordinary folders; only the home is closed', async () => {
   const umask = process.umask(0o022)

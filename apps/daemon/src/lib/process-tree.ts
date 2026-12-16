@@ -54,22 +54,49 @@ export function signalTree(pid: number, signal: NodeJS.Signals): boolean {
 
 /**
  * How the dashboard and `bazilion serve` give the daemon and the web UI their output: the
- * terminal's, and on Windows also an IPC channel, whose closing asks them to stop (`askToStop`).
+ * terminal's, and on Windows also an IPC channel, over which they are asked to stop
+ * (`askToStop`), and whose end says that their parent is gone.
  */
 export const ASKABLE_STDIO: StdioOptions = WINDOWS
   ? ['inherit', 'inherit', 'inherit', 'ipc']
   : 'inherit'
 
-/** Asks a child spawned with `ASKABLE_STDIO` to stop as cleanly as SIGTERM does. */
-export function askToStop(child: ChildProcess): void {
-  if (WINDOWS && child.connected) {
-    child.disconnect()
-    return
-  }
-  child.kill('SIGTERM')
+const STOP_REQUEST = 'bazilion-stop'
+
+/** Whether an IPC message is a parent's `askToStop`. */
+export function isStopRequest(message: unknown): boolean {
+  return (
+    typeof message === 'object' &&
+    message !== null &&
+    (message as { type?: unknown }).type === STOP_REQUEST
+  )
 }
 
-/** Runs `stop` when the process that started this one asks it to (`askToStop`). */
+/**
+ * Asks a child with an IPC channel (`ASKABLE_STDIO`, a turn's worker) to stop as cleanly as
+ * SIGTERM does. On Windows that is a message over the channel, never the channel's end: Node
+ * says that a child whose channel its parent closed has exited, but never that it has closed
+ * ('close'), which is what waits for the last of its output.
+ */
+export function askToStop(child: ChildProcess): void {
+  if (!WINDOWS || !child.connected) {
+    child.kill('SIGTERM')
+    return
+  }
+  try {
+    // A channel that closes meanwhile means the child is ending anyway.
+    child.send({ type: STOP_REQUEST }, (error) => void error)
+  } catch {}
+}
+
+/**
+ * Runs `stop` when the process that started this one asks it to (`askToStop`), or is gone. Once
+ * on Windows, where there is no signal to ask with: a `stop` that runs again must do nothing.
+ */
 export function onAskedToStop(stop: () => void): void {
-  if (WINDOWS && process.send) process.on('disconnect', stop)
+  if (!WINDOWS || !process.send) return
+  process.on('disconnect', stop)
+  process.on('message', (message) => {
+    if (isStopRequest(message)) stop()
+  })
 }

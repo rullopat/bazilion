@@ -98,8 +98,8 @@ test('a new Team never starts with the memory another one left, and a deleted on
   expect(readdirSync(target)).toEqual(['app.txt'])
 })
 
-// Folders cannot refuse a renaming to root.
-test.skipIf(process.getuid?.() === 0)(
+// Folders cannot refuse a renaming to root, nor take the right away by their mode on Windows.
+test.skipIf(process.getuid?.() === 0 || process.platform === 'win32')(
   'a delete that cannot set the memory aside leaves the Team as it was, folder and all',
   () => {
     const g = registerTeam(env.db, { id: 'stuck' }, env.paths)
