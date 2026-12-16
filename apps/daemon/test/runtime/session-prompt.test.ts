@@ -38,6 +38,12 @@ describe('session prompt boundary', () => {
       join(teamDir, '.pi', 'skills', 'untrusted', 'SKILL.md'),
       '---\nname: untrusted\ndescription: Untrusted fixture\n---\nAUTO_DISCOVERY_SKILL_SENTINEL',
     )
+    // Pi reads these two names, in a project and in its own folder, when it is given no prompt.
+    mkdirSync(join(root, 'pi'), { recursive: true })
+    for (const folder of [join(teamDir, '.pi'), join(root, 'pi')]) {
+      writeFileSync(join(folder, 'SYSTEM.md'), 'FOUND_SYSTEM_PROMPT_SENTINEL\n')
+      writeFileSync(join(folder, 'APPEND_SYSTEM.md'), 'FOUND_APPENDED_PROMPT_SENTINEL\n')
+    }
     writeFileSync(join(teamDir, 'AGENTS.md'), 'ROOT_REPOSITORY_SENTINEL\n')
     mkdirSync(join(teamDir, 'application'))
     writeFileSync(join(teamDir, 'application', 'AGENTS.md'), 'NESTED_REPOSITORY_SENTINEL\n')
@@ -81,10 +87,17 @@ describe('session prompt boundary', () => {
     expect(providerSystemPrompt).not.toContain('NESTED_REPOSITORY_SENTINEL')
     expect(providerSystemPrompt).toContain('govern its own directory and everything below it')
     expect(providerSystemPrompt).not.toContain('AUTO_DISCOVERY_SKILL_SENTINEL')
+    expect(providerSystemPrompt).not.toContain('FOUND_SYSTEM_PROMPT_SENTINEL')
+    expect(providerSystemPrompt).not.toContain('FOUND_APPENDED_PROMPT_SENTINEL')
+    // The prompt is Bazilion's from its first word: none of the coding assistant Pi describes
+    // without one, its rules or the paths of its documentation.
+    expect(providerSystemPrompt).toMatch(/^You are an Agent in Bazilion\b/)
+    expect(providerSystemPrompt).not.toMatch(/coding assistant|inside pi|Pi documentation/i)
+    expect(providerSystemPrompt).not.toContain('<addendum>')
     expect(providerSystemPrompt).toContain('# Agent instructions')
     expect(providerSystemPrompt).toContain('PRIVATE_AGENT_SENTINEL')
     // T10: the browser operating guide follows the browser tools; no host, no guide.
-    expect(providerSystemPrompt).not.toContain('# Browser research')
+    expect(providerSystemPrompt).not.toContain('# Browser')
   })
 
   test('once the fallback takes a turn over, the prompt it is sent names it, not the model before', async () => {
@@ -226,6 +239,35 @@ describe('session prompt boundary', () => {
     } finally {
       handle.dispose()
     }
+  })
+
+  test('what a turn is told of the first-run ritual is there while BOOTSTRAP.md is, and gone with it', () => {
+    const root = temporaryRoot()
+    const paths = resolvePaths(root)
+    const agentDir = paths.agentDir('agent-1')
+    const teamDir = paths.teamDir('team-1')
+    for (const path of [agentDir, teamDir]) mkdirSync(path, { recursive: true })
+    const ritual = join(agentDir, 'BOOTSTRAP.md')
+    writeFileSync(ritual, 'RITUAL_SENTINEL\n')
+    const described = (withOperator: boolean) =>
+      describeTurn({
+        agent: { ...resolvedAgent(agentDir, teamDir), skills: [] },
+        paths,
+        env: { BAZILION_BASH_SANDBOX: 'off', BAZILION_BASH_APPROVAL: 'off' },
+        memory: memoryBackend(),
+        withOperator,
+      })
+    const names = (turn: ReturnType<typeof describeTurn>) => turn.tools.map((tool) => tool.name)
+    expect(described(true).systemPrompt).toContain('RITUAL_SENTINEL')
+    expect(names(described(true))).toContain('bootstrap_done')
+    // The tools are the same whoever starts the turn (#178): the prompt says the ritual waits.
+    expect(described(false).systemPrompt).not.toContain('RITUAL_SENTINEL')
+    expect(names(described(false))).toEqual(names(described(true)))
+
+    rmSync(ritual)
+    const after = described(true)
+    expect(names(after)).not.toContain('bootstrap_done')
+    expect(JSON.stringify([after.systemPrompt, after.tools])).not.toMatch(/bootstrap/i)
   })
 
   test("a session's recall reads its own conversation, without the turn's credentials", async () => {

@@ -49,6 +49,18 @@ test.each(['HEARTBEAT.md', 'AGENTS.md', 'TOOLS.md'])(
   },
 )
 
+test('the home tools speak of BOOTSTRAP.md while it is there', async () => {
+  const refusal = async () => {
+    const tools = createToolRegistry(homeTools(agentDir))
+    return tools.invoke('home_read', JSON.stringify({ file: 'USER.md' })).catch(String)
+  }
+  expect(JSON.stringify(homeTools(agentDir))).toMatch(/BOOTSTRAP\.md.*bootstrap_done/)
+  expect(await refusal()).toMatch(/must be one of IDENTITY\.md, SOUL\.md, BOOTSTRAP\.md/)
+  rmSync(join(agentDir, 'BOOTSTRAP.md'))
+  expect(JSON.stringify(homeTools(agentDir))).not.toMatch(/bootstrap/i)
+  expect(await refusal()).toMatch(/must be one of IDENTITY\.md, SOUL\.md;/)
+})
+
 test('home_read surfaces a helpful error if the file is missing', async () => {
   const tools = createToolRegistry(homeTools(agentDir))
   // BOOTSTRAP.md is retired after the first conversation: reading it then is an error.

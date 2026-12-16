@@ -152,10 +152,11 @@ token over IPC.
 
 ## Capabilities
 
-- **Tools and skills.** Each turn gets an explicit tool list; Pi discovers no extensions, skills,
-  prompt templates or context files. Skills are prompt text: each attached `SKILL.md` body is
-  added to the system prompt, and its scripts run through `bash`. An Agent writes skills for
-  itself with `skill_write`; they are its own until you attach them elsewhere.
+- **Tools and skills.** Each turn gets an explicit tool list and Bazilion's own system prompt; Pi
+  discovers no extensions, skills, prompt templates, prompt files or context files. Skills are
+  prompt text: each attached `SKILL.md` body is added to the system prompt, and its scripts run
+  through `bash`. An Agent writes skills for itself with `skill_write`; they are its own until you
+  attach them elsewhere.
 - **Shell.** With `BAZILION_BASH_SANDBOX=off` Pi's file tools and `bash` run on the
   host in the Team directory, unisolated. With `docker`, each command runs in a fresh
   network-less container, and the file tools reach only the folders mounted into it. Optional dangerous-command approval pauses flagged commands.

@@ -9,6 +9,7 @@ import {
 } from 'node:fs'
 import { join } from 'node:path'
 import { noFollowFlag, readRegularFileNoFollow, resolveRealDirectory } from '../safe-files.ts'
+import { firstRunPending } from './bootstrap.ts'
 import type { ToolHandler } from './types.ts'
 
 // Files the agent may read/write in its private home directory.
@@ -20,6 +21,9 @@ const HOME_FILES_WRITABLE = ['IDENTITY.md', 'SOUL.md'] as const
 
 export function homeTools(agentDir: string): ToolHandler[] {
   const homeRoot = resolvePrivateHomeRoot(agentDir)
+  // BOOTSTRAP.md is named while it is there: after the first conversation nothing speaks of it.
+  const firstRun = firstRunPending(homeRoot)
+  const readable: readonly string[] = firstRun ? HOME_FILES_READABLE : HOME_FILES_WRITABLE
   return [
     {
       def: {
@@ -29,17 +33,15 @@ export function homeTools(agentDir: string): ToolHandler[] {
         parameters: {
           type: 'object',
           properties: {
-            file: { type: 'string', enum: [...HOME_FILES_READABLE] },
+            file: { type: 'string', enum: [...readable] },
           },
           required: ['file'],
         },
       },
       async invoke(args) {
         const file = String(args.file ?? '')
-        if (!HOME_FILES_READABLE.includes(file as (typeof HOME_FILES_READABLE)[number])) {
-          throw new Error(
-            `home_read: "file" must be one of ${HOME_FILES_READABLE.join(', ')}; got "${file}"`,
-          )
+        if (!readable.includes(file)) {
+          throw new Error(`home_read: "file" must be one of ${readable.join(', ')}; got "${file}"`)
         }
         const path = privateHomeFile(homeRoot, file)
         try {
@@ -53,8 +55,7 @@ export function homeTools(agentDir: string): ToolHandler[] {
     {
       def: {
         name: 'home_write',
-        description:
-          "Overwrite one of your own home files. Use this to update your name, personality, persistent self-definition, or the rules you keep about how you work (in SOUL.md). It replaces the whole file: read it first and keep everything you are not changing; to change one passage or add a rule, `home_edit` is safer. Do NOT use this for work output (use `write` / `edit` — those land in your team's shared directory) or for facts you want to remember (use `memory_write`). BOOTSTRAP.md is not writable here; call `bootstrap_done` to retire it.",
+        description: `Overwrite one of your own home files. Use this to update your name, personality, persistent self-definition, or the rules you keep about how you work (in SOUL.md). It replaces the whole file: read it first and keep everything you are not changing; to change one passage or add a rule, \`home_edit\` is safer. Do NOT use this for work output (use \`write\` / \`edit\` — those land in your team's shared directory) or for facts you want to remember (use \`memory_write\`).${firstRun ? ' BOOTSTRAP.md is not writable here; call `bootstrap_done` to retire it.' : ''}`,
         parameters: {
           type: 'object',
           properties: {

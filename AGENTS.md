@@ -110,7 +110,12 @@ Paths in this section are relative to `apps/daemon/`.
   dangerous-command approval depend on someone being there to answer.
 - Pi owns the loop, provider calls and the session JSONL, which is the only transcript (no runs
   or events tables). `src/runtime/pi/session.ts` builds sessions with in-memory credentials and
-  settings and with Pi's resource discovery off; keep it that way.
+  settings and with Pi's resource discovery off; keep it that way. What an Agent is told is
+  Bazilion's from its first word (`src/runtime/session/prompt.ts`), in place of Pi's own prompt:
+  Pi is given it as `systemPrompt`, with an empty `appendSystemPrompt`, because without either it
+  looks for `SYSTEM.md` or `APPEND_SYSTEM.md` in a project's `.pi/`. Every request carries the
+  prompt and the declared tools, so put nothing there that the turn's Agent has no use for, and
+  nothing that changes from one message to the next, which a provider's cache needs to find again.
 - Only the daemon imports daemon code at runtime. Exceptions: the CLI's offline commands
   (`backup restore`, `uninstall`), its updater and client, which read `daemon.pid` and
   `daemon.port` (`src/lib/daemon-liveness.ts`), its handling of the processes it starts and the
@@ -280,7 +285,9 @@ Daemon paths are again relative to `apps/daemon/`.
   `bazilion config set`, with the same check in both.
 - An Agent tool: a handler in `src/runtime/tools/`, added in `src/runtime/pi/tools.ts`. When it
   needs the daemon (the database, credentials, a long-lived resource), add a host in `src/lib/`,
-  an RPC method and the worker-side proxy.
+  an RPC method and the worker-side proxy. A browser tool waits for a conversation's first browser
+  call, which brings them all (`browserToolsOnUse` in `src/runtime/pi/tool-reach.ts`); only those
+  in `DECLARED_FIRST` (`src/runtime/tools/browser.ts`) are declared from the start.
 - A table or column: edit `src/core/db/schema.sql`, add the migration that makes the same change
   (keeping every row; a rebuilt table recreates its indexes), and update its repository in
   `src/core/repos/`.

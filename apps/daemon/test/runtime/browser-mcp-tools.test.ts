@@ -341,6 +341,11 @@ describe('the browser guide comes with the browser tools', () => {
       },
     })
     try {
+      // It comes with the conversation's first browser call (BAZ-144).
+      handle.session.setActiveToolsByName([
+        ...handle.session.getActiveToolNames(),
+        'browser_upload',
+      ])
       const upload = handle.session.agent.state.tools.find((tool) => tool.name === 'browser_upload')
       const result = await upload?.execute('call-1', { ref: 'e3', files: ['report.txt'] })
       expect(result?.content).toEqual([{ type: 'text', text: 'given' }])

@@ -142,15 +142,8 @@ describe('what a turn is given', () => {
   })
 
   test('each request starts with what the request before it sent, across turns and within one', async () => {
-    const bodies: Array<{ tools?: unknown; messages: unknown[] }> = []
-    const answers: Array<'tool' | 'text'> = []
-    mock = await startMockServer(async (request) => {
-      if (request.method === 'GET')
-        return Response.json({ object: 'list', data: [{ id: 'test-model', object: 'model' }] })
-      bodies.push((await request.json()) as (typeof bodies)[number])
-      return completion(answers.shift() ?? 'text')
-    })
-    const { options, agentDir, teamDir } = agentSetup({ LLAMACPP_URL: `${mock.url}/v1` })
+    const { bodies, answers, url } = await modelServer()
+    const { options, agentDir, teamDir } = agentSetup({ LLAMACPP_URL: url })
     const conversation = seedConversationTarget(join(agentDir, 'sessions'), teamDir)
     vi.useFakeTimers({ toFake: ['Date'] })
 
@@ -159,19 +152,14 @@ describe('what a turn is given', () => {
     await turn({ ...options, conversation }, 'Remind me to call Sam on Friday.')
     // In the evening two messages from teammates wait, and the Agent looks something up first.
     vi.setSystemTime(EVENING)
-    answers.push('tool', 'text')
+    answers.push({ call: 'memory_list' }, 'text')
     await turn({ ...options, conversation, quietMail: MAIL }, 'What is on today?')
     // The next day the inbox is read: the evening's note still comes from the file the same way.
     vi.setSystemTime(new Date(2026, 11, 5, 8, 0))
     await turn({ ...options, conversation }, 'Good morning.')
 
     expect(bodies).toHaveLength(4)
-    const [morning, evening, afterTool, nextDay] = bodies as [
-      (typeof bodies)[number],
-      (typeof bodies)[number],
-      (typeof bodies)[number],
-      (typeof bodies)[number],
-    ]
+    const [morning, evening, afterTool, nextDay] = bodies as [Body, Body, Body, Body]
     for (const [before, after] of [
       [morning, evening],
       [evening, afterTool],
@@ -217,7 +205,58 @@ describe('what a turn is given', () => {
       undefined,
     ])
   })
+
+  test('the first browser call adds tools after those there were, once in a conversation', async () => {
+    const { bodies, answers, url } = await modelServer()
+    const { options, agentDir, teamDir } = agentSetup({ LLAMACPP_URL: url })
+    const conversation = seedConversationTarget(join(agentDir, 'sessions'), teamDir)
+    const browserHost = {
+      invoke: async () => [{ type: 'text' as const, text: 'the page' }],
+      use: async (): Promise<never> => {
+        throw new Error('not called in this test')
+      },
+    }
+    answers.push({ call: 'browser_navigate', args: { url: 'https://example.com' } }, 'text')
+    await turn({ ...options, conversation, browserHost }, 'What is on example.com?')
+    await turn({ ...options, conversation, browserHost }, 'Thanks.')
+
+    const [before, after, next] = bodies as [Body, Body, Body]
+    expect(bodies).toHaveLength(3)
+    const had = before.tools ?? []
+    expect(after.tools?.length).toBe(had.length + 17)
+    expect(JSON.stringify(after.tools?.slice(0, had.length))).toBe(JSON.stringify(had))
+    expect(JSON.stringify(next.tools)).toBe(JSON.stringify(after.tools))
+    // The prompt says the same before and after: what came since is all that follows it.
+    for (const [earlier, later] of [
+      [before, after],
+      [after, next],
+    ] as const) {
+      expect(JSON.stringify(later.messages.slice(0, earlier.messages.length))).toBe(
+        JSON.stringify(earlier.messages),
+      )
+    }
+  })
 })
+
+interface Body {
+  tools?: unknown[]
+  messages: unknown[]
+}
+
+type Answer = 'text' | { call: string; args?: Record<string, unknown> }
+
+/** A llama.cpp server that keeps each request and answers them in order; text when none is left. */
+async function modelServer(): Promise<{ bodies: Body[]; answers: Answer[]; url: string }> {
+  const bodies: Body[] = []
+  const answers: Answer[] = []
+  mock = await startMockServer(async (request) => {
+    if (request.method === 'GET')
+      return Response.json({ object: 'list', data: [{ id: 'test-model', object: 'model' }] })
+    bodies.push((await request.json()) as Body)
+    return completion(answers.shift() ?? 'text')
+  })
+  return { bodies, answers, url: `${mock.url}/v1` }
+}
 
 async function turn(options: CreateBazilionSessionOptions, text: string): Promise<void> {
   const handle = await createBazilionSession(options)
@@ -374,8 +413,8 @@ function textOf(message: Extract<AgentMessage, { role: 'user' }>): string {
     : message.content.map((part) => (part.type === 'text' ? part.text : '')).join('')
 }
 
-/** A streamed chat completion, as llama-server sends one: a reply, or a call to memory_list. */
-function completion(kind: 'tool' | 'text'): Response {
+/** A streamed chat completion, as llama-server sends one: a reply, or a call to a tool. */
+function completion(answer: Answer): Response {
   const chunk = (delta: unknown, finish: string | null) =>
     `data: ${JSON.stringify({
       id: 'chatcmpl-fixture',
@@ -383,17 +422,18 @@ function completion(kind: 'tool' | 'text'): Response {
       choices: [{ index: 0, delta, finish_reason: finish }],
     })}\n\n`
   const body =
-    kind === 'tool'
-      ? [
+    answer === 'text'
+      ? [chunk({ role: 'assistant' }, null), chunk({ content: 'Noted.' }, null), chunk({}, 'stop')]
+      : [
           chunk({ role: 'assistant' }, null),
           chunk(
             {
               tool_calls: [
                 {
                   index: 0,
-                  id: 'call-memory',
+                  id: `call-${answer.call}`,
                   type: 'function',
-                  function: { name: 'memory_list', arguments: '{}' },
+                  function: { name: answer.call, arguments: JSON.stringify(answer.args ?? {}) },
                 },
               ],
             },
@@ -401,7 +441,6 @@ function completion(kind: 'tool' | 'text'): Response {
           ),
           chunk({}, 'tool_calls'),
         ]
-      : [chunk({ role: 'assistant' }, null), chunk({ content: 'Noted.' }, null), chunk({}, 'stop')]
   return new Response(`${body.join('')}data: [DONE]\n\n`, {
     headers: { 'content-type': 'text/event-stream' },
   })

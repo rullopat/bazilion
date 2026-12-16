@@ -1,8 +1,9 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, beforeEach, expect, test } from 'vitest'
+import { afterEach, beforeEach, describe, expect, test } from 'vitest'
 import {
+  filledIdentity,
   identityHasValues,
   loadIdentityFromFile,
   parseIdentityMarkdown,
@@ -109,5 +110,44 @@ test('a filled-in DEFAULT_IDENTITY (incl. avatar + creature) parses all fields',
     vibe: 'dry and precise',
     emoji: '🦊',
     avatar: 'https://example.com/sable.png',
+  })
+})
+
+describe('filledIdentity', () => {
+  test('a template nobody filled in holds nothing, whatever release wrote it', () => {
+    expect(filledIdentity(DEFAULT_IDENTITY)).toBeNull()
+    expect(filledIdentity(DEFAULT_IDENTITY.replaceAll('\n', '\r\n'))).toBeNull()
+    // The first releases' template: fields with nothing after them.
+    expect(
+      filledIdentity(
+        '# IDENTITY.md — Who Am I?\n\nFill this in during your first conversation. Make it yours.\n\n- **Name:**\n- **Vibe:**\n- **Emoji:**\n',
+      ),
+    ).toBeNull()
+    expect(filledIdentity('')).toBeNull()
+  })
+
+  test('a file filled in, or written freely, is given as it is', () => {
+    const own = '# Who I am\n\n- **Name:** Olive\n- **Vibe:** calm\n\nI keep the garden notes.\n'
+    expect(filledIdentity(own)).toBe(own.trim())
+    const prose = 'Olive, a gardener.\nFavourite words: compost, patience.'
+    expect(filledIdentity(prose)).toBe(prose)
+    // A field whose words stand under it keeps its name, and a title of the Agent's own says it.
+    const under = '**Vibe:**\nCalm, and slow to judge.\n\n**Emoji:**'
+    expect(filledIdentity(under)).toBe(under)
+    expect(filledIdentity('# Olive 🫒\n')).toBe('# Olive 🫒')
+  })
+
+  test('words written under a placeholder keep the name of their field', () => {
+    const vibe = '- **Vibe:** _(how do you come across? sharp? warm? chaotic? calm?)_'
+    const emoji = '- **Emoji:** _(your signature — pick one that feels right)_'
+    expect(
+      filledIdentity(`${vibe}\n  Calm, and slow to judge.\n${emoji}\n- **Name:** Olive\n`),
+    ).toBe('- **Vibe:**\n  Calm, and slow to judge.\n- **Name:** Olive')
+  })
+
+  test('words added beside fields still to be filled in stay', () => {
+    expect(filledIdentity(`${DEFAULT_IDENTITY}\nYou keep the garden notes.\n`)).toBe(
+      '# IDENTITY.md — Who Am I?\n\nYou keep the garden notes.',
+    )
   })
 })

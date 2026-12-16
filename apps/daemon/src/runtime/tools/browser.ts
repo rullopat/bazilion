@@ -10,6 +10,21 @@ import type { ToolHandler } from './types.ts'
 
 export const BROWSER_USE = 'browser_use'
 
+/** How the names of these tools, and of no other, start. */
+export const BROWSER_TOOL_PREFIX = 'browser_'
+
+export function isBrowserTool(name: string): boolean {
+  return name.startsWith(BROWSER_TOOL_PREFIX)
+}
+
+/**
+ * What a turn declares before its conversation has used the browser (BAZ-144): what opens a page,
+ * what reads the one left open, and the switch between browsers. The rest wait, so that a
+ * conversation that never browses does not carry them; `browserToolsOnUse` (pi/tool-reach.ts)
+ * brings them.
+ */
+const DECLARED_FIRST = new Set([BROWSER_USE, 'browser_navigate', 'browser_snapshot'])
+
 /**
  * The browser a conversation works in (BAZ-102): its latest switch with `browser_use` that went
  * through, otherwise the default. A move to the operator's Chrome counts only if they approved
@@ -93,7 +108,9 @@ export function browserTools(
     ...(use ? [use] : []),
     ...actionTools(host, agentId),
     ...(files ? [uploadTool(host, agentId, files)] : []),
-  ]
+  ].map((tool) =>
+    DECLARED_FIRST.has(tool.def.name) ? tool : { ...tool, reach: 'deferred' as const },
+  )
 }
 
 /** Why a file the Agent named is not given to the page, in its own words for the path. */
@@ -217,7 +234,7 @@ function actionTools(host: BrowserHost, agentId: string): ToolHandler[] {
     ),
     tool(
       'snapshot',
-      'Accessibility snapshot of the current page with [ref=eN] element refs. A long snapshot comes in pages: pass page to read the next one. Pass ref to snapshot a single element.',
+      'The page that is open, as an accessibility tree whose elements carry refs like [ref=e5] for the other browser tools to act on. Every action returns a fresh snapshot: take refs from the latest. A long one comes in pages: read on with page 2, 3 and so on before concluding. Pass ref to snapshot a single element.',
       {
         ref: REF,
         page: {
@@ -278,7 +295,7 @@ function actionTools(host: BrowserHost, agentId: string): ToolHandler[] {
     tool('go_back', 'Go back to the previous page. Returns a fresh snapshot.'),
     tool(
       'tabs',
-      'Manage tabs: op "list" shows open tabs with their ids; "new" opens a tab (optional url); "select" switches to a tab; "close" closes one.',
+      'Manage tabs: op "list" shows open tabs with their ids; "new" opens a tab (optional url); "select" switches to a tab; "close" closes one. A link that opens a new tab does not switch to it: list the tabs and select the new one.',
       {
         op: { type: 'string', enum: ['list', 'new', 'select', 'close'] },
         tabId: { type: 'string', description: 'Tab id from op "list", for select and close.' },
