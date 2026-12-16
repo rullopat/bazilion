@@ -44,5 +44,6 @@ sign-in and its installer assumed them. Here it installs and runs on Windows its
 
 - No background service and no start at login: Bazilion runs while its window is open.
 - The sign-in link is a command's argument, which other users of the computer can read.
-- The Docker sandbox and the review of changes are untried on Windows.
+- No review of changes: its capture reaches a repository's files as Linux and macOS allow.
+- The Docker sandbox is untried on Windows.
 - Never run on a Windows computer of ours; outside the 1.x compatibility promise while in beta.

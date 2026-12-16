@@ -68,8 +68,9 @@ What the beta does not do yet:
   computer you share, sign in with the token instead (`bazilion token show-local`).
 - **Interrupt a background job.** A command an Agent left running can be stopped, but not sent
   Ctrl-C.
+- **Review changes.** The Changes view says that it does not review them on Windows yet.
 
-The Docker sandbox and the review of changes are untried on Windows. The beta is checked on
+The Docker sandbox is untried on Windows. The beta is checked on
 GitHub's Windows runners, and outside the promise of [compatibility](compatibility.md).
 
 ## The Bazilion app (macOS)

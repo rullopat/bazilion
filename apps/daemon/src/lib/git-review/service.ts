@@ -65,6 +65,13 @@ export async function withRepository<T>(
     if (!root) {
       throw new ReviewUnavailableError('not_repository', 'This Team is not a Git repository.')
     }
+    // The capture reaches the repository's files through what Linux and macOS give, not Windows.
+    if (process.platform === 'win32') {
+      throw new ReviewUnavailableError(
+        'unsupported_layout',
+        'Changes are not reviewed on Windows yet, while Bazilion is in beta there.',
+      )
+    }
     let captured: CapturedGit
     try {
       captured = await captureRepositoryGit(root)

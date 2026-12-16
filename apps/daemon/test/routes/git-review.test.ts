@@ -12,6 +12,9 @@ import { runGit } from '../fixtures/git.ts'
 
 // BAZ-042: Team-scoped review and file feedback routes.
 
+// Windows, in beta, reviews no changes (lib/git-review/service.ts): it says so, tried below.
+const posix = test.skipIf(process.platform === 'win32')
+
 let env: TestEnv
 vi.mock('../../src/lib/ctx.ts', () => ({
   getCtx: () => ({ db: env.db, paths: env.paths, authToken: 'test-only' }),
@@ -37,7 +40,7 @@ function repo(): void {
   git('commit', '-qm', 'base')
 }
 
-test('the review reports changes since the pinned baseline', async () => {
+posix('the review reports changes since the pinned baseline', async () => {
   repo()
   writeFileSync(join(teamDir(), 'app.txt'), 'one\ntwo\nthree\n')
   const response = await teamReviewRouter.request(`/${env.teamId}/review`)
@@ -54,7 +57,7 @@ test('the review reports changes since the pinned baseline', async () => {
   ])
 })
 
-test('patches are opt-in and bounded when requested', async () => {
+posix('patches are opt-in and bounded when requested', async () => {
   repo()
   writeFileSync(join(teamDir(), 'app.txt'), 'one\ntwo\nthree\n')
   const withPatches = await teamReviewRouter.request(`/${env.teamId}/review?patches=1`)
@@ -62,7 +65,7 @@ test('patches are opt-in and bounded when requested', async () => {
   expect(body.changes.changes[0]?.patch).toContain('+three')
 })
 
-test('an unusable base is refused with a machine-readable code', async () => {
+posix('an unusable base is refused with a machine-readable code', async () => {
   repo()
   const injected = await teamReviewRouter.request(
     `/${env.teamId}/review?base=${encodeURIComponent('--upload-pack=/tmp/evil')}`,
@@ -85,13 +88,29 @@ test('a Team that is not a repository says so instead of returning an empty revi
   })
 })
 
+test.runIf(process.platform === 'win32')(
+  'on Windows a repository says that its changes are not reviewed there yet',
+  async () => {
+    repo()
+    const response = await teamReviewRouter.request(`/${env.teamId}/review`)
+    expect(response.status).toBe(200)
+    expect(await response.json()).toEqual({
+      teamId: env.teamId,
+      unavailable: {
+        code: 'unsupported_layout',
+        message: 'Changes are not reviewed on Windows yet, while Bazilion is in beta there.',
+      },
+    })
+  },
+)
+
 test('an unknown Team is a 404, not a review of something else', async () => {
   const response = await teamReviewRouter.request('/missing-team/review')
   expect(response.status).toBe(404)
   expect(await response.json()).toEqual({ error: 'Team not found.' })
 })
 
-test('a single-file diff is fetched without paying for the rest', async () => {
+posix('a single-file diff is fetched without paying for the rest', async () => {
   repo()
   writeFileSync(join(teamDir(), 'app.txt'), 'one\ntwo\nthree\n')
   writeFileSync(join(teamDir(), 'other.txt'), 'new file\n')
@@ -106,7 +125,7 @@ test('a single-file diff is fetched without paying for the rest', async () => {
   expect(other?.patch).toBeNull()
 })
 
-test('an empty or over-long path parameter is refused', async () => {
+posix('an empty or over-long path parameter is refused', async () => {
   repo()
   const empty = await teamReviewRouter.request(`/${env.teamId}/review?patches=1&path=`)
   expect(empty.status).toBe(400)
@@ -116,7 +135,7 @@ test('an empty or over-long path parameter is refused', async () => {
   expect(long.status).toBe(400)
 })
 
-test('a new untracked file is shown as an added-file diff', async () => {
+posix('a new untracked file is shown as an added-file diff', async () => {
   repo()
   writeFileSync(join(teamDir(), 'notes.md'), 'first line\nsecond line\n')
   const response = await teamReviewRouter.request(
@@ -130,7 +149,7 @@ test('a new untracked file is shown as an added-file diff', async () => {
   expect(notes?.patch).toContain('+second line')
 })
 
-test('revision syntax works as a comparison base', async () => {
+posix('revision syntax works as a comparison base', async () => {
   repo()
   writeFileSync(join(teamDir(), 'app.txt'), 'one\ntwo\nthree\n')
   git('commit', '-qam', 'second')
@@ -160,24 +179,27 @@ function feedback(payload: unknown): Promise<Response> {
   )
 }
 
-test('feedback queues the file, its change, a diff excerpt and the note for an Agent', async () => {
-  repo()
-  const agentId = member()
-  writeFileSync(join(teamDir(), 'app.txt'), 'one\ntwo\nthree\n')
-  const response = await feedback({
-    agentId,
-    comments: [{ path: 'app.txt', note: 'please keep the ordering here' }],
-  })
-  expect(response.status).toBe(202)
-  const body = (await response.json()) as ReviewFeedbackResponse
-  expect(body.message).toContain('app.txt (modified since HEAD')
-  expect(body.message).toContain('please keep the ordering here')
-  expect(body.message).toContain('+three')
-  // The queued input is exactly the message the operator was shown.
-  expect(queue.get(env.db, agentId, body.item.id)?.text).toBe(body.message)
-})
+posix(
+  'feedback queues the file, its change, a diff excerpt and the note for an Agent',
+  async () => {
+    repo()
+    const agentId = member()
+    writeFileSync(join(teamDir(), 'app.txt'), 'one\ntwo\nthree\n')
+    const response = await feedback({
+      agentId,
+      comments: [{ path: 'app.txt', note: 'please keep the ordering here' }],
+    })
+    expect(response.status).toBe(202)
+    const body = (await response.json()) as ReviewFeedbackResponse
+    expect(body.message).toContain('app.txt (modified since HEAD')
+    expect(body.message).toContain('please keep the ordering here')
+    expect(body.message).toContain('+three')
+    // The queued input is exactly the message the operator was shown.
+    expect(queue.get(env.db, agentId, body.item.id)?.text).toBe(body.message)
+  },
+)
 
-test.each([
+posix.each([
   [
     'a path outside the change set',
     (agentId: string) => ({ agentId, comments: [{ path: 'not-changed.txt' }] }),
@@ -220,45 +242,48 @@ test.each([
   expect(queue.list(env.db, agentId).items).toEqual([])
 })
 
-test('a comment on a line carries the hunk around that line, and a review holds several', async () => {
-  repo()
-  const agentId = member()
-  // Two hunks: one at the top of the file, one far below.
-  const lines = Array.from({ length: 40 }, (_, index) => `line ${index + 1}`)
-  writeFileSync(join(teamDir(), 'app.txt'), `${lines.join('\n')}\n`)
-  git('commit', '-qam', 'forty lines')
-  lines[1] = 'line 2 changed'
-  lines[36] = 'line 37 changed'
-  writeFileSync(join(teamDir(), 'app.txt'), `${lines.join('\n')}\n`)
-  writeFileSync(join(teamDir(), 'notes.md'), 'hello\n')
+posix(
+  'a comment on a line carries the hunk around that line, and a review holds several',
+  async () => {
+    repo()
+    const agentId = member()
+    // Two hunks: one at the top of the file, one far below.
+    const lines = Array.from({ length: 40 }, (_, index) => `line ${index + 1}`)
+    writeFileSync(join(teamDir(), 'app.txt'), `${lines.join('\n')}\n`)
+    git('commit', '-qam', 'forty lines')
+    lines[1] = 'line 2 changed'
+    lines[36] = 'line 37 changed'
+    writeFileSync(join(teamDir(), 'app.txt'), `${lines.join('\n')}\n`)
+    writeFileSync(join(teamDir(), 'notes.md'), 'hello\n')
 
-  const single = await feedback({
-    agentId,
-    comments: [{ path: 'app.txt', line: 37, note: 'not this wording' }],
-  })
-  const one = (await single.json()) as ReviewFeedbackResponse
-  expect(one.message).toContain('Review feedback on app.txt, line 37 (modified since HEAD')
-  expect(one.message).toContain('+line 37 changed')
-  expect(one.message).not.toContain('+line 2 changed')
+    const single = await feedback({
+      agentId,
+      comments: [{ path: 'app.txt', line: 37, note: 'not this wording' }],
+    })
+    const one = (await single.json()) as ReviewFeedbackResponse
+    expect(one.message).toContain('Review feedback on app.txt, line 37 (modified since HEAD')
+    expect(one.message).toContain('+line 37 changed')
+    expect(one.message).not.toContain('+line 2 changed')
 
-  const several = await feedback({
-    agentId,
-    note: 'two things before we ship',
-    comments: [
-      { path: 'app.txt', line: 2, note: 'keep the old text' },
-      { path: 'notes.md', note: 'move this to the docs folder' },
-    ],
-  })
-  expect(several.status).toBe(202)
-  const review = (await several.json()) as ReviewFeedbackResponse
-  expect(review.message).toContain('Review feedback: 2 comments (since HEAD')
-  expect(review.message).toContain('two things before we ship')
-  expect(review.message).toContain('1. app.txt, line 2 (modified)')
-  expect(review.message).toContain('+line 2 changed')
-  expect(review.message).toContain('2. notes.md (untracked)')
-  // One review is one queued turn.
-  expect(queue.list(env.db, agentId).items).toHaveLength(2)
-})
+    const several = await feedback({
+      agentId,
+      note: 'two things before we ship',
+      comments: [
+        { path: 'app.txt', line: 2, note: 'keep the old text' },
+        { path: 'notes.md', note: 'move this to the docs folder' },
+      ],
+    })
+    expect(several.status).toBe(202)
+    const review = (await several.json()) as ReviewFeedbackResponse
+    expect(review.message).toContain('Review feedback: 2 comments (since HEAD')
+    expect(review.message).toContain('two things before we ship')
+    expect(review.message).toContain('1. app.txt, line 2 (modified)')
+    expect(review.message).toContain('+line 2 changed')
+    expect(review.message).toContain('2. notes.md (untracked)')
+    // One review is one queued turn.
+    expect(queue.list(env.db, agentId).items).toHaveLength(2)
+  },
+)
 
 /** A conversation of `agentId` whose transcript holds the given tool calls. */
 function conversationWith(
@@ -294,7 +319,7 @@ function conversationWith(
   return id
 }
 
-test('authors name the Agent whose file tool last wrote each changed path', async () => {
+posix('authors name the Agent whose file tool last wrote each changed path', async () => {
   repo()
   const first = member()
   createProfile(env.db, env.paths, { id: 'second-writer', defaultModel: 'lmstudio:test' })
