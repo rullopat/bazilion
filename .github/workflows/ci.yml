@@ -123,3 +123,32 @@ jobs:
         run: |
           (cd apps/cli && pnpm pack --pack-destination "$RUNNER_TEMP")
           bash scripts/install-check.sh "$RUNNER_TEMP"/bazilion-*.tgz
+
+  # Windows, in beta (0.95.0): the unit suite and the packed CLI on GitHub's Windows runner, the
+  # only Windows the changes are tried on.
+  windows:
+    name: Windows
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v6
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '26.12.1'
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - name: Unit suite
+        run: pnpm vitest run --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/unit.json"
+      - name: Failing test files
+        if: always()
+        run: node -e "const r=require(process.argv[1]);for(const f of r.testResults.filter(f=>f.status!=='passed'))console.log(f.name.replace(process.cwd(),''),f.assertionResults.filter(a=>a.status==='failed').length)" "$RUNNER_TEMP/unit.json"
+      - name: Pack and smoke-test the CLI
+        if: always()
+        run: |
+          (cd apps/cli && pnpm pack --pack-destination "$RUNNER_TEMP")
+          node scripts/pack-smoke.mjs "$RUNNER_TEMP"/bazilion-*.tgz
