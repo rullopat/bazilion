@@ -17,6 +17,7 @@ import { fileURLToPath } from 'node:url'
 import type { ChatFrame, CommandApproval } from '@bazilion/api-types'
 import { parseModelString } from '../../core/providers.ts'
 import { formatNativeModuleAbiMismatch } from '../../lib/native-module-error.ts'
+import { OWN_TREE, signalTree, WINDOWS } from '../../lib/process-tree.ts'
 import { refreshApiKeyForTurn } from './api-key-refresh.ts'
 import type {
   IpcReply,
@@ -102,11 +103,11 @@ async function* runWorker(run: WorkerRun): AsyncGenerator<WorkerFrame, void, voi
   const serializedInput = JSON.stringify(run.input)
   opts.signal?.throwIfAborted()
 
-  // Detached: the worker leads its own process group, so cancellation and the end of the turn
-  // reach the worker together with anything it started in that group.
+  // Its own process tree (lib/process-tree.ts), so cancellation and the end of the turn reach the
+  // worker together with anything it started.
   const child = spawn(process.execPath, workerSpawnArgs(workerEntry), {
     env: run.env,
-    detached: true,
+    ...OWN_TREE,
     stdio: ['pipe', 'pipe', 'pipe', 'ipc'],
   })
   const redact = (text: string): string => redactExactValues(text, secrets)
@@ -141,20 +142,19 @@ async function* runWorker(run: WorkerRun): AsyncGenerator<WorkerFrame, void, voi
 
   let killTimer: NodeJS.Timeout | undefined
   let exited = false
-  const signalGroup = (signal: NodeJS.Signals): boolean => {
-    if (!child.pid) return false
-    try {
-      process.kill(-child.pid, signal)
-      return true
-    } catch {
-      return false // the group is already gone
-    }
-  }
+  const signalGroup = (signal: NodeJS.Signals): boolean =>
+    child.pid ? signalTree(child.pid, signal) : false
   // SIGTERM lets the worker abort its session and exit; SIGKILL ends the group if it does not.
   // A delayed signal is safe only until the worker is reaped: until then its PID pins the group id.
+  // Windows has no SIGTERM to ask with: the worker stops as well when its IPC channel closes.
   const stopWorker = (): void => {
     ipcLifetime.abort()
-    if (exited || killTimer || !signalGroup('SIGTERM')) return
+    if (exited || killTimer) return
+    if (WINDOWS) {
+      try {
+        child.disconnect()
+      } catch {}
+    } else if (!signalGroup('SIGTERM')) return
     killTimer = setTimeout(() => signalGroup('SIGKILL'), KILL_GRACE_MS)
     killTimer.unref()
   }

@@ -114,7 +114,9 @@ Paths in this section are relative to `apps/daemon/`.
   settings and with Pi's resource discovery off; keep it that way.
 - Only the daemon imports daemon code at runtime. Exceptions: the CLI's offline commands
   (`backup restore`, `uninstall`), its updater and client, which read `daemon.pid` and
-  `daemon.port` (`src/lib/daemon-liveness.ts`), and the CLI tests. `daemon.pid` holds the PID
+  `daemon.port` (`src/lib/daemon-liveness.ts`), its handling of the processes it starts and the
+  browser it opens on Windows (`src/lib/process-tree.ts`, `src/lib/windows-opener.ts`), and the
+  CLI tests. `daemon.pid` holds the PID
   alone, as scripts that read it expect.
 - `src/core/db/schema.sql` is the whole schema, which a fresh home gets. Every change to it comes
   with a migration, `src/core/db/migrations/NNN-name.sql`, numbered after the last one, that turns
@@ -291,7 +293,9 @@ Daemon paths are again relative to `apps/daemon/`.
   what the CI workflow runs (lint, typecheck, the unit, browser and Docker suites, the build, the
   packed CLI's smoke test, the installer check) and posts a green `signoff` status on the commit.
   The CI workflow runs only when asked (`gh workflow run ci.yml --ref <branch>`), for what needs
-  GitHub's Linux runners: the picture comparison and the installer on Ubuntu. The Release
+  GitHub's runners: the picture comparison and the installer on Ubuntu, and Windows (the unit
+  suite, the packed CLI's smoke test and `scripts/install-check.ps1`), which nothing else tries:
+  ask for it when a change touches processes, paths or the Windows installer. The Release
   workflow still runs typecheck and the unit suite on Linux at every push to main.
 - `vitest.setup.ts` gives every test file a throwaway `BAZILION_HOME` under a temporary root that
   is removed after the run, and keeps the daemons tests boot from asking the npm registry for
@@ -304,8 +308,8 @@ Daemon paths are again relative to `apps/daemon/`.
 - Opt-in suite: `BAZILION_TEST_DOCKER=1` (Docker sandbox). On a Mac, Docker's VM mounts only the
   folders shared with it, which the system's temporary folder is not: `pnpm signoff` gives the
   suite a temporary folder in the checkout.
-- `scripts/install.sh` is the one-line installer that bazilion.com serves (copy it to the website
-  when it changes). `bash scripts/install-check.sh <packed .tgz>` runs it in a scratch HOME and
+- `scripts/install.sh` is the one-line installer that bazilion.com serves, `scripts/install.ps1`
+  its Windows counterpart (copy either to the website when it changes). `bash scripts/install-check.sh <packed .tgz>` runs it in a scratch HOME and
   checks the result, the Bazilion app on macOS included; `pnpm signoff` runs it, and CI on Linux. On
   a Mac you use, set `SKIP_OPENING_APP=1`: the app opens your browser, and its 127.0.0.1 session
   cookie would replace the one of your own Bazilion. It also updates the install as **Update
@@ -379,7 +383,15 @@ Daemon paths are again relative to `apps/daemon/`.
   home (asked for on 2026-11-27).
 - Every management feature ships in both the CLI and the web UI.
 - Linux first; macOS runs plain host execution, and `pnpm signoff` runs every suite and the
-  installer on a Mac too; Windows is unsupported.
+  installer on a Mac too. Windows is a beta from 0.95.0, native (not WSL), outside the
+  compatibility promise: Bazilion runs in a window there, with no background service and no
+  update from Setup, and Agents' commands run in Git for Windows' bash. A child process is
+  started in the tree of the one that starts it (`OWN_TREE` in `src/lib/process-tree.ts`), so
+  that Windows ends it with its parent, and a tree is ended with `taskkill /T`; a process that
+  must be asked to stop is started with an IPC channel, whose end is the request
+  (`askToStop`, `onAskedToStop`), since Windows has no signals to ask with. Names Windows keeps
+  for itself are refused there only (`src/core/windows-names.ts`), and a linked Team is a
+  junction, removed alone (`src/core/team/slot.ts`).
 - Docker is the only sandbox (`BAZILION_BASH_SANDBOX=off|docker`) and applies to every kind of
   turn.
 - Removed in the November 2026 cleanup and not to be reintroduced unless the owner asks: review

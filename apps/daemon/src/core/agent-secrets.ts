@@ -60,6 +60,32 @@ const PROCESS_NAMES = new Set([
   'DOCKER_TLS_VERIFY',
 ])
 
+/**
+ * The same on Windows, where a process also depends on where Windows is, its temporary folder and
+ * the user's folders, and Git Bash on MSYSTEM. Windows compares these names without case, and a
+ * secret's name is in capitals. Refused on Windows alone: elsewhere USERNAME or TEMP are names
+ * like any other.
+ */
+const WINDOWS_PROCESS_NAMES = new Set([
+  'SYSTEMROOT',
+  'SYSTEMDRIVE',
+  'WINDIR',
+  'COMSPEC',
+  'PATHEXT',
+  'TEMP',
+  'TMP',
+  'USERPROFILE',
+  'USERNAME',
+  'HOMEDRIVE',
+  'HOMEPATH',
+  'APPDATA',
+  'LOCALAPPDATA',
+  'PROGRAMDATA',
+  'PROGRAMFILES',
+  'PSMODULEPATH',
+  'MSYSTEM',
+])
+
 export function isAgentSecretKey(key: string): boolean {
   return key.startsWith(PREFIX)
 }
@@ -81,6 +107,7 @@ export function checkSecretName(raw: unknown): string {
     name.startsWith('DYLD_') ||
     name.startsWith('MCP_') ||
     PROCESS_NAMES.has(name) ||
+    (process.platform === 'win32' && WINDOWS_PROCESS_NAMES.has(name)) ||
     findFieldByEnvVar(name) ||
     providersUsingField(name).length > 0
   )

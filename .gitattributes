@@ -1,0 +1,3 @@
+# Text is checked out with LF line ends everywhere, Windows included: migrations are pinned by
+# their bytes, and the sources, tests and Biome expect LF.
+* text=auto eol=lf

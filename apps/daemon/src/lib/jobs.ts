@@ -25,7 +25,7 @@ import {
 import { join } from 'node:path'
 import { Transform } from 'node:stream'
 import type { Job, JobDetail } from '@bazilion/api-types'
-import { DEFAULT_MAX_BYTES, truncateTail } from '@earendil-works/pi-coding-agent'
+import { DEFAULT_MAX_BYTES, getShellConfig, truncateTail } from '@earendil-works/pi-coding-agent'
 import type { Paths } from '../core/index.ts'
 import {
   type DockerSandbox,
@@ -37,6 +37,7 @@ import {
 import type { JobHost, JobOutputResult } from '../runtime/worker/ipc-protocol.ts'
 import { ExactValueStreamRedactor } from '../runtime/worker/runtime.ts'
 import { signalLiveChange } from './live-signal.ts'
+import { OWN_TREE, signalTree, WINDOWS } from './process-tree.ts'
 import { queueWake } from './wakes.ts'
 
 /**
@@ -250,7 +251,12 @@ function finish(paths: Paths, id: string, agentId: string, exitCode: number | nu
   signalLiveChange()
 }
 
+/**
+ * When `pid` started, as `ps` says it, to tell it from a process that took its number since. On
+ * Windows a job ends with the daemon that started it (lib/process-tree.ts): none is left to tell.
+ */
 function processStartTime(pid: number): string | undefined {
+  if (WINDOWS) return undefined
   try {
     return execFileSync('ps', ['-o', 'lstart=', '-p', String(pid)], { encoding: 'utf8' }).trim()
   } catch {
@@ -351,15 +357,17 @@ export function startJob(turn: JobTurn, command: string): JobRecord {
       args.splice(1, 0, '--interactive')
       child = spawn('docker', args, {
         env: dockerSpawnEnv(sandbox),
-        detached: true,
+        ...OWN_TREE,
         stdio: 'pipe',
       })
       record = { ...base, cwd: sandbox.workdir, sandbox: 'docker', container }
     } else if (turn.host) {
-      child = spawn('/bin/bash', ['-c', command], {
+      // The bash that runs an Agent's commands: on Windows, Git for Windows' (Pi finds it).
+      const { shell, args } = WINDOWS ? getShellConfig() : { shell: '/bin/bash', args: ['-c'] }
+      child = spawn(shell, [...args, command], {
         cwd: turn.host.cwd,
         env: turn.host.env,
-        detached: true,
+        ...OWN_TREE,
         stdio: 'pipe',
       })
       record = { ...base, cwd: turn.host.cwd, sandbox: 'host' }
@@ -455,12 +463,7 @@ export async function stopJob(
 }
 
 function signalGroup(pid: number, signal: NodeJS.Signals): void {
-  if (pid <= 0) return
-  try {
-    process.kill(-pid, signal)
-  } catch {
-    // Already gone.
-  }
+  signalTree(pid, signal)
 }
 
 /** Unread output of a job, waiting up to `waitSeconds` for some, or for its end. */
@@ -515,6 +518,10 @@ export function createJobHost(turn: JobTurn): JobHost {
     output: ({ id, waitSeconds }, signal) => readOutput(paths, agentId, id, waitSeconds, signal),
     async input({ id, text, interrupt }) {
       const { record, entry } = running(paths, agentId, id)
+      // Windows has no SIGINT to send: what would interrupt a job there ends it.
+      if (interrupt && WINDOWS && !record.container) {
+        throw new Error(`On Windows job ${id} cannot be interrupted: stop it.`)
+      }
       if (text) {
         if (!entry.child.stdin?.writable) throw new Error(`Job ${id} does not read its input.`)
         entry.child.stdin.write(text)

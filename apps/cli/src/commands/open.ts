@@ -60,7 +60,9 @@ export const openCommand = defineCommand({
               ? ', or install the Bazilion app: `bazilion app install`'
               : process.platform === 'linux'
                 ? ', or have it run in the background: `bazilion service install`'
-                : ''
+                : process.platform === 'win32'
+                  ? ', or from the Start menu: Bazilion'
+                  : ''
           }.`,
         )
       }

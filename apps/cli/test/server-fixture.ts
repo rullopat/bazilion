@@ -1,5 +1,5 @@
 import { type ChildProcess, spawn } from 'node:child_process'
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -163,9 +163,13 @@ function resetHome(home: string): void {
   providerModelRepo.replace(db, 'ollama', ['test-model'])
   openConfig(db).set(COMMANDS_SETTING, 'off')
   // Wipe + re-create the teams directory and their memory so the auto-seeded slot is fresh.
-  for (const dir of [paths.teamsDir, paths.memoryDir]) {
-    removeUnderTheDaemon(dir)
-    mkdirSync(dir, { recursive: true })
+  removeUnderTheDaemon(paths.teamsDir)
+  mkdirSync(paths.teamsDir, { recursive: true })
+  // The daemon holds the memory search index open, which Windows does not let anyone remove (on
+  // Linux and macOS the daemon went on with the file it had open): it stays, the rest goes.
+  mkdirSync(paths.memoryDir, { recursive: true })
+  for (const entry of readdirSync(paths.memoryDir)) {
+    if (!entry.startsWith('.index.sqlite')) removeUnderTheDaemon(join(paths.memoryDir, entry))
   }
   registerTeam(db, { id: 'default', name: 'Default' }, paths)
   db.close()

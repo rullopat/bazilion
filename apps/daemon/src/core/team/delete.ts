@@ -1,11 +1,12 @@
 import { randomUUID } from 'node:crypto'
-import { existsSync, renameSync, rmSync } from 'node:fs'
+import { existsSync, renameSync } from 'node:fs'
 import type { BazilionDb } from '../db/client.ts'
 import { DomainError } from '../errors.ts'
 import type { Paths } from '../paths.ts'
 import * as agentRepo from '../repos/agents.ts'
 import * as resultRepo from '../repos/results.ts'
 import * as teamRepo from '../repos/teams.ts'
+import { removeSlot } from './slot.ts'
 
 export function deleteTeam(db: BazilionDb, paths: Paths, id: string): void {
   const g = teamRepo.get(db, id, paths)
@@ -34,9 +35,7 @@ export function deleteTeam(db: BazilionDb, paths: Paths, id: string): void {
     for (const { path, staged: to } of staged) if (existsSync(to)) renameSync(to, path)
     throw error
   }
-  for (const { staged: to } of staged) {
-    // For linked Teams this removes the renamed symlink only, never its target.
-    if (existsSync(to)) rmSync(to, { recursive: true, force: true })
-  }
+  // For linked Teams this removes the renamed link only, never its target.
+  for (const { staged: to } of staged) removeSlot(to)
   for (const result of results) resultRepo.removeFile(db, result)
 }

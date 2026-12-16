@@ -1,7 +1,8 @@
 import { execFileSync } from 'node:child_process'
 import { readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { makeHome } from '../core/paths.ts'
+import { WINDOWS } from './process-tree.ts'
 
 /** `<home>/daemon.pid` holds the PID of the daemon that owns the home, and nothing else. */
 export const DAEMON_PID_FILE = 'daemon.pid'
@@ -41,38 +42,58 @@ const ELAPSED_RESOLUTION_MS = 1_000
 /**
  * Whether the live process `pid` is not the daemon that wrote the pidfile but one that took its
  * number since: a daemon cut off by a power cut or a kill leaves its pidfile, and after a restart
- * of the computer its number belongs to anything. Only when both say so: the process started
- * after the pidfile was written, and it is no Bazilion. A clock moved forward could pass the
- * first test for a daemon that runs, never the second; when `ps` cannot tell, it is the daemon.
+ * of the computer its number belongs to anything. When it cannot be told, it is the daemon.
  */
 function reusedPid(pid: number, pidFile: string): boolean {
-  let written: number
-  let elapsed: string
-  let command: string
-  // Before `ps` answers: the process's start is counted back from when it was asked.
-  const now = Date.now()
   try {
-    written = statSync(pidFile).mtimeMs
-    // `-ww`: the whole command, never cut to a terminal's width.
-    const shown = execFileSync('ps', ['-ww', '-o', 'etime=', '-o', 'command=', '-p', String(pid)], {
-      encoding: 'utf8',
-      env: { ...process.env, LC_ALL: 'C' },
-      stdio: ['ignore', 'pipe', 'ignore'],
-    }).trim()
-    const parts = /^(\S+)\s+(.*)$/s.exec(shown)
-    if (!parts) return false
-    ;[, elapsed = '', command = ''] = parts
+    return WINDOWS ? !runsNode(pid) : startedAfter(pid, statSync(pidFile).mtimeMs)
   } catch {
     return false
   }
-  if (/bazilion/i.test(command)) return false
+}
+
+/**
+ * Linux and macOS, from `ps`: only when both say so. The process started after the pidfile was
+ * written, and it is no Bazilion. A clock moved forward could pass the first test for a daemon
+ * that runs, never the second.
+ */
+function startedAfter(pid: number, written: number): boolean {
+  // Before `ps` answers: the process's start is counted back from when it was asked.
+  const now = Date.now()
+  // `-ww`: the whole command, never cut to a terminal's width.
+  const shown = execFileSync('ps', ['-ww', '-o', 'etime=', '-o', 'command=', '-p', String(pid)], {
+    encoding: 'utf8',
+    env: { ...process.env, LC_ALL: 'C' },
+    stdio: ['ignore', 'pipe', 'ignore'],
+  }).trim()
+  const parts = /^(\S+)\s+(.*)$/s.exec(shown)
   // `[[dd-]hh:]mm:ss`
-  const time = /^(?:(\d+)-)?(?:(\d+):)?(\d+):(\d+)$/.exec(elapsed)
-  if (!time) return false
+  const time = /^(?:(\d+)-)?(?:(\d+):)?(\d+):(\d+)$/.exec(parts?.[1] ?? '')
+  if (!parts || !time || /bazilion/i.test(parts[2] ?? '')) return false
   const [, days = '0', hours = '0', minutes = '0', seconds = '0'] = time
   const ranMs =
     (((Number(days) * 24 + Number(hours)) * 60 + Number(minutes)) * 60 + Number(seconds)) * 1000
   return now - ranMs > written + ELAPSED_RESOLUTION_MS
+}
+
+/**
+ * Windows, from `tasklist`: whether the process is a Node.js, as the daemon always is. Asking
+ * Windows for its command line and start takes PowerShell, too slow for every CLI command; a
+ * number taken by another program, which is what a restart of the computer leaves, is told apart
+ * by its program alone.
+ */
+function runsNode(pid: number): boolean {
+  const tasklist = join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'tasklist.exe')
+  // `"node.exe","1234","Console","1","45,000 K"`
+  const shown = execFileSync(tasklist, ['/FI', `PID eq ${pid}`, '/FO', 'CSV', '/NH'], {
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'ignore'],
+    windowsHide: true,
+  })
+  const image = /^"([^"]+)","(\d+)"/m.exec(shown)
+  if (!image || Number(image[2]) !== pid) return true
+  const name = image[1]?.toLowerCase()
+  return name === 'node.exe' || name === basename(process.execPath).toLowerCase()
 }
 
 /** Offline commands (backup restore, uninstall) and a second daemon refuse a home in use. */

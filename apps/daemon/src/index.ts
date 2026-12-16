@@ -40,6 +40,7 @@ import { recoverJobs } from './lib/jobs.ts'
 import { recoverMedia } from './lib/media/background.ts'
 import { closeMemory, startMemory } from './lib/memory/service.ts'
 import { startNotifications } from './lib/notifications.ts'
+import { onAskedToStop } from './lib/process-tree.ts'
 import { startPushNotifier } from './lib/push/notifier.ts'
 import { startScheduledBackups } from './lib/scheduled-backup.ts'
 import { startScheduler } from './lib/scheduler.ts'
@@ -259,3 +260,5 @@ process.on('SIGINT', () => shutdown('SIGINT'))
 process.on('SIGTERM', () => shutdown('SIGTERM'))
 // The terminal that started it closed: stop as cleanly as for SIGTERM, pidfile included.
 process.on('SIGHUP', () => shutdown('SIGHUP'))
+// On Windows, where there is no SIGTERM, the dashboard asks the same through the IPC channel.
+onAskedToStop(() => shutdown('SIGTERM'))

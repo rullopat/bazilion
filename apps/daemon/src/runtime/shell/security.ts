@@ -20,6 +20,10 @@ const DOCKER_IMAGE_RE = /^[A-Za-z0-9][A-Za-z0-9._/:@-]*$/
 
 const SENSITIVE_HOME_PATH_RE =
   /(?:~(?:[A-Za-z0-9_-]+)?|\$(?:HOME|\{HOME\})|\/(?:home|Users)\/[^\s'"`;|&/]+|\/root)\/\.(?:ssh|aws|gnupg)(?:\/[^\s'"`;|&]*)?/gi
+// The same folders on Windows, as Git Bash there takes them: from a drive (`C:\Users\me`,
+// `C:/Users/me`) or from the user's profile (`$USERPROFILE`, `%USERPROFILE%`).
+const SENSITIVE_WINDOWS_HOME_PATH_RE =
+  /(?:\$(?:USERPROFILE|\{USERPROFILE\})|%USERPROFILE%|\b[A-Za-z]:[\\/]+Users[\\/]+[^\s'"`;|&\\/]+)[\\/]+\.(?:ssh|aws|gnupg)(?:[\\/][^\s'"`;|&]*)?/gi
 const SENSITIVE_FILE_RE =
   /(?:\bauth\.json\b|\bbazilion\.db\b|(?:^|[\s/'"=])\.env(?:\.[A-Za-z0-9_-]+)?(?=$|[\s/'"`;|&])|\/etc\/(?:shadow|sudoers)(?:\.d\/[^\s'"`;|&]+)?)/gim
 const SENSITIVE_ENV_RE =
@@ -81,18 +85,29 @@ function shellTokens(fragment: string): string[] {
   )
 }
 
+/** A path from a Windows drive (`C:\`, `C:/`, `C:`), which Git Bash on Windows also takes. */
+const DRIVE_PATH_RE = /^[A-Za-z]:/
+
+/** A path with `/` between its parts, and on Windows (`C:\…`) in lower case, as Windows compares. */
+function comparable(path: string): string {
+  return DRIVE_PATH_RE.test(path) ? path.replace(/\\/g, '/').toLowerCase() : path
+}
+
 function isBroadFilesystemTarget(rawTarget: string, workspace?: string): boolean {
   let target = rawTarget.replace(/[;,]+$/, '')
   // An absolute target can point outside the Team regardless of its top-level
-  // directory (/mnt, /srv, /data, custom mounts, ...), unless it lies inside the
+  // directory (/mnt, /srv, /data, custom mounts, C:\, ...), unless it lies inside the
   // workspace: there it is judged like the relative path it names. Relative
   // project-local targets such as ./dist stay below the approval threshold.
-  if (target.startsWith('/')) {
-    const normalized = posix.normalize(target).replace(/(.)\/+$/, '$1')
-    if (!workspace || !normalized.startsWith(`${workspace}/`)) return true
-    target = `./${normalized.slice(workspace.length + 1)}`
+  if (target.startsWith('/') || DRIVE_PATH_RE.test(target)) {
+    const normalized = posix.normalize(comparable(target)).replace(/(.)\/+$/, '$1')
+    const root = workspace === undefined ? undefined : comparable(workspace)
+    if (!root || !normalized.startsWith(`${root}/`)) return true
+    target = `./${normalized.slice(root.length + 1)}`
   }
-  return /^(?:\.|\.\/\*+|\*+|~(?:\/.*)?|\$(?:HOME|\{HOME\})(?:\/.*)?|\.\.(?:\/.*)?)$/.test(target)
+  return /^(?:\.|\.\/\*+|\*+|~(?:\/.*)?|\$(?:HOME|\{HOME\}|USERPROFILE|\{USERPROFILE\})(?:\/.*)?|%USERPROFILE%(?:[\\/].*)?|\.\.(?:\/.*)?)$/.test(
+    target,
+  )
 }
 
 function classifyBroadFilesystemOperations(
@@ -301,6 +316,14 @@ export function classifyBashCommand(command: string, workspace?: string): Comman
     risks,
     seen,
     SENSITIVE_HOME_PATH_RE,
+    'sensitive-path-read',
+    'Accesses a path that commonly contains credentials.',
+  )
+  addRegexRisks(
+    command,
+    risks,
+    seen,
+    SENSITIVE_WINDOWS_HOME_PATH_RE,
     'sensitive-path-read',
     'Accesses a path that commonly contains credentials.',
   )

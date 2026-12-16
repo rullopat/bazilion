@@ -71,7 +71,7 @@ jobs:
   macos:
     name: Tests on macOS
     runs-on: macos-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v6
       - uses: pnpm/action-setup@v6
@@ -129,7 +129,7 @@ jobs:
   windows:
     name: Windows
     runs-on: windows-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     defaults:
       run:
         shell: bash
@@ -152,3 +152,8 @@ jobs:
         run: |
           (cd apps/cli && pnpm pack --pack-destination "$RUNNER_TEMP")
           node scripts/pack-smoke.mjs "$RUNNER_TEMP"/bazilion-*.tgz
+      # The PowerShell installer on the packed package, as a new user with no Node runs it.
+      - name: Install with scripts/install.ps1 and check what it left
+        if: always()
+        shell: pwsh
+        run: ./scripts/install-check.ps1 (Get-Item "$env:RUNNER_TEMP/bazilion-*.tgz").FullName

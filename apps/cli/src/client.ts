@@ -38,7 +38,11 @@ export function loadClientConfig(): ClientConfig {
 /** What to say when no daemon of the home runs. */
 export function notRunning(home: string): string {
   return `Bazilion is not running on ${home}. Start it with \`bazilion dashboard\`${
-    process.platform === 'darwin' ? ' or the Bazilion app' : ''
+    process.platform === 'darwin'
+      ? ' or the Bazilion app'
+      : process.platform === 'win32'
+        ? ' or from the Start menu'
+        : ''
   }, or name a running one with BAZILION_SERVER.`
 }
 

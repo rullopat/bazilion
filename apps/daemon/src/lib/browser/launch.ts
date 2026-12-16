@@ -9,6 +9,7 @@ import { mkdirSync, readFileSync, readlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Readable, Writable } from 'node:stream'
 import type { Browser, BrowserContext, CDPSession, Page } from 'playwright'
+import { OWN_TREE, signalTree, WINDOWS } from '../process-tree.ts'
 import { type CdpBridge, startCdpBridge } from './cdp-bridge.ts'
 import { trackOpeners } from './openers.ts'
 
@@ -109,12 +110,44 @@ function launchArgs(opts: LaunchOptions): string[] {
   ]
 }
 
-/** PATH, locale, the profile's own HOME and, for a visible window, display access. */
+/**
+ * What Windows itself needs in a process's environment: where it is installed, the temporary
+ * folder, the user's folders. Chrome does not start without them.
+ */
+const WINDOWS_ENV = [
+  'SystemRoot',
+  'SystemDrive',
+  'windir',
+  'TEMP',
+  'TMP',
+  'USERPROFILE',
+  'LOCALAPPDATA',
+  'APPDATA',
+  'ProgramData',
+  'ProgramFiles',
+  'ProgramFiles(x86)',
+  'CommonProgramFiles',
+  'PATHEXT',
+  'ComSpec',
+  'NUMBER_OF_PROCESSORS',
+  'PROCESSOR_ARCHITECTURE',
+]
+
+/**
+ * PATH, locale, the profile's own HOME and, for a visible window, display access; on Windows,
+ * what Windows needs.
+ */
 function browserEnv(opts: LaunchOptions): Record<string, string> {
   const env: Record<string, string> = {
     PATH: process.env.PATH ?? '/usr/bin:/bin',
     HOME: join(opts.dir, 'home'),
     LANG: 'C.UTF-8',
+  }
+  if (WINDOWS) {
+    for (const key of WINDOWS_ENV) {
+      const value = process.env[key]
+      if (value) env[key] = value
+    }
   }
   if (!opts.headless) {
     for (const key of ['DISPLAY', 'XAUTHORITY', 'WAYLAND_DISPLAY', 'XDG_RUNTIME_DIR']) {
@@ -128,11 +161,7 @@ function browserEnv(opts: LaunchOptions): Record<string, string> {
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
 
 function signalGroup(pid: number, signal: NodeJS.Signals): void {
-  try {
-    process.kill(-pid, signal)
-  } catch {
-    // The group is gone.
-  }
+  signalTree(pid, signal)
 }
 
 function isAlive(pid: number): boolean {
@@ -220,11 +249,11 @@ export async function launchBrowser(opts: LaunchOptions): Promise<AgentBrowser> 
   await killOrphanBrowser(opts.dir)
   skipSessionRestore(userDataDir)
 
-  // Detached: the browser leads its own process group, helpers included. Besides stderr it gets
-  // the debugging pipe: it reads commands on descriptor 3 and answers on 4.
+  // Its own process tree (lib/process-tree.ts), helpers included. Besides stderr it gets the
+  // debugging pipe: it reads commands on descriptor 3 and answers on 4.
   const child = spawn(opts.executablePath, launchArgs(opts), {
     env: browserEnv(opts),
-    detached: true,
+    ...OWN_TREE,
     stdio: ['ignore', 'ignore', 'pipe', 'pipe', 'pipe'],
   })
   child.on('error', () => {})

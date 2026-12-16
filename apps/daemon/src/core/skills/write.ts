@@ -26,6 +26,7 @@ import type { Paths } from '../paths.ts'
 import * as agentRepo from '../repos/agents.ts'
 import * as profileRepo from '../repos/profiles.ts'
 import * as skillMetaRepo from '../repos/skillMeta.ts'
+import { windowsNameProblem } from '../windows-names.ts'
 import { parseSkillContent } from './parse.ts'
 import { scanSkillContent } from './scan.ts'
 
@@ -151,6 +152,9 @@ export function writeAgentSkill(
       'A skill name is lowercase letters and digits, with single hyphens between words: "deploy-the-site".',
     )
   }
+  // It names a folder in the home.
+  const problem = windowsNameProblem(name)
+  if (problem) throw new DomainError(400, `A skill cannot be named ${name}: ${problem}.`)
   if (!description) throw new DomainError(400, 'A skill needs a description: when to use it.')
   if (!input.body.trim()) throw new DomainError(400, 'A skill needs a body: how to do it.')
   if (CONTROL_CHARACTER.test(input.description) || CONTROL_CHARACTER.test(input.body)) {

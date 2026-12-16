@@ -23,7 +23,8 @@ where commands run, which a new installation is asked on its first-run page.
   user of the computer could read: on a Mac the system is told to open it; on Linux the browser
   is started with a local address that gives the link once, and only to a connection the
   kernel says is yours (a program of yours that connects for other users, such as a proxy
-  without a password, would pass it on).
+  without a password, would pass it on). Windows, in beta, hands the browser the link as an
+  argument: on a computer you share there, sign in with the token instead.
 - **Every token has full access.** There are no partial rights: whoever signs in can do what you
   can, running commands through an Agent included. Give each other device a token of its own, so
   that it can be revoked alone. The CLI, `bazilion open` and `bazilion dashboard` send the token

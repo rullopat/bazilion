@@ -141,6 +141,14 @@ test('a timed-out or failed web login names its cause', () => {
 
 test('the sign-in page opener on macOS does not depend on PATH', () => {
   // A terminal app can put its own `open` first on PATH and keep the page in a built-in browser.
-  expect(openAICodexBrowserCommand('darwin')).toBe('/usr/bin/open')
-  expect(openAICodexBrowserCommand('linux')).toBe('xdg-open')
+  const url = 'https://auth.example/sign-in?a=1&b=2'
+  expect(openAICodexBrowserCommand(url, 'darwin')).toEqual({
+    command: '/usr/bin/open',
+    args: [url],
+  })
+  expect(openAICodexBrowserCommand(url, 'linux')).toEqual({ command: 'xdg-open', args: [url] })
+  // Windows' own opener, the address one argument as it is.
+  const windows = openAICodexBrowserCommand(url, 'win32')
+  expect(windows.command).toMatch(/rundll32\.exe$/)
+  expect(windows.args).toEqual(['url.dll,FileProtocolHandler', url])
 })

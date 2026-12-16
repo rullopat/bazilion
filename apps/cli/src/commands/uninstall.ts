@@ -3,6 +3,7 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { UPDATE_FILE } from '@bazilion/api-types'
 import { defineCommand } from 'citty'
+import { removeTeamsDir } from '../../../daemon/src/core/team/slot.ts'
 import {
   assertDaemonStopped,
   DAEMON_PID_FILE,
@@ -92,9 +93,10 @@ export const uninstallCommand = defineCommand({
     if (!(await askFirst(args.yes, `delete ${scope}?`))) return console.log('nothing was changed')
     // Again: a daemon may have started while the question was open.
     assertDaemonStopped(home)
-    // Linked Team slots are symlinks: rmSync unlinks them and never touches their targets.
     for (const entry of args.all ? ALL_ENTRIES : RESET_ENTRIES) {
-      rmSync(join(home, entry), { recursive: true, force: true })
+      // Linked Teams' folders are links: each goes alone, never what it leads to.
+      if (entry === 'teams') removeTeamsDir(join(home, entry))
+      else rmSync(join(home, entry), { recursive: true, force: true })
     }
     if (!args.all) {
       console.log(`reset ${home}; installed skills are kept`)

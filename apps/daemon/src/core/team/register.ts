@@ -19,6 +19,7 @@ import type { Paths } from '../paths.ts'
 import { validateSlug } from '../profile/validate.ts'
 import * as teamRepo from '../repos/teams.ts'
 import { checkedTeamName, freeTeamName } from './name.ts'
+import { removeSlot } from './slot.ts'
 
 export interface RegisterTeamInput {
   /** Slug. Becomes the row id AND the directory name under `teams/`. */
@@ -72,7 +73,8 @@ export function registerTeam(db: BazilionDb, input: RegisterTeamInput, paths: Pa
     if (!statSync(target).isDirectory()) {
       throw new DomainError(400, `--link target is not a directory: ${target}`)
     }
-    symlinkSync(target, slot, 'dir')
+    // A junction on Windows, which needs no administrator (Linux and macOS make a plain link).
+    symlinkSync(target, slot, 'junction')
   } else {
     mkdirSync(slot, { recursive: true })
   }
@@ -95,9 +97,8 @@ export function registerTeam(db: BazilionDb, input: RegisterTeamInput, paths: Pa
       )
     })()
   } catch (error) {
-    // Remove only the canonical slot. For linked Teams rmSync removes the
-    // symlink itself and never touches its target.
-    rmSync(slot, { recursive: true, force: true })
+    // Remove only the canonical slot: for linked Teams the link itself, never its target.
+    removeSlot(slot)
     rmSync(memory, { recursive: true, force: true })
     throw error
   }

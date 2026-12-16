@@ -186,5 +186,7 @@ token over IPC.
   ([compatibility](compatibility.md)); the CLI is what scripts rely on.
 - Native mobile apps: phones use the web UI through the private gateway, on the home screen and
   with notifications ([phone and tablet](phone.md)).
-- Windows. Bazilion is developed on Linux and tested on Linux and macOS (the Docker sandbox on
-  Linux only).
+- Windows beyond a beta. Bazilion is developed on Linux and tested on Linux and macOS (the Docker
+  sandbox on Linux only); on Windows, in beta, it runs in a window of its own, with no background
+  service and no update from Setup, and is checked on GitHub's Windows runners
+  ([installing](install.md#windows-beta)).
