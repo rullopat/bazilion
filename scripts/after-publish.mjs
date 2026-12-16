@@ -12,7 +12,11 @@
 // this checkout's version. `checks.mjs` is what this one release says it does, written for it and
 // kept out of the repository: its default export is called with the running release, and its
 // `before` export, if it has one, with the previous release before it updates, for what the update
-// is to carry over (see `checks` below).
+// is to carry over (see `checks` below). Its `prepare` export, if it has one, is called with the
+// scratch home before the previous release first starts: from 0.94.0 on, a home downloads its
+// embedding model from Hugging Face at its first start, and `prepare` can put the model in the
+// home's `models/` first. Without it the releases search memory by words, as the browser tests'
+// do, so that the registry stays all this reaches outside this computer.
 //
 // Nothing here uses your Bazilion's ports or home: every call names its server and its home.
 
@@ -33,6 +37,7 @@ if (!from || !to || (ownChecks && !existsSync(ownChecks))) {
   console.error('usage: node scripts/after-publish.mjs <from> <to> [checks.mjs]')
   process.exit(2)
 }
+const checks = ownChecks ? await import(pathToFileURL(resolve(ownChecks)).href) : undefined
 
 const REPLY = 'after-publish reply'
 const scratch = mkdtempSync(join(tmpdir(), 'bazilion-after-publish-'))
@@ -214,6 +219,8 @@ function startDashboard(root) {
         BAZILION_HOME: home,
         LMSTUDIO_URL: `http://127.0.0.1:${model.address().port}/v1`,
         BAZILION_SCHEDULER: 'off',
+        // No model to download unless the checks put one in the home (see the top).
+        ...(checks?.prepare ? {} : { BAZILION_MEMORY_SEARCH: 'keywords' }),
       },
       stdio: ['ignore', 'pipe', 'pipe'],
       detached: true,
@@ -396,6 +403,12 @@ try {
   }
   check(`the installed release is ${from}`, (await cli(prefix, '--version')).trim() === from)
 
+  if (checks?.prepare) {
+    step(`what the scratch home holds before ${from} first starts (${ownChecks})`)
+    mkdirSync(home, { mode: 0o700 })
+    await checks.prepare({ from, to, check, note, home, scratch })
+  }
+
   step(`${from} as a dashboard on ports ${daemonPort} and ${webPort}, with a scratch home`)
   running = startDashboard(prefix)
   await until(`${from} answers`, answers, 90)
@@ -414,7 +427,6 @@ try {
     replies.join('\n'),
   )
   const schemaBefore = schemaVersion()
-  const checks = ownChecks ? await import(pathToFileURL(resolve(ownChecks)).href) : undefined
 
   if (checks?.before) {
     step(`what ${from} leaves for ${to} to carry over (${ownChecks})`)

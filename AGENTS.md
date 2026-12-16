@@ -352,7 +352,11 @@ Daemon paths are again relative to `apps/daemon/`.
   installing the tree the shrinkwrap names; the new one then answers a turn and prints nothing for readers that leave or for a daemon
   that stops, and the previous release opens the home again when the schema is the same.
   `checks.mjs` is what that one release says it does: written for it, and not kept here; its
-  `before` export runs on the previous release before the update, for what the update carries over.
+  `before` export runs on the previous release before the update, for what the update carries over,
+  and its `prepare` export on the scratch home before the previous release first starts. From
+  0.94.0 on a home downloads its embedding model at its first start: `prepare` can put the model
+  in `models/` first, and without it the releases search memory by words, so that the registry
+  stays all the run reaches.
 
 ## Conventions
 
