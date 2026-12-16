@@ -28,6 +28,9 @@ beforeEach(() => {
 afterEach(async () => {
   try {
     const { getCtx } = await import('../../src/lib/ctx.ts')
+    const { closeMemory } = await import('../../src/lib/memory/service.ts')
+    // Windows removes no file that is still open: the memory index first, then the database.
+    await closeMemory(getCtx().db)
     getCtx().db.close()
   } catch {}
   if (oldHome === undefined) delete process.env.BAZILION_HOME

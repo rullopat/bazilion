@@ -341,7 +341,8 @@ test('wakes nothing will make a turn of do not hold an update', async () => {
   expect(restart).toHaveBeenCalledTimes(1)
 })
 
-test.skipIf(process.getuid?.() === 0)(
+// Windows keeps no modes to take a folder's rights away with.
+test.skipIf(process.getuid?.() === 0 || process.platform === 'win32')(
   'a request that cannot be written updates nothing, and the update can be asked for again',
   async () => {
     vi.stubEnv('BAZILION_UPDATER', IN_PLACE)

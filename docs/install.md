@@ -32,6 +32,49 @@ instead of opening it), and `BAZILION_PACKAGE` (a package file to install, for t
 With Node.js 26.12.1 or a later 26.x already installed, `npm install -g bazilion` works as well;
 `bazilion app install` then gives that install the app.
 
+## Windows (beta)
+
+In PowerShell (type "PowerShell" in the Start menu), paste:
+
+```powershell
+powershell -c "irm https://bazilion.com/install.ps1 | iex"
+```
+
+It needs nothing installed first, and asks for no administrator rights. The script is
+[`scripts/install.ps1`](../scripts/install.ps1); the website serves a copy.
+
+- **Node.js**: its own copy of Node.js 26.12.1, downloaded from nodejs.org and checked against
+  its published checksums, in `%LOCALAPPDATA%\Bazilion\node`. Any other Node is left alone.
+- **Bazilion**: the npm package, installed by that Node into `%LOCALAPPDATA%\Bazilion`, with a
+  `bazilion` command in `%LOCALAPPDATA%\Bazilion\bin`, added to your own `PATH` (new terminal
+  windows find it).
+- **Bazilion in the Start menu**: it starts Bazilion in a window of its own and opens the web UI
+  in your browser, signed in. The installer starts it once. Your data is in
+  `%USERPROFILE%\.bazilion`.
+
+Agents run their commands in Git for Windows' bash, which the installer does not bring: install
+[Git for Windows](https://git-scm.com/download/win) first, or Agents cannot run commands. The
+settings are those of the one-line installer, set in PowerShell before the line
+(`$env:BAZILION_PORT = '8080'`), and `BAZILION_NO_START=1` installs without starting Bazilion.
+
+What the beta does not do yet:
+
+- **Run in the background.** Bazilion runs while its window is open, and closing the window stops
+  it, with whatever its Agents were doing. It does not start by itself when you log in.
+- **Update itself.** Setup → System says when a release is out: close Bazilion's window, run the
+  line again, and start it from the Start menu.
+- **Keep the sign-in link out of sight.** The browser is handed the link as the argument of a
+  command, which other users of the computer could read in the two minutes it works. On a
+  computer you share, sign in with the token instead (`bazilion token show-local`).
+- **Interrupt a background job.** A command an Agent left running can be stopped, but not sent
+  Ctrl-C.
+- **Review changes.** The Changes view says that it does not review them on Windows yet.
+- **Run commands in Docker.** Commands run on the computer, as you: the first run and Setup →
+  Tools offer no Docker container there.
+
+The beta is checked on GitHub's Windows runners, and outside the promise of
+[compatibility](compatibility.md).
+
 ## The Bazilion app (macOS)
 
 `bazilion app install` makes two things, both running this very install of Bazilion:
@@ -110,6 +153,17 @@ it, and that you sign in with the token.
 ~/.local/bin/bazilion uninstall --all      # your data in ~/.bazilion, after asking
 rm -rf ~/.local/share/bazilion ~/.local/bin/bazilion
 ```
+
+On Windows, close Bazilion's window first, then in PowerShell:
+
+```powershell
+bazilion uninstall --all                   # your data in %USERPROFILE%\.bazilion, after asking
+Remove-Item -Recurse "$env:LOCALAPPDATA\Bazilion"
+Remove-Item "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Bazilion.lnk"
+```
+
+and remove `%LOCALAPPDATA%\Bazilion\bin` from your `PATH` (Settings, "Edit environment variables
+for your account").
 
 `bazilion uninstall` refuses while the Bazilion app's service, or the Linux service, is
 installed, since the service would start Bazilion again. If you added Bazilion's extension to

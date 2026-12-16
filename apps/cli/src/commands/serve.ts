@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { DEFAULT_DAEMON_PORT } from '@bazilion/api-types'
 import { defineCommand } from 'citty'
+import { ASKABLE_STDIO, askToStop } from '../../../daemon/src/lib/process-tree.ts'
 import { describeInstall, updaterFor } from '../update.ts'
 
 // A published build has dist/daemon.js beside dist/cli.js; a source checkout runs the .ts entry.
@@ -44,8 +45,9 @@ export const serveCommand = defineCommand({
     console.log("web UI: run 'bazilion dashboard' (it reuses this daemon)")
 
     // The daemon prints its own startup log and handles SIGINT/SIGTERM; Ctrl+C reaches it
-    // through the foreground process group, so this process only forwards SIGTERM and waits.
-    const proc = spawn(process.execPath, nodeArgs(daemonEntry), { env, stdio: 'inherit' })
+    // through the foreground process group (on Windows, the console), so this process only
+    // forwards SIGTERM and waits.
+    const proc = spawn(process.execPath, nodeArgs(daemonEntry), { env, stdio: ASKABLE_STDIO })
     let signalled = false
     process.on('SIGINT', () => {
       signalled = true
@@ -53,7 +55,7 @@ export const serveCommand = defineCommand({
     for (const signal of ['SIGTERM', 'SIGHUP'] as const) {
       process.on(signal, () => {
         signalled = true
-        proc.kill('SIGTERM')
+        askToStop(proc)
       })
     }
     await new Promise<void>((resolve, reject) => {

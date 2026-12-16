@@ -35,6 +35,12 @@ describe('classifyBashCommand', () => {
     ['printf "%s" "$OPENAI_API_KEY"', 'OPENAI_API_KEY'],
     ['printf "%s" "$OPENAI_CODEX_OAUTH"', 'OPENAI_CODEX_OAUTH'],
     ['cat /etc/shadow', '/etc/shadow'],
+    // Windows, as Git Bash there takes its paths.
+    ['cat C:/Users/alice/.ssh/id_rsa', 'C:/Users/alice/.ssh/id_rsa'],
+    ['cat "C:\\Users\\alice\\.aws\\credentials"', 'C:\\Users\\alice\\.aws\\credentials'],
+    ['cat "$USERPROFILE/.ssh/id_ed25519"', '$USERPROFILE/.ssh/id_ed25519'],
+    ['cat /c/Users/alice/.gnupg/pubring.kbx', '/Users/alice/.gnupg'],
+    ['cat C:\\work\\shop\\.env', '.env'],
   ])('classifies a sensitive path or credential read: %s', (command, expectedMatch) => {
     const risk = classifyBashCommand(command).find((item) => item.code === 'sensitive-path-read')
     expect(risk).toBeDefined()
@@ -54,6 +60,11 @@ describe('classifyBashCommand', () => {
     'chmod -R 700 /mnt/private',
     'chown --recursive root /workspace',
     'chown -R root /srv/app',
+    'rm -rf C:/',
+    'rm -rf "C:\\Users"',
+    'rm -rf D:/data',
+    'rm -rf "$USERPROFILE"',
+    'find c:/projects -delete',
   ])('classifies a broad destructive operation: %s', (command) => {
     expect(riskCodes(command)).toContain('broad-destructive-operation')
   })
@@ -94,6 +105,20 @@ describe('classifyBashCommand', () => {
     expect(riskCodes(command)).toContain('privilege-or-credential-access')
   })
 
+  test('a Windows path inside the workspace is judged as the relative path it names', () => {
+    const workspace = 'C:\\Users\\me\\.bazilion\\teams\\kitchen'
+    const broad = (command: string) =>
+      classifyBashCommand(command, workspace).some(
+        (risk) => risk.code === 'broad-destructive-operation',
+      )
+    // Windows compares paths without case, with either separator.
+    expect(broad('rm -rf C:/Users/me/.bazilion/teams/kitchen/dist')).toBe(false)
+    expect(broad('rm -rf "c:\\users\\ME\\.bazilion\\teams\\kitchen\\dist"')).toBe(false)
+    expect(broad('rm -rf C:/Users/me/.bazilion/teams/kitchen')).toBe(true)
+    expect(broad('rm -rf C:/Users/me/.bazilion/teams/kitchen/../garden')).toBe(true)
+    expect(broad('rm -rf C:/Users/me/.bazilion/teams/kitchen/*')).toBe(true)
+  })
+
   test('returns risks in source order with spans into the original command', () => {
     const command = 'echo ready; cat ~/.ssh/id_rsa; sudo true'
     const risks = classifyBashCommand(command)
@@ -119,19 +144,23 @@ describe('resolveShellSecurityConfig', () => {
     expect(DEFAULT_BASH_SANDBOX_IMAGE).toBe('debian:bookworm-slim')
   })
 
-  test('parses dangerous approval, Docker mode and a custom image', () => {
-    expect(
-      resolveShellSecurityConfig({
-        BAZILION_BASH_APPROVAL: 'ask',
-        BAZILION_BASH_SANDBOX: 'docker',
-        BAZILION_BASH_SANDBOX_IMAGE: 'registry.example.com:5000/bazilion/bash@sha256:abc123',
-      }),
-    ).toEqual({
-      sandboxMode: 'docker',
-      approvalMode: 'ask',
-      sandboxImage: 'registry.example.com:5000/bazilion/bash@sha256:abc123',
-    })
-  })
+  // Not on Windows: the Docker sandbox is not offered there.
+  test.skipIf(process.platform === 'win32')(
+    'parses dangerous approval, Docker mode and a custom image',
+    () => {
+      expect(
+        resolveShellSecurityConfig({
+          BAZILION_BASH_APPROVAL: 'ask',
+          BAZILION_BASH_SANDBOX: 'docker',
+          BAZILION_BASH_SANDBOX_IMAGE: 'registry.example.com:5000/bazilion/bash@sha256:abc123',
+        }),
+      ).toEqual({
+        sandboxMode: 'docker',
+        approvalMode: 'ask',
+        sandboxImage: 'registry.example.com:5000/bazilion/bash@sha256:abc123',
+      })
+    },
+  )
 
   test.each([
     [{ BAZILION_BASH_APPROVAL: 'true' }, /must be "off", "ask" or "review"/],

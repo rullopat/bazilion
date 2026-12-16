@@ -322,23 +322,27 @@ test('a stdio server gets only the supplied environment; closing is graceful, th
   }
 })
 
-test('a stdio server that dies takes the rest of its process group with it', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'baz-mcp-stdio-'))
-  dirs.push(dir)
-  const pidFile = join(dir, 'descendant.pid')
-  const server = stdioServer('stdio_died', [pidFile])
-  const parts = await callMcpTool(server, 'foo', {}, { connect: () => ({ env: {} }) })
-  const leader = JSON.parse(parts[0]?.type === 'text' ? parts[0].text : '{}').pid as number
-  // This descendant ignores SIGTERM and holds none of the server's pipes.
-  const descendant = Number(readFileSync(pidFile, 'utf8'))
-  try {
-    process.kill(leader, 'SIGKILL')
-    await vi.waitFor(() => expect(alive(descendant)).toBe(false), { timeout: 4000 })
-    expect(resources().mcp.has(server.id)).toBe(false)
-  } finally {
-    if (alive(descendant)) process.kill(descendant, 'SIGKILL')
-  }
-})
+// Not on Windows: Windows has no process groups.
+test.skipIf(process.platform === 'win32')(
+  'a stdio server that dies takes the rest of its process group with it',
+  async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'baz-mcp-stdio-'))
+    dirs.push(dir)
+    const pidFile = join(dir, 'descendant.pid')
+    const server = stdioServer('stdio_died', [pidFile])
+    const parts = await callMcpTool(server, 'foo', {}, { connect: () => ({ env: {} }) })
+    const leader = JSON.parse(parts[0]?.type === 'text' ? parts[0].text : '{}').pid as number
+    // This descendant ignores SIGTERM and holds none of the server's pipes.
+    const descendant = Number(readFileSync(pidFile, 'utf8'))
+    try {
+      process.kill(leader, 'SIGKILL')
+      await vi.waitFor(() => expect(alive(descendant)).toBe(false), { timeout: 4000 })
+      expect(resources().mcp.has(server.id)).toBe(false)
+    } finally {
+      if (alive(descendant)) process.kill(descendant, 'SIGKILL')
+    }
+  },
+)
 
 test('a stdio server that exits is started again on next use', async () => {
   const server = stdioServer('stdio_crash')
@@ -355,7 +359,7 @@ test('a stdio server that exits is started again on next use', async () => {
 test('a stdio server that cannot start reports why', async () => {
   const server: McpServerConfig = { ...stdioServer('stdio_missing'), command: '/nonexistent/mcp' }
   await expect(listMcpTools(server, () => ({ env: {} }))).rejects.toThrow(
-    /MCP server stdio_missing failed to start: .*ENOENT/,
+    /MCP server stdio_missing failed to start: [\s\S]*(ENOENT|cannot find the path)/,
   )
   expect(resources().mcp.has(server.id)).toBe(false)
 })

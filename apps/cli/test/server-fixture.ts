@@ -1,5 +1,5 @@
 import { type ChildProcess, spawn } from 'node:child_process'
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -14,6 +14,7 @@ import {
   resolvePaths,
   webTokenRepo,
 } from '../../daemon/src/core/index.ts'
+import { askToStop } from '../../daemon/src/lib/process-tree.ts'
 import { type CliResult, runCli } from './helpers.ts'
 
 // Tests boot the standalone daemon (apps/daemon/src/index.ts) — the
@@ -90,6 +91,8 @@ function initHome(options: TestServerFixtureOptions = {}): { home: string; token
   return { home, token: created.token }
 }
 
+const WINDOWS = process.platform === 'win32'
+
 /** Resolve with the URL the daemon prints once it is listening on its own port. */
 function waitForListening(proc: ChildProcess, timeoutMs = 20_000): Promise<string> {
   return new Promise<string>((resolve, reject) => {
@@ -163,9 +166,13 @@ function resetHome(home: string): void {
   providerModelRepo.replace(db, 'ollama', ['test-model'])
   openConfig(db).set(COMMANDS_SETTING, 'off')
   // Wipe + re-create the teams directory and their memory so the auto-seeded slot is fresh.
-  for (const dir of [paths.teamsDir, paths.memoryDir]) {
-    removeUnderTheDaemon(dir)
-    mkdirSync(dir, { recursive: true })
+  removeUnderTheDaemon(paths.teamsDir)
+  mkdirSync(paths.teamsDir, { recursive: true })
+  // The daemon holds the memory search index open, which Windows does not let anyone remove (on
+  // Linux and macOS the daemon went on with the file it had open): it stays, the rest goes.
+  mkdirSync(paths.memoryDir, { recursive: true })
+  for (const entry of readdirSync(paths.memoryDir)) {
+    if (!entry.startsWith('.index.sqlite')) removeUnderTheDaemon(join(paths.memoryDir, entry))
   }
   registerTeam(db, { id: 'default', name: 'Default' }, paths)
   db.close()
@@ -216,6 +223,8 @@ async function bootTestServer(
   preserveOnFailure = false,
 ): Promise<TestServer> {
   // BAZILION_DAEMON_PORT=0 lets the daemon pick its own port, so parallel fixtures never race for one.
+  // On Windows it is asked to stop as the dashboard asks it, over an IPC channel
+  // (daemon lib/process-tree.ts): Windows has no signal to ask with.
   const proc: ChildProcess = spawn('node', ['--import', 'tsx/esm', daemonEntry], {
     env: {
       ...process.env,
@@ -224,7 +233,7 @@ async function bootTestServer(
       BAZILION_DAEMON_HOST: '127.0.0.1',
       BAZILION_DAEMON_PORT: '0',
     },
-    stdio: ['ignore', 'pipe', 'ignore'],
+    stdio: WINDOWS ? ['ignore', 'pipe', 'ignore', 'ipc'] : ['ignore', 'pipe', 'ignore'],
   })
 
   const closed = new Promise<void>((resolve) => proc.once('close', () => resolve()))
@@ -258,7 +267,11 @@ async function bootTestServer(
       resetHome(home)
     },
     async stop(options = {}) {
-      if (proc.exitCode === null && proc.signalCode === null) proc.kill(options.signal ?? 'SIGTERM')
+      const signal = options.signal ?? 'SIGTERM'
+      if (proc.exitCode === null && proc.signalCode === null) {
+        if (signal === 'SIGTERM') askToStop(proc)
+        else proc.kill(signal)
+      }
       const timer = setTimeout(() => {
         if (proc.exitCode === null && proc.signalCode === null) proc.kill('SIGKILL')
       }, 5_000)

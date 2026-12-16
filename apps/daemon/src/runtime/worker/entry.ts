@@ -7,6 +7,7 @@ import type { AgentFile, ChatFrame, SessionEvent } from '@bazilion/api-types'
 import type { AssistantMessage } from '@earendil-works/pi-ai'
 import type { AgentSession } from '@earendil-works/pi-coding-agent'
 import { resolvePaths } from '../../core/index.ts'
+import { isStopRequest } from '../../lib/process-tree.ts'
 import { agentFilePlaces, namedFileFinder } from '../agent-files.ts'
 import type { MemoryBackend } from '../memory/types.ts'
 import {
@@ -294,6 +295,8 @@ async function main(): Promise<void> {
   let aborted = false
   let session: AgentSession | null = null
   const onSignal = (): void => {
+    // Asked more than one way (a signal, the channel's end, the daemon's request): once.
+    if (aborted) return
     aborted = true
     if (session) void session.abort()
     else {
@@ -306,6 +309,10 @@ async function main(): Promise<void> {
   // The daemon closed the IPC channel (it exited, or ended this turn): stop working, also when
   // that happened while this module was still loading.
   process.on('disconnect', onSignal)
+  // On Windows the daemon asks over the channel (lib/process-tree.ts).
+  process.on('message', (message) => {
+    if (isStopRequest(message)) onSignal()
+  })
   if (process.connected === false) onSignal()
 
   const input = await readInput()

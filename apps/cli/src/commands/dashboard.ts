@@ -5,6 +5,12 @@ import { join } from 'node:path'
 import { DEFAULT_DAEMON_PORT, DEFAULT_WEB_PORT, UPDATE_EXIT_CODE } from '@bazilion/api-types'
 import { defineCommand } from 'citty'
 import { runningDaemonPort } from '../../../daemon/src/lib/daemon-liveness.ts'
+import {
+  ASKABLE_STDIO,
+  askToStop,
+  OWN_TREE,
+  signalTree,
+} from '../../../daemon/src/lib/process-tree.ts'
 import pkg from '../../package.json' with { type: 'json' }
 import { resolveCliPaths } from '../paths.ts'
 import { openBrowser, signIn } from '../sign-in.ts'
@@ -135,7 +141,7 @@ function spawnProcess(label: string, entry: string, env: NodeJS.ProcessEnv): Chi
   }
   return spawn(process.execPath, nodeArgs(entry), {
     env,
-    stdio: 'inherit',
+    stdio: ASKABLE_STDIO,
   })
 }
 
@@ -223,19 +229,14 @@ export const dashboardCommand = defineCommand({
             // Its input is a pipe nothing is ever written to: it ends when this process does,
             // which is how the dashboard started here knows that nobody watches it any more.
             stdio: ['pipe', 'pipe', 'pipe'],
-            // A process group of its own: it, the daemon and the web UI it starts can then be
+            // A process tree of its own: it, the daemon and the web UI it starts can then be
             // told to stop, or ended, together.
-            detached: true,
+            ...OWN_TREE,
           },
         )
         const output = follow(child)
         const tell = (signal: NodeJS.Signals): void => {
-          if (child.pid === undefined) return
-          try {
-            process.kill(-child.pid, signal)
-          } catch {
-            // Nothing of it is left.
-          }
+          if (child.pid !== undefined) signalTree(child.pid, signal)
         }
         let notStarted = false
         /** Ends what does not stop by itself, with everything it started. */
@@ -367,7 +368,7 @@ export const dashboardCommand = defineCommand({
     const terminateChildren = (): void => {
       for (const child of children) {
         try {
-          child.kill('SIGTERM')
+          askToStop(child)
         } catch {}
       }
     }

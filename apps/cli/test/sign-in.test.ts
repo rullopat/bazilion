@@ -19,6 +19,9 @@ const me = process.getuid?.() ?? 0
 const soon = () => Date.now() + 60_000
 // Linux says whose a connection is; on a Mac the hand-off is told.
 const onLinux = process.platform === 'linux'
+// The browsers these tests start are shell scripts, and Windows hands a link to its own opener
+// (daemon lib/windows-opener.ts): what is tried here is Linux's and macOS's way.
+const posix = test.skipIf(process.platform === 'win32')
 const here = onLinux ? {} : { ownerOf: () => me }
 const hereInSource = onLinux ? '' : 'ownerOf: () => process.getuid(),'
 /** A command a test started writes its files a moment after it was started. */
@@ -218,7 +221,7 @@ test('a connection is looked for in both of the kernel’s tables, and one the k
   ).toBe(1000)
 })
 
-test('the hand-off gives the link once, to a connection of this user’s', async () => {
+posix('the hand-off gives the link once, to a connection of this user’s', async () => {
   let owner: number | null = me + 1
   const serving = await handOff(LINK, soon(), { ...here, ownerOf: () => owner })
   expect(serving.address).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/$/)
@@ -305,7 +308,7 @@ test.skipIf(!onLinux)(
   },
 )
 
-test('on a Mac the link is told to osascript, and is no argument of any command', async () => {
+posix('on a Mac the link is told to osascript, and is no argument of any command', async () => {
   const osascript = recorder('osascript')
   const opening = await openBrowser(
     { url: LINK, expiresAt: soon() },
@@ -347,7 +350,7 @@ test('on a Mac the link is told to osascript, and is no argument of any command'
   expect(() => unstarted.told()).toThrow(/ENOENT/)
 })
 
-test('on Linux the browser is started with the hand-off’s address, never the link', async () => {
+posix('on Linux the browser is started with the hand-off’s address, never the link', async () => {
   // Wherever the web UI listens: the hand-off is at this computer's own address.
   for (const link of [LINK, 'http://192.168.1.20:22945/api/login/link?code=the-one-time-code']) {
     const opener = recorder(`opener-${new URL(link).hostname}`)
@@ -371,187 +374,204 @@ test('on Linux the browser is started with the hand-off’s address, never the l
   }
 })
 
-test('the plain address says how opening it went too, and a link on a system that is neither is opened as it is', async () => {
-  const url = 'http://127.0.0.1:22945'
-  // `xdg-open` on a computer without a browser, for a home that gave no sign-in link: nothing
-  // was opened, and that is said.
-  const failing = recorder('opener-plain-failing', 3)
-  const failed = await openBrowser({ url }, { ...here, platform: 'linux', opener: failing.command })
-  expect(await failed.started).toBe('unopened')
-  expect(await failed.ended).toBe('unopened')
-
-  // A command that opens it and is the browser itself, running on: it is not waited for, and
-  // the browser that asks is what says it opened. It is sent on to the plain address.
-  const browser = recorder('opener-plain-browser', 0, 60)
-  const opening = await openBrowser(
-    { url },
-    { ...here, platform: 'linux', opener: browser.command },
-  )
-  const address = await vi.waitFor(() => {
-    const given = browser.args().trim()
-    expect(given).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/$/)
-    return given
-  }, patient)
-  expect(address).not.toBe(`${url}/`)
-  const sooner = await Promise.race([
-    opening.started,
-    new Promise((resolve) => setTimeout(() => resolve('not yet'), 300)),
-  ])
-  expect(sooner).toBe('not yet')
-  expect(await ask(address)).toMatchObject({ status: 302, location: url })
-  expect(await opening.started).toBe('opened')
-  expect(await opening.ended).toBe('opened')
-  browser.end()
-
-  // One that ended well, with nobody asking: the system took the address, and a browser has as
-  // long to ask for it as it has for a link. After that none opened it, and nothing waits on.
-  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
-  try {
-    const unasked = await openBrowser(
+posix(
+  'the plain address says how opening it went too, and a link on a system that is neither is opened as it is',
+  async () => {
+    const url = 'http://127.0.0.1:22945'
+    // `xdg-open` on a computer without a browser, for a home that gave no sign-in link: nothing
+    // was opened, and that is said.
+    const failing = recorder('opener-plain-failing', 3)
+    const failed = await openBrowser(
       { url },
-      { ...here, platform: 'linux', opener: recorder('opener-plain-unasked').command },
+      { ...here, platform: 'linux', opener: failing.command },
     )
-    expect(await unasked.started).toBe('opened')
-    let ended: string | undefined
-    void unasked.ended.then((how) => {
-      ended = how
-    })
-    await vi.advanceTimersByTimeAsync(SIGN_IN_LINK_MS - 1_000)
-    expect(ended).toBeUndefined()
-    await vi.advanceTimersByTimeAsync(1_000)
-    expect(await unasked.ended).toBe('unopened')
-  } finally {
-    vi.useRealTimers()
-  }
+    expect(await failed.started).toBe('unopened')
+    expect(await failed.ended).toBe('unopened')
 
-  // Whoever waits for the browser is let go sooner by a stop.
-  const stopping = new AbortController()
-  const taken = recorder('opener-plain-taken')
-  const waiting = await openBrowser(
-    { url },
-    { ...here, platform: 'linux', opener: taken.command, signal: stopping.signal },
-  )
-  expect(await waiting.started).toBe('opened')
-  stopping.abort()
-  expect(await waiting.ended).toBe('unopened')
+    // A command that opens it and is the browser itself, running on: it is not waited for, and
+    // the browser that asks is what says it opened. It is sent on to the plain address.
+    const browser = recorder('opener-plain-browser', 0, 60)
+    const opening = await openBrowser(
+      { url },
+      { ...here, platform: 'linux', opener: browser.command },
+    )
+    const address = await vi.waitFor(() => {
+      const given = browser.args().trim()
+      expect(given).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/$/)
+      return given
+    }, patient)
+    expect(address).not.toBe(`${url}/`)
+    const sooner = await Promise.race([
+      opening.started,
+      new Promise((resolve) => setTimeout(() => resolve('not yet'), 300)),
+    ])
+    expect(sooner).toBe('not yet')
+    expect(await ask(address)).toMatchObject({ status: 302, location: url })
+    expect(await opening.started).toBe('opened')
+    expect(await opening.ended).toBe('opened')
+    browser.end()
 
-  // Bazilion supports Linux and macOS: elsewhere nothing says whose a connection is.
-  const elsewhere = recorder('opener-elsewhere')
-  await openBrowser(
-    { url: LINK, expiresAt: soon() },
-    { platform: 'freebsd', opener: elsewhere.command },
-  )
-  await vi.waitFor(() => expect(elsewhere.args().trim()).toBe(LINK), patient)
-})
+    // One that ended well, with nobody asking: the system took the address, and a browser has as
+    // long to ask for it as it has for a link. After that none opened it, and nothing waits on.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    try {
+      const unasked = await openBrowser(
+        { url },
+        { ...here, platform: 'linux', opener: recorder('opener-plain-unasked').command },
+      )
+      expect(await unasked.started).toBe('opened')
+      let ended: string | undefined
+      void unasked.ended.then((how) => {
+        ended = how
+      })
+      await vi.advanceTimersByTimeAsync(SIGN_IN_LINK_MS - 1_000)
+      expect(ended).toBeUndefined()
+      await vi.advanceTimersByTimeAsync(1_000)
+      expect(await unasked.ended).toBe('unopened')
+    } finally {
+      vi.useRealTimers()
+    }
 
-test('a browser that cannot be started is said, and one that fails or is not waited for opens nothing', async () => {
-  await expect(
-    openBrowser(
+    // Whoever waits for the browser is let go sooner by a stop.
+    const stopping = new AbortController()
+    const taken = recorder('opener-plain-taken')
+    const waiting = await openBrowser(
+      { url },
+      { ...here, platform: 'linux', opener: taken.command, signal: stopping.signal },
+    )
+    expect(await waiting.started).toBe('opened')
+    stopping.abort()
+    expect(await waiting.ended).toBe('unopened')
+
+    // Bazilion supports Linux and macOS: elsewhere nothing says whose a connection is.
+    const elsewhere = recorder('opener-elsewhere')
+    await openBrowser(
       { url: LINK, expiresAt: soon() },
-      { ...here, platform: 'linux', opener: join(root, 'no-such-opener') },
-    ),
-  ).rejects.toThrow(/no-such-opener: .*ENOENT/)
+      { platform: 'freebsd', opener: elsewhere.command },
+    )
+    await vi.waitFor(() => expect(elsewhere.args().trim()).toBe(LINK), patient)
+  },
+)
 
-  // As `xdg-open` on a computer without a browser: known as soon as it has ended.
-  const failing = recorder('opener-failing', 3)
-  const failed = await openBrowser(
-    { url: LINK, expiresAt: soon() },
-    { ...here, platform: 'linux', opener: failing.command },
-  )
-  expect(await failed.started).toBe('unopened')
-  expect(await failed.ended).toBe('unopened')
+posix(
+  'a browser that cannot be started is said, and one that fails or is not waited for opens nothing',
+  async () => {
+    await expect(
+      openBrowser(
+        { url: LINK, expiresAt: soon() },
+        { ...here, platform: 'linux', opener: join(root, 'no-such-opener') },
+      ),
+    ).rejects.toThrow(/no-such-opener: .*ENOENT/)
 
-  // Whoever stops waiting (a dashboard that is stopped) ends the hand-off.
-  const stopping = new AbortController()
-  const waiting = await openBrowser(
-    { url: LINK, expiresAt: soon() },
-    {
-      ...here,
-      platform: 'linux',
-      opener: recorder('opener-stopped', 0, 3).command,
-      signal: stopping.signal,
-    },
-  )
-  stopping.abort()
-  expect(await waiting.ended).toBe('unopened')
-  expect(await waiting.started).toBe('unopened')
-  // Stopped before it began: no browser is started for an address that answers nobody.
-  const unstarted = recorder('opener-unstarted')
-  const never = await openBrowser(
-    { url: LINK, expiresAt: soon() },
-    { ...here, platform: 'linux', opener: unstarted.command, signal: stopping.signal },
-  )
-  expect(await never.ended).toBe('unopened')
-  await new Promise((resolve) => setTimeout(resolve, 300))
-  expect(() => unstarted.args()).toThrow(/ENOENT/)
-})
+    // As `xdg-open` on a computer without a browser: known as soon as it has ended.
+    const failing = recorder('opener-failing', 3)
+    const failed = await openBrowser(
+      { url: LINK, expiresAt: soon() },
+      { ...here, platform: 'linux', opener: failing.command },
+    )
+    expect(await failed.started).toBe('unopened')
+    expect(await failed.ended).toBe('unopened')
+
+    // Whoever stops waiting (a dashboard that is stopped) ends the hand-off.
+    const stopping = new AbortController()
+    const waiting = await openBrowser(
+      { url: LINK, expiresAt: soon() },
+      {
+        ...here,
+        platform: 'linux',
+        opener: recorder('opener-stopped', 0, 3).command,
+        signal: stopping.signal,
+      },
+    )
+    stopping.abort()
+    expect(await waiting.ended).toBe('unopened')
+    expect(await waiting.started).toBe('unopened')
+    // Stopped before it began: no browser is started for an address that answers nobody.
+    const unstarted = recorder('opener-unstarted')
+    const never = await openBrowser(
+      { url: LINK, expiresAt: soon() },
+      { ...here, platform: 'linux', opener: unstarted.command, signal: stopping.signal },
+    )
+    expect(await never.ended).toBe('unopened')
+    await new Promise((resolve) => setTimeout(resolve, 300))
+    expect(() => unstarted.args()).toThrow(/ENOENT/)
+  },
+)
 
 // The tests above run inside the test runner, which keeps their process running whatever they
 // wait for. `bazilion open` is a process of its own, and must live until it knows.
-test('a process that opens the browser lives until it knows how that went', {
-  timeout: 30_000,
-}, async () => {
-  // On a Mac: until osascript has ended, well or not.
-  const slow = recorder('osascript-slow', 0, 1)
-  const mac = await inAProcessOfItsOwn(
-    `{ platform: 'darwin', osascript: ${JSON.stringify(slow.command)} }`,
-  )
-  expect(mac).toEqual({ said: 'started\nopened\n', code: 0 })
-  const broken = recorder('osascript-broken', 1, 1)
-  expect(
-    await inAProcessOfItsOwn(
-      `{ platform: 'darwin', osascript: ${JSON.stringify(broken.command)} }`,
-    ),
-  ).toEqual({ said: 'started\nunopened\n', code: 0 })
-
-  // On Linux: until the browser it started has asked for the link, which this one does after
-  // a second, like a browser that takes its time to start.
-  const browser = join(root, 'browser-slow.sh')
-  writeFileSync(
-    browser,
-    `#!/bin/sh\nsleep 1\nexec ${JSON.stringify(process.execPath)} -e 'fetch(process.argv[1], { redirect: "manual" }).then(() => {})' "$1"\n`,
-  )
-  chmodSync(browser, 0o755)
-  expect(
-    await inAProcessOfItsOwn(
-      `{ ${hereInSource} platform: 'linux', opener: ${JSON.stringify(browser)} }`,
-    ),
-  ).toEqual({ said: 'started\nopened\n', code: 0 })
-  // And no longer than the browser command, when that fails.
-  const none = recorder('opener-none', 3, 1)
-  expect(
-    await inAProcessOfItsOwn(
-      `{ ${hereInSource} platform: 'linux', opener: ${JSON.stringify(none.command)} }`,
-    ),
-  ).toEqual({ said: 'started\nunopened\n', code: 0 })
-})
-
-test('a process that goes on with other work is not kept running for the browser it opened', {
-  timeout: 30_000,
-}, async () => {
-  // A dashboard that keeps running opens the browser and goes on. Here nothing else is left
-  // to do, so the process ends, while the command it started runs on: a browser command is
-  // often the browser itself, open for as long as its windows are; osascript may take long.
-  const cases = [
-    ['osascript', `{ platform: 'darwin', background: true, osascript: `],
-    ['browser', `{ ${hereInSource} platform: 'linux', background: true, opener: `],
-  ] as const
-  for (const [name, options] of cases) {
-    const noted = join(root, `${name}-staying.pid`)
-    const staying = join(root, `${name}-staying.sh`)
-    writeFileSync(
-      staying,
-      `#!/bin/sh\necho $$ > ${noted}.part && mv ${noted}.part ${noted}\nexec sleep 600\n`,
+posix(
+  'a process that opens the browser lives until it knows how that went',
+  {
+    timeout: 30_000,
+  },
+  async () => {
+    // On a Mac: until osascript has ended, well or not.
+    const slow = recorder('osascript-slow', 0, 1)
+    const mac = await inAProcessOfItsOwn(
+      `{ platform: 'darwin', osascript: ${JSON.stringify(slow.command)} }`,
     )
-    chmodSync(staying, 0o755)
-    const ended = await inAProcessOfItsOwn(`${options}${JSON.stringify(staying)} }`, false)
-    expect(ended, name).toEqual({ said: 'started\n', code: 0 })
-    const command = await vi.waitFor(() => Number(readFileSync(noted, 'utf8')), patient)
-    try {
-      // Still there: signal 0 asks only whether it is.
-      expect(process.kill(command, 0), name).toBe(true)
-    } finally {
-      process.kill(command)
+    expect(mac).toEqual({ said: 'started\nopened\n', code: 0 })
+    const broken = recorder('osascript-broken', 1, 1)
+    expect(
+      await inAProcessOfItsOwn(
+        `{ platform: 'darwin', osascript: ${JSON.stringify(broken.command)} }`,
+      ),
+    ).toEqual({ said: 'started\nunopened\n', code: 0 })
+
+    // On Linux: until the browser it started has asked for the link, which this one does after
+    // a second, like a browser that takes its time to start.
+    const browser = join(root, 'browser-slow.sh')
+    writeFileSync(
+      browser,
+      `#!/bin/sh\nsleep 1\nexec ${JSON.stringify(process.execPath)} -e 'fetch(process.argv[1], { redirect: "manual" }).then(() => {})' "$1"\n`,
+    )
+    chmodSync(browser, 0o755)
+    expect(
+      await inAProcessOfItsOwn(
+        `{ ${hereInSource} platform: 'linux', opener: ${JSON.stringify(browser)} }`,
+      ),
+    ).toEqual({ said: 'started\nopened\n', code: 0 })
+    // And no longer than the browser command, when that fails.
+    const none = recorder('opener-none', 3, 1)
+    expect(
+      await inAProcessOfItsOwn(
+        `{ ${hereInSource} platform: 'linux', opener: ${JSON.stringify(none.command)} }`,
+      ),
+    ).toEqual({ said: 'started\nunopened\n', code: 0 })
+  },
+)
+
+posix(
+  'a process that goes on with other work is not kept running for the browser it opened',
+  {
+    timeout: 30_000,
+  },
+  async () => {
+    // A dashboard that keeps running opens the browser and goes on. Here nothing else is left
+    // to do, so the process ends, while the command it started runs on: a browser command is
+    // often the browser itself, open for as long as its windows are; osascript may take long.
+    const cases = [
+      ['osascript', `{ platform: 'darwin', background: true, osascript: `],
+      ['browser', `{ ${hereInSource} platform: 'linux', background: true, opener: `],
+    ] as const
+    for (const [name, options] of cases) {
+      const noted = join(root, `${name}-staying.pid`)
+      const staying = join(root, `${name}-staying.sh`)
+      writeFileSync(
+        staying,
+        `#!/bin/sh\necho $$ > ${noted}.part && mv ${noted}.part ${noted}\nexec sleep 600\n`,
+      )
+      chmodSync(staying, 0o755)
+      const ended = await inAProcessOfItsOwn(`${options}${JSON.stringify(staying)} }`, false)
+      expect(ended, name).toEqual({ said: 'started\n', code: 0 })
+      const command = await vi.waitFor(() => Number(readFileSync(noted, 'utf8')), patient)
+      try {
+        // Still there: signal 0 asks only whether it is.
+        expect(process.kill(command, 0), name).toBe(true)
+      } finally {
+        process.kill(command)
+      }
     }
-  }
-})
+  },
+)

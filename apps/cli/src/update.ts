@@ -34,6 +34,7 @@ import { runningDaemonPid } from '../../daemon/src/lib/daemon-liveness.ts'
 import { writeFileDurably } from '../../daemon/src/lib/durable-file.ts'
 
 const INSTALLER_COMMAND = 'curl -fsSL https://bazilion.com/install.sh | bash'
+const WINDOWS_INSTALLER_COMMAND = 'powershell -c "irm https://bazilion.com/install.ps1 | iex"'
 const NPM_COMMAND = 'npm install -g bazilion@latest'
 // Both in `node_modules`, under names npm leaves alone (it skips what starts with a dot).
 const KEPT = '.bazilion-previous'
@@ -55,7 +56,10 @@ export interface Install {
    * `source`: a checkout of the repository; `other`: anything else (npx, another package manager).
    */
   kind: 'installer' | 'npm' | 'source' | 'other'
-  /** The package's folder, `<prefix>/lib/node_modules/bazilion`, for the first two kinds. */
+  /**
+   * The package's folder, `<prefix>/lib/node_modules/bazilion` (on Windows
+   * `<prefix>\\node_modules\\bazilion`), for the first two kinds.
+   */
   packageDir: string | null
   /** npm's prefix: what `npm install --global --prefix` takes. */
   prefix: string | null
@@ -87,7 +91,9 @@ function real(path: string): string {
 export function describeInstall(
   entry: string = real(process.argv[1] ?? ''),
   node: string = process.execPath,
+  platform: NodeJS.Platform = process.platform,
 ): Install {
+  const windows = platform === 'win32'
   const none = { packageDir: null, prefix: null, npm: null, node }
   if (!entry.endsWith(join('dist', 'cli.js'))) {
     return {
@@ -98,11 +104,12 @@ export function describeInstall(
   }
   const packageDir = dirname(dirname(entry))
   const modules = dirname(packageDir)
-  const lib = dirname(modules)
+  // npm keeps a global package in `<prefix>/lib/node_modules`, on Windows in `<prefix>\node_modules`.
+  const prefix = windows ? dirname(modules) : dirname(dirname(modules))
   if (
     basename(packageDir) !== 'bazilion' ||
     basename(modules) !== 'node_modules' ||
-    basename(lib) !== 'lib'
+    (!windows && basename(dirname(modules)) !== 'lib')
   ) {
     const source = !entry.includes(`${sep}node_modules${sep}`)
     return {
@@ -113,20 +120,28 @@ export function describeInstall(
         : `It was installed neither by the installer nor by npm install -g (it runs from ${packageDir}): update it the way you installed it.`,
     }
   }
-  const prefix = dirname(lib)
-  const npm = join(dirname(node), 'npm')
-  const kind = real(node).startsWith(`${real(join(prefix, 'node'))}/`) ? 'installer' : 'npm'
-  const blocked = !existsSync(npm)
-    ? `There is no npm beside the Node.js that runs it (${node}).`
-    : !canWrite(modules) || !canWrite(packageDir)
-      ? `The folder it is installed in (${modules}) cannot be written by you, so the update needs the rights it was installed with.`
-      : null
+  const npm = join(dirname(node), windows ? 'npm.cmd' : 'npm')
+  const kind = real(node).startsWith(`${real(join(prefix, 'node'))}${sep}`) ? 'installer' : 'npm'
+  const blocked = windows
+    ? // Windows keeps a running program's files from being replaced, and the update swaps the
+      // package's folder while the process that carries it out runs from it.
+      'On Windows, in beta, Bazilion is not updated while it runs: stop it, then update it as you installed it.'
+    : !existsSync(npm)
+      ? `There is no npm beside the Node.js that runs it (${node}).`
+      : !canWrite(modules) || !canWrite(packageDir)
+        ? `The folder it is installed in (${modules}) cannot be written by you, so the update needs the rights it was installed with.`
+        : null
   return { kind, packageDir, prefix, npm, node, blocked }
 }
 
 /** The command that updates this install by hand. */
-export function manualCommand(install: Install): string | undefined {
-  if (install.kind === 'installer') return INSTALLER_COMMAND
+export function manualCommand(
+  install: Install,
+  platform: NodeJS.Platform = process.platform,
+): string | undefined {
+  if (install.kind === 'installer') {
+    return platform === 'win32' ? WINDOWS_INSTALLER_COMMAND : INSTALLER_COMMAND
+  }
   if (install.kind === 'npm') return NPM_COMMAND
   return undefined
 }

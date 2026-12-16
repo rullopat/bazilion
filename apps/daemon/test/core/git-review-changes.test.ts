@@ -13,6 +13,9 @@ import { readRepositoryIdentity, resolveComparisonBase } from '../../src/lib/git
 import { reviewScope } from '../../src/lib/git-review/scope.ts'
 import { runGit } from '../fixtures/git.ts'
 
+// Windows, in beta, reviews no changes (lib/git-review/service.ts).
+const posix = test.skipIf(process.platform === 'win32')
+
 // BAZ-042 slice 3: bounded change inventory and diffs.
 
 let parent: string
@@ -56,7 +59,7 @@ async function review(
   }
 }
 
-test('the inventory reports every change kind with truthful counts', async () => {
+posix('the inventory reports every change kind with truthful counts', async () => {
   baseRepo()
   writeFileSync(join(root, 'mod.txt'), 'one\ntwo\nthree\n')
   rmSync(join(root, 'del.txt'))
@@ -110,63 +113,69 @@ test('the inventory reports every change kind with truthful counts', async () =>
   })
 })
 
-test('a patch is bounded, truncated with a visible marker, and never runs for excluded content', async () => {
-  baseRepo()
-  const lines = Array.from({ length: 4000 }, (_, i) => `line ${i}`).join('\n')
-  writeFileSync(join(root, 'big.txt'), '')
-  git('add', 'big.txt')
-  git('commit', '-qm', 'add big')
-  writeFileSync(join(root, 'big.txt'), `${lines}\n`)
-  writeFileSync(join(root, '.env'), 'SECRET=1\n')
-  git('add', '.env')
-  git('commit', '-qm', 'add env')
-  writeFileSync(join(root, '.env'), 'SECRET=2\n')
+posix(
+  'a patch is bounded, truncated with a visible marker, and never runs for excluded content',
+  async () => {
+    baseRepo()
+    const lines = Array.from({ length: 4000 }, (_, i) => `line ${i}`).join('\n')
+    writeFileSync(join(root, 'big.txt'), '')
+    git('add', 'big.txt')
+    git('commit', '-qm', 'add big')
+    writeFileSync(join(root, 'big.txt'), `${lines}\n`)
+    writeFileSync(join(root, '.env'), 'SECRET=1\n')
+    git('add', '.env')
+    git('commit', '-qm', 'add env')
+    writeFileSync(join(root, '.env'), 'SECRET=2\n')
 
-  await review(async (captured, base) => {
-    const identity = await readRepositoryIdentity(captured)
-    const report = await listChanges(captured, base, identity)
-    const big = report.changes.find((change) => change.path === 'big.txt')
-    const env = report.changes.find((change) => change.path === '.env')
-    if (!big || !env) throw new Error('fixture changes missing')
+    await review(async (captured, base) => {
+      const identity = await readRepositoryIdentity(captured)
+      const report = await listChanges(captured, base, identity)
+      const big = report.changes.find((change) => change.path === 'big.txt')
+      const env = report.changes.find((change) => change.path === '.env')
+      if (!big || !env) throw new Error('fixture changes missing')
 
-    const bounded = await readChangePatch(captured, base, big, 512)
-    expect(bounded.truncated).toBe(true)
-    expect(bounded.patch).toContain('[truncated:')
-    expect(Buffer.byteLength(bounded.patch ?? '')).toBeLessThan(1024)
+      const bounded = await readChangePatch(captured, base, big, 512)
+      expect(bounded.truncated).toBe(true)
+      expect(bounded.patch).toContain('[truncated:')
+      expect(Buffer.byteLength(bounded.patch ?? '')).toBeLessThan(1024)
 
-    // A credential-shaped tracked file may be listed, but its content is never read.
-    expect(env.excludedReason).toBe('credential_shaped')
-    expect(env.contentOmitted).toBe('excluded')
-    expect(await readChangePatch(captured, base, env)).toEqual({
-      patch: null,
-      truncated: false,
-      omitted: 'excluded',
+      // A credential-shaped tracked file may be listed, but its content is never read.
+      expect(env.excludedReason).toBe('credential_shaped')
+      expect(env.contentOmitted).toBe('excluded')
+      expect(await readChangePatch(captured, base, env)).toEqual({
+        patch: null,
+        truncated: false,
+        omitted: 'excluded',
+      })
     })
-  })
-})
+  },
+)
 
-test('a file rewritten in the second it was staged, at the same size, is still a change', async () => {
-  baseRepo()
-  // A file, and an index, with one and the same time: Git cannot tell from size and time that the
-  // file changed, so it compares contents. The review reads a copy of the index and must not lose
-  // that by giving the copy a later time.
-  const then = Math.floor(Date.now() / 1000) - 3_600
-  const flag = join(root, 'flag.txt')
-  writeFileSync(flag, 'on\n')
-  utimesSync(flag, then, then)
-  git('add', 'flag.txt')
-  git('commit', '-qm', 'add flag')
-  writeFileSync(flag, 'no\n')
-  utimesSync(flag, then, then)
-  utimesSync(join(root, '.git', 'index'), then, then)
+posix(
+  'a file rewritten in the second it was staged, at the same size, is still a change',
+  async () => {
+    baseRepo()
+    // A file, and an index, with one and the same time: Git cannot tell from size and time that the
+    // file changed, so it compares contents. The review reads a copy of the index and must not lose
+    // that by giving the copy a later time.
+    const then = Math.floor(Date.now() / 1000) - 3_600
+    const flag = join(root, 'flag.txt')
+    writeFileSync(flag, 'on\n')
+    utimesSync(flag, then, then)
+    git('add', 'flag.txt')
+    git('commit', '-qm', 'add flag')
+    writeFileSync(flag, 'no\n')
+    utimesSync(flag, then, then)
+    utimesSync(join(root, '.git', 'index'), then, then)
 
-  await review(async (captured, base) => {
-    const report = await listChanges(captured, base, await readRepositoryIdentity(captured))
-    expect(report.changes.map((change) => change.path)).toContain('flag.txt')
-  })
-})
+    await review(async (captured, base) => {
+      const report = await listChanges(captured, base, await readRepositoryIdentity(captured))
+      expect(report.changes.map((change) => change.path)).toContain('flag.txt')
+    })
+  },
+)
 
-test('binary entries never receive content and untracked files diff as added files', async () => {
+posix('binary entries never receive content and untracked files diff as added files', async () => {
   baseRepo()
   writeFileSync(join(root, 'bin.dat'), Buffer.from([0, 1, 2, 3]))
   git('add', 'bin.dat')
@@ -201,7 +210,7 @@ test('binary entries never receive content and untracked files diff as added fil
   })
 })
 
-test('untracked files diff like Git: missing final newline, executable and binary', async () => {
+posix('untracked files diff like Git: missing final newline, executable and binary', async () => {
   baseRepo()
   mkdirSync(join(root, 'bin'))
   writeFileSync(join(root, 'bin', 'run.sh'), '#!/bin/sh\necho hi', { mode: 0o755 })
@@ -221,7 +230,7 @@ test('untracked files diff like Git: missing final newline, executable and binar
   })
 })
 
-test('an untracked file is never read through a symlink swapped into its path', async () => {
+posix('an untracked file is never read through a symlink swapped into its path', async () => {
   baseRepo()
   mkdirSync(join(root, 'notes'))
   writeFileSync(join(root, 'notes', 'todo.txt'), 'mine\n')
@@ -242,7 +251,7 @@ test('an untracked file is never read through a symlink swapped into its path', 
   })
 })
 
-test('paths containing tabs and unicode survive the NUL-delimited parse', async () => {
+posix('paths containing tabs and unicode survive the NUL-delimited parse', async () => {
   baseRepo()
   const tricky = 'weird\tname.txt'
   writeFileSync(join(root, tricky), 'a\n')
@@ -267,32 +276,35 @@ test('paths containing tabs and unicode survive the NUL-delimited parse', async 
   })
 })
 
-test('the file limit reports an incomplete list rather than a partial one that looks whole', async () => {
-  baseRepo()
-  for (let i = 0; i < 6; i++) {
-    writeFileSync(join(root, `file-${i}.txt`), `${i}\n`)
-  }
-  git('add', '.')
-  git('commit', '-qm', 'many')
-  // Every file changes, so the change set exceeds the limit below.
-  for (let i = 0; i < 6; i++) {
-    writeFileSync(join(root, `file-${i}.txt`), `changed ${i}\n`)
-  }
+posix(
+  'the file limit reports an incomplete list rather than a partial one that looks whole',
+  async () => {
+    baseRepo()
+    for (let i = 0; i < 6; i++) {
+      writeFileSync(join(root, `file-${i}.txt`), `${i}\n`)
+    }
+    git('add', '.')
+    git('commit', '-qm', 'many')
+    // Every file changes, so the change set exceeds the limit below.
+    for (let i = 0; i < 6; i++) {
+      writeFileSync(join(root, `file-${i}.txt`), `changed ${i}\n`)
+    }
 
-  await review(async (captured, base) => {
-    const limited = await listChanges(captured, base, await readRepositoryIdentity(captured), {
-      files: 1,
-      fileBytes: 1024,
-      totalBytes: 4096,
-      patchBytes: 1024,
+    await review(async (captured, base) => {
+      const limited = await listChanges(captured, base, await readRepositoryIdentity(captured), {
+        files: 1,
+        fileBytes: 1024,
+        totalBytes: 4096,
+        patchBytes: 1024,
+      })
+      expect(limited.truncated).toBe(true)
+      expect(limited.changes).toHaveLength(1)
+      expect(limited.issues[0]?.code).toBe('file_limit')
     })
-    expect(limited.truncated).toBe(true)
-    expect(limited.changes).toHaveLength(1)
-    expect(limited.issues[0]?.code).toBe('file_limit')
-  })
-})
+  },
+)
 
-test('a pinned base does not move when the branch advances mid-review', async () => {
+posix('a pinned base does not move when the branch advances mid-review', async () => {
   baseRepo()
   writeFileSync(join(root, 'mod.txt'), 'one\ntwo\nbase edit\n')
   await review(async (captured, base) => {

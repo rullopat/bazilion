@@ -70,7 +70,16 @@ test('a pidfile left before a restart, its number now another program, is stale'
     await new Promise((resolve) => child.once('spawn', resolve))
     return child
   }
-  const other = await started()
+  // Another program: on Windows, where a Node.js is taken for the daemon, not a Node.js.
+  const other =
+    process.platform === 'win32'
+      ? spawn(
+          join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'PING.EXE'),
+          ['-n', '600', '127.0.0.1'],
+          { stdio: 'ignore' },
+        )
+      : await started()
+  if (process.platform === 'win32') await new Promise((resolve) => other.once('spawn', resolve))
   const daemon = await started('bazilion-daemon')
   try {
     mkdirSync(home)

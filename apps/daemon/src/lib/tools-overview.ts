@@ -154,6 +154,19 @@ async function describeCommands(env: NodeJS.ProcessEnv, said: boolean): Promise<
       note: `A stored setting cannot be used, so Agents cannot run commands: ${error instanceof Error ? error.message : String(error)}. Save this card to replace it.`,
     }
   }
+  const asks =
+    config.approvalMode === 'ask'
+      ? ', asks first'
+      : config.approvalMode === 'review'
+        ? ', reviewed first'
+        : ''
+  const unsaid = {
+    state: warning('Not chosen yet'),
+    note: 'Nobody has said where commands run, so no Agent can be made yet. Choose, and save this card.',
+  }
+  // Docker is not offered on Windows (services.ts), so there is nothing of it to look at.
+  if (process.platform === 'win32')
+    return said ? { state: on(`Runs on this computer${asks}`) } : unsaid
   const image = config.sandboxImage
   const docker = await Promise.race([
     checkDockerImage(image),
@@ -167,20 +180,8 @@ async function describeCommands(env: NodeJS.ProcessEnv, said: boolean): Promise<
   const dockerNote: Note = docker.ok
     ? { text: `Docker is running and has the image ${image}.`, tone: 'ok' }
     : { text: dockerProblem(docker.error, image), tone: 'warning' }
-  const asks =
-    config.approvalMode === 'ask'
-      ? ', asks first'
-      : config.approvalMode === 'review'
-        ? ', reviewed first'
-        : ''
   // A new home has not been asked yet: the default below is what no command has run with.
-  if (!said) {
-    return {
-      state: warning('Not chosen yet'),
-      note: 'Nobody has said where commands run, so no Agent can be made yet. Choose, and save this card.',
-      options: { BAZILION_BASH_SANDBOX: { docker: dockerNote } },
-    }
-  }
+  if (!said) return { ...unsaid, options: { BAZILION_BASH_SANDBOX: { docker: dockerNote } } }
   const state =
     config.sandboxMode !== 'docker'
       ? on(`Runs on this computer${asks}`)

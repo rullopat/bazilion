@@ -10,7 +10,6 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
-  statSync,
   symlinkSync,
   writeFileSync,
 } from 'node:fs'
@@ -42,6 +41,7 @@ import {
 import { configRouter } from '../../src/routes/config.ts'
 import { miscRouter } from '../../src/routes/misc.ts'
 import { makeTestEnv, type TestEnv } from '../core/helpers.ts'
+import { expectMode } from '../expect-mode.ts'
 
 let env: TestEnv
 vi.mock('../../src/lib/ctx.ts', () => ({
@@ -191,9 +191,9 @@ test('a look makes the first backup at once, closed to others, and none again un
   await lookForBackup(T0)
 
   expect(readdirSync(dir)).toEqual(['bazilion-scheduled-2026-11-30T142233Z.tar.gz'])
-  expect(statSync(dir).mode & 0o777).toBe(0o700)
+  expectMode(dir, 0o700)
   const file = join(dir, 'bazilion-scheduled-2026-11-30T142233Z.tar.gz')
-  expect(statSync(file).mode & 0o777).toBe(0o600)
+  expectMode(file, 0o600)
   // The database is the snapshot, under its name in a home.
   expect(await entries(file)).toEqual(expect.arrayContaining(['./bazilion.db', './teams/']))
   expect(scheduledBackupFailure()).toBeNull()
@@ -285,7 +285,7 @@ test('an encrypted archive opens with its identity alone and holds the database'
 
   const file = join(dir, 'bazilion-scheduled-2026-11-30T142233Z.tar.gz.age')
   expect(readdirSync(dir)).toEqual(['bazilion-scheduled-2026-11-30T142233Z.tar.gz.age'])
-  expect(statSync(file).mode & 0o777).toBe(0o600)
+  expectMode(file, 0o600)
   const sealed = readFileSync(file)
   expect(sealed.subarray(0, 22).toString()).toBe('age-encryption.org/v1\n')
 
@@ -650,8 +650,9 @@ test('the status says what is there, what is next and why the last run failed', 
   expect((await status()).archives).toHaveLength(2)
 })
 
-// Root reads and writes whatever the rights say: these three need an ordinary user.
-const ordinaryUser = process.getuid?.() !== 0
+// Root reads and writes whatever the rights say: these three need an ordinary user, and Windows
+// keeps no modes to take the rights away with.
+const ordinaryUser = process.platform !== 'win32' && process.getuid?.() !== 0
 
 test.runIf(ordinaryUser)(
   'a folder that is there but cannot be written fails the run before anything of the home is read',

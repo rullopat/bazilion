@@ -23,15 +23,19 @@ function team() {
   return found
 }
 
-test('a Team without saved defaults uses the installation image at the workspace root', () => {
-  expect(getCodingEnvironment(env.db, env.teamId)).toEqual({ image: null, cwd: '.' })
-  expect(
-    codingEnvironmentStatus(env.db, env.teamId, {
-      BAZILION_BASH_SANDBOX: 'docker',
-      BAZILION_BASH_SANDBOX_IMAGE: 'local/base:1',
-    }),
-  ).toEqual({ image: null, cwd: '.', sandboxMode: 'docker', defaultImage: 'local/base:1' })
-})
+// Not on Windows: the Docker sandbox is not offered there.
+test.skipIf(process.platform === 'win32')(
+  'a Team without saved defaults uses the installation image at the workspace root',
+  () => {
+    expect(getCodingEnvironment(env.db, env.teamId)).toEqual({ image: null, cwd: '.' })
+    expect(
+      codingEnvironmentStatus(env.db, env.teamId, {
+        BAZILION_BASH_SANDBOX: 'docker',
+        BAZILION_BASH_SANDBOX_IMAGE: 'local/base:1',
+      }),
+    ).toEqual({ image: null, cwd: '.', sandboxMode: 'docker', defaultImage: 'local/base:1' })
+  },
+)
 
 test('saved defaults select the image and working directory of each Docker turn', () => {
   mkdirSync(join(team().path, 'app'))

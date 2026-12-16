@@ -20,8 +20,12 @@ const DOCKER_IMAGE_RE = /^[A-Za-z0-9][A-Za-z0-9._/:@-]*$/
 
 const SENSITIVE_HOME_PATH_RE =
   /(?:~(?:[A-Za-z0-9_-]+)?|\$(?:HOME|\{HOME\})|\/(?:home|Users)\/[^\s'"`;|&/]+|\/root)\/\.(?:ssh|aws|gnupg)(?:\/[^\s'"`;|&]*)?/gi
+// The same folders on Windows, as Git Bash there takes them: from a drive (`C:\Users\me`,
+// `C:/Users/me`) or from the user's profile (`$USERPROFILE`, `%USERPROFILE%`).
+const SENSITIVE_WINDOWS_HOME_PATH_RE =
+  /(?:\$(?:USERPROFILE|\{USERPROFILE\})|%USERPROFILE%|\b[A-Za-z]:[\\/]+Users[\\/]+[^\s'"`;|&\\/]+)[\\/]+\.(?:ssh|aws|gnupg)(?:[\\/][^\s'"`;|&]*)?/gi
 const SENSITIVE_FILE_RE =
-  /(?:\bauth\.json\b|\bbazilion\.db\b|(?:^|[\s/'"=])\.env(?:\.[A-Za-z0-9_-]+)?(?=$|[\s/'"`;|&])|\/etc\/(?:shadow|sudoers)(?:\.d\/[^\s'"`;|&]+)?)/gim
+  /(?:\bauth\.json\b|\bbazilion\.db\b|(?:^|[\s/\\'"=])\.env(?:\.[A-Za-z0-9_-]+)?(?=$|[\s/'"`;|&])|\/etc\/(?:shadow|sudoers)(?:\.d\/[^\s'"`;|&]+)?)/gim
 const SENSITIVE_ENV_RE =
   /\b(?:OPENAI_CODEX_OAUTH|AWS_ACCESS_KEY_ID|AWS_PROFILE|GOOGLE_APPLICATION_CREDENTIALS|BAZILION_TOKEN|(?:[A-Z][A-Z0-9_]*_)?(?:API_KEY|ACCESS_TOKEN|AUTH_TOKEN|OAUTH_TOKEN|CLIENT_SECRET|SECRET_ACCESS_KEY|PRIVATE_KEY))\b/g
 
@@ -81,18 +85,29 @@ function shellTokens(fragment: string): string[] {
   )
 }
 
+/** A path from a Windows drive (`C:\`, `C:/`, `C:`), which Git Bash on Windows also takes. */
+const DRIVE_PATH_RE = /^[A-Za-z]:/
+
+/** A path with `/` between its parts, and on Windows (`C:\…`) in lower case, as Windows compares. */
+function comparable(path: string): string {
+  return DRIVE_PATH_RE.test(path) ? path.replace(/\\/g, '/').toLowerCase() : path
+}
+
 function isBroadFilesystemTarget(rawTarget: string, workspace?: string): boolean {
   let target = rawTarget.replace(/[;,]+$/, '')
   // An absolute target can point outside the Team regardless of its top-level
-  // directory (/mnt, /srv, /data, custom mounts, ...), unless it lies inside the
+  // directory (/mnt, /srv, /data, custom mounts, C:\, ...), unless it lies inside the
   // workspace: there it is judged like the relative path it names. Relative
   // project-local targets such as ./dist stay below the approval threshold.
-  if (target.startsWith('/')) {
-    const normalized = posix.normalize(target).replace(/(.)\/+$/, '$1')
-    if (!workspace || !normalized.startsWith(`${workspace}/`)) return true
-    target = `./${normalized.slice(workspace.length + 1)}`
+  if (target.startsWith('/') || DRIVE_PATH_RE.test(target)) {
+    const normalized = posix.normalize(comparable(target)).replace(/(.)\/+$/, '$1')
+    const root = workspace === undefined ? undefined : comparable(workspace)
+    if (!root || !normalized.startsWith(`${root}/`)) return true
+    target = `./${normalized.slice(root.length + 1)}`
   }
-  return /^(?:\.|\.\/\*+|\*+|~(?:\/.*)?|\$(?:HOME|\{HOME\})(?:\/.*)?|\.\.(?:\/.*)?)$/.test(target)
+  return /^(?:\.|\.\/\*+|\*+|~(?:\/.*)?|\$(?:HOME|\{HOME\}|USERPROFILE|\{USERPROFILE\})(?:\/.*)?|%USERPROFILE%(?:[\\/].*)?|\.\.(?:\/.*)?)$/.test(
+    target,
+  )
 }
 
 function classifyBroadFilesystemOperations(
@@ -308,6 +323,14 @@ export function classifyBashCommand(command: string, workspace?: string): Comman
     command,
     risks,
     seen,
+    SENSITIVE_WINDOWS_HOME_PATH_RE,
+    'sensitive-path-read',
+    'Accesses a path that commonly contains credentials.',
+  )
+  addRegexRisks(
+    command,
+    risks,
+    seen,
     SENSITIVE_FILE_RE,
     'sensitive-path-read',
     'Accesses a sensitive environment, authentication, or database file.',
@@ -335,6 +358,10 @@ export function classifyBashCommand(command: string, workspace?: string): Comman
   return risks.sort((a, b) => a.span.start - b.span.start || a.code.localeCompare(b.code))
 }
 
+/** Why commands named to run in Docker do not run at all on Windows, never on the host instead. */
+export const DOCKER_NOT_ON_WINDOWS =
+  'Commands do not run in Docker on Windows while Bazilion is in beta there: set BAZILION_BASH_SANDBOX to "off".'
+
 /** Resolve shell sandbox settings without silently accepting unsafe typos. */
 export function resolveShellSecurityConfig(
   env: Readonly<NodeJS.ProcessEnv> = process.env,
@@ -343,6 +370,7 @@ export function resolveShellSecurityConfig(
   if (rawMode !== '' && rawMode !== 'off' && rawMode !== 'docker') {
     throw new Error(`BAZILION_BASH_SANDBOX must be "off" or "docker", received: ${rawMode}`)
   }
+  if (rawMode === 'docker' && process.platform === 'win32') throw new Error(DOCKER_NOT_ON_WINDOWS)
 
   const rawApproval = env.BAZILION_BASH_APPROVAL?.trim() ?? ''
   if (

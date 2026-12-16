@@ -690,31 +690,36 @@ test('stop keeps the profile; reset deletes it', async () => {
   expect(existsSync(paths.browserDir('a'))).toBe(false)
 })
 
-test('reset kills a browser that a dead daemon left running on the profile', async () => {
-  const userDataDir = join(paths.browserDir('o'), 'user-data')
-  mkdirSync(userDataDir, { recursive: true })
-  // Stands in for the orphaned browser: a long-lived process whose argv names the profile.
-  const orphan = spawn(
-    'sh',
-    ['-c', 'echo up; sleep 60; :', 'sh', `--user-data-dir=${userDataDir}`],
-    {
-      detached: true,
-      stdio: ['ignore', 'pipe', 'ignore'],
-    },
-  )
-  const exited = new Promise((resolve) => orphan.once('exit', resolve))
-  // It has been running for a while, as a browser a daemon left has: just after a process
-  // starts, Linux still shows no command line for it (1 or 2 in 3,000 on a busy CI runner), and
-  // the check that it runs on this profile would then leave it alone.
-  await new Promise((resolve, reject) => {
-    orphan.stdout?.once('data', resolve)
-    orphan.once('error', reject)
-  })
-  symlinkSync(`${hostname()}-${orphan.pid}`, join(userDataDir, 'SingletonLock'))
-  await removeBrowserProfile('o', paths)
-  await expect(exited).resolves.toBeDefined()
-  expect(existsSync(paths.browserDir('o'))).toBe(false)
-})
+// Chrome marks its profile with a link that names its PID on Linux and macOS only; on Windows a
+// browser ends with the daemon that started it (lib/process-tree.ts).
+test.skipIf(process.platform === 'win32')(
+  'reset kills a browser that a dead daemon left running on the profile',
+  async () => {
+    const userDataDir = join(paths.browserDir('o'), 'user-data')
+    mkdirSync(userDataDir, { recursive: true })
+    // Stands in for the orphaned browser: a long-lived process whose argv names the profile.
+    const orphan = spawn(
+      'sh',
+      ['-c', 'echo up; sleep 60; :', 'sh', `--user-data-dir=${userDataDir}`],
+      {
+        detached: true,
+        stdio: ['ignore', 'pipe', 'ignore'],
+      },
+    )
+    const exited = new Promise((resolve) => orphan.once('exit', resolve))
+    // It has been running for a while, as a browser a daemon left has: just after a process
+    // starts, Linux still shows no command line for it (1 or 2 in 3,000 on a busy CI runner), and
+    // the check that it runs on this profile would then leave it alone.
+    await new Promise((resolve, reject) => {
+      orphan.stdout?.once('data', resolve)
+      orphan.once('error', reject)
+    })
+    symlinkSync(`${hostname()}-${orphan.pid}`, join(userDataDir, 'SingletonLock'))
+    await removeBrowserProfile('o', paths)
+    await expect(exited).resolves.toBeDefined()
+    expect(existsSync(paths.browserDir('o'))).toBe(false)
+  },
+)
 
 test('status reports the session, the profile, the browser and the last launch error', async () => {
   rmSync(paths.browserDir('s'), { recursive: true, force: true })

@@ -77,7 +77,8 @@ test('connect tests before it saves, switches the provider on and finishes first
   const early = await server.cli(['agent', 'spawn', '--template', 'default'])
   expect(early.exitCode).not.toBe(0)
   expect(early.stderr).toContain('setup incomplete: say where Agents run commands first')
-  expect(early.stderr).toContain('bazilion config set BAZILION_BASH_SANDBOX docker')
+  // Docker is offered too, except on Windows.
+  expect(early.stderr).toContain('bazilion config set BAZILION_BASH_SANDBOX off')
   const whoami = async () =>
     (await (
       await fetch(`${server.url}/api/auth/whoami`, {

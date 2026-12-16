@@ -24,15 +24,19 @@ test('an explicit BAZILION_BROWSER_EXECUTABLE_PATH wins', () => {
   expect(findBrowserExecutable(path)).toEqual({ path, name: 'my-browser' })
 })
 
-test('an explicit path that is not an executable file is an error, not a fallback', () => {
-  const plain = join(root, 'plain-file')
-  writeFileSync(plain, '')
-  for (const bad of [plain, join(root, 'missing'), 'relative/chrome', root]) {
-    expect(() => findBrowserExecutable(bad)).toThrow(
-      /BAZILION_BROWSER_EXECUTABLE_PATH is not an executable/,
-    )
-  }
-})
+// Not on Windows: Windows has no executable bit.
+test.skipIf(process.platform === 'win32')(
+  'an explicit path that is not an executable file is an error, not a fallback',
+  () => {
+    const plain = join(root, 'plain-file')
+    writeFileSync(plain, '')
+    for (const bad of [plain, join(root, 'missing'), 'relative/chrome', root]) {
+      expect(() => findBrowserExecutable(bad)).toThrow(
+        /BAZILION_BROWSER_EXECUTABLE_PATH is not an executable/,
+      )
+    }
+  },
+)
 
 test('the Playwright cache yields its newest full Chromium, never the headless shell', () => {
   const cache = join(root, 'ms-playwright')
@@ -51,6 +55,27 @@ test('macOS looks for app bundles, Linux for the usual binaries', () => {
   const linux = installedBrowserPaths('linux').map((browser) => browser.path)
   expect(linux[0]).toBe('/usr/bin/google-chrome')
   expect(linux.every((path) => !path.includes('.app/'))).toBe(true)
+})
+
+test("Windows looks in Program Files, Program Files (x86) and the user's own programs", () => {
+  const env = {
+    ProgramFiles: 'C:\\Program Files',
+    'ProgramFiles(x86)': 'C:\\Program Files (x86)',
+    LOCALAPPDATA: 'C:\\Users\\me\\AppData\\Local',
+  }
+  const windows = installedBrowserPaths('win32', 'C:\\Users\\me', env)
+  expect(windows[0]).toEqual({
+    path: 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
+    name: 'Google Chrome',
+  })
+  expect(windows.map((browser) => browser.path)).toContain(
+    'C:\\Users\\me\\AppData\\Local\\Microsoft\\Edge\\Application\\msedge.exe',
+  )
+  expect(windows.map((browser) => browser.path)).toContain(
+    'C:\\Program Files (x86)\\BraveSoftware\\Brave-Browser\\Application\\brave.exe',
+  )
+  // A folder Windows does not name is not looked in.
+  expect(installedBrowserPaths('win32', 'C:\\Users\\me', {})).toEqual([])
 })
 
 test('the Playwright cache is found on macOS too', () => {
@@ -72,6 +97,10 @@ test('the Playwright cache is found on macOS too', () => {
   try {
     expect(playwrightCacheDir('darwin', '/Users/me')).toBe('/Users/me/Library/Caches/ms-playwright')
     expect(playwrightCacheDir('linux', '/home/me')).toBe('/home/me/.cache/ms-playwright')
+    vi.stubEnv('LOCALAPPDATA', 'C:\\Users\\me\\AppData\\Local')
+    expect(playwrightCacheDir('win32', 'C:\\Users\\me')).toBe(
+      'C:\\Users\\me\\AppData\\Local\\ms-playwright',
+    )
     vi.stubEnv('PLAYWRIGHT_BROWSERS_PATH', '/opt/browsers')
     expect(playwrightCacheDir('linux', '/home/me')).toBe('/opt/browsers')
   } finally {

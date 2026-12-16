@@ -145,44 +145,48 @@ test('bazilion config set routes config-kind fields to plaintext store', async (
   expect(url?.set).toBe(true)
 })
 
-test('the Commands settings are the same from the CLI and the Tools page, and are checked', async () => {
-  const commands = await findService('commands')
-  expect(commands.fields.map((field) => field.envVar)).toEqual([
-    'BAZILION_BASH_SANDBOX',
-    'BAZILION_BASH_APPROVAL',
-    'BAZILION_BASH_SANDBOX_IMAGE',
-  ])
+// Not on Windows: the Docker sandbox is not offered there.
+test.skipIf(process.platform === 'win32')(
+  'the Commands settings are the same from the CLI and the Tools page, and are checked',
+  async () => {
+    const commands = await findService('commands')
+    expect(commands.fields.map((field) => field.envVar)).toEqual([
+      'BAZILION_BASH_SANDBOX',
+      'BAZILION_BASH_APPROVAL',
+      'BAZILION_BASH_SANDBOX_IMAGE',
+    ])
 
-  const invalid = await server.cli(['config', 'set', 'BAZILION_BASH_SANDBOX', 'bogus'])
-  expect(invalid.exitCode).not.toBe(0)
-  expect(`${invalid.stdout}${invalid.stderr}`).toContain(
-    'BAZILION_BASH_SANDBOX must be one of: off, docker',
-  )
-  // A mistyped approval mode used to be stored, and then failed every turn.
-  const typo = await server.cli(['config', 'set', 'BAZILION_BASH_APPROVAL', 'Dangerous'])
-  expect(typo.exitCode).not.toBe(0)
-  expect(`${typo.stdout}${typo.stderr}`).toContain('must be one of: off, ask, review')
-  const set = await server.cli(['config', 'set', 'BAZILION_BASH_SANDBOX', 'docker'])
-  expect(set.exitCode).toBe(0)
-  expect(set.stdout).toMatch(/BAZILION_BASH_SANDBOX.*docker/)
+    const invalid = await server.cli(['config', 'set', 'BAZILION_BASH_SANDBOX', 'bogus'])
+    expect(invalid.exitCode).not.toBe(0)
+    expect(`${invalid.stdout}${invalid.stderr}`).toContain(
+      'BAZILION_BASH_SANDBOX must be one of: off, docker',
+    )
+    // A mistyped approval mode used to be stored, and then failed every turn.
+    const typo = await server.cli(['config', 'set', 'BAZILION_BASH_APPROVAL', 'Dangerous'])
+    expect(typo.exitCode).not.toBe(0)
+    expect(`${typo.stdout}${typo.stderr}`).toContain('must be one of: off, ask, review')
+    const set = await server.cli(['config', 'set', 'BAZILION_BASH_SANDBOX', 'docker'])
+    expect(set.exitCode).toBe(0)
+    expect(set.stdout).toMatch(/BAZILION_BASH_SANDBOX.*docker/)
 
-  const updated = await findService('commands')
-  expect(updated.fields.find((field) => field.envVar === 'BAZILION_BASH_SANDBOX')).toMatchObject({
-    kind: 'config',
-    set: true,
-    value: 'docker',
-  })
-  // It is the one setting with nothing to fall back on: changed, never cleared (BAZ-114).
-  const removed = await server.cli(['config', 'rm', 'BAZILION_BASH_SANDBOX'])
-  expect(removed.exitCode).not.toBe(0)
-  expect(removed.stderr).toContain(
-    'BAZILION_BASH_SANDBOX has nothing to fall back on: set it to off or docker',
-  )
-  const emptied = await server.cli(['config', 'set', 'BAZILION_BASH_SANDBOX', ''])
-  expect(emptied.exitCode).not.toBe(0)
-  expect((await findService('commands')).fields[0]).toMatchObject({ set: true, value: 'docker' })
-  expect((await server.cli(['config', 'set', 'BAZILION_BASH_SANDBOX', 'off'])).exitCode).toBe(0)
-})
+    const updated = await findService('commands')
+    expect(updated.fields.find((field) => field.envVar === 'BAZILION_BASH_SANDBOX')).toMatchObject({
+      kind: 'config',
+      set: true,
+      value: 'docker',
+    })
+    // It is the one setting with nothing to fall back on: changed, never cleared (BAZ-114).
+    const removed = await server.cli(['config', 'rm', 'BAZILION_BASH_SANDBOX'])
+    expect(removed.exitCode).not.toBe(0)
+    expect(removed.stderr).toContain(
+      'BAZILION_BASH_SANDBOX has nothing to fall back on: set it to off or docker',
+    )
+    const emptied = await server.cli(['config', 'set', 'BAZILION_BASH_SANDBOX', ''])
+    expect(emptied.exitCode).not.toBe(0)
+    expect((await findService('commands')).fields[0]).toMatchObject({ set: true, value: 'docker' })
+    expect((await server.cli(['config', 'set', 'BAZILION_BASH_SANDBOX', 'off'])).exitCode).toBe(0)
+  },
+)
 
 test('several settings are saved together or not at all; yes and no are stored as true and false', async () => {
   const mixed = await server.cli([

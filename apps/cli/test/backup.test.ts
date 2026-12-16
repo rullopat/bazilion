@@ -38,6 +38,7 @@ import {
   webTokenRepo,
 } from '../../daemon/src/core/index.ts'
 import { DAEMON_PID_FILE, DAEMON_PORT_FILE } from '../../daemon/src/lib/daemon-liveness.ts'
+import { expectMode } from '../../daemon/test/expect-mode.ts'
 import { installRestoredHome } from '../src/commands/backup.ts'
 import { extractAgentId, runCli } from './helpers.ts'
 import { restartTestServer, startTestServer, type TestServer } from './server-fixture.ts'
@@ -268,9 +269,9 @@ test('restore installs a backup into a new home that the daemon then starts on',
   const auth = JSON.parse(readFileSync(join(target.home, 'auth.json'), 'utf8')) as { token: string }
   expect(auth.token).toBe(server.token)
   // Owner-only, whatever modes the archive carried.
-  expect(statSync(target.home).mode & 0o777).toBe(0o700)
+  expectMode(target.home, 0o700)
   for (const name of ['auth.json', 'bazilion.db']) {
-    expect(statSync(join(target.home, name)).mode & 0o777).toBe(0o600)
+    expectMode(join(target.home, name), 0o600)
   }
 
   // Agent and Profile directories follow the home the database now lives in.
@@ -495,29 +496,36 @@ test('restore keeps relative symbolic links inside Team work product', async () 
   target.cleanup()
 })
 
-test('restore keeps links that point outside the home, and hard links, as they were', async () => {
-  // What a Python environment and a package manager leave in a Team's folder.
-  const work = join(server.home, 'teams', 'default', 'tool')
-  mkdirSync(join(work, '.venv', 'bin'), { recursive: true })
-  symlinkSync(process.execPath, join(work, '.venv', 'bin', 'python'))
-  symlinkSync('../../../outside', join(work, 'up'))
-  writeFileSync(join(work, 'a.py'), 'print(1)\n')
-  linkSync(join(work, 'a.py'), join(work, 'b.py'))
-  const archive = await createBackup()
+// Not on Windows: Windows names a link's target with its own separators.
+test.skipIf(process.platform === 'win32')(
+  'restore keeps links that point outside the home, and hard links, as they were',
+  async () => {
+    // What a Python environment and a package manager leave in a Team's folder.
+    const work = join(server.home, 'teams', 'default', 'tool')
+    mkdirSync(join(work, '.venv', 'bin'), { recursive: true })
+    symlinkSync(process.execPath, join(work, '.venv', 'bin', 'python'))
+    symlinkSync('../../../outside', join(work, 'up'))
+    writeFileSync(join(work, 'a.py'), 'print(1)\n')
+    linkSync(join(work, 'a.py'), join(work, 'b.py'))
+    const archive = await createBackup()
 
-  const target = makeTarget(false)
-  const restored = await runCli(['backup', 'restore', archive, '--home', target.home], target.home)
-  expect(restored.exitCode, restored.stderr).toBe(0)
-  const back = join(target.home, 'teams', 'default', 'tool')
-  expect(readlinkSync(join(back, '.venv', 'bin', 'python'))).toBe(process.execPath)
-  expect(readlinkSync(join(back, 'up'))).toBe('../../../outside')
-  expect(readFileSync(join(back, 'b.py'), 'utf8')).toBe('print(1)\n')
-  expect(statSync(join(back, 'b.py')).ino).toBe(statSync(join(back, 'a.py')).ino)
+    const target = makeTarget(false)
+    const restored = await runCli(
+      ['backup', 'restore', archive, '--home', target.home],
+      target.home,
+    )
+    expect(restored.exitCode, restored.stderr).toBe(0)
+    const back = join(target.home, 'teams', 'default', 'tool')
+    expect(readlinkSync(join(back, '.venv', 'bin', 'python'))).toBe(process.execPath)
+    expect(readlinkSync(join(back, 'up'))).toBe('../../../outside')
+    expect(readFileSync(join(back, 'b.py'), 'utf8')).toBe('print(1)\n')
+    expect(statSync(join(back, 'b.py')).ino).toBe(statSync(join(back, 'a.py')).ino)
 
-  rmSync(work, { recursive: true, force: true })
-  rmSync(archive, { force: true })
-  target.cleanup()
-})
+    rmSync(work, { recursive: true, force: true })
+    rmSync(archive, { force: true })
+    target.cleanup()
+  },
+)
 
 test('backup create refuses an output inside the home or over an existing file', async () => {
   const inside = join(server.home, 'local-backup.tar.gz')

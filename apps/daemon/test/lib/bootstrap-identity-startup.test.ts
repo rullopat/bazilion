@@ -1,13 +1,5 @@
 import { spawn } from 'node:child_process'
-import {
-  chmodSync,
-  existsSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  statSync,
-  writeFileSync,
-} from 'node:fs'
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
@@ -18,6 +10,7 @@ import * as triggerDispatchRepo from '../../src/core/repos/triggerDispatches.ts'
 import * as triggerRepo from '../../src/core/repos/triggers.ts'
 import * as webTokenRepo from '../../src/core/repos/webTokens.ts'
 import { DAEMON_PID_FILE } from '../../src/lib/daemon-liveness.ts'
+import { expectMode } from '../expect-mode.ts'
 import { seedRegisteredConversation } from '../fixtures/conversation.ts'
 
 let home: string
@@ -57,42 +50,46 @@ test('a fresh home is owner-only: the home, the database and auth.json', async (
   try {
     const { claimDaemonPidFile } = await import('../../src/lib/daemon-liveness.ts')
     const release = claimDaemonPidFile(home)
-    expect(statSync(home).mode & 0o777).toBe(0o700)
+    expectMode(home, 0o700)
     const { getCtx } = await import('../../src/lib/ctx.ts')
     getCtx()
     release()
   } finally {
     process.umask(umask)
   }
-  expect(statSync(home).mode & 0o777).toBe(0o700)
+  expectMode(home, 0o700)
   for (const name of ['bazilion.db', 'auth.json']) {
-    expect(statSync(join(home, name)).mode & 0o777).toBe(0o600)
+    expectMode(join(home, name), 0o600)
   }
 })
 
-test('a home that was open to other users is closed to them once; one opened again on purpose stays', async () => {
-  // As every home made before 0.69.0 is.
-  chmodSync(home, 0o755)
-  const said = vi.spyOn(console, 'log').mockImplementation(() => {})
-  try {
-    const first = await import('../../src/lib/ctx.ts')
-    first.getCtx()
-    expect(statSync(home).mode & 0o777).toBe(0o700)
-    expect(said.mock.calls.flat().join('\n')).toContain('its mode was 755, and is now 700')
-    first.closeCtxForShutdown()
+// Not on Windows: a folder there has no mode to close (lib/ctx.ts).
+test.skipIf(process.platform === 'win32')(
+  'a home that was open to other users is closed to them once; one opened again on purpose stays',
+  async () => {
+    // As every home made before 0.69.0 is.
+    chmodSync(home, 0o755)
+    const said = vi.spyOn(console, 'log').mockImplementation(() => {})
+    try {
+      const first = await import('../../src/lib/ctx.ts')
+      first.getCtx()
+      expectMode(home, 0o700)
+      expect(said.mock.calls.flat().join('\n')).toContain('its mode was 755, and is now 700')
+      first.closeCtxForShutdown()
 
-    // Its owner opens it for a group (a backup user): the next start leaves it alone.
-    chmodSync(home, 0o750)
-    said.mockClear()
-    vi.resetModules()
-    const second = await import('../../src/lib/ctx.ts')
-    second.getCtx()
-    expect(statSync(home).mode & 0o777).toBe(0o750)
-    expect(said.mock.calls.flat().join('\n')).not.toContain('closed')
-  } finally {
-    said.mockRestore()
-  }
-})
+      // Its owner opens it for a group (a backup user): the next start leaves it alone.
+      chmodSync(home, 0o750)
+      said.mockClear()
+      vi.resetModules()
+      const second = await import('../../src/lib/ctx.ts')
+      second.getCtx()
+      expectMode(home, 0o750)
+      expect(said.mock.calls.flat().join('\n')).not.toContain('closed')
+    } finally {
+      said.mockRestore()
+    }
+  },
+)
 
 test('folders missing above a new home are ordinary folders; only the home is closed', async () => {
   const umask = process.umask(0o022)
@@ -100,8 +97,8 @@ test('folders missing above a new home are ordinary folders; only the home is cl
     const { claimDaemonPidFile } = await import('../../src/lib/daemon-liveness.ts')
     const deep = join(home, 'data', 'bazilion')
     claimDaemonPidFile(deep)()
-    expect(statSync(deep).mode & 0o777).toBe(0o700)
-    expect(statSync(join(home, 'data')).mode & 0o777).toBe(0o755)
+    expectMode(deep, 0o700)
+    expectMode(join(home, 'data'), 0o755)
   } finally {
     process.umask(umask)
   }
@@ -326,38 +323,42 @@ test('a daemon behind BAZILION_PUBLIC_ORIGIN refuses a non-loopback BAZILION_DAE
   expect(existsSync(join(home, 'bazilion.db'))).toBe(false)
 }, 40_000)
 
-test('a start stores where commands run when it was said without the question', async () => {
-  // A home from before 0.69.0: an Agent, and nothing stored.
-  const db = createCanonicalDatabase()
-  const created = webTokenRepo.create(db, 'bootstrap', { kind: 'bootstrap' })
-  const paths = resolvePaths(home)
-  registerTeam(db, { id: 'default', name: 'Default' }, paths)
-  createProfile(db, paths, { id: 'p', defaultModel: 'lmstudio:x' })
-  spawnAgent(db, paths, { profileId: 'p', teamId: 'default' })
-  db.close()
-  writeFileSync(join(home, 'auth.json'), `${JSON.stringify({ token: created.token })}\n`, {
-    mode: 0o600,
-  })
-  vi.stubEnv('BAZILION_BASH_SANDBOX', undefined)
-  const said = vi.spyOn(console, 'log').mockImplementation(() => {})
-  try {
-    const { getCtx, closeCtxForShutdown } = await import('../../src/lib/ctx.ts')
-    const { openConfig } = await import('../../src/core/index.ts')
-    expect(openConfig(getCtx().db).get('BAZILION_BASH_SANDBOX')).toBe('off')
-    expect(said.mock.calls.flat().join('\n')).toContain(
-      'stored where commands run as it has been until now: on this computer',
-    )
-    closeCtxForShutdown()
+// Not on Windows: the Docker sandbox is not offered there.
+test.skipIf(process.platform === 'win32')(
+  'a start stores where commands run when it was said without the question',
+  async () => {
+    // A home from before 0.69.0: an Agent, and nothing stored.
+    const db = createCanonicalDatabase()
+    const created = webTokenRepo.create(db, 'bootstrap', { kind: 'bootstrap' })
+    const paths = resolvePaths(home)
+    registerTeam(db, { id: 'default', name: 'Default' }, paths)
+    createProfile(db, paths, { id: 'p', defaultModel: 'lmstudio:x' })
+    spawnAgent(db, paths, { profileId: 'p', teamId: 'default' })
+    db.close()
+    writeFileSync(join(home, 'auth.json'), `${JSON.stringify({ token: created.token })}\n`, {
+      mode: 0o600,
+    })
+    vi.stubEnv('BAZILION_BASH_SANDBOX', undefined)
+    const said = vi.spyOn(console, 'log').mockImplementation(() => {})
+    try {
+      const { getCtx, closeCtxForShutdown } = await import('../../src/lib/ctx.ts')
+      const { openConfig } = await import('../../src/core/index.ts')
+      expect(openConfig(getCtx().db).get('BAZILION_BASH_SANDBOX')).toBe('off')
+      expect(said.mock.calls.flat().join('\n')).toContain(
+        'stored where commands run as it has been until now: on this computer',
+      )
+      closeCtxForShutdown()
 
-    // A new home whose daemon is started with the place in its environment.
-    rmSync(home, { recursive: true, force: true })
-    vi.resetModules()
-    vi.stubEnv('BAZILION_BASH_SANDBOX', 'docker')
-    const fresh = await import('../../src/lib/ctx.ts')
-    const core = await import('../../src/core/index.ts')
-    expect(core.openConfig(fresh.getCtx().db).get('BAZILION_BASH_SANDBOX')).toBe('docker')
-  } finally {
-    said.mockRestore()
-    vi.unstubAllEnvs()
-  }
-})
+      // A new home whose daemon is started with the place in its environment.
+      rmSync(home, { recursive: true, force: true })
+      vi.resetModules()
+      vi.stubEnv('BAZILION_BASH_SANDBOX', 'docker')
+      const fresh = await import('../../src/lib/ctx.ts')
+      const core = await import('../../src/core/index.ts')
+      expect(core.openConfig(fresh.getCtx().db).get('BAZILION_BASH_SANDBOX')).toBe('docker')
+    } finally {
+      said.mockRestore()
+      vi.unstubAllEnvs()
+    }
+  },
+)

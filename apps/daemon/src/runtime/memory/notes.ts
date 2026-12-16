@@ -16,6 +16,7 @@ import {
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import type { MemoryEntry } from '@bazilion/api-types'
 import { DomainError } from '../../core/errors.ts'
+import { windowsNameProblem } from '../../core/windows-names.ts'
 
 export function unsafeMemoryPath(path: string, reason: string): Error {
   return new Error(`unsafe memory path "${path}": ${reason}`)
@@ -88,6 +89,10 @@ export function safeKey(root: string, key: string): string {
 
   // Only markdown files are indexed, so any other key would be stored but never listed or found.
   if (!key.endsWith('.md')) throw new DomainError(400, `memory keys end in .md: ${key}`)
+  for (const segment of segments) {
+    const problem = windowsNameProblem(segment)
+    if (problem) throw new DomainError(400, `unsafe memory key: ${key} (${problem})`)
+  }
   const candidate = resolve(root, key)
   if (candidate === root) throw new DomainError(400, `unsafe memory key: ${key}`)
   assertContained(root, candidate)

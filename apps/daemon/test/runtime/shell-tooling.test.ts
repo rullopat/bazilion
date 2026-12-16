@@ -7,6 +7,9 @@ import {
 } from '../../src/runtime/shell/approval.ts'
 import { createSessionShellTools, redactedOutput } from '../../src/runtime/shell/tooling.ts'
 
+// Not on Windows: the Docker sandbox is not offered there.
+const posix = test.skipIf(process.platform === 'win32')
+
 const containerPrefix = `bazilion-${'1'.repeat(12)}-`
 
 function fakeBashBackend() {
@@ -50,7 +53,7 @@ test('dangerous approval on the host replaces only bash with a sequential custom
   expect(result.bash.description).toContain('require operator approval')
 })
 
-test('Docker mode exposes a custom bash and no host-backed coding tools', () => {
+posix('Docker mode exposes a custom bash and no host-backed coding tools', () => {
   const result = createSessionShellTools(
     '/tmp/team',
     { BAZILION_BASH_SANDBOX: 'docker', OPENAI_API_KEY: 'must-not-leak' },
@@ -68,7 +71,7 @@ test('Docker mode exposes a custom bash and no host-backed coding tools', () => 
   expect(result.bash.description).toContain('Host files and credentials are unavailable')
 })
 
-test('Docker plus dangerous approval wraps the Docker bash without restoring host tools', () => {
+posix('Docker plus dangerous approval wraps the Docker bash without restoring host tools', () => {
   const result = createSessionShellTools(
     '/tmp/team',
     { BAZILION_BASH_APPROVAL: 'ask', BAZILION_BASH_SANDBOX: 'docker' },

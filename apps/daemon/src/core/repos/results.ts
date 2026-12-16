@@ -153,7 +153,8 @@ function syncFolder(dir: string): void {
 
 /** The bytes of a file another process wrote, on the disk before it becomes a result. */
 function syncFile(path: string): void {
-  const fd = openSync(path, 'r')
+  // Windows flushes a file only through a handle that may write it.
+  const fd = openSync(path, process.platform === 'win32' ? 'r+' : 'r')
   try {
     fsyncSync(fd)
   } finally {

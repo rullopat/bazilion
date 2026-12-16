@@ -7,7 +7,8 @@
 // - on Linux a browser is started with its address as an argument, so it is given the address
 //   of a hand-off (hand-off.ts), which answers once with the link, and only a connection the
 //   kernel says is this user's.
-// On any other system, none of which Bazilion supports, the link is the argument.
+// On Windows (in beta) the link is the argument of Windows' own opener: there another user reads
+// a process's command line only as an administrator. Nothing then says how opening it went.
 //
 // The hand-off also tells whether a browser was opened at all: the command that opens one may be
 // the browser itself, which runs on, so its end cannot be waited for, but a browser that asks
@@ -16,6 +17,7 @@
 
 import { spawn } from 'node:child_process'
 import { SIGN_IN_LINK_MS, type SignInLinkResponse } from '@bazilion/api-types'
+import { windowsOpener } from '../../daemon/src/lib/windows-opener.ts'
 import { readAuthFile } from './auth-file.ts'
 import { type HandOffOptions, handOff } from './hand-off.ts'
 import { resolveCliPaths } from './paths.ts'
@@ -64,6 +66,7 @@ function start(
   return new Promise((resolve, reject) => {
     const child = spawn(command, args, {
       detached: true,
+      windowsHide: true,
       stdio: [input === undefined ? 'ignore' : 'pipe', 'ignore', 'ignore'],
     })
     const exited = new Promise<number>((done) => child.once('exit', (code) => done(code ?? 1)))
@@ -124,6 +127,11 @@ export async function openBrowser(target: SignIn, options: OpenOptions = {}): Pr
       return code === 0 ? 'opened' : 'unopened'
     })
     return { ended, started: ended }
+  }
+  if (platform === 'win32' && !options.opener) {
+    const { command, args } = windowsOpener(target.url)
+    await start(command, args)
+    return known('opened')
   }
   const opener = options.opener ?? (process.env.BROWSER || 'xdg-open')
   // Where nothing says whose a connection is, the address is the argument, and nothing says how

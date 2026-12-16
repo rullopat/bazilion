@@ -22,7 +22,8 @@ that would break any of it waits for 2.0, whose notes list each break and how to
 - **Backups.** An archive made by a release restores with any later 1.x release
   ([backup](backup.md)).
 - **Where it runs.** Linux and macOS, installed with the one-line installer or with npm, and the
-  Docker sandbox on Linux.
+  Docker sandbox on Linux. Windows is in beta ([installing](install.md#windows-beta)), and outside
+  this promise until it is not.
 
 ## What may change in any release
 

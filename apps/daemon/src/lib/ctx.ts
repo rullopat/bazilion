@@ -77,6 +77,12 @@ export interface DaemonCtx {
  */
 function closeToOthersOnce(db: BazilionDb, home: string): void {
   const config = openConfig(db)
+  // Windows keeps no modes: what closes a home there is its place in the user's own folder, which
+  // Windows closes to the other users by itself.
+  if (process.platform === 'win32') {
+    config.set(HOME_CLOSED_KEY, String(Date.now()))
+    return
+  }
   try {
     const itself = (path: string) => {
       try {

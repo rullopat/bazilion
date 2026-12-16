@@ -63,6 +63,7 @@ import { stopDaemonWork } from '../../src/lib/daemon-stop.ts'
 import { resources, shutdownResources } from '../../src/lib/resources.ts'
 import { toolEnvironment } from '../../src/runtime/shell/security.ts'
 import type { ToolResultPart } from '../../src/runtime/tools/types.ts'
+import { expectMode } from '../expect-mode.ts'
 import { createInstrumentedOrigin, type InstrumentedOrigin } from '../fixtures/browser-managed.ts'
 import { createUploadOrigin, keptUploads, refIn, uploadTool } from '../fixtures/browser-upload.ts'
 
@@ -130,8 +131,8 @@ test('the extension and its connection are written into the home, and again only
     key: 'k1',
   })
   // The key is the home's: neither the folder nor the file is open to other users.
-  expect(statSync(dir).mode & 0o777).toBe(0o700)
-  expect(statSync(join(dir, 'connection.json')).mode & 0o777).toBe(0o600)
+  expectMode(dir, 0o700)
+  expectMode(join(dir, 'connection.json'), 0o600)
 
   const code = statSync(join(dir, 'background.js')).ino
   writeChromeExtension(home, { host: '127.0.0.1', port: 4322, key: 'k1' })

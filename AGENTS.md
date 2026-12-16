@@ -18,7 +18,6 @@ pnpm test                      # vitest across the tree
 pnpm test:docker               # the Docker sandbox suite (needs Docker and debian:bookworm-slim)
 pnpm test:e2e                  # browser tests of the built package (pnpm build first; needs Chrome)
 pnpm test:perf                 # the performance suite alone (BAZILION_PERF_REPORT=<file> for times)
-pnpm signoff                   # what CI runs, here, then a green `signoff` status on the commit
 pnpm check:real [--list]       # each provider and paid tool once, with the real keys in your env
 pnpm after-publish <from> <to> # the releases npm serves: one updates itself to the other
 pnpm shrinkwrap [--fresh]      # the package tree the published package installs, written again
@@ -114,7 +113,9 @@ Paths in this section are relative to `apps/daemon/`.
   settings and with Pi's resource discovery off; keep it that way.
 - Only the daemon imports daemon code at runtime. Exceptions: the CLI's offline commands
   (`backup restore`, `uninstall`), its updater and client, which read `daemon.pid` and
-  `daemon.port` (`src/lib/daemon-liveness.ts`), and the CLI tests. `daemon.pid` holds the PID
+  `daemon.port` (`src/lib/daemon-liveness.ts`), its handling of the processes it starts and the
+  browser it opens on Windows (`src/lib/process-tree.ts`, `src/lib/windows-opener.ts`), and the
+  CLI tests. `daemon.pid` holds the PID
   alone, as scripts that read it expect.
 - `src/core/db/schema.sql` is the whole schema, which a fresh home gets. Every change to it comes
   with a migration, `src/core/db/migrations/NNN-name.sql`, numbered after the last one, that turns
@@ -286,13 +287,13 @@ Daemon paths are again relative to `apps/daemon/`.
 
 ## Tests
 
-- A change is signed off on the owner's computer before it is merged: `pnpm signoff`
-  (`scripts/signoff.sh`) refuses a checkout with changes or a commit GitHub does not have, runs
-  what the CI workflow runs (lint, typecheck, the unit, browser and Docker suites, the build, the
-  packed CLI's smoke test, the installer check) and posts a green `signoff` status on the commit.
-  The CI workflow runs only when asked (`gh workflow run ci.yml --ref <branch>`), for what needs
-  GitHub's Linux runners: the picture comparison and the installer on Ubuntu. The Release
-  workflow still runs typecheck and the unit suite on Linux at every push to main.
+- A pull request merges once the CI workflow is green on it. It runs on every pull request to
+  main, each check a job of its own, all side by side: lint and typecheck; the unit tests on
+  Linux, macOS and Windows; the browser tests on Linux (with the picture comparison) and macOS;
+  the Docker sandbox on Linux; the packed CLI on Linux and Windows; and the installer on Linux,
+  macOS and Windows. GitHub's Windows runner is the only Windows a change is tried on.
+  `gh workflow run ci.yml --ref <branch>` runs it for a branch without a pull request. The
+  Release workflow runs typecheck and the unit suite on Linux at every push to main.
 - `vitest.setup.ts` gives every test file a throwaway `BAZILION_HOME` under a temporary root that
   is removed after the run, and keeps the daemons tests boot from asking the npm registry for
   releases. Never point a test or a manual run at the real `~/.bazilion`; use a scratch home and
@@ -302,19 +303,21 @@ Daemon paths are again relative to `apps/daemon/`.
   (`BEGIN IMMEDIATE` in `apps/daemon/src/core/db/client.ts`): begun as a read, it would be
   refused at once.
 - Opt-in suite: `BAZILION_TEST_DOCKER=1` (Docker sandbox). On a Mac, Docker's VM mounts only the
-  folders shared with it, which the system's temporary folder is not: `pnpm signoff` gives the
-  suite a temporary folder in the checkout.
-- `scripts/install.sh` is the one-line installer that bazilion.com serves (copy it to the website
-  when it changes). `bash scripts/install-check.sh <packed .tgz>` runs it in a scratch HOME and
-  checks the result, the Bazilion app on macOS included; `pnpm signoff` runs it, and CI on Linux. On
-  a Mac you use, set `SKIP_OPENING_APP=1`: the app opens your browser, and its 127.0.0.1 session
-  cookie would replace the one of your own Bazilion. It also updates the install as **Update
-  now** does, against a stand-in registry (`scripts/release-registry.mjs`) that offers the same
-  package under the next version numbers (`scripts/repack-release.sh`): one release that works,
-  one that does not start, and a slow one during whose start Bazilion is stopped and started
-  again. Under a service it also ends the daemon alone, which must bring Bazilion back, and
-  after an update it kills the process that watches Bazilion, which must take Bazilion with it.
-  Unit tests do not reach a dashboard started by another one: this check is what does.
+  folders shared with it, which the system's temporary folder is not: run the suite with `TMPDIR`
+  set to a folder in the checkout.
+- `scripts/install.sh` is the one-line installer that bazilion.com serves, `scripts/install.ps1`
+  its Windows counterpart (copy either to the website when it changes).
+  `bash scripts/install-check.sh <packed .tgz>` runs it in a scratch HOME and checks the result,
+  the Bazilion app on macOS included; CI runs it on Linux and macOS, and
+  `scripts/install-check.ps1` on Windows. On a Mac you use, set `SKIP_OPENING_APP=1`: the app
+  opens your browser, and its 127.0.0.1 session cookie would replace the one of your own
+  Bazilion. It also updates the install as **Update now** does, against a stand-in registry
+  (`scripts/release-registry.mjs`) that offers the same package under the next version numbers
+  (`scripts/repack-release.sh`): one release that works, one that does not start, and a slow one
+  during whose start Bazilion is stopped and started again. Under a service it also ends the
+  daemon alone, which must bring Bazilion back, and after an update it kills the process that
+  watches Bazilion, which must take Bazilion with it. Unit tests do not reach a dashboard started
+  by another one: this check is what does.
 - `e2e/` drives the built package in Chrome on a scratch home against a stand-in model server
   (`model-server.ts`, scripted per conversation), with the Paperboat demo (`demo.ts`); the
   instance has a stand-in registry too (`instance.release` says which release is the latest). A test
@@ -378,8 +381,18 @@ Daemon paths are again relative to `apps/daemon/`.
   shims, feature flags for cutover or deprecation periods. Database migrations keep the owner's
   home (asked for on 2026-11-27).
 - Every management feature ships in both the CLI and the web UI.
-- Linux first; macOS runs plain host execution, and `pnpm signoff` runs every suite and the
-  installer on a Mac too; Windows is unsupported.
+- Linux first; macOS runs plain host execution, and CI runs the unit and browser suites and the
+  installer on macOS too. Windows is a beta from 0.95.0, native (not WSL), outside the
+  compatibility promise: Bazilion runs in a window there, with no background service and no
+  update from Setup, and Agents' commands run in Git for Windows' bash, never in Docker (not
+  offered there: `services.ts`, `resolveShellSecurityConfig`). A child process is
+  started in the tree of the one that starts it (`OWN_TREE` in `src/lib/process-tree.ts`), so
+  that Windows ends it with its parent, and a tree is ended with `taskkill /T`; a process that
+  must be asked to stop is started with an IPC channel and asked over it (`askToStop`,
+  `onAskedToStop`), since Windows has no signals to ask with. Never close such a channel from
+  the parent's side to ask: Node then never says that the child has closed. Names Windows keeps
+  for itself are refused there only (`src/core/windows-names.ts`), and a linked Team is a
+  junction, removed alone (`src/core/team/slot.ts`).
 - Docker is the only sandbox (`BAZILION_BASH_SANDBOX=off|docker`) and applies to every kind of
   turn.
 - Removed in the November 2026 cleanup and not to be reintroduced unless the owner asks: review

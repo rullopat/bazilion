@@ -1,15 +1,16 @@
 name: CI
 
-# Runs only when asked: `gh workflow run ci.yml --ref <branch>`. A change is signed off on the
-# owner's computer with `pnpm signoff` (scripts/signoff.sh), which runs these checks there; ask for
-# this run for what needs GitHub's Linux runners: the picture comparison and the installer on
-# Ubuntu.
+# Runs on every pull request to main, which merges once it is green, and when asked for a branch
+# without one: `gh workflow run ci.yml --ref <branch>`. Each check is a job of its own, named for
+# what it checks and on which system, and all of them run side by side.
 on:
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 
-# A new run of the same branch cancels the older one.
+# A new push to the same pull request, or a new run of the same branch, cancels the older run.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 permissions: {}
@@ -17,109 +18,143 @@ permissions: {}
 env:
   PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
 
-jobs:
-  ci:
-    name: Lint, typecheck, test, build
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v6
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v6
-        with:
-          node-version: '26.12.1'
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm lint
-      - run: pnpm typecheck
-      - run: pnpm test
-      - run: pnpm build
-      # The published CLI is a bundle; install the packed tarball and run it once.
-      - name: Pack and smoke-test the CLI
-        run: |
-          (cd apps/cli && pnpm pack --pack-destination "$RUNNER_TEMP")
-          node scripts/pack-smoke.mjs "$RUNNER_TEMP"/bazilion-*.tgz
+# Git's bash on Windows too, so that a step reads the same on every system.
+defaults:
+  run:
+    shell: bash
 
-  browser:
-    name: Browser tests
+jobs:
+  lint:
+    name: Lint and typecheck
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Get the code
+        uses: actions/checkout@v6
+      - name: Set up Node.js, pnpm and the dependencies
+        uses: ./.github/actions/setup
+      - name: Lint (Biome)
+        run: pnpm lint
+      - name: Typecheck (TypeScript, the web UI's too)
+        run: pnpm typecheck
+
+  # Vitest across the tree: the daemon, the CLI, the web UI's server and the scripts. On Windows,
+  # in beta from 0.95.0, GitHub's runner is the only Windows a change is tried on.
+  unit:
+    name: Unit tests (${{ matrix.system }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { system: Linux, runner: ubuntu-latest }
+          - { system: macOS, runner: macos-latest }
+          - { system: Windows, runner: windows-latest }
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v6
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v6
-        with:
-          node-version: '26.12.1'
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm build
-      # The runner's Google Chrome drives the built web UI against a stand-in model server, and
-      # compares its pictures with the references in e2e/pictures/.
-      - run: pnpm test:e2e
+      - name: Get the code
+        uses: actions/checkout@v6
+      - name: Set up Node.js, pnpm and the dependencies
+        uses: ./.github/actions/setup
+      - name: Run the unit tests
+        run: pnpm test
+
+  # The runner's Google Chrome drives the built web UI against a stand-in model server. On Linux
+  # its pictures are also compared with the references in e2e/pictures/ (fonts render per system).
+  browser:
+    name: Browser tests (${{ matrix.system }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { system: Linux, runner: ubuntu-latest }
+          - { system: macOS, runner: macos-latest }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - name: Get the code
+        uses: actions/checkout@v6
+      - name: Set up Node.js, pnpm and the dependencies
+        uses: ./.github/actions/setup
+      - name: Build the web UI and the CLI
+        run: pnpm build
+      - name: Run the browser tests
+        run: pnpm test:e2e
       # The pictures that differ, with their references and the difference marked in red;
       # `pnpm pictures:accept` takes them as the new references when the change is meant.
       - name: Keep the pictures that differ
-        if: failure()
+        if: failure() && runner.os == 'Linux'
         uses: actions/upload-artifact@v7
         with:
           name: pictures
           path: e2e/pictures-out/
           if-no-files-found: ignore
 
-  # The same unit and browser suites on a Mac, where Bazilion runs as the Bazilion app or from a
-  # terminal (pictures are compared on Linux only: fonts render per system).
-  macos:
-    name: Tests on macOS
-    runs-on: macos-latest
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v6
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v6
-        with:
-          node-version: '26.12.1'
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm test
-      - run: pnpm build
-      - run: pnpm test:e2e
-
   docker:
-    name: Docker sandbox tests
+    name: Docker sandbox (Linux)
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v6
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v6
-        with:
-          node-version: '26.12.1'
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      # The sandbox never pulls images itself (`--pull never`), so pull the test image first.
-      - run: docker pull debian:bookworm-slim
-      - run: pnpm test:docker
+      - name: Get the code
+        uses: actions/checkout@v6
+      - name: Set up Node.js, pnpm and the dependencies
+        uses: ./.github/actions/setup
+      # The sandbox never pulls images itself (`--pull never`).
+      - name: Pull the image the sandbox runs commands in
+        run: docker pull debian:bookworm-slim
+      - name: Run the Docker sandbox tests
+        run: pnpm test:docker
 
-  install:
-    name: Install (${{ matrix.os }})
+  # The published package is a bundle with its shrinkwrap: installed as npm installs it, it runs.
+  packed:
+    name: Packed CLI (${{ matrix.system }})
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, ubuntu-latest]
-    runs-on: ${{ matrix.os }}
+        include:
+          - { system: Linux, runner: ubuntu-latest }
+          - { system: Windows, runner: windows-latest }
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v6
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v6
-        with:
-          node-version: '26.12.1'
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm build
-      # The one-line installer on the packed package, as a new user with no Node runs it: on the
-      # Mac it also opens the Bazilion app, restarts it after a crash, updates and removes it.
-      - name: Install with scripts/install.sh and check what it left
-        run: |
-          (cd apps/cli && pnpm pack --pack-destination "$RUNNER_TEMP")
-          bash scripts/install-check.sh "$RUNNER_TEMP"/bazilion-*.tgz
+      - name: Get the code
+        uses: actions/checkout@v6
+      - name: Set up Node.js, pnpm and the dependencies
+        uses: ./.github/actions/setup
+      - name: Build the web UI and the CLI
+        run: pnpm build
+      - name: Pack the CLI as it is published
+        run: cd apps/cli && pnpm pack --pack-destination "$RUNNER_TEMP"
+      - name: Install the package as npm does, and run it
+        run: node scripts/pack-smoke.mjs "$RUNNER_TEMP"/bazilion-*.tgz
+
+  # The one-line installer on the packed package, as a new user with no Node.js runs it. On the
+  # Mac it also opens the Bazilion app, restarts it after a crash, updates and removes it; on
+  # Windows it makes the Start menu entry, which starts Bazilion.
+  installer:
+    name: Installer (${{ matrix.system }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { system: Linux, runner: ubuntu-latest }
+          - { system: macOS, runner: macos-latest }
+          - { system: Windows, runner: windows-latest }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - name: Get the code
+        uses: actions/checkout@v6
+      - name: Set up Node.js, pnpm and the dependencies
+        uses: ./.github/actions/setup
+      - name: Build the web UI and the CLI
+        run: pnpm build
+      - name: Pack the CLI as it is published
+        run: cd apps/cli && pnpm pack --pack-destination "$RUNNER_TEMP"
+      - name: Run install.sh as a new user would, and check what it left
+        if: runner.os != 'Windows'
+        run: bash scripts/install-check.sh "$RUNNER_TEMP"/bazilion-*.tgz
+      - name: Run install.ps1 as a new user would, and check what it left
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./scripts/install-check.ps1 (Get-Item "$env:RUNNER_TEMP/bazilion-*.tgz").FullName

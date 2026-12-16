@@ -7,13 +7,17 @@ import { expect, test } from 'vitest'
 import { DAEMON_PID_FILE } from '../../daemon/src/lib/daemon-liveness.ts'
 import { startTestServer } from './server-fixture.ts'
 
-test('a daemon whose terminal hangs up stops cleanly and releases its home', async () => {
-  const server = await startTestServer()
-  expect(existsSync(join(server.home, DAEMON_PID_FILE))).toBe(true)
-  await server.stop({ keepHome: true, signal: 'SIGHUP' })
-  expect(existsSync(join(server.home, DAEMON_PID_FILE))).toBe(false)
-  rmSync(server.home, { recursive: true, force: true })
-})
+// Windows has no SIGHUP to send: its console's close is what Node raises as one.
+test.skipIf(process.platform === 'win32')(
+  'a daemon whose terminal hangs up stops cleanly and releases its home',
+  async () => {
+    const server = await startTestServer()
+    expect(existsSync(join(server.home, DAEMON_PID_FILE))).toBe(true)
+    await server.stop({ keepHome: true, signal: 'SIGHUP' })
+    expect(existsSync(join(server.home, DAEMON_PID_FILE))).toBe(false)
+    rmSync(server.home, { recursive: true, force: true })
+  },
+)
 
 // Bazilion's extension in Chrome connects again within a second of being let go, and answers
 // nothing a stopping daemon needs: a connection on its path that stays open must not keep the

@@ -84,22 +84,26 @@ test('skips, without failing, files outside the workspace, oversized or not regu
   expect(loadRepositoryInstructions(join(parent, 'no-such-team'))).toEqual([])
 })
 
-test('a FIFO is skipped without blocking, even one swapped in after the check', () => {
-  execFileSync('/usr/bin/mkfifo', [join(root, 'apps', 'AGENTS.md')])
-  const file = join(root, 'AGENTS.md')
-  writeFileSync(file, 'ROOT')
-  hooks.afterStat = () => {
-    rmSync(file)
-    execFileSync('/usr/bin/mkfifo', [file])
-  }
-  expect(loadRepositoryInstructions(root, 'apps')).toEqual([])
-  expect(console.warn).toHaveBeenCalledWith(
-    '[repository-instructions] skipped AGENTS.md: it changed while it was being read',
-  )
-  expect(console.warn).toHaveBeenCalledWith(
-    '[repository-instructions] skipped apps/AGENTS.md: it is not a regular file',
-  )
-})
+// Not on Windows: FIFOs are POSIX's.
+test.skipIf(process.platform === 'win32')(
+  'a FIFO is skipped without blocking, even one swapped in after the check',
+  () => {
+    execFileSync('/usr/bin/mkfifo', [join(root, 'apps', 'AGENTS.md')])
+    const file = join(root, 'AGENTS.md')
+    writeFileSync(file, 'ROOT')
+    hooks.afterStat = () => {
+      rmSync(file)
+      execFileSync('/usr/bin/mkfifo', [file])
+    }
+    expect(loadRepositoryInstructions(root, 'apps')).toEqual([])
+    expect(console.warn).toHaveBeenCalledWith(
+      '[repository-instructions] skipped AGENTS.md: it changed while it was being read',
+    )
+    expect(console.warn).toHaveBeenCalledWith(
+      '[repository-instructions] skipped apps/AGENTS.md: it is not a regular file',
+    )
+  },
+)
 
 test('a link swapped in after the check is never followed', () => {
   writeFileSync(join(parent, 'secret.md'), 'OUTSIDE')
