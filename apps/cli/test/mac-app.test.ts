@@ -34,8 +34,12 @@ import {
 const scratch = mkdtempSync(join(tmpdir(), 'baz-mac-app-'))
 const realAgents = join(userInfo().homedir, 'Library', 'LaunchAgents')
 const agentsBefore = existsSync(realAgents) ? readdirSync(realAgents) : []
-// Every test runs with a scratch HOME, so nothing lands in the user's own Library.
-beforeEach(() => vi.stubEnv('HOME', join(scratch, 'user')))
+// Every test runs with a scratch HOME, so nothing lands in the user's own Library (USERPROFILE is
+// the home on Windows).
+beforeEach(() => {
+  vi.stubEnv('HOME', join(scratch, 'user'))
+  vi.stubEnv('USERPROFILE', join(scratch, 'user'))
+})
 afterEach(() => vi.unstubAllEnvs())
 afterAll(() => {
   rmSync(scratch, { recursive: true, force: true })

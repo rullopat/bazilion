@@ -26,7 +26,7 @@ sign-in and its installer assumed them. Here it installs and runs on Windows its
 - **Processes.** Windows has no process groups and no signals to ask with. A child is started in
   its parent's tree (Node puts it in a job that ends with the parent), a tree is ended with
   `taskkill /T`, and a process that must be asked to stop (the daemon, the web server, a turn's
-  worker) gets an IPC channel whose end is the request (`src/lib/process-tree.ts`).
+  worker) gets an IPC channel and is asked over it (`src/lib/process-tree.ts`).
 - **Commands** run in Git for Windows' bash, which Pi finds; a background job can be stopped but
   not sent Ctrl-C. Approval also knows `C:\` paths and `%USERPROFILE%`.
 - **The pidfile** is checked with `tasklist` (a Node.js with that PID), not `ps`.

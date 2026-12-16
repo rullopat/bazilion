@@ -389,8 +389,9 @@ Daemon paths are again relative to `apps/daemon/`.
   offered there: `services.ts`, `resolveShellSecurityConfig`). A child process is
   started in the tree of the one that starts it (`OWN_TREE` in `src/lib/process-tree.ts`), so
   that Windows ends it with its parent, and a tree is ended with `taskkill /T`; a process that
-  must be asked to stop is started with an IPC channel, whose end is the request
-  (`askToStop`, `onAskedToStop`), since Windows has no signals to ask with. Names Windows keeps
+  must be asked to stop is started with an IPC channel and asked over it (`askToStop`,
+  `onAskedToStop`), since Windows has no signals to ask with. Never close such a channel from
+  the parent's side to ask: Node then never says that the child has closed. Names Windows keeps
   for itself are refused there only (`src/core/windows-names.ts`), and a linked Team is a
   junction, removed alone (`src/core/team/slot.ts`).
 - Docker is the only sandbox (`BAZILION_BASH_SANDBOX=off|docker`) and applies to every kind of
