@@ -84,7 +84,7 @@ describe('dashboard command', () => {
       )
       const output = `${r.stdout}\n${r.stderr}`
       expect(output).toContain(`starting bazilion daemon at http://127.0.0.1:${daemonPort}`)
-      expect(output).toContain('is not the bazilion web UI')
+      expect(`exit ${r.exitCode}\n${output}`).toContain('is not the bazilion web UI')
       expect(r.exitCode).not.toBe(0)
       // Nothing of it is left behind: the daemon is gone and has let go of the home.
       await expect(fetch(`http://127.0.0.1:${daemonPort}/api/health`)).rejects.toThrow()

@@ -9,7 +9,6 @@ import {
   readFileSync,
   renameSync,
   rmSync,
-  statSync,
   symlinkSync,
   writeFileSync,
 } from 'node:fs'
@@ -17,6 +16,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { ReplaceBootstrapTokenResponse } from '@bazilion/api-types'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { expectMode } from '../expect-mode.ts'
 
 let home: string
 let oldHome: string | undefined
@@ -85,7 +85,7 @@ test('a replaced token stops signing in, and the secrets open with the new one',
   expect(replaced).toMatchObject({ sessionsEnded: 0, secrets: 2, unreadable: 1 })
   expect(replaced.token).toMatchObject({ kind: 'bootstrap', label: 'bootstrap', revokedAt: null })
   expect(readAuth()).toEqual({ token: now, remote: { server: 'https://x.test', token: 'device' } })
-  expect(statSync(authFile()).mode & 0o777).toBe(0o600)
+  expectMode(authFile(), 0o600)
   expect(readdirSync(home).filter((name) => name.includes('partial'))).toEqual([])
 
   expect(daemon.webTokenRepo.findActiveByToken(db, old)).toBeNull()
@@ -106,7 +106,7 @@ test('a replaced token stops signing in, and the secrets open with the new one',
   // The file from before is kept for the database copies made until now.
   expect(replaced.kept).toMatch(/upgrades\/auth-until-.*\.json$/)
   expect(JSON.parse(readFileSync(replaced.kept, 'utf8')).token).toBe(old)
-  expect(statSync(replaced.kept).mode & 0o777).toBe(0o600)
+  expectMode(replaced.kept, 0o600)
 
   // A daemon that starts afterwards has only the files to go by.
   await stop()

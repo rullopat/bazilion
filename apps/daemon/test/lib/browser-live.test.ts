@@ -44,7 +44,10 @@ import {
 } from '../fixtures/browser-managed.ts'
 import { createUploadOrigin, keptUploads, uploadTool } from '../fixtures/browser-upload.ts'
 
+// Linux and macOS only: these read the browser's processes with ps and lsof, and its profile lock
+// as those make it.
 const available = (() => {
+  if (process.platform === 'win32') return false
   try {
     findBrowserExecutable()
     return true

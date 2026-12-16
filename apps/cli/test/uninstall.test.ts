@@ -145,7 +145,11 @@ describe('uninstall', () => {
   })
 
   it('refuses the user home directory, even when it holds a Bazilion database', () => {
-    const result = runUninstall(['--yes', '--all'], home, undefined, { HOME: home })
+    // The home directory is USERPROFILE's on Windows, HOME's elsewhere.
+    const result = runUninstall(['--yes', '--all'], home, undefined, {
+      HOME: home,
+      USERPROFILE: home,
+    })
     expect(result.exitCode).not.toBe(0)
     expect(result.stderr).toContain(`refusing to uninstall your home directory ${home}`)
     expect(existsSync(join(home, 'bazilion.db'))).toBe(true)

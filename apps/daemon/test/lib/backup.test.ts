@@ -19,7 +19,8 @@ afterEach(() => {
 })
 
 test('a snapshot that cannot start does not hold up the backups after it', async () => {
-  vi.stubEnv('TMPDIR', join(env.home, 'missing'))
+  // The temporary folder is TEMP's on Windows, TMPDIR's elsewhere.
+  for (const name of ['TMPDIR', 'TEMP', 'TMP']) vi.stubEnv(name, join(env.home, 'missing'))
   await expect(createBackupSnapshot(env.db)).rejects.toThrow(/ENOENT/)
   vi.unstubAllEnvs()
 

@@ -91,10 +91,19 @@ try {
   if ($page.Content -notmatch '<meta http-equiv="refresh" content="0; url=/welcome">') { Fail 'the link did not sign in' }
   $welcome = Invoke-WebRequest -UseBasicParsing -WebSession $browser "http://127.0.0.1:$web/welcome"
   if ($welcome.StatusCode -ne 200) { Fail 'the session from the link did not open /welcome' }
-  $used = Invoke-WebRequest -UseBasicParsing -MaximumRedirection 0 -SkipHttpErrorCheck $signIn
-  $location = "$($used.Headers.Location)"
+  # Its answer is a redirect, which Invoke-WebRequest refuses to hand back unfollowed.
+  $handler = [System.Net.Http.HttpClientHandler]::new()
+  $handler.AllowAutoRedirect = $false
+  $client = [System.Net.Http.HttpClient]::new($handler)
+  try {
+    $used = $client.GetAsync($signIn).GetAwaiter().GetResult()
+    $location = "$($used.Headers.Location)"
+    $status = [int]$used.StatusCode
+  } finally {
+    $client.Dispose()
+  }
   if ($location -ne '/login?error=link' -and $location -ne "http://127.0.0.1:$web/login?error=link") {
-    Fail "a used link was accepted again ($($used.StatusCode) $location)"
+    Fail "a used link was accepted again ($status $location)"
   }
 
   Say 'closing its window stops all of Bazilion'

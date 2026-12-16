@@ -21,6 +21,8 @@ import {
 } from '../../src/runtime/shell/docker.ts'
 import { createSessionShellTools } from '../../src/runtime/shell/tooling.ts'
 
+// Linux and macOS only: the Docker sandbox is not offered there, and the docker these tests run is a shell script.
+
 const prefix = `bazilion-${'1'.repeat(12)}-${'2'.repeat(12)}-`
 let root: string
 let log: string
@@ -98,7 +100,7 @@ function sandbox(overrides: Partial<DockerSandbox> = {}): DockerSandbox {
   }
 }
 
-describe('docker run arguments', () => {
+describe.skipIf(process.platform === 'win32')('docker run arguments', () => {
   test('isolate the command: no network, read-only root, private /tmp, local image only', () => {
     const args = dockerRunArgs(sandbox(), `${prefix}abc`, 'make test')
     expect(args.slice(0, 4)).toEqual(['run', '--rm', '--name', `${prefix}abc`])
@@ -148,7 +150,7 @@ describe('docker run arguments', () => {
   })
 })
 
-describe('Docker bash operations', () => {
+describe.skipIf(process.platform === 'win32')('Docker bash operations', () => {
   test('stream stdout and stderr and keep the exit code', async () => {
     let output = ''
     const result = await createDockerBashOperations(() => sandbox()).exec('exit 7', '/workspace', {
@@ -197,34 +199,40 @@ describe('Docker bash operations', () => {
   })
 })
 
-test('leftover containers are removed by name prefix only', async () => {
-  writeFileSync(listed, `${prefix}aaa\nbazilion-other-container\n${prefix}bbb\n`)
-  await removeDockerContainers(prefix)
-  expect(calls()).toEqual([
-    ['ps', '--all', '--filter', `name=${prefix}`, '--format', '{{.Names}}'],
-    ['rm', '--force', `${prefix}aaa`, `${prefix}bbb`],
-  ])
-})
+test.skipIf(process.platform === 'win32')(
+  'leftover containers are removed by name prefix only',
+  async () => {
+    writeFileSync(listed, `${prefix}aaa\nbazilion-other-container\n${prefix}bbb\n`)
+    await removeDockerContainers(prefix)
+    expect(calls()).toEqual([
+      ['ps', '--all', '--filter', `name=${prefix}`, '--format', '{{.Names}}'],
+      ['rm', '--force', `${prefix}aaa`, `${prefix}bbb`],
+    ])
+  },
+)
 
-test('the image check reports Docker’s own error, or that Docker is missing', async () => {
-  expect(await checkDockerImage('local/toolchain:1')).toEqual({ ok: true })
-  expect(await checkDockerImage('missing:image')).toEqual({
-    ok: false,
-    error: 'Error response from daemon: No such image: missing:image',
-  })
-  const path = process.env.PATH
-  process.env.PATH = join(root, 'empty')
-  try {
-    expect(await checkDockerImage('local/toolchain:1')).toEqual({
+test.skipIf(process.platform === 'win32')(
+  'the image check reports Docker’s own error, or that Docker is missing',
+  async () => {
+    expect(await checkDockerImage('local/toolchain:1')).toEqual({ ok: true })
+    expect(await checkDockerImage('missing:image')).toEqual({
       ok: false,
-      error: 'Docker is not installed: no `docker` executable on PATH',
+      error: 'Error response from daemon: No such image: missing:image',
     })
-  } finally {
-    process.env.PATH = path
-  }
-})
+    const path = process.env.PATH
+    process.env.PATH = join(root, 'empty')
+    try {
+      expect(await checkDockerImage('local/toolchain:1')).toEqual({
+        ok: false,
+        error: 'Docker is not installed: no `docker` executable on PATH',
+      })
+    } finally {
+      process.env.PATH = path
+    }
+  },
+)
 
-describe('the Docker bash tool', () => {
+describe.skipIf(process.platform === 'win32')('the Docker bash tool', () => {
   const toolContext = {
     cwd: '/workspace',
     sessionManager: {

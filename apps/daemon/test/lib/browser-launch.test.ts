@@ -9,7 +9,6 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
-  statSync,
   symlinkSync,
   writeFileSync,
 } from 'node:fs'
@@ -17,6 +16,11 @@ import { hostname, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, expect, test, vi } from 'vitest'
 import { launchBrowser } from '../../src/lib/browser/launch.ts'
+import { expectMode } from '../expect-mode.ts'
+
+// Not on Windows: the browsers they start are shell scripts, and a browser there ends with the
+// daemon (lib/process-tree.ts).
+const posix = test.skipIf(process.platform === 'win32')
 
 const root = mkdtempSync(join(tmpdir(), 'baz-browser-launch-'))
 afterAll(() => rmSync(root, { recursive: true, force: true }))
@@ -28,7 +32,7 @@ function fakeBrowser(name: string, body: string): string {
   return path
 }
 
-test('the child gets the profile, the proxy and a scrubbed environment', async () => {
+posix('the child gets the profile, the proxy and a scrubbed environment', async () => {
   const dir = join(root, 'agent-env')
   const out = join(root, 'env-out')
   const executablePath = fakeBrowser(
@@ -80,7 +84,7 @@ test('an executable that cannot be run says so', async () => {
   ).rejects.toThrow(/could not run .*no-such-browser \(.*ENOENT/)
 })
 
-test('a browser that closes its pipe and stays is reported, and does not stay', async () => {
+posix('a browser that closes its pipe and stays is reported, and does not stay', async () => {
   const out = join(root, 'pipe-closed-pid')
   const executablePath = fakeBrowser(
     'no-pipe.sh',
@@ -137,7 +141,7 @@ function isGone(pid: number): boolean {
   }
 }
 
-test('a helper the browser started dies with it', async () => {
+posix('a helper the browser started dies with it', async () => {
   const out = join(root, 'helper-pid')
   const executablePath = fakeBrowser('helper.sh', `sleep 60 & echo $! > ${out}; exit 4`)
   await expect(
@@ -147,7 +151,7 @@ test('a helper the browser started dies with it', async () => {
   await vi.waitFor(() => expect(isGone(helper)).toBe(true))
 })
 
-test('a browser that exits during startup fails with its own stderr', async () => {
+posix('a browser that exits during startup fails with its own stderr', async () => {
   const executablePath = fakeBrowser(
     'no-display.sh',
     'echo "ERROR: Missing X server or $DISPLAY" >&2; exit 1',
@@ -166,7 +170,7 @@ test('the profile is private and set to open a blank tab, keeping other preferen
   )
   const executablePath = fakeBrowser('exit.sh', 'exit 0')
   await expect(launchBrowser({ executablePath, dir, headless: true })).rejects.toThrow()
-  expect(statSync(join(dir, 'home')).mode & 0o777).toBe(0o700)
+  expectMode(join(dir, 'home'), 0o700)
   const prefs = JSON.parse(readFileSync(join(dir, 'user-data', 'Default', 'Preferences'), 'utf8'))
   expect(prefs).toEqual({
     intl: { accept_languages: 'it' },
@@ -180,11 +184,11 @@ test('a new profile directory is created owner-only', async () => {
   const executablePath = fakeBrowser('exit-new.sh', 'exit 0')
   await expect(launchBrowser({ executablePath, dir, headless: true })).rejects.toThrow()
   for (const created of [dir, join(dir, 'user-data'), join(dir, 'home')]) {
-    expect(statSync(created).mode & 0o777).toBe(0o700)
+    expectMode(created, 0o700)
   }
 })
 
-test('a browser left running on the profile by a dead daemon is killed first', async () => {
+posix('a browser left running on the profile by a dead daemon is killed first', async () => {
   const dir = join(root, 'agent-orphan')
   const userDataDir = join(dir, 'user-data')
   mkdirSync(userDataDir, { recursive: true })

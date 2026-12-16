@@ -42,23 +42,27 @@ test('the default home has the plain service; another home has one of its own', 
   expect(serviceLayout(join(scratch, 'elsewhere')).unit).not.toBe(other.unit)
 })
 
-test('a scratch HOME keeps its unit where a restart of the computer forgets it', () => {
-  expect(homedir()).toBe(join(scratch, 'user'))
-  const kept = serviceLayout(join(scratch, 'home'))
-  expect(kept).toMatchObject({
-    customUserHome: true,
-    atLogin: false,
-    file: join(scratch, 'run', 'systemd', 'user', kept.unit),
-  })
-  const env = serviceEnvironment(kept)
-  expect(env.HOME).toBe(join(scratch, 'user'))
-  expect(env.BAZILION_HOME).toBe(kept.home)
-  expect(env.PATH?.split(':')[0]).toBe(join(process.execPath, '..'))
-  expect(env).not.toHaveProperty('npm_config_registry')
-  // The registry the installing shell names is the one updates are looked for in.
-  vi.stubEnv('npm_config_registry', 'https://npm.example.test/')
-  expect(serviceEnvironment(kept).npm_config_registry).toBe('https://npm.example.test/')
-})
+// Not on Windows: the home directory there is USERPROFILE's, and the service is Linux's.
+test.skipIf(process.platform === 'win32')(
+  'a scratch HOME keeps its unit where a restart of the computer forgets it',
+  () => {
+    expect(homedir()).toBe(join(scratch, 'user'))
+    const kept = serviceLayout(join(scratch, 'home'))
+    expect(kept).toMatchObject({
+      customUserHome: true,
+      atLogin: false,
+      file: join(scratch, 'run', 'systemd', 'user', kept.unit),
+    })
+    const env = serviceEnvironment(kept)
+    expect(env.HOME).toBe(join(scratch, 'user'))
+    expect(env.BAZILION_HOME).toBe(kept.home)
+    expect(env.PATH?.split(':')[0]).toBe(join(process.execPath, '..'))
+    expect(env).not.toHaveProperty('npm_config_registry')
+    // The registry the installing shell names is the one updates are looked for in.
+    vi.stubEnv('npm_config_registry', 'https://npm.example.test/')
+    expect(serviceEnvironment(kept).npm_config_registry).toBe('https://npm.example.test/')
+  },
+)
 
 test('the unit runs the dashboard, again when it fails, with every word as it was given', () => {
   const unit = serviceUnit({

@@ -90,6 +90,8 @@ function initHome(options: TestServerFixtureOptions = {}): { home: string; token
   return { home, token: created.token }
 }
 
+const WINDOWS = process.platform === 'win32'
+
 /** Resolve with the URL the daemon prints once it is listening on its own port. */
 function waitForListening(proc: ChildProcess, timeoutMs = 20_000): Promise<string> {
   return new Promise<string>((resolve, reject) => {
@@ -220,6 +222,8 @@ async function bootTestServer(
   preserveOnFailure = false,
 ): Promise<TestServer> {
   // BAZILION_DAEMON_PORT=0 lets the daemon pick its own port, so parallel fixtures never race for one.
+  // On Windows it is asked to stop as the dashboard asks it, by the end of an IPC channel
+  // (daemon lib/process-tree.ts): Windows has no signal to ask with.
   const proc: ChildProcess = spawn('node', ['--import', 'tsx/esm', daemonEntry], {
     env: {
       ...process.env,
@@ -228,7 +232,7 @@ async function bootTestServer(
       BAZILION_DAEMON_HOST: '127.0.0.1',
       BAZILION_DAEMON_PORT: '0',
     },
-    stdio: ['ignore', 'pipe', 'ignore'],
+    stdio: WINDOWS ? ['ignore', 'pipe', 'ignore', 'ipc'] : ['ignore', 'pipe', 'ignore'],
   })
 
   const closed = new Promise<void>((resolve) => proc.once('close', () => resolve()))
@@ -262,7 +266,11 @@ async function bootTestServer(
       resetHome(home)
     },
     async stop(options = {}) {
-      if (proc.exitCode === null && proc.signalCode === null) proc.kill(options.signal ?? 'SIGTERM')
+      const signal = options.signal ?? 'SIGTERM'
+      if (proc.exitCode === null && proc.signalCode === null) {
+        if (WINDOWS && signal === 'SIGTERM' && proc.connected) proc.disconnect()
+        else proc.kill(signal)
+      }
       const timer = setTimeout(() => {
         if (proc.exitCode === null && proc.signalCode === null) proc.kill('SIGKILL')
       }, 5_000)

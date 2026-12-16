@@ -3,6 +3,9 @@ import { afterEach, expect, test, vi } from 'vitest'
 import { miscRouter } from '../../src/routes/misc.ts'
 import * as dockerReadiness from '../../src/runtime/shell/docker.ts'
 
+// Not on Windows: the Docker sandbox is not offered there.
+const posix = test.skipIf(process.platform === 'win32')
+
 const originalSandbox = process.env.BAZILION_BASH_SANDBOX
 const originalSandboxImage = process.env.BAZILION_BASH_SANDBOX_IMAGE
 const originalApproval = process.env.BAZILION_BASH_APPROVAL
@@ -70,7 +73,7 @@ test('health reports the default-off host shell posture without probing Docker',
   }
 })
 
-test('health reports the opt-in Docker posture with the image check and remediation', async () => {
+posix('health reports the opt-in Docker posture with the image check and remediation', async () => {
   process.env.BAZILION_BASH_SANDBOX = 'docker'
   process.env.BAZILION_BASH_SANDBOX_IMAGE = 'example.test/bazilion-shell:v1'
   const probe = vi
@@ -157,7 +160,7 @@ test('health fails closed on an invalid dangerous-command approval policy', asyn
   expect(JSON.stringify(report)).not.toContain('raw-approval-sentinel')
 })
 
-test('health keeps structural ok separate from Docker readiness', async () => {
+posix('health keeps structural ok separate from Docker readiness', async () => {
   process.env.BAZILION_BASH_SANDBOX = 'docker'
   process.env.BAZILION_BASH_SANDBOX_IMAGE = 'bazilion-health-definitely-missing:v0'
   const probe = vi.spyOn(dockerReadiness, 'checkDockerImage').mockResolvedValue({

@@ -352,8 +352,11 @@ function CommandsStep({
     field?.input.type === 'choice'
       ? field.input.options.find((option) => option.value === 'docker')?.note
       : undefined
-  const options = PLACES.map((option) =>
-    option.value === 'docker' && docker ? { ...option, note: docker } : option,
+  // The places the daemon offers: Docker is not one on Windows.
+  const offered =
+    field?.input.type === 'choice' ? field.input.options.map((option) => option.value) : null
+  const options = PLACES.filter((option) => !offered || offered.includes(option.value)).map(
+    (option) => (option.value === 'docker' && docker ? { ...option, note: docker } : option),
   )
   const dockerNotReady = place === 'docker' && docker?.tone === 'warning'
 

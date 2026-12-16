@@ -36,7 +36,7 @@ import { scheduledBackupFailure, scheduledBackupStatus } from '../lib/scheduled-
 import { BAZILION_VERSION } from '../lib/version.ts'
 import { hasOpenAICodexCredentials } from '../runtime/index.ts'
 import { checkDockerImage } from '../runtime/shell/docker.ts'
-import { resolveShellSecurityConfig } from '../runtime/shell/security.ts'
+import { DOCKER_NOT_ON_WINDOWS, resolveShellSecurityConfig } from '../runtime/shell/security.ts'
 import { jsonBody, newRouter } from './http.ts'
 
 export const miscRouter = newRouter<{ Variables: AuthVariables }>()
@@ -240,6 +240,7 @@ function publicShellSecurityError(error: unknown): string {
   if (message.includes('BAZILION_BASH_APPROVAL')) {
     return 'Dangerous-command approval must be "off", "ask" or "review".'
   }
+  if (message === DOCKER_NOT_ON_WINDOWS) return message
   if (message.includes('BAZILION_BASH_SANDBOX')) {
     return 'Sandbox mode must be "off" or "docker".'
   }

@@ -18,6 +18,9 @@ import {
 } from '../../src/core/index.ts'
 import { makeTestEnv, type TestEnv } from './helpers.ts'
 
+// Not on Windows: the Docker sandbox is not offered there.
+const posix = test.skipIf(process.platform === 'win32')
+
 let env: TestEnv
 beforeEach(() => {
   env = makeTestEnv()
@@ -29,7 +32,7 @@ function connectModel() {
   providerModelRepo.replace(env.db, 'lmstudio', ['qa'])
 }
 
-test('a new home has both to settle, and is told the one that is missing', () => {
+posix('a new home has both to settle, and is told the one that is missing', () => {
   expect(setupState(env.db, {})).toEqual({ model: false, commands: false })
   expect(setupMissing(setupState(env.db, {}))).toContain('connect a model provider first')
 
@@ -43,7 +46,7 @@ test('a new home has both to settle, and is told the one that is missing', () =>
   expect(missing).toContain('bazilion config set BAZILION_BASH_SANDBOX off')
 })
 
-test('where commands run is said by the stored setting or by the daemon’s environment', () => {
+posix('where commands run is said by the stored setting or by the daemon’s environment', () => {
   connectModel()
   for (const value of ['off', 'docker']) {
     openConfig(env.db).set(COMMANDS_SETTING, value)
@@ -78,7 +81,7 @@ test('a home that already has Agents goes on as it is, with nothing stored', () 
   expect(isSetupComplete(env.db, {})).toBe(true)
 })
 
-test('a start stores an answer given without the question, so that it cannot go away', () => {
+posix('a start stores an answer given without the question, so that it cannot go away', () => {
   const stored = () => openConfig(env.db).get(COMMANDS_SETTING)
   const keep = (environment: NodeJS.ProcessEnv, upgrade = true) =>
     keepWhereCommandsRun(env.db, { upgrade, env: environment })
@@ -133,7 +136,7 @@ test('a home from before the question has what it lived with stored, and is not 
   expect(setupState(env.db, {})).toEqual({ model: true, commands: true })
 })
 
-test('an empty variable does not replace the place that is stored', () => {
+posix('an empty variable does not replace the place that is stored', () => {
   openConfig(env.db).set(COMMANDS_SETTING, 'docker')
   openConfig(env.db).set('BAZILION_BASH_APPROVAL', 'ask')
   // `BAZILION_BASH_SANDBOX=` in a shell or a unit file: empty would mean this computer.

@@ -527,11 +527,16 @@ export const SERVICES: ServiceDef[] = [
               label: 'On this computer',
               hint: 'No isolation: a command can reach whatever you can.',
             },
-            {
-              value: 'docker',
-              label: 'In a Docker container',
-              hint: 'A fresh container with no network for every command.',
-            },
+            // Not offered on Windows while Bazilion is in beta there (docs/install.md).
+            ...(process.platform === 'win32'
+              ? []
+              : [
+                  {
+                    value: 'docker',
+                    label: 'In a Docker container',
+                    hint: 'A fresh container with no network for every command.',
+                  },
+                ]),
           ],
         },
       },

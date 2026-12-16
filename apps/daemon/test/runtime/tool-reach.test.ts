@@ -1,7 +1,7 @@
 // Tool search and Code Mode in a turn (BAZ-100): Pi's `tool_search` and `codemode` over
 // Bazilion's tools, driven by Pi's faux model through a real turn session.
 
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { ConversationTarget, ResolvedAgent } from '@bazilion/api-types'
@@ -328,6 +328,9 @@ test('the file Pi writes the whole of a long output to holds no credential, a co
       const path = message?.details?.fullOutputPath
       expect(path, name).toBeTypeOf('string')
       files.push(path as string)
+      // Windows lets no one rewrite a file Pi still holds open: there it is removed instead, which
+      // keeps no credential either.
+      if (process.platform === 'win32' && !existsSync(path as string)) continue
       const full = readFileSync(path as string, 'utf8')
       expect(full, name).toContain('[REDACTED]')
       expect(full, name).not.toContain(SECRET)

@@ -25,7 +25,7 @@ const SENSITIVE_HOME_PATH_RE =
 const SENSITIVE_WINDOWS_HOME_PATH_RE =
   /(?:\$(?:USERPROFILE|\{USERPROFILE\})|%USERPROFILE%|\b[A-Za-z]:[\\/]+Users[\\/]+[^\s'"`;|&\\/]+)[\\/]+\.(?:ssh|aws|gnupg)(?:[\\/][^\s'"`;|&]*)?/gi
 const SENSITIVE_FILE_RE =
-  /(?:\bauth\.json\b|\bbazilion\.db\b|(?:^|[\s/'"=])\.env(?:\.[A-Za-z0-9_-]+)?(?=$|[\s/'"`;|&])|\/etc\/(?:shadow|sudoers)(?:\.d\/[^\s'"`;|&]+)?)/gim
+  /(?:\bauth\.json\b|\bbazilion\.db\b|(?:^|[\s/\\'"=])\.env(?:\.[A-Za-z0-9_-]+)?(?=$|[\s/'"`;|&])|\/etc\/(?:shadow|sudoers)(?:\.d\/[^\s'"`;|&]+)?)/gim
 const SENSITIVE_ENV_RE =
   /\b(?:OPENAI_CODEX_OAUTH|AWS_ACCESS_KEY_ID|AWS_PROFILE|GOOGLE_APPLICATION_CREDENTIALS|BAZILION_TOKEN|(?:[A-Z][A-Z0-9_]*_)?(?:API_KEY|ACCESS_TOKEN|AUTH_TOKEN|OAUTH_TOKEN|CLIENT_SECRET|SECRET_ACCESS_KEY|PRIVATE_KEY))\b/g
 
@@ -358,6 +358,10 @@ export function classifyBashCommand(command: string, workspace?: string): Comman
   return risks.sort((a, b) => a.span.start - b.span.start || a.code.localeCompare(b.code))
 }
 
+/** Why commands named to run in Docker do not run at all on Windows, never on the host instead. */
+export const DOCKER_NOT_ON_WINDOWS =
+  'Commands do not run in Docker on Windows while Bazilion is in beta there: set BAZILION_BASH_SANDBOX to "off".'
+
 /** Resolve shell sandbox settings without silently accepting unsafe typos. */
 export function resolveShellSecurityConfig(
   env: Readonly<NodeJS.ProcessEnv> = process.env,
@@ -366,6 +370,7 @@ export function resolveShellSecurityConfig(
   if (rawMode !== '' && rawMode !== 'off' && rawMode !== 'docker') {
     throw new Error(`BAZILION_BASH_SANDBOX must be "off" or "docker", received: ${rawMode}`)
   }
+  if (rawMode === 'docker' && process.platform === 'win32') throw new Error(DOCKER_NOT_ON_WINDOWS)
 
   const rawApproval = env.BAZILION_BASH_APPROVAL?.trim() ?? ''
   if (

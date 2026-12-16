@@ -88,10 +88,16 @@ export function setupMissing(state: SetupState): string | null {
     return 'connect a model provider first: bazilion provider connect <provider>, or the first-run page of the web UI'
   }
   if (!state.commands) {
+    const host =
+      '`bazilion config set BAZILION_BASH_SANDBOX off` (on this computer, as you, with nothing ' +
+      'isolated)'
+    // Docker is not offered there (services.ts).
+    if (!places().includes('docker')) {
+      return `say where Agents run commands first: ${host}, or answer on the first-run page of the web UI`
+    }
     return (
       'say where Agents run commands first: `bazilion config set BAZILION_BASH_SANDBOX docker` ' +
-      '(a fresh container without network for every command) or `bazilion config set ' +
-      'BAZILION_BASH_SANDBOX off` (on this computer, as you, with nothing isolated), or answer ' +
+      `(a fresh container without network for every command) or ${host}, or answer ` +
       'on the first-run page of the web UI'
     )
   }

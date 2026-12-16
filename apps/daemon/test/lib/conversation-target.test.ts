@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { readdirSync, statSync, unlinkSync, utimesSync } from 'node:fs'
+import { readdirSync, unlinkSync, utimesSync } from 'node:fs'
 import { join } from 'node:path'
 import { SessionManager } from '@earendil-works/pi-coding-agent'
 import { afterEach, beforeEach, expect, test } from 'vitest'
@@ -8,6 +8,7 @@ import { createProfile } from '../../src/core/profile/create.ts'
 import * as conversations from '../../src/core/repos/conversations.ts'
 import { resolveConversationTarget, startConversation } from '../../src/lib/conversation-target.ts'
 import { makeTestEnv, type TestEnv } from '../core/helpers.ts'
+import { expectMode } from '../expect-mode.ts'
 
 let env: TestEnv
 let agentId: string
@@ -24,7 +25,7 @@ test('a new conversation is an empty Pi session that opens with its own id, and 
   const session = SessionManager.open(path)
   expect(session.getSessionId()).toBe(conversation.id)
   expect(session.buildSessionContext().messages).toEqual([])
-  expect(statSync(path).mode & 0o777).toBe(0o600)
+  expectMode(path, 0o600)
   expect(conversation.title).toBe('Research')
   expect(conversations.selectedId(env.db, agentId)).toBe(conversation.id)
   expect(readdirSync(join(env.paths.agentDir(agentId), 'sessions'))).toEqual([

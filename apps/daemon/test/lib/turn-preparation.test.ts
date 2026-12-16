@@ -148,7 +148,8 @@ test('teammates prepare turns at the same time, each with the workspace instruct
   }
 })
 
-test.each(['off', 'docker'] as const)(
+// Docker is not offered on Windows.
+test.each(process.platform === 'win32' ? (['off'] as const) : (['off', 'docker'] as const))(
   'an unattended turn follows BAZILION_BASH_SANDBOX=%s exactly like chat',
   async (sandbox) => {
     process.env.BAZILION_BASH_SANDBOX = sandbox

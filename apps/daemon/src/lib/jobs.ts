@@ -25,7 +25,13 @@ import {
 import { join } from 'node:path'
 import { Transform } from 'node:stream'
 import type { Job, JobDetail } from '@bazilion/api-types'
-import { DEFAULT_MAX_BYTES, getShellConfig, truncateTail } from '@earendil-works/pi-coding-agent'
+import {
+  DEFAULT_MAX_BYTES,
+  getShellConfig,
+  SHELL_COMMAND_ENV_VAR,
+  type ShellConfig,
+  truncateTail,
+} from '@earendil-works/pi-coding-agent'
 import type { Paths } from '../core/index.ts'
 import {
   type DockerSandbox,
@@ -362,11 +368,18 @@ export function startJob(turn: JobTurn, command: string): JobRecord {
       })
       record = { ...base, cwd: sandbox.workdir, sandbox: 'docker', container }
     } else if (turn.host) {
-      // The bash that runs an Agent's commands: on Windows, Git for Windows' (Pi finds it).
-      const { shell, args } = WINDOWS ? getShellConfig() : { shell: '/bin/bash', args: ['-c'] }
-      child = spawn(shell, [...args, command], {
+      // The bash that runs an Agent's commands: on Windows, Git for Windows' (Pi finds it), which
+      // takes the command in an environment variable, since Windows would quote an argument.
+      const bash: ShellConfig = WINDOWS ? getShellConfig() : { shell: '/bin/bash', args: ['-c'] }
+      if (bash.commandTransport === 'stdin') {
+        throw new Error(
+          `A background job cannot run in ${bash.shell}: it reads its command as input.`,
+        )
+      }
+      const byEnvironment = bash.commandTransport === 'env'
+      child = spawn(bash.shell, byEnvironment ? bash.args : [...bash.args, command], {
         cwd: turn.host.cwd,
-        env: turn.host.env,
+        env: byEnvironment ? { ...turn.host.env, [SHELL_COMMAND_ENV_VAR]: command } : turn.host.env,
         ...OWN_TREE,
         stdio: 'pipe',
       })

@@ -385,7 +385,8 @@ Daemon paths are again relative to `apps/daemon/`.
 - Linux first; macOS runs plain host execution, and `pnpm signoff` runs every suite and the
   installer on a Mac too. Windows is a beta from 0.95.0, native (not WSL), outside the
   compatibility promise: Bazilion runs in a window there, with no background service and no
-  update from Setup, and Agents' commands run in Git for Windows' bash. A child process is
+  update from Setup, and Agents' commands run in Git for Windows' bash, never in Docker (not
+  offered there: `services.ts`, `resolveShellSecurityConfig`). A child process is
   started in the tree of the one that starts it (`OWN_TREE` in `src/lib/process-tree.ts`), so
   that Windows ends it with its parent, and a tree is ended with `taskkill /T`; a process that
   must be asked to stop is started with an IPC channel, whose end is the request

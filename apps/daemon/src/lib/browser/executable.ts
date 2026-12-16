@@ -5,7 +5,7 @@
 
 import { accessSync, constants, readdirSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { basename, isAbsolute, join, win32 } from 'node:path'
+import { basename, isAbsolute, join, posix, win32 } from 'node:path'
 
 export interface BrowserExecutable {
   path: string
@@ -63,9 +63,9 @@ export function installedBrowserPaths(
     )
   }
   if (platform !== 'darwin') return LINUX_INSTALLED
-  return ['/Applications', join(home, 'Applications')].flatMap((root) =>
+  return ['/Applications', posix.join(home, 'Applications')].flatMap((root) =>
     MAC_APPS.map(({ app, name }) => ({
-      path: join(root, `${app}.app`, 'Contents', 'MacOS', app),
+      path: posix.join(root, `${app}.app`, 'Contents', 'MacOS', app),
       name,
     })),
   )
@@ -104,14 +104,15 @@ export function playwrightCacheDir(
   home = homedir(),
 ): string {
   if (process.env.PLAYWRIGHT_BROWSERS_PATH) return process.env.PLAYWRIGHT_BROWSERS_PATH
-  if (platform === 'darwin') return join(home, 'Library', 'Caches', 'ms-playwright')
+  // Each platform's own separators, whichever this one is.
+  if (platform === 'darwin') return posix.join(home, 'Library', 'Caches', 'ms-playwright')
   if (platform === 'win32') {
     return win32.join(
       process.env.LOCALAPPDATA ?? win32.join(home, 'AppData', 'Local'),
       'ms-playwright',
     )
   }
-  return join(home, '.cache', 'ms-playwright')
+  return posix.join(home, '.cache', 'ms-playwright')
 }
 
 /** The newest full Chromium in Playwright's browser cache (never the headless shell). */

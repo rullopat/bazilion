@@ -234,56 +234,60 @@ test('web search says what is in effect and what each choice would meet', async 
   })
 })
 
-test('commands say where they run, and whether Docker is ready before it is chosen', async () => {
-  docker.check.mockResolvedValue({
-    ok: false,
-    error: 'Error response from daemon: No such image: debian:bookworm-slim',
-  })
-  let commands = await tool('commands')
-  // Nobody has said yet: the card says so, and the Docker choice says what it would meet.
-  expect(commands.state).toEqual({ label: 'Not chosen yet', tone: 'warning' })
-  expect(commands.note).toContain('no Agent can be made yet')
-  expect(optionNote(commands, 'BAZILION_BASH_SANDBOX', 'docker')?.tone).toBe('warning')
-  expect(field(commands, 'BAZILION_BASH_SANDBOX')).toMatchObject({ set: false, effective: 'off' })
-  await set('BAZILION_BASH_SANDBOX', 'off')
-  commands = await tool('commands')
-  // On this computer, so nothing is wrong; the Docker choice still says what it would meet.
-  expect(commands.state).toEqual({ label: 'Runs on this computer', tone: 'on' })
-  expect(commands.note).toBeUndefined()
-  expect(optionNote(commands, 'BAZILION_BASH_SANDBOX', 'docker')).toEqual({
-    tone: 'warning',
-    text: 'Docker is running but does not have the image debian:bookworm-slim. Bazilion never pulls one: run docker pull debian:bookworm-slim',
-  })
-  // Docker's other answers, in the same plain words.
-  const meets = async (error: string) => {
-    docker.check.mockResolvedValue({ ok: false, error })
-    return optionNote(await tool('commands'), 'BAZILION_BASH_SANDBOX', 'docker')?.text
-  }
-  expect(await meets('Docker is not installed: no `docker` executable on PATH')).toBe(
-    'Docker is not installed on this computer.',
-  )
-  expect(
-    await meets(
-      'Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?',
-    ),
-  ).toBe('Docker is installed but not running. Start it, then open this page again.')
-  expect(await meets('permission denied')).toBe('Docker could not be used: permission denied')
+// Not on Windows: the Docker sandbox is not offered there.
+test.skipIf(process.platform === 'win32')(
+  'commands say where they run, and whether Docker is ready before it is chosen',
+  async () => {
+    docker.check.mockResolvedValue({
+      ok: false,
+      error: 'Error response from daemon: No such image: debian:bookworm-slim',
+    })
+    let commands = await tool('commands')
+    // Nobody has said yet: the card says so, and the Docker choice says what it would meet.
+    expect(commands.state).toEqual({ label: 'Not chosen yet', tone: 'warning' })
+    expect(commands.note).toContain('no Agent can be made yet')
+    expect(optionNote(commands, 'BAZILION_BASH_SANDBOX', 'docker')?.tone).toBe('warning')
+    expect(field(commands, 'BAZILION_BASH_SANDBOX')).toMatchObject({ set: false, effective: 'off' })
+    await set('BAZILION_BASH_SANDBOX', 'off')
+    commands = await tool('commands')
+    // On this computer, so nothing is wrong; the Docker choice still says what it would meet.
+    expect(commands.state).toEqual({ label: 'Runs on this computer', tone: 'on' })
+    expect(commands.note).toBeUndefined()
+    expect(optionNote(commands, 'BAZILION_BASH_SANDBOX', 'docker')).toEqual({
+      tone: 'warning',
+      text: 'Docker is running but does not have the image debian:bookworm-slim. Bazilion never pulls one: run docker pull debian:bookworm-slim',
+    })
+    // Docker's other answers, in the same plain words.
+    const meets = async (error: string) => {
+      docker.check.mockResolvedValue({ ok: false, error })
+      return optionNote(await tool('commands'), 'BAZILION_BASH_SANDBOX', 'docker')?.text
+    }
+    expect(await meets('Docker is not installed: no `docker` executable on PATH')).toBe(
+      'Docker is not installed on this computer.',
+    )
+    expect(
+      await meets(
+        'Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?',
+      ),
+    ).toBe('Docker is installed but not running. Start it, then open this page again.')
+    expect(await meets('permission denied')).toBe('Docker could not be used: permission denied')
 
-  await save({ BAZILION_BASH_SANDBOX: 'docker', BAZILION_BASH_APPROVAL: 'ask' })
-  commands = await tool('commands')
-  expect(commands.state).toEqual({ label: 'Docker is not ready', tone: 'warning' })
-  expect(commands.note).toBe('Agents cannot run commands until this is put right.')
+    await save({ BAZILION_BASH_SANDBOX: 'docker', BAZILION_BASH_APPROVAL: 'ask' })
+    commands = await tool('commands')
+    expect(commands.state).toEqual({ label: 'Docker is not ready', tone: 'warning' })
+    expect(commands.note).toBe('Agents cannot run commands until this is put right.')
 
-  docker.check.mockResolvedValue({ ok: true })
-  await save({ BAZILION_BASH_SANDBOX_IMAGE: 'node:26-slim' })
-  commands = await tool('commands')
-  expect(docker.check).toHaveBeenLastCalledWith('node:26-slim')
-  expect(commands.state).toEqual({ label: 'Runs in Docker, asks first', tone: 'on' })
-  expect(optionNote(commands, 'BAZILION_BASH_SANDBOX', 'docker')).toEqual({
-    text: 'Docker is running and has the image node:26-slim.',
-    tone: 'ok',
-  })
-})
+    docker.check.mockResolvedValue({ ok: true })
+    await save({ BAZILION_BASH_SANDBOX_IMAGE: 'node:26-slim' })
+    commands = await tool('commands')
+    expect(docker.check).toHaveBeenLastCalledWith('node:26-slim')
+    expect(commands.state).toEqual({ label: 'Runs in Docker, asks first', tone: 'on' })
+    expect(optionNote(commands, 'BAZILION_BASH_SANDBOX', 'docker')).toEqual({
+      text: 'Docker is running and has the image node:26-slim.',
+      tone: 'ok',
+    })
+  },
+)
 
 test('the browser and page reader follow their settings', async () => {
   await save({
