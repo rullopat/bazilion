@@ -1,0 +1,17 @@
+name: Set up Node.js, pnpm and the dependencies
+description: >-
+  The Node.js mise.toml pins, the pnpm package.json names, and the workspace's dependencies as the
+  lockfile has them: what every CI job starts from.
+runs:
+  using: composite
+  steps:
+    - name: Set up pnpm
+      uses: pnpm/action-setup@v6
+    - name: Set up Node.js
+      uses: actions/setup-node@v6
+      with:
+        node-version: '26.12.1'
+        cache: pnpm
+    - name: Install the dependencies
+      shell: bash
+      run: pnpm install --frozen-lockfile

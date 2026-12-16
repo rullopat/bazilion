@@ -311,12 +311,13 @@ Daemon paths are again relative to `apps/daemon/`.
   the Bazilion app on macOS included; CI runs it on Linux and macOS, and
   `scripts/install-check.ps1` on Windows. On a Mac you use, set `SKIP_OPENING_APP=1`: the app
   opens your browser, and its 127.0.0.1 session cookie would replace the one of your own
-  Bazilion. It also updates the install as **Update now** does, against a stand-in registry (`scripts/release-registry.mjs`) that offers the same
-  package under the next version numbers (`scripts/repack-release.sh`): one release that works,
-  one that does not start, and a slow one during whose start Bazilion is stopped and started
-  again. Under a service it also ends the daemon alone, which must bring Bazilion back, and
-  after an update it kills the process that watches Bazilion, which must take Bazilion with it.
-  Unit tests do not reach a dashboard started by another one: this check is what does.
+  Bazilion. It also updates the install as **Update now** does, against a stand-in registry
+  (`scripts/release-registry.mjs`) that offers the same package under the next version numbers
+  (`scripts/repack-release.sh`): one release that works, one that does not start, and a slow one
+  during whose start Bazilion is stopped and started again. Under a service it also ends the
+  daemon alone, which must bring Bazilion back, and after an update it kills the process that
+  watches Bazilion, which must take Bazilion with it. Unit tests do not reach a dashboard started
+  by another one: this check is what does.
 - `e2e/` drives the built package in Chrome on a scratch home against a stand-in model server
   (`model-server.ts`, scripted per conversation), with the Paperboat demo (`demo.ts`); the
   instance has a stand-in registry too (`instance.release` says which release is the latest). A test
