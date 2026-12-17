@@ -16,6 +16,9 @@ test('a folder of the owner’s home is told from ~, any other whole', () => {
   // Another account whose name starts the same, and a folder outside any home.
   expect(tildePath(join(`${home}-old`, 'site'))).toBe(join(`${home}-old`, 'site'))
   expect(tildePath(join(tmpdir(), 'site'))).toBe(join(tmpdir(), 'site'))
+  // Written with `/`, as an Agent's commands write it on Windows too, it is the same folder.
+  expect(tildePath(home.replaceAll(sep, '/'))).toBe('~')
+  expect(tildePath(join(home, 'shop', 'site').replaceAll(sep, '/'))).toBe('~/shop/site')
   // A home folder given with a separator at its end is the same folder.
   ownerHome(`${home}${sep}`)
   expect(tildePath(join(home, 'site'))).toBe('~/site')

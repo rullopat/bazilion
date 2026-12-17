@@ -1,3 +1,5 @@
+import { tmpdir } from 'node:os'
+import { join, sep } from 'node:path'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import {
   checkRulePrefix,
@@ -28,7 +30,11 @@ test.each([
   expect(ruleAllows(prefix, command)).toBe(allowed)
 })
 
-// An Agent is told its folders from `~`, and a rule may hold one as it was told before.
+// An Agent is told its folders from `~`, and a rule may hold one as it was told before. Below,
+// /home/mira is the owner's home folder as a command writes it: with `/`, on Windows too, where a
+// backslash makes a command one that no rule allows.
+const mira = join(tmpdir(), 'mira')
+const written = (text: string) => text.replaceAll('/home/mira', mira.replaceAll(sep, '/'))
 test.each([
   ['rsync -a /home/mira/shop/site', 'rsync -a ~/shop/site host:/www', true],
   ['rsync -a ~/shop/site', 'rsync -a /home/mira/shop/site host:/www', true],
@@ -40,9 +46,9 @@ test.each([
   // Through a link, `..` leads somewhere else than it reads.
   ['rsync -a /home/mira/shop/site', 'rsync -a ~/shop/link/../site host:/www', false],
 ])('the rule %j, with a path of the home folder, allows %j: %s', (prefix, command, allowed) => {
-  ownerHome('/home/mira')
+  ownerHome(mira)
   try {
-    expect(ruleAllows(prefix, command)).toBe(allowed)
+    expect(ruleAllows(written(prefix), written(command))).toBe(allowed)
   } finally {
     vi.unstubAllEnvs()
   }

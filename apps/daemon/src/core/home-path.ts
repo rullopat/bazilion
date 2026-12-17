@@ -9,10 +9,12 @@ import { join, resolve, sep } from 'node:path'
 /** A path of this computer as an Agent is told it: `~/…` inside the owner's home folder. */
 export function tildePath(path: string): string {
   const home = resolve(homedir())
-  if (path === home) return '~'
+  // Windows takes `/` between a path's parts too, and an Agent's commands write it so there.
+  const native = sep === '\\' ? path.replaceAll('/', sep) : path
+  if (native === home) return '~'
   // With `/` on Windows too: an Agent's commands run in bash there.
-  return path.startsWith(`${home}${sep}`)
-    ? `~/${path.slice(home.length + 1).replaceAll(sep, '/')}`
+  return native.startsWith(`${home}${sep}`)
+    ? `~/${native.slice(home.length + 1).replaceAll(sep, '/')}`
     : path
 }
 
