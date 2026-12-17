@@ -3,8 +3,10 @@
 Each Agent has a browser of its own: the Chrome, Brave, Edge or Chromium installed on the machine,
 running on a persistent profile, so cookies and logins carry over from turn to turn. Agents use it
 through the `browser_*` tools: they read pages as accessibility snapshots, click, type, fill forms,
-give pages files, switch tabs and take screenshots. Every Agent turn gets these tools while
-`BAZILION_BROWSER_ENABLED` is on (the default).
+give pages files, switch tabs and take screenshots. Every Agent has them while
+`BAZILION_BROWSER_ENABLED` is on (the default). A conversation starts with the ones that open and
+read a page; the first use of either brings the others for the rest of that conversation, so one
+that never browses does not carry them all in every request.
 
 Agents can work in the browser you already have open instead, with your logins: see
 [Your running browser](#your-running-browser). The setting is the default, and you can tell an

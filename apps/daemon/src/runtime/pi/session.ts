@@ -1,10 +1,10 @@
 // Builds Pi `AgentSession`s. Pi owns the agent loop, the JSONL transcript, compaction and provider
-// retries; Bazilion supplies the model (credentials in memory only), the appended system prompt,
-// the tool list and the explicit conversation file. Nothing is discovered from disk: no Pi
-// extensions, skills, prompt templates, themes or context files, so a repository's `.pi/` cannot
-// run code. The only extensions are Pi's own `codemode` and `tool_search`, given in code
-// (`tool-reach.ts`). Pi's scratch state lives in `<home>/pi`, apart from any `~/.pi` of the
-// operator.
+// retries; Bazilion supplies the model (credentials in memory only), the system prompt, the tool
+// list and the explicit conversation file. Nothing is discovered from disk: no Pi extensions,
+// skills, prompt templates, themes, context files or prompt, so a repository's `.pi/` cannot run
+// code or speak in the Agent's instructions. The only extensions are Pi's own `codemode` and
+// `tool_search`, given in code (`tool-reach.ts`). Pi's scratch state lives in `<home>/pi`, apart
+// from any `~/.pi` of the operator.
 
 import { existsSync, mkdirSync, statSync } from 'node:fs'
 import { basename, join } from 'node:path'
@@ -30,6 +30,7 @@ import {
   DEFAULT_COMPACTION_SETTINGS,
   DefaultResourceLoader,
   estimateTokens,
+  type SessionEntry,
   SessionManager,
   SettingsManager,
   type ToolDefinition,
@@ -93,7 +94,10 @@ import { recordModelRequests } from './request-recorder.ts'
 import { requestsDir } from './request-store.ts'
 import { readSessionFile, readSessionHeader } from './session-file.ts'
 import {
+  browserToolsOnUse,
   CODEMODE,
+  hasToolsToFind,
+  loadedOnBranch,
   reachToolDescriptions,
   reachToolNames,
   redactNestedCalls,
@@ -233,7 +237,8 @@ interface PiSessionSpec {
   cwd: string
   piAgentDir: string
   sessionManager: SessionManager
-  appendSystemPrompt?: string
+  /** The whole of Bazilion's prompt; Pi adds the project instructions, the model and the folder. */
+  systemPrompt: string
   agentsFiles?: Array<{ path: string; content: string }>
   tools: ToolDefinition[]
   /** Pi's own (host-backed) coding tools to enable alongside `tools`. */
@@ -328,13 +333,21 @@ async function openPiSession(spec: PiSessionSpec): Promise<BazilionSessionHandle
     noPromptTemplates: true,
     noThemes: true,
     noContextFiles: true,
-    ...(spec.appendSystemPrompt ? { appendSystemPrompt: [spec.appendSystemPrompt] } : {}),
+    // In place of the coding assistant Pi opens with, its rules and the paths of its docs. Both are
+    // given, the second empty: without one, Pi takes SYSTEM.md or APPEND_SYSTEM.md from the
+    // project's `.pi/` or its own folder.
+    systemPrompt: spec.systemPrompt,
+    appendSystemPrompt: [],
     agentsFilesOverride: () => ({ agentsFiles: spec.agentsFiles ?? [] }),
     ...(spec.toolReach || spec.turnNote || built.fallback
       ? {
           extensionFactories: [
             ...(spec.toolReach
-              ? [...toolReachExtensions(), redactNestedCalls(spec.redactionSecrets)]
+              ? [
+                  ...toolReachExtensions(),
+                  redactNestedCalls(spec.redactionSecrets),
+                  browserToolsOnUse(),
+                ]
               : []),
             ...(spec.turnNote ? [noteTurnMessage(spec.turnNote)] : []),
             ...(built.fallback ? [markFallbackReplies(() => tookOver)] : []),
@@ -344,8 +357,8 @@ async function openPiSession(spec: PiSessionSpec): Promise<BazilionSessionHandle
   })
   await resourceLoader.reload()
 
-  // Pi's `tools` list is exclusive: a tool missing from it is disabled even when defined. Tools
-  // found by search are the exception: registered, but out of the list (`tool-reach.ts`).
+  // Pi's `tools` list is exclusive: a tool missing from it is disabled even when defined. MCP
+  // tools are the exception: registered, but out of the list (`tool-reach.ts`).
   const { session } = await createAgentSession({
     cwd: spec.cwd,
     agentDir: spec.piAgentDir,
@@ -602,7 +615,7 @@ export async function createBazilionSession(
     cwd: turn.modelCwd,
     piAgentDir: join(paths.home, 'pi'),
     sessionManager,
-    appendSystemPrompt: buildSystemPrompt(agent, turn.promptOptions),
+    systemPrompt: buildSystemPrompt(agent, turn.promptOptions),
     agentsFiles: (opts.repositoryInstructions ?? []).map((file) => ({
       path: `${turn.docker ? '/workspace' : turn.cwd}/${file.path}`,
       content: file.content,
@@ -633,10 +646,13 @@ const HOST_TOOL_DEFINITIONS: Record<string, (cwd: string) => ToolDescription> = 
 }
 
 /**
- * The prompt sections and tools a turn would get, for the context report. Builds no model
- * runtime and no session.
+ * The prompt sections and tools a turn would get, for the context report, in a conversation with
+ * this branch. Builds no model runtime and no session.
  */
-export function describeTurn(opts: TurnOptions): {
+export function describeTurn(
+  opts: TurnOptions,
+  branch: readonly SessionEntry[] = [],
+): {
   systemPrompt: string
   promptSections: PromptSection[]
   tools: ToolDescription[]
@@ -648,16 +664,15 @@ export function describeTurn(opts: TurnOptions): {
     const define = HOST_TOOL_DEFINITIONS[name]
     return define ? [define(turn.modelCwd)] : []
   })
-  // Tools found by search are not declared until loaded: they cost nothing up front.
-  const declared = turn.tools.filter((tool) => tool.exposure !== 'deferred')
+  // Tools that wait are not declared until loaded: they cost nothing up front.
+  const loaded = new Set(loadedOnBranch(branch, turn.tools))
+  const declared = turn.tools.filter(
+    (tool) => tool.exposure !== 'deferred' || loaded.has(tool.name),
+  )
   return {
     systemPrompt: buildSystemPrompt(opts.agent, turn.promptOptions),
     promptSections: buildSystemPromptSections(opts.agent, turn.promptOptions),
-    tools: [
-      ...hostTools,
-      ...declared,
-      ...reachToolDescriptions(declared.length < turn.tools.length),
-    ],
+    tools: [...hostTools, ...declared, ...reachToolDescriptions(hasToolsToFind(turn.tools))],
     skills: (turn.promptOptions.skills ?? []).map((skill) => ({
       name: skill.name,
       chars: skillBlock(skill, turn.promptOptions.sandboxMode).length,

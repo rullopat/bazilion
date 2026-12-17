@@ -2,8 +2,6 @@
 // the compact / context / truncate actions on it.
 
 import { randomUUID } from 'node:crypto'
-import { existsSync, readFileSync } from 'node:fs'
-import { join } from 'node:path'
 import type {
   Attachment,
   ChatCompactRequest,
@@ -49,6 +47,7 @@ import {
   conversationWindow,
   createBazilionSession,
   describeTurn,
+  loadHomeDocuments,
   loadSessionHead,
   loadShownConversation,
   openConversation,
@@ -362,7 +361,7 @@ agentChatRouter.post('/:id/chat/compact', async (c) => {
   })
 })
 
-const CONTEXT_FILE_ORDER = ['SOUL.md', 'IDENTITY.md', 'BOOTSTRAP.md']
+const CONTEXT_FILE_ORDER = ['SOUL.md', 'IDENTITY.md', 'BOOTSTRAP.md'] as const
 
 function estimateTokens(chars: number): number {
   return Math.ceil(Math.max(0, chars) / 4)
@@ -382,10 +381,10 @@ agentChatRouter.get('/:id/chat/context', (c) =>
     const resolved = resolveAgent(db, paths, id)
     const env = mergeSecretsIntoEnv(db, authToken)
     const files: ContextFileEntry[] = []
+    // As the prompt gives them: an IDENTITY.md nobody filled in is not in it.
+    const documents = loadHomeDocuments(resolved.agent.dir)
     for (const file of CONTEXT_FILE_ORDER) {
-      const path = join(resolved.agent.dir, file)
-      if (!existsSync(path)) continue
-      const content = readFileSync(path, 'utf8').trimEnd()
+      const content = documents[file]
       if (!content) continue
       const chars = content.length + file.length + 6
       files.push({ name: file, chars, tokens: estimateTokens(chars) })
@@ -397,7 +396,9 @@ agentChatRouter.get('/:id/chat/context', (c) =>
       throw new Error('context report only')
     }
     const codexConnected = hasCredentials(db, authToken)
-    const turn = describeTurn({
+    // Which tools still wait depends on the conversation: one that used its browser has them all.
+    const conversation = openConversation(resolved, paths, target)
+    const options: Parameters<typeof describeTurn>[0] = {
       agent: resolved,
       paths,
       env,
@@ -419,7 +420,8 @@ agentChatRouter.get('/:id/chat/context', (c) =>
       ...(imageRoute(env, codexConnected).ready
         ? { imageGenerationHost: { generate: reportOnly } }
         : {}),
-    })
+    }
+    const turn = describeTurn(options, conversation.getBranch())
     const sectionChars = (sectionId: PromptSection['id']) =>
       turn.promptSections.find((section) => section.id === sectionId)?.text.length ?? 0
     const systemPromptChars = turn.systemPrompt.length
@@ -454,7 +456,6 @@ agentChatRouter.get('/:id/chat/context', (c) =>
       path: resolved.team.path,
       userMdChars: resolved.team.userMd.length,
     }
-    const conversation = openConversation(resolved, paths, target)
     const history = conversationUsage(conversation)
     const historyChars = history.tokens * 4
 

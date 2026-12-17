@@ -36,7 +36,8 @@ export type ToolOutput =
 /**
  * How the model reaches a tool (Pi's tool exposure, BAZ-100). Declared to the model is the
  * default; `model-only` keeps it out of codemode scripts (it asks the operator), and `deferred`
- * leaves it undeclared until `tool_search` loads it, while scripts can always call it.
+ * leaves it undeclared, while scripts can always call it: a connection's tool until `tool_search`
+ * loads it, a browser tool until the conversation uses its browser (BAZ-144).
  */
 export type ToolReach = 'model-only' | 'deferred'
 

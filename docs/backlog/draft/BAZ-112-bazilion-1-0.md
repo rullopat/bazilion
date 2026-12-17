@@ -67,7 +67,9 @@ Stories exist where a number is given; the others get one when picked.
     no role asked when adding an Agent, an identity for Agents that other Agents add, an Agent's
     SOUL.md and IDENTITY.md edited from its panel, and memory search that answers a question.
     Memory searched by meaning ([BAZ-142](../done/BAZ-142-memory-searched-by-meaning.md), 0.94.0) joined
-    1.0 the same day.
+    1.0 the same day, and Windows in beta ([BAZ-143](../done/BAZ-143-windows-in-beta.md), 0.95.0) the
+    day after. 0.96.0 (2026-12-17) holds what reading an Agent's whole prompt showed
+    ([BAZ-144](../done/BAZ-144-what-an-agent-is-told.md)).
     Each candidate is the next number the owner chooses, and 1.0.0 is the code of the last one.
 
 ## Not in 1.0

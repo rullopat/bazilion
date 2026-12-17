@@ -1,11 +1,13 @@
-// Bazilion system-prompt builder. Feeds pi's `getAppendSystemPrompt()` hook
-// so the agent sees its persona + skills + workspaces + memory guidance
-// stacked on top of pi's built-in base prompt (which lists coding tools and
-// general guidelines). Pure filesystem read — no LLM, no DB.
+// Bazilion system-prompt builder: the whole of what an Agent is told before a
+// conversation, from its first word (persona, skills, workspace, memory guidance).
+// Pi's own prompt, a coding assistant's, is not used; Pi adds only the project's
+// instructions, the model's name, the folder and what codemode scripts can call.
+// Pure filesystem read — no LLM, no DB.
 
 import { existsSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import type { ResolvedAgent } from '@bazilion/api-types'
+import { filledIdentity } from '../../core/profile/identity.ts'
 import { parseSkillContent } from '../../core/skills/parse.ts'
 import { readRegularFileNoFollow, resolveRealDirectory } from '../safe-files.ts'
 import type { BashSandboxMode } from '../shell/security.ts'
@@ -28,7 +30,7 @@ export interface BuildSystemPromptOptions {
   canWriteSkills?: boolean
   sandboxMode?: BashSandboxMode
   /**
-   * Include the bundled browser operating guide. Supplied only
+   * Include the browser section. Supplied only
    * when the ordinary browser tools are actually admitted — the SAME host
    * presence that registers the `browser_*` tools, so guidance and
    * capability never drift apart.
@@ -63,7 +65,6 @@ export interface BuildSystemPromptOptions {
 const MAX_LISTED_TEAMMATES = 40
 const MAX_LISTED_OUTSIDE = 20
 
-/** One titled block of the appended system prompt, kept apart so it can be measured. */
 /**
  * What the system prompt carries for one attached skill: its name, its description, where it runs
  * from and the body of its SKILL.md (not the frontmatter). The context report counts the same.
@@ -84,8 +85,10 @@ export function skillBlock(skill: PromptSkill, sandboxMode: BashSandboxMode | un
     .trimEnd()
 }
 
+/** One block of the system prompt, kept apart so it can be measured. */
 export interface PromptSection {
   id:
+    | 'opening'
     | 'agent-instructions'
     | 'first-run'
     | 'agent-home'
@@ -94,6 +97,7 @@ export interface PromptSection {
     | 'search-guide'
     | 'connections'
     | 'browser-guide'
+    | 'tools'
     | 'team'
     | 'user'
     | 'secrets'
@@ -102,11 +106,27 @@ export interface PromptSection {
   text: string
 }
 
-interface HomeDocuments {
+export interface HomeDocuments {
   'SOUL.md': string | null
   'IDENTITY.md': string | null
   'BOOTSTRAP.md': string | null
 }
+
+/** What every turn is told first: what an Agent is, and that its own files say who it is. */
+const OPENING =
+  "You are an Agent in Bazilion, a program on the user's own computer where Agents work in Teams. You talk with the user and do what they ask with the tools you have; what you write down stays for later conversations. Who you are and how you work is said below: be that in everything you do."
+
+/**
+ * How to reply, and which of the tools every turn has is for what, where their descriptions do not
+ * say it: what Pi's own prompt told every Agent, but for its style, which is SOUL.md's to set.
+ */
+const REPLIES_AND_TOOLS = [
+  '# Replies and tools',
+  '',
+  '- Be concise, unless SOUL.md sets another style. Name a file by its path when you speak of it.',
+  '- Read a file with `read`, not with `cat` or `sed`. Change it with `edit`, all the changes to one file in one call; `write` is for new files and complete rewrites.',
+  '- Use a `codemode` script to make independent tool calls together (Promise.allSettled), to chain them or to filter a large output, instead of many separate calls.',
+].join('\n')
 
 /** When an Agent writes a skill of its own (BAZ-104). */
 const WRITING_SKILLS =
@@ -192,8 +212,12 @@ export function loadPromptSkills(
 // JSONL forever and replay on every future turn).
 const CONTEXT_FILE_ORDER = ['SOUL.md', 'IDENTITY.md'] as const
 
-/** Snapshot the exact Agent-home prompt inputs without following fixed-name links. */
-function loadHomeDocuments(agentDir: string): HomeDocuments {
+/**
+ * The Agent's home files as the prompt gives them, without following fixed-name links; null for
+ * one it leaves out. IDENTITY.md is given whole while the first-run ritual is there, since the
+ * Agent fills it in from what it says; after that, without what nobody filled in.
+ */
+export function loadHomeDocuments(agentDir: string): HomeDocuments {
   const root = resolveRealDirectory(agentDir)
   const read = (file: keyof HomeDocuments): string | null => {
     try {
@@ -203,10 +227,13 @@ function loadHomeDocuments(agentDir: string): HomeDocuments {
       throw new Error(`private Agent home is unsafe at ${file}`)
     }
   }
+  const said = (file: keyof HomeDocuments) => read(file)?.trimEnd() || null
+  const bootstrap = said('BOOTSTRAP.md')
+  const identity = said('IDENTITY.md')
   return {
-    'SOUL.md': read('SOUL.md'),
-    'IDENTITY.md': read('IDENTITY.md'),
-    'BOOTSTRAP.md': read('BOOTSTRAP.md'),
+    'SOUL.md': said('SOUL.md'),
+    'IDENTITY.md': bootstrap || !identity ? identity : filledIdentity(identity),
+    'BOOTSTRAP.md': bootstrap,
   }
 }
 
@@ -223,12 +250,12 @@ export function buildSystemPromptSections(
   agent: ResolvedAgent,
   options: BuildSystemPromptOptions = {},
 ): PromptSection[] {
-  const parts: PromptSection[] = []
+  const parts: PromptSection[] = [{ id: 'opening', text: OPENING }]
   const homeDocuments = loadHomeDocuments(agent.agent.dir)
 
   const contextBlocks: string[] = []
   for (const file of CONTEXT_FILE_ORDER) {
-    const content = homeDocuments[file]?.trimEnd()
+    const content = homeDocuments[file]
     if (!content) continue
     contextBlocks.push(`## ${file}\n\n${content}`)
   }
@@ -243,7 +270,7 @@ export function buildSystemPromptSections(
   // The wording deliberately frames it as "multi-turn Q&A" not "checklist"
   // and lists hard rules at the top so tool-eager models still notice them
   // even if they skim the body.
-  const bootstrap = homeDocuments['BOOTSTRAP.md']?.trimEnd()
+  const bootstrap = homeDocuments['BOOTSTRAP.md']
   if (bootstrap && options.withOperator === false) {
     parts.push({
       id: 'first-run',
@@ -283,7 +310,7 @@ export function buildSystemPromptSections(
     text: [
       '# Agent Home',
       '',
-      'Your private home holds who you are: SOUL.md (your role, personality, boundaries and the rules you keep about how you work) and IDENTITY.md (your name and look), plus BOOTSTRAP.md when you are still in your first-run ritual. It is not shared with other agents and cannot be overwritten by them.',
+      `Your private home holds who you are: SOUL.md (your role, personality, boundaries and the rules you keep about how you work) and IDENTITY.md (your name and look, a line each: Name, Creature, Vibe, Emoji, and Avatar as an http(s) or data: address${homeDocuments['IDENTITY.md'] ? '' : '; nothing is filled in yet'})${bootstrap ? ', plus BOOTSTRAP.md when you are still in your first-run ritual' : ''}. It is not shared with other agents and cannot be overwritten by them.`,
       '',
       '- To change who you are (name, vibe, personality, how you behave): use `home_write`.',
       '- When the human gives you a rule about how you work that should hold from now on ("always…", "never…", "from now on…"), add it to SOUL.md under `## How you work` with `home_edit` (start that section if it is missing). Change or remove it when they take it back. A preference every Agent should follow belongs under About the User instead (`user_md_write`).',
@@ -342,7 +369,7 @@ export function buildSystemPromptSections(
     parts.push({ id: 'connections', text: connectionsSection(options.connections) })
   }
 
-  // Browser operating guide — only when the browser tools are admitted (T10).
+  // The browser's rules — only when the browser tools are admitted (T10).
   if (options.browserGuide) {
     parts.push({
       id: 'browser-guide',
@@ -352,6 +379,8 @@ export function buildSystemPromptSections(
       ),
     })
   }
+
+  parts.push({ id: 'tools', text: REPLIES_AND_TOOLS })
 
   const teamLines = [
     '# Team',

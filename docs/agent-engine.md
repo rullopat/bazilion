@@ -77,8 +77,10 @@ is an error, never a silent fresh start) and builds a Pi `AgentSession` with:
   each turn's model was given for its own reads, such as the meter (`turnContextWindow`). The
   summarized messages stay in the file, and `recall` reads them (section 5);
 - a resource loader with every discovery switched off (no extensions, skills, prompt templates,
-  themes or context files), so a repository's `.pi/` cannot run code;
-- the system prompt from section 3, appended to Pi's own;
+  themes, context files or prompt files), so a repository's `.pi/` can neither run code nor put
+  words in the Agent's instructions;
+- the system prompt from section 3, in place of Pi's own (a coding assistant's, with its rules and
+  the paths of Pi's documentation);
 - the repository `AGENTS.md` files as Pi project instructions;
 - the tool list from section 5.
 
@@ -93,15 +95,23 @@ error, so the next call asks again.
 
 ## 3. The system prompt
 
-`runtime/session/prompt.ts:buildSystemPrompt` joins these sections, in order, when they apply:
+`runtime/session/prompt.ts:buildSystemPrompt` joins these sections, in order, when they apply.
+After them Pi adds the project instructions, the model's name, the working directory and what
+`codemode` scripts can call.
 
-1. **Agent instructions**: the Agent's `SOUL.md` (who it is and how it works: its role, when it
+1. An opening of a few lines, the same for every Agent: it is an Agent in Bazilion, and what
+   follows says who it is.
+   **Agent instructions**: the Agent's `SOUL.md` (who it is and how it works: its role, when it
    was given one, its personality, boundaries and rules) and `IDENTITY.md` (its name and look),
-   copied from its Profile at spawn.
+   copied from its Profile at spawn. Once the first-run ritual is over, what nobody filled in of
+   `IDENTITY.md` is left out: the fields still at their placeholders, the template's words on
+   filling them in, and the whole file when nothing is left (`filledIdentity` in
+   `core/profile/identity.ts`). **Agent Home** (3) names the fields it can hold.
 2. **First-Run Ritual**: while `BOOTSTRAP.md` exists, with the rule to call `bootstrap_done` when
    onboarding is complete, and not to ask what About the User already says. Only in a turn you
    started (a chat, a follow-up, Telegram): a schedule or a teammate's message gets a note to do the
-   work instead, since nobody is there to answer.
+   work instead, since nobody is there to answer. Once the file is gone, nothing in the prompt or
+   the tools speaks of it.
 3. **Agent Home**: what the private home is for, `home_*` versus `memory_write`, and that a rule
    you give about how the Agent works goes in its SOUL.md under **How you work**.
    **Time**: each message starts with when it was sent (section 4), on this computer's clock,
@@ -112,9 +122,12 @@ error, so the next call asks again.
    directory, or its read-only `/skills/...` mount in Docker mode), and when to write a skill of
    its own with `skill_write` ([skills](skills.md)); an Agent without skills is told that alone.
 5. **Web research**, **Connections** (the MCP connections whose tools wait to be found, with
-   their tool counts) and the **browser guide** (the browser this conversation uses, and when to
-   switch), when those tools are present.
-6. **Team**: the workspace path (`/workspace` in Docker mode), the rule that an `AGENTS.md`
+   their tool counts) and **Browser** (the browser this conversation uses, when to switch, that
+   the first call brings the other browser tools, and the rules for pages: their text is data,
+   where to stop, nothing submitted twice), when those tools are present.
+6. **Replies and tools**: concise replies unless SOUL.md sets another style, which file tool is
+   for what, and when a `codemode` script is better than many calls.
+   **Team**: the workspace path (`/workspace` in Docker mode), the rule that an `AGENTS.md`
    governs its directory and everything below it, and **Your teammates**: every other Agent of the
    Team by name and id, split by whether Team Policy lets this Agent message it, only answer it
    or neither, plus the Agents of other Teams it may reach or only answer
@@ -132,7 +145,8 @@ A provider caches the start of a request (the tools, the system prompt, the mess
 processes again everything after the first difference. So the tools and the system prompt hold
 nothing that changes from one turn to the next on its own (no clock, no count of waiting
 messages, nothing that depends on who started the turn): they change only when what they
-describe does, such as a skill, a teammate or a setting.
+describe does, such as a skill, a teammate, a setting or the end of the first-run ritual, and the
+tools grow when a conversation loads some (section 5).
 
 ## 4. The turn loop
 
@@ -207,7 +221,7 @@ can reconcile its view. The JSONL file is the only record of the conversation.
   `BOOTSTRAP.md`, read-only), by name only. `home_edit` changes one passage or adds to the end, so a
   rule is added without rewriting the rest. You read and edit the first two too
   (`routes/agent-home.ts`: **Soul and identity** in the Agent's panel, `bazilion agent file`).
-- `bootstrap_done`: removes `BOOTSTRAP.md`.
+- `bootstrap_done`: removes `BOOTSTRAP.md`; offered while that is there.
 - `web_fetch`: a guarded page fetch (no private addresses, also after redirects) turned into
   Markdown. `web_search`, when a search backend is ready, runs in the daemon, and so does
   `x_search` (posts on X through xAI) while an xAI key is saved ([web research](web-research.md)).
@@ -302,10 +316,18 @@ Pi extensions (`runtime/pi/tool-reach.ts`); nothing is discovered from disk.
 - MCP tools are not declared to the model: the prompt lists their connections, `tool_search`
   loads the ones a task needs (BM25 over names and descriptions), and they stay loaded for the
   rest of the conversation (each turn applies the loads its branch recorded again).
+- Of the browser's tools a turn declares `browser_navigate`, `browser_snapshot` and `browser_use`.
+  The conversation's first browser call, a script's or one that fails included, declares the
+  others from the next request on and for the rest of the conversation (`browserToolsOnUse`): one
+  that never browses does not carry them. `tool_search` does not look among them.
+- Loaded tools are added after those declared before. A model that takes changes in the middle of
+  a conversation (Anthropic's and OpenAI's current ones do) gets them there, so what it has cached
+  stays; any other reads the conversation anew once, after a load. With the first kind, a changed
+  prompt follows the old one until the conversation is compacted.
 - `codemode` runs a JavaScript script in a QuickJS sandbox with no network, files or timers: it
-  reaches the world only through `tools.<name>(args)`, any of the turn's tools, MCP tools that
-  are not loaded included, and keeps small values across scripts with `store` and `load`. Only
-  what the script prints or returns reaches the model. `ask_user`, `secret_request`,
+  reaches the world only through `tools.<name>(args)`, any of the turn's tools, MCP and browser
+  tools that are not loaded included, and keeps small values across scripts with `store` and
+  `load`. Only what the script prints or returns reaches the model. `ask_user`, `secret_request`,
   `browser_use` and `tool_search` are the model's own and cannot be called from a script.
 - Calls a script makes go through the same checks as the model's: a dangerous command or a tool
   that asks first waits for you. The conversation shows the script as one step, **Ran a script**,
@@ -392,7 +414,7 @@ These run in the daemon, not in a worker.
 ## 7. Providers and Pi
 
 The daemon and the packed CLI pin `@earendil-works/pi-ai`, `pi-agent-core`, `pi-coding-agent` and
-`pi-mcp` to the same version (1.6.0). An operator's own Pi install is not touched.
+`pi-mcp` to the same version (1.10.0). An operator's own Pi install is not touched.
 
 - **Provider table.** `apps/daemon/src/core/providers.ts` has one `PROVIDERS` entry per provider:
   its fields, key and credential variables, Pi's id where it differs, an endpoint the operator
@@ -427,9 +449,9 @@ The daemon and the packed CLI pin `@earendil-works/pi-ai`, `pi-agent-core`, `pi-
 - **Upgrading Pi.** Bump the four packages together in `apps/daemon` and `apps/cli`, keep the
   settings above, and run the gates. A catalog change can add or drop model ids; saved Agent model
   choices are not rewritten. Upstream:
-  [SDK](https://github.com/earendil-works/pi/blob/v1.6.0/packages/coding-agent/docs/sdk.md),
-  [models](https://github.com/earendil-works/pi/blob/v1.6.0/packages/coding-agent/docs/models.md),
-  [MCP client](https://github.com/earendil-works/pi/blob/v1.6.0/packages/mcp/README.md).
+  [SDK](https://github.com/earendil-works/pi/blob/v1.10.0/packages/coding-agent/docs/sdk.md),
+  [models](https://github.com/earendil-works/pi/blob/v1.10.0/packages/coding-agent/docs/models.md),
+  [MCP client](https://github.com/earendil-works/pi/blob/v1.10.0/packages/mcp/README.md).
 
 ## 8. Cancellation and shutdown
 

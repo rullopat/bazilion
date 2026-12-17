@@ -1,0 +1,5 @@
+---
+"bazilion": minor
+---
+
+A new conversation's requests to its model are about a fifth shorter, and speak of your Agent from their first word (BAZ-144). Until now each request opened with the prompt of Pi, the engine Agents run on: "You are a coding assistant", its rules, and where its documentation is. Now it opens with what an Agent in Bazilion is, then its SOUL.md. The browser's tools wait until a conversation uses the browser: it starts with the ones that open and read a page, and the first use of either brings the other seventeen for the rest of that conversation, so an Agent that never browses no longer carries them all. Once an Agent's first conversation is over, nothing speaks of BOOTSTRAP.md any more, and the parts of IDENTITY.md nobody filled in are left out instead of being sent as placeholders. Nothing changes in what Agents can do. With Claude and GPT models, a conversation begun before the update keeps its old start, followed by the new one, so its requests are longer until it is compacted: send it a message and then compact it, or start a new conversation, for the short one.

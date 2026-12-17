@@ -1,18 +1,34 @@
 // Tool search and Code Mode in a turn (BAZ-100): Pi's `tool_search` and `codemode` over
-// Bazilion's tools, driven by Pi's faux model through a real turn session.
+// Bazilion's tools, driven by Pi's faux model through a real turn session. And the browser's
+// tools, most of which wait until a conversation uses its browser (BAZ-144).
 
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { ConversationTarget, ResolvedAgent } from '@bazilion/api-types'
-import { createFauxCore, fauxAssistantMessage, fauxText, fauxToolCall } from '@earendil-works/pi-ai'
-import { afterEach, expect, test } from 'vitest'
+import {
+  createFauxCore,
+  fauxAssistantMessage,
+  fauxText,
+  fauxToolCall,
+  getCurrentTools,
+} from '@earendil-works/pi-ai'
+import { SessionManager } from '@earendil-works/pi-coding-agent'
+import { afterEach, describe, expect, test } from 'vitest'
 import { resolvePaths } from '../../src/core/paths.ts'
 import { isToolCallId } from '../../src/core/tool-call-id.ts'
 import type { MemoryBackend } from '../../src/runtime/memory/types.ts'
 import { piMessagesToProviderView, translatePiEvent } from '../../src/runtime/pi/events.ts'
-import { createBazilionSession, describeTurn } from '../../src/runtime/pi/session.ts'
-import type { InjectedMcpTool, McpHost } from '../../src/runtime/worker/ipc-protocol.ts'
+import {
+  type CreateBazilionSessionOptions,
+  createBazilionSession,
+  describeTurn,
+} from '../../src/runtime/pi/session.ts'
+import type {
+  BrowserHost,
+  InjectedMcpTool,
+  McpHost,
+} from '../../src/runtime/worker/ipc-protocol.ts'
 import { seedConversationTarget } from '../fixtures/conversation.ts'
 
 const roots: string[] = []
@@ -102,7 +118,7 @@ function setup() {
       return [{ type: 'text', text: `${rawName} found the page` }]
     },
   }
-  const open = (target: ConversationTarget) =>
+  const open = (target: ConversationTarget, extra: Partial<CreateBazilionSessionOptions> = {}) =>
     createBazilionSession({
       conversation: target,
       agent: agentIn(agentDir, teamDir),
@@ -121,6 +137,7 @@ function setup() {
         if (!isToolCallId(toolCallId)) throw new Error('Invalid result tool call')
         return { resultId: RESULT_ID }
       },
+      ...extra,
     })
   return { paths, agentDir, teamDir, conversation, mcpCalls, open }
 }
@@ -339,4 +356,224 @@ test('the file Pi writes the whole of a long output to holds no credential, a co
     handle.dispose()
     for (const file of files) rmSync(file, { force: true })
   }
+})
+
+describe('the browser tools', () => {
+  /** What a turn declares of them before its conversation has used the browser. */
+  const FIRST = ['browser_use', 'browser_navigate', 'browser_snapshot']
+
+  /** A browser that answers every action, but for pages that do not load. */
+  function browser() {
+    const actions: string[] = []
+    const host: BrowserHost = {
+      async invoke(_agentId, action, args) {
+        actions.push(action)
+        if (args.url === 'https://down.example.com') throw new Error('The page did not load')
+        return [{ type: 'text', text: `${action} done` }]
+      },
+      async use() {
+        return { text: 'You already work there.', switched: false, approved: false }
+      },
+    }
+    return { host, actions }
+  }
+
+  const browserTools = (names: readonly string[]) => names.filter((name) => /^browser_/.test(name))
+
+  /** One turn of these steps: the tools each of its requests declared to the model. */
+  async function turn(
+    handle: Awaited<ReturnType<ReturnType<typeof setup>['open']>>,
+    steps: Parameters<ReturnType<typeof createFauxCore>['setResponses']>[0],
+  ): Promise<string[][]> {
+    const declared: string[][] = []
+    const faux = createFauxCore({ provider: 'faux', models: [{ id: 'm', contextWindow: 200_000 }] })
+    faux.setResponses(steps)
+    handle.session.agent.streamFunction = (_model, context, options) => {
+      declared.push(getCurrentTools(context.messages).map((tool) => tool.name))
+      return faux.streamSimple(faux.getModel(), context, options)
+    }
+    try {
+      await handle.session.prompt('Have a look')
+      await handle.session.agent.waitForIdle()
+    } finally {
+      handle.dispose()
+    }
+    return declared
+  }
+
+  const call = (name: string, args: Parameters<typeof fauxToolCall>[1]) =>
+    fauxAssistantMessage([fauxToolCall(name, args)], { stopReason: 'toolUse' })
+  const done = fauxAssistantMessage(fauxText('Done.'))
+
+  test('a conversation that has not used its browser declares what opens and reads a page', async () => {
+    const { open, conversation } = setup()
+    const { host } = browser()
+    const handle = await open(conversation, { browserHost: host, mcpTools: [] })
+    try {
+      expect(browserTools(handle.session.getActiveToolNames())).toEqual(FIRST)
+      // They are there for a script, and no search is offered for them.
+      expect(browserTools(handle.session.getAllTools().map((tool) => tool.name))).toHaveLength(20)
+      expect(handle.session.getActiveToolNames()).not.toContain('tool_search')
+      expect(handle.session.systemPrompt).toContain('# Browser')
+    } finally {
+      handle.dispose()
+    }
+    // Connections still wait for a search beside them.
+    const withDocs = await open(conversation, { browserHost: host })
+    try {
+      expect(withDocs.session.getActiveToolNames()).toContain('tool_search')
+      expect(browserTools(withDocs.session.getActiveToolNames())).toEqual(FIRST)
+    } finally {
+      withDocs.dispose()
+    }
+  })
+
+  test('the first call brings the rest, for the next request and for the turns after', async () => {
+    const { open, conversation } = setup()
+    const { host, actions } = browser()
+    const first = await turn(await open(conversation, { browserHost: host }), [
+      call('browser_navigate', { url: 'https://example.com' }),
+      call('browser_click', { ref: 'e5' }),
+      done,
+    ])
+    expect(actions).toEqual(['navigate', 'click'])
+    expect(first).toHaveLength(3)
+    expect(browserTools(first[0] ?? [])).toEqual(FIRST)
+    expect(browserTools(first[1] ?? [])).toHaveLength(20)
+    // Added at the end: what was declared before stays as it was.
+    expect(first[1]?.slice(0, first[0]?.length)).toEqual(first[0])
+    expect(first[2]).toEqual(first[1])
+
+    const [next] = await turn(await open(conversation, { browserHost: host }), [done])
+    expect(next).toEqual(first[2])
+  })
+
+  test('a page that did not load brings them too, and so does a script’s call', async () => {
+    const failed = setup()
+    const { host } = browser()
+    const after = await turn(await failed.open(failed.conversation, { browserHost: host }), [
+      call('browser_navigate', { url: 'https://down.example.com' }),
+      done,
+    ])
+    expect(browserTools(after[1] ?? [])).toHaveLength(20)
+    const [afterFailure] = await turn(
+      await failed.open(failed.conversation, { browserHost: host }),
+      [done],
+    )
+    expect(afterFailure).toEqual(after[1])
+
+    // A script reaches every one of them, declared or not.
+    const scripted = setup()
+    const { host: other, actions } = browser()
+    const ran = await turn(await scripted.open(scripted.conversation, { browserHost: other }), [
+      call('codemode', {
+        code: 'await tools.browser_tabs({ op: "list" })\nreturn await tools.browser_text({})',
+      }),
+      done,
+    ])
+    expect(actions).toEqual(['tabs', 'text'])
+    expect(browserTools(ran[0] ?? [])).toEqual(FIRST)
+    expect(browserTools(ran[1] ?? [])).toHaveLength(20)
+    const [afterScript] = await turn(
+      await scripted.open(scripted.conversation, { browserHost: other }),
+      [done],
+    )
+    expect(afterScript).toEqual(ran[1])
+  })
+
+  test('a call to one that still waits is refused, and brings them for the next try', async () => {
+    const { open, conversation } = setup()
+    const { host, actions } = browser()
+    const requests = await turn(await open(conversation, { browserHost: host }), [
+      call('browser_tabs', { op: 'list' }),
+      call('browser_tabs', { op: 'list' }),
+      done,
+    ])
+    expect(browserTools(requests[0] ?? [])).toEqual(FIRST)
+    expect(browserTools(requests[1] ?? [])).toHaveLength(20)
+    expect(actions).toEqual(['tabs'])
+  })
+
+  test('other work leaves them waiting', async () => {
+    const { open, conversation } = setup()
+    const { host } = browser()
+    const requests = await turn(await open(conversation, { browserHost: host }), [
+      call('bash', { command: 'echo hello' }),
+      call('codemode', { code: 'return (await tools.read({ path: "report.md" })).length' }),
+      done,
+    ])
+    expect(requests).toHaveLength(3)
+    for (const declared of requests) expect(browserTools(declared)).toEqual(FIRST)
+  })
+
+  test('they stay when the call is summarized, and wait again when it is edited away', async () => {
+    const { open, conversation, agentDir, teamDir } = setup()
+    const { host } = browser()
+    await turn(await open(conversation, { browserHost: host }), [done])
+    await turn(await open(conversation, { browserHost: host }), [
+      call('browser_navigate', { url: 'https://example.com' }),
+      done,
+    ])
+    const sessions = join(agentDir, 'sessions')
+    const read = () =>
+      SessionManager.open(join(sessions, `${conversation.id}.jsonl`), sessions, teamDir)
+    const summarized = read()
+    const kept = summarized.appendMessage({ role: 'user', content: 'And now?', timestamp: 1 })
+    summarized.appendCompaction('The user had a page looked at.', kept, 9_000)
+    const [after] = await turn(await open(conversation, { browserHost: host }), [done])
+    expect(browserTools(after ?? [])).toHaveLength(20)
+
+    // As the chat does when a message is edited: the file goes on from before it.
+    const edited = read()
+    const branch = edited.getBranch()
+    const asked = branch.filter(
+      (entry) => entry.type === 'message' && entry.message.role === 'user',
+    )
+    const before = branch[branch.indexOf(asked[1] as (typeof branch)[number]) - 1]
+    edited.branch(before?.id as string)
+    edited.appendCustomEntry('bazilion.truncate', { keep: 2 })
+    const [again] = await turn(await open(conversation, { browserHost: host }), [done])
+    expect(browserTools(again ?? [])).toEqual(FIRST)
+  })
+
+  test('a search looks among the connections’ tools alone', async () => {
+    const { open, conversation } = setup()
+    const { host } = browser()
+    const requests = await turn(await open(conversation, { browserHost: host }), [
+      call('tool_search', { query: 'read the text of a page, click a link, search pages' }),
+      done,
+    ])
+    const loaded = (requests[1] ?? []).filter((name) => !requests[0]?.includes(name))
+    expect(loaded.sort()).toEqual(['mcp__docs__lookup', 'mcp__docs__search'])
+  })
+
+  test('the context report counts those the next turn would declare', async () => {
+    const { open, conversation, paths, agentDir, teamDir } = setup()
+    const { host } = browser()
+    const described = (branch?: Parameters<typeof describeTurn>[1]) =>
+      describeTurn(
+        {
+          agent: agentIn(agentDir, teamDir),
+          paths,
+          env: { BAZILION_BASH_SANDBOX: 'off', BAZILION_BASH_APPROVAL: 'off' },
+          memory,
+          browserHost: host,
+        },
+        branch,
+      ).tools.map((tool) => tool.name)
+    expect(browserTools(described())).toEqual(FIRST)
+    expect(described()).not.toContain('tool_search')
+
+    await turn(await open(conversation, { browserHost: host }), [
+      call('browser_navigate', { url: 'https://example.com' }),
+      done,
+    ])
+    const handle = await open(conversation, { browserHost: host })
+    try {
+      const branch = handle.session.sessionManager.getBranch()
+      expect(browserTools(described(branch))).toHaveLength(20)
+    } finally {
+      handle.dispose()
+    }
+  })
 })

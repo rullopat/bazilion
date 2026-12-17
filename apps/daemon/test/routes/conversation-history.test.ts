@@ -6,6 +6,7 @@ import {
   mkdirSync,
   readFileSync,
   renameSync,
+  rmSync,
   statSync,
   writeFileSync,
 } from 'node:fs'
@@ -203,6 +204,55 @@ test('the context report counts of a skill what the next turn carries, not its w
   expect(sizes['brand-voice']).toBeLessThanOrEqual(context.systemPrompt.skillsListChars)
   // One that cannot be loaded is only named.
   expect(sizes['gone-skill']).toBe('gone-skill'.length + 2)
+})
+
+test('the context report counts the home files and browser tools the next turn carries', async () => {
+  const home = env.paths.agentDir(agentId)
+  const conversation = (await (await request('/conversations', 'POST', {})).json()) as Conversation
+  const report = async () => {
+    const context = (await (await request('/chat/context?detail=1')).json()) as ChatContextResponse
+    return {
+      files: context.systemPrompt.files.map((file) => file.name),
+      browser: context.tools.entries.filter((tool) => tool.name.startsWith('browser_')).length,
+    }
+  }
+  // While the first conversation is ahead, IDENTITY.md is given whole, to be filled in.
+  expect((await report()).files).toEqual(['SOUL.md', 'IDENTITY.md', 'BOOTSTRAP.md'])
+  rmSync(join(home, 'BOOTSTRAP.md'))
+  expect(await report()).toEqual({ files: ['SOUL.md'], browser: 3 })
+  writeFileSync(join(home, 'IDENTITY.md'), '- **Name:** Olive\n- **Emoji:** _(pick one)_\n')
+  expect((await report()).files).toEqual(['SOUL.md', 'IDENTITY.md'])
+
+  const message = (id: string, parentId: string | null, fields: Record<string, unknown>) =>
+    `${JSON.stringify({ type: 'message', id, parentId, timestamp: new Date(AT).toISOString(), message: { ...fields, timestamp: AT } })}\n`
+  appendFileSync(
+    join(home, 'sessions', `${conversation.id}.jsonl`),
+    message('u1', null, { role: 'user', content: 'Open example.com' }) +
+      message('a1', 'u1', {
+        role: 'assistant',
+        content: [
+          {
+            type: 'toolCall',
+            id: 'call-1',
+            name: 'browser_navigate',
+            arguments: { url: 'https://example.com' },
+          },
+        ],
+        api: 'openai-completions',
+        provider: 'lmstudio',
+        model: 'test',
+        usage: usage(1_000),
+        stopReason: 'toolUse',
+      }) +
+      message('t1', 'a1', {
+        role: 'toolResult',
+        toolCallId: 'call-1',
+        toolName: 'browser_navigate',
+        content: [{ type: 'text', text: 'Example Domain' }],
+        isError: false,
+      }),
+  )
+  expect((await report()).browser).toBe(20)
 })
 
 test('editing the message after a compaction keeps the compaction', async () => {

@@ -39,6 +39,7 @@ export {
 } from './providers/catalog.ts'
 export { serverContextWindow, testProviderModel } from './providers/pi-runtime.ts'
 export type { PromptSection } from './session/prompt.ts'
+export { loadHomeDocuments } from './session/prompt.ts'
 export type {
   BrowserHost,
   InjectedMcpTool,

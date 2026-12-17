@@ -9,7 +9,7 @@ import { Type } from 'typebox'
 import type { MemoryBackend } from '../memory/types.ts'
 import { SANDBOX_INPUTS_DIR } from '../shell/tooling.ts'
 import { type AskUser, askUserTool } from '../tools/ask-user.ts'
-import { bootstrapTool } from '../tools/bootstrap.ts'
+import { bootstrapTool, firstRunPending } from '../tools/bootstrap.ts'
 import { type BrowserFiles, browserTools } from '../tools/browser.ts'
 import {
   type DeliveryFiles,
@@ -167,7 +167,7 @@ export function createBazilionCustomTools(opts: BazilionCustomToolsOpts): ToolDe
     ...memoryTools(opts.memory),
     recallTool(opts.recall),
     ...homeTools(opts.agent.agent.dir),
-    bootstrapTool(opts.agent.agent.dir),
+    ...(firstRunPending(opts.agent.agent.dir) ? [bootstrapTool(opts.agent.agent.dir)] : []),
     webFetchTool({
       env: opts.env,
       // A long page is kept whole with the Agent's uploads, which Docker commands see at /inputs.

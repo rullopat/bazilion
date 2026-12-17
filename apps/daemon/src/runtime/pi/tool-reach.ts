@@ -1,12 +1,14 @@
 // Tool search and Code Mode in a turn (BAZ-100): Pi's own `tool_search` and `codemode` tools,
 // added as inline extensions (code of Pi's package, nothing discovered from disk).
 //
-// - Tools marked `deferred` (MCP tools) are registered but not declared: `tool_search` loads the
-//   ones the Agent looks for, and codemode scripts can call them at any time.
-// - Pi's `tools` list is an allowlist that also picks the declared tools. Deferred tools stay out
-//   of it: an `mcp__` name in it would make Pi filter every other MCP tool away.
-// - A tool `tool_search` loaded stays loaded for the rest of the conversation: each turn is a new
-//   session, so the loads recorded on the branch are applied again.
+// - Tools marked `deferred` are registered but not declared, and codemode scripts can call them at
+//   any time. MCP tools wait for `tool_search`, which loads the ones the Agent looks for; most
+//   browser tools wait for the conversation's first browser call, which brings them all (BAZ-144).
+// - Pi's `tools` list is an allowlist that also picks the declared tools. Deferred MCP tools stay
+//   out of it: an `mcp__` name in it would make Pi filter every other MCP tool away. Any other
+//   deferred tool has to be let in by a pattern: by its own name it would be declared.
+// - A tool loaded either way stays loaded for the rest of the conversation: each turn is a new
+//   session, so the loads its branch records are applied again.
 // - Calls a script makes go through Pi's tool pipeline; the files and pictures they save are
 //   added to the script's own result, so the conversation shows them like any other step's.
 
@@ -22,17 +24,32 @@ import {
   type ToolDefinition,
 } from '@earendil-works/pi-coding-agent'
 import { noFollowFlag, readRegularFileNoFollow } from '../safe-files.ts'
+import { BROWSER_TOOL_PREFIX, isBrowserTool } from '../tools/browser.ts'
 import { redactDeep, redactExactValues } from '../worker/runtime.ts'
 
 export const CODEMODE = 'codemode'
 export const TOOL_SEARCH = 'tool_search'
 
 /**
+ * Pi's `tool_search`, looking among the connections' tools alone. The browser's wait too, but come
+ * with the first browser call (`browserToolsOnUse`): found by a search, they would take the places
+ * of the tools it is for, since "page", "text" and "file" are in most of their descriptions.
+ */
+function connectionSearch(): ExtensionFactory {
+  return (pi) =>
+    createToolSearchExtension()(
+      Object.create(pi, {
+        getAllTools: { value: () => pi.getAllTools().filter((tool) => !isBrowserTool(tool.name)) },
+      }),
+    )
+}
+
+/**
  * The two extensions. Scripts get no `models` (Pi's classifiers and image models): Bazilion has
  * its own image tools, and its credentials are only the turn's chat model.
  */
 export function toolReachExtensions() {
-  return [createCodemodeExtension({ mode: 'on', models: false }), createToolSearchExtension()]
+  return [createCodemodeExtension({ mode: 'on', models: false }), connectionSearch()]
 }
 
 /**
@@ -97,46 +114,103 @@ export function redactScriptOutputFile(details: unknown, values: readonly string
   }
 }
 
-const isDeferred = (tool: Pick<ToolDefinition, 'exposure'>) => tool.exposure === 'deferred'
+type ReachedTool = Pick<ToolDefinition, 'name' | 'exposure'>
 
-/** The names for Pi's `tools` list: every tool but the deferred ones, plus the two tools. */
+const isDeferred = (tool: ReachedTool) => tool.exposure === 'deferred'
+
+/** Whether a turn with these tools has some to search for: the browser's come without a search. */
+export function hasToolsToFind(tools: readonly ReachedTool[]): boolean {
+  return tools.some((tool) => isDeferred(tool) && !isBrowserTool(tool.name))
+}
+
+/**
+ * The entries for Pi's `tools` list: every tool declared from the start by its name, the waiting
+ * browser tools by a pattern, which registers them and declares none, and the two tools.
+ */
 export function reachToolNames(
   hostToolNames: readonly string[],
-  tools: readonly Pick<ToolDefinition, 'name' | 'exposure'>[],
+  tools: readonly ReachedTool[],
 ): string[] {
   const declared = tools.filter((tool) => !isDeferred(tool)).map((tool) => tool.name)
-  const search = tools.some(isDeferred) ? [TOOL_SEARCH] : []
-  return [...hostToolNames, ...declared, CODEMODE, ...search]
+  const waiting = tools.some((tool) => isDeferred(tool) && isBrowserTool(tool.name))
+    ? [`${BROWSER_TOOL_PREFIX}*`]
+    : []
+  const search = hasToolsToFind(tools) ? [TOOL_SEARCH] : []
+  return [...hostToolNames, ...declared, ...waiting, CODEMODE, ...search]
 }
 
-/** Tools `tool_search` loaded on this branch, in the order it loaded them. */
-export function loadedOnBranch(branch: readonly SessionEntry[]): string[] {
-  const loaded: string[] = []
+interface ToolResultLike {
+  role?: string
+  toolName?: string
+  isError?: boolean
+  details?: { loaded?: unknown }
+  nestedCalls?: unknown
+}
+
+/** Whether a message answers a browser call, or a script that made one, however it went. */
+function answersBrowserCall(message: ToolResultLike): boolean {
+  if (message.role !== 'toolResult') return false
+  if (isBrowserTool(message.toolName ?? '')) return true
+  const calls = (message.nestedCalls as { calls?: unknown } | undefined)?.calls
+  return (
+    Array.isArray(calls) &&
+    calls.some((call: { name?: unknown } | null) => isBrowserTool(String(call?.name ?? '')))
+  )
+}
+
+/**
+ * The first browser call of a conversation, a script's included, declares the browser tools that
+ * waited, from the model's next request on. Also when the call failed (a page that did not finish
+ * loading is read, waited for or left with them) or was refused because its tool still waited.
+ * They are added after the tools declared so far, which a provider that keeps the start of a
+ * request needs to find unchanged.
+ */
+export function browserToolsOnUse(): ExtensionFactory {
+  return (pi) => {
+    pi.on('message_end', (event) => {
+      if (!answersBrowserCall(event.message as ToolResultLike)) return undefined
+      const active = pi.getActiveTools()
+      const waiting = pi
+        .getAllTools()
+        .map((tool) => tool.name)
+        .filter((name) => isBrowserTool(name) && !active.includes(name))
+      if (waiting.length > 0) pi.setActiveTools([...active, ...waiting])
+      return undefined
+    })
+  }
+}
+
+/**
+ * The tools of `tools` this branch has loaded, in the order it did: what `tool_search` found, and
+ * every browser tool that waited once the browser was used.
+ */
+export function loadedOnBranch(
+  branch: readonly SessionEntry[],
+  tools: readonly ReachedTool[],
+): string[] {
+  const known = new Set(tools.map((tool) => tool.name))
+  const waiting = tools
+    .filter((tool) => isDeferred(tool) && isBrowserTool(tool.name))
+    .map((tool) => tool.name)
+  const loaded = new Set<string>()
   for (const entry of branch) {
     if (entry.type !== 'message') continue
-    const message = entry.message as {
-      role?: string
-      toolName?: string
-      isError?: boolean
-      details?: { loaded?: unknown }
-    }
-    if (message.role !== 'toolResult' || message.toolName !== TOOL_SEARCH || message.isError)
-      continue
+    const message = entry.message as ToolResultLike
+    if (message.role !== 'toolResult') continue
+    if (answersBrowserCall(message)) for (const name of waiting) loaded.add(name)
+    if (message.toolName !== TOOL_SEARCH || message.isError) continue
     const names = message.details?.loaded
     if (!Array.isArray(names)) continue
-    for (const name of names)
-      if (typeof name === 'string' && !loaded.includes(name)) loaded.push(name)
+    for (const name of names) if (typeof name === 'string' && known.has(name)) loaded.add(name)
   }
-  return loaded
+  return [...loaded]
 }
 
-/** Declare again what `tool_search` loaded in earlier turns; names no longer offered are skipped. */
+/** Declare again what earlier turns loaded; names no longer offered are skipped. */
 export function restoreLoadedTools(session: AgentSession): void {
-  const loaded = loadedOnBranch(session.sessionManager.getBranch())
-  if (loaded.length === 0) return
+  const loaded = loadedOnBranch(session.sessionManager.getBranch(), session.getAllTools())
   const active = session.getActiveToolNames()
-  const known = new Set(session.getAllTools().map((tool) => tool.name))
-  const missing = loaded.filter((name) => known.has(name) && !active.includes(name))
+  const missing = loaded.filter((name) => !active.includes(name))
   if (missing.length > 0) session.setActiveToolsByName([...active, ...missing])
 }
 
