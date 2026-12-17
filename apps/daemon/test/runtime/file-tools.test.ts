@@ -12,12 +12,13 @@ import {
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { ToolDefinition } from '@earendil-works/pi-coding-agent'
-import { afterEach, beforeEach, expect, test } from 'vitest'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { ContainedFileError } from '../../src/runtime/safe-files.ts'
 import { createSessionShellTools } from '../../src/runtime/shell/tooling.ts'
 import { applyPatch, type PatchFiles } from '../../src/runtime/tools/apply-patch.ts'
 import { deliverFileTool } from '../../src/runtime/tools/deliver-file.ts'
 import { expectMode } from '../expect-mode.ts'
+import { ownerHome } from '../fixtures/owner-home.ts'
 
 // Not on Windows: the Docker sandbox is not offered there.
 const posix = test.skipIf(process.platform === 'win32')
@@ -51,7 +52,10 @@ beforeEach(() => {
   writeFileSync(join(outside, 'secret.txt'), 'host secret\n')
   symlinkSync(outside, join(workspace, 'escape'))
 })
-afterEach(() => rmSync(root, { recursive: true, force: true }))
+afterEach(() => {
+  vi.unstubAllEnvs()
+  rmSync(root, { recursive: true, force: true })
+})
 
 function dockerTools(): Map<string, ToolDefinition> {
   const tools = createSessionShellTools(
@@ -347,6 +351,17 @@ function memoryFiles(initial: Record<string, string>): PatchFiles & { files: Map
     remove: (path) => void files.delete(path),
   }
 }
+
+test('apply_patch on this computer takes a path from ~, as the other file tools do', async () => {
+  ownerHome(root)
+  const { fileTools } = createSessionShellTools(workspace, { BAZILION_BASH_SANDBOX: 'off' })
+  await run(
+    fileTools.find((tool) => tool.name === 'apply_patch'),
+    { input: '*** Begin Patch\n*** Add File: ~/team/menu.md\n+# Menu\n*** End Patch' },
+  )
+  expect(readFileSync(join(workspace, 'menu.md'), 'utf8')).toBe('# Menu\n')
+  expect(existsSync(join(workspace, '~'))).toBe(false)
+})
 
 test('apply_patch places hunks by an anchor line and at the end of the file', () => {
   const store = memoryFiles({

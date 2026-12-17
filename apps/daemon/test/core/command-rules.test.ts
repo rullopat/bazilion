@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, test } from 'vitest'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import {
   checkRulePrefix,
   isSimpleCommand,
@@ -8,6 +8,7 @@ import {
 import * as agentRepo from '../../src/core/repos/agents.ts'
 import * as commandRules from '../../src/core/repos/commandRules.ts'
 import * as profileRepo from '../../src/core/repos/profiles.ts'
+import { ownerHome } from '../fixtures/owner-home.ts'
 import { makeTestEnv, type TestEnv } from './helpers.ts'
 
 test.each([
@@ -25,6 +26,26 @@ test.each([
   ['rm', 'rm -rf build', true],
 ])('the rule %j allows %j: %s', (prefix, command, allowed) => {
   expect(ruleAllows(prefix, command)).toBe(allowed)
+})
+
+// An Agent is told its folders from `~`, and a rule may hold one as it was told before.
+test.each([
+  ['rsync -a /home/mira/shop/site', 'rsync -a ~/shop/site host:/www', true],
+  ['rsync -a ~/shop/site', 'rsync -a /home/mira/shop/site host:/www', true],
+  ['rsync -a ~/shop/site', 'rsync -a ~/shop/site', true],
+  ['rsync -a /home/mira/shop/site', 'rsync -a ~/shop/site-old host:/www', false],
+  // Between quotes a shell does not read it, and it is another account's after a name.
+  ['rsync -a /home/mira/shop/site', 'rsync -a "~/shop/site" host:/www', false],
+  ['rsync -a /home/mira/shop/site', 'rsync -a ~mira/shop/site host:/www', false],
+  // Through a link, `..` leads somewhere else than it reads.
+  ['rsync -a /home/mira/shop/site', 'rsync -a ~/shop/link/../site host:/www', false],
+])('the rule %j, with a path of the home folder, allows %j: %s', (prefix, command, allowed) => {
+  ownerHome('/home/mira')
+  try {
+    expect(ruleAllows(prefix, command)).toBe(allowed)
+  } finally {
+    vi.unstubAllEnvs()
+  }
 })
 
 test('the suggested rule is the program and its subcommand, for simple commands only', () => {

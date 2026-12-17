@@ -4,6 +4,7 @@
 // whose answer cannot be read, passes it on: the owner decides, or nobody does and it is denied.
 
 import type { CommandReview } from '@bazilion/api-types'
+import { tildePath } from '../core/home-path.ts'
 import type { BazilionDb } from '../core/index.ts'
 import { parseModelString } from '../core/providers.ts'
 import { loadAccessToken } from '../runtime/auth/openai-codex.ts'
@@ -21,7 +22,7 @@ export interface ReviewRequest {
   command: string
   risks: ReadonlyArray<{ code: string; message: string }>
   agentName: string
-  /** Where commands run, as the Agent sees it. */
+  /** Where commands run. The model is told it as the Agent is, whose commands name it so. */
   workspace: string
   sandbox: 'host' | 'docker'
 }
@@ -65,7 +66,7 @@ export async function reviewCommand(
       systemPrompt: SYSTEM_PROMPT,
       message: [
         `Agent: ${input.agentName}`,
-        `Commands run ${input.sandbox === 'docker' ? 'in a Docker container without network' : "on the owner's computer"}, in ${input.workspace}.`,
+        `Commands run ${input.sandbox === 'docker' ? 'in a Docker container without network' : "on the owner's computer"}, in ${tildePath(input.workspace)}.`,
         'Why it was flagged:',
         ...input.risks.map((risk) => `- ${risk.message} (${risk.code})`),
         'The command:',

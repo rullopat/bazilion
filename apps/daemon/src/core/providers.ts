@@ -52,7 +52,26 @@ export interface ProviderDef {
    * model on this computer (BAZ-142): at `url`, or at a local server's own address.
    */
   embeddings?: { url?: string }
+  /**
+   * The models that keep a conversation's start cached for an hour when a request asks, instead of
+   * five minutes (`prompt-cache.ts`), by Pi's ids: `request` is the field that asks, where Pi has
+   * no option of its own for it.
+   */
+  hourCache?: { models: RegExp; request?: Readonly<Record<string, unknown>> }
+  /**
+   * Has Pi name the conversation in each request, where the provider documents that and Pi's
+   * catalog leaves it out: the request then goes where the one before it left its start cached.
+   */
+  namesConversation?: { promptCacheKeyMode: 'enabled' } | { sendSessionAffinityHeaders: true }
 }
+
+/** Claude, wherever it is served: Pi marks what to cache, and for how long. */
+const CLAUDE_HOUR_CACHE = { models: /claude-/ }
+const KIMI_HOUR_CACHE = {
+  models: /^kimi-k3/,
+  request: { prompt_cache_options: { mode: 'implicit', ttl: '1h' } },
+}
+const PROMPT_CACHE_KEY = { promptCacheKeyMode: 'enabled' } as const
 
 function apiKey(
   id: string,
@@ -152,6 +171,7 @@ export const PROVIDERS: readonly ProviderDef[] = [
       },
     ],
     popular: true,
+    hourCache: CLAUDE_HOUR_CACHE,
   },
   {
     ...apiKey('google', 'Google Gemini', 'GEMINI_API_KEY', {
@@ -209,6 +229,8 @@ export const PROVIDERS: readonly ProviderDef[] = [
           (env.AWS_ACCESS_KEY_ID && env.AWS_SECRET_ACCESS_KEY),
       ),
     fields: [],
+    // AWS refuses a request that asks these two for an hour.
+    hourCache: { models: /claude-(?!opus-4-1|sonnet-4-5)/ },
   },
   {
     id: 'github-copilot',
@@ -240,7 +262,12 @@ export const PROVIDERS: readonly ProviderDef[] = [
     hint: 'Fast inference · groq.com',
     modelsUrl: 'https://api.groq.com/openai/v1',
   }),
-  apiKey('cerebras', 'Cerebras', 'CEREBRAS_API_KEY', { modelsUrl: 'https://api.cerebras.ai/v1' }),
+  {
+    ...apiKey('cerebras', 'Cerebras', 'CEREBRAS_API_KEY', {
+      modelsUrl: 'https://api.cerebras.ai/v1',
+    }),
+    namesConversation: PROMPT_CACHE_KEY,
+  },
   {
     ...apiKey('fireworks', 'Fireworks AI', 'FIREWORKS_API_KEY', {
       hint: 'DeepSeek/GLM/Kimi via fireworks.ai',
@@ -249,22 +276,36 @@ export const PROVIDERS: readonly ProviderDef[] = [
     // catalog stay usable.
     endpoint: { fallback: 'https://api.fireworks.ai/inference/v1' },
   },
-  apiKey('together', 'Together AI', 'TOGETHER_API_KEY', {
-    hint: 'Open-weight models · together.ai',
-  }),
+  {
+    ...apiKey('together', 'Together AI', 'TOGETHER_API_KEY', {
+      hint: 'Open-weight models · together.ai',
+    }),
+    namesConversation: PROMPT_CACHE_KEY,
+  },
   apiKey('baseten', 'Baseten', 'BASETEN_API_KEY', {
     hint: 'Hosted open-weight models · baseten.co',
   }),
-  apiKey('moonshotai', 'Moonshot AI', 'MOONSHOT_API_KEY', {
-    hint: 'Kimi K2 and K3 models · platform.moonshot.ai',
-  }),
-  apiKey('moonshotai-cn', 'Moonshot AI (CN)', 'MOONSHOT_CN_API_KEY', {
-    hint: 'Kimi models via the China endpoint · platform.moonshot.cn',
-    modelsUrl: 'https://api.moonshot.cn/v1',
-  }),
-  apiKey('kimi-coding', 'Kimi Coding', 'KIMI_API_KEY', {
-    hint: 'Coding-tuned Kimi endpoint · platform.moonshot.cn',
-  }),
+  {
+    ...apiKey('moonshotai', 'Moonshot AI', 'MOONSHOT_API_KEY', {
+      hint: 'Kimi K2 and K3 models · platform.moonshot.ai',
+    }),
+    hourCache: KIMI_HOUR_CACHE,
+    namesConversation: PROMPT_CACHE_KEY,
+  },
+  {
+    ...apiKey('moonshotai-cn', 'Moonshot AI (CN)', 'MOONSHOT_CN_API_KEY', {
+      hint: 'Kimi models via the China endpoint · platform.moonshot.cn',
+      modelsUrl: 'https://api.moonshot.cn/v1',
+    }),
+    hourCache: KIMI_HOUR_CACHE,
+    namesConversation: PROMPT_CACHE_KEY,
+  },
+  {
+    ...apiKey('kimi-coding', 'Kimi Coding', 'KIMI_API_KEY', {
+      hint: 'Coding-tuned Kimi endpoint · platform.moonshot.cn',
+    }),
+    namesConversation: PROMPT_CACHE_KEY,
+  },
   apiKey('minimax', 'MiniMax', 'MINIMAX_API_KEY', {
     hint: 'MiniMax M2/M3 family · platform.minimaxi.com',
   }),
@@ -324,7 +365,10 @@ export const PROVIDERS: readonly ProviderDef[] = [
     modelsUrl: 'https://open.bigmodel.cn/api/coding/paas/v4',
   }),
   apiKey('meta', 'Meta', 'META_API_KEY', { hint: 'Meta model API · api.meta.ai' }),
-  apiKey('radius', 'Radius', 'RADIUS_API_KEY', { hint: 'Radius gateway · radius.pi.dev' }),
+  {
+    ...apiKey('radius', 'Radius', 'RADIUS_API_KEY', { hint: 'Radius gateway · radius.pi.dev' }),
+    hourCache: CLAUDE_HOUR_CACHE,
+  },
   apiKey('huggingface', 'Hugging Face', 'HF_TOKEN', {
     hint: 'Inference endpoints · huggingface.co',
     label: 'Access token',
@@ -349,6 +393,7 @@ export const PROVIDERS: readonly ProviderDef[] = [
       { envVar: 'CLOUDFLARE_ACCOUNT_ID', kind: 'config', label: 'Account ID' },
       { envVar: 'CLOUDFLARE_GATEWAY_ID', kind: 'config', label: 'Gateway ID' },
     ],
+    hourCache: CLAUDE_HOUR_CACHE,
   },
   {
     id: 'cloudflare-workers-ai',
@@ -369,6 +414,8 @@ export const PROVIDERS: readonly ProviderDef[] = [
       modelsUrl: 'https://openrouter.ai/api/v1',
     }),
     popular: true,
+    // The batch models are called by another API, whose requests Pi marks in another way.
+    hourCache: { models: /claude-(?!.*:batch$)/ },
   },
   {
     id: 'vercel-ai-gateway',
@@ -386,6 +433,8 @@ export const PROVIDERS: readonly ProviderDef[] = [
         advanced: true,
       },
     ],
+    hourCache: CLAUDE_HOUR_CACHE,
+    namesConversation: { sendSessionAffinityHeaders: true },
   },
   apiKey('opencode', 'OpenCode', 'OPENCODE_API_KEY', {
     hint: 'OpenAI-compatible proxy from the OpenCode CLI',
@@ -511,11 +560,14 @@ export function piProviderName(id: string): string {
   return findProvider(id)?.piName ?? id
 }
 
+/** The provider Pi knows by this id: the one a Pi model and a reply name. */
+export function findPiProvider(piName: string): ProviderDef | undefined {
+  return PROVIDERS.find((provider) => (provider.piName ?? provider.id) === piName)
+}
+
 /** A provider's name as Setup shows it, from Pi's id for it (what Pi records on a reply). */
 export function providerNameFromPi(piName: string): string {
-  return (
-    PROVIDERS.find((provider) => (provider.piName ?? provider.id) === piName)?.displayName ?? piName
-  )
+  return findPiProvider(piName)?.displayName ?? piName
 }
 
 /** The provider's API key from `env`, or a local server's placeholder key. */

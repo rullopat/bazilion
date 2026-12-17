@@ -2,6 +2,7 @@
 // daemon runs the jobs; these only ask it, through the turn's job host.
 
 import type { Job } from '@bazilion/api-types'
+import { tildePath } from '../../core/home-path.ts'
 import type { JobHost, JobOutputResult } from '../worker/ipc-protocol.ts'
 import type { ToolHandler } from './types.ts'
 
@@ -16,7 +17,7 @@ function describe(job: Job): string {
           : job.stoppedBy === 'agent'
             ? 'stopped by you'
             : 'stopped when Bazilion stopped or restarted'
-  return `${job.id}  ${state}  started ${new Date(job.startedAt).toISOString()}  in ${job.cwd}\n  ${job.command}`
+  return `${job.id}  ${state}  started ${new Date(job.startedAt).toISOString()}  in ${tildePath(job.cwd)}\n  ${job.command}`
 }
 
 function withOutput(result: JobOutputResult): string {

@@ -55,8 +55,8 @@ const context: ChatContextResponse = {
   },
   tools: {
     count: 31,
-    listChars: 0,
-    schemaChars: 40_000,
+    listChars: 12_000,
+    schemaChars: 28_000,
     entries: [
       { name: 'bash', schemaChars: 3_000, descriptionChars: 0, paramCount: 2 },
       { name: 'web_fetch', schemaChars: 2_000, descriptionChars: 0, paramCount: 1 },
@@ -84,6 +84,8 @@ test('/context says what the next turn carries in words, not as a debug dump', (
   const text = formatContext(context, 'Mira')
   expect(text).toContain('What Mira’s next turn carries, on lmstudio:paper-coder-32b:')
   expect(text).toContain('Instructions: about 3,086 tokens.')
+  // A tool is its description and its parameters: the model is sent both.
+  expect(text).toContain('Tools: 31 tools, about 10,000 tokens of definitions.')
   expect(text).toContain('The largest: bash, web_fetch.')
   expect(text).toContain('This conversation: 12 messages, summarized once, about 3,000 tokens')
   expect(text).toContain('In all, about 16,000 tokens.')

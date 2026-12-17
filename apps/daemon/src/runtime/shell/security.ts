@@ -1,5 +1,6 @@
 import { posix } from 'node:path'
 import type { CommandRisk, CommandRiskCode } from '@bazilion/api-types'
+import { tildePath } from '../../core/home-path.ts'
 
 export type { CommandRisk, CommandRiskCode } from '@bazilion/api-types'
 
@@ -96,16 +97,19 @@ function comparable(path: string): string {
 function isBroadFilesystemTarget(rawTarget: string, workspace?: string): boolean {
   let target = rawTarget.replace(/[;,]+$/, '')
   // An absolute target can point outside the Team regardless of its top-level
-  // directory (/mnt, /srv, /data, custom mounts, C:\, ...), unless it lies inside the
-  // workspace: there it is judged like the relative path it names. Relative
-  // project-local targets such as ./dist stay below the approval threshold.
-  if (target.startsWith('/') || DRIVE_PATH_RE.test(target)) {
+  // directory (/mnt, /srv, /data, custom mounts, C:\, ~, ...), unless it lies inside the
+  // workspace, written whole or as the Agent is told it (`~/…`): there it is judged like the
+  // relative path it names. Relative project-local targets such as ./dist stay below the
+  // approval threshold.
+  if (target.startsWith('/') || target.startsWith('~/') || DRIVE_PATH_RE.test(target)) {
     const normalized = posix.normalize(comparable(target)).replace(/(.)\/+$/, '$1')
-    const root = workspace === undefined ? undefined : comparable(workspace)
-    if (!root || !normalized.startsWith(`${root}/`)) return true
+    const root = (
+      workspace === undefined ? [] : [comparable(workspace), tildePath(workspace)]
+    ).find((folder) => normalized.startsWith(`${folder}/`))
+    if (root === undefined) return true
     target = `./${normalized.slice(root.length + 1)}`
   }
-  return /^(?:\.|\.\/\*+|\*+|~(?:\/.*)?|\$(?:HOME|\{HOME\}|USERPROFILE|\{USERPROFILE\})(?:\/.*)?|%USERPROFILE%(?:[\\/].*)?|\.\.(?:\/.*)?)$/.test(
+  return /^(?:\.|\.\/\*+|\*+|~|\$(?:HOME|\{HOME\}|USERPROFILE|\{USERPROFILE\})(?:\/.*)?|%USERPROFILE%(?:[\\/].*)?|\.\.(?:\/.*)?)$/.test(
     target,
   )
 }

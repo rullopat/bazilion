@@ -109,13 +109,21 @@ test('local servers take any model id at their configured or default endpoint', 
   expect(ollama.model.baseUrl).toBe('http://127.0.0.1:1/v1')
 })
 
-test('an operator endpoint applies to catalogued models too', async () => {
-  const { model } = await createPiModel({
-    providerName: 'vercel-ai-gateway',
-    modelId: 'alibaba/qwen-3-14b',
-    env: { AI_GATEWAY_BASE_URL: 'https://gateway.internal/v1' },
+test('an operator endpoint applies to catalogued models too, as Setup shows how to write it', async () => {
+  const paths: string[] = []
+  mock = await startMockServer((req) => {
+    paths.push(new URL(req.url).pathname)
+    return Response.json({ error: { message: 'kept by the test' } }, { status: 400 })
   })
-  expect(model.baseUrl).toBe('https://gateway.internal/v1')
+  await expect(
+    testProviderModel({
+      providerName: 'vercel-ai-gateway',
+      modelId: 'alibaba/qwen-3-14b',
+      env: { AI_GATEWAY_API_KEY: 'fixture', AI_GATEWAY_BASE_URL: `${mock.url}/v1` },
+      message: 'say hi',
+    }),
+  ).rejects.toThrow('kept by the test')
+  expect(paths).toEqual(['/v1/messages'])
 })
 
 test('the provider test sends one real request through the same runtime', async () => {

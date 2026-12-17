@@ -101,6 +101,9 @@ test('attached SKILL.md instructions and runtime sidecar path reach the prompt',
   expect(dockerPrompt).toContain('Runtime directory: `/skills/0-reporting`')
   expect(dockerPrompt).toContain(`- ${resolved.team.id} (${resolved.team.name}): /workspace`)
   expect(dockerPrompt).not.toContain(resolved.team.path)
+  // Where `~` is not read is for an Agent told its folders with it: in Docker none is.
+  expect(hostPrompt).toContain('- `~` at the start of a path')
+  expect(dockerPrompt).not.toContain('`~`')
 })
 
 test('Agent prompt documents never follow fixed-name symbolic links', () => {

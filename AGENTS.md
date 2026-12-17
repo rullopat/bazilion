@@ -115,7 +115,12 @@ Paths in this section are relative to `apps/daemon/`.
   Pi is given it as `systemPrompt`, with an empty `appendSystemPrompt`, because without either it
   looks for `SYSTEM.md` or `APPEND_SYSTEM.md` in a project's `.pi/`. Every request carries the
   prompt and the declared tools, so put nothing there that the turn's Agent has no use for, and
-  nothing that changes from one message to the next, which a provider's cache needs to find again.
+  nothing that changes from one message to the next, which a provider's cache needs to find again;
+  nor a whole path of this computer, which names the owner's account: an Agent is told its folders
+  from `~` (`tildePath` in `src/core/home-path.ts`), and what takes a path from it reads `~`
+  (`expandTilde`). How long a provider keeps a conversation cached is asked for request by request
+  (`src/runtime/pi/prompt-cache.ts`), and only of the models the provider table names
+  (`hourCache`): Pi's `cacheRetention: 'long'` sends others a field of OpenAI's.
 - Only the daemon imports daemon code at runtime. Exceptions: the CLI's offline commands
   (`backup restore`, `uninstall`), its updater and client, which read `daemon.pid` and
   `daemon.port` (`src/lib/daemon-liveness.ts`), its handling of the processes it starts and the

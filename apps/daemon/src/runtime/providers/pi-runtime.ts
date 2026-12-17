@@ -364,7 +364,18 @@ async function resolveModel(
   }
 
   const known = runtime.getModel(piName, modelId)
-  if (known) return endpoint ? { ...known, baseUrl: endpoint } : known
+  if (known) {
+    return {
+      ...known,
+      // Anthropic's client adds the `/v1` to the address it is given.
+      ...(endpoint
+        ? { baseUrl: known.api === 'anthropic-messages' ? serverRoot(endpoint) : endpoint }
+        : {}),
+      ...(provider?.namesConversation
+        ? { compat: { ...known.compat, ...provider.namesConversation } }
+        : {}),
+    }
+  }
   // Fatal by design: built without a base URL, the request would go to some default endpoint
   // while carrying this provider's credential.
   if (!baseUrl) {

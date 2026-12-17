@@ -147,6 +147,27 @@ key and lists no chat models; its sheet says what it serves.
 count in dollars; ChatGPT, GitHub Copilot and the Qwen and Xiaomi MiMo token plans are
 subscriptions and count in tokens only, as do the local servers.
 
+### What stays cached
+
+Each reply sends the model the whole conversation again. Providers keep what they were last sent
+for a while, and read it back at a fraction of its price and sooner, so a message that comes while
+the conversation is still kept costs much less. Most providers decide by themselves how long that
+is, from minutes to a day.
+
+Claude (through Anthropic, Amazon Bedrock, OpenRouter, the Vercel and Cloudflare gateways, or
+Radius) and Kimi K3 (Moonshot AI) keep a conversation for five minutes after each use, or for an
+hour when asked to. The hour costs more to write: twice the price of input, instead of 1.25 times
+(Claude) or once (Kimi K3). For Claude the first message after a pause of more than five minutes
+pays that back, for Kimi K3 the second. So Bazilion asks for an hour:
+
+- in the turns you start, since you may well take longer than five minutes to answer;
+- in any other turn (a schedule, a message from another Agent, a helper) that goes on with what the
+  model last answered less than an hour ago.
+
+A schedule that runs every few hours asks for five minutes: it would find nothing either way. On
+Amazon Bedrock, Claude Sonnet 4.5 and Opus 4.1 have five minutes only.
+[Requests to the model](developer-tools.md) shows what each request read from the cache.
+
 ## Settings and precedence
 
 A provider's fields are settings like any other: `bazilion config set ANTHROPIC_API_KEY …` writes

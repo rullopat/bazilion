@@ -7,6 +7,7 @@
 import { existsSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import type { ResolvedAgent } from '@bazilion/api-types'
+import { tildePath } from '../../core/home-path.ts'
 import { filledIdentity } from '../../core/profile/identity.ts'
 import { parseSkillContent } from '../../core/skills/parse.ts'
 import { readRegularFileNoFollow, resolveRealDirectory } from '../safe-files.ts'
@@ -70,7 +71,7 @@ const MAX_LISTED_OUTSIDE = 20
  * from and the body of its SKILL.md (not the frontmatter). The context report counts the same.
  */
 export function skillBlock(skill: PromptSkill, sandboxMode: BashSandboxMode | undefined): string {
-  const runtimeDir = sandboxMode === 'docker' ? skill.sandboxDir : skill.hostDir
+  const runtimeDir = sandboxMode === 'docker' ? skill.sandboxDir : tildePath(skill.hostDir)
   return [
     `## ${skill.name}`,
     '',
@@ -126,7 +127,11 @@ const REPLIES_AND_TOOLS = [
   '- Be concise, unless SOUL.md sets another style. Name a file by its path when you speak of it.',
   '- Read a file with `read`, not with `cat` or `sed`. Change it with `edit`, all the changes to one file in one call; `write` is for new files and complete rewrites.',
   '- Use a `codemode` script to make independent tool calls together (Promise.allSettled), to chain them or to filter a large output, instead of many separate calls.',
-].join('\n')
+]
+
+/** Where the folders an Agent is told from `~` (`core/home-path.ts`) have to be written whole. */
+const TILDE_PATHS =
+  "- `~` at the start of a path is the human's home folder. Your file tools and commands read it, but nothing does inside quotes, in a script's own code or in a tool of a connection: write the whole path there (`echo ~` gives it)."
 
 /** When an Agent writes a skill of its own (BAZ-104). */
 const WRITING_SKILLS =
@@ -380,12 +385,17 @@ export function buildSystemPromptSections(
     })
   }
 
-  parts.push({ id: 'tools', text: REPLIES_AND_TOOLS })
+  parts.push({
+    id: 'tools',
+    text: [...REPLIES_AND_TOOLS, ...(options.sandboxMode === 'docker' ? [] : [TILDE_PATHS])].join(
+      '\n',
+    ),
+  })
 
   const teamLines = [
     '# Team',
     '',
-    `- ${agent.team.id} (${agent.team.name}): ${options.sandboxMode === 'docker' ? '/workspace' : agent.team.path}`,
+    `- ${agent.team.id} (${agent.team.name}): ${options.sandboxMode === 'docker' ? '/workspace' : tildePath(agent.team.path)}`,
     '',
     'Your team is where work product lives — code, docs, artefacts, shared scratch. It may be shared with other agents in the same team. Use the workspace tools currently exposed to work there. Never use workspace tools to edit your identity/soul/behaviour files — those live in your private home and are reached via `home_write` / `home_read`.',
     '',

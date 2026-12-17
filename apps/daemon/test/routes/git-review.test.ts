@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { mkdirSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { join, relative } from 'node:path'
 import type { RepositoryReviewResponse, ReviewFeedbackResponse } from '@bazilion/api-types'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { createProfile, registerTeam, spawnAgent } from '../../src/core/index.ts'
@@ -9,6 +9,7 @@ import * as queue from '../../src/core/repos/user-queue.ts'
 import { teamReviewRouter } from '../../src/routes/team-review.ts'
 import { makeTestEnv, type TestEnv } from '../core/helpers.ts'
 import { runGit } from '../fixtures/git.ts'
+import { ownerHome } from '../fixtures/owner-home.ts'
 
 // BAZ-042: Team-scoped review and file feedback routes.
 
@@ -24,6 +25,7 @@ beforeEach(() => {
   env = makeTestEnv()
 })
 afterEach(() => {
+  vi.unstubAllEnvs()
   env.cleanup()
 })
 
@@ -331,6 +333,10 @@ posix('authors name the Agent whose file tool last wrote each changed path', asy
   writeFileSync(join(teamDir(), 'app.txt'), 'one\ntwo\nthree\n')
   writeFileSync(join(teamDir(), 'notes.md'), 'hello\n')
   writeFileSync(join(teamDir(), 'by-shell.txt'), 'made by a command\n')
+  writeFileSync(join(teamDir(), 'plan.md'), 'draft\n')
+  // The Team's folder as an Agent is told it.
+  ownerHome(env.home)
+  const told = `~/${relative(env.home, teamDir())}`
   conversationWith(first, [
     { id: 'c1', name: 'write', path: 'app.txt', at: '2026-11-19T10:00:00.000Z' },
     // A failed write and a read are nobody's change.
@@ -346,6 +352,7 @@ posix('authors name the Agent whose file tool last wrote each changed path', asy
       at: '2026-11-19T11:00:00.000Z',
     },
     { id: 'c5', name: 'write', path: '../outside.txt', at: '2026-11-19T11:01:00.000Z' },
+    { id: 'c6', name: 'write', path: `${told}/plan.md`, at: '2026-11-19T11:02:00.000Z' },
   ])
 
   const plain = await teamReviewRouter.request(`/${env.teamId}/review`)
@@ -359,6 +366,12 @@ posix('authors name the Agent whose file tool last wrote each changed path', asy
       agentName: 'Second',
       conversationId: later,
       at: Date.parse('2026-11-19T11:00:00.000Z'),
+    },
+    'plan.md': {
+      agentId: second,
+      agentName: 'Second',
+      conversationId: later,
+      at: Date.parse('2026-11-19T11:02:00.000Z'),
     },
   })
 })

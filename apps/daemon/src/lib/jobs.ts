@@ -32,6 +32,7 @@ import {
   type ShellConfig,
   truncateTail,
 } from '@earendil-works/pi-coding-agent'
+import { tildePath } from '../core/home-path.ts'
 import type { Paths } from '../core/index.ts'
 import {
   type DockerSandbox,
@@ -226,7 +227,7 @@ function queueEndWake(paths: Paths, record: JobRecord): void {
     forOwner: record.forOwner === true,
     summary: `Background job ${record.id} ${ended(record)}`,
     text: [
-      `Background job ${record.id} (\`${record.command}\`, in ${record.cwd}) ${ended(record)}.`,
+      `Background job ${record.id} (\`${record.command}\`, in ${tildePath(record.cwd)}) ${ended(record)}.`,
       output
         ? `The end of its output${tail.truncated ? '' : ' (all of it)'}:\n\n\`\`\`\n${output}\n\`\`\``
         : 'It printed nothing.',

@@ -1,6 +1,6 @@
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { afterEach, beforeEach, expect, test } from 'vitest'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import {
   createJobHost,
   jobDetail,
@@ -11,7 +11,9 @@ import {
   stopJob,
 } from '../../src/lib/jobs.ts'
 import { _resetWakesForTest, agentsWithWakes, takeWakes } from '../../src/lib/wakes.ts'
+import { jobTools } from '../../src/runtime/tools/jobs.ts'
 import { makeTestEnv, type TestEnv } from '../core/helpers.ts'
+import { ownerHome } from '../fixtures/owner-home.ts'
 
 let env: TestEnv
 let workspace: string
@@ -115,6 +117,22 @@ test('a job that ends unseen wakes its Agent in its conversation, with the end o
   expect(wake?.text).toContain('`echo built; exit 3`')
   // Nobody said the turn that started it was the owner's: its end tells no device.
   expect(wake?.forOwner).toBe(false)
+})
+
+test('an Agent is told where a job runs from ~, in its list and when the job ends', async () => {
+  ownerHome(env.home)
+  try {
+    const jobs = host()
+    const { job } = await jobs.start({ command: 'echo built' })
+    await waitFor(() => listJobs(env.paths, 'a1')[0]?.status === 'exited')
+    expect(takeWakes('a1')[0]?.text).toContain(
+      `Background job ${job.id} (\`echo built\`, in ~/team)`,
+    )
+    const list = jobTools(jobs).find((tool) => tool.def.name === 'job_list')
+    expect(await list?.invoke({})).toContain('  in ~/team\n')
+  } finally {
+    vi.unstubAllEnvs()
+  }
 })
 
 test('a job started in a turn of a conversation with the owner says so when it ends, also after a restart', async () => {

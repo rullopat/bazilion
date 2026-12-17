@@ -4,7 +4,7 @@
 
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import type { ConversationTarget, ResolvedAgent } from '@bazilion/api-types'
 import {
   createFauxCore,
@@ -14,7 +14,8 @@ import {
   getCurrentTools,
 } from '@earendil-works/pi-ai'
 import { SessionManager } from '@earendil-works/pi-coding-agent'
-import { afterEach, describe, expect, test } from 'vitest'
+import { afterEach, describe, expect, test, vi } from 'vitest'
+import { expandTilde } from '../../src/core/home-path.ts'
 import { resolvePaths } from '../../src/core/paths.ts'
 import { isToolCallId } from '../../src/core/tool-call-id.ts'
 import type { MemoryBackend } from '../../src/runtime/memory/types.ts'
@@ -24,15 +25,18 @@ import {
   createBazilionSession,
   describeTurn,
 } from '../../src/runtime/pi/session.ts'
+import { reachToolDescriptions } from '../../src/runtime/pi/tool-reach.ts'
 import type {
   BrowserHost,
   InjectedMcpTool,
   McpHost,
 } from '../../src/runtime/worker/ipc-protocol.ts'
 import { seedConversationTarget } from '../fixtures/conversation.ts'
+import { ownerHome } from '../fixtures/owner-home.ts'
 
 const roots: string[] = []
 afterEach(() => {
+  vi.unstubAllEnvs()
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true })
 })
 
@@ -285,6 +289,17 @@ test('the context report counts codemode and tool_search, not the tools waiting 
   expect(names).toContain('codemode')
   expect(names).toContain('tool_search')
   expect(names.filter((name) => name.startsWith('mcp__'))).toEqual([])
+})
+
+test('codemode says where its reference is from ~, and not at all in Docker, which has none', () => {
+  // As installed in the owner's home folder.
+  ownerHome(resolve(import.meta.dirname, '../../../..'))
+  const said = (docker: boolean) => reachToolDescriptions(false, docker)[0]?.description ?? ''
+  const reference = /\nWhen a script does not work as described: (~\/.*codemode\.md)\.$/
+  const path = reference.exec(said(false))?.[1]
+  expect(path).toBeDefined()
+  expect(existsSync(expandTilde(path ?? ''))).toBe(true)
+  expect(said(true)).toBe(said(false).replace(reference, ''))
 })
 
 test('a script’s call resolves as its tool declares, with credentials taken out', async () => {

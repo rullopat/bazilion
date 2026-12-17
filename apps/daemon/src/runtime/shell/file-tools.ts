@@ -15,6 +15,7 @@ import {
   type ToolDefinition,
 } from '@earendil-works/pi-coding-agent'
 import { Type } from 'typebox'
+import { expandTilde } from '../../core/home-path.ts'
 import { applyPatch, type PatchFiles } from '../tools/apply-patch.ts'
 import type { ContainerPaths } from './container-paths.ts'
 
@@ -185,10 +186,10 @@ function applyPatchTool(files: () => PatchFiles, extra = ''): ToolDefinition {
   })
 }
 
-/** `apply_patch` on the host: paths relative to the Team workspace, or absolute. */
+/** `apply_patch` on the host: paths relative to the Team workspace, absolute or from `~`. */
 export function hostApplyPatchTool(cwd: string): ToolDefinition {
   return applyPatchTool(() => ({
-    resolve: (path) => resolve(cwd, path),
+    resolve: (path) => resolve(cwd, expandTilde(path)),
     exists: (path) => existsSync(path),
     read: (path) => readFileSync(path, 'utf8'),
     write: (path, content) => {

@@ -181,6 +181,20 @@ export function sseFromCanned(res: ServerResponse, canned: CannedResponse): void
   res.end()
 }
 
+/** A reply, keeping the request's body for the test to read. */
+export function replyKeeping(content: string, bodies: string[]) {
+  return (req: IncomingMessage, res: ServerResponse) => {
+    let body = ''
+    req.on('data', (chunk) => {
+      body += chunk
+    })
+    req.on('end', () => {
+      bodies.push(body)
+      sseFromCanned(res, reply(content))
+    })
+  }
+}
+
 /**
  * Start a node:http server that serves LMStudio-style /v1/chat/completions
  * responses from an in-memory queue. Push responses before each turn — the

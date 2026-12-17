@@ -5,6 +5,7 @@ import { realpathSync } from 'node:fs'
 import { isAbsolute, join, relative, resolve, sep } from 'node:path'
 import type { ReviewChangeAuthor } from '@bazilion/api-types'
 import type { BazilionDb } from '../../core/db/client.ts'
+import { expandTilde } from '../../core/home-path.ts'
 import type { Paths } from '../../core/paths.ts'
 import * as agentRepo from '../../core/repos/agents.ts'
 import * as conversations from '../../core/repos/conversations.ts'
@@ -37,7 +38,8 @@ interface ToolCallPart {
 
 /** A tool's path as a path inside the Team workspace, or null when it points elsewhere. */
 function workspacePath(path: string, cwd: string, roots: readonly string[]): string | null {
-  const absolute = isAbsolute(path) ? path : resolve(cwd, path)
+  const given = expandTilde(path)
+  const absolute = isAbsolute(given) ? given : resolve(cwd, given)
   for (const root of roots) {
     const inside = relative(root, absolute)
     if (inside && !inside.startsWith('..') && !isAbsolute(inside)) {

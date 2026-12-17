@@ -18,6 +18,7 @@ import {
 import { open } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { promisify } from 'node:util'
+import { expandTilde } from '../core/home-path.ts'
 
 /** Why `readContainedFile` refused a file. */
 export type ContainedFileRefusal = 'outside' | 'not_file' | 'changed' | 'too_large'
@@ -267,7 +268,7 @@ export function readFromRoots(
   cwd: string,
   maxBytes?: number,
 ): Buffer {
-  const wanted = resolve(cwd, path)
+  const wanted = resolve(cwd, expandTilde(path))
   for (const root of roots) {
     let real: string
     try {
@@ -290,7 +291,7 @@ export async function copyFromRoots(
   destination: string,
   signal?: AbortSignal,
 ): Promise<number> {
-  const wanted = resolve(cwd, path)
+  const wanted = resolve(cwd, expandTilde(path))
   for (const root of roots) {
     let real: string
     try {

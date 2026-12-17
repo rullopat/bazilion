@@ -48,7 +48,7 @@ export function formatContext(context: ChatContextResponse, agentName: string): 
     `Instructions: ${tokens(systemPrompt.tokens)}.`,
     ...systemPrompt.files.map((file) => `  ${file.name}: ${tokens(file.tokens)}`),
     '',
-    `Tools: ${plural(tools.count, 'tool')}, ${tokens(Math.ceil(tools.schemaChars / 4))} of definitions.`,
+    `Tools: ${plural(tools.count, 'tool')}, ${tokens(Math.ceil((tools.listChars + tools.schemaChars) / 4))} of definitions.`,
   ]
   const largest = tools.entries.slice(0, 5)
   if (largest.length > 0) {
