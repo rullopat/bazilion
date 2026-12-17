@@ -1,9 +1,18 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, beforeEach, expect, test } from 'vitest'
-import { readFromRoots } from '../../src/runtime/safe-files.ts'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { copyFromRoots, readFromRoots } from '../../src/runtime/safe-files.ts'
 import { parsePages, pdfReadTool, viewImageTool } from '../../src/runtime/tools/documents.ts'
+import { ownerHome } from '../fixtures/owner-home.ts'
 import { makePdf } from '../fixtures/pdf.ts'
 import { type MockServer, startMockServer } from './mock-server.ts'
 
@@ -26,9 +35,21 @@ beforeEach(() => {
 afterEach(async () => {
   await server?.stop()
   server = null
+  vi.unstubAllEnvs()
   rmSync(root, { recursive: true, force: true })
 })
 const readFile = (path: string) => readFromRoots(path, [workspace, uploads], workspace)
+
+test('a file is read and copied by its path from ~ too, and only from the Agent’s own folders', async () => {
+  ownerHome(root)
+  writeFileSync(join(workspace, 'chart.png'), PNG)
+  writeFileSync(join(root, 'outside.png'), PNG)
+  expect(readFile('~/team/chart.png')).toEqual(PNG)
+  expect(() => readFile('~/outside.png')).toThrow('not in your workspace or uploads')
+  const copy = join(root, 'copy.png')
+  expect(await copyFromRoots('~/team/chart.png', [workspace], workspace, copy)).toBe(PNG.length)
+  expect(readFileSync(copy)).toEqual(PNG)
+})
 
 test('view_image shows pictures from files, the web and saved results, and says what it could not', async () => {
   writeFileSync(join(workspace, 'chart.png'), PNG)

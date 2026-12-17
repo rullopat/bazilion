@@ -1,15 +1,17 @@
 import { closeSync, existsSync, realpathSync } from 'node:fs'
 import { basename, isAbsolute, join, posix, resolve } from 'node:path'
 import { type AgentFile, mimeTypeOf, type SentFile } from '@bazilion/api-types'
+import { expandTilde } from '../core/home-path.ts'
 import { isContained, openContainedFile } from './safe-files.ts'
 import { CONTAINER_WORKSPACE } from './shell/docker.ts'
 import { SANDBOX_INPUTS_DIR, SANDBOX_MEMORY_DIR } from './shell/tooling.ts'
 
 // A file an Agent names (a path in its reply, a file the owner sent it), found as its file tools
 // reach it: in its Team's workspace, its Team's memory or its uploads, and nowhere else. The name
-// is the one the Agent used: relative to its working folder, a path on this computer, or a
-// container path (/workspace, /memory, /inputs) of a turn in Docker, whichever way that turn ran. Links are followed, and
-// one that leads out of those folders leads nowhere. No database: the worker finds them too.
+// is the one the Agent used: relative to its working folder, a path on this computer (whole, or
+// from `~` as it is told its folders), or a container path (/workspace, /memory, /inputs) of a
+// turn in Docker, whichever way that turn ran. Links are followed, and one that leads out of those
+// folders leads nowhere. No database: the worker finds them too.
 
 /** Where an Agent's files are. */
 export interface AgentFilePlaces {
@@ -59,7 +61,7 @@ function within(places: AgentFilePlaces, path: string): boolean {
 
 /** The host paths a name may mean, the likeliest first. */
 function candidates(places: AgentFilePlaces, named: string): string[] {
-  const path = named.trim()
+  const path = expandTilde(named.trim())
   if (!path || path.includes('\0')) return []
   for (const folder of folders(places)) {
     if (path === folder.container || path.startsWith(`${folder.container}/`)) {
@@ -144,11 +146,15 @@ export function namedFileFinder(places: AgentFilePlaces): (named: string) => Age
   }
 }
 
-/** A path or a file name, as a reply writes one: `report.pdf`, `out/q3.csv`, `/workspace/a.md`. */
-const PATH_LIKE = /^(?:\.{0,2}\/)?(?:[\w@+~-][\w.@+~-]*\/)*[\w@+~-][\w.@+~-]*\.[A-Za-z0-9]{1,10}$/
+/**
+ * A path or a file name, as a reply writes one: `report.pdf`, `out/q3.csv`, `/workspace/a.md`,
+ * `~/.bazilion/teams/shop/plan.md`.
+ */
+const PATH_LIKE =
+  /^(?:\.{0,2}\/)?(?:\.?[\w@+~-][\w.@+~-]*\/)*[\w@+~-][\w.@+~-]*\.[A-Za-z0-9]{1,10}$/
 /** The same, with spaces: a Markdown link's target is a whole path, whatever it holds. */
 const LINKED_PATH =
-  /^(?:\.{0,2}\/)?(?:[\w@+~-][\w.@+~ -]*\/)*[\w@+~-][\w.@+~ -]*\.[A-Za-z0-9]{1,10}$/
+  /^(?:\.{0,2}\/)?(?:\.?[\w@+~-][\w.@+~ -]*\/)*[\w@+~-][\w.@+~ -]*\.[A-Za-z0-9]{1,10}$/
 
 /**
  * The strings of a reply that may name a file of the Agent's: code spans, the targets of

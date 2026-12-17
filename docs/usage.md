@@ -36,6 +36,7 @@ A conversation summary is counted for the model of the reply before it.
 ## What it leaves out
 
 - Calls outside a conversation: provider tests in Setup, and generated images.
+- What Moonshot AI charges for writing Kimi K3's cache: Pi's catalog has no price for it.
 - Conversations that are gone: a deleted Agent's, and a history that cannot be read (Usage says
   how many it skipped).
 - An Agent moved to another Team counts for the Team it is in now.

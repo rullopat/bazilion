@@ -4,7 +4,7 @@
 // the whole conversation again. The time travels with each message instead, from the message's
 // own timestamp, so what a turn sends starts with what the turn before sent.
 
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { ResolvedAgent } from '@bazilion/api-types'
@@ -27,6 +27,7 @@ import {
   describeTurn,
 } from '../../src/runtime/pi/session.ts'
 import { seedConversationTarget } from '../fixtures/conversation.ts'
+import { ownerHome } from '../fixtures/owner-home.ts'
 import { type MockServer, startMockServer } from './mock-server.ts'
 
 const cleanup: string[] = []
@@ -34,6 +35,7 @@ let mock: MockServer | undefined
 
 afterEach(async () => {
   vi.useRealTimers()
+  vi.unstubAllEnvs()
   await mock?.stop()
   mock = undefined
   for (const path of cleanup.splice(0)) rmSync(path, { recursive: true, force: true })
@@ -206,6 +208,65 @@ describe('what a turn is given', () => {
     ])
   })
 
+  test('a conversation is kept cached for an hour while somebody may go on with it', async () => {
+    const { bodies, url } = await modelServer()
+    const { options, agentDir, teamDir } = agentSetup({
+      AI_GATEWAY_API_KEY: 'gateway-fixture-key',
+      AI_GATEWAY_BASE_URL: url,
+    })
+    const agent = { ...options.agent, model: 'vercel-ai-gateway:anthropic/claude-opus-5.5' }
+    const conversation = seedConversationTarget(join(agentDir, 'sessions'), teamDir)
+    vi.useFakeTimers({ toFake: ['Date'] })
+    for (const [hour, minute, withOperator] of [
+      [9, 0, true],
+      [9, 3, true],
+      // A schedule finds the owner's conversation still there, and leaves it so.
+      [9, 50, false],
+      // Alone, hours later, nobody is expected; the owner comes by at once, and once more.
+      [14, 0, false],
+      [14, 4, true],
+      [14, 20, true],
+    ] as const) {
+      vi.setSystemTime(new Date(2026, 11, 4, hour, minute))
+      await turn({ ...options, agent, conversation, withOperator }, 'Anything new?')
+    }
+    const asked = bodies.map((body) => [
+      ...new Set(JSON.stringify(body).match(/"cache_control":\{[^}]*\}/g)),
+    ])
+    const [hour, minutes] = [
+      ['"cache_control":{"type":"ephemeral","ttl":"1h"}'],
+      ['"cache_control":{"type":"ephemeral"}'],
+    ]
+    expect(asked).toEqual([hour, hour, hour, minutes, minutes, hour])
+  })
+
+  test('names this computer’s folders from ~, never by the owner’s account', async () => {
+    const { bodies, url } = await modelServer()
+    const { options, agentDir, teamDir } = agentSetup({ LLAMACPP_URL: url })
+    // As on an owner's computer: Bazilion's folders are in their home folder.
+    const root = options.paths.home
+    ownerHome(root)
+    const skill = join(options.paths.skillsDir, 'menu-cards')
+    mkdirSync(skill, { recursive: true })
+    writeFileSync(join(skill, 'SKILL.md'), '---\nname: menu-cards\ndescription: Menus.\n---\nOne.')
+    await turn(
+      {
+        ...options,
+        agent: { ...options.agent, skills: ['menu-cards'] },
+        repositoryInstructions: [{ path: 'AGENTS.md', content: 'Use tabs.' }],
+        conversation: seedConversationTarget(join(agentDir, 'sessions'), teamDir),
+      },
+      'What is on the menu?',
+    )
+    const [request] = bodies as [Body]
+    expect(JSON.stringify(request)).not.toContain(root)
+    const { content } = request.messages[0] as { content: string }
+    expect(content).toContain('- team-1 (Team One): ~/teams/team-1\n')
+    expect(content).toContain('Runtime directory: `~/skills/menu-cards`')
+    expect(content).toContain('<project_instructions path="~/teams/team-1/AGENTS.md">')
+    expect(content).toContain('<cwd>\n~/teams/team-1\n</cwd>')
+  })
+
   test('the first browser call adds tools after those there were, once in a conversation', async () => {
     const { bodies, answers, url } = await modelServer()
     const { options, agentDir, teamDir } = agentSetup({ LLAMACPP_URL: url })
@@ -245,7 +306,10 @@ interface Body {
 
 type Answer = 'text' | { call: string; args?: Record<string, unknown> }
 
-/** A llama.cpp server that keeps each request and answers them in order; text when none is left. */
+/**
+ * A llama.cpp server that keeps each request and answers them in order; text when none is left.
+ * Claude behind a gateway at the same address answers `Noted.` to each.
+ */
 async function modelServer(): Promise<{ bodies: Body[]; answers: Answer[]; url: string }> {
   const bodies: Body[] = []
   const answers: Answer[] = []
@@ -253,6 +317,7 @@ async function modelServer(): Promise<{ bodies: Body[]; answers: Answer[]; url: 
     if (request.method === 'GET')
       return Response.json({ object: 'list', data: [{ id: 'test-model', object: 'model' }] })
     bodies.push((await request.json()) as Body)
+    if (request.url.includes('/messages')) return claudeReply()
     return completion(answers.shift() ?? 'text')
   })
   return { bodies, answers, url: `${mock.url}/v1` }
@@ -444,6 +509,26 @@ function completion(answer: Answer): Response {
   return new Response(`${body.join('')}data: [DONE]\n\n`, {
     headers: { 'content-type': 'text/event-stream' },
   })
+}
+
+/** A streamed reply of Anthropic's Messages API. */
+function claudeReply(): Response {
+  const usage = { input_tokens: 3, output_tokens: 2, cache_creation_input_tokens: 900 }
+  const events = [
+    {
+      type: 'message_start',
+      message: { id: 'msg_fixture', type: 'message', role: 'assistant', content: [], usage },
+    },
+    { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } },
+    { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'Noted.' } },
+    { type: 'content_block_stop', index: 0 },
+    { type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage },
+    { type: 'message_stop' },
+  ]
+  return new Response(
+    events.map((event) => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join(''),
+    { headers: { 'content-type': 'text/event-stream' } },
+  )
 }
 
 function resolvedAgent(agentDir: string, teamDir: string): ResolvedAgent {

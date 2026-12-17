@@ -9,7 +9,7 @@ import {
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, beforeEach, expect, test } from 'vitest'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import {
   type AgentFilePlaces,
   findNamedFile,
@@ -18,6 +18,7 @@ import {
   openNamedFile,
   sentFiles,
 } from '../../src/runtime/agent-files.ts'
+import { ownerHome } from '../fixtures/owner-home.ts'
 
 // BAZ-129: a file an Agent names, found as its file tools reach it, and nowhere else.
 
@@ -42,6 +43,7 @@ beforeEach(() => {
   writeFileSync(join(root, 'outside', 'secret.txt'), 'not the Agent’s')
 })
 afterEach(() => {
+  vi.unstubAllEnvs()
   rmSync(root, { recursive: true, force: true })
 })
 
@@ -60,6 +62,15 @@ test('a file is found by the name its reply gave it: relative, on this computer,
   // A note of the Team's memory, as a turn in Docker sees it.
   expect(findNamedFile(places, '/memory/decisions/launch.md')?.byteLength).toBe(8)
   expect(findNamedFile(places, join(places.uploads, '1a2b3c4d-brief.pdf'))?.byteLength).toBe(8)
+})
+
+test('a file is found by its path from ~, as an Agent is told its folders', () => {
+  ownerHome(root)
+  expect(findNamedFile(places, '~/workspace/out/q3.csv')).toMatchObject({
+    path: '~/workspace/out/q3.csv',
+    name: 'q3.csv',
+  })
+  expect(findNamedFile(places, '~/outside/secret.txt')).toBeNull()
 })
 
 test('a turn in Docker works in the coding folder: its relative names are found there first', () => {
@@ -136,6 +147,12 @@ test('the names a reply gives: code, link targets that are no web address, and w
     ),
   ).toEqual(['out/q3.csv', 'report.md', '/workspace/charts/sales.png', 'notes.txt', 'draft.docx'])
   expect(namedInText('A [file with spaces](my%20notes.md)')).toEqual(['my notes.md'])
+  // A folder whose name starts with a dot: the default home is one.
+  expect(
+    namedInText(
+      'Saved to `~/.bazilion/teams/shop/plan.md`, [menu](/srv/.data/my%20menu.pdf) and .github/ci.yml.',
+    ),
+  ).toEqual(['~/.bazilion/teams/shop/plan.md', '/srv/.data/my menu.pdf', '.github/ci.yml'])
   expect(namedInText('Nothing here.')).toEqual([])
 })
 

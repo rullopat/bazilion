@@ -164,8 +164,9 @@ inside the Team (or under `/workspace` in Docker) count as local.
 command and keeps a rule: from then on, that Agent's commands that start with the same words run
 without asking, in every kind of turn. The card offers the program and its subcommand (`git push`)
 and lets you change it. A rule applies only to a single simple command: one joined to another with
-`;`, `&&` or `|`, or with a redirect or a substitution, still asks. The rules are listed under
-**Commands allowed without asking** on the Tools page, with **Remove**, and in the CLI:
+`;`, `&&` or `|`, or with a redirect or a substitution, still asks. A path in your home folder is
+the same word written whole or from `~`. The rules are listed under **Commands allowed without
+asking** on the Tools page, with **Remove**, and in the CLI:
 
 ```sh
 bazilion approval rule list [--agent <agent>]

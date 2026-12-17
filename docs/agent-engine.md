@@ -141,12 +141,32 @@ After them Pi adds the project instructions, the model's name, the working direc
 8. **Memory**: the Team-shared memory and when to use it, and `recall` for a detail a summary of
    the conversation left out.
 
+Folders of this computer are told from `~` (`core/home-path.ts`), in the prompt, in the tools'
+descriptions, about a background job and to the command review model, so that no request names your
+account by itself; the file tools, a file named in a reply, command approval and its saved rules
+read such a path as the whole one, and the prompt says where nothing does (in quotes, in a script's
+code, in an MCP tool). What a command prints, and where a file was saved (one you sent, a download,
+a long web page), can still be a whole path.
+
 A provider caches the start of a request (the tools, the system prompt, the messages so far) and
 processes again everything after the first difference. So the tools and the system prompt hold
 nothing that changes from one turn to the next on its own (no clock, no count of waiting
 messages, nothing that depends on who started the turn): they change only when what they
 describe does, such as a skill, a teammate, a setting or the end of the first-run ritual, and the
 tools grow when a conversation loads some (section 5).
+
+How long that start stays cached is the provider's choice, except for Claude's models and Kimi K3:
+they keep it for five minutes after each use, or for an hour when the request asks
+([what it costs](models-and-providers.md#what-stays-cached)). Each request of a conversation asks
+for itself (`runtime/pi/prompt-cache.ts`; `hourCache` in the provider table names the models, and
+how to ask). While what the model's last one left is still cached, it asks for the same again:
+Claude writes a conversation kept for five minutes all over again when asked for an hour, and Kimi
+K3 keeps the time it began with. Otherwise it asks for an hour when you started the turn, or when
+that last one is less than an hour old; a schedule that runs every few hours stays at five minutes.
+The replies of requests that asked for an hour are marked in the session JSONL
+(`bazilionCachedForAnHour`). Where a provider documents a field that names the conversation, so that
+its requests reach the server that holds it, and Pi does not send it, the table has Pi send it
+(`namesConversation`: Moonshot AI, Kimi Coding, Together AI, Cerebras, the Vercel gateway).
 
 ## 4. The turn loop
 
@@ -401,8 +421,9 @@ These run in the daemon, not in a worker.
   where it is. A transcript Pi wrote again into a new file, one that shrank or one that
   went on from an earlier message is read again from its start.
 - **Context** (`GET /api/agents/:id/chat/context[?detail=1]`, `bazilion agent chat-context <id>`,
-  `/context`): the prompt sections, tool schemas, skills, About the User and history size the next turn
-  would carry, computed by `describeTurn` without starting a model, and how full the window is.
+  `/context`): the prompt sections and the project's `AGENTS.md` files, every tool's description and
+  schema, skills, About the User and history size the next turn would carry, each counted once,
+  computed by `describeTurn` without starting a model, and how full the window is.
 - **Truncate** (`POST /api/agents/:id/chat/truncate`, `bazilion agent chat-trim <id> --keep N`, the
   web chat's edit of the last message) keeps the first N messages, counted as the history above
   counts them, by moving the conversation's leaf back to just before the first one dropped (a

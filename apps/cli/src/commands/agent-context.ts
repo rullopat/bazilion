@@ -88,7 +88,7 @@ const chatContextCmd = defineCommand({
     console.log('## system prompt')
     console.log(`  total: ${fmt(systemPrompt.chars, systemPrompt.tokens)}`)
     if (systemPrompt.files.length > 0) {
-      console.log('  profile files:')
+      console.log('  files:')
       for (const f of systemPrompt.files) console.log(`    - ${f.name}: ${fmt(f.chars, f.tokens)}`)
     }
     if (systemPrompt.skillsListChars > 0) {
@@ -105,9 +105,9 @@ const chatContextCmd = defineCommand({
     console.log('## tools')
     console.log(`  count: ${tools.count}`)
     console.log(
-      `  schemas (JSON): ${tools.schemaChars.toLocaleString()} chars (~${estimateTokens(tools.schemaChars).toLocaleString()} tok)`,
+      `  names and descriptions: ${fmt(tools.listChars, estimateTokens(tools.listChars))}`,
     )
-    console.log(`  list text: ${tools.listChars.toLocaleString()} chars`)
+    console.log(`  schemas (JSON): ${fmt(tools.schemaChars, estimateTokens(tools.schemaChars))}`)
     if (tools.entries.length > 0) {
       console.log('  top tools by schema size:')
       for (const t of tools.entries) {

@@ -1801,6 +1801,35 @@ test('the handle of the timeline while a reply is written: held at the end the r
   })
 })
 
+test('the handle of the timeline taken at the end keeps the reader there when words come in before the hand moves', async () => {
+  await withWriter('Clerk', async ({ session, page, log, way, say }) => {
+    await say('Write the plan out at length.')
+    await pw(log).toContainText('That is the whole plan.', { timeout: 60_000 })
+    await pw(log).toHaveAttribute('aria-busy', 'false', { timeout: 20_000 })
+    await pw.poll(() => page.evaluate(LEFT), { timeout: 5_000 }).toBeLessThan(2)
+    const rail = (await page.evaluate(RAIL)) as Rail
+    const grip = rail.handle.bottom - 6
+    await page.mouse.move(rail.x, grip)
+    await page.mouse.down()
+    // More of a reply, laid out below the view in the very moment of the hand's first move: the
+    // page hears of the move first. Counted from the view, one pixel of it left them above what
+    // had come in, and they no longer followed.
+    await page.evaluate(`window.addEventListener('pointermove', () => {
+      const more = document.createElement('div')
+      more.style.height = '60px'
+      document.querySelector('[role="log"]').firstElementChild.append(more)
+    }, { capture: true, once: true })`)
+    await page.mouse.move(rail.x, grip - 1)
+    await page.mouse.move(rail.x, grip)
+    await pw.poll(() => page.evaluate(LEFT), { timeout: 5_000 }).toBeLessThan(2)
+    const { total } = (await page.evaluate(RAIL)) as Rail
+    expect(total - rail.total, 'what came in is there').toBeGreaterThan(50)
+    await page.mouse.up()
+    await pw(way).toHaveCount(0)
+    expect(session.problems).toEqual([])
+  })
+})
+
 test('a long group of steps stays open while the Agent works through it, and folds when it is done', async () => {
   await withWriter('Noter', async ({ session, page, log, say }) => {
     await pw(log).toBeVisible()

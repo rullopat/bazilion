@@ -74,6 +74,7 @@ test('a schedule set from a terminal makes an encrypted backup at once, and rest
   const dir = join(outside, 'encrypted')
   const identity = await generateIdentity()
   const recipient = await identityToRecipient(identity)
+  const mistyped = `${recipient.slice(0, -1)}${recipient.endsWith('x') ? 'y' : 'x'}`
   const identityFile = join(outside, 'identity.txt')
   writeFileSync(identityFile, `${identity}\n`, { mode: 0o600 })
 
@@ -87,7 +88,7 @@ test('a schedule set from a terminal makes an encrypted backup at once, and rest
     ['BAZILION_BACKUP_SCHEDULE', 'daily', /BAZILION_BACKUP_DIR is needed for a schedule/],
     ['BAZILION_BACKUP_DIR', join(server.home, 'backups'), /must be outside the Bazilion home/],
     ['BAZILION_BACKUP_DIR', 'backups', /must be the full path of a folder/],
-    ['BAZILION_BACKUP_RECIPIENT', `${recipient.slice(0, -2)}xx`, /is not an age recipient/],
+    ['BAZILION_BACKUP_RECIPIENT', mistyped, /is not an age recipient/],
   ] as const) {
     const refused = await set(name, value)
     expect(refused.exitCode, `${name}=${value}`).not.toBe(0)

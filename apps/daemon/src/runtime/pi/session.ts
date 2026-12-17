@@ -29,12 +29,14 @@ import {
   createWriteToolDefinition,
   DEFAULT_COMPACTION_SETTINGS,
   DefaultResourceLoader,
+  type ExtensionFactory,
   estimateTokens,
   type SessionEntry,
   SessionManager,
   SettingsManager,
   type ToolDefinition,
 } from '@earendil-works/pi-coding-agent'
+import { tildePath } from '../../core/home-path.ts'
 import type { Paths } from '../../core/index.ts'
 import { parseModelString, piProviderName, providerNameFromPi } from '../../core/providers.ts'
 import { resolveBrowserConfig } from '../../lib/browser/config.ts'
@@ -49,7 +51,7 @@ import {
   skillBlock,
 } from '../session/prompt.ts'
 import type { BashApprovalHost } from '../shell/approval.ts'
-import { containerWorkdir, homeContainerPrefix } from '../shell/docker.ts'
+import { CONTAINER_WORKSPACE, containerWorkdir, homeContainerPrefix } from '../shell/docker.ts'
 import { createSessionShellTools, type DockerTurn } from '../shell/tooling.ts'
 import type { AskUser } from '../tools/ask-user.ts'
 import type { FileSink, ShowResult } from '../tools/deliver-file.ts'
@@ -90,6 +92,7 @@ import {
 import { markFallbackReplies } from './fallback.ts'
 import { branchOf, type ConversationHistory, contextUse, conversationHistory } from './history.ts'
 import { noteMessages, noteTurnMessage, type QuietMail, quietMailNote } from './message-notes.ts'
+import { cacheForAnHour } from './prompt-cache.ts'
 import { recordModelRequests } from './request-recorder.ts'
 import { requestsDir } from './request-store.ts'
 import { readSessionFile, readSessionHeader } from './session-file.ts'
@@ -233,8 +236,10 @@ interface PiSessionSpec {
   /** The model that takes the turn over when its provider refuses a reply. */
   fallback?: PiModelSpec
   reasoningLevel: string
-  /** The working directory the model is told about. */
+  /** Where Pi's tools work. */
   cwd: string
+  /** The same folder as the model is told it: `~/…` on this computer, the container's in Docker. */
+  toldCwd: string
   piAgentDir: string
   sessionManager: SessionManager
   /** The whole of Bazilion's prompt; Pi adds the project instructions, the model and the folder. */
@@ -245,6 +250,10 @@ interface PiSessionSpec {
   hostToolNames?: readonly string[]
   /** An Agent's turn: Pi's `codemode` and `tool_search` too (BAZ-100). */
   toolReach?: boolean
+  /** The owner started the turn, and may well write again. */
+  forOwner: boolean
+  /** Its commands and file tools work in Docker. */
+  docker: boolean
   redactionSecrets: string[]
   refreshApiKey?: (providerName: string) => Promise<string>
   /** The folder each request to the model is kept in, while Developer tools record them. */
@@ -306,6 +315,15 @@ export function redactToolResults(session: AgentSession, values: readonly string
   }
 }
 
+/** The folder Pi's `<cwd>` names: as the model is told it, where Pi would write it whole. */
+function tellFolder(folder: string): ExtensionFactory {
+  return (pi) => {
+    pi.on('before_agent_start', (event) => {
+      event.systemPromptOptions.cwd = folder
+    })
+  }
+}
+
 async function openPiSession(spec: PiSessionSpec): Promise<BazilionSessionHandle> {
   const built = await createPiModels(spec.model, spec.fallback)
   const { runtime: modelRuntime, model } = built
@@ -339,21 +357,19 @@ async function openPiSession(spec: PiSessionSpec): Promise<BazilionSessionHandle
     systemPrompt: spec.systemPrompt,
     appendSystemPrompt: [],
     agentsFilesOverride: () => ({ agentsFiles: spec.agentsFiles ?? [] }),
-    ...(spec.toolReach || spec.turnNote || built.fallback
-      ? {
-          extensionFactories: [
-            ...(spec.toolReach
-              ? [
-                  ...toolReachExtensions(),
-                  redactNestedCalls(spec.redactionSecrets),
-                  browserToolsOnUse(),
-                ]
-              : []),
-            ...(spec.turnNote ? [noteTurnMessage(spec.turnNote)] : []),
-            ...(built.fallback ? [markFallbackReplies(() => tookOver)] : []),
-          ],
-        }
-      : {}),
+    extensionFactories: [
+      tellFolder(spec.toldCwd),
+      ...(spec.toolReach
+        ? [
+            ...toolReachExtensions(spec.docker),
+            redactNestedCalls(spec.redactionSecrets),
+            browserToolsOnUse(),
+          ]
+        : []),
+      ...(spec.turnNote ? [noteTurnMessage(spec.turnNote)] : []),
+      cacheForAnHour(modelRuntime, spec.forOwner),
+      ...(built.fallback ? [markFallbackReplies(() => tookOver)] : []),
+    ],
   })
   await resourceLoader.reload()
 
@@ -591,6 +607,8 @@ export async function createBazilionSession(
     secrets: redactionSecrets,
     ...(opts.recallHost ? { elsewhere: opts.recallHost } : {}),
   })
+  // The Team's folder as the model is told it.
+  const workspace = turn.docker ? CONTAINER_WORKSPACE : tildePath(turn.cwd)
   return openPiSession({
     model: {
       providerName,
@@ -613,11 +631,14 @@ export async function createBazilionSession(
       : {}),
     reasoningLevel: agent.reasoningLevel,
     cwd: turn.modelCwd,
+    toldCwd: turn.docker ? turn.modelCwd : workspace,
+    docker: turn.docker,
+    forOwner: opts.withOperator ?? true,
     piAgentDir: join(paths.home, 'pi'),
     sessionManager,
     systemPrompt: buildSystemPrompt(agent, turn.promptOptions),
     agentsFiles: (opts.repositoryInstructions ?? []).map((file) => ({
-      path: `${turn.docker ? '/workspace' : turn.cwd}/${file.path}`,
+      path: `${workspace}/${file.path}`,
       content: file.content,
     })),
     tools: turn.tools,
@@ -672,7 +693,11 @@ export function describeTurn(
   return {
     systemPrompt: buildSystemPrompt(opts.agent, turn.promptOptions),
     promptSections: buildSystemPromptSections(opts.agent, turn.promptOptions),
-    tools: [...hostTools, ...declared, ...reachToolDescriptions(hasToolsToFind(turn.tools))],
+    tools: [
+      ...hostTools,
+      ...declared,
+      ...reachToolDescriptions(hasToolsToFind(turn.tools), turn.docker),
+    ],
     skills: (turn.promptOptions.skills ?? []).map((skill) => ({
       name: skill.name,
       chars: skillBlock(skill, turn.promptOptions.sandboxMode).length,
@@ -691,7 +716,10 @@ export function conversationWindow(
   )
 }
 
-/** Counts and Pi's token estimate (chars / 4) for what a conversation's branch sends the model. */
+/**
+ * Counts and Pi's token estimate (chars / 4) for the messages a conversation's branch sends the
+ * model. The prompt and the tools, which Pi keeps in it too, are no messages.
+ */
 export function conversationUsage(conversation: SessionManager): {
   messageEntries: number
   compactionEntries: number
@@ -705,7 +733,8 @@ export function conversationUsage(conversation: SessionManager): {
     compactionEntries: branch.filter((entry) => entry.type === 'compaction').length,
     tokens: conversation
       .buildSessionContext()
-      .messages.reduce((total, message) => total + estimateTokens(message), 0),
+      .messages.filter((message) => message.role !== 'system')
+      .reduce((total, message) => total + estimateTokens(message), 0),
   }
 }
 

@@ -3,7 +3,12 @@ import { existsSync, writeFileSync } from 'node:fs'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import type { ChatFrame, CommandApproval, ProviderMessage } from '@bazilion/api-types'
+import type {
+  ChatContextResponse,
+  ChatFrame,
+  CommandApproval,
+  ProviderMessage,
+} from '@bazilion/api-types'
 import { afterAll, beforeAll, beforeEach, expect, test } from 'vitest'
 import { openDb, resolveAgent, resolvePaths } from '../../daemon/src/core/index.ts'
 import {
@@ -14,7 +19,13 @@ import {
   countSessionMessages,
   seedSessionMessages,
 } from '../../daemon/test/fixtures/conversation.ts'
-import { type MockLlm, reply, sseFromCanned, startLmStudioMock } from './fixtures/mock-lmstudio.ts'
+import {
+  type MockLlm,
+  reply,
+  replyKeeping,
+  sseFromCanned,
+  startLmStudioMock,
+} from './fixtures/mock-lmstudio.ts'
 import { extractAgentId } from './helpers.ts'
 import { startTestServer, type TestServer } from './server-fixture.ts'
 
@@ -26,6 +37,8 @@ beforeAll(async () => {
   server = await startTestServer({
     LMSTUDIO_URL: mock.url,
     LMSTUDIO_API_KEY: 'synthetic-lmstudio-fixture-key',
+    // For `speak`, where a test turns it on: nothing is sent with it.
+    ELEVENLABS_API_KEY: 'synthetic-elevenlabs-fixture-key',
   })
 })
 afterAll(async () => {
@@ -900,6 +913,44 @@ test('agent chat-context --json emits the structured ChatContextResponse', async
   expect(typeof body.tools.count).toBe('number')
   expect(Array.isArray(body.tools.entries)).toBe(true)
   expect(typeof body.totals.chars).toBe('number')
+})
+
+test('agent chat-context counts what a turn is sent: every tool, the project, each part once', async () => {
+  const agentId = await spawnLmStudioAgent()
+  // What an owner adds to a turn: a project's rules, a secret, a media tool.
+  const rules = '# Rules\n\nUse tabs.\n'
+  writeFileSync(join(server.home, 'teams', 'default', 'AGENTS.md'), rules)
+  const value = join(server.home, 'shop-token.txt')
+  writeFileSync(value, 'synthetic-shop-token')
+  const secret = ['agent', 'secret', 'set', agentId, 'SHOP_TOKEN', '--file', value]
+  expect((await server.cli(secret)).exitCode).toBe(0)
+  const speech = ['config', 'set', 'BAZILION_SPEECH_MODEL', 'elevenlabs:eleven_v4']
+  expect((await server.cli(speech)).exitCode).toBe(0)
+
+  const bodies: string[] = []
+  mock.push([replyKeeping('hi', bodies)])
+  expect((await server.cli(['agent', 'chat', agentId, '--message', 'hello'])).exitCode).toBe(0)
+  const sent = JSON.parse(bodies[0] ?? '') as {
+    messages: { role: string; content: string }[]
+    tools: { function: { name: string } }[]
+  }
+  const r = await server.cli(['agent', 'chat-context', agentId, '--json'])
+  expect(r.exitCode).toBe(0)
+  const { systemPrompt, tools, history, totals } = JSON.parse(r.stdout) as ChatContextResponse
+
+  const names = sent.tools.map((tool) => tool.function.name).sort()
+  expect(names).toEqual(expect.arrayContaining(['speak', 'schedule_add', 'job_list', 'screen']))
+  expect(tools.entries.map((tool) => tool.name).sort()).toEqual(names)
+  // Bazilion's prompt to its end, then the project's rules.
+  const prompt = sent.messages[0]?.content ?? ''
+  expect(prompt).toContain('SHOP_TOKEN')
+  expect(systemPrompt.chars).toBe(prompt.indexOf('\n\n<project_context>') + rules.length)
+  expect(systemPrompt.files.map((file) => file.name)).toContain('AGENTS.md')
+  // The conversation's file holds the prompt and the tools as well: they are counted above alone.
+  expect(history).toMatchObject({ messageEntries: 2, tokensEstimate: 3 })
+  expect(totals.chars).toBe(
+    systemPrompt.chars + tools.listChars + tools.schemaChars + history.chars,
+  )
 })
 
 test('agent chat-context on an empty history returns zero history entries', async () => {

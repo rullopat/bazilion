@@ -337,7 +337,9 @@ export const Timeline = memo(function Timeline({
     const element = log.current
     if (!element || press.each === null) return
     const end = element.scrollHeight - element.clientHeight
-    press.from ??= { top: press.to ?? element.scrollTop, end }
+    // A reader who follows the end holds the end, also where words came in below the view since
+    // the press: counted from the view, the hand's first move would leave them above those.
+    press.from ??= { top: press.to ?? (following?.current ? end : element.scrollTop), end }
     // At the end, a hand that goes up a little is taken back there with the next words, as
     // any reader is: its way up counts from the end as it is now, or small moves would never
     // add up to leaving it. Once it has left the end, from where things stood.

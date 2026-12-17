@@ -37,7 +37,9 @@ have become (BAZ-140, in 0.89.0). The first candidate for 1.0 is 0.90.0 (asked f
 second is 0.91.0 (2026-12-10), with what the owner asked for while using the first. Team memory
 searched by meaning with qmd's whole pipeline joined 1.0 on 2026-12-14 (BAZ-142, 0.94.0), and
 Windows in beta on 2026-12-15 (BAZ-143, 0.95.0). 0.96.0 (2026-12-17) trims what every request
-carries to what its Agent needs (BAZ-144). What comes after 1.0 was drafted on
+carries to what its Agent needs (BAZ-144), and 0.97.0 keeps a conversation cached for longer where
+a provider lets it and the owner's account name out of the prompt (BAZ-145). What comes after 1.0
+was drafted on
 2026-12-08: views beside the chat (BAZ-131), a terminal for you and for Agents (BAZ-132), and
 Bazilion as a building block for custom solutions (BAZ-134, MIT always), with packages, a public
 API, events, an MCP server and many Bazilions run from one place (BAZ-133, BAZ-135 to BAZ-138).
@@ -153,3 +155,4 @@ API, events, an MCP server and many Bazilions run from one place (BAZ-133, BAZ-1
 | [BAZ-142](done/BAZ-142-memory-searched-by-meaning.md) | Team memory searched by meaning, with qmd's whole pipeline | 0.94.0 | [memory](../schedules-and-messages.md#how-notes-are-found) |
 | [BAZ-143](done/BAZ-143-windows-in-beta.md) | Windows, in beta | 0.95.0 | [install](../install.md#windows-beta) |
 | [BAZ-144](done/BAZ-144-what-an-agent-is-told.md) | What an Agent is told is Bazilion's, and what it needs | 0.96.0 | [agent engine](../agent-engine.md), [browser](../browser-research.md) |
+| [BAZ-145](done/BAZ-145-cached-for-an-hour.md) | A conversation kept cached for an hour, and no account name in what is sent | 0.97.0 | [models and providers](../models-and-providers.md#what-stays-cached), [agent engine](../agent-engine.md) |

@@ -1,7 +1,11 @@
 // When a rule allows a dangerous command: the command is a single simple command (no ; & | < >,
 // no substitution, no backslash or line break) whose words start with the rule's words. A rule
 // for `git push` therefore allows `git push origin main`, but neither `git pushy` nor
-// `git push && rm -rf ~`.
+// `git push && rm -rf ~`. A path in the owner's home folder is one word, written whole or from
+// `~`, as Agents are told their folders; its `..` are not resolved, since a link on the way
+// leads them elsewhere.
+
+import { tildePath } from './home-path.ts'
 
 const NOT_SIMPLE = /[;&|<>()`$\\\n\r]/
 
@@ -18,7 +22,11 @@ export function ruleAllows(prefix: string, command: string): boolean {
   if (!isSimpleCommand(command)) return false
   const want = words(prefix)
   const have = words(command)
-  return want.length > 0 && want.length <= have.length && want.every((word, i) => have[i] === word)
+  return (
+    want.length > 0 &&
+    want.length <= have.length &&
+    want.every((word, i) => tildePath(have[i] ?? '') === tildePath(word))
+  )
 }
 
 /** The prefix "Always for this Agent" offers: the program, and its subcommand when it has one. */

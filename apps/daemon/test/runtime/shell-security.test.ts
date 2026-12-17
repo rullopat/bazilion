@@ -1,10 +1,17 @@
-import { describe, expect, test } from 'vitest'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, describe, expect, test, vi } from 'vitest'
 import {
   classifyBashCommand,
   DEFAULT_BASH_SANDBOX_IMAGE,
   resolveShellSecurityConfig,
   toolEnvironment,
 } from '../../src/runtime/shell/security.ts'
+import { ownerHome } from '../fixtures/owner-home.ts'
+
+afterEach(() => {
+  vi.unstubAllEnvs()
+})
 
 function riskCodes(command: string): string[] {
   return classifyBashCommand(command).map((risk) => risk.code)
@@ -117,6 +124,22 @@ describe('classifyBashCommand', () => {
     expect(broad('rm -rf C:/Users/me/.bazilion/teams/kitchen')).toBe(true)
     expect(broad('rm -rf C:/Users/me/.bazilion/teams/kitchen/../garden')).toBe(true)
     expect(broad('rm -rf C:/Users/me/.bazilion/teams/kitchen/*')).toBe(true)
+  })
+
+  test('a path from ~ inside the workspace is judged as the relative path it names', () => {
+    const home = join(tmpdir(), 'mira')
+    ownerHome(home)
+    const broad = (command: string) =>
+      classifyBashCommand(command, join(home, '.bazilion', 'teams', 'kitchen')).some(
+        (risk) => risk.code === 'broad-destructive-operation',
+      )
+    // As an Agent is told its Team's folder.
+    expect(broad('rm -rf ~/.bazilion/teams/kitchen/dist')).toBe(false)
+    expect(broad('rm -rf ~/.bazilion/teams/kitchen')).toBe(true)
+    expect(broad('rm -rf ~/.bazilion/teams/kitchen/*')).toBe(true)
+    expect(broad('rm -rf ~/.bazilion/teams/kitchen/../garden')).toBe(true)
+    expect(broad('rm -rf ~/Documents')).toBe(true)
+    expect(broad('rm -rf ~')).toBe(true)
   })
 
   test('returns risks in source order with spans into the original command', () => {

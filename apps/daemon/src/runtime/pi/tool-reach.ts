@@ -13,6 +13,7 @@
 //   added to the script's own result, so the conversation shows them like any other step's.
 
 import { closeSync, constants, openSync, rmSync, writeSync } from 'node:fs'
+import { join } from 'node:path'
 import type { ResultReference } from '@bazilion/api-types'
 import type { AgentMessage } from '@earendil-works/pi-agent-core'
 import {
@@ -20,9 +21,11 @@ import {
   createCodemodeExtension,
   createToolSearchExtension,
   type ExtensionFactory,
+  getDocsPath,
   type SessionEntry,
   type ToolDefinition,
 } from '@earendil-works/pi-coding-agent'
+import { tildePath } from '../../core/home-path.ts'
 import { noFollowFlag, readRegularFileNoFollow } from '../safe-files.ts'
 import { BROWSER_TOOL_PREFIX, isBrowserTool } from '../tools/browser.ts'
 import { redactDeep, redactExactValues } from '../worker/runtime.ts'
@@ -44,12 +47,37 @@ function connectionSearch(): ExtensionFactory {
     )
 }
 
+/** Pi's reference for scripts, in its package: the last line of `codemode`'s description. */
+const SCRIPT_REFERENCE = join(getDocsPath(), 'codemode.md')
+
 /**
- * The two extensions. Scripts get no `models` (Pi's classifiers and image models): Bazilion has
- * its own image tools, and its credentials are only the turn's chat model.
+ * Pi's `codemode`, with the path of its reference told as the Agent's other folders are
+ * (`home-path.ts`), and without that line in Docker, where none of the Agent's tools reach it.
+ * Scripts get no `models` (Pi's classifiers and image models): Bazilion has its own image tools,
+ * and its credentials are only the turn's chat model.
  */
-export function toolReachExtensions() {
-  return [createCodemodeExtension({ mode: 'on', models: false }), connectionSearch()]
+function scripts(docker: boolean): ExtensionFactory {
+  const told = (description: string) =>
+    docker
+      ? description
+          .split('\n')
+          .filter((line) => !line.includes(SCRIPT_REFERENCE))
+          .join('\n')
+      : description.replaceAll(SCRIPT_REFERENCE, tildePath(SCRIPT_REFERENCE))
+  return (pi) =>
+    createCodemodeExtension({ mode: 'on', models: false })(
+      Object.create(pi, {
+        registerTool: {
+          value: (tool: ToolDefinition) =>
+            pi.registerTool({ ...tool, description: told(tool.description) }),
+        },
+      }),
+    )
+}
+
+/** The two extensions, for a turn whose commands run in Docker or on this computer. */
+export function toolReachExtensions(docker: boolean): ExtensionFactory[] {
+  return [scripts(docker), connectionSearch()]
 }
 
 /**
@@ -264,6 +292,7 @@ export function surfaceNestedResults(session: AgentSession): () => void {
  */
 export function reachToolDescriptions(
   withSearch: boolean,
+  docker: boolean,
 ): Pick<ToolDefinition, 'name' | 'description' | 'parameters'>[] {
   const registered: Pick<ToolDefinition, 'name' | 'description' | 'parameters'>[] = []
   const pi = {
@@ -273,7 +302,7 @@ export function reachToolDescriptions(
     appendEntry: () => {},
     on: () => {},
   }
-  for (const factory of toolReachExtensions()) (factory as (api: unknown) => void)(pi)
+  for (const factory of toolReachExtensions(docker)) (factory as (api: unknown) => void)(pi)
   return registered.filter(
     (tool) => tool.name === CODEMODE || (withSearch && tool.name === TOOL_SEARCH),
   )

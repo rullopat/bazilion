@@ -140,7 +140,7 @@ export interface ConversationMessagesResponse {
 }
 
 export interface ContextFileEntry {
-  /** Basename of the injected profile file (e.g. SOUL.md). */
+  /** One of the Agent's own files (SOUL.md) or a project's AGENTS.md, by its path in the Team. */
   name: string
   /** Full character count of the file's contribution to the system prompt. */
   chars: number
@@ -150,7 +150,7 @@ export interface ContextFileEntry {
 
 export interface ContextToolEntry {
   name: string
-  /** JSON schema char size (what the provider sees as tool definitions). */
+  /** Char size of its parameters' JSON schema. */
   schemaChars: number
   /** Description char size. */
   descriptionChars: number
@@ -196,7 +196,7 @@ export interface ChatContextResponse {
   systemPrompt: {
     chars: number
     tokens: number
-    /** Per-file breakdown of profile markdown sources. */
+    /** The files in it: the Agent's own, then the project's AGENTS.md. */
     files: ContextFileEntry[]
     /** Char count of the skill-list text rendered into the system prompt. */
     skillsListChars: number
@@ -209,7 +209,9 @@ export interface ChatContextResponse {
   }
   tools: {
     count: number
+    /** Char count of the tools' names and descriptions. */
     listChars: number
+    /** Char count of their parameters' JSON schemas. */
     schemaChars: number
     entries: ContextToolEntry[]
   }
@@ -219,7 +221,7 @@ export interface ChatContextResponse {
   }
   team: ContextTeamEntry
   history: ContextHistoryBreakdown
-  /** Sum of system prompt + tool schemas + history, in chars + tokens. */
+  /** Sum of system prompt + tools (names, descriptions, schemas) + history, in chars + tokens. */
   totals: { chars: number; tokens: number }
   /** How full the model's window is, as the model last reported it. */
   window: ContextUse

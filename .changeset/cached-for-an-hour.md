@@ -1,0 +1,5 @@
+---
+"bazilion": minor
+---
+
+Claude and Kimi K3 keep your conversations cached for an hour (BAZ-145). Every reply sends the model the whole conversation, and what the provider still has of it costs a fraction. Claude, used with an API key, forgets it after five minutes, so an answer you took ten minutes to write paid for the whole conversation again. Bazilion now asks for an hour in the turns you start, with Claude through Anthropic, Amazon Bedrock, OpenRouter, the Vercel and Cloudflare gateways or Radius, and with Kimi K3 through Moonshot AI. Writing for an hour costs more than for five minutes, which for Claude the first answer after such a pause pays back; a schedule that runs every few hours would only pay more, so it stays at five minutes. Moonshot AI, Kimi Coding, Together AI, Cerebras and the Vercel gateway are also told which conversation a request belongs to, which helps them find it. The other providers, and a ChatGPT sign-in, decide for themselves how long they keep a conversation.

@@ -9,7 +9,7 @@ import {
   FIXTURE_WINDOW,
   type MockLlm,
   reply,
-  sseFromCanned,
+  replyKeeping,
   startLmStudioMock,
 } from './fixtures/mock-lmstudio.ts'
 import { extractAgentId } from './helpers.ts'
@@ -50,20 +50,6 @@ function refuse(message: string) {
   return (_req: IncomingMessage, res: ServerResponse) => {
     res.writeHead(400, { 'content-type': 'application/json' })
     res.end(JSON.stringify({ error: { code: 'invalid_request', message } }))
-  }
-}
-
-/** A reply, keeping the request's body for the test to read. */
-function replyKeeping(text: string, bodies: string[]) {
-  return (req: IncomingMessage, res: ServerResponse) => {
-    let body = ''
-    req.on('data', (chunk) => {
-      body += chunk
-    })
-    req.on('end', () => {
-      bodies.push(body)
-      sseFromCanned(res, reply(text))
-    })
   }
 }
 

@@ -20,19 +20,25 @@ import type {
   TruncateChatResponse,
 } from '@bazilion/api-types'
 import type { Context } from 'hono'
+import { agentSecretValues, usableSecretName } from '../core/agent-secrets.ts'
 import { DomainError } from '../core/errors.ts'
 import { imageRoute } from '../core/image-generation-config.ts'
 import { mergeSecretsIntoEnv, resolveAgent } from '../core/index.ts'
+import { audioRoute, speechRoute, videoRoute } from '../core/media-routes.ts'
 import { ConversationChangedError } from '../core/repos/conversations.ts'
+import { transcriptionRoute } from '../core/transcription-config.ts'
 import { runAgentLifecycleMutation } from '../lib/agent-cancel.ts'
 import { placesOf } from '../lib/agent-files.ts'
 import { prepareAgentTurn, runAgentTurn } from '../lib/agent-turn.ts'
 import { assertProviderReady, resolveAgentApiKey } from '../lib/api-key.ts'
-import { isBrowserEnabled } from '../lib/browser/config.ts'
+import { isBrowserEnabled, resolveBrowserConfig } from '../lib/browser/config.ts'
+import { conversationBrowserChoice } from '../lib/browser/host.ts'
+import { dockerTurn } from '../lib/coding-environment.ts'
 import { selectedConversationTarget } from '../lib/conversation-target.ts'
 import { getCtx } from '../lib/ctx.ts'
 import { teamMemory } from '../lib/memory/service.ts'
 import { createDbMessagingHost } from '../lib/messaging-host.ts'
+import { loadRepositoryInstructions } from '../lib/repository-instructions.ts'
 import { agentContacts } from '../lib/team-host.ts'
 import { telegramLive } from '../lib/telegram/live.ts'
 import { createDbUserMdHost } from '../lib/user-md-host.ts'
@@ -54,6 +60,7 @@ import {
   type PromptSection,
   piMessagesToProviderView,
 } from '../runtime/index.ts'
+import { resolveShellSecurityConfig } from '../runtime/shell/security.ts'
 import { envSecretValues } from '../runtime/worker/runtime.ts'
 import { jsonBody, newRouter, routeAgent } from './http.ts'
 
@@ -380,39 +387,79 @@ agentChatRouter.get('/:id/chat/context', (c) =>
     const { db, paths, authToken } = getCtx()
     const resolved = resolveAgent(db, paths, id)
     const env = mergeSecretsIntoEnv(db, authToken)
+    const docker =
+      resolveShellSecurityConfig(env).sandboxMode === 'docker'
+        ? dockerTurn(db, paths, resolved, env)
+        : undefined
     const files: ContextFileEntry[] = []
+    const count = (name: string, chars: number) =>
+      files.push({ name, chars, tokens: estimateTokens(chars) })
     // As the prompt gives them: an IDENTITY.md nobody filled in is not in it.
     const documents = loadHomeDocuments(resolved.agent.dir)
     for (const file of CONTEXT_FILE_ORDER) {
       const content = documents[file]
-      if (!content) continue
-      const chars = content.length + file.length + 6
-      files.push({ name: file, chars, tokens: estimateTokens(chars) })
+      if (content) count(file, content.length + file.length + 6)
+    }
+    // The project's own instructions, which Pi adds after Bazilion's prompt.
+    let instructionsChars = 0
+    for (const file of loadRepositoryInstructions(resolved.team.path, docker?.cwd ?? '.')) {
+      instructionsChars += file.content.length
+      count(file.path, file.content.length)
     }
 
-    // The hosts the Agent's current configuration admits (MCP tools depend on the turn itself and
-    // are not counted).
+    // The hosts a chat turn has (`turnHosts` in lib/agent-turn.ts), since each brings its tools:
+    // none is called here. MCP tools depend on the turn itself and are not counted.
     const reportOnly = async (): Promise<never> => {
       throw new Error('context report only')
     }
     const codexConnected = hasCredentials(db, authToken)
+    // The Agent's own secrets: the prompt names them, and so does web_fetch.
+    const secrets = agentSecretValues(db, authToken, id).filter((secret) =>
+      usableSecretName(secret.name),
+    )
     // Which tools still wait depends on the conversation: one that used its browser has them all.
     const conversation = openConversation(resolved, paths, target)
     const options: Parameters<typeof describeTurn>[0] = {
       agent: resolved,
       paths,
-      env,
+      env: { ...env, ...Object.fromEntries(secrets.map(({ name, value }) => [name, value])) },
+      secrets: secrets.map(({ name, hosts }) => ({ name, hosts })),
+      ...(docker ? { docker } : {}),
       memory: teamMemory(db, paths, resolved.team),
       messagingHost: createDbMessagingHost(db),
       userMdHost: createDbUserMdHost(db, paths),
       skillHost: { write: reportOnly },
+      jobHost: {
+        start: reportOnly,
+        list: reportOnly,
+        output: reportOnly,
+        input: reportOnly,
+        stop: reportOnly,
+      },
+      scheduleHost: { add: reportOnly, list: reportOnly, remove: reportOnly },
+      secretHost: { list: reportOnly, request: reportOnly },
+      helperHost: { start: reportOnly, wait: reportOnly, stop: reportOnly },
+      recallHost: { search: reportOnly, read: reportOnly },
+      workspaceHost: { show: reportOnly },
       // As in a chat turn: the operator is there, and its replies go to the topic if it has one.
       teamHost: { createAgent: reportOnly },
       askUser: reportOnly,
       telegram: resolved.agent.telegramTopicId !== null && telegramLive() !== null,
       contacts: agentContacts(db, resolved.agent.id),
       fileSink: reportOnly,
-      ...(isBrowserEnabled(env) ? { browserHost: { invoke: reportOnly, use: reportOnly } } : {}),
+      showResult: reportOnly,
+      readResult: reportOnly,
+      ...(isBrowserEnabled(env)
+        ? {
+            browserHost: { invoke: reportOnly, use: reportOnly },
+            browser: conversationBrowserChoice(
+              paths,
+              id,
+              target.id,
+              resolveBrowserConfig(env).attach ? 'yours' : 'own',
+            ),
+          }
+        : {}),
       ...(searchRoute(env, resolved.model, codexConnected).backend
         ? { webSearchHost: { search: reportOnly } }
         : {}),
@@ -420,11 +467,15 @@ agentChatRouter.get('/:id/chat/context', (c) =>
       ...(imageRoute(env, codexConnected).ready
         ? { imageGenerationHost: { generate: reportOnly } }
         : {}),
+      ...(videoRoute(env).ready ? { videoHost: { generate: reportOnly } } : {}),
+      ...(audioRoute(env).ready ? { audioHost: { generate: reportOnly } } : {}),
+      ...(speechRoute(env).ready ? { speechHost: { speak: reportOnly } } : {}),
+      ...(transcriptionRoute(env).ready ? { transcriptionHost: { transcribe: reportOnly } } : {}),
     }
     const turn = describeTurn(options, conversation.getBranch())
     const sectionChars = (sectionId: PromptSection['id']) =>
       turn.promptSections.find((section) => section.id === sectionId)?.text.length ?? 0
-    const systemPromptChars = turn.systemPrompt.length
+    const systemPromptChars = turn.systemPrompt.length + instructionsChars
 
     let toolsSchemaChars = 0
     let toolsListChars = 0
@@ -460,7 +511,7 @@ agentChatRouter.get('/:id/chat/context', (c) =>
     const historyChars = history.tokens * 4
 
     const cap = c.req.query('detail') === '1' ? Number.POSITIVE_INFINITY : 30
-    const totalsChars = systemPromptChars + toolsSchemaChars + historyChars
+    const totalsChars = systemPromptChars + toolsListChars + toolsSchemaChars + historyChars
     return c.json({
       agentId: resolved.agent.id,
       model: resolved.model,
