@@ -1,5 +1,15 @@
 # bazilion
 
+## 0.96.0
+
+### Minor Changes
+
+- [#238](https://github.com/rullopat/bazilion/pull/238) [`a0e8b8a`](https://github.com/rullopat/bazilion/commit/a0e8b8a2959a499c85c235c229d82ce0e59934f6) Thanks [@rullopat](https://github.com/rullopat)! - A new conversation's requests to its model are about a fifth shorter, and speak of your Agent from their first word (BAZ-144). Until now each request opened with the prompt of Pi, the engine Agents run on: "You are a coding assistant", its rules, and where its documentation is. Now it opens with what an Agent in Bazilion is, then its SOUL.md. The browser's tools wait until a conversation uses the browser: it starts with the ones that open and read a page, and the first use of either brings the other seventeen for the rest of that conversation, so an Agent that never browses no longer carries them all. Once an Agent's first conversation is over, nothing speaks of BOOTSTRAP.md any more, and the parts of IDENTITY.md nobody filled in are left out instead of being sent as placeholders. Nothing changes in what Agents can do. With Claude and GPT models, a conversation begun before the update keeps its old start, followed by the new one, so its requests are longer until it is compacted: send it a message and then compact it, or start a new conversation, for the short one.
+
+### Patch Changes
+
+- [#238](https://github.com/rullopat/bazilion/pull/238) [`a0e8b8a`](https://github.com/rullopat/bazilion/commit/a0e8b8a2959a499c85c235c229d82ce0e59934f6) Thanks [@rullopat](https://github.com/rullopat)! - Fixed: with commands on the computer (not in Docker), a file named `.pi/SYSTEM.md` in a project a Team is linked to became the first words of its Agents' instructions. A repository's `.pi/` folder now changes nothing an Agent is told, as the guides say. A project's `AGENTS.md` is read as before.
+
 ## 0.95.0
 
 ### Minor Changes
