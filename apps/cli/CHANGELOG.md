@@ -1,5 +1,21 @@
 # bazilion
 
+## 0.97.0
+
+### Minor Changes
+
+- [#240](https://github.com/rullopat/bazilion/pull/240) [`d5dec64`](https://github.com/rullopat/bazilion/commit/d5dec64be596a5495c73b5d04a119cea93f6303e) Thanks [@rullopat](https://github.com/rullopat)! - Claude and Kimi K3 keep your conversations cached for an hour (BAZ-145). Every reply sends the model the whole conversation, and what the provider still has of it costs a fraction. Claude, used with an API key, forgets it after five minutes, so an answer you took ten minutes to write paid for the whole conversation again. Bazilion now asks for an hour in the turns you start, with Claude through Anthropic, Amazon Bedrock, OpenRouter, the Vercel and Cloudflare gateways or Radius, and with Kimi K3 through Moonshot AI. Writing for an hour costs more than for five minutes, which for Claude the first answer after such a pause pays back; a schedule that runs every few hours would only pay more, so it stays at five minutes. Moonshot AI, Kimi Coding, Together AI, Cerebras and the Vercel gateway are also told which conversation a request belongs to, which helps them find it. The other providers, and a ChatGPT sign-in, decide for themselves how long they keep a conversation.
+
+- [#240](https://github.com/rullopat/bazilion/pull/240) [`d5dec64`](https://github.com/rullopat/bazilion/commit/d5dec64be596a5495c73b5d04a119cea93f6303e) Thanks [@rullopat](https://github.com/rullopat)! - What Agents are told no longer holds the name of your account on this computer. The folders in an Agent's instructions were whole paths, such as `/home/you/.bazilion/teams/shop`, and went to the provider with every request; now they start with `~`. The file tools, files named in a reply, Changes and the check for dangerous commands, with the rules you saved for it, all read such a path as the whole one, and Agents are told where nothing does. What a command prints, and where a file was saved (one you send, a download, a long web page), can still be a whole path. With Claude and GPT models, a conversation begun before the update keeps its old start, followed by the new one, until it is compacted or you start a new one.
+
+### Patch Changes
+
+- [#240](https://github.com/rullopat/bazilion/pull/240) [`d5dec64`](https://github.com/rullopat/bazilion/commit/d5dec64be596a5495c73b5d04a119cea93f6303e) Thanks [@rullopat](https://github.com/rullopat)! - Fixed: the context report (`/context` in the chat, `bazilion agent chat-context`) left out part of what a message sends, and counted some of it twice. It now counts each part once, with every tool of a chat turn and its description, and the project's `AGENTS.md` files.
+
+- [#240](https://github.com/rullopat/bazilion/pull/240) [`d5dec64`](https://github.com/rullopat/bazilion/commit/d5dec64be596a5495c73b5d04a119cea93f6303e) Thanks [@rullopat](https://github.com/rullopat)! - Fixed: holding the timeline's handle at the end of a conversation while a reply is written could leave you a little above the end, no longer following it, when new text came in just before your hand moved.
+
+- [#240](https://github.com/rullopat/bazilion/pull/240) [`d5dec64`](https://github.com/rullopat/bazilion/commit/d5dec64be596a5495c73b5d04a119cea93f6303e) Thanks [@rullopat](https://github.com/rullopat)! - Fixed: with the Vercel AI Gateway's optional address set as Setup shows it, every request failed, because its `/v1` was added twice. And a file in a folder whose name starts with a dot, named in a reply, is now shown as a file there, as any other.
+
 ## 0.96.0
 
 ### Minor Changes
