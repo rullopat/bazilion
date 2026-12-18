@@ -16,7 +16,11 @@ imported skill. Each Agent's own list is in its **Skills** sheet and in
 
 When an Agent has worked out how to do something that will come back (a deploy, a report, the
 quirks of an API), it writes that down with `skill_write`, on your word ("remember how to do
-this") or on its own. Nobody is asked first:
+this") or on its own: before it replies, as it finishes a task that can come back (most work
+does, unless it is plainly a one-off) and that it had to work something out for, be it where
+things are, which commands work, what counts or the calls it made; or when you ask for the same
+kind of task again. When you correct how it did such a task, it rewrites the skill. Nobody is
+asked first:
 
 - The skill is saved in the library and attached to its author, so its next turn has it. The
   conversation says **Wrote the skill** with its name.
