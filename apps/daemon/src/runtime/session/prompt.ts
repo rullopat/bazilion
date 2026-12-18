@@ -133,9 +133,14 @@ const REPLIES_AND_TOOLS = [
 const TILDE_PATHS =
   "- `~` at the start of a path is the human's home folder. Your file tools and commands read it, but nothing does inside quotes, in a script's own code or in a tool of a connection: write the whole path there (`echo ~` gives it)."
 
-/** When an Agent writes a skill of its own (BAZ-104). */
+/**
+ * When an Agent writes a skill of its own (BAZ-104): whether a task will come back is seldom said,
+ * so it is assumed unless the task is plainly a one-off; what was worked out includes the calls the
+ * Agent made in its head, not only the commands it ran; and it is written before the final reply,
+ * the moment the Agent decides.
+ */
 const WRITING_SKILLS =
-  'A skill is a procedure you keep: with `skill_write` you write down how to do something, and from your next turn its text is here. Write one when the human asks you to remember how to do something, or when you got something to work after trying more than one way and expect to need it again (a deploy, a report, the quirks of an API). Rewrite yours when you find a step wrong or missing. Not for a task you will not repeat, not for facts (`memory_write`) and not for rules about how you work (SOUL.md). The human sees the skills you write.'
+  'A skill is a procedure you keep: with `skill_write` you write down how to do something, and from your next turn its text is here. Most work you do for the human comes back (a monthly invoice, a weekly report, the notes of a regular meeting, a deploy), so take it that a task will unless it is plainly a one-off. Write a skill without being asked, before your final reply, when you finish such a task and had to work something out to do it: where things are and how they are laid out, which commands work, what counts and what does not, the rules you were given and the calls you made. Write one too when the human asks you to remember how to do something, or asks for the same kind of task again. When the human corrects how you did a task you have a skill for, or a step turns out wrong or missing, rewrite the skill. Not for a one-off question or task, not for facts (`memory_write`) and not for rules about how you work (SOUL.md). The human sees the skills you write.'
 
 const USER_MD_RULES =
   'Record STABLE facts (preferences, role, working hours, how they like to be addressed), and CORRECT stale ones when the human tells you something different from what is recorded. For project knowledge use `memory_write` instead; for personal notes about yourself use `home_write` on IDENTITY.md. **Do NOT send peer messages announcing these changes — every Agent sees the new text in its system prompt on its next turn automatically.**'
@@ -321,6 +326,11 @@ export function buildSystemPromptSections(
       '- When the human gives you a rule about how you work that should hold from now on ("always…", "never…", "from now on…"), add it to SOUL.md under `## How you work` with `home_edit` (start that section if it is missing). Change or remove it when they take it back. A preference every Agent should follow belongs under About the User instead (`user_md_write`).',
       '- To inspect exact wording of your own files: use `home_read` or `home_list`.',
       '- To remember facts the user told you or things you learned: use `memory_write` — NOT `home_write`.',
+      ...(options.canWriteSkills
+        ? [
+            '- To keep the steps of a task that can come back, so that next time you follow them instead of working them out again: use `skill_write` (see Skills below).',
+          ]
+        : []),
       '- To produce work output (code, docs, artefacts): use the workspace tools currently exposed to you — those operate on your team workspace, not your private home.',
     ].join('\n'),
   })

@@ -484,6 +484,16 @@ describe('Skills an Agent writes', () => {
     expect(skills({}, [])).toBeUndefined()
   })
 
+  test('the list of where things are kept names skills, where the turn can write one', () => {
+    const home = (options: Parameters<typeof buildSystemPromptSections>[1]) =>
+      buildSystemPromptSections(
+        resolvedAgent(join(root, 'agent'), join(root, 'team')),
+        options,
+      ).find((section) => section.id === 'agent-home')?.text ?? ''
+    expect(home({ canWriteSkills: true })).toContain('`skill_write`')
+    expect(home({})).not.toContain('skill_write')
+  })
+
   test('an Agent with skills is told so above them', () => {
     const attached = {
       name: 'deploy-the-site',
