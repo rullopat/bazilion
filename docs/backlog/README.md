@@ -43,6 +43,8 @@ was drafted on
 2026-12-08: views beside the chat (BAZ-131), a terminal for you and for Agents (BAZ-132), and
 Bazilion as a building block for custom solutions (BAZ-134, MIT always), with packages, a public
 API, events, an MCP server and many Bazilions run from one place (BAZ-133, BAZ-135 to BAZ-138).
+Working with other agents both ways through ACP, the Agent Client Protocol, was drafted on
+2026-12-18 (BAZ-146).
 
 | ID | Story | Release |
 | --- | --- | --- |
@@ -55,6 +57,7 @@ API, events, an MCP server and many Bazilions run from one place (BAZ-133, BAZ-1
 | [BAZ-136](draft/BAZ-136-events-in-and-out.md) | Events out to other software, wakes in from it | later |
 | [BAZ-137](draft/BAZ-137-bazilion-as-an-mcp-server.md) | Bazilion as an MCP server | later |
 | [BAZ-138](draft/BAZ-138-managed-by-other-software.md) | Many Bazilions run from one place | later |
+| [BAZ-146](draft/BAZ-146-other-agents-through-acp.md) | Other agents through ACP, both ways | later |
 | [BAZ-109](draft/BAZ-109-more-than-one-person.md) | More than one person | later |
 | [BAZ-110](draft/BAZ-110-machines-phone-tablet.md) | Other machines; its phone and tablet part is BAZ-116 | later |
 | [BAZ-111](draft/BAZ-111-agents-own-apps.md) | Databases and apps Agents make | later |
