@@ -79,8 +79,10 @@ export async function drainUserQueueHead(agentId: string): Promise<boolean> {
     await finish('cancelled', 'The sender is no longer allowed')
     return true
   }
-  // A Telegram item runs as a Telegram turn (it can ask in its topic); any other as an HTTP one
-  // that nobody is watching.
+  // A Telegram item runs as a Telegram turn (it can ask in its topic); any other as an HTTP one.
+  // Whatever is queued is the owner's (a web or CLI follow-up, review feedback), so a command or
+  // tool that asks first waits for them: on the chat's card, in Attention and on their devices,
+  // in Telegram after a while. Nobody streams the turn, so it cannot ask questions.
   const turn = {
     attemptId: item.id,
     agentId,
@@ -93,7 +95,7 @@ export async function drainUserQueueHead(agentId: string): Promise<boolean> {
     prepared = await prepareAgentTurn(
       origin
         ? { ...turn, origin: 'telegram' }
-        : { ...turn, origin: 'http', bashApprovalMode: 'auto_deny' },
+        : { ...turn, origin: 'http', bashApprovalMode: 'interactive' },
     )
   } catch (error) {
     // Another turn started first, or the daemon is stopping: the item stays at the head of the

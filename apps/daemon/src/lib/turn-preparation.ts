@@ -55,7 +55,10 @@ export type TurnRequest = {
   | {
       /** Web or CLI chat, or a follow-up queued from them. */
       origin: 'http'
-      /** 'interactive' only for a foreground client that answers shell approvals. */
+      /**
+       * 'interactive' for a foreground client that answers shell approvals, and for a queued
+       * follow-up, whose approvals the owner answers on the chat's card, in Attention or Telegram.
+       */
       bashApprovalMode: BashApprovalMode
       /** A foreground web or terminal chat that can answer ask_user. Queued follow-ups have none. */
       questionMode?: 'web' | 'tty'
@@ -111,9 +114,9 @@ export interface PreparedAgentTurn {
   /** The owner is there to answer `ask_user`: a foreground web/CLI chat or a Telegram message. */
   questions: boolean
   /**
-   * Whether a command or tool that asks first waits for the owner: in a foreground web or CLI chat
-   * and in a Telegram message's topic, which gets the approval at once. Other origins have nobody
-   * there to answer, and refuse it.
+   * Whether a command or tool that asks first waits for the owner: in a foreground web or CLI chat,
+   * a follow-up queued from one, and a Telegram message's topic, which gets the approval at once.
+   * Other origins (a schedule, a teammate's message, a wake) are nobody's request, and refuse it.
    */
   bashApprovalMode: BashApprovalMode
   controller: AbortController

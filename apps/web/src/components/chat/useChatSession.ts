@@ -156,7 +156,7 @@ export function useChatSession({
     approvalErrors,
     decide,
     resetApprovals,
-  } = useCommandApprovals({ agentId, setLive })
+  } = useCommandApprovals({ agentId, setLive, streamingRef })
 
   const turnBusy = streaming || recoveredTurn
   // A recovered turn (one this tab lost the stream of) ends elsewhere: the queue says no turn runs.

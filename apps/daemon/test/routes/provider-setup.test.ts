@@ -599,7 +599,9 @@ test('each provider says what Agents can do with it', async () => {
 })
 
 test('a chat model’s window comes from the catalog, its server, or the value set by hand', async () => {
+  const asked: string[] = []
   mock = await startMockServer((request) =>
+    asked.push(`${request.method} ${new URL(request.url).pathname}`) &&
     new URL(request.url).pathname === '/api/v1/models'
       ? Response.json({
           models: [
@@ -634,20 +636,22 @@ test('a chat model’s window comes from the catalog, its server, or the value s
       settable: false,
     },
     'lmstudio:loaded': { tokens: 40_960, source: 'server', set: null, settable: true },
-    // Not loaded: LM Studio does not say, and nothing is assumed.
-    'lmstudio:idle': { tokens: null, source: null, set: null, settable: true },
+    // Not loaded: a turn has LM Studio load it and reads the window then. Nothing is assumed, and
+    // looking at the page loads nothing.
+    'lmstudio:idle': { tokens: null, source: 'when loaded', set: null, settable: true },
   })
+  expect(asked.filter((request) => !request.startsWith('GET '))).toEqual([])
 
   const saved = await set('lmstudio:idle', 16_384)
   expect(saved.status).toBe(200)
   expect(await saved.json()).toEqual({
-    window: { tokens: 16_384, source: 'set', set: 16_384, settable: true },
+    window: { tokens: null, source: 'when loaded', set: 16_384, settable: true },
   })
   // A window set for a model its server sizes waits for when the server does not say.
   await set('lmstudio:loaded', 8_192)
   expect(await windows()).toMatchObject({
     'lmstudio:loaded': { tokens: 40_960, source: 'server', set: 8_192 },
-    'lmstudio:idle': { tokens: 16_384, source: 'set' },
+    'lmstudio:idle': { tokens: null, source: 'when loaded', set: 16_384 },
   })
   // It reaches the Agents on the model.
   expect(readModelWindows(env.db)).toEqual({ 'lmstudio:idle': 16_384, 'lmstudio:loaded': 8_192 })
@@ -660,7 +664,7 @@ test('a chat model’s window comes from the catalog, its server, or the value s
   }
 
   expect(await (await set('lmstudio:idle', null)).json()).toEqual({
-    window: { tokens: null, source: null, set: null, settable: true },
+    window: { tokens: null, source: 'when loaded', set: null, settable: true },
   })
   // Taking a model out of Chat forgets its window.
   await configRouter.request('/providers/lmstudio/models', json('PUT', { models: ['idle'] }))

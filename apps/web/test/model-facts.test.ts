@@ -287,6 +287,11 @@ test('a model the catalog does not know says where its window comes from, or tha
     text: '33k context, set by you',
     missing: false,
   })
+  // Its server has not loaded it: a turn has it load the model and reads the window then.
+  expect(windowLine(window({ source: 'when loaded' }))).toEqual({
+    text: 'Context window from the server, once a turn loads the model',
+    missing: false,
+  })
   expect(windowLine(window({}))).toEqual({ text: 'Context window not known', missing: true })
   // The model menu shows a window from wherever it comes.
   expect(

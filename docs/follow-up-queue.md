@@ -2,9 +2,11 @@
 
 A message sent while an Agent is busy is not lost: it waits in the Agent's follow-up queue and runs
 as its own turn when the Agent is free, oldest first, in the conversation it was sent to. Follow-ups
-queued from the web or the CLI run without anyone watching: they cannot ask questions, and shell
-commands that need approval are denied. Telegram follow-ups ask their questions, and the commands and tools that need approval,
-in their topic.
+queued from the web or the CLI cannot ask questions, since nobody streams their turn. A command or
+[MCP tool](mcp.md#tools-that-ask-first) that needs your approval waits for you, as in a chat: on
+its card in the open conversation, in Attention and on your devices, and in the Agent's Telegram
+topic after half a minute; unanswered, it is denied after five minutes. Telegram follow-ups ask
+their questions, and the commands and tools that need approval, in their topic.
 
 ## Web
 

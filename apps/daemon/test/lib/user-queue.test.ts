@@ -96,11 +96,12 @@ test('items run one at a time, oldest first, once the Agent is free', async () =
   expect(await drainUserQueueHead(agentId)).toBe(true)
   expect(queue.get(env.db, agentId, first.id)?.status).toBe('completed')
   expect(queue.get(env.db, agentId, second.id)?.status).toBe('pending')
-  // Nobody watches a follow-up: it cannot ask and it auto-denies dangerous commands.
+  // A follow-up is the owner's: a command or tool that asks first waits for them (on the chat's
+  // card, in Attention, on Telegram). Nobody streams it, so it cannot ask questions.
   expect(mocks.prepare.mock.calls[0]?.[0]).toMatchObject({
     origin: 'http',
     message: 'first',
-    bashApprovalMode: 'auto_deny',
+    bashApprovalMode: 'interactive',
   })
   expect(mocks.prepare.mock.calls[0]?.[0].questionMode).toBeUndefined()
   expect(await drainUserQueueHead(agentId)).toBe(true)

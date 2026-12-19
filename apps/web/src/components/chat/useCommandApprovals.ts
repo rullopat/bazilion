@@ -1,5 +1,6 @@
 // Shell command approvals in one Agent's chat: Allow or Deny on a pending command, checked with
-// the daemon when the answer is lost, and a turn's pending ones shown again after a navigation.
+// the daemon when the answer is lost, a turn's pending ones shown again after a navigation, and
+// those of a turn this tab does not stream (a queued follow-up, Telegram) shown as they come.
 
 import type {
   CommandApproval,
@@ -7,17 +8,33 @@ import type {
   CommandApprovalDecisionResponse,
   ListCommandApprovalsResponse,
 } from '@bazilion/api-types'
-import { type Dispatch, type SetStateAction, useEffect, useRef, useState } from 'react'
+import {
+  type Dispatch,
+  type RefObject,
+  type SetStateAction,
+  useEffect,
+  useRef,
+  useState,
+} from 'react'
+import { useApprovalsWaiting } from '../../lib/activity'
 import { api, errorMessage } from '../../lib/api'
-import { type RenderEntry, shellApprovalsUrl, upsertCommandApprovalEntry } from './entries'
+import {
+  type RenderEntry,
+  shellApprovalsUrl,
+  showPendingApprovals,
+  upsertCommandApprovalEntry,
+} from './entries'
 
 export function useCommandApprovals({
   agentId,
   setLive,
+  streamingRef,
 }: {
   agentId: string
   /** Sets the live turn's entries, where the approvals show. */
   setLive: Dispatch<SetStateAction<RenderEntry[]>>
+  /** This tab streams a turn: its own frames say how its approvals end. */
+  streamingRef: RefObject<boolean>
 }) {
   // A turn this tab is not streaming but still holds a pending shell approval.
   const [recoveredTurn, setRecoveredTurn] = useState(false)
@@ -26,8 +43,14 @@ export function useCommandApprovals({
   // The turn on screen holds a shell approval: a stream that ends early leaves it running.
   const approvalTurnRef = useRef(false)
 
-  // A navigation cannot reopen the stream, but the daemon keeps the turn and its pending shell
-  // approvals alive: show them again.
+  // The approvals the daemon holds for the Agent, read when the chat opens and whenever the live
+  // feed says how many wait has changed. A navigation cannot reopen the stream, but the daemon
+  // keeps the turn and its pending approvals alive: those are shown again, and the turn is this
+  // tab's once more. A turn this tab never streamed (a queued follow-up, Telegram) shows its
+  // approvals as they come, and loses a card once it is answered elsewhere or runs out.
+  const waiting = useApprovalsWaiting(agentId)
+  const openedFor = useRef<string | null>(null)
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `waiting` is what asks for a new look.
   useEffect(() => {
     const controller = new AbortController()
     api<ListCommandApprovalsResponse>(shellApprovalsUrl(agentId), { signal: controller.signal })
@@ -35,16 +58,18 @@ export function useCommandApprovals({
         const pending = approvals.filter(
           (approval) => approval.agentId === agentId && approval.status === 'pending',
         )
-        if (pending.length === 0) return
+        setLive((entries) => showPendingApprovals(entries, pending, !streamingRef.current))
+        const opening = openedFor.current !== agentId
+        openedFor.current = agentId
+        if (!opening || pending.length === 0) return
         approvalTurnRef.current = true
-        setLive((entries) => pending.reduce(upsertCommandApprovalEntry, entries))
         setRecoveredTurn(true)
       })
       .catch(() => {
         // Best effort: a live stream delivers the same approvals.
       })
     return () => controller.abort()
-  }, [agentId, setLive])
+  }, [agentId, waiting, setLive, streamingRef])
 
   async function reconcileApproval(id: string): Promise<CommandApproval | null> {
     try {

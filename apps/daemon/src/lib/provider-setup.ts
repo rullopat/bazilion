@@ -204,7 +204,8 @@ export function providerEntry(ctx: SetupCtx, id: string): ProviderConfigEntry {
 
 /**
  * A chat model's window, and what says it: Pi's catalog, else the model's local server (its
- * answer is reused a few minutes), else the value set by hand.
+ * answer is reused a few minutes; one that has not loaded the model says it once a turn has it
+ * load it), else the value set by hand.
  */
 async function modelWindow(
   value: string,
@@ -217,7 +218,10 @@ async function modelWindow(
   const server = findProvider(providerName)?.local
     ? await serverContextWindow(providerName, modelId, env)
     : null
-  if (server) return { tokens: server, source: 'server', set, settable: true }
+  if (typeof server === 'number') return { tokens: server, source: 'server', set, settable: true }
+  // Its server has not loaded it: a turn has it load the model and reads the window then. Looking
+  // at the page loads nothing.
+  if (server === 'not loaded') return { tokens: null, source: 'when loaded', set, settable: true }
   return { tokens: set, source: set ? 'set' : null, set, settable: true }
 }
 

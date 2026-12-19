@@ -332,6 +332,37 @@ export function groupEntries(entries: readonly RenderEntry[]): TranscriptBlock[]
   return blocks
 }
 
+/**
+ * The approvals the daemon holds for the Agent, shown: each pending one gets its card. With
+ * `dropAnswered`, a card still pending here that the daemon no longer holds goes, since it was
+ * answered elsewhere or ran out; the turn's own messages say what came of it. Nothing changed
+ * gives back the same list.
+ */
+export function showPendingApprovals(
+  entries: RenderEntry[],
+  pending: readonly CommandApproval[],
+  dropAnswered: boolean,
+): RenderEntry[] {
+  const held = new Set(pending.map((approval) => approval.id))
+  const kept = dropAnswered
+    ? entries.filter(
+        (entry) =>
+          entry.type !== 'command_approval' ||
+          entry.approval.status !== 'pending' ||
+          held.has(entry.approval.id),
+      )
+    : entries
+  let next = kept.length === entries.length ? entries : kept
+  // A card already shown stays as it is: one answered here keeps its outcome.
+  for (const approval of pending) {
+    const shown = next.some(
+      (entry) => entry.type === 'command_approval' && entry.approval.id === approval.id,
+    )
+    if (!shown) next = upsertCommandApprovalEntry(next, approval)
+  }
+  return next
+}
+
 /** Keep one card per shell approval, in the position it first appeared. */
 export function upsertCommandApprovalEntry(
   entries: RenderEntry[],

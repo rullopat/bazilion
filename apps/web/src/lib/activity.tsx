@@ -243,6 +243,18 @@ export function useTurnsEndedOf(agentId: string | null | undefined): number {
   return useActivitySelect(select, Object.is, 0)
 }
 
+/**
+ * How many commands and tools of the Agent wait for an approval, drawn again only when that
+ * changes; 0 without a feed.
+ */
+export function useApprovalsWaiting(agentId: string): number {
+  const select = useCallback(
+    (value: ActivityValue) => value.byAgent.get(agentId)?.approvals ?? 0,
+    [agentId],
+  )
+  return useActivitySelect(select, Object.is, 0)
+}
+
 /** One Agent's raw activity, drawn again only when it changes. */
 export function useAgentActivity(agentId: string | null | undefined): AgentActivity | null {
   const select = useCallback(

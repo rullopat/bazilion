@@ -325,13 +325,17 @@ export interface FallbackShare {
 
 /** How many tokens a chat model reads in one request, and what says so. */
 export interface ModelWindow {
-  /** Null when nothing says it: turns on the model are refused until a window is set. */
+  /**
+   * Null when nothing says it now: turns on the model are refused until a window is set, unless
+   * its server says it once a turn has it load the model (`when loaded`).
+   */
   tokens: number | null
   /**
    * Pi's bundled catalog; the model's server (a local server says what it loaded the model with);
-   * or the value set by hand. Null with `tokens`.
+   * its server once a turn has it load the model, which it has not yet; or the value set by hand.
+   * Null with `tokens`.
    */
-  source: 'catalog' | 'server' | 'set' | null
+  source: 'catalog' | 'server' | 'when loaded' | 'set' | null
   /** The value set by hand: used when neither the catalog nor the server says the window. */
   set: number | null
   /** A value may be set by hand: the catalog does not know the model. */

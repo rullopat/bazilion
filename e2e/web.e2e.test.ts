@@ -151,6 +151,19 @@ beforeAll(async () => {
           { text: 'All the notes are done.', delay: 400 },
         ],
       },
+      // A turn that takes a while, so the next message is queued as a follow-up.
+      {
+        match: /think the week over first/i,
+        steps: () => [{ text: 'Thought it over: the week looks calm.', delay: 4_000 }],
+      },
+      // A command the classifier flags (an environment dump): it waits to be allowed.
+      {
+        match: /count the shell's variables/i,
+        steps: () => [
+          { tools: [{ name: 'bash', args: { command: 'env | wc -l' } }] },
+          { text: 'Counted the variables.' },
+        ],
+      },
       ...demoScripts(() => known),
     ],
     { model: DEMO_MODEL },
@@ -1945,6 +1958,39 @@ test('a question asked and answered elsewhere comes and goes in the open convers
   })
   await pw(questions).toHaveCount(0, { timeout: 5_000 })
   expect(session.problems).toEqual([])
+})
+
+test('a follow-up queued in the chat waits for a command to be allowed on the open conversation’s card', async () => {
+  // Commands the classifier flags ask first.
+  await instance.api('/api/config/fields/BAZILION_BASH_APPROVAL', {
+    method: 'PUT',
+    body: { value: 'ask' },
+  })
+  try {
+    const session = await open()
+    await session.go(`/?agent=${ids.pixel}`, 1500)
+    const composer = session.page.getByPlaceholder('Message Pixel')
+    await composer.fill('Think the week over first.')
+    await composer.press('Enter')
+    await pw(session.page.getByRole('button', { name: 'Queue follow-up' })).toBeVisible({
+      timeout: 5_000,
+    })
+    await composer.fill("Then count the shell's variables.")
+    await session.page.getByRole('button', { name: 'Queue follow-up' }).click()
+    const log = session.page.getByRole('log', { name: /Conversation with/ })
+    await pw(log).toContainText('Thought it over: the week looks calm.', { timeout: 15_000 })
+    // The follow-up runs as a turn this tab does not stream: its command waits for an answer,
+    // and the card shows in the conversation, without a reload.
+    const card = session.page.getByRole('region', { name: 'Shell command approval' })
+    await pw(card).toBeVisible({ timeout: 15_000 })
+    await pw(card).toContainText('env | wc -l')
+    await card.getByRole('button', { name: 'Allow once' }).click()
+    await pw(log).toContainText('Counted the variables.', { timeout: 15_000 })
+    await pw(card).toHaveCount(0, { timeout: 5_000 })
+    expect(session.problems).toEqual([])
+  } finally {
+    await instance.api('/api/config/fields/BAZILION_BASH_APPROVAL', { method: 'DELETE' })
+  }
 })
 
 test('what a turn elsewhere adds shows at once, marked, with its progress card and drawing', async () => {

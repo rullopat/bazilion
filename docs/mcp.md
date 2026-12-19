@@ -42,9 +42,9 @@ A tool that sends or changes something outside asks you before each call, as a r
 does: the conversation shows what it is about to do, with **Allow once**, **Deny** and **Always
 allow this tool**; it is posted in the Agent's [Telegram](telegram.md) topic too (at once when the
 turn answers a message from that topic, after 30 seconds otherwise), and it is listed in Attention;
-a terminal chat asks on stdin. In a turn nobody can answer (a schedule, a teammate's message, a
-follow-up queued on the web or in the CLI) it is refused, so nothing goes out unseen, and the Agent
-is told to ask you in a conversation. The daemon holds the call, so the Agent's MCP tool cannot
+a terminal chat asks on stdin. A follow-up you queued waits for you the same way. In a turn nobody
+can answer (a schedule, a teammate's message) it is refused, so nothing goes out unseen, and the
+Agent is told to ask you in a conversation. The daemon holds the call, so the Agent's MCP tool cannot
 skip it; an approval given after the turn or its worker has ended sends nothing. This is separate
 from `BAZILION_BASH_APPROVAL`, which only concerns shell commands.
 

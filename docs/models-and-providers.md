@@ -93,13 +93,20 @@ How many tokens a model reads in one request sizes when a conversation is summar
 long each reply may be, so Bazilion never assumes it:
 
 - **Pi's catalog** says it for the models it knows.
-- **A local server** says the window it loaded the model with, asked at each turn: llama.cpp in
-  its model listing, LM Studio (0.4 or later) and Ollama once the model is loaded.
+- **A local server** says the window it loaded the model with, asked at each turn: llama.cpp
+  (the window one request gets, also on a server of several models), LM Studio (0.4 or later)
+  and Ollama. A model the server has not loaded yet is loaded first, the way the turn's first
+  request would have it, with the server's own settings, and the window it got is read then: the
+  first turn waits for the load, as it would anyway, and **Stop** ends the wait. Looking at the
+  Models page loads nothing: such a model's row says **Context window from the server, once a
+  turn loads the model**. A fallback model is not loaded for this, so that it does not take the
+  memory of the one in use: one its server has not loaded is used with a window set by hand.
 - **Set by hand** otherwise: the model's row on the Models page says **Context window not
   known**, and **Set** takes the number of tokens; or `bazilion provider window
   ollama:qwen3 32768` (`--clear` forgets it, no number shows it). What a server says wins over it,
-  so it matters only while the server does not say, such as before LM Studio or Ollama loads the
-  model. A model the catalog does not know on a hosted provider's endpoint takes one the same way.
+  so it matters only while the server does not say, such as one that does not load a model when
+  a request names it. A model the catalog does not know on a hosted provider's endpoint takes one
+  the same way.
 
 A turn on a model whose window nothing says is refused at once, with a message saying where to
 set it. Each row says where its window comes from: the catalog's shows in what it can do, the

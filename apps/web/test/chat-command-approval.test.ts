@@ -7,6 +7,7 @@ import {
   interactiveChatRequest,
   type RenderEntry,
   shellApprovalsUrl,
+  showPendingApprovals,
   upsertCommandApprovalEntry,
 } from '../src/components/chat/entries.ts'
 
@@ -70,6 +71,23 @@ describe('inline shell command approval', () => {
       type: 'command_approval',
       approval: { id: 'approval-1', status: 'allowed' },
     })
+  })
+
+  test('a turn this tab does not stream shows its approvals as they come, and loses them once answered elsewhere', () => {
+    const before: RenderEntry[] = [{ type: 'assistant', content: 'before' }]
+    // A queued follow-up asks: its card comes.
+    const asked = showPendingApprovals(before, [pendingApproval], true)
+    expect(asked).toEqual([...before, { type: 'command_approval', approval: pendingApproval }])
+    // The same list again changes nothing, and gives back the same entries.
+    expect(showPendingApprovals(asked, [pendingApproval], true)).toBe(asked)
+    // Answered on Telegram or run out: the daemon no longer holds it, and its card goes.
+    expect(showPendingApprovals(asked, [], true)).toEqual(before)
+    // A card answered here keeps its outcome, whatever the list says.
+    const allowedHere = upsertCommandApprovalEntry(asked, { ...pendingApproval, status: 'allowed' })
+    expect(showPendingApprovals(allowedHere, [], true)).toBe(allowedHere)
+    expect(showPendingApprovals(allowedHere, [pendingApproval], true)).toBe(allowedHere)
+    // The turn this tab streams says itself how its approvals end: its card stays.
+    expect(showPendingApprovals(asked, [], false)).toBe(asked)
   })
 
   test('renders command and risks as escaped text with explicit one-shot controls', () => {

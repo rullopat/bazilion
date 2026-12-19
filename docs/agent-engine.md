@@ -29,8 +29,8 @@ stored secrets over stored config, minus Bazilion's own credentials (ChatGPT sig
 the Telegram bot token, the bootstrap token). The origins differ in what is answered, not in what
 is offered: `ask_user` and `secret_request` ask only when someone is there to answer (a foreground
 web or terminal chat, or a Telegram message) and otherwise say that nobody can, `agent_create`
-adds teammates only in a turn you started, and dangerous-command approval auto-denies when nobody
-can answer. Teammates' turns run concurrently.
+adds teammates only in a turn you started, and dangerous-command approval waits for you in a turn
+you started (a follow-up you queued included) and auto-denies in any other. Teammates' turns run concurrently.
 
 `apps/daemon/src/runtime/worker/spawn.ts` starts `entry.ts` with Node's type stripping (a packed
 install runs `dist/worker.js`), detached into its own process group, with stdio
@@ -68,11 +68,19 @@ is an error, never a silent fresh start) and builds a Pi `AgentSession` with:
   window, keeping about the last 20,000 verbatim, and redoes a reply the full window cut short. A
   window under 80,000 tokens keeps at most a quarter of it each way (`compactionFor`), so a
   summary leaves room to grow and to reply. The window is Pi's catalog's. For a local server's
-  model it is the one the server says it loaded the model with, asked each turn with a 2-second
-  limit: llama.cpp's `meta.n_ctx` in `GET /v1/models`, LM Studio's
-  `loaded_instances[].config.context_length` in `GET /api/v1/models`, Ollama's `context_length`
-  in `GET /api/ps`. Otherwise it is the one set by hand (`ResolvedAgent.contextWindowSetting`,
-  from the `MODEL_CONTEXT_WINDOWS` config row), and with none the turn is refused. A reply may
+  model it is the one the server says it loaded the model with, asked each turn: llama.cpp's
+  `default_generation_settings.n_ctx` in `GET /props?model=<id>` (a slot's, what one request
+  gets; the model's `meta.n_ctx` in `GET /v1/models` failing that, never its `n_ctx_train`), LM
+  Studio's `loaded_instances[].config.context_length` in `GET /api/v1/models`, Ollama's
+  `context_length` in `GET /api/ps`. A model the server lists as not loaded is loaded first, as the
+  turn's first request would have it: a llama.cpp server of several models (router mode) loads it
+  for `/props` itself, and LM Studio and Ollama for one request of a reply of one token through
+  their OpenAI-compatible API; the window is read then. That waits as long as the load takes, and
+  stopping the turn ends it. The fallback model is not loaded for it (it would take the memory of
+  the one in use): one its server has not loaded takes the window set by hand. The Models page asks with a
+  2-second limit and loads nothing (`autoload=false` for llama.cpp). Otherwise the window is the
+  one set by hand (`ResolvedAgent.contextWindowSetting`, from the `MODEL_CONTEXT_WINDOWS` config
+  row), and with none the turn is refused. A reply may
   use what the window leaves: Pi fits each request's limit into it. The daemon keeps the window
   each turn's model was given for its own reads, such as the meter (`turnContextWindow`). The
   summarized messages stay in the file, and `recall` reads them (section 5);

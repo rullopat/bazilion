@@ -144,7 +144,7 @@ export async function resolveMcpForTurn(
         if (handle.approval.status === 'pending') options?.onApproval?.(settled)
         if (settled.status !== 'allowed') {
           throw new Error(
-            `${tool.toolName} was not approved, so nothing was sent. In a turn nobody is watching (a schedule, a teammate's message, a follow-up the operator queued, the end of something you started), ask the operator in a conversation instead.`,
+            `${tool.toolName} was not approved, so nothing was sent. In a turn nobody is watching (a schedule, a teammate's message, the end of something you started), ask the operator in a conversation instead.`,
           )
         }
         callSignal?.throwIfAborted()
