@@ -153,11 +153,13 @@ Agents. HTTP: `GET /api/agents/:id/jobs`,
 asks you, and `review` asks a review model first. Commands a classifier flags pause for a decision:
 credential paths, recursive deletes or permission changes outside the Team, piping a download into
 a shell, uploads to remote hosts, `sudo` and environment dumps. The web chat shows **Allow once** /
-**Deny**; a CLI chat in a terminal asks on stdin. A command still waiting after half a minute is
-also posted in the Agent's [Telegram](telegram.md) topic, when it has one, with **Allow once** and
-**Deny**; only the paired owner can use them, and the message shows the outcome once it is
+**Deny**; a CLI chat in a terminal asks on stdin. It is also posted in the Agent's
+[Telegram](telegram.md) topic, when it has one, with **Allow once** and **Deny**: at once when the
+turn answers a message from that topic, after half a minute otherwise; only the paired owner can
+use them, and the message shows the outcome once it is
 decided anywhere (a terminal chat whose command was decided elsewhere says so and goes on). An unanswered request is denied after five minutes. Turns with nobody to ask
-(Telegram, schedules, inbox wakes, queued follow-ups, piped CLI) deny flagged commands. Paths
+(schedules, inbox wakes, follow-ups queued on the web or in the CLI, piped CLI) deny flagged
+commands. Paths
 inside the Team (or under `/workspace` in Docker) count as local.
 
 **Always for this Agent** (on the card; `a` in a terminal chat; **Always** on Telegram) allows the

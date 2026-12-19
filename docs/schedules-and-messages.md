@@ -9,7 +9,8 @@ memory** in its Team's, and the exchanges going on in **Connections**. The same 
 A schedule wakes an Agent with a message: every so many seconds, at the minutes a cron expression
 names, or once. It runs in the conversation that was active when it was added, or in the active
 one once that one is gone. An Agent sets its own with its schedule tools ("remind me tomorrow at
-nine"); you change or remove any of them. It knows the date and time from its messages: each one
+nine"); when you only say that a task comes back ("every Monday I need the report"), it offers one
+and sets it once you say yes. You change or remove any of them. It knows the date and time from its messages: each one
 it gets says when it was sent, on this computer's clock.
 
 ```sh

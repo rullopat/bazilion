@@ -9,8 +9,11 @@ import { createProfile } from '../../src/core/profile/create.ts'
 import { setTelegramTopicId } from '../../src/core/repos/agents.ts'
 import * as acl from '../../src/core/repos/telegram-acl.ts'
 import { commandApprovalRegistry } from '../../src/lib/bash-approval.ts'
+import { getCtx } from '../../src/lib/ctx.ts'
+import { askChoices } from '../../src/lib/mcp/settings.ts'
 import { scheduleApprovalPrompt, sendApprovalPrompt } from '../../src/lib/telegram/approvals.ts'
 import { setTelegramLive, type TelegramLive } from '../../src/lib/telegram/live.ts'
+import { mirrorAgentTurnFrame } from '../../src/lib/telegram/mirror.ts'
 import { _resetOutboundQueueForTest } from '../../src/lib/telegram/outbound-queue.ts'
 import { type ReplyApi, routeUpdate } from '../../src/lib/telegram/routing.ts'
 import { makeTestEnv, type TestEnv } from '../core/helpers.ts'
@@ -158,6 +161,62 @@ test('Always allows the command and keeps a rule for the Agent', async () => {
   expect(editMessageText.mock.calls[0]?.[2]).toContain(
     'from now on for commands that start with rm',
   )
+})
+
+test("a turn that answers the topic's message sends its approval there at once", async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  const fromChat = begin()
+  const fromTopic = begin()
+  const frame = (approval: CommandApproval) =>
+    ({ kind: 'event', event: { type: 'command_approval', approval } }) as const
+  await mirrorAgentTurnFrame(agentId, frame(fromChat.approval))
+  await mirrorAgentTurnFrame(agentId, frame(fromTopic.approval), { fromTopic: true })
+  await vi.advanceTimersByTimeAsync(0)
+  vi.useRealTimers()
+  await vi.waitFor(() => expect(sendMessage).toHaveBeenCalledOnce())
+  // The web chat's waits its half minute; the topic's went out without one.
+  expect(sendMessage.mock.calls[0]?.[2]?.reply_markup.inline_keyboard[0]?.[0]).toEqual({
+    text: 'Allow once',
+    callback_data: `ba:${fromTopic.approval.id}:a`,
+  })
+})
+
+test('Always on an MCP tool allows the call and stops the tool asking, for every Agent', async () => {
+  const { approval, settled } = commandApprovalRegistry.begin(
+    {
+      id: randomUUID(),
+      turnId: 't1',
+      toolCallId: 'call1',
+      agentId,
+      teamId: env.teamId,
+      command: 'send_mail {"to":"team@example.test"}',
+      risks: [
+        {
+          code: 'outward-action',
+          message: 'It sends or changes something outside Bazilion.',
+          span: { start: 0, end: 0 },
+        },
+      ],
+      mode: 'interactive',
+      tool: 'mail · send_mail',
+      mcpTool: { serverId: 'server-1', name: 'send_mail' },
+    },
+    turn.signal,
+  )
+  expect(await sendApprovalPrompt(approval)).toBe(true)
+  const [, body, opts] = sendMessage.mock.calls[0] ?? []
+  expect(body).toContain('Dev wants to use mail · send_mail, which sends or changes something')
+  expect(opts.reply_markup.inline_keyboard[1]).toEqual([
+    { text: 'Always allow send_mail', callback_data: `ba:${approval.id}:r` },
+  ])
+  expect(await route(tap(`ba:${approval.id}:r`))).toEqual({ kind: 'approval_decision' })
+  expect(acks.at(-1)).toEqual({ text: 'Allowed, and send_mail no longer asks.' })
+  expect(await settled).toMatchObject({ status: 'allowed', always: true })
+  expect(askChoices(env.db, getCtx().authToken, 'server-1')).toEqual({ send_mail: false })
+  // No rule is kept for a tool: rules are for shell commands.
+  expect(commandRuleRepo.list(env.db, agentId)).toEqual([])
+  await vi.waitFor(() => expect(editMessageText).toHaveBeenCalledOnce())
+  expect(editMessageText.mock.calls[0]?.[2]).toContain('Allowed, and send_mail no longer asks.')
 })
 
 test('a command decided in the web UI before the delay never reaches Telegram', async () => {

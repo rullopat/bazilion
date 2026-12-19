@@ -46,7 +46,12 @@ import { clearReactionsFor } from './reactions.ts'
  * they go out, so a caller that does not wait for one frame before mirroring the next still gets
  * them in order.
  */
-export function mirrorAgentTurnFrame(agentId: string, frame: ChatFrame): Promise<void> {
+export function mirrorAgentTurnFrame(
+  agentId: string,
+  frame: ChatFrame,
+  /** The turn answers a message from the topic: an approval goes there at once. */
+  options: { fromTopic?: boolean } = {},
+): Promise<void> {
   const live = telegramLive()
   if (!live) return Promise.resolve()
   const agent = agentRepo.get(live.db, agentId)
@@ -63,9 +68,10 @@ export function mirrorAgentTurnFrame(agentId: string, frame: ChatFrame): Promise
   if (frame.kind === 'event' && frame.event.type === 'file') {
     sends.push(mirrorFile(topic, frame.event))
   }
-  // A command still waiting after half a minute is sent here with Allow and Deny.
+  // An approval is sent here with Allow and Deny: at once when the turn answers a message from
+  // the topic, else once it has waited half a minute in the web chat.
   if (frame.kind === 'event' && frame.event.type === 'command_approval') {
-    scheduleApprovalPrompt(frame.event.approval)
+    scheduleApprovalPrompt(frame.event.approval, options.fromTopic ? 0 : undefined)
     return settled(sends)
   }
   if (frame.kind === 'event' && frame.event.type === 'agent_question') {

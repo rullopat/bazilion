@@ -332,6 +332,8 @@ export interface BashApprovalArgs {
   mode: BashApprovalMode
   /** An MCP tool that asks first, as `server · tool`. */
   tool?: string
+  /** That tool's server and its name there. */
+  mcpTool?: { serverId: string; name: string }
 }
 
 /**

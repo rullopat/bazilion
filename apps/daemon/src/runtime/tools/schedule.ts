@@ -65,6 +65,7 @@ export function scheduleTools(host: ScheduleHost): ToolHandler[] {
         description: [
           'Set a schedule for yourself: when its time comes you get its message in a new turn, in this conversation, and the user sees your reply as they see any of your turns (on Telegram too, when you are there). Their phone and other devices are notified when the run ends, unless notify is false.',
           'Use it when the user asks for a reminder, a later check or something that repeats ("remind me Friday at nine", "check the deploy again in two hours", "every morning summarise the inbox"), or when you must come back to something yourself.',
+          'When they only tell you that a task comes back ("every Monday I need the report", "I do this each month"), they have not asked for it to run by itself: offer it in your reply, and set it once they say yes.',
           'Give exactly one of at, in_minutes, every_minutes and cron.',
           `Times are on this computer's clock (${zone}), the clock of the [Sent …] note each message starts with.`,
           'The user sees every schedule under Schedules and can change or remove it.',

@@ -64,7 +64,8 @@ test('ask_user is offered only to turns the owner can answer', async () => {
     attachments: [],
   })
   expect(telegram.questions).toBe(true)
-  expect(telegram.bashApprovalMode).toBe('auto_deny')
+  // Its topic gets the approval at once, so a command or tool that asks first waits for it.
+  expect(telegram.bashApprovalMode).toBe('interactive')
   releasePreparedAgentTurn(telegram)
 })
 

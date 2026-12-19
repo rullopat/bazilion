@@ -120,6 +120,23 @@ describe('CLI shell-command approval', () => {
     })
   })
 
+  test('a: allows an MCP tool and stops it asking, for every Agent', async () => {
+    const post = vi.fn(async () => ({}))
+    const io = promptReturning('a')
+    const approval = pendingApproval({
+      command: 'send_mail {"to":"team@example.test"}',
+      tool: 'mail · send_mail',
+      mcpTool: { serverId: 'server-1', name: 'send_mail' },
+    })
+    await expect(respondToCommandApproval({ post }, approval, io.prompt)).resolves.toBe('always')
+    expect(io.questions).toEqual(['  Allow this call once? [y/N/a] '])
+    expect(io.output.join('\n')).toContain('always allow send_mail: it stops asking first')
+    expect(post).toHaveBeenCalledWith('/api/shell-approvals/approval%2Fid', {
+      decision: 'allow',
+      remember: { tool: true },
+    })
+  })
+
   test('question failure fails closed and still posts deny', async () => {
     const output: string[] = []
     const post = vi.fn(async () => ({}))

@@ -21,7 +21,7 @@ export class CommandApprovalRegistry implements BashApprovalHost {
     string,
     {
       approval: CommandApproval
-      settle: (status: SettledStatus) => CommandApproval
+      settle: (status: SettledStatus, always?: boolean) => CommandApproval
       settled: Promise<CommandApproval>
     }
   >()
@@ -46,6 +46,7 @@ export class CommandApprovalRegistry implements BashApprovalHost {
       command: input.command,
       risks: input.risks,
       ...(input.tool ? { tool: input.tool } : {}),
+      ...(input.mcpTool ? { mcpTool: input.mcpTool } : {}),
       ...(suggested ? { suggestedRule: suggested } : {}),
       ...(extra.review ? { review: extra.review } : {}),
       status: 'pending',
@@ -62,11 +63,11 @@ export class CommandApprovalRegistry implements BashApprovalHost {
       throw new Error(`duplicate shell approval id: ${approval.id}`)
 
     const { promise: settled, resolve } = Promise.withResolvers<CommandApproval>()
-    const settle = (status: SettledStatus) => {
+    const settle = (status: SettledStatus, always?: boolean) => {
       this.#pending.delete(approval.id)
       clearTimeout(timer)
       signal?.removeEventListener('abort', onAbort)
-      const result = logged({ ...approval, status })
+      const result = logged({ ...approval, status, ...(always ? { always } : {}) })
       resolve(result)
       signalLiveChange()
       return result
@@ -95,9 +96,19 @@ export class CommandApprovalRegistry implements BashApprovalHost {
     return this.#pending.get(id)?.settled
   }
 
-  /** Answer a pending approval; undefined when there is none (unknown, or already settled). */
-  respond(id: string, decision: 'allow' | 'deny'): CommandApproval | undefined {
-    return this.#pending.get(id)?.settle(decision === 'allow' ? 'allowed' : 'denied')
+  /**
+   * Answer a pending approval; undefined when there is none (unknown, or already settled).
+   * `always` marks an MCP tool allowed with Always, which its caller has set to ask no more.
+   */
+  respond(
+    id: string,
+    decision: 'allow' | 'deny',
+    options: { always?: boolean } = {},
+  ): CommandApproval | undefined {
+    const allowed = decision === 'allow'
+    return this.#pending
+      .get(id)
+      ?.settle(allowed ? 'allowed' : 'denied', allowed && options.always === true)
   }
 }
 

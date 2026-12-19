@@ -117,6 +117,10 @@ test('the tools tell the Agent the zone but not the time, and who set each sched
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone
   expect(byName.get('schedule_add')?.def.description).toContain(`(${zone})`)
   expect(byName.get('schedule_add')?.def.description).not.toMatch(/2026|\d{2}:\d{2}|it is now/)
+  // Work that only comes back is offered a schedule, not given one unasked.
+  expect(byName.get('schedule_add')?.def.description).toContain(
+    'they have not asked for it to run by itself: offer it in your reply, and set it once they say yes',
+  )
   const added = await byName.get('schedule_add')?.invoke({ message: 'later', every_minutes: 30 })
   expect(added).toMatch(
     /^Set schedule .*: every 30 min\. It runs next .* It runs in this conversation; the user's devices are notified when it ends\.$/,

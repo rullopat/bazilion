@@ -1,5 +1,6 @@
 import type {
   CommandApproval,
+  CommandApprovalDecisionRequest,
   CompactionMark,
   EarlierPart,
   ProviderMessage,
@@ -129,7 +130,7 @@ export interface ApprovalControls {
   decide: (
     approval: CommandApproval,
     decision: 'allow' | 'deny',
-    remember?: { prefix: string },
+    remember?: CommandApprovalDecisionRequest['remember'],
   ) => void
 }
 

@@ -515,7 +515,8 @@ the running ones and waits for them before closing browsers, MCP connections and
   while the scheduler is off, which they also say).
 - **Schedules an Agent sets.** `schedule_add` takes a message and one of `at` (a local time),
   `in_minutes`, `every_minutes` and `cron`; its description gives the time zone, and each
-  message the time it was sent (section 4).
+  message the time it was sent (section 4). It has the Agent set one when the user asks for it,
+  and only offer one when they say no more than that a task comes back.
   The schedule is stored with `set_by = 'agent'` and the conversation it was set in, and runs
   there, or in the selected conversation once that one is gone. Its turn's message says that the
   Agent set it. `schedule_list` shows all the Agent's schedules and who set each;

@@ -88,6 +88,16 @@ export function setAskChoices(
   else secrets.set(askKey(serverId), JSON.stringify(choices))
 }
 
+/** One tool asks no more (Always on its approval); the other choices stay as they were. */
+export function stopAsking(
+  db: BazilionDb,
+  authToken: string,
+  serverId: string,
+  tool: string,
+): void {
+  setAskChoices(db, authToken, serverId, { ...askChoices(db, authToken, serverId), [tool]: false })
+}
+
 /** Forget everything a removed server had. */
 export function removeServerSettings(db: BazilionDb, authToken: string, serverId: string): void {
   const secrets = openSecrets(db, authToken)
