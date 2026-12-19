@@ -90,6 +90,30 @@ describe('inline shell command approval', () => {
     expect(html).toContain('>Allow once</button>')
   })
 
+  test('an MCP tool offers Always, and its outcome says the tool asks no more', () => {
+    const toolApproval: CommandApproval = {
+      ...pendingApproval,
+      command: 'send_mail {"to":"team@example.test"}',
+      tool: 'mail · send_mail',
+      mcpTool: { serverId: 'server-1', name: 'send_mail' },
+    }
+    const pending = renderToStaticMarkup(
+      createElement(CommandApprovalCard, { approval: toolApproval, onDecision: vi.fn() }),
+    )
+    expect(pending).toContain('>Always allow this tool</button>')
+    expect(pending).not.toContain('Always for this Agent')
+    expect(pending).toContain('stops this tool asking first, for every Agent')
+
+    const decided = renderToStaticMarkup(
+      createElement(CommandApprovalCard, {
+        approval: { ...toolApproval, status: 'allowed', always: true },
+        onDecision: vi.fn(),
+      }),
+    )
+    expect(decided).toContain('Allowed — and this tool no longer asks first, for every Agent.')
+    expect(decided).not.toContain('>Always allow this tool</button>')
+  })
+
   test('renders terminal outcome without actionable controls', () => {
     const html = renderToStaticMarkup(
       createElement(CommandApprovalCard, {

@@ -23,9 +23,9 @@ message or because you stopped it) and `queue_interrupted`.
 
 Questions and commands live in the daemon's memory while their turn waits, so a daemon restart
 ends them; they are never acknowledged and never sent as Attention notifications. They reach you
-in other ways: every question is posted in the Agent's Telegram topic, a command still waiting
-after half a minute too (see [questions](questions.md) and
-[coding environments](coding-environments.md)), and your devices are notified while no Bazilion
+in other ways: every question is posted in the Agent's Telegram topic, and so is a command or
+tool call waiting for approval, at once when the turn answers a message there and after half a
+minute otherwise (see [questions](questions.md) and [coding environments](coding-environments.md)), and your devices are notified while no Bazilion
 page has the focus, also while it is closed ([phone and tablet](phone.md#notifications)).
 
 ## Failed background turns

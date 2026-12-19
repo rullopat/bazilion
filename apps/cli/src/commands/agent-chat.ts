@@ -88,9 +88,18 @@ export async function promptForCommandApproval(
   for (const risk of approval.risks) {
     prompt.write(`    - ${terminalSafe(risk.code)}: ${terminalSafe(risk.message)}`)
   }
-  // A single simple command can be allowed for good, for the beginning it suggests.
-  const always = tool ? undefined : approval.suggestedRule
-  if (always)
+  // A single simple command can be allowed for good, for the beginning it suggests; an MCP tool,
+  // so that it asks no more.
+  const always = approval.mcpTool
+    ? approval.mcpTool.name
+    : tool
+      ? undefined
+      : approval.suggestedRule
+  if (approval.mcpTool)
+    prompt.write(
+      `  a: always allow ${terminalSafe(approval.mcpTool.name)}: it stops asking first, for every Agent`,
+    )
+  else if (always)
     prompt.write(`  a: always allow this Agent commands that start with: ${terminalSafe(always)}`)
   try {
     const answer = (
@@ -99,7 +108,9 @@ export async function promptForCommandApproval(
         approval.risks.some((risk) => risk.code === 'your-browser')
           ? '  Allow it for this conversation? [y/N] '
           : tool
-            ? '  Allow this call once? [y/N] '
+            ? always
+              ? '  Allow this call once? [y/N/a] '
+              : '  Allow this call once? [y/N] '
             : always
               ? '  Allow this command once? [y/N/a] '
               : '  Allow this command once? [y/N] ',
@@ -126,7 +137,10 @@ export async function respondToCommandApproval(
     await client.post(
       apiPath('shell-approvals', approval.id),
       decision === 'always'
-        ? { decision: 'allow', remember: { prefix: approval.suggestedRule ?? '' } }
+        ? {
+            decision: 'allow',
+            remember: approval.mcpTool ? { tool: true } : { prefix: approval.suggestedRule ?? '' },
+          }
         : { decision },
     )
   } catch (error) {

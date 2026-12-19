@@ -57,6 +57,8 @@ export type McpApprovalGate = (request: {
   toolCallId: string
   command: string
   tool: string
+  /** The tool's server and its name there, which Always sets to ask no more. */
+  mcpTool: { serverId: string; name: string }
   /** Ends the wait: the turn stopped, or the worker that asked is gone. */
   signal?: AbortSignal
 }) => BashApprovalHandle
@@ -125,13 +127,16 @@ export async function resolveMcpForTurn(
         signal && options?.signal
           ? AbortSignal.any([signal, options.signal])
           : (options?.signal ?? signal)
-      if (tool.ask) {
+      // Asked at each call, not as the turn began: Always on an earlier call of this turn, or a
+      // change under Setup → Tools, holds from the next call on.
+      if (toolAsks(askChoices(db, authToken, server.id), toolName)) {
         // It sends or changes something outside: the operator approves this one call first.
         if (!gate) throw new Error(`${tool.toolName} needs the operator's approval first`)
         const handle = gate({
           toolCallId: options?.toolCallId ?? tool.toolName,
           command: toolCallSummary(toolName, args),
           tool: `${server.name} · ${toolName}`,
+          mcpTool: { serverId: server.id, name: toolName },
           ...(callSignal ? { signal: callSignal } : {}),
         })
         options?.onApproval?.(handle.approval)
@@ -139,7 +144,7 @@ export async function resolveMcpForTurn(
         if (handle.approval.status === 'pending') options?.onApproval?.(settled)
         if (settled.status !== 'allowed') {
           throw new Error(
-            `${tool.toolName} was not approved, so nothing was sent. In a turn nobody is watching (a schedule, a teammate's message, Telegram), ask the operator in a conversation instead.`,
+            `${tool.toolName} was not approved, so nothing was sent. In a turn nobody is watching (a schedule, a teammate's message, a follow-up the operator queued, the end of something you started), ask the operator in a conversation instead.`,
           )
         }
         callSignal?.throwIfAborted()

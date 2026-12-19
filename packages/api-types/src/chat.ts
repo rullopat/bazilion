@@ -32,8 +32,11 @@ export interface ChatRequest {
 
 export interface CommandApprovalDecisionRequest {
   decision: 'allow' | 'deny'
-  /** With `allow`: allow commands of this Agent that start with this prefix from now on. */
-  remember?: { prefix: string }
+  /**
+   * With `allow`, from now on: this Agent's commands that start with `prefix` run without asking,
+   * or (`tool`) the approval's MCP tool asks no more, for every Agent.
+   */
+  remember?: { prefix: string } | { tool: true }
 }
 
 export interface CommandApprovalDecisionResponse {

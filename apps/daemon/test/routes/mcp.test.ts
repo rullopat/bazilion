@@ -1,8 +1,9 @@
+import { randomUUID } from 'node:crypto'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import type { McpServer } from '@bazilion/api-types'
+import type { CommandApproval, McpServer } from '@bazilion/api-types'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { mcpHttpFixture } from '../fixtures/mcp-http.ts'
 
@@ -273,4 +274,64 @@ test('a tool that asks first runs only once the operator allows it', async () =>
     allowed?.host.invoke(server.id, 'foo', {}, { signal: AbortSignal.abort() }),
   ).rejects.toThrow()
   expect(f.requests.slice(before).map((request) => request.method)).not.toContain('tools/call')
+})
+
+test('Always on an approval: the tool asks no more, from the same turn’s next call on', async () => {
+  const { server } = await httpServer()
+  // A choice for a tool the server does not list yet stays as it was.
+  await patch(server.id, { ask: { foo: true, later_tool: true } })
+  const { getCtx } = await import('../../src/lib/ctx.ts')
+  const { resolveMcpForTurn } = await import('../../src/lib/mcp/resolve.ts')
+  const { commandApprovalRegistry } = await import('../../src/lib/bash-approval.ts')
+  const { shellApprovalsRouter } = await import('../../src/routes/shell-approvals.ts')
+  const { askChoices } = await import('../../src/lib/mcp/settings.ts')
+  const ctx = getCtx()
+  const asked: string[] = []
+  const mcp = await resolveMcpForTurn(ctx.db, ctx.authToken, undefined, (request) => {
+    asked.push(request.mcpTool.name)
+    return commandApprovalRegistry.begin({
+      id: randomUUID(),
+      turnId: 't',
+      toolCallId: request.toolCallId,
+      agentId: 'always-agent',
+      teamId: 'y',
+      command: request.command,
+      risks: [],
+      mode: 'interactive',
+      tool: request.tool,
+      mcpTool: request.mcpTool,
+    })
+  })
+  const decide = (id: string, body: unknown) =>
+    shellApprovalsRouter.request(`/${id}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    })
+
+  const first = mcp?.host.invoke(server.id, 'foo', {})
+  await vi.waitFor(() => expect(commandApprovalRegistry.list('always-agent')).toHaveLength(1))
+  const [pending] = commandApprovalRegistry.list('always-agent')
+  expect(pending?.mcpTool).toEqual({ serverId: server.id, name: 'foo' })
+  // Always is for an allowed tool, and takes nothing but the tool or a command's prefix.
+  expect(
+    (await decide(pending?.id ?? '', { decision: 'deny', remember: { tool: true } })).status,
+  ).toBe(400)
+  expect((await decide(pending?.id ?? '', { decision: 'allow', remember: 'tool' })).status).toBe(
+    400,
+  )
+  expect(askChoices(ctx.db, ctx.authToken, server.id)).toEqual({ foo: true, later_tool: true })
+
+  const res = await decide(pending?.id ?? '', { decision: 'allow', remember: { tool: true } })
+  expect(res.status).toBe(200)
+  expect(((await res.json()) as { approval: CommandApproval }).approval).toMatchObject({
+    status: 'allowed',
+    always: true,
+  })
+  await expect(first).resolves.toBeDefined()
+  expect(askChoices(ctx.db, ctx.authToken, server.id)).toEqual({ foo: false, later_tool: true })
+
+  // The same turn's next call goes out without asking.
+  await expect(mcp?.host.invoke(server.id, 'foo', {})).resolves.toBeDefined()
+  expect(asked).toEqual(['foo'])
 })

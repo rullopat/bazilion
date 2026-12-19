@@ -46,8 +46,8 @@ trust. Messages from other bots and from anonymous admins are ignored.
 
 Everyone on the list drives Agents with your rights: with `BAZILION_BASH_SANDBOX=off` their
 messages can run commands on the host as the daemon's user. Set it to `docker`, and
-`BAZILION_BASH_APPROVAL=ask` so Telegram turns deny flagged commands nobody answers (with
-`review`, the review model may still allow one), before you allow anyone else
+`BAZILION_BASH_APPROVAL=ask` so that a flagged command waits for you to allow it in its topic
+(with `review`, the review model may still allow one), before you allow anyone else
 ([coding environments](coding-environments.md), [security](security.md)).
 
 ## Service topic commands
@@ -105,12 +105,13 @@ with their numbers. Tap a button, or reply to the question's message with your o
 it asks you to do something, the message has **Done** and **Can't**. Cards can be answered on the
 web or in the CLI just as well; the first answer wins.
 
-A command that needs your approval in a chat you are watching, on the web or in a terminal (see
-[coding environments](coding-environments.md#dangerous-command-approval)) and is still waiting
-after half a minute is posted in the topic too, with **Allow once** and **Deny**, and for a single
-simple command **Always**, which also keeps a rule for its beginning (`git push`). Only the paired
-owner can use them. Once the command is decided, here, on the web or by timing out, the message
-says how.
+A command (see [coding environments](coding-environments.md#dangerous-command-approval)) or an
+[MCP tool](mcp.md#tools-that-ask-first) call that needs your approval is posted in the topic, with
+**Allow once** and **Deny**: at once when the turn answers a message from the topic, and after
+half a minute when it waits in a chat on the web or in a terminal. A single simple command also
+has **Always**, which keeps a rule for its beginning (`git push`), and an MCP tool **Always allow
+…**, after which the tool asks no more, for every Agent. Only the paired owner can use them. Once
+it is decided, here, on the web or by timing out, the message says how.
 
 Topic names follow the Team (`bazilion team topic-format set <team> '<template>'`, or the Team
 tab's Settings): without a template of its own, a topic is the Agent's name in the Default Team

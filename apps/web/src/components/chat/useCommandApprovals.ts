@@ -3,6 +3,7 @@
 
 import type {
   CommandApproval,
+  CommandApprovalDecisionRequest,
   CommandApprovalDecisionResponse,
   ListCommandApprovalsResponse,
 } from '@bazilion/api-types'
@@ -59,7 +60,7 @@ export function useCommandApprovals({
   async function decide(
     approval: CommandApproval,
     decision: 'allow' | 'deny',
-    remember?: { prefix: string },
+    remember?: CommandApprovalDecisionRequest['remember'],
   ) {
     if (approval.agentId !== agentId || approval.status !== 'pending') return
     setApprovalBusy((current) => ({ ...current, [approval.id]: true }))

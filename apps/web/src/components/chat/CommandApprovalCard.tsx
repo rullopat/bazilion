@@ -1,4 +1,4 @@
-import type { CommandApproval } from '@bazilion/api-types'
+import type { CommandApproval, CommandApprovalDecisionRequest } from '@bazilion/api-types'
 import { useState } from 'react'
 import { Button } from '../Button'
 import { TextField } from '../ui/form'
@@ -57,7 +57,7 @@ export function CommandApprovalCard({
   onDecision?: (
     approval: CommandApproval,
     decision: 'allow' | 'deny',
-    remember?: { prefix: string },
+    remember?: CommandApprovalDecisionRequest['remember'],
   ) => void
 }) {
   const pending = approval.status === 'pending'
@@ -127,6 +127,8 @@ export function CommandApprovalCard({
             {yourBrowser
               ? 'Deny keeps it in its own browser; Stop ends the whole turn.'
               : `Deny blocks only this ${approval.tool ? 'call' : 'command'}; Stop ends the whole turn.`}
+            {approval.mcpTool &&
+              ' Always allow stops this tool asking first, for every Agent; you can turn that back under Setup → Tools.'}
           </p>
           {error && (
             <p
@@ -152,10 +154,20 @@ export function CommandApprovalCard({
               >
                 {yourBrowser ? 'Allow' : 'Allow once'}
               </Button>
-              {approval.suggestedRule && (
-                <Button variant="ghost" disabled={busy} onClick={() => setRemembering(true)}>
-                  Always for this Agent…
+              {approval.mcpTool ? (
+                <Button
+                  variant="ghost"
+                  disabled={busy}
+                  onClick={() => onDecision(approval, 'allow', { tool: true })}
+                >
+                  Always allow this tool
                 </Button>
+              ) : (
+                approval.suggestedRule && (
+                  <Button variant="ghost" disabled={busy} onClick={() => setRemembering(true)}>
+                    Always for this Agent…
+                  </Button>
+                )
               )}
             </div>
           )}
@@ -189,9 +201,11 @@ export function CommandApprovalCard({
         <p role="status" className="mt-3 text-[0.84em] font-medium text-mocha">
           {yourBrowser
             ? BROWSER_OUTCOME[approval.status]
-            : approval.tool
-              ? TOOL_OUTCOME[approval.status]
-              : OUTCOME[approval.status]}
+            : approval.always
+              ? 'Allowed — and this tool no longer asks first, for every Agent.'
+              : approval.tool
+                ? TOOL_OUTCOME[approval.status]
+                : OUTCOME[approval.status]}
         </p>
       )}
     </section>

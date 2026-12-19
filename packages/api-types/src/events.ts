@@ -163,7 +163,11 @@ export interface CommandApproval {
    * arguments, not a shell command.
    */
   tool?: string
+  /** That MCP tool: its server and its name there, which Always sets to ask no more. */
+  mcpTool?: { serverId: string; name: string }
   status: CommandApprovalStatus
+  /** Allowed with Always: the MCP tool asks no more, for every Agent (Setup → Tools). */
+  always?: boolean
   /** Allowed without asking, by this rule of the Agent's (the prefix it matched). */
   rule?: string
   /** What the review model said, when one answered first (BAZILION_BASH_APPROVAL=review). */

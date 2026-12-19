@@ -140,6 +140,7 @@ export async function* runAgentTurn(turn: PreparedAgentTurn): AsyncGenerator<Cha
             ],
             mode: turn.bashApprovalMode,
             tool: request.tool,
+            mcpTool: request.mcpTool,
           },
           request.signal ?? turn.controller.signal,
         ),
@@ -197,7 +198,9 @@ export async function* runAgentTurn(turn: PreparedAgentTurn): AsyncGenerator<Cha
       // Not waited for: the mirror queues all of a frame's sends before it returns, so the
       // frames reach the topic in this order, a long reply's parts together.
       if (!helper)
-        void mirrorAgentTurnFrame(agentId, frame).catch((error) => {
+        void mirrorAgentTurnFrame(agentId, frame, {
+          fromTopic: turn.request.origin === 'telegram',
+        }).catch((error) => {
           console.warn(
             JSON.stringify({
               event: 'telegram_mirror_failed',

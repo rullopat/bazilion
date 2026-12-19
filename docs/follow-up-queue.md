@@ -3,7 +3,8 @@
 A message sent while an Agent is busy is not lost: it waits in the Agent's follow-up queue and runs
 as its own turn when the Agent is free, oldest first, in the conversation it was sent to. Follow-ups
 queued from the web or the CLI run without anyone watching: they cannot ask questions, and shell
-commands that need approval are denied. Telegram follow-ups ask their questions in their topic.
+commands that need approval are denied. Telegram follow-ups ask their questions, and the commands and tools that need approval,
+in their topic.
 
 ## Web
 

@@ -60,7 +60,7 @@ export type TurnRequest = {
       /** A foreground web or terminal chat that can answer ask_user. Queued follow-ups have none. */
       questionMode?: 'web' | 'tty'
     }
-  /** A Telegram message: its topic can answer ask_user. */
+  /** A Telegram message: its topic can answer ask_user and approvals. */
   | { origin: 'telegram' }
   /**
    * A scheduled trigger, an inbox wake or a wake (something the Agent started has an update),
@@ -110,7 +110,11 @@ export interface PreparedAgentTurn {
   repositoryInstructions: RepositoryInstructions
   /** The owner is there to answer `ask_user`: a foreground web/CLI chat or a Telegram message. */
   questions: boolean
-  /** Unattended origins auto-deny dangerous commands; that is their only difference. */
+  /**
+   * Whether a command or tool that asks first waits for the owner: in a foreground web or CLI chat
+   * and in a Telegram message's topic, which gets the approval at once. Other origins have nobody
+   * there to answer, and refuse it.
+   */
   bashApprovalMode: BashApprovalMode
   controller: AbortController
 }
@@ -188,7 +192,12 @@ export async function prepareAgentTurn(request: TurnRequest): Promise<PreparedAg
       questions:
         request.origin === 'telegram' ||
         (request.origin === 'http' && request.questionMode !== undefined),
-      bashApprovalMode: request.origin === 'http' ? request.bashApprovalMode : 'auto_deny',
+      bashApprovalMode:
+        request.origin === 'http'
+          ? request.bashApprovalMode
+          : request.origin === 'telegram'
+            ? 'interactive'
+            : 'auto_deny',
       controller,
     }
   } catch (error) {

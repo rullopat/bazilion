@@ -1,7 +1,9 @@
-// Commands waiting for approval, in Telegram. One that is still waiting after half a minute (the
-// operator has likely stepped away from the web chat) goes to the Agent's topic with Allow, Deny
-// and, for a single simple command, Always (a rule for its suggested prefix). Only the paired owner can decide; other allowed members are refused. Once it settles,
-// here or in the web UI or by timing out, the buttons are replaced by the outcome.
+// Commands and tools waiting for approval, in Telegram. One of a turn that answers a message from
+// the topic goes there at once; one of a web or CLI chat goes once it has waited half a minute
+// (the operator has likely stepped away). It has Allow, Deny and, for a single simple command or
+// an MCP tool, Always: a rule for the command's suggested prefix, or the tool asking no more. Only
+// the paired owner can decide; other allowed members are refused. Once it settles, here or in the
+// web UI or by timing out, the buttons are replaced by the outcome.
 
 import type { CommandApproval } from '@bazilion/api-types'
 import type { InlineKeyboardMarkup } from 'grammy/types'
@@ -10,6 +12,8 @@ import type { BazilionDb } from '../../core/db/client.ts'
 import { agentRepo, commandRuleRepo } from '../../core/index.ts'
 import * as acl from '../../core/repos/telegram-acl.ts'
 import { commandApprovalRegistry } from '../bash-approval.ts'
+import { getCtx } from '../ctx.ts'
+import { stopAsking } from '../mcp/settings.ts'
 import { telegramLive } from './live.ts'
 import { clip } from './markdown.ts'
 import { enqueueOutbound } from './outbound-queue.ts'
@@ -17,7 +21,7 @@ import { enqueueOutbound } from './outbound-queue.ts'
 /** How long a command waits in the web UI before it is also sent to Telegram. */
 export const APPROVAL_TELEGRAM_DELAY_MS = 30_000
 const CALLBACK = /^ba:([0-9a-f-]{36}):(a|d|r)$/
-/** Approvals answered with Always, and the prefix kept: their outcome line says so. */
+/** Approvals answered with Always, and what their outcome line says of it. */
 const remembered = new Map<string, string>()
 const COMMAND_CHARS = 1_500
 
@@ -44,11 +48,9 @@ function outcomeLine(approval: CommandApproval): string {
   }
   switch (approval.status) {
     case 'allowed': {
-      const prefix = remembered.get(approval.id)
+      const kept = remembered.get(approval.id)
       remembered.delete(approval.id)
-      return prefix
-        ? `Allowed, and from now on for commands that start with ${prefix}.`
-        : 'Allowed once.'
+      return kept ? `Allowed, and ${kept}.` : 'Allowed once.'
     }
     case 'denied':
       return 'Denied.'
@@ -88,16 +90,25 @@ export async function sendApprovalPrompt(approval: CommandApproval): Promise<boo
         { text: 'Allow once', callback_data: `ba:${approval.id}:a` },
         { text: 'Deny', callback_data: `ba:${approval.id}:d` },
       ],
-      ...(approval.suggestedRule
+      ...(approval.mcpTool
         ? [
             [
               {
-                text: `Always: ${clip(approval.suggestedRule, 40)}`,
+                text: `Always allow ${clip(approval.mcpTool.name, 40)}`,
                 callback_data: `ba:${approval.id}:r`,
               },
             ],
           ]
-        : []),
+        : approval.suggestedRule
+          ? [
+              [
+                {
+                  text: `Always: ${clip(approval.suggestedRule, 40)}`,
+                  callback_data: `ba:${approval.id}:r`,
+                },
+              ],
+            ]
+          : []),
     ],
   }
   const sent = await enqueueOutbound(live.chatId, () =>
@@ -145,19 +156,23 @@ export function decideFromTelegram(
   if (acl.get(db, userId)?.role !== 'owner') return 'Only the owner can decide on a command.'
   const pending = commandApprovalRegistry.get(approvalId)
   if (!pending) return 'That command is no longer waiting.'
-  let prefix: string | undefined
-  if (decision === 'always' && pending.suggestedRule && !pending.tool) {
-    prefix = checkRulePrefix(pending.suggestedRule, pending.command)
+  let kept: string | undefined
+  if (decision === 'always' && pending.mcpTool) {
+    // The tool asks no more, for every Agent: the same choice as under Setup → Tools.
+    stopAsking(db, getCtx().authToken, pending.mcpTool.serverId, pending.mcpTool.name)
+    kept = `${pending.mcpTool.name} no longer asks`
+  } else if (decision === 'always' && pending.suggestedRule && !pending.tool) {
+    const prefix = checkRulePrefix(pending.suggestedRule, pending.command)
     commandRuleRepo.add(db, pending.agentId, prefix)
-    remembered.set(approvalId, prefix)
+    kept = `from now on for commands that start with ${prefix}`
   }
+  if (kept) remembered.set(approvalId, kept)
   const settled = commandApprovalRegistry.respond(
     approvalId,
     decision === 'deny' ? 'deny' : 'allow',
+    { always: decision === 'always' && pending.mcpTool !== undefined },
   )
   if (!settled) return 'That command is no longer waiting.'
   if (settled.status !== 'allowed') return 'Denied.'
-  return prefix
-    ? `Allowed, and from now on for commands that start with ${prefix}.`
-    : 'Allowed once.'
+  return kept ? `Allowed, and ${kept}.` : 'Allowed once.'
 }
