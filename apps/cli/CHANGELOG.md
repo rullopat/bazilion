@@ -1,5 +1,13 @@
 # bazilion
 
+## 0.97.3
+
+### Patch Changes
+
+- [#247](https://github.com/rullopat/bazilion/pull/247) [`ebf2750`](https://github.com/rullopat/bazilion/commit/ebf2750e4e8bf0185c35cb8f3ac9ac4a4a240a73) Thanks [@rullopat](https://github.com/rullopat)! - Fixed: a model on a local server no longer needs its context window set by hand. Bazilion reads the window llama.cpp gives each request (its properties, also on a server of several models), where it looked for one llama.cpp's model listing does not state. LM Studio and Ollama say it once the model is loaded, so a turn on a model they have not loaded yet has the server load it first, as the turn's own request would, and reads the window then. The Models page loads nothing: such a model's row says its window comes from the server once a turn loads the model.
+
+- [#247](https://github.com/rullopat/bazilion/pull/247) [`ebf2750`](https://github.com/rullopat/bazilion/commit/ebf2750e4e8bf0185c35cb8f3ac9ac4a4a240a73) Thanks [@rullopat](https://github.com/rullopat)! - Fixed: a follow-up queued on the web or in the CLI refused every command or MCP tool that needed approval. It now waits for you, as in a chat. Its card shows in the open conversation, without a reload, and it is also in Attention, on your devices, and in the Agent's Telegram topic after half a minute. The open conversation now also shows the approvals of a turn started on Telegram, and drops a card once it is answered elsewhere or runs out.
+
 ## 0.97.2
 
 ### Patch Changes
