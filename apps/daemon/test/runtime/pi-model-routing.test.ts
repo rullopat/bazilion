@@ -7,6 +7,7 @@ import {
 import { compactionFor } from '../../src/runtime/pi/session.ts'
 import {
   createPiModel,
+  createPiModels,
   rememberLocalModelWindow,
   serverContextWindow,
   testProviderModel,
@@ -232,6 +233,54 @@ test('llama.cpp says the window it was started with, by id or alias', async () =
   }
 })
 
+test('llama.cpp says the window one request gets in /props, for the model asked', async () => {
+  const asked: string[] = []
+  mock = await startMockServer((request) => {
+    const url = new URL(request.url)
+    asked.push(`${url.pathname}${url.search}`)
+    // As llama-server says it: a slot's context in its generation settings, the model's trained
+    // one in the listing, which is not what a request gets.
+    if (url.pathname === '/props')
+      return Response.json({ default_generation_settings: { n_ctx: 1_048_576 }, total_slots: 1 })
+    if (url.pathname === '/v1/models')
+      return Response.json({ data: [{ id: 'Big-Model', meta: { n_ctx_train: 262_144 } }] })
+    return new Response('not found', { status: 404 })
+  })
+  const env = { LLAMACPP_URL: `${mock?.url}/v1` }
+  const { model } = await createPiModel({ providerName: 'llamacpp', modelId: 'Big-Model', env })
+  expect(model.contextWindow).toBe(1_048_576)
+  expect(asked).toEqual(['/props?model=Big-Model'])
+  // The Models page asks a server of several models not to load one for the asking.
+  expect(await serverContextWindow('llamacpp', 'Big-Model', env, { fresh: true })).toBe(1_048_576)
+  expect(asked.at(-1)).toBe('/props?model=Big-Model&autoload=false')
+})
+
+test('a llama.cpp server of several models loads the one a turn needs; the page loads none', async () => {
+  let loaded = false
+  mock = await startMockServer((request) => {
+    const url = new URL(request.url)
+    if (url.pathname === '/props') {
+      if (url.searchParams.get('model') !== 'coder') return new Response('no', { status: 400 })
+      // As the router does: it loads the model for the asking unless told not to.
+      if (url.searchParams.get('autoload') !== 'false') loaded = true
+      return loaded
+        ? Response.json({ default_generation_settings: { n_ctx: 65_536 } })
+        : Response.json({ error: { message: 'model is not loaded' } }, { status: 400 })
+    }
+    if (url.pathname === '/v1/models')
+      return Response.json({
+        data: [{ id: 'coder', status: { value: loaded ? 'loaded' : 'unloaded' } }],
+      })
+    return new Response('not found', { status: 404 })
+  })
+  const env = { LLAMACPP_URL: `${mock?.url}/v1` }
+  expect(await serverContextWindow('llamacpp', 'coder', env, { fresh: true })).toBe('not loaded')
+  expect(loaded).toBe(false)
+  const { model } = await createPiModel({ providerName: 'llamacpp', modelId: 'coder', env })
+  expect(loaded).toBe(true)
+  expect(model.contextWindow).toBe(65_536)
+})
+
 test('LM Studio says the window a model is loaded with', async () => {
   await serverListing('/api/v1/models', {
     models: [
@@ -246,11 +295,12 @@ test('LM Studio says the window a model is loaded with', async () => {
   const env = { LMSTUDIO_URL: `${mock?.url}/v1` }
   const loaded = await createPiModel({ providerName: 'lmstudio', modelId: 'qwen/qwen3-8b', env })
   expect(loaded.model.contextWindow).toBe(40_960)
-  // A model that is not loaded has no window yet; the most it could take is not it.
+  // A model that is not loaded has no window yet; the most it could take is not it. This stand-in
+  // does not load it when asked (as with loading on demand switched off).
   await expect(
     createPiModel({ providerName: 'lmstudio', modelId: 'idle-model', env }),
   ).rejects.toThrow(
-    /LM Studio did not say the context window of idle-model \(it does once the model is loaded\), and none is set for it\. Set it in Setup → Models, or run `bazilion provider window lmstudio:idle-model <tokens>`/,
+    /LM Studio did not load idle-model when asked, so it did not say its context window, and none is set for it\. Set it in Setup → Models, or run `bazilion provider window lmstudio:idle-model <tokens>`/,
   )
   const set = await createPiModel({
     providerName: 'lmstudio',
@@ -259,7 +309,67 @@ test('LM Studio says the window a model is loaded with', async () => {
     contextWindow: 16_384,
   })
   expect(set.model.contextWindow).toBe(16_384)
+  // A fallback is not loaded for its window, which would take the memory of the model in use.
+  const withFallback = await createPiModels(
+    { providerName: 'lmstudio', modelId: 'qwen/qwen3-8b', env },
+    { providerName: 'lmstudio', modelId: 'idle-model', env },
+  )
+  expect(withFallback.fallback).toBeUndefined()
+  expect(withFallback.fallbackProblem).toMatch(
+    /^LM Studio has not loaded idle-model, so it does not say its context window yet, and none is set for it/,
+  )
 })
+
+test.each([
+  ['lmstudio', 'LMSTUDIO_URL', '/api/v1/models'],
+  ['ollama', 'OLLAMA_URL', '/api/ps'],
+] as const)(
+  '%s loads a model a turn needs as its first request would, and says the window it got',
+  async (provider, setting, listing) => {
+    const requests: unknown[] = []
+    let loaded = false
+    mock = await startMockServer(async (request) => {
+      const url = new URL(request.url)
+      if (request.method === 'POST' && url.pathname === '/v1/chat/completions') {
+        requests.push(await request.json())
+        // Loaded with its own settings: a context smaller than the most the model takes.
+        loaded = true
+        return Response.json({ choices: [{ message: { role: 'assistant', content: '' } }] })
+      }
+      if (url.pathname !== listing) return new Response('not found', { status: 404 })
+      return provider === 'lmstudio'
+        ? Response.json({
+            models: [
+              {
+                key: 'gemma',
+                loaded_instances: loaded
+                  ? [{ id: 'gemma', config: { context_length: 8_192 } }]
+                  : [],
+                max_context_length: 262_144,
+              },
+            ],
+          })
+        : Response.json({
+            models: loaded
+              ? [{ name: 'gemma:latest', model: 'gemma:latest', context_length: 8_192 }]
+              : [],
+          })
+    })
+    const env = { [setting]: `${mock?.url}/v1` }
+    // The Models page loads nothing: it says the window comes once a turn loads the model.
+    expect(await serverContextWindow(provider, 'gemma', env, { fresh: true })).toBe('not loaded')
+    expect(requests).toEqual([])
+    const { model } = await createPiModel({ providerName: provider, modelId: 'gemma', env })
+    expect(model.contextWindow).toBe(8_192)
+    // One request for the model, as the turn's first would be, for a reply of one token.
+    expect(requests).toEqual([
+      { model: 'gemma', messages: [{ role: 'user', content: 'Hi' }], max_tokens: 1, stream: false },
+    ])
+    // Loaded, it is read and not loaded again.
+    await createPiModel({ providerName: provider, modelId: 'gemma', env })
+    expect(requests).toHaveLength(1)
+  },
+)
 
 test('Ollama says the window of a running model, with or without its tag', async () => {
   await serverListing('/api/ps', {
@@ -271,7 +381,7 @@ test('Ollama says the window of a running model, with or without its tag', async
     expect(model.contextWindow).toBe(32_768)
   }
   await expect(createPiModel({ providerName: 'ollama', modelId: 'llama4', env })).rejects.toThrow(
-    /Ollama did not say the context window of llama4/,
+    /Ollama did not load llama4 when asked, so it did not say its context window/,
   )
 })
 

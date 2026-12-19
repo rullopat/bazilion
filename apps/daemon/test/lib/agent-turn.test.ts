@@ -10,7 +10,7 @@ import { makeTestEnv, type TestEnv } from '../core/helpers.ts'
 import { seedRegisteredConversation } from '../fixtures/conversation.ts'
 
 // One rule for every origin: an unattended turn is prepared and run like chat, with the same
-// tools; only dangerous-command approval differs (auto-deny).
+// tools; only dangerous-command approval differs (auto-deny), and a queued follow-up waits for it.
 let env: TestEnv
 let agentId: string
 let spawned: Array<{ spec: AgentTurnWorkerSpec; hosts: AgentTurnSpawnOptions }>
@@ -140,6 +140,20 @@ test.each(['trigger', 'inbox'] as const)(
     expect(unattended.spec.bashApprovalMode).toBe('auto_deny')
   },
 )
+
+test('a follow-up queued from a chat waits for its approvals, and asks no questions', async () => {
+  const { enqueueUserInput, drainUserQueueHead } = await import('../../src/lib/user-queue.ts')
+  seedRegisteredConversation(env.db, env.paths, agentId)
+  await enqueueUserInput(agentId, { message: 'queued work', attachments: [] })
+  expect(await drainUserQueueHead(agentId)).toBe(true)
+  const call = spawned.at(-1)
+  if (!call) throw new Error('no worker was spawned')
+  // The owner queued it: a command or tool that asks first waits for them (the chat's card,
+  // Attention, Telegram) instead of being refused.
+  expect(call.spec.bashApprovalMode).toBe('interactive')
+  // Nobody streams it, so a question has nobody to answer it.
+  expect(() => call.hosts.questionHost?.ask({ questions: [] })).toThrow(/Nobody can answer/)
+})
 
 test('a provider that cannot serve the Agent is refused at admission, before any worker starts', async () => {
   // An admission refusal (HTTP 409, a failed queue item, inbox messages left unread for a retry),

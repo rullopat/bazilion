@@ -133,8 +133,9 @@ restarting) the pages ask every few seconds instead, and the stream is tried aga
 
 What another source adds to the open conversation (a teammate's message, Telegram, a schedule, a
 follow-up, the terminal, another tab) shows at once, also while that turn still runs, and is
-marked for a few seconds. If you were at the end you follow it; if you had scrolled up you stay
-where you are. Nothing you are writing changes: the draft
+marked for a few seconds. A command or tool such a turn wants approved shows its card here as
+it asks, and the card goes once it is answered elsewhere or runs out. If you were at the end you
+follow it; if you had scrolled up you stay where you are. Nothing you are writing changes: the draft
 and its attachments stay, and an open **Edit** holds what arrives until you send or cancel it;
 sending it then replaces nothing, the new messages show, and your text stays in the field.
 

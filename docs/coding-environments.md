@@ -157,9 +157,10 @@ a shell, uploads to remote hosts, `sudo` and environment dumps. The web chat sho
 [Telegram](telegram.md) topic, when it has one, with **Allow once** and **Deny**: at once when the
 turn answers a message from that topic, after half a minute otherwise; only the paired owner can
 use them, and the message shows the outcome once it is
-decided anywhere (a terminal chat whose command was decided elsewhere says so and goes on). An unanswered request is denied after five minutes. Turns with nobody to ask
-(schedules, inbox wakes, follow-ups queued on the web or in the CLI, piped CLI) deny flagged
-commands. Paths
+decided anywhere (a terminal chat whose command was decided elsewhere says so and goes on). A
+follow-up you queued waits too: its card shows in the open conversation, and in Attention. An
+unanswered request is denied after five minutes. Turns with nobody to ask (schedules, inbox wakes,
+piped CLI) deny flagged commands. Paths
 inside the Team (or under `/workspace` in Docker) count as local.
 
 **Always for this Agent** (on the card; `a` in a terminal chat; **Always** on Telegram) allows the

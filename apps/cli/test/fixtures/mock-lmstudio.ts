@@ -9,6 +9,11 @@ export interface MockLlm {
   setFallback(handler: MockHandler): void
   /** The window LM Studio says test-model is loaded with; null: it is not loaded. */
   setModelWindow(window: number | null): void
+  /**
+   * The window LM Studio loads test-model with for a request that names it while it is not loaded
+   * (its loading on demand); null, as at the start: it does not load it.
+   */
+  loadOnRequest(window: number | null): void
   reset(): void
   callCount(): number
   stop(): Promise<void>
@@ -207,11 +212,13 @@ export function startLmStudioMock(): Promise<MockLlm> {
   const queue: MockHandler[] = []
   let fallback: MockHandler = null
   let modelWindow: number | null = FIXTURE_WINDOW
+  let loadsWith: number | null = null
   let calls = 0
   const server = createServer((req, res) => {
     // A model listing consumes no queue item and never counts as a completion call.
     if (answerListing(req, res, [{ id: 'test-model', window: modelWindow }])) return
     calls++
+    modelWindow ??= loadsWith
     const item = queue.length > 0 ? queue.shift() : fallback
     if (!item) {
       res.writeHead(500, { 'content-type': 'text/plain' })
@@ -240,10 +247,14 @@ export function startLmStudioMock(): Promise<MockLlm> {
         setModelWindow(window) {
           modelWindow = window
         },
+        loadOnRequest(window) {
+          loadsWith = window
+        },
         reset() {
           queue.length = 0
           fallback = null
           modelWindow = FIXTURE_WINDOW
+          loadsWith = null
           calls = 0
         },
         callCount: () => calls,

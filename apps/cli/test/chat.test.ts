@@ -982,27 +982,43 @@ test('a turn runs on the window LM Studio says or one set by hand, and is refuse
   mock.push([reply('first')])
   expect((await server.cli(['agent', 'chat', agentId, '--message', 'hi'])).exitCode).toBe(0)
   expect(await windowNow()).toBe(65_536)
-
-  // Not loaded, and no window set: the turn is refused before any request, saying what to do.
-  mock.setModelWindow(null)
-  const refused = await server.cli(['agent', 'chat', agentId, '--message', 'again'])
-  expect(refused.exitCode).not.toBe(0)
-  expect(refused.stdout + refused.stderr).toContain(
-    'LM Studio did not say the context window of test-model (it does once the model is loaded), and none is set for it. Set it in Setup → Models, or run `bazilion provider window lmstudio:test-model <tokens>`.',
-  )
   expect(mock.callCount()).toBe(1)
 
-  const set = await server.cli(['provider', 'window', 'lmstudio:test-model', '24576'])
-  expect(set.stdout).toContain('lmstudio:test-model: 24,576 tokens (set by you)')
-  mock.push([reply('second')])
-  expect((await server.cli(['agent', 'chat', agentId, '--message', 'once more'])).exitCode).toBe(0)
-  expect(await windowNow()).toBe(24_576)
-  expect((await server.cli(['provider', 'window', 'lmstudio:test-model'])).stdout).toContain(
-    '24,576 tokens (set by you)',
+  // Not loaded: the turn has LM Studio load it with one request, as its first would (answered as
+  // any other), and runs on the window LM Studio loaded it with.
+  mock.setModelWindow(null)
+  mock.loadOnRequest(49_152)
+  mock.push([reply('loaded'), reply('second')])
+  const loaded = await server.cli(['agent', 'chat', agentId, '--message', 'again'])
+  expect(loaded.exitCode, loaded.stderr).toBe(0)
+  expect(loaded.stdout).toContain('second')
+  expect(await windowNow()).toBe(49_152)
+  expect(mock.callCount()).toBe(3)
+
+  // Not loaded when asked either, and no window set: the turn is refused before its own request,
+  // saying what to do.
+  mock.setModelWindow(null)
+  mock.loadOnRequest(null)
+  const refused = await server.cli(['agent', 'chat', agentId, '--message', 'once more'])
+  expect(refused.exitCode).not.toBe(0)
+  expect(refused.stdout + refused.stderr).toContain(
+    'LM Studio did not load test-model when asked, so it did not say its context window, and none is set for it. Set it in Setup → Models, or run `bazilion provider window lmstudio:test-model <tokens>`.',
   )
+  expect(mock.callCount()).toBe(4)
+
+  const set = await server.cli(['provider', 'window', 'lmstudio:test-model', '24576'])
+  expect(set.stdout).toContain(
+    'lmstudio:test-model: from the server, once a turn loads the model; 24,576 set for when it does not say',
+  )
+  // The request asking LM Studio to load it is answered, and it still says no window: the one set
+  // by hand is the turn's.
+  mock.push([reply('still not loaded'), reply('third')])
+  expect((await server.cli(['agent', 'chat', agentId, '--message', 'and again'])).exitCode).toBe(0)
+  expect(await windowNow()).toBe(24_576)
+  expect(mock.callCount()).toBe(6)
   expect(
     (await server.cli(['provider', 'window', 'lmstudio:test-model', '--clear'])).stdout,
-  ).toContain('not known, so turns on it are refused')
+  ).toContain('from the server, once a turn loads the model')
 })
 
 test('agent chat-compact summarizes the old head and keeps the recent tail', async () => {

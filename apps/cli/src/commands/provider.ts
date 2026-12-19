@@ -307,6 +307,8 @@ async function saveModels(provider: string, list: string): Promise<void> {
 
 /** A chat model's window and what says it. */
 export function windowText(window: ModelWindow): string {
+  if (window.source === 'when loaded')
+    return `from the server, once a turn loads the model${window.set ? `; ${window.set.toLocaleString('en-US')} set for when it does not say` : ''}`
   if (window.tokens === null)
     return 'not known, so turns on it are refused (set it with `provider window`)'
   const from =

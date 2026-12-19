@@ -33,14 +33,24 @@ export interface PiModelSpec {
   contextWindow?: number
 }
 
-/** How long a turn waits for a local server to say what window it loaded a model with. */
+/**
+ * How long a local server is given to say what window it loaded a model with. Having it load the
+ * model takes as long as the load: that waits on, and stopping the turn ends it.
+ */
 const LOCAL_WINDOW_TIMEOUT_MS = 2_000
 /** How long the daemon reuses a server's answer before asking again, and a server's silence. */
 const LOCAL_WINDOW_TTL_MS = 5 * 60 * 1000
 const LOCAL_WINDOW_MISS_TTL_MS = 60_000
 
-/** What local servers last answered, by `provider:model`; null when they did not say. */
-const serverWindows = new Map<string, { window: number | null; at: number }>()
+/**
+ * What a local server says of a model's window: the one it loaded the model with; `not loaded`
+ * while it has not loaded the model (a turn has it load the model, as the turn's first request
+ * would, and reads the window then); null when it does not say.
+ */
+export type ServerWindow = number | 'not loaded' | null
+
+/** What local servers last answered, by `provider:model`. */
+const serverWindows = new Map<string, { window: ServerWindow; at: number }>()
 /** The window each local model's latest turn was given, as the worker reported it. */
 const turnWindows = new Map<string, number>()
 
@@ -54,12 +64,17 @@ function serverRoot(baseUrl: string): string {
   return baseUrl.replace(/\/+$/, '').replace(/\/v1$/, '')
 }
 
-async function getJson(url: string, apiKey: string | undefined): Promise<unknown> {
+/** A GET of a local server's JSON; null for an error. `loading` waits as long as a load takes. */
+async function getJson(
+  url: string,
+  apiKey: string | undefined,
+  options: { loading?: boolean } = {},
+): Promise<unknown> {
   const headers: Record<string, string> = { accept: 'application/json' }
   if (apiKey) headers.authorization = `Bearer ${apiKey}`
   const res = await undiciFetch(url, {
     headers,
-    signal: AbortSignal.timeout(LOCAL_WINDOW_TIMEOUT_MS),
+    ...(options.loading ? {} : { signal: AbortSignal.timeout(LOCAL_WINDOW_TIMEOUT_MS) }),
   })
   return res.ok ? await res.json() : null
 }
@@ -70,6 +85,8 @@ interface LlamaCppListingEntry {
   meta?: { n_ctx?: unknown; n_context?: unknown }
   n_ctx?: unknown
   context_window?: unknown
+  /** A server that serves several models (router mode) says whether each is loaded. */
+  status?: { value?: unknown }
 }
 
 function llamaCppEntryWindow(entry: LlamaCppListingEntry | undefined): number | null {
@@ -82,11 +99,34 @@ function llamaCppEntryWindow(entry: LlamaCppListingEntry | undefined): number | 
   return null
 }
 
-/** llama.cpp: `meta.n_ctx` in its model listing, the window each request gets. */
-function llamaCppWindow(body: unknown, modelId: string): number | null {
+/**
+ * llama.cpp: the window one request gets, a slot's, in `/props`. `model` picks the model on a
+ * server that serves several (router mode), which loads it for the asking unless told not to
+ * (`autoload=false`), as the Models page does; one that serves one model leaves both unread.
+ * Failing that, its model listing: a model it lists as not loaded, or a window it states there.
+ */
+async function llamaCppWindow(
+  baseUrl: string,
+  apiKey: string | undefined,
+  modelId: string,
+  load: boolean,
+): Promise<ServerWindow> {
+  const query = `model=${encodeURIComponent(modelId)}${load ? '' : '&autoload=false'}`
+  const props = (await getJson(`${serverRoot(baseUrl)}/props?${query}`, apiKey, {
+    loading: load,
+  })) as { default_generation_settings?: { n_ctx?: unknown } } | null
+  const window = positive(props?.default_generation_settings?.n_ctx)
+  if (window) return window
+  return llamaCppListed(await getJson(`${baseUrl.replace(/\/+$/, '')}/models`, apiKey), modelId)
+}
+
+/** What llama.cpp's model listing says of a model: not loaded yet, or a window stated there. */
+function llamaCppListed(body: unknown, modelId: string): ServerWindow {
   const data = (body as { data?: LlamaCppListingEntry[] } | null)?.data
   if (!Array.isArray(data)) return null
   const exact = data.find((entry) => entry?.id === modelId || entry?.aliases?.includes(modelId))
+  const status = exact?.status?.value
+  if (typeof status === 'string' && status !== 'loaded') return 'not loaded'
   if (exact) return llamaCppEntryWindow(exact)
   // A server that serves one model reports it under its own id only sometimes; accept the
   // listing's only stated window when there is exactly one.
@@ -99,8 +139,11 @@ interface LmStudioModel {
   loaded_instances?: Array<{ id?: string; config?: { context_length?: unknown } }>
 }
 
-/** LM Studio: the context length an instance of the model is loaded with. */
-function lmStudioWindow(body: unknown, modelId: string): number | null {
+/**
+ * LM Studio: the context length an instance of the model is loaded with; a model it lists with no
+ * instance is not loaded yet (LM Studio loads it for the first request that names it).
+ */
+function lmStudioWindow(body: unknown, modelId: string): ServerWindow {
   const models = (body as { models?: LmStudioModel[] } | null)?.models
   if (!Array.isArray(models)) return null
   for (const model of models) {
@@ -110,7 +153,7 @@ function lmStudioWindow(body: unknown, modelId: string): number | null {
       (model?.key === modelId ? instances[0] : undefined)
     if (instance) return positive(instance.config?.context_length)
   }
-  return null
+  return models.some((model) => model?.key === modelId) ? 'not loaded' : null
 }
 
 /** An Ollama name with its tag: `qwen3` is `qwen3:latest`. */
@@ -118,8 +161,11 @@ function ollamaTagged(name: string): string {
   return name.slice(name.lastIndexOf('/') + 1).includes(':') ? name : `${name}:latest`
 }
 
-/** Ollama: the context length of the running model. */
-function ollamaWindow(body: unknown, modelId: string): number | null {
+/**
+ * Ollama: the context length of the running model; one that is not running is not loaded yet
+ * (Ollama loads it for the first request that names it, with the context its settings give).
+ */
+function ollamaWindow(body: unknown, modelId: string): ServerWindow {
   const models = (
     body as { models?: Array<{ name?: string; model?: string; context_length?: unknown }> } | null
   )?.models
@@ -130,24 +176,57 @@ function ollamaWindow(body: unknown, modelId: string): number | null {
       (model?.name && ollamaTagged(model.name) === wanted) ||
       (model?.model && ollamaTagged(model.model) === wanted),
   )
-  return running ? positive(running.context_length) : null
+  return running ? positive(running.context_length) : 'not loaded'
 }
 
-/** Ask a local server what window it loaded a model with; null when it does not say. */
+/**
+ * Have a local server load a model the way a turn's first request would: that request itself, for
+ * a reply of one token, through its OpenAI-compatible API. LM Studio and Ollama load the model for
+ * it with their own settings, the context included. It waits as long as the load takes.
+ */
+async function loadAsARequestWould(
+  baseUrl: string,
+  apiKey: string | undefined,
+  modelId: string,
+): Promise<void> {
+  const headers: Record<string, string> = { 'content-type': 'application/json' }
+  if (apiKey) headers.authorization = `Bearer ${apiKey}`
+  const res = await undiciFetch(`${baseUrl.replace(/\/+$/, '')}/chat/completions`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      model: modelId,
+      messages: [{ role: 'user', content: 'Hi' }],
+      max_tokens: 1,
+      stream: false,
+    }),
+  })
+  await res.arrayBuffer()
+}
+
+/**
+ * Ask a local server what window it loaded a model with. With `load` (a turn about to send the
+ * model its first request), a model it has not loaded yet is loaded first, as that request would
+ * have it, and the window it got is read then.
+ */
 async function askServerWindow(
   source: LocalWindowSource,
   baseUrl: string,
   apiKey: string | undefined,
   modelId: string,
-): Promise<number | null> {
+  options: { load?: boolean } = {},
+): Promise<ServerWindow> {
+  const load = options.load === true
   try {
-    if (source === 'llamacpp') {
-      return llamaCppWindow(await getJson(`${baseUrl.replace(/\/+$/, '')}/models`, apiKey), modelId)
-    }
-    if (source === 'lmstudio') {
-      return lmStudioWindow(await getJson(`${serverRoot(baseUrl)}/api/v1/models`, apiKey), modelId)
-    }
-    return ollamaWindow(await getJson(`${serverRoot(baseUrl)}/api/ps`, apiKey), modelId)
+    if (source === 'llamacpp') return await llamaCppWindow(baseUrl, apiKey, modelId, load)
+    const read = async () =>
+      source === 'lmstudio'
+        ? lmStudioWindow(await getJson(`${serverRoot(baseUrl)}/api/v1/models`, apiKey), modelId)
+        : ollamaWindow(await getJson(`${serverRoot(baseUrl)}/api/ps`, apiKey), modelId)
+    const said = await read()
+    if (said !== 'not loaded' || !load) return said
+    await loadAsARequestWould(baseUrl, apiKey, modelId)
+    return await read()
   } catch {
     return null
   }
@@ -162,14 +241,14 @@ export async function serverContextWindow(
   modelId: string,
   env: Readonly<Record<string, string | undefined>>,
   options: { fresh?: boolean } = {},
-): Promise<number | null> {
+): Promise<ServerWindow> {
   const source = findProvider(providerName)?.local?.window
   const baseUrl =
     providerEndpoint(providerName, env) ?? findProvider(providerName)?.endpoint?.fallback
   if (!source || !baseUrl) return null
   const key = `${providerName}:${modelId}`
   const hit = serverWindows.get(key)
-  const ttl = hit?.window === null ? LOCAL_WINDOW_MISS_TTL_MS : LOCAL_WINDOW_TTL_MS
+  const ttl = typeof hit?.window === 'number' ? LOCAL_WINDOW_TTL_MS : LOCAL_WINDOW_MISS_TTL_MS
   if (!options.fresh && hit && Date.now() - hit.at < ttl) return hit.window
   const window = await askServerWindow(source, baseUrl, providerApiKey(providerName, env), modelId)
   serverWindows.set(key, { window, at: Date.now() })
@@ -204,20 +283,34 @@ export function turnContextWindow(model: string, setting: number | null): number
     return null
   }
   if (findProvider(providerName)?.local) {
-    return turnWindows.get(model) ?? serverWindows.get(model)?.window ?? setting
+    const server = serverWindows.get(model)?.window
+    return turnWindows.get(model) ?? (typeof server === 'number' ? server : null) ?? setting
   }
   return catalogContextWindow(model) ?? setting
 }
 
 /** Why a turn cannot run on a model: nothing says its context window. */
-function unknownWindowError(providerName: string, modelId: string, local: boolean): Error {
+/**
+ * A turn refused for want of a window. `server` is what a local server said, and whether it was
+ * asked to load the model; absent for a model of a hosted provider's endpoint.
+ */
+function unknownWindowError(
+  providerName: string,
+  modelId: string,
+  server?: { said: ServerWindow; loadAsked: boolean },
+): Error {
   const provider = findProvider(providerName)
+  const name = provider?.displayName ?? providerName
   const model = `${providerName}:${modelId}`
-  const why = !local
-    ? `${modelId} is not in ${provider?.displayName ?? providerName}'s catalog, so its context window is unknown`
-    : provider?.local?.window === 'llamacpp'
-      ? `${provider.displayName} did not say the context window it was started with`
-      : `${provider?.displayName ?? providerName} did not say the context window of ${modelId} (it does once the model is loaded)`
+  const why = !server
+    ? `${modelId} is not in ${name}'s catalog, so its context window is unknown`
+    : server.said === 'not loaded'
+      ? server.loadAsked
+        ? `${name} did not load ${modelId} when asked, so it did not say its context window`
+        : `${name} has not loaded ${modelId}, so it does not say its context window yet`
+      : provider?.local?.window === 'llamacpp'
+        ? `${name} did not say the context window it was started with`
+        : `${name} did not say the context window of ${modelId}`
   return new Error(
     `${why}, and none is set for it. Set it in Setup → Models, or run \`bazilion provider window ${model} <tokens>\`.`,
   )
@@ -290,7 +383,9 @@ export async function createPiModels(
   })
   // A local server's models, by provider: registering one again replaces its list.
   const local = new Map<string, Model<Api>[]>()
-  const model = await resolveModel(runtime, spec, needsWindow, local)
+  // The turn's model is loaded for its window if its server has not loaded it, as the turn's first
+  // request would have it; a fallback, which may never be asked, is not.
+  const model = await resolveModel(runtime, spec, needsWindow, local, { load: needsWindow })
   if (!fallback) return { runtime, model }
   try {
     return { runtime, model, fallback: await resolveModel(runtime, fallback, true, local) }
@@ -331,6 +426,7 @@ async function resolveModel(
   spec: PiModelSpec,
   needsWindow: boolean,
   local: Map<string, Model<Api>[]>,
+  options: { load?: boolean } = {},
 ): Promise<Model<Api>> {
   const { providerName, modelId, env } = spec
   const piName = piProviderName(providerName)
@@ -341,13 +437,17 @@ async function resolveModel(
   if (provider?.local) {
     // A local server's model is not in Pi's catalog: the server says the window it loaded the
     // model with, or the value set by hand does.
-    const window =
-      (needsWindow && baseUrl
-        ? await askServerWindow(provider.local.window, baseUrl, apiKey, modelId)
-        : null) ??
-      spec.contextWindow ??
-      null
-    if (!window && needsWindow) throw unknownWindowError(providerName, modelId, true)
+    const said =
+      needsWindow && baseUrl
+        ? await askServerWindow(provider.local.window, baseUrl, apiKey, modelId, options)
+        : null
+    const window = (typeof said === 'number' ? said : null) ?? spec.contextWindow ?? null
+    if (!window && needsWindow) {
+      throw unknownWindowError(providerName, modelId, {
+        said,
+        loadAsked: options.load === true,
+      })
+    }
     const model = endpointModel(providerName, modelId, baseUrl ?? '', window)
     // Pi refuses a registered window of 0: the provider test's model, whose window is unknown,
     // goes to the provider's address unregistered.
@@ -384,7 +484,7 @@ async function resolveModel(
     )
   }
   const window = spec.contextWindow ?? null
-  if (!window && needsWindow) throw unknownWindowError(providerName, modelId, false)
+  if (!window && needsWindow) throw unknownWindowError(providerName, modelId)
   return endpointModel(providerName, modelId, baseUrl, window)
 }
 

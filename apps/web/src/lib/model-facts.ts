@@ -69,6 +69,8 @@ export function windowLine(window: ModelWindow): { text: string; missing: boolea
   if (window.source === 'server' && context) {
     return { text: `${context} context, from the server`, missing: false }
   }
+  if (window.source === 'when loaded')
+    return { text: 'Context window from the server, once a turn loads the model', missing: false }
   if (window.source === 'set' && context)
     return { text: `${context} context, set by you`, missing: false }
   return { text: 'Context window not known', missing: true }
