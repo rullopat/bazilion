@@ -43,11 +43,12 @@ export function requireTeam(
  * Open a Team workspace, capture its Git metadata and run `fn` inside that capture.
  *
  * The workspace is reached through an fd-pinned `ContextDirectory` (never a path), and everything is
- * released afterwards even when the work fails.
+ * released afterwards even when the work fails. `signal` stops it when whoever asked is gone.
  */
 export async function withRepository<T>(
   teamDir: string,
   fn: (captured: CapturedGit) => Promise<T>,
+  signal?: AbortSignal,
 ): Promise<T> {
   let directory: ContextDirectory
   try {
@@ -74,8 +75,10 @@ export async function withRepository<T>(
     }
     let captured: CapturedGit
     try {
-      captured = await captureRepositoryGit(root)
+      captured = await captureRepositoryGit(root, signal)
     } catch (error) {
+      // Whoever asked is gone: that says nothing about the repository.
+      if (signal?.aborted) throw error
       throw new ReviewUnavailableError(
         'unsupported_layout',
         error instanceof ContextReadError
@@ -110,17 +113,25 @@ export async function readTeamReview(
     limits?: ReviewLimits
     /** Also say which Agent last wrote each changed file. */
     authors?: boolean
+    /** Whoever asked going away, which stops the Git commands it runs. */
+    signal?: AbortSignal
   } = {},
 ): Promise<TeamReviewResponse> {
   const team = requireTeam(db, paths, teamId)
   let changes: RepositoryChanges
   try {
-    changes = await withRepository(team.path, async (captured) => {
-      const base = await resolveComparisonBase(captured, input.base ?? 'HEAD')
-      const identity = await readRepositoryIdentity(captured)
-      const listed = await listChanges(captured, base, identity, input.limits)
-      return input.patches ? attachPatches(captured, listed, input.limits, input.patchPath) : listed
-    })
+    changes = await withRepository(
+      team.path,
+      async (captured) => {
+        const base = await resolveComparisonBase(captured, input.base ?? 'HEAD')
+        const identity = await readRepositoryIdentity(captured)
+        const listed = await listChanges(captured, base, identity, input.limits)
+        return input.patches
+          ? attachPatches(captured, listed, input.limits, input.patchPath)
+          : listed
+      },
+      input.signal,
+    )
   } catch (error) {
     // A folder that is not a repository is a state of the Team, not a failed request: the
     // Changes view says so, and the browser logs no error each time an Agent is opened.

@@ -18,6 +18,7 @@ import {
   findRepositoryRoot,
 } from '../../src/lib/git/capture.ts'
 import { ContextDirectory, ContextReadError } from '../../src/lib/git/context-directory.ts'
+import { resolveComparisonBase } from '../../src/lib/git-review/identity.ts'
 import { runGit } from '../fixtures/git.ts'
 
 // Linux and macOS only: changes are not reviewed on Windows yet.
@@ -227,6 +228,36 @@ test.skipIf(process.platform === 'win32')(
     try {
       const found = findRepositoryRoot([directory])
       if (found) await expect(captureRepositoryGit(found)).rejects.toThrow(ContextReadError)
+    } finally {
+      directory.close()
+    }
+  },
+)
+
+test.skipIf(process.platform === 'win32')(
+  'a capture is stopped when whoever asked is gone, and never read as a missing ref',
+  async () => {
+    repo()
+    const directory = new ContextDirectory(root)
+    try {
+      const found = findRepositoryRoot([directory])
+      if (!found) throw new Error('fixture is not a repository')
+      // Gone before it starts: nothing is copied.
+      await expect(captureRepositoryGit(found, AbortSignal.abort())).rejects.toThrow('cancelled')
+      // Gone while it is read: every Git command after that is refused the same way, and the
+      // identity's reads, where a failure means "no such ref", say so instead.
+      const asking = new AbortController()
+      const captured = await captureRepositoryGit(found, asking.signal)
+      try {
+        expect((await captured.runGit(['rev-parse', 'HEAD'])).trim()).toMatch(/^[0-9a-f]{40}$/)
+        asking.abort()
+        await expect(captured.runGit(['status', '--porcelain'])).rejects.toThrow('cancelled')
+        await expect(resolveComparisonBase(captured, 'HEAD')).rejects.toBeInstanceOf(
+          ContextReadError,
+        )
+      } finally {
+        captured.cleanup()
+      }
     } finally {
       directory.close()
     }

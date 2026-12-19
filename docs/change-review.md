@@ -56,5 +56,7 @@ Git never searches for a repository above the Team directory.
 
 Refused rather than followed: a config that uses includes, filters or `core.worktree`, alternates,
 links that leave the Team (a Team registered with `--link` is fine), special files, linked worktree
-and submodule metadata, and sparse or split-index layouts. One inspection has 5 seconds, each Git
-command 1 MiB of output, and the metadata copy at most 64 MiB in 16,384 entries.
+and submodule metadata, and sparse or split-index layouts. Each Git command has 1 MiB of output,
+and the metadata copy at most 64 MiB in 16,384 entries. An inspection takes as long as the
+computer takes, however busy: none is cut short by a clock. One the page no longer waits for (it
+moved on, or was closed) is stopped, Git commands included.

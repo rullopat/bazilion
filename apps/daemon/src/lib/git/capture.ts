@@ -12,10 +12,6 @@ import { type ContextDirectory, ContextReadError } from './context-directory.ts'
 // it. Git reaches the read-only source through the captured directory (descriptor-pinned on
 // Linux). Scratch is discarded by `cleanup()`.
 
-/** Whole-inspection budget shared by capture and every subsequent read-only invocation. */
-const INSPECTION_BUDGET_MS = 5000
-/** Metadata copy sub-budget, so a huge tree cannot consume the whole inspection. */
-const METADATA_BUDGET_MS = 2500
 const METADATA_BYTES = 64 * 1024 * 1024
 const METADATA_ENTRIES = 16_384
 const METADATA_DEPTH = 32
@@ -51,14 +47,15 @@ export function findRepositoryRoot(ancestry: ContextDirectory[]): ContextDirecto
  * Capture a repository's Git metadata for read-only inspection.
  *
  * Throws `ContextReadError` for unsupported or unstable layouts; callers map that to their own
- * truthful unavailable state.
+ * truthful unavailable state. It takes as long as the computer takes, however busy: no clock cuts
+ * it short. `signal` is whoever asked going away (a page that moved on), which stops the copy and
+ * every Git command run through the capture, with `ContextReadError('cancelled')`.
  */
 export async function captureRepositoryGit(
   root: ContextDirectory,
-  budgetMs: number = INSPECTION_BUDGET_MS,
+  signal?: AbortSignal,
 ): Promise<CapturedGit> {
   const worktree = root.gitWorktreePath
-  const start = Date.now()
   let bytes = 0
   let count = 0
   const marker = root.entry('.git')
@@ -80,14 +77,14 @@ export async function captureRepositoryGit(
     cleaned = true
     rmSync(scratch, { recursive: true, force: true })
   }
-  const checkBudget = (): void => {
-    if (Date.now() - start >= budgetMs) throw new ContextReadError('git_timeout')
+  const stillWanted = (): void => {
+    if (signal?.aborted) throw new ContextReadError('cancelled')
   }
   try {
     const rawGit = (args: string[]): Promise<string> =>
       new Promise((resolve, reject) => {
         if (cleaned) throw new ContextReadError('unreadable')
-        checkBudget()
+        stillWanted()
         execFile(
           'git',
           args,
@@ -104,11 +101,14 @@ export async function captureRepositoryGit(
               GIT_OPTIONAL_LOCKS: '0',
               LC_ALL: 'C',
             },
-            timeout: Math.max(1, budgetMs - (Date.now() - start)),
+            ...(signal ? { signal } : {}),
             maxBuffer: RUN_MAX_BUFFER,
             encoding: 'utf8',
           },
-          (error, stdout) => (error ? reject(error) : resolve(stdout)),
+          (error, stdout) =>
+            error
+              ? reject(signal?.aborted ? new ContextReadError('cancelled') : error)
+              : resolve(stdout),
         )
       })
     // Fixed read-only prefix: private metadata, the captured worktree, no optional locks, and
@@ -209,8 +209,8 @@ export async function captureRepositoryGit(
     const copy = (source: ContextDirectory, destination: string, depth: number): void => {
       if (depth > METADATA_DEPTH) throw new ContextReadError('git_metadata_limit')
       for (const name of source.list()) {
-        if (++count > METADATA_ENTRIES || Date.now() - start > METADATA_BUDGET_MS)
-          throw new ContextReadError('git_metadata_limit')
+        stillWanted()
+        if (++count > METADATA_ENTRIES) throw new ContextReadError('git_metadata_limit')
         const entry = source.entry(name)
         if (!entry || entry.isSymbolicLink()) throw new ContextReadError('unsupported_git_metadata')
         if (name === 'alternates' || name === 'http-alternates')

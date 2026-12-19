@@ -127,6 +127,41 @@ posix('a single-file diff is fetched without paying for the rest', async () => {
   expect(other?.patch).toBeNull()
 })
 
+posix('a review takes as long as a busy computer takes: no clock cuts it short', async () => {
+  repo()
+  writeFileSync(join(teamDir(), 'app.txt'), 'one\ntwo\nthree\n')
+  // Each look at the clock finds ten more minutes gone, as on a computer far busier than any.
+  const real = Date.now()
+  let looks = 0
+  const clock = vi.spyOn(Date, 'now').mockImplementation(() => real + ++looks * 10 * 60_000)
+  try {
+    const response = await teamReviewRouter.request(
+      `/${env.teamId}/review?patches=1&path=${encodeURIComponent('app.txt')}`,
+    )
+    const body = (await response.json()) as RepositoryReviewResponse
+    expect(body.changes.changes).toEqual([
+      expect.objectContaining({ path: 'app.txt', patch: expect.stringContaining('+three') }),
+    ])
+  } finally {
+    clock.mockRestore()
+  }
+})
+
+posix('a review whose page has gone stops, and says nothing of it', async () => {
+  repo()
+  writeFileSync(join(teamDir(), 'app.txt'), 'one\ntwo\nthree\n')
+  const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+  try {
+    const response = await teamReviewRouter.request(`/${env.teamId}/review?patches=1`, {
+      signal: AbortSignal.abort(),
+    })
+    expect(await response.text()).toBe('')
+    expect(logged).not.toHaveBeenCalled()
+  } finally {
+    logged.mockRestore()
+  }
+})
+
 posix('an empty or over-long path parameter is refused', async () => {
   repo()
   const empty = await teamReviewRouter.request(`/${env.teamId}/review?patches=1&path=`)
