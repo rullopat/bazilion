@@ -21,13 +21,19 @@ teamReviewRouter.get('/:id/review', async (c) => {
   if (patchPath !== undefined && (patchPath.length === 0 || patchPath.length > 4096)) {
     return c.json({ error: 'Invalid path' }, 400)
   }
+  const signal = c.req.raw.signal
   const review = await readTeamReview(db, paths, c.req.param('id'), {
     ...(base === undefined ? {} : { base }),
     patches: c.req.query('patches') === '1',
     ...(patchPath === undefined ? {} : { patchPath }),
     authors: c.req.query('authors') === '1',
+    signal,
+  }).catch((error: unknown) => {
+    // The page asked for something else, or left: Git was stopped, and nobody reads an answer.
+    if (signal.aborted) return null
+    throw error
   })
-  return c.json(review)
+  return review ? c.json(review) : c.body(null)
 })
 
 const validNote = (note: unknown): note is string | undefined =>

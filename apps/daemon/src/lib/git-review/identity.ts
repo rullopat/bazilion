@@ -1,6 +1,7 @@
 import type { PinnedBase, RepositoryIdentity, ReviewIssueCode } from '@bazilion/api-types'
 import { DomainError } from '../../core/errors.ts'
 import type { CapturedGit } from '../git/capture.ts'
+import { ContextReadError } from '../git/context-directory.ts'
 import { isCommitOid, ReviewRefError, validateRefName } from './refs.ts'
 
 // Repository identity and comparison-base resolution for Git change review (BAZ-042).
@@ -73,7 +74,8 @@ export async function resolveComparisonBase(
 
 /**
  * Run a read-only command whose non-zero exit is a normal answer (an absent ref, a detached HEAD).
- * Resource failures are rethrown so a timeout or output overflow is never mistaken for "not found".
+ * An output overflow, or the capture's own refusal (its reader gone), is rethrown, never mistaken
+ * for "not found".
  */
 async function readOrNull(captured: CapturedGit, args: string[]): Promise<string | null> {
   try {
@@ -81,12 +83,9 @@ async function readOrNull(captured: CapturedGit, args: string[]): Promise<string
     const trimmed = output.trim()
     return trimmed.length === 0 ? null : trimmed
   } catch (error) {
+    if (error instanceof ContextReadError) throw error
     const code = (error as NodeJS.ErrnoException).code
-    if (
-      code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER' ||
-      code === 'ETIMEDOUT' ||
-      (error as { killed?: boolean }).killed
-    ) {
+    if (code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER' || (error as { killed?: boolean }).killed) {
       throw new ReviewBaseError('git_output_limit', 'Repository identity exceeds its bound.')
     }
     return null
