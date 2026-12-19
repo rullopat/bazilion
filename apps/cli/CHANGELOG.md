@@ -1,5 +1,11 @@
 # bazilion
 
+## 0.97.4
+
+### Patch Changes
+
+- [#249](https://github.com/rullopat/bazilion/pull/249) [`cd2c13f`](https://github.com/rullopat/bazilion/commit/cd2c13fb8c3a1820a43646481d06fce90b286f00) Thanks [@rullopat](https://github.com/rullopat)! - Fixed: on a busy computer, the Changes view could say "This repository layout is not supported (git_timeout)". Reading a repository had five seconds in all, and two and a half to copy its Git metadata, and ran out while the computer was busy, an Agent's work for instance. It now takes as long as the computer takes. A read the page no longer waits for, because it moved on or was closed, is stopped, Git commands included.
+
 ## 0.97.3
 
 ### Patch Changes
