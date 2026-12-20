@@ -220,8 +220,10 @@ async function runInteractiveBashDecision(
   const agent = resolvedAgent(agentId)
   const proofName = `approval-${decision}-proof.txt`
   const proofPath = join(agent.team.path, proofName)
+  // A rule cannot hold a `\`, so the simple command writes a Windows path with `/`, as Git Bash
+  // reads it too.
   const command = options.simple
-    ? riskyFixtureCommand(agent, '').split(' >/dev/null')[0]
+    ? riskyFixtureCommand(agent, '').split(' >/dev/null')[0]?.replaceAll('\\', '/')
     : riskyFixtureCommand(agent, `printf executed > ${proofName}`)
   mock.push([
     {
