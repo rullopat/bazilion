@@ -42,16 +42,17 @@ A tool that sends or changes something outside asks you before each call, as a r
 does: the conversation shows what it is about to do, with **Allow once**, **Deny** and **Always
 allow this tool**; it is posted in the Agent's [Telegram](telegram.md) topic too (at once when the
 turn answers a message from that topic, after 30 seconds otherwise), and it is listed in Attention;
-a terminal chat asks on stdin. A follow-up you queued waits for you the same way. In a turn nobody
+a terminal chat asks on stdin, and `bazilion approval list` and `allow` or `deny` answer it from
+any terminal. A follow-up you queued waits for you the same way. In a turn nobody
 can answer (a schedule, a teammate's message) it is refused, so nothing goes out unseen, and the
 Agent is told to ask you in a conversation. The daemon holds the call, so the Agent's MCP tool cannot
 skip it; an approval given after the turn or its worker has ended sends nothing. This is separate
 from `BAZILION_BASH_APPROVAL`, which only concerns shell commands.
 
-**Always allow this tool** (on the card; `a` in a terminal chat; **Always allow …** on Telegram)
-allows the call, and the tool asks no more, for every Agent, from its next call on, in the same
-turn too. It is the same choice as unticking the tool after **Test** below, where you tick it again
-to have it ask.
+**Always allow this tool** (on the card; `a` in a terminal chat; `bazilion approval allow <id>
+--always`; **Always allow …** on Telegram) allows the call, and the tool asks no more, for every
+Agent, from its next call on, in the same turn too. It is the same choice as unticking the tool
+after **Test** below, where you tick it again to have it ask.
 
 By default a tool asks when its name says it sends, posts, replies, shares, creates, updates,
 modifies, moves, renames, deletes, uploads, writes, adds or marks something (`send-mail`,

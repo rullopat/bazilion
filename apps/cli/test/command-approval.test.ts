@@ -7,6 +7,7 @@ import {
   promptForCommandApproval,
   respondToCommandApproval,
 } from '../src/commands/agent-chat.ts'
+import { allowRequest, approvalNamed } from '../src/commands/approval.ts'
 
 function pendingApproval(overrides: Partial<CommandApproval> = {}): CommandApproval {
   return {
@@ -198,5 +199,63 @@ describe('CLI shell-command approval', () => {
       message: 'hello',
       bashApprovalMode: 'auto_deny',
     })
+  })
+})
+
+describe('bazilion approval allow and deny', () => {
+  const waiting = [
+    pendingApproval({ id: '3f2a9c1e-0000-4000-8000-000000000001' }),
+    pendingApproval({ id: '3f2a9c1e-0000-4000-8000-000000000002' }),
+    pendingApproval({ id: '7b51d0aa-0000-4000-8000-000000000003' }),
+  ]
+
+  test('an approval is named by its id or the beginning of it, as long as only one begins so', () => {
+    expect(approvalNamed(waiting, '7b51').id).toBe('7b51d0aa-0000-4000-8000-000000000003')
+    expect(approvalNamed(waiting, ' 3f2a9c1e-0000-4000-8000-000000000002 ').id).toBe(
+      '3f2a9c1e-0000-4000-8000-000000000002',
+    )
+    expect(() => approvalNamed(waiting, '3f2a')).toThrow('3f2a begins 2 waiting approvals')
+    expect(() => approvalNamed(waiting, 'ffff')).toThrow(
+      'No approval ffff is waiting: it was decided elsewhere, or it expired',
+    )
+    expect(() => approvalNamed(waiting, '  ')).toThrow('Name an approval')
+  })
+
+  test('allow asks for once, or with Always for the suggested beginning, one given, or the tool', () => {
+    const simple = pendingApproval({ command: 'git push origin main', suggestedRule: 'git push' })
+    expect(allowRequest(simple, {})).toEqual({ decision: 'allow' })
+    expect(allowRequest(simple, { always: true })).toEqual({
+      decision: 'allow',
+      remember: { prefix: 'git push' },
+    })
+    expect(allowRequest(simple, { always: true, prefix: 'git push origin' })).toEqual({
+      decision: 'allow',
+      remember: { prefix: 'git push origin' },
+    })
+    expect(allowRequest(simple, { prefix: 'git' })).toEqual({
+      decision: 'allow',
+      remember: { prefix: 'git' },
+    })
+
+    const tool = pendingApproval({
+      tool: 'Mail · send_message',
+      mcpTool: { serverId: 'mail', name: 'send_message' },
+      command: '{"to":"sam@example.com"}',
+    })
+    expect(allowRequest(tool, {})).toEqual({ decision: 'allow' })
+    expect(allowRequest(tool, { always: true })).toEqual({
+      decision: 'allow',
+      remember: { tool: true },
+    })
+    expect(() => allowRequest(tool, { prefix: 'send' })).toThrow('--prefix is for a shell command')
+
+    // Joined to another command, or a call that is not an MCP tool's: once only.
+    expect(() => allowRequest(pendingApproval(), { always: true })).toThrow(
+      'This command can only be allowed once',
+    )
+    const yourChrome = pendingApproval({ tool: 'browser_use', command: 'your Chrome' })
+    expect(() => allowRequest(yourChrome, { always: true })).toThrow(
+      'This can only be allowed once',
+    )
   })
 })

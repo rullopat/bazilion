@@ -13,6 +13,7 @@ import {
   type SessionEvent,
 } from '@bazilion/api-types'
 import { defineCommand } from 'citty'
+import { approvalLines } from '../approval-lines.ts'
 import { type BazilionClient, createClient } from '../client.ts'
 import { agentArg, apiPath, loadAttachments, terminalSafe } from '../command-helpers.ts'
 import { exitCodeForError, printError } from '../errors.ts'
@@ -81,13 +82,7 @@ export async function promptForCommandApproval(
   // An MCP tool that sends or changes something outside asks the same way as a risky command.
   const tool = approval.tool
   prompt.write(tool ? '  [tool approval required]' : '  [shell command approval required]')
-  if (tool) prompt.write(`  tool: ${terminalSafe(tool)}`)
-  prompt.write(tool ? '  call:' : '  command:')
-  for (const line of approval.command.split('\n')) prompt.write(`    ${terminalSafe(line)}`)
-  prompt.write('  risks:')
-  for (const risk of approval.risks) {
-    prompt.write(`    - ${terminalSafe(risk.code)}: ${terminalSafe(risk.message)}`)
-  }
+  for (const line of approvalLines(approval)) prompt.write(`  ${line}`)
   // A single simple command can be allowed for good, for the beginning it suggests; an MCP tool,
   // so that it asks no more.
   const always = approval.mcpTool

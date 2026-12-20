@@ -199,17 +199,30 @@ function riskyFixtureCommand(agent: ReturnType<typeof resolvedAgent>, effect: st
   return `cat ${quoted} >/dev/null 2>&1; ${effect}`
 }
 
-async function runInteractiveBashDecision(decision: 'allow' | 'deny'): Promise<{
+/**
+ * A turn whose risky command waits for a decision. `answer` gives it (by default over HTTP, with
+ * `decision`); `simple` makes it one simple command, which Always can keep a rule for.
+ */
+async function runInteractiveBashDecision(
+  decision: 'allow' | 'deny',
+  options: {
+    answer?: (approval: CommandApproval, agentId: string) => Promise<void>
+    simple?: boolean
+  } = {},
+): Promise<{
   frames: ChatFrame[]
   approval: CommandApproval
   proofPath: string
+  agentId: string
 }> {
   await server.cli(['config', 'set', 'BAZILION_BASH_APPROVAL', 'ask'])
   const agentId = await spawnLmStudioAgent()
   const agent = resolvedAgent(agentId)
   const proofName = `approval-${decision}-proof.txt`
   const proofPath = join(agent.team.path, proofName)
-  const command = riskyFixtureCommand(agent, `printf executed > ${proofName}`)
+  const command = options.simple
+    ? riskyFixtureCommand(agent, '').split(' >/dev/null')[0]
+    : riskyFixtureCommand(agent, `printf executed > ${proofName}`)
   mock.push([
     {
       choices: [
@@ -271,6 +284,10 @@ async function runInteractiveBashDecision(decision: 'allow' | 'deny'): Promise<{
         frame.event.approval.status === 'pending'
       ) {
         approval = frame.event.approval
+        if (options.answer) {
+          await options.answer(approval, agentId)
+          continue
+        }
         const unauthenticated = await fetch(
           `${server.url}/api/shell-approvals?agentId=${encodeURIComponent(agentId)}`,
         )
@@ -308,8 +325,85 @@ async function runInteractiveBashDecision(decision: 'allow' | 'deny'): Promise<{
   }
   if (buffer.trim()) frames.push(JSON.parse(buffer) as ChatFrame)
   if (!approval) throw new Error('interactive turn did not request command approval')
-  return { frames, approval, proofPath }
+  return { frames, approval, proofPath, agentId }
 }
+
+/** Whether the turn's frames say the approval was settled with this status. */
+function settledAs(frames: ChatFrame[], approval: CommandApproval, status: string): boolean {
+  return frames.some(
+    (frame) =>
+      frame.kind === 'event' &&
+      frame.event.type === 'command_approval' &&
+      frame.event.approval.id === approval.id &&
+      frame.event.approval.status === status,
+  )
+}
+
+test('a waiting command is listed by `approval list` and allowed once by the beginning of its id', async () => {
+  const { frames, approval, proofPath } = await runInteractiveBashDecision('allow', {
+    async answer(pending, agentId) {
+      const short = pending.id.slice(0, 8)
+      const listed = await server.cli(['approval', 'list'])
+      expect(listed.exitCode).toBe(0)
+      expect(listed.stdout).toContain(`${short} · `)
+      expect(listed.stdout).toContain('· a shell command · expires ')
+      expect(listed.stdout).toContain('approval-allow-proof.txt')
+      expect(listed.stdout).toContain('risks:')
+      // Joined to another command, it can only be allowed once.
+      expect(listed.stdout).not.toContain('--always')
+      const json = await server.cli(['approval', 'list', '--agent', agentId, '--json'])
+      expect(JSON.parse(json.stdout)).toMatchObject([{ id: pending.id, status: 'pending' }])
+
+      const always = await server.cli(['approval', 'allow', short, '--always'])
+      expect(always.exitCode).not.toBe(0)
+      expect(always.stderr).toContain('can only be allowed once')
+
+      const allowed = await server.cli(['approval', 'allow', short])
+      expect(allowed.stdout).toContain('Allowed once: it runs.')
+      const again = await server.cli(['approval', 'allow', short])
+      expect(again.exitCode).not.toBe(0)
+      expect(again.stderr).toContain(`No approval ${short} is waiting`)
+    },
+  })
+  expect(settledAs(frames, approval, 'allowed')).toBe(true)
+  expect(existsSync(proofPath)).toBe(true)
+  expect((await server.cli(['approval', 'list'])).stdout).toContain(
+    '(nothing waiting for approval)',
+  )
+})
+
+test('`approval deny` denies a waiting command, which never runs', async () => {
+  const { frames, approval, proofPath } = await runInteractiveBashDecision('deny', {
+    async answer(pending) {
+      const denied = await server.cli(['approval', 'deny', pending.id])
+      expect(denied.stdout).toContain('Denied: the Agent is told.')
+    },
+  })
+  expect(settledAs(frames, approval, 'denied')).toBe(true)
+  expect(existsSync(proofPath)).toBe(false)
+})
+
+test('`approval allow --always` keeps a rule for the beginning the approval suggests', async () => {
+  const { frames, approval, agentId } = await runInteractiveBashDecision('allow', {
+    simple: true,
+    async answer(pending) {
+      const listed = await server.cli(['approval', 'list'])
+      expect(listed.stdout).toContain(
+        `--always: from now on, this Agent's commands that start with "cat" run without asking`,
+      )
+      const other = await server.cli(['approval', 'allow', pending.id, '--prefix', 'rm'])
+      expect(other.exitCode).not.toBe(0)
+      expect(other.stderr).toContain('"rm" is not the beginning of this command')
+      const allowed = await server.cli(['approval', 'allow', pending.id, '--always'])
+      expect(allowed.stdout).toContain(
+        `Allowed, and from now on this Agent's commands that start with "cat" run without asking`,
+      )
+    },
+  })
+  expect(settledAs(frames, approval, 'allowed')).toBe(true)
+  const rules = await server.cli(['approval', 'rule', 'list', '--agent', agentId])
+  expect(rules.stdout).toMatch(/ cat$/m)
+})
 
 test('interactive HTTP chat pauses a risky command and an allow decision executes it once', async () => {
   const { frames, approval, proofPath } = await runInteractiveBashDecision('allow')
