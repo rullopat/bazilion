@@ -33,6 +33,12 @@ it stops. Saving a new token or group starts pairing over: the owner and the all
 forgotten. When Telegram migrates the group to a new chat id, **Reconnect** on the web page and
 `bazilion telegram reconnect` switch to it.
 
+While Telegram cannot be reached (the network is down, or Telegram is), the bot asks again every
+few seconds and carries on where it left off once Telegram answers: Telegram keeps the messages
+sent meanwhile for a day. Bazilion's log says why once, again only if the reason changes (such as
+`getaddrinfo ENOTFOUND api.telegram.org` for no network, or `Telegram answered 502: Bad Gateway`),
+and how long it lasted when updates come again.
+
 ## Who can use the bot
 
 The paired owner, plus the people the owner adds: `/allow <user id>` in Telegram, the **Allowed
