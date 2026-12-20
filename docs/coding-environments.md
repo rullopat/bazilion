@@ -158,12 +158,23 @@ a shell, uploads to remote hosts, `sudo` and environment dumps. The web chat sho
 turn answers a message from that topic, after half a minute otherwise; only the paired owner can
 use them, and the message shows the outcome once it is
 decided anywhere (a terminal chat whose command was decided elsewhere says so and goes on). A
-follow-up you queued waits too: its card shows in the open conversation, and in Attention. An
-unanswered request is denied after five minutes. Turns with nobody to ask (schedules, inbox wakes,
-piped CLI) deny flagged commands. Paths
-inside the Team (or under `/workspace` in Docker) count as local.
+follow-up you queued waits too: its card shows in the open conversation, and in Attention. From
+any terminal, `bazilion approval` lists what waits, of every Agent, and answers it:
 
-**Always for this Agent** (on the card; `a` in a terminal chat; **Always** on Telegram) allows the
+```sh
+bazilion approval list [--agent <agent>]     # the id's first 8 characters, the command, its risks
+bazilion approval allow <id>                 # once; the id or its beginning
+bazilion approval allow <id> --always        # and keep a rule (see below)
+bazilion approval allow <id> --prefix "git push origin"   # a rule for other words
+bazilion approval deny <id>
+```
+
+An unanswered request is denied after five minutes. Turns with nobody to ask (schedules, inbox
+wakes, piped CLI) deny flagged commands. Paths inside the Team (or under `/workspace` in Docker)
+count as local.
+
+**Always for this Agent** (on the card; `a` in a terminal chat; `--always` or `--prefix` with
+`bazilion approval allow`; **Always** on Telegram) allows the
 command and keeps a rule: from then on, that Agent's commands that start with the same words run
 without asking, in every kind of turn. The card offers the program and its subcommand (`git push`)
 and lets you change it. A rule applies only to a single simple command: one joined to another with
@@ -183,7 +194,7 @@ when nobody can answer. A model that cannot be reached, or whose answer cannot b
 command on. Without a review model chosen, `review` asks you.
 
 The classifier is a tripwire, not a sandbox: a determined command can get around it. Pending
-approvals are listed at `GET /api/shell-approvals?agentId=…` and answered with
+approvals are listed at `GET /api/shell-approvals[?agentId=…]` and answered with
 `POST /api/shell-approvals/:id` and `{"decision": "allow" | "deny"}`, plus
 `"remember": {"prefix": "git push"}` for a rule. Rules: `GET /api/command-rules[?agentId=]`,
 `DELETE /api/command-rules/:id`.

@@ -8,16 +8,16 @@ import { commandRuleRepo } from '../core/index.ts'
 import { commandApprovalRegistry } from '../lib/bash-approval.ts'
 import { getCtx } from '../lib/ctx.ts'
 import { stopAsking } from '../lib/mcp/settings.ts'
-import { jsonBody, newRouter } from './http.ts'
+import { jsonBody, newRouter, routeAgentRef } from './http.ts'
 
-/** Ephemeral shell-command approvals. */
+/** Ephemeral shell-command and MCP tool approvals. */
 export const shellApprovalsRouter = newRouter()
 
+/** Those waiting: of one Agent (id, prefix or name), or of every Agent. */
 shellApprovalsRouter.get('/', (c) => {
-  const agentId = c.req.query('agentId')?.trim()
-  if (!agentId) return c.json({ error: 'agentId query parameter is required' }, 400)
+  const ref = c.req.query('agentId')?.trim()
   const body: ListCommandApprovalsResponse = {
-    approvals: commandApprovalRegistry.list(agentId),
+    approvals: commandApprovalRegistry.list(ref ? routeAgentRef(ref).id : undefined),
   }
   return c.json(body)
 })
