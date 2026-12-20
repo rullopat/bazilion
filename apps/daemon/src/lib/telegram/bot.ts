@@ -12,7 +12,7 @@
 // message whose attachment was downloading is kept as held and taken up then (routing.ts).
 
 import type { TelegramPollingState } from '@bazilion/api-types'
-import { Bot, GrammyError } from 'grammy'
+import { Bot } from 'grammy'
 import type { Update } from 'grammy/types'
 import type { BazilionDb } from '../../core/db/client.ts'
 import { openConfig, type Paths, resolvePaths } from '../../core/index.ts'
@@ -27,6 +27,7 @@ import {
 } from './config.ts'
 import { setTelegramLive } from './live.ts'
 import { dropWaitingOutbound, OutboundDropped, outboundSent } from './outbound-queue.ts'
+import { failureCause, pollOutage } from './poll-log.ts'
 import {
   heldUpdates,
   type ReplyApi,
@@ -173,6 +174,7 @@ async function startInternal(db: BazilionDb, botToken: string, chatId: number): 
 async function pollLoop(handle: BotHandle, db: BazilionDb, initialOffset: number): Promise<void> {
   let offset = initialOffset
   const stopped = handle.stop.signal
+  const outage = pollOutage()
   while (!stopped.aborted) {
     let updates: Update[] = []
     // A silently dropped connection leaves the fetch hanging far past the long-poll window
@@ -180,6 +182,7 @@ async function pollLoop(handle: BotHandle, db: BazilionDb, initialOffset: number
     // turns it into an ordinary retry on the next iteration; stopping aborts it at once.
     const silent = AbortSignal.timeout(SILENT_CONNECTION_MS)
     const signal = AbortSignal.any([stopped, silent])
+    const asked = Date.now()
     try {
       updates = await handle.bot.api.getUpdates(
         {
@@ -193,23 +196,19 @@ async function pollLoop(handle: BotHandle, db: BazilionDb, initialOffset: number
       )
       handle.state.lastSuccessfulPollAt = Date.now()
       handle.state.error = null
+      // Telegram was there from the moment it was asked, however long it held the poll open.
+      const back = outage.answered(asked)
+      if (back) console.log(back)
     } catch (e) {
       if (stopped.aborted) break
-      const msg = errMsg(e)
-      handle.state.error = msg
-      if (silent.aborted) {
-        console.warn(
-          `telegram: getUpdates exceeded ${SILENT_CONNECTION_MS / 1000}s (connection likely dropped) — retrying`,
-        )
-        continue
-      }
-      // 409 conflicts are usually a stale webhook or another instance.
-      if (e instanceof GrammyError && e.error_code === 409) {
-        console.error('telegram: getUpdates 409 conflict (webhook or duplicate poller):', msg)
-      } else {
-        console.error('telegram: getUpdates failed:', msg)
-      }
-      await pause(GETUPDATES_RETRY_MS, stopped)
+      handle.state.error = errMsg(e)
+      const cause = silent.aborted
+        ? `no answer for ${SILENT_CONNECTION_MS / 1000} s, the connection likely dropped`
+        : failureCause(e, handle.bot.token)
+      const line = outage.failed(cause, asked)
+      if (line) console.error(line)
+      // A dropped connection is asked again at once; anything else after a pause.
+      if (!silent.aborted) await pause(GETUPDATES_RETRY_MS, stopped)
       continue
     }
 

@@ -4,6 +4,7 @@
 // their turn in the group's outbound queue: those still waiting go out when Bazilion stops, and
 // are dropped on a disconnect.
 
+import { HttpError } from 'grammy'
 import type { Update } from 'grammy/types'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { spawnAgent } from '../../src/core/agent/spawn.ts'
@@ -118,6 +119,7 @@ beforeEach(() => {
   vi.spyOn(console, 'error').mockImplementation(() => {})
 })
 afterEach(async () => {
+  vi.useRealTimers()
   await stopTelegramBot()
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
@@ -218,4 +220,42 @@ test('a slow download holds up no other topic, and a stop cuts it short without 
   expect(heldUpdates(env.db)).toEqual([])
   // It polls on from where the first bot left off.
   await vi.waitFor(() => expect(telegram.offsets.at(-1)).toBe(3))
+})
+
+test('a time without updates is logged once, with its reason and its end, not at every try', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+  // node-fetch's error names the request's URL, and with it the token, before the reason.
+  const unreachable = (): HttpError =>
+    new HttpError(
+      "Network request for 'getUpdates' failed!",
+      Object.assign(
+        new Error(
+          'request to https://api.telegram.org/bot123456:stand-in/getUpdates failed, reason: getaddrinfo ENOTFOUND api.telegram.org',
+        ),
+        { code: 'ENOTFOUND' },
+      ),
+    )
+  let tries = 0
+  telegram.getUpdates = async (params, signal) => {
+    tries += 1
+    if (tries <= 12) throw unreachable()
+    return tries === 13 ? [] : longPoll(params, signal)
+  }
+  await maybeStartTelegramBot(env.db, PASSWORD)
+  // A try every 5 s: twelve that fail, a minute in all, then one Telegram answers.
+  for (let i = 0; i < 100 && tries < 14; i++) await vi.advanceTimersByTimeAsync(1_000)
+  expect(tries).toBe(14)
+
+  const lines = (spy: unknown): string[] =>
+    vi
+      .mocked(spy as (...args: unknown[]) => void)
+      .mock.calls.map((call) => call.map(String).join(' '))
+  const about = (spy: unknown): string[] => lines(spy).filter((line) => line.includes('updates'))
+  expect(about(console.error)).toEqual([
+    'telegram: no updates from Telegram (getaddrinfo ENOTFOUND api.telegram.org); trying again, and saying here when they come',
+  ])
+  expect(about(console.warn)).toEqual([])
+  expect(about(console.log)).toEqual(['telegram: updates come again, after 1 min without them'])
+  const all = [...lines(console.log), ...lines(console.warn), ...lines(console.error)]
+  expect(all.join('\n')).not.toContain('123456:stand-in')
 })
