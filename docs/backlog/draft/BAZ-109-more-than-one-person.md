@@ -10,9 +10,8 @@ release: later
 
 ## Outcome
 
-Asked for on 2026-11-29: "At the moment Bazilion is very personal, it cannot really be used by a
-team (for example, me and my wife for something related to our company)." Two or more people
-work with the same Agents, each known by name, each seeing what is theirs to see.
+Bazilion is very personal: it cannot really be used by a few people together, such as a small team.
+Two or more people work with the same Agents, each known by name, each seeing what is theirs to see.
 
 ## Today
 

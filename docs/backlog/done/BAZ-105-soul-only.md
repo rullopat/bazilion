@@ -11,13 +11,12 @@ release: v0.67.0
 
 ## Outcome
 
-Asked for on 2026-11-28: "make it part of 0.67.0 to remove both TOOLS.md and AGENTS.md". Both
-were in every Agent's instructions on every turn, about 3,900 characters. In the owner's 16
-Agents neither had ever changed, apart from the role put at the top of AGENTS.md. Their text
-repeated SOUL.md and the instructions Bazilion writes, TOOLS.md was a placeholder, and nothing
-told an Agent to write to either. An Agent's home now has SOUL.md (who it is and how it works:
-its role, personality, boundaries and rules) and IDENTITY.md. A project's `AGENTS.md` in the Team
-workspace is read as before.
+0.67.0 removes both TOOLS.md and AGENTS.md. Both were in every Agent's instructions on every turn,
+about 3,900 characters. In use, neither changed, apart from the role put at the top of AGENTS.md.
+Their text repeated SOUL.md and the instructions Bazilion writes, TOOLS.md was a placeholder, and
+nothing told an Agent to write to either. An Agent's home now has SOUL.md (who it is and how it
+works: its role, personality, boundaries and rules) and IDENTITY.md. A project's `AGENTS.md` in the
+Team workspace is read as before.
 
 ## As built
 

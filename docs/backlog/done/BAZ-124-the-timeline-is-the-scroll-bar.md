@@ -11,9 +11,9 @@ release: v0.84.0
 
 ## Outcome
 
-Asked on 2026-12-07, after 0.83.1: "we have the usual scrollbar plus the timeline that looks
-like a scrollbar but isn't. Is it possible to have just one?" One bar beside a conversation:
-the timeline, which now does what a scroll bar does. Put in 0.84.0 the same day.
+After 0.83.1 a conversation had the usual scroll bar and, beside it, the timeline, which looked
+like a scroll bar but was not. Now one bar is beside a conversation: the timeline, which does
+what a scroll bar does. Put in 0.84.0 on 2026-12-07.
 
 ## As built
 

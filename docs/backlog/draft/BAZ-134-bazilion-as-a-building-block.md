@@ -10,11 +10,10 @@ release: later
 
 ## Outcome
 
-Asked for on 2026-12-08: "the license will be always MIT, what I want is not to resell Bazilion
-but that it's structured in a way that can be put together, expanded and connected to probably
-other custom software (for centralization for example, or just integration with other software)
-for selling custom solutions to customers." It started from libghostty: a core that other
-software builds on.
+The license stays MIT. The aim is not to resell Bazilion but to structure it so that it can be put
+together, extended and connected to other custom software (for centralization, say, or just
+integration with other software), so that custom solutions for customers can be built on it. It
+started from libghostty: a core that other software builds on.
 
 A custom solution is then a Bazilion as it ships, plus:
 - a package of Agents, skills, connections and views made for the customer;
@@ -55,5 +54,5 @@ tailnet reach a Bazilion.
 
 ## To decide
 
-- The order. The table is my suggestion; all of it is additive and fits 1.x.
+- The order. The table is a suggestion; all of it is additive and fits 1.x.
 - Whether a solution may restyle the web UI with the customer's name and colours.

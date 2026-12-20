@@ -11,10 +11,10 @@ release: v0.67.0
 
 ## Outcome
 
-Asked for on 2026-11-28 for 0.67.0. Since 0.66.0 a command's output reaches the turn, and Pi's
-file for a long output, with secrets taken out. A background job's output did not: the command
-wrote straight to `agents/<id>/jobs/<job-id>/output.log`, so a key it printed stayed in the
-home in plain text. Now the log never holds the values a turn takes out.
+Since 0.66.0 a command's output reaches the turn, and Pi's file for a long output, with secrets
+taken out. A background job's output did not: the command wrote straight to
+`agents/<id>/jobs/<job-id>/output.log`, so a key it printed stayed in the home in plain text. Now
+the log never holds the values a turn takes out.
 
 ## As built
 

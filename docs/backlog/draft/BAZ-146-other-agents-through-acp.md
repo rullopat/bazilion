@@ -10,9 +10,8 @@ release: later
 
 ## Outcome
 
-Asked for on 2026-12-18: "I would like to introduce ACP (agent client protocol) to be able to
-have a bidi direction with other agents (like pi, claude code, codex, etc.) but I think it will be
-after version 1.0 for sure".
+ACP, the Agent Client Protocol, would let Bazilion work both ways with other agents, such as Pi,
+Claude Code and Codex. It comes after 1.0.
 
 ACP is a JSON-RPC protocol between a client and a coding agent that the client starts as a child
 process. The client is usually an editor. Claude Code, Codex and Pi only ever take the agent's

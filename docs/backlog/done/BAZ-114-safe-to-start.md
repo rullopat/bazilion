@@ -11,10 +11,9 @@ release: v0.69.0
 
 ## Outcome
 
-From the 1.0 epic ([BAZ-112](../draft/BAZ-112-bazilion-1-0.md), item 2), asked for on 2026-11-30
-as "what is planned for 0.69.0". A new installation used to run its Agents' commands on the
-host without having said so. Now it is asked, and a page says what Bazilion protects and what it
-does not.
+From the 1.0 epic ([BAZ-112](../draft/BAZ-112-bazilion-1-0.md), item 2), planned for 0.69.0. A new
+installation used to run its Agents' commands on the host without having said so. Now it is asked,
+and a page says what Bazilion protects and what it does not.
 
 ## As built
 
@@ -36,7 +35,7 @@ does not.
   the question: who can reach Bazilion, what the home holds, what an Agent can reach on the
   host and in Docker, what the approval modes are and are not, what to do after a leak.
 
-## Decided while building (not asked)
+## Decided while building
 
 - The question comes after the model works, not before: a first screen about Docker would lose
   people before they have seen anything.

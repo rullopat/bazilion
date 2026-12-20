@@ -40,7 +40,7 @@ function AboutYouPage() {
         name="About you"
         fieldLabel="About you"
         placeholder={
-          '# About me\n\nI am Pat. I run a small note-taking app, from Rome (CET).\n\n# How I like to work\n\nShort answers. Ask before spending money.'
+          '# About me\n\nI am Lena. I run a small note-taking app, from Lisbon (WET).\n\n# How I like to work\n\nShort answers. Ask before spending money.'
         }
         savedText="Saved. Agents read it from their next turn."
         source="about-you"

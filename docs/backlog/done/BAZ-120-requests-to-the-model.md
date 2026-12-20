@@ -11,11 +11,11 @@ release: v0.79.0
 
 ## Outcome
 
-Asked for on 2026-12-04, after issue #178 (the `schedule_add` description held the minute, so
-every turn's first request changed in its tools and the provider's prompt cache was lost: about
-70 s a turn on llama.cpp at 50–70k tokens, and the full input price on cloud providers): "a nice
-GUI that we would probably call developer / debug / advanced (maybe you decide?) where we can see
-in details how the prompt is sent to the inference engine."
+After issue #178 (the `schedule_add` description held the minute, so every turn's first request
+changed in its tools and the provider's prompt cache was lost: about 70 s a turn on llama.cpp at
+50–70k tokens, and the full input price on cloud providers), a view was needed that shows in
+detail how the prompt is sent to the inference engine, named something like developer, debug or
+advanced.
 
 ## As built
 
@@ -36,7 +36,7 @@ The fix for #178 itself (the time moves from the tools to each message) shipped 
   copy or download). `bazilion conversation requests list|show|rm`.
 - Backups leave `agents/*/requests` out.
 
-## Decided (not asked)
+## Decided
 
 - The name: **Developer tools**, as Chrome and macOS call such views; "debug" suggests something
   broken and "advanced" says nothing about what is inside.

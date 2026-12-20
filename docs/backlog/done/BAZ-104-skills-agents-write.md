@@ -11,11 +11,11 @@ release: v0.70.0
 
 ## Outcome
 
-The replacement for reviewed learning (BAZ-103), asked for on 2026-11-28: "a proper substitute,
-probably a SKILL generator that will be automatically used by the agents at the next turn".
-When an Agent works out how to do something that will come back (a deploy, a report, an API's
-quirks), it writes that down as a skill, and its next turns have it, without a review to switch
-on or a proposal to wait for. From the 1.0 epic ([BAZ-112](../draft/BAZ-112-bazilion-1-0.md)).
+The replacement for reviewed learning (BAZ-103): skills that Agents write themselves and use
+from their next turn on. When an Agent works out how to do something that will come back (a
+deploy, a report, an API's quirks), it writes that down as a skill, and its next turns have it,
+without a review to switch on or a proposal to wait for. From the 1.0 epic
+([BAZ-112](../draft/BAZ-112-bazilion-1-0.md)).
 
 ## As built
 
@@ -24,11 +24,11 @@ on or a proposal to wait for. From the 1.0 epic ([BAZ-112](../draft/BAZ-112-bazi
   instructions hold it. The same call with the same name rewrites it whole.
 - **When:** the prompt says to write one on your word ("remember how to do this"), or after
   getting something to work that will come back; not for facts, rules or one-off tasks.
-- **Whose:** its author's alone (decided 2026-11-30: "most of the times should be a skill for
-  the agent that created it"). You attach it to another Agent as any skill; templates that take
-  all skills leave it out. An Agent changes only skills it wrote, until you give one to another
-  Agent or a template: then it is yours to change. It cannot take a name that a skill has or
-  that another Agent or a template still points at.
+- **Whose:** its author's alone (decided 2026-11-30: most skills serve the Agent that wrote them).
+  You attach it to another Agent as any skill; templates that take all skills leave it out. An Agent
+  changes only skills it wrote, until you give one to another Agent or a template: then it is yours
+  to change. It cannot take a name that a skill has or that another Agent or a template still points
+  at.
 - **The scan** imported skills get: a skill with findings is not saved, and the Agent is told
   which lines.
 - **What you see:** **Wrote the skill** in the conversation; under Manage → Skills the chip
@@ -36,7 +36,7 @@ on or a proposal to wait for. From the 1.0 epic ([BAZ-112](../draft/BAZ-112-bazi
   author marked in every Agent's Skills sheet. CLI: `bazilion skill list|show|set|rm`.
 - **Schema 7:** `skill_meta` says who wrote a skill and when ([skills](../../skills.md)).
 
-## Decided while building (not asked)
+## Decided while building
 
 - One `SKILL.md` of plain text and no scripts: a script written by a misled Agent would run for
   whoever you attach the skill to.
@@ -54,7 +54,7 @@ on or a proposal to wait for. From the 1.0 epic ([BAZ-112](../draft/BAZ-112-bazi
 
 ## Not done
 
-Sharing a skill with every Agent, left for after 1.0 (2026-11-30: "maybe we can do something
-about it later after release 1.0"). The sketch: a switch on the skill, **For every Agent**, that
-only you set, reaching Agents made later too; a shared skill changed by you alone; shared
-skills in the prompt by name and description, opened when a task calls for them.
+Sharing a skill with every Agent, left for after 1.0 (decided 2026-11-30). The sketch: a switch on
+the skill, **For every Agent**, that only you set, reaching Agents made later too; a shared skill
+changed by you alone; shared skills in the prompt by name and description, opened when a task calls
+for them.

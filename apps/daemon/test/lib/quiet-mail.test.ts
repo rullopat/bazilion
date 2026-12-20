@@ -37,7 +37,7 @@ beforeEach(() => {
   agentId = spawnAgent(env.db, env.paths, {
     profileId: 'test',
     teamId: env.teamId,
-    name: 'Markus',
+    name: 'Vera',
   }).id
   senderId = spawnAgent(env.db, env.paths, {
     profileId: 'test',

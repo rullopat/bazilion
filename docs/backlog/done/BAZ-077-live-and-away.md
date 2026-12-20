@@ -14,8 +14,7 @@ release: v0.55.0
 What an Agent waits on reaches the operator at once and wherever they are: the web UI is pushed
 changes instead of asking every few seconds, the browser can notify, a waiting command can be
 decided from Telegram, and a phone shows who waits first. Browser tests on CI catch what unit
-tests cannot. The embedded Pi moves to 1.6.0. Picked by the owner from the suggestions after
-0.54.0.
+tests cannot. The embedded Pi moves to 1.6.0. Picked from the suggestions after 0.54.0.
 
 ## Scope
 

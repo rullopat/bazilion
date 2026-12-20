@@ -207,7 +207,7 @@ describe('the first-run ritual waits for the human', () => {
   })
 
   test('the ritual skips what USER.md already says', () => {
-    env.db.raw.run("UPDATE teams SET user_md = '- **Name:** Patrizio' WHERE id = ?", [env.teamId])
+    env.db.raw.run("UPDATE teams SET user_md = '- **Name:** Nora' WHERE id = ?", [env.teamId])
     const prompt = buildSystemPrompt(resolveAgent(env.db, env.paths, researcher))
     expect(prompt).toContain('do not ask what it answers')
   })

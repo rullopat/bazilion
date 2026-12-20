@@ -11,12 +11,10 @@ release: v0.80.0
 
 ## Outcome
 
-Asked for on 2026-12-05, after typing beside a long conversation (Markus, about 1,700 messages)
-took over a tenth of a second a key: "a very thorough GUI performance test suite, that will test
-all the parts of the applications that can accumulate a huge amount of data / collections of
-objects to display, that will trigger a full re-render during interactions. After running this
-performance test suites, of course we should follow up and squeeze as most performance as
-possible."
+Typing beside a long conversation (about 1,700 messages) took over a tenth of a second a key.
+Needed: a thorough performance suite for the web UI, testing every part that can collect a large
+number of items to show and draw them all again during interactions, then the fixes that get the
+most out of it.
 
 ## As built
 

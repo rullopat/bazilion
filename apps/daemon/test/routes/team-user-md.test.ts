@@ -56,13 +56,13 @@ test('a save from an editor that is behind an Agent is refused, and nothing chan
   expect(await userMd()).toBe('')
 
   // The editor opened on the empty text; an Agent wrote meanwhile.
-  expect((await put({ userMd: 'Name: Pat' })).status).toBe(200)
-  const stale = await put({ userMd: 'Call me P.', expected: '' })
+  expect((await put({ userMd: 'Name: Lena' })).status).toBe(200)
+  const stale = await put({ userMd: 'Call me L.', expected: '' })
   expect(stale.status).toBe(409)
   expect(await stale.json()).toMatchObject({ code: 'user_md_changed' })
-  expect(await userMd()).toBe('Name: Pat')
+  expect(await userMd()).toBe('Name: Lena')
 
   // Starting from what is there, it saves; without `expected` (the CLI) it always does.
-  expect((await put({ userMd: 'Name: Pat. Call me P.', expected: 'Name: Pat' })).status).toBe(200)
+  expect((await put({ userMd: 'Name: Lena. Call me L.', expected: 'Name: Lena' })).status).toBe(200)
   expect((await put({ userMd: '' })).status).toBe(200)
 })

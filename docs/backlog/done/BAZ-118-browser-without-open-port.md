@@ -11,7 +11,7 @@ release: v0.71.0
 
 ## Outcome
 
-Found while writing the Security guide for 0.69.0, and asked for on 2026-11-30 with 0.71.0.
+Found while writing the Security guide for 0.69.0, and fixed in 0.71.0.
 Each Agent's Chrome was started with `--remote-debugging-port=0`: a port on this computer that
 answers anyone, hands out the browser's address at `/json/version` and with it its pages,
 cookies and logins. The guide told owners of a shared computer to switch the browser off.
@@ -33,7 +33,7 @@ cookies and logins. The guide told owners of a shared computer to switch the bro
 - The Security guide says what is true now, and what is left: the browser's proxy, and a
   browser of your own that you attach.
 
-## Decided while building (not asked)
+## Decided while building
 
 - A loopback port with a secret path, not a Unix socket: Playwright is known to take the
   first, and a socket path can be too long under a test home on macOS.

@@ -10,12 +10,11 @@ release: v0.89.0
 
 ## Outcome
 
-Asked for on 2026-12-09: "the ability to save agents and teams as template, so that in the future
-they can be reused starting from the same agent. It's basically a clone of the agent that becomes
-a template. It should probably have features to select / edit what you want into the template."
-The owner's answers: before 1.0, and schedules included. A Team saved as a template used to point
-each slot at the template its Agent started from, so what the Agent became (its files, skills,
-schedules) was lost; an Agent could not be saved as a template at all.
+Agents and Teams needed to be saved as templates, so that they can be reused later starting from the
+same Agent: a clone of the Agent that becomes a template, with a way to choose and edit what goes
+into it. Chosen: before 1.0, and schedules included. A Team saved as a template used to point each
+slot at the template its Agent started from, so what the Agent became (its files, skills, schedules)
+was lost; an Agent could not be saved as a template at all.
 
 ## Scope
 
@@ -31,10 +30,10 @@ schedules) was lost; an Agent could not be saved as a template at all.
 - **Templates hold more of an Agent**: a fallback model and a reasoning level on the Settings
   card, and a Schedules card (`bazilion agent-template schedule …`). An Agent spawned from a
   template starts with them.
-- **Save a Team as a template** (as changed in 0.89.1, at the owner's word): each Agent keeps
-  the template it came from unless the owner chooses a new one made from it, reviewed on the same
-  page; nothing is saved before **Save the Team template**, and then all of it or nothing
-  (`--new`). Every schedule shows its message and who set it.
+- **Save a Team as a template** (as changed in 0.89.1): each Agent keeps the template it came from
+  unless the owner chooses a new one made from it, reviewed on the same page; nothing is saved
+  before **Save the Team template**, and then all of it or nothing (`--new`). Every schedule shows
+  its message and who set it.
 - **Never copied**: conversations, memory, uploads, secrets, browser logins, Telegram.
 - Schema 17: `profiles.reasoning_level`, `profiles.fallback_model`, and `profile_triggers`.
 

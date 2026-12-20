@@ -11,9 +11,9 @@ release: v0.67.0
 
 ## Outcome
 
-Asked for on 2026-11-28 for 0.67.0, from the OpenClaw comparison (BAZ-093). An Agent finds what
-people say on X: an account's posts, reactions to news, what is being said now. It does this
-through xAI, with the xAI key already saved for Grok, so nothing new needs setting up.
+From the OpenClaw comparison (BAZ-093). An Agent finds what people say on X: an account's posts,
+reactions to news, what is being said now. It does this through xAI, with the xAI key already saved
+for Grok, so nothing new needs setting up.
 
 ## As built
 

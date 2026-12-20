@@ -141,8 +141,8 @@ test('pairing and the allowed users say who gets through', () => {
     addedAt: 0,
     ...more,
   })
-  const owner = user({ role: 'owner', label: 'Pat', username: 'pat_r' })
-  expect(allowedName(owner)).toBe('Pat')
+  const owner = user({ role: 'owner', label: 'Lena', username: 'lena_b' })
+  expect(allowedName(owner)).toBe('Lena')
   expect(allowedName(user({ username: 'mira_dev' }))).toBe('@mira_dev')
   expect(allowedName(user({}))).toBe('584201773')
 

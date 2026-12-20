@@ -11,9 +11,9 @@ release: v0.63.0
 
 ## Outcome
 
-The owner runs their company and personal work on Bazilion, on 0.62.0. Until now a release with a
-new schema refused an existing home, and the only way forward was a reset that kept nothing. After
-this story an upgrade migrates the home in place: the 0.62.0 home they have now included. It is
+A home holds real work. Until now a release with a new schema refused an existing home, and the
+only way forward was a reset that kept nothing. After this story an upgrade migrates the home in
+place, a home made by 0.62.0 included. It is
 the first story of 0.63.0, because BAZ-086 and BAZ-089 change the schema.
 
 ## Scope

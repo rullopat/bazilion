@@ -2834,7 +2834,7 @@ test('first run connects a model, asks where commands run, and only then makes t
       await setup.page.keyboard.press('Escape')
       await setup.go('/config/about-you')
       const about = setup.page.getByRole('region', { name: 'About you' })
-      await about.getByLabel('About you').fill('I am Pat.')
+      await about.getByLabel('About you').fill('I am Lena.')
       await about.getByRole('button', { name: 'Save' }).click()
       await pw(about).toContainText('Saved. Agents read it from their next turn.')
       await pw(setup.page.getByRole('region', { name: 'Teams' })).toHaveCount(0)
@@ -4059,10 +4059,10 @@ test('About you is written once for every Team; a Team adds its notes, and can l
     const about = page.getByRole('region', { name: 'About you' })
     const text = about.getByRole('textbox', { name: 'About you' })
     await expect.poll(() => editorText(text)).toBe(DEMO_ABOUT_YOU_LEARNED)
-    await text.fill(`${DEMO_ABOUT_YOU_LEARNED}\nCall me Pat.\n`)
+    await text.fill(`${DEMO_ABOUT_YOU_LEARNED}\nCall me Lena.\n`)
     await about.getByRole('button', { name: 'Save' }).click()
     await pw(about).toContainText('Saved. Agents read it from their next turn.')
-    expect(await told(ids.scout)).toContain('Call me Pat.')
+    expect(await told(ids.scout)).toContain('Call me Lena.')
 
     // Every Team reads it; open one from the list to its own notes.
     const teams = page.getByRole('region', { name: 'Teams' })
@@ -4080,7 +4080,7 @@ test('About you is written once for every Team; a Team adds its notes, and can l
 
     // Research's Agents are now told its notes alone; Launch's still read About you.
     expect(await told(ids.scout)).toBeNull()
-    expect(await told(ids.mira)).toContain('Call me Pat.')
+    expect(await told(ids.mira)).toContain('Call me Lena.')
     const team = await instance.api<{ userMd: string; readsAboutYou: boolean }>(
       '/api/teams/research',
     )

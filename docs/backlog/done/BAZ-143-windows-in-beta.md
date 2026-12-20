@@ -10,16 +10,16 @@ release: v0.95.0
 
 ## Outcome
 
-Asked for on 2026-12-15, as the last feature before 1.0: "at least Windows support in beta".
+The last feature before 1.0, picked on 2026-12-15: Windows support, at least in beta.
 Bazilion ran on Linux and macOS only; its process handling (process groups, signals), its
 sign-in and its installer assumed them. Here it installs and runs on Windows itself.
 
-## What the owner chose
+## Choices
 
 - **Native Windows**, not WSL2, which the guides do not mention.
 - **A PowerShell installer** that brings its own Node.js, as the one-line installer does, and a
   Start menu entry.
-- **GitHub's Windows runners** as the only Windows it is tried on: the owner has none.
+- **GitHub's Windows runners** as the only Windows it is tried on.
 
 ## How it was settled
 
@@ -47,4 +47,4 @@ sign-in and its installer assumed them. Here it installs and runs on Windows its
 - No review of changes: its capture reaches a repository's files as Linux and macOS allow.
 - No Docker sandbox: its file tools map container paths as Linux and macOS do, and nothing
   here could try it, so it is not offered.
-- Never run on a Windows computer of ours; outside the 1.x compatibility promise while in beta.
+- Tried on GitHub's Windows runners only; outside the 1.x compatibility promise while in beta.

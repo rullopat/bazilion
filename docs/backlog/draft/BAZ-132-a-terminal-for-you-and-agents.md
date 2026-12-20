@@ -10,8 +10,8 @@ release: later
 
 ## Outcome
 
-Asked for on 2026-12-08: "a terminal emulator using libghostty available for using it in docker
-containers and maybe for the local machine too." Two needs:
+A terminal emulator built on libghostty, for Docker containers and perhaps for the local
+machine too. Two needs:
 - you look into the place where a Team's commands run, and act there;
 - Agents use programs that need a screen. Today `bash` runs one command and returns, so a REPL,
   `ssh`, a setup wizard or a full-screen program hangs.

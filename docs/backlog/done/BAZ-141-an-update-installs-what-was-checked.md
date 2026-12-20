@@ -16,7 +16,7 @@ had published `@aws-sdk/credential-provider-ini@3.973.35`, which asks for
 list of versions it had kept, found none. The update put 0.89.0 back as it should, and a retry
 worked. The cause was that a release named ranges, so every install and update chose its own
 versions of some 400 packages at that moment: a slip of any publisher broke it, and what was
-installed was never quite what had been checked. The owner's word: "ship it".
+installed was never quite what had been checked.
 
 ## Scope
 

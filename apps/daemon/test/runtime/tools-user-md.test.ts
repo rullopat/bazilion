@@ -44,11 +44,11 @@ describe('user_md_get + user_md_write', () => {
   })
 
   test('get returns existing content + matching etag', async () => {
-    const { host } = makeInMemoryHost({ shared: 'Patrizio prefers Italian.' })
+    const { host } = makeInMemoryHost({ shared: 'Nora prefers Italian.' })
     const tools = createToolRegistry(userMdTools(host, 'g1'))
     const out = await tools.invoke('user_md_get', '{}')
-    expect(out).toContain('Patrizio prefers Italian.')
-    expect(out).toContain(`etag: ${etag('Patrizio prefers Italian.')}`)
+    expect(out).toContain('Nora prefers Italian.')
+    expect(out).toContain(`etag: ${etag('Nora prefers Italian.')}`)
   })
 
   test('each part is read and written on its own', async () => {

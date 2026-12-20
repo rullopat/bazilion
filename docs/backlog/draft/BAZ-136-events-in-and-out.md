@@ -10,9 +10,9 @@ release: later
 
 ## Outcome
 
-Part of BAZ-134 (asked for on 2026-12-08). Software connected to Bazilion has to know when
-something happens without asking all the time. It also has to start work when something happens
-on its side: a new lead in a CRM, an order, a ticket.
+Part of BAZ-134. Software connected to Bazilion has to know when something happens without asking
+all the time. It also has to start work when something happens on its side: a new lead in a CRM, an
+order, a ticket.
 
 ## Scope
 

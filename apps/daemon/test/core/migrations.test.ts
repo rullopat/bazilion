@@ -245,7 +245,7 @@ test("About you starts from the Default Team's USER.md, and every Team keeps its
   writeUnversionedHome(path)
   const seed = openDb(path)
   seed.raw.exec(`
-    INSERT INTO teams (id, name, user_md, created_at) VALUES ('default', 'Default', 'I am Pat.', 5);
+    INSERT INTO teams (id, name, user_md, created_at) VALUES ('default', 'Default', 'I am Lena.', 5);
     UPDATE teams SET user_md = 'Here I am the editor.' WHERE id = 'team';
   `)
   seed.close()
@@ -253,7 +253,7 @@ test("About you starts from the Default Team's USER.md, and every Team keeps its
   try {
     initSchema(db, { copyDir: join(home, 'upgrades') })
     expect(db.raw.query<{ text: string }, []>('SELECT text FROM about_you').all()).toEqual([
-      { text: 'I am Pat.' },
+      { text: 'I am Lena.' },
     ])
     expect(
       db.raw

@@ -11,10 +11,9 @@ release: v0.87.0
 
 ## Outcome
 
-Asked on 2026-12-08: "I would like to have a good markdown editor for the sections where there is
-one." Before, each was a plain text box in a monospaced font: About you, a Team's notes, its
-memory notes, a skill's `SKILL.md` and an Agent template's `SOUL.md`, `IDENTITY.md` and
-`BOOTSTRAP.md`.
+Every place where Markdown is written needed a good Markdown editor. Before, each was a plain text
+box in a monospaced font: About you, a Team's notes, its memory notes, a skill's `SKILL.md` and an
+Agent template's `SOUL.md`, `IDENTITY.md` and `BOOTSTRAP.md`.
 
 ## Scope
 

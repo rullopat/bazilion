@@ -48,21 +48,21 @@ function tomorrow(): string {
 
 test('an Agent saved as a template takes its reasoning, fallback and repeating schedules', async () => {
   await ok(['agent-template', 'create', 'p', '--model', 'lmstudio:test-model'])
-  const markus = await spawn('Markus')
-  await ok(['agent', 'edit', markus, '--reasoning', 'high', '--fallback-model', 'off'])
+  const vera = await spawn('Vera')
+  await ok(['agent', 'edit', vera, '--reasoning', 'high', '--fallback-model', 'off'])
   await ok([
     'schedule',
     'add',
-    markus,
+    vera,
     '--cron',
     '0 9 * * 1-5',
     '--message',
     'Morning check',
     '--no-notify',
   ])
-  await ok(['schedule', 'add', markus, '--at', tomorrow(), '--message', 'Once'])
+  await ok(['schedule', 'add', vera, '--at', tomorrow(), '--message', 'Once'])
   // One it set for itself, as its schedule tools do.
-  await ok(['schedule', 'add', markus, '--every', '600', '--message', 'Look again'])
+  await ok(['schedule', 'add', vera, '--every', '600', '--message', 'Look again'])
   const db = new DatabaseSync(join(server.home, 'bazilion.db'), { timeout: 5_000 })
   try {
     db.exec(
@@ -72,10 +72,10 @@ test('an Agent saved as a template takes its reasoning, fallback and repeating s
     db.close()
   }
 
-  const saved = await ok(['agent-template', 'save', markus, 'seller', '--name', 'Seller'])
-  expect(saved).toContain('saved Markus as Agent template seller')
+  const saved = await ok(['agent-template', 'save', vera, 'seller', '--name', 'Seller'])
+  expect(saved).toContain('saved Vera as Agent template seller')
   expect(saved).toContain(
-    'left out 1 schedule(s) Markus set for itself: add one with `bazilion agent-template schedule add seller`',
+    'left out 1 schedule(s) Vera set for itself: add one with `bazilion agent-template schedule add seller`',
   )
   expect(saved).toContain("left out 1 one-time schedule(s): a template's schedules repeat")
 
@@ -93,9 +93,9 @@ test('an Agent saved as a template takes its reasoning, fallback and repeating s
   expect(await ok(['schedule', 'list', nina])).toMatch(/cron "0 9 \* \* 1-5"\s+set by you\s+quiet/)
 
   // Without its schedules, and with the built-in BOOTSTRAP.md.
-  await ok(['agent-template', 'save', markus, 'bare', '--no-schedules', '--bootstrap'])
+  await ok(['agent-template', 'save', vera, 'bare', '--no-schedules', '--bootstrap'])
   const bare = await ok(['agent-template', 'show', 'bare'])
-  expect(bare).toMatch(/name:\s+Markus/)
+  expect(bare).toMatch(/name:\s+Vera/)
   expect(bare).toMatch(/bootstrap: yes/)
   expect(bare).toContain('schedules: (none)')
 })

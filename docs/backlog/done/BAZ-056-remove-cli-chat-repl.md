@@ -17,7 +17,7 @@ surface.
 
 ## Decision
 
-The owner judged the readline loop in `bazilion agent chat` (a `> ` prompt and `/exit`) not worth
+The readline loop in `bazilion agent chat` (a `> ` prompt and `/exit`) was not worth
 completing. A real terminal client would need sessions, history, Markdown and slash commands, and
 would be its own story if it is ever wanted.
 

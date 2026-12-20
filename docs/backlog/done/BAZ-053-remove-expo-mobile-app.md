@@ -16,7 +16,7 @@ you use the responsive web UI through the private gateway, which does everything
 
 ## Decision
 
-The owner decided on 2026-09-17 that the Expo wrapper ships neither in a beta nor in 1.0: a thin,
+Decided on 2026-09-17: the Expo wrapper ships neither in a beta nor in 1.0, since a thin,
 half-verified app costs more in support and platform work than it returns. If dedicated mobile
 apps are ever built, they should integrate with the device natively, and they talk to the daemon
 over HTTP like every other client.

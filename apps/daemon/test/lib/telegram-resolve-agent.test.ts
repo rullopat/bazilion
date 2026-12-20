@@ -40,9 +40,9 @@ describe('parseAgentRef', () => {
   })
 
   test('quoted name with spaces', () => {
-    expect(parseAgentRef('"Patrizio\'s Coder"')).toEqual({
+    expect(parseAgentRef('"Hugo\'s Coder"')).toEqual({
       teamId: null,
-      name: "Patrizio's Coder",
+      name: "Hugo's Coder",
     })
   })
 

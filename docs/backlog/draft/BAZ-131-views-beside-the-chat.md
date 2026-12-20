@@ -10,10 +10,10 @@ release: later
 
 ## Outcome
 
-Asked for on 2026-12-08: "agent views apart only chat, for when you have some specific
-visualization or interaction needs: a dashboard, a coding environment, maybe drawing?" Some work
-is better seen and handled as a board, a dashboard or a drawing than read in a conversation. A
-view is a tab beside the chat in the workspace (`view=` in its query string), on the phone too.
+Agents need views besides the chat, for when something has to be seen or worked with in its own way:
+a dashboard, a coding environment, perhaps drawing. Some work is better seen and handled as a board,
+a dashboard or a drawing than read in a conversation. A view is a tab beside the chat in the
+workspace (`view=` in its query string), on the phone too.
 
 ## Views Bazilion ships
 

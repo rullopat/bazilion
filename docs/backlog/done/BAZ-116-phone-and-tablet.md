@@ -11,10 +11,9 @@ release: v0.71.0
 
 ## Outcome
 
-The first part of [BAZ-110](../draft/BAZ-110-machines-phone-tablet.md) and item 8 of the 1.0
-epic ([BAZ-112](../draft/BAZ-112-bazilion-1-0.md)), asked for on 2026-11-30 as the next
-version. Before, a phone opened the web UI in a browser tab, and a notification came only while
-a Bazilion tab was open, or through Telegram.
+The first part of [BAZ-110](../draft/BAZ-110-machines-phone-tablet.md) and item 8 of the 1.0 epic
+([BAZ-112](../draft/BAZ-112-bazilion-1-0.md)), picked for 0.71.0. Before, a phone opened the web UI
+in a browser tab, and a notification came only while a Bazilion tab was open, or through Telegram.
 
 ## As built
 
@@ -36,9 +35,9 @@ a Bazilion tab was open, or through Telegram.
 - **Without a push service** the open page notifies as before, for what waits.
 - Schema 9: `push_subscriptions`. Guide: [phone and tablet](../../phone.md).
 
-## Decided while building (not asked)
+## Decided while building
 
-- Web push through the browser vendors' services, not a native app or a service of ours.
+- Web push through the browser vendors' services, not a native app or a service run by the project.
 - Presence across devices decides, not each device for itself: a phone stays quiet while you
   chat at the desktop. A window left in front on an unlocked computer counts as looking.
 - "Finished work" is a turn of a conversation with the owner; schedules, Agent-to-Agent

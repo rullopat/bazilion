@@ -89,24 +89,24 @@ async function setup() {
 
 test('an Agent read as a template holds its model, files, skills and repeating schedules', async () => {
   const { core, ctx, call, skill, spawn } = await setup()
-  const markus = spawn('p', 'Markus')
+  const vera = spawn('p', 'Vera')
   expect(
     (
-      await call(`/api/agents/${markus.id}`, {
+      await call(`/api/agents/${vera.id}`, {
         method: 'PATCH',
         body: { modelOverride: 'lmstudio:other', reasoningLevel: 'high', fallbackModel: 'off' },
       })
     ).status,
   ).toBe(200)
-  writeFileSync(join(markus.dir, 'SOUL.md'), '# Markus\n\nSells boats.\n')
-  writeFileSync(join(markus.dir, 'IDENTITY.md'), '- **Name:** Markus\n')
+  writeFileSync(join(vera.dir, 'SOUL.md'), '# Vera\n\nSells boats.\n')
+  writeFileSync(join(vera.dir, 'IDENTITY.md'), '- **Name:** Vera\n')
   skill('research')
-  skill('boat-notes', markus)
+  skill('boat-notes', vera)
   skill('gone')
   for (const name of ['research', 'boat-notes', 'gone'])
-    core.agentRepo.attachSkill(ctx.db, markus.id, name)
+    core.agentRepo.attachSkill(ctx.db, vera.id, name)
   rmSync(join(ctx.paths.skillsDir, 'gone'), { recursive: true })
-  const triggers = `/api/agents/${markus.id}/triggers`
+  const triggers = `/api/agents/${vera.id}/triggers`
   await call(triggers, {
     body: { kind: 'cron', cronExpr: '0 9 * * 1-5', message: 'Morning check', notify: false },
   })
@@ -117,18 +117,18 @@ test('an Agent read as a template holds its model, files, skills and repeating s
     body: { kind: 'once', runAt: Date.now() + 86_400_000, message: 'Tomorrow' },
   })
   core.triggerRepo.insert(ctx.db, {
-    agentId: markus.id,
+    agentId: vera.id,
     kind: 'interval',
     intervalSec: 600,
     message: 'Look again',
     setBy: 'agent',
   })
 
-  const { status, body } = await call<AgentAsTemplate>(`/api/agents/${markus.id}/as-template`)
+  const { status, body } = await call<AgentAsTemplate>(`/api/agents/${vera.id}/as-template`)
   expect(status).toBe(200)
   expect(body).toEqual({
-    agentId: markus.id,
-    name: 'Markus',
+    agentId: vera.id,
+    name: 'Vera',
     defaultModel: 'lmstudio:other',
     reasoningLevel: 'high',
     fallbackModel: 'off',
@@ -136,7 +136,7 @@ test('an Agent read as a template holds its model, files, skills and repeating s
       { name: 'boat-notes', writtenByIt: true },
       { name: 'research', writtenByIt: false },
     ],
-    files: { soul: '# Markus\n\nSells boats.\n', identity: '- **Name:** Markus\n' },
+    files: { soul: '# Vera\n\nSells boats.\n', identity: '- **Name:** Vera\n' },
     schedules: [
       {
         kind: 'cron',
@@ -170,7 +170,7 @@ test('an Agent read as a template holds its model, files, skills and repeating s
 
 test('a template saved from an Agent with parts left out and edited spawns Agents that start as it says', async () => {
   const { ctx, call, spawn } = await setup()
-  const markus = spawn('p', 'Markus')
+  const vera = spawn('p', 'Vera')
   const created = await call('/api/profiles', {
     body: {
       id: 'boat-seller',
@@ -221,7 +221,7 @@ test('a template saved from an Agent with parts left out and edited spawns Agent
   ])
   // The Agent it was made from is as it was.
   expect(
-    (await call<{ triggers: AgentTrigger[] }>(`/api/agents/${markus.id}/triggers`)).body.triggers,
+    (await call<{ triggers: AgentTrigger[] }>(`/api/agents/${vera.id}/triggers`)).body.triggers,
   ).toEqual([])
 
   // A one-time schedule, a wrong fallback or a wrong level is refused, and nothing is left behind.

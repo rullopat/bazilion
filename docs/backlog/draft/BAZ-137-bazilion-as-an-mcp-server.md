@@ -10,9 +10,8 @@ release: later
 
 ## Outcome
 
-Part of BAZ-134 (asked for on 2026-12-08). Bazilion reaches other software as an MCP client
-today. Serving MCP too lets other agents and agent-shaped software use Bazilion's Agents as
-tools:
+Part of BAZ-134. Bazilion reaches other software as an MCP client today. Serving MCP too lets other
+agents and agent-shaped software use Bazilion's Agents as tools:
 - a customer's own assistant;
 - Claude Code;
 - another Bazilion.

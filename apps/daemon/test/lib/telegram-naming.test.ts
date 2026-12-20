@@ -31,8 +31,8 @@ describe('topicNameFor', () => {
   })
 
   test('preserves spaces and special characters in agent names', () => {
-    const name = topicNameFor({ name: "Patrizio's Coder" }, { id: 'work' })
-    expect(name).toBe("work › Patrizio's Coder")
+    const name = topicNameFor({ name: "Hugo's Coder" }, { id: 'work' })
+    expect(name).toBe("work › Hugo's Coder")
   })
 })
 

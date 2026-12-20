@@ -10,9 +10,9 @@ release: later
 
 ## Outcome
 
-Part of BAZ-134 (asked for on 2026-12-08). What makes a solution for a customer is spread today
-over Team templates, Agent templates, skills, MCP connections, schedules and policy. Each is made
-on its own, and nothing moves them together to another Bazilion. A package does.
+Part of BAZ-134. What makes a solution for a customer is spread today over Team templates, Agent
+templates, skills, MCP connections, schedules and policy. Each is made on its own, and nothing moves
+them together to another Bazilion. A package does.
 
 ## Scope
 

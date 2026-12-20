@@ -11,10 +11,9 @@ release: v0.83.0
 
 ## Outcome
 
-Asked for on 2026-12-06 with the way back down (0.82.0): "Maybe we can have a scrolling timeline
-on the right side of the chat, toggable", and "I think visually we need to manage better the
-messages that where before a compaction ... it needs to be handled both on frontend and daemon
-side". Put in 0.83.0 on 2026-12-07.
+Two needs came up with the way back down (0.82.0): a timeline on the right side of the chat
+that can be switched off, and a better way to show the messages from before a compaction, in
+both the web UI and the daemon. Put in 0.83.0 on 2026-12-07.
 
 ## As built
 

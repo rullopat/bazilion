@@ -117,7 +117,7 @@ function messageUpdate(opts: {
         id: opts.fromUserId ?? 11,
         is_bot: opts.fromIsBot ?? false,
         first_name: 'P',
-        username: opts.fromUsername ?? 'rullopat',
+        username: opts.fromUsername ?? 'tomas',
       },
       ...(opts.threadId !== undefined ? { message_thread_id: opts.threadId } : {}),
       ...(opts.text !== undefined ? { text: opts.text } : {}),
