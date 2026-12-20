@@ -10,9 +10,9 @@ release: later
 
 ## Outcome
 
-Asked for on 2026-11-29: working with "multiple Bazilion installed on multiple servers or for
-example on my phone or tablet". Bazilion is easy to use from a phone or tablet, Agents can work
-on other servers, and, if needed, two Bazilions work together.
+The need: several Bazilions installed on several servers, and Bazilion from a phone or tablet.
+Bazilion is easy to use from a phone or tablet, Agents can work on other servers, and, if needed,
+two Bazilions work together.
 
 ## Today
 
@@ -54,7 +54,7 @@ None keeps two installs in sync: each has one hub that holds everything.
 - What a node offers: commands and jobs, the browser, files, Docker, a phone's camera and
   location (BAZ-093 had these); which Teams use which node; how its commands are approved.
 - How a node joins: a device token from Setup → Access, or a pairing code. Pairing codes were
-  removed in the November 2026 cleanup (BAZ-093 had nodes as "needs your word").
+  removed in the November 2026 cleanup (BAZ-093 had nodes as "needs a decision").
 - Installs talking: an open protocol (A2A, as OpenClaw and Hermes) or Bazilion's own, and what
   one Bazilion may ask another.
 - macOS as a node is an untested platform.

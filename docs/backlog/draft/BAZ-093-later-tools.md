@@ -10,9 +10,9 @@ release: later
 
 ## Outcome
 
-When OpenClaw's tools were compared with ours (2026-11-26), these were judged not worth doing
-yet. They stay here for later releases. Each one gets its own story when it is picked. The ones
-marked **needs your word** go against a standing decision in `AGENTS.md`.
+When OpenClaw's tools were compared with Bazilion's (2026-11-26), these were judged not worth
+doing yet. They stay here for later releases. Each one gets its own story when it is picked. The
+ones marked **needs a decision** go against a standing decision in `AGENTS.md`.
 
 ## The list, in a suggested order
 
@@ -29,12 +29,12 @@ Nodes are part of BAZ-110 (other machines, phone and tablet), a draft of its own
 3. **`code_execution`**: Python on xAI's servers, with no access to local files. Useful only
    where commands are off.
 4. **Plugins and gateway control**: the Agent adds an MCP server or a skill, or changes a
-   setting. **Needs your word:** today only you manage connections and settings.
-5. **Elevated mode**: one turn that runs its commands on the host while Docker is on. **Needs
-   your word:** Docker applies to every kind of turn.
+   setting. **Needs a decision:** today only you manage connections and settings.
+5. **Elevated mode**: one turn that runs its commands on the host while Docker is on. **Needs a
+   decision:** Docker applies to every kind of turn.
 
 ## Notes
 
-- The order is a suggestion; the owner picks what each release takes.
+- The order is a suggestion; what each release takes is picked when it is planned.
 - Each item that adds a management feature ships in both the CLI and the web UI, like
   everything else.

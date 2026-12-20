@@ -10,14 +10,13 @@ release: v0.88.0
 
 ## Outcome
 
-Asked on 2026-12-09: "a kind of full screen (or almost full screen) mode for viewing documents,
-with zoom and possibility to go to next and previous", useful for every file and most for PDFs.
-Next and previous move between files, and a PDF keeps its pages (the owner's choice). Today the
-viewer is a dialog of at most 72rem by 75% of the window, only a PDF zooms, and Files shows the
-chosen file in a narrow pane alone.
+Documents needed a full-screen (or almost full-screen) view, with zoom and a way to go to the next
+and previous, useful for every file and most for PDFs. Chosen: next and previous move between files,
+and a PDF keeps its pages. Today the viewer is a dialog of at most 72rem by 75% of the window, only
+a PDF zooms, and Files shows the chosen file in a narrow pane alone.
 
-Also reported the same day: Markdown's **Source** button says Source whether the text is shown
-rendered or as its source (since 0.86.0). Fixed in the same release.
+Also found: Markdown's **Source** button says Source whether the text is shown rendered or as its
+source (since 0.86.0). Fixed in the same release.
 
 ## Scope
 

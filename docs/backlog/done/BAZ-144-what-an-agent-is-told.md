@@ -10,13 +10,12 @@ release: v0.96.0
 
 ## Outcome
 
-On 2026-12-17 the owner asked for the exact prompt a new Agent's first request carries, and the
-one after its first-run ritual. Reading it showed four things that did not belong there, and they
-asked for all four in the next candidate: Pi's opening ("You are a coding assistant running inside
-pi"), its rules and the paths of its documentation stood before SOUL.md; the twenty browser tools
-went with every request, also of an Agent that never browses; the ritual was still spoken of once
-it was over; and an IDENTITY.md nobody had filled in was sent with its placeholders, which the
-file itself says are skipped.
+On 2026-12-17 the exact prompt a new Agent's first request carries was read, and the one after its
+first-run ritual. It showed four things that did not belong there, and all four went into the next
+candidate: Pi's opening ("You are a coding assistant running inside pi"), its rules and the paths of
+its documentation stood before SOUL.md; the twenty browser tools went with every request, also of an
+Agent that never browses; the ritual was still spoken of once it was over; and an IDENTITY.md nobody
+had filled in was sent with its placeholders, which the file itself says are skipped.
 
 ## Scope
 

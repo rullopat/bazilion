@@ -11,11 +11,10 @@ release: v0.75.0
 
 ## Outcome
 
-Asked for on 2026-12-03, for 1.0: "from time to time I need to give access again to connect to
-Chrome, I would like to have it settled before 1.0 release, even if it would be a big chuck of
-work", then "go with the extension, by hand", and its tabs in a group, "at least one for bazilion,
-maybe with the option to create a group for each team". Chrome asked to allow every connection
-through `chrome://inspect/#remote-debugging`, so after every update or restart.
+Chrome asked to allow every connection through `chrome://inspect/#remote-debugging`, so after
+every update or restart. Settling it joined 1.0 on 2026-12-03, even as a large piece of work.
+Chosen: an extension, added by hand, with its tabs in a group, at least one for Bazilion and
+optionally one per Team.
 
 ## As built
 
@@ -35,7 +34,7 @@ through `chrome://inspect/#remote-debugging`, so after every update or restart.
   or one per Team (`BAZILION_BROWSER_TAB_GROUPS`).
 - Finding Chrome through `DevToolsActivePort` is removed; `BAZILION_BROWSER_ATTACH_URL` stays.
 
-## Decided while building (not asked)
+## Decided while building
 
 - No self-reload: a new extension is taken at Chrome's next start, and one from another release is
   turned away with "reload it" (`chrome.runtime.reload` unloaded a test-loaded extension).

@@ -133,8 +133,8 @@ Paths in this section are relative to `apps/daemon/`.
   `test/core/migrations.test.ts` checks that the migrations give exactly `schema.sql`, and pins
   each shipped migration by hash (add one there when its release ships). At startup
   the daemon copies the database into `upgrades/`, migrates it in one transaction and refuses a
-  newer or unknown schema untouched. The owner's home holds real work: never make a change that
-  needs a reset.
+  newer or unknown schema untouched. A home holds real work: never make a change that needs a
+  reset.
 - `bazilion.db` and `auth.json` are a pair: the bootstrap token in `auth.json` seeds secret
   encryption. It cannot be revoked, only replaced (`src/lib/bootstrap-token.ts`): `auth.json`
   names the new token beside the old, one transaction encrypts the secrets again and swaps the
@@ -351,7 +351,7 @@ Daemon paths are again relative to `apps/daemon/`.
   looking at them, `pnpm pictures:accept [run id]` takes them as the new references. Never take
   references on macOS.
 - `pnpm check:real` (`scripts/real-check.ts`) is the only thing run against the real services:
-  by the owner before a release, with the keys in their environment under the settings' names.
+  before a release, with the keys in the environment under the settings' names.
   Each provider answers one turn in a scratch Bazilion of the built package (`e2e/instance.ts`)
   whose environment holds the keys, so none is saved; each paid tool is called through its
   adapter; music and video only with `--only`. ChatGPT is never checked (its sign-in is in a
@@ -394,8 +394,8 @@ Daemon paths are again relative to `apps/daemon/`.
   their flags, setting names and values, the files Agents read and write, backups, Linux and
   macOS keep working through 1.x; a change that would break one waits for 2.0. Everything else,
   the HTTP API and `--json` output included, changes directly: no legacy paths, compatibility
-  shims, feature flags for cutover or deprecation periods. Database migrations keep the owner's
-  home (asked for on 2026-11-27).
+  shims, feature flags for cutover or deprecation periods. Database migrations keep every
+  home.
 - Every management feature ships in both the CLI and the web UI.
 - Linux first; macOS runs plain host execution, and CI runs the unit and browser suites and the
   installer on macOS too. Windows is a beta from 0.95.0, native (not WSL), outside the
@@ -411,7 +411,7 @@ Daemon paths are again relative to `apps/daemon/`.
   junction, removed alone (`src/core/team/slot.ts`).
 - Docker is the only sandbox (`BAZILION_BASH_SANDBOX=off|docker`) and applies to every kind of
   turn.
-- Removed in the November 2026 cleanup and not to be reintroduced unless the owner asks: review
+- Removed in the November 2026 cleanup and not to be reintroduced unless asked for: review
   packets, specialist verification, publication to a code host, the native Bubblewrap sandbox, the
   separate protected turn surface, the communication approval queue, workspace leases and
   recovery, `coding_*` tools with receipts, logs and snapshots, macOS process adapters, pairing

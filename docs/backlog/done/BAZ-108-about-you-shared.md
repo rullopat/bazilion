@@ -11,11 +11,10 @@ release: v0.70.0
 
 ## Outcome
 
-Asked for on 2026-11-29: "A centralized USER.md", with the Default Team's USER.md as the one every
-other Team follows by default, and a private one for a Team when the situation needs it. You write
-facts about yourself once and every Agent knows them; what an Agent learns about you in one Team
-reaches the others. Built on 2026-11-30 ("lets go for 0.70.0 with BAZ-108 too"), as the draft
-recommended. From the 1.0 epic ([BAZ-112](../draft/BAZ-112-bazilion-1-0.md)).
+The need: one central USER.md, the Default Team's being the one every other Team follows by default,
+and a private one for a Team when the situation needs it. You write facts about yourself once and
+every Agent knows them; what an Agent learns about you in one Team reaches the others. Built for
+0.70.0, as the draft recommended. From the 1.0 epic ([BAZ-112](../draft/BAZ-112-bazilion-1-0.md)).
 
 ## As built
 
@@ -32,7 +31,7 @@ recommended. From the 1.0 epic ([BAZ-112](../draft/BAZ-112-bazilion-1-0.md)).
   start empty, so its Agents are told what they were told before. Every other Team keeps its
   text as its notes. Nothing is lost ([About you](../../about-you.md)).
 
-## Decided while building (not asked)
+## Decided while building
 
 The draft's open choices, taken as it recommended or as follows:
 
@@ -50,7 +49,7 @@ The draft's open choices, taken as it recommended or as follows:
 
 - Every Agent that reads About you can rewrite all of it; there is no history of it.
 - Until 0.70.1 the switch could be set only after a Team was made. Since then **Create a
-  Team**, `team add --no-about-you` and Team templates carry it (asked for on 2026-11-30).
+  Team**, `team add --no-about-you` and Team templates carry it.
 
 ## Not done
 

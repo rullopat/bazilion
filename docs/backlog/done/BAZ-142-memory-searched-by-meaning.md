@@ -10,13 +10,13 @@ release: v0.94.0
 
 ## Outcome
 
-Asked for on 2026-12-14, before 1.0: "it really affects the basic functionality of the app and
-it was an oversight". Bazilion used four calls of qmd (index, reindex, keyword search, snippets).
-0.93.0 makes keyword search find notes for a question (notes with some of its words follow those
-with all of them); a note that answers in other words ("version 2 on Friday" for "release
-date") is still not found. Here memory is searched by meaning too, as qmd is made to.
+Joined 1.0 on 2026-12-14: memory search is basic to what Bazilion does, and searching by words alone
+was an oversight. Bazilion used four calls of qmd (index, reindex, keyword search, snippets). 0.93.0
+makes keyword search find notes for a question (notes with some of its words follow those with all
+of them); a note that answers in other words ("version 2 on Friday" for "release date") is still not
+found. Here memory is searched by meaning too, as qmd is made to.
 
-## What the owner chose
+## Choices
 
 - **Embeddings from a local model, a provider's optional.** qmd's small embedding model is
   downloaded once into the home and runs on the computer, so notes never leave it and every home
@@ -28,7 +28,7 @@ date") is still not found. Here memory is searched by meaning too, as qmd is mad
 - **Folder descriptions** (qmd contexts): a line for a folder of notes (`decisions/`: what the
   Team decided), returned with each hit in it; set by Agents, in the web UI and the CLI.
 - **Part of a long note** (`memory_read` takes lines) and **front matter filters** (`status: open`).
-- **Its own release,** 0.94.0, a candidate tried on the owner's home before 1.0.
+- **Its own release,** 0.94.0, a candidate before 1.0.
 
 ## How it was settled
 
@@ -42,8 +42,8 @@ date") is still not found. Here memory is searched by meaning too, as qmd is mad
   (2026-12-15): every home starts by meaning, and Setup proposes reranking where qmd finds a
   graphics processor (Metal, CUDA, Vulkan) and says it would be slow where it finds none.
 - **Models download by themselves** from Hugging Face into `models/` (resumed, checked as GGUF),
-  with progress and **Try again**. One a search no longer uses stays until the owner removes it
-  (asked on 2026-12-15); by their words removes them all, and is the search till they come.
+  with progress and **Try again**. One a search no longer uses stays until the owner removes it; by
+  their words removes them all, and is the search till they come.
 - **Notes are embedded in the background** after every write and at start; the notes that hold
   a search's words follow those found by meaning, so one written a moment ago is found. Another
   embedding model embeds every note again; a failed search by meaning falls back to words.

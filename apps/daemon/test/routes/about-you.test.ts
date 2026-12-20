@@ -60,21 +60,21 @@ test('About you is empty in a new home, then reads what was saved', async () => 
     updatedAt: null,
   })
   const saved = (await (
-    await send('/api/about-you', 'PUT', { text: 'I am Pat.' })
+    await send('/api/about-you', 'PUT', { text: 'I am Lena.' })
   ).json()) as AboutYou
-  expect(saved.text).toBe('I am Pat.')
+  expect(saved.text).toBe('I am Lena.')
   expect(saved.updatedAt).toEqual(expect.any(Number))
-  expect(((await (await send('/api/about-you', 'GET')).json()) as AboutYou).text).toBe('I am Pat.')
+  expect(((await (await send('/api/about-you', 'GET')).json()) as AboutYou).text).toBe('I am Lena.')
 })
 
 test('a save from an editor that is behind an Agent is refused, and nothing changes', async () => {
   const { send } = await open()
-  expect((await send('/api/about-you', 'PUT', { text: 'Name: Pat' })).status).toBe(200)
-  const stale = await send('/api/about-you', 'PUT', { text: 'Call me P.', expected: '' })
+  expect((await send('/api/about-you', 'PUT', { text: 'Name: Lena' })).status).toBe(200)
+  const stale = await send('/api/about-you', 'PUT', { text: 'Call me L.', expected: '' })
   expect(stale.status).toBe(409)
   expect(((await stale.json()) as { code: string }).code).toBe('about_you_changed')
-  expect(((await (await send('/api/about-you', 'GET')).json()) as AboutYou).text).toBe('Name: Pat')
-  const fresh = await send('/api/about-you', 'PUT', { text: 'Call me P.', expected: 'Name: Pat' })
+  expect(((await (await send('/api/about-you', 'GET')).json()) as AboutYou).text).toBe('Name: Lena')
+  const fresh = await send('/api/about-you', 'PUT', { text: 'Call me L.', expected: 'Name: Lena' })
   expect(fresh.status).toBe(200)
 })
 
@@ -93,18 +93,18 @@ test('About you is capped as a Team’s notes are, and needs a text', async () =
 test('a Team reads About you until it is told not to, and its Agents are then not told it', async () => {
   const { ctx, send } = await open()
   const { createProfile, spawnAgent, resolveAgent } = await import('../../src/core/index.ts')
-  await send('/api/about-you', 'PUT', { text: 'I am Pat.' })
+  await send('/api/about-you', 'PUT', { text: 'I am Lena.' })
   const team = (await (await send('/api/teams/team', 'GET')).json()) as Team
   expect(team.readsAboutYou).toBe(true)
   createProfile(ctx.db, ctx.paths, { id: 'p', defaultModel: 'lmstudio:qa' })
   const agent = spawnAgent(ctx.db, ctx.paths, { profileId: 'p', teamId: 'team' })
-  expect(resolveAgent(ctx.db, ctx.paths, agent.id).aboutYou).toBe('I am Pat.')
+  expect(resolveAgent(ctx.db, ctx.paths, agent.id).aboutYou).toBe('I am Lena.')
 
   const off = await send('/api/teams/team/about-you', 'PUT', { reads: false })
   expect(((await off.json()) as Team).readsAboutYou).toBe(false)
   expect(resolveAgent(ctx.db, ctx.paths, agent.id).aboutYou).toBeNull()
   // About you itself is as it was.
-  expect(((await (await send('/api/about-you', 'GET')).json()) as AboutYou).text).toBe('I am Pat.')
+  expect(((await (await send('/api/about-you', 'GET')).json()) as AboutYou).text).toBe('I am Lena.')
 
   expect((await send('/api/teams/team/about-you', 'PUT', { reads: 'no' })).status).toBe(400)
   expect((await send('/api/teams/none/about-you', 'PUT', { reads: true })).status).toBe(404)
@@ -123,11 +123,11 @@ test('About you can be read and written before first run is settled; Teams canno
   const saved = await app.request('/api/about-you', {
     method: 'PUT',
     headers,
-    body: JSON.stringify({ text: 'I am Pat.' }),
+    body: JSON.stringify({ text: 'I am Lena.' }),
   })
   expect(saved.status).toBe(200)
   expect(((await (await app.request('/api/about-you', { headers })).json()) as AboutYou).text).toBe(
-    'I am Pat.',
+    'I am Lena.',
   )
   // Without a token it is as closed as everything else.
   expect((await app.request('/api/about-you')).status).toBe(401)

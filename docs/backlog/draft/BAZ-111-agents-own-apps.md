@@ -10,10 +10,10 @@ release: later
 
 ## Outcome
 
-Asked for on 2026-11-29: sometimes Agents should "just decide to create a relational DB, document
-DB, etc. and create an app that interacts with it, even if it's just a GUI with a dashboard",
-with "complete freedom to agents". Agents choose the database and the framework; Bazilion keeps
-the app running and opens it wherever you open Bazilion.
+Sometimes Agents should decide on their own to create a database (relational, document or other) and
+an app that works with it, even if it is only a page with a dashboard, with complete freedom in how.
+Agents choose the database and the framework; Bazilion keeps the app running and opens it wherever
+you open Bazilion.
 
 ## Today
 

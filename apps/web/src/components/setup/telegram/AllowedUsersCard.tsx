@@ -102,7 +102,7 @@ export function AllowedUsersCard() {
               label="Label (optional)"
               value={label}
               disabled={busy}
-              placeholder="e.g. Pat"
+              placeholder="e.g. Lena"
               onChange={setLabel}
             />
           </div>

@@ -440,8 +440,8 @@ describe('About the User', () => {
   }
 
   test('a Team that reads About you is told both parts, each under its own heading', () => {
-    const text = userSection({ aboutYou: 'I am Pat.', notes: 'Here I am the editor.' })
-    expect(text).toContain('## USER.md (shared by every Team)\n\nI am Pat.')
+    const text = userSection({ aboutYou: 'I am Lena.', notes: 'Here I am the editor.' })
+    expect(text).toContain('## USER.md (shared by every Team)\n\nI am Lena.')
     expect(text).toContain("## This Team's notes\n\nHere I am the editor.")
     expect(text).toContain('`part` ("shared" or "team"')
   })

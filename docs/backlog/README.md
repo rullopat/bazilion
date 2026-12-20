@@ -9,42 +9,39 @@ one goal.
 
 ## Planned
 
-Planned after comparing OpenClaw's tools with ours (2026-11-26). 0.63.0 improved the tools Agents
-already had (BAZ-086 to BAZ-088, with background commands) and 0.64.0 added the missing ones that
-are useful (BAZ-089 to BAZ-092). 0.65.0 (asked for on 2026-11-27) brought video, music and speech,
-the Agent in the workspace, and three changes to the workspace itself (BAZ-095 to BAZ-099). 0.66.0
-(asked for on 2026-11-28) brought tool search and Code Mode, message times, and the browser chosen
-in the conversation (BAZ-100 to BAZ-102), and removed reviewed learning (BAZ-103). 0.67.0
-(asked for on 2026-11-28) removed AGENTS.md and TOOLS.md from Agent homes, leaving SOUL.md for who
-an Agent is and how it works (BAZ-105), kept secrets out of background job logs (BAZ-106) and
-added searching posts on X (BAZ-107). Three ideas of 2026-11-29 are drafts with their research
-and the choices still open: more than one person (BAZ-109), other machines, phone and tablet
-(BAZ-110), and databases and apps Agents make (BAZ-111). The 1.0 epic (BAZ-112, asked for on
-2026-11-29) lists what 1.0 takes: BAZ-110, updating from the web UI (BAZ-113, shipped in 0.68.0),
-a safe start and a replaceable bootstrap token (BAZ-114 and BAZ-115, shipped in 0.69.0), skills
-Agents write for themselves, which replace reviewed learning, and About you shared by every Team
-(BAZ-104 and BAZ-108, asked for on 2026-11-30 and shipped in 0.70.0), the phone part of BAZ-110,
-backups on a schedule and an Agent's browser without an open debugging port (BAZ-116 to BAZ-118,
-asked for on 2026-11-30 and shipped in 0.71.0), and items that get a story when picked. On
-2026-12-03 the rest of BAZ-110 left 1.0, and your Chrome allowed once (BAZ-119) joined it and
-shipped in 0.75.0. On 2026-12-08 three more joined it, one release each before the candidate:
-Setup → Models by what Agents can do, with a fallback model (BAZ-127, BAZ-128, shipped in
-0.85.0), files shown as what they are (BAZ-129, shipped in 0.86.0) and a Markdown editor
-(BAZ-130, shipped in 0.87.0), then on 2026-12-09 a viewer that fills the screen and goes from
-one file to the next (BAZ-139, shipped in 0.88.0) and Agents and Teams saved as templates as they
-have become (BAZ-140, in 0.89.0). The first candidate for 1.0 is 0.90.0 (asked for on
-2026-12-09), with updates that install the packages a release was checked with (BAZ-141); the
-second is 0.91.0 (2026-12-10), with what the owner asked for while using the first. Team memory
-searched by meaning with qmd's whole pipeline joined 1.0 on 2026-12-14 (BAZ-142, 0.94.0), and
-Windows in beta on 2026-12-15 (BAZ-143, 0.95.0). 0.96.0 (2026-12-17) trims what every request
-carries to what its Agent needs (BAZ-144), and 0.97.0 keeps a conversation cached for longer where
-a provider lets it and the owner's account name out of the prompt (BAZ-145). What comes after 1.0
-was drafted on
-2026-12-08: views beside the chat (BAZ-131), a terminal for you and for Agents (BAZ-132), and
-Bazilion as a building block for custom solutions (BAZ-134, MIT always), with packages, a public
-API, events, an MCP server and many Bazilions run from one place (BAZ-133, BAZ-135 to BAZ-138).
-Working with other agents both ways through ACP, the Agent Client Protocol, was drafted on
-2026-12-18 (BAZ-146).
+Planned after comparing OpenClaw's tools with Bazilion's (2026-11-26). 0.63.0 improved the tools
+Agents already had (BAZ-086 to BAZ-088, with background commands) and 0.64.0 added the missing ones
+that are useful (BAZ-089 to BAZ-092). 0.65.0 (2026-11-27) brought video, music and speech, the Agent
+in the workspace, and three changes to the workspace itself (BAZ-095 to BAZ-099). 0.66.0
+(2026-11-28) brought tool search and Code Mode, message times, and the browser chosen in the
+conversation (BAZ-100 to BAZ-102), and removed reviewed learning (BAZ-103). 0.67.0 (2026-11-28)
+removed AGENTS.md and TOOLS.md from Agent homes, leaving SOUL.md for who an Agent is and how it
+works (BAZ-105), kept secrets out of background job logs (BAZ-106) and added searching posts on X
+(BAZ-107). Three ideas of 2026-11-29 are drafts with their research and the choices still open: more
+than one person (BAZ-109), other machines, phone and tablet (BAZ-110), and databases and apps Agents
+make (BAZ-111). The 1.0 epic (BAZ-112, drafted on 2026-11-29) lists what 1.0 takes: BAZ-110,
+updating from the web UI (BAZ-113, shipped in 0.68.0), a safe start and a replaceable bootstrap
+token (BAZ-114 and BAZ-115, shipped in 0.69.0), skills Agents write for themselves, which replace
+reviewed learning, and About you shared by every Team (BAZ-104 and BAZ-108, shipped in 0.70.0), the
+phone part of BAZ-110, backups on a schedule and an Agent's browser without an open debugging port
+(BAZ-116 to BAZ-118, shipped in 0.71.0), and items that get a story when picked. On 2026-12-03 the
+rest of BAZ-110 left 1.0, and your Chrome allowed once (BAZ-119) joined it and shipped in 0.75.0. On
+2026-12-08 three more joined it, one release each before the candidate: Setup → Models by what
+Agents can do, with a fallback model (BAZ-127, BAZ-128, shipped in 0.85.0), files shown as what they
+are (BAZ-129, shipped in 0.86.0) and a Markdown editor (BAZ-130, shipped in 0.87.0), then on
+2026-12-09 a viewer that fills the screen and goes from one file to the next (BAZ-139, shipped in
+0.88.0) and Agents and Teams saved as templates as they have become (BAZ-140, in 0.89.0). The first
+candidate for 1.0 is 0.90.0 (2026-12-09), with updates that install the packages a release was
+checked with (BAZ-141); the second is 0.91.0 (2026-12-10), with what came up while using the first.
+Team memory searched by meaning with qmd's whole pipeline joined 1.0 on 2026-12-14 (BAZ-142,
+0.94.0), and Windows in beta on 2026-12-15 (BAZ-143, 0.95.0). 0.96.0 (2026-12-17) trims what every
+request carries to what its Agent needs (BAZ-144), and 0.97.0 keeps a conversation cached for longer
+where a provider lets it and the owner's account name out of the prompt (BAZ-145). What comes after
+1.0 was drafted on 2026-12-08: views beside the chat (BAZ-131), a terminal for you and for Agents
+(BAZ-132), and Bazilion as a building block for custom solutions (BAZ-134, MIT always), with
+packages, a public API, events, an MCP server and many Bazilions run from one place (BAZ-133,
+BAZ-135 to BAZ-138). Working with other agents both ways through ACP, the Agent Client Protocol, was
+drafted on 2026-12-18 (BAZ-146).
 
 | ID | Story | Release |
 | --- | --- | --- |

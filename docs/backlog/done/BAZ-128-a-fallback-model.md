@@ -11,9 +11,9 @@ release: v0.85.0
 
 ## Outcome
 
-Asked on 2026-12-08, after ChatGPT's weekly allowance ran out and every Agent on it stopped:
-"I would also like to configure a generic fallback provider/model and to be configurable per
-agent as well if needed." A turn the provider refuses is answered by another model instead.
+When a provider stops answering, for example because an allowance ran out, every Agent on it
+stops. A fallback model can now be set for every Agent, and per Agent where needed. A turn the
+provider refuses is answered by another model instead.
 
 ## As built
 

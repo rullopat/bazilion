@@ -138,11 +138,11 @@ test('team about-you set + show + clear round-trip', async () => {
   // A Team's USER.md starts empty: the operator or its Agents write it.
   expect(r.stdout.trim()).toBe('')
 
-  r = await server.cli(['team', 'about-you', 'set', 'default', '--text', 'call me Pat'])
+  r = await server.cli(['team', 'about-you', 'set', 'default', '--text', 'call me Lena'])
   expect(r.exitCode).toBe(0)
 
   r = await server.cli(['team', 'about-you', 'show', 'default'])
-  expect(r.stdout).toContain('call me Pat')
+  expect(r.stdout).toContain('call me Lena')
 
   r = await server.cli(['team', 'about-you', 'clear', 'default'])
   expect(r.exitCode).toBe(0)
@@ -156,12 +156,12 @@ test("about-you set + show + clear round-trip, apart from a Team's own notes", a
   expect(r.exitCode).toBe(0)
   expect(r.stdout.trim()).toBe('')
 
-  r = await server.cli(['about-you', 'set', '--text', 'I am Pat'])
+  r = await server.cli(['about-you', 'set', '--text', 'I am Lena'])
   expect(r.exitCode).toBe(0)
-  expect(r.stdout).toContain('updated About you (8 bytes)')
+  expect(r.stdout).toContain('updated About you (9 bytes)')
   await server.cli(['team', 'about-you', 'set', 'default', '--text', 'the editor here'])
 
-  expect((await server.cli(['about-you', 'show'])).stdout).toBe('I am Pat\n')
+  expect((await server.cli(['about-you', 'show'])).stdout).toBe('I am Lena\n')
   expect((await server.cli(['team', 'about-you', 'show', 'default'])).stdout).toBe(
     'the editor here\n',
   )
@@ -202,7 +202,7 @@ test('team about-you says whether a Team reads About you, and turns it off and o
 
 test("About you and a Team's notes cannot drive the terminal; --raw prints them as they are", async () => {
   // As an Agent could write them: a control sequence in the text.
-  await server.cli(['about-you', 'set', '--text', 'I am Pat.\u001b[2K'])
+  await server.cli(['about-you', 'set', '--text', 'I am Lena.\u001b[2K'])
   await server.cli(['team', 'about-you', 'set', 'default', '--text', 'The editor.\u001b[2K'])
   for (const show of [
     ['about-you', 'show'],

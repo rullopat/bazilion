@@ -11,13 +11,11 @@ release: v0.84.0
 
 ## Outcome
 
-Asked on 2026-12-07: "another thing I forgot to add to this release, is the possibility to
-automatically upload a file in the browser. At the moment, when an upload is needed, there is
-the need always for my manual intervention. Is it possible to do it? does it needs a browser
-extension update?" An Agent could press the button, and the file dialog was the owner's to
-answer. It is possible, and the extension needs no update. On 2026-12-08, of the first build's
-limits (50 MB in the owner's Chrome, no drop, a plain click still opening the dialog): "quite
-big, it means no video upload in many cases and drag and drop as well. can we overcome them?"
+An upload in the browser always needed someone to do it by hand: an Agent could press the
+button, and the file dialog was the owner's to answer. An Agent can now upload a file itself,
+and the extension needs no update. The first build's limits (50 MB through the extension, no
+drop, a plain click still opening the dialog) ruled out many video uploads and drag and drop,
+so they were overcome as well.
 
 ## As built
 

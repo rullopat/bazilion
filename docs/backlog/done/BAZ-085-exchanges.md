@@ -11,9 +11,9 @@ release: v0.62.0
 
 ## Outcome
 
-Since BAZ-025 a chain of messages between Agents stopped after eight replies. The owner's real
-work came close: a sales pipeline through three specialists and three rounds of revisions on a
-demo each used five of the eight steps, and neither was a loop. A higher number only moves the
+Since BAZ-025 a chain of messages between Agents stopped after eight replies. Real work came
+close: a task handed through three specialists and three rounds of revisions on a draft each
+used five of the eight steps, and neither was a loop. A higher number only moves the
 wall, and asking the owner to let it continue interrupts them. So the number goes, and a loop
 is stopped by what it looks like instead.
 

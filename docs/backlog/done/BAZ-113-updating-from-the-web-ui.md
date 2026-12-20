@@ -11,14 +11,14 @@ release: v0.68.0
 
 ## Outcome
 
-Asked for on 2026-11-29: "a simpler way to update Bazilion, like with a notification on the GUI".
-Bazilion says when a newer release exists, and updates itself when you say so. Part of 1.0
+Updating Bazilion needed to be simpler, with a notice in the web UI. Bazilion says when a newer
+release exists, and updates itself when you say so. Part of 1.0
 ([BAZ-112](../draft/BAZ-112-bazilion-1-0.md)).
 
 ## Decided (2026-11-29)
 
-The owner took what was recommended: the notice and **Update now**, and a service on Linux. With
-them: no automatic updates, the update waits for running turns, npm is asked once a day.
+Chosen as recommended: the notice and **Update now**, and a service on Linux. With them: no
+automatic updates, the update waits for running turns, npm is asked once a day.
 
 ## As built
 

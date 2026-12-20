@@ -14,8 +14,8 @@ release: v0.62.0
 Every local model was taken to read 32,768 tokens. On a llama.cpp server started with 32k,
 compaction kept the last 20,000 tokens on top of about 9,500 of instructions and tools, so it
 ran again every turn: the engine's prompt cache never held, and Pi left the reply almost no
-room, so it stopped a few seconds in. The owner asked for no assumed value at all: the window
-comes from the API where it can, and is set by hand where it cannot.
+room, so it stopped a few seconds in. Now no value is assumed at all: the window comes from the
+API where it can, and is set by hand where it cannot.
 
 ## Scope
 
@@ -36,7 +36,7 @@ comes from the API where it can, and is set by hand where it cannot.
 - `PUT /api/config/models/window`; `GET /api/config/models` gives each chat model's `window`.
 - Web: the Models row says **from the server**, **set by you** or **Context window not known**,
   with **Set** opening a dialog. CLI: `provider window`, and `provider models` shows each.
-- Started from the owner's patch for llama.cpp's `meta.n_ctx`.
+- Started from a patch for llama.cpp's `meta.n_ctx`.
 
 ## Known limits
 

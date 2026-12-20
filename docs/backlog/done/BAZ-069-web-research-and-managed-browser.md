@@ -24,7 +24,7 @@ real browser with a persistent profile for pages that need JavaScript, logins or
   tool; nothing falls back.
 - `web_fetch` reads pages as Markdown, refusing private and loopback addresses also after
   redirects; Firecrawl is an optional fallback for JavaScript-only pages.
-- The owner's 2026-09-30 decision: provider search replaced the first plan of driving Google or
+- Decided on 2026-09-30: provider search replaced the first plan of driving Google or
   Bing through the browser.
 - Managed browser: the installed Chrome, Brave, Edge or Chromium, started by the daemon on the
   Agent's own profile and driven over the DevTools protocol through `browser_*` tools

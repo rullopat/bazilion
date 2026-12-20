@@ -11,11 +11,9 @@ release: v0.85.0
 
 ## Outcome
 
-Asked on 2026-12-08: "the models configuration UX seems quite off, on the top there is the model
-list but the configuration of the models is at the bottom, it's quite confusing", then "some
-providers give different abilities … overhaul this configuration section so that it's more
-clear." The mock (https://claude.ai/artifact/BqnuwP9dVRXLo3Z8sHHHzo): "looks fantastic! … I want
-this implemented before the 1.0 release for sure."
+Setup → Models listed the models at the top and their configuration at the bottom, which was
+confusing, and providers give different abilities. The section is redone around what Agents can
+do, and the redesign joined 1.0.
 
 ## As built
 

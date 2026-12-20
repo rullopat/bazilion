@@ -10,10 +10,9 @@ release: later
 
 ## Outcome
 
-Part of BAZ-134 (asked for on 2026-12-08). Other software connects to Bazilion through its HTTP
-API, which the compatibility promise leaves free to change: "the HTTP API and `--json` output
-change directly". A solution built on it would break with any release. A part of it has to be
-promised.
+Part of BAZ-134. Other software connects to Bazilion through its HTTP API, which the compatibility
+promise leaves free to change: "the HTTP API and `--json` output change directly". A solution built
+on it would break with any release. A part of it has to be promised.
 
 ## Scope
 

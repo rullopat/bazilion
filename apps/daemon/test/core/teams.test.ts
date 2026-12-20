@@ -122,7 +122,7 @@ test('registerTeam rejects invalid slug', () => {
 
 test('setUserMd updates the stored value, read back via get', () => {
   const g = registerTeam(env.db, { id: 'with-user-md' }, env.paths)
-  teamRepo.setUserMd(env.db, g.id, 'hi, call me Pat')
+  teamRepo.setUserMd(env.db, g.id, 'hi, call me Lena')
   const reloaded = teamRepo.get(env.db, g.id, env.paths)
-  expect(reloaded?.userMd).toBe('hi, call me Pat')
+  expect(reloaded?.userMd).toBe('hi, call me Lena')
 })

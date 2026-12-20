@@ -11,11 +11,11 @@ release: v0.97.0
 ## Outcome
 
 Reading the whole prompt for BAZ-144 left two points to weigh: what makes a provider read a
-conversation again at full price, and what the prompt says about the computer. On 2026-12-17 the
-owner asked for both ("sometimes I use Claude API tokens as backup so it can be useful to hit cache
-more often. If it would work for all models, even better"). The prompt itself was already the same
-from one request to the next; what was lost was time, since Claude forgets a conversation five
-minutes after its last request and people often take longer than that to answer.
+conversation again at full price, and what the prompt says about the computer. Both were taken up on
+2026-12-17: hitting the cache more often matters where Claude's API is paid by the token, even as a
+backup, and the more models it works for, the better. The prompt itself was already the same from
+one request to the next; what was lost was time, since Claude forgets a conversation five minutes
+after its last request and people often take longer than that to answer.
 
 ## Scope
 

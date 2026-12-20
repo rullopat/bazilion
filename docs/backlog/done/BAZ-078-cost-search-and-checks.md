@@ -13,8 +13,8 @@ release: v0.56.0
 
 Nothing goes wrong unnoticed: what Agents cost is on one page, a background turn that fails is
 in Attention, and earlier conversations can be searched. On CI, pictures of the web UI and an
-accessibility scan catch what the other tests cannot. Picked by the owner from the suggestions
-after 0.55.0 (product 1, 2, 4, 5; technical 1, 3, 4).
+accessibility scan catch what the other tests cannot. Picked from the suggestions after 0.55.0
+(product 1, 2, 4, 5; technical 1, 3, 4).
 
 ## Scope
 
@@ -41,7 +41,7 @@ after 0.55.0 (product 1, 2, 4, 5; technical 1, 3, 4).
 - Found by the new checks: muted text and code below 4.5:1, a link marked pressed, names that
   left out their visible text, controls inside fold headers, Team messages of one millisecond in
   no fixed order, the Agent's name shrinking to a letter in the conversation header.
-- No schema change. No daily spending cap: the owner picked the totals.
+- No schema change. No daily spending cap: the totals were chosen instead.
 
 ## Known limits
 

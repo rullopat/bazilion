@@ -33,7 +33,7 @@ so a home that held real work had the backup of the day someone last thought of 
 - `bazilion backup status` prints the schedule, the archives and the next one.
 - Guide: [backup](../../backup.md#on-a-schedule).
 
-## Decided while building (not asked)
+## Decided while building
 
 - Off by default: an upgrade starts writing no archives nobody asked for.
 - No default folder; one inside the home, or in a project a Team links to, is refused.

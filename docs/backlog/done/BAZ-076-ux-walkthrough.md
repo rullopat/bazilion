@@ -13,7 +13,7 @@ release: v0.54.0
 
 The web app agrees with itself about what needs the operator, opens on something useful, and
 every screen, the workspace's sheets included, is built from the same parts and speaks plainly.
-The items and choices come from the UX walkthrough of 2026-11-22; the owner picked them all.
+The items and choices come from the UX walkthrough of 2026-11-22.
 
 ## Scope
 

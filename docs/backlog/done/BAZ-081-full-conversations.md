@@ -13,8 +13,8 @@ release: v0.59.0
 
 A long conversation filled GPT-6.2 Astra's 272K window. Compaction ran only on `/compact`, so each
 reply got the room left (16 tokens) and was cut after a few words; two hand-offs cut the same way
-showed as sent. The owner chose automatic compaction, and asked how the history is kept and for a
-token count. A browser-attach bug found the same day joined the release.
+showed as sent. Chosen: automatic compaction, with the whole history kept and a token count
+shown. A browser-attach bug found the same day joined the release.
 
 ## Scope
 

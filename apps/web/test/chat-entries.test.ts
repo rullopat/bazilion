@@ -193,7 +193,7 @@ test('a reply the provider refused says why, the same from the history and live'
   const failure = {
     provider: 'ChatGPT',
     model: 'gpt-6.2-sol',
-    reason: 'You have hit your ChatGPT usage limit (plus plan).',
+    reason: 'You have hit your ChatGPT usage limit.',
   }
   const history: ProviderMessage[] = [
     { role: 'user', content: 'Write the release notes' },
@@ -206,8 +206,7 @@ test('a reply the provider refused says why, the same from the history and live'
   ])
   const live = applyEvent(projectMessages(history.slice(0, 1)), {
     type: 'error',
-    error:
-      'ChatGPT (gpt-6.2-sol) did not reply: You have hit your ChatGPT usage limit (plus plan).',
+    error: 'ChatGPT (gpt-6.2-sol) did not reply: You have hit your ChatGPT usage limit.',
     failure,
   })
   expect(live).toEqual(saved)

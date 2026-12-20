@@ -11,11 +11,11 @@ release: v0.57.0
 
 ## Outcome
 
-The owner asked for a release of polish and bug fixes, starting from three bugs they met: the
-conversation lost its scroll position when they went to another Agent and back; a Team and
-Agent that General Lee created through `bazilion` needed a reload to show; one of their
-Agents could not create its teammates and needed their ids pasted into the chat to message them. A
-walk of the built app on a demo home found sixteen more, most fixed here.
+A release of polish and bug fixes, starting from three bugs met in use: the conversation lost
+its scroll position after going to another Agent and back; a Team and Agent that an Agent
+created through `bazilion` needed a reload to show; an Agent could not create its teammates and
+needed their ids pasted into the chat to message them. A walk of the built app on a demo home
+found sixteen more, most fixed here.
 
 ## Scope
 

@@ -13,9 +13,9 @@ release: v0.60.0
 
 Since 0.59.0 a long conversation is summarized, and the summary is all the model reads of its
 older messages. They stay in the session file, but the Agent could not reach them, so an exact
-value, a link or the owner's wording that the summary dropped was lost to it. The owner asked
-whether to save memory before each compaction; we chose to let the Agent reread the summarized
-messages instead. Nothing is guessed in advance, nothing is written to the Team's shared memory,
+value, a link or the owner's wording that the summary dropped was lost to it. Saving memory
+before each compaction was considered; letting the Agent reread the summarized messages was
+chosen instead. Nothing is guessed in advance, nothing is written to the Team's shared memory,
 and it costs nothing until it is used.
 
 ## Scope

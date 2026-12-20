@@ -10,9 +10,9 @@ release: later
 
 ## Outcome
 
-Part of BAZ-134 (asked for on 2026-12-08: "centralization for example"). A customer with many
-people runs a Bazilion for each of them. It wants their providers, sandbox, packages and
-releases set in one place, and wants to see how they are.
+Part of BAZ-134, for centralization. A customer with many people runs a Bazilion for each of them.
+It wants their providers, sandbox, packages and releases set in one place, and wants to see how they
+are.
 
 Each Bazilion stays one person's, so its trust model holds. The central software is the
 customer's own or made for them, and it talks to each Bazilion through `/api/v1` (BAZ-135) and

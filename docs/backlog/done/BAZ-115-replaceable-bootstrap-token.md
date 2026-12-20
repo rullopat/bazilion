@@ -11,9 +11,9 @@ release: v0.69.0
 
 ## Outcome
 
-From the 1.0 epic ([BAZ-112](../draft/BAZ-112-bazilion-1-0.md), item 3), asked for on 2026-11-30
-as "what is planned for 0.69.0". The token in `auth.json` could not be revoked, and the saved
-secrets are encrypted with it, so a leaked one had no fix. It can now be replaced.
+From the 1.0 epic ([BAZ-112](../draft/BAZ-112-bazilion-1-0.md), item 3), planned for 0.69.0. The
+token in `auth.json` could not be revoked, and the saved secrets are encrypted with it, so a leaked
+one had no fix. It can now be replaced.
 
 ## As built
 
@@ -37,7 +37,7 @@ secrets are encrypted with it, so a leaked one had no fix. It can now be replace
 - The new token is never sent or printed: `bazilion token show-local` prints it on the
   daemon's computer.
 
-## Decided while building (not asked)
+## Decided while building
 
 - The token still seeds the encryption; a separate key was not introduced.
 - The old `auth.json` is kept in the home: it opens nothing but old copies in the same folder.

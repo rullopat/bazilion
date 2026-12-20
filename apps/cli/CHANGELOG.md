@@ -1033,8 +1033,8 @@
 
 - Add trusted, explicitly unisolated Apple Silicon Mac coding with hardened private-worktree Git,
   native-owned daemon MCP stdio, private-keychain managed browsing and conservative worker recovery.
-  Genuine installed CLI/API/web and non-GUI/main-process lifecycle trials pass on macOS 27.0.1
-  arm64 / Node 26.12.1. Mac desktop/headed qualification is deferred to a later version; generic
+  Genuine installed CLI/API/web and non-GUI/main-process lifecycle trials pass on macOS
+  arm64. Mac desktop/headed qualification is deferred to a later version; generic
   native Mac isolation stays deferred/unqualified. Mac Docker/VM execution is removed. Unsupported
   native/Docker selections and isolation-required Mac coding refuse without host fallback.
 

@@ -11,7 +11,7 @@ release: v0.58.0
 
 ## Outcome
 
-After 0.57.1 the owner asked what a UX expert would still change, and took every suggestion:
+After 0.57.1 a UX review listed what still needed changing, and every suggestion was taken:
 name the Connections modes by what they do; give an Agent its job when it is added; one name per
 Agent; show Changes only where there is a repository; a Team's day at a glance; mail, calendar,
 chat and notes through common MCP servers, with outward tools asking first; and four small ones.

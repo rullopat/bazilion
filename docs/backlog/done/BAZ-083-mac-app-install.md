@@ -11,7 +11,7 @@ release: v0.61.0
 
 ## Outcome
 
-A recruiter who knows nothing about Node could not install Bazilion. The old installer added
+Someone who knows nothing about Node could not install Bazilion. The old installer added
 Node through Volta, which the Terminal it ran in did not see (`bazilion: command not found`); the
 browser then asked for a token from `auth.json`; and closing Terminal stopped Bazilion. Now one
 pasted line installs Bazilion with its own Node, and on a Mac leaves an app in Applications, keeps

@@ -11,11 +11,10 @@ release: v0.84.0
 
 ## Outcome
 
-Asked on 2026-12-07: "I think I can configure a communication biderectional now, but I think I
-cannot configure it in a master and slave mode, where the master asks and the slave answers
-only." A connection between two Agents was for any message or absent, so the Agent that was
-asked could either not answer at all or write whenever it liked. A connection can now let its
-sender only answer. Added to 0.84.0 the same day.
+Two Agents could be connected both ways, but not so that one asks and the other only answers. A
+connection between two Agents was for any message or absent, so the Agent that was asked could
+either not answer at all or write whenever it liked. A connection can now let its sender only
+answer. Added to 0.84.0 on 2026-12-07.
 
 ## As built
 

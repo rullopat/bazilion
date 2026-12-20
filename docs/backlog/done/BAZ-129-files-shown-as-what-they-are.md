@@ -11,10 +11,10 @@ release: v0.86.0
 
 ## Outcome
 
-Asked on 2026-12-08: "better previews in the file sections but also in the chat. For example, I
-often don't see any preview of a SVG file, a movie, a PDF, or even a markdown." Before: a PDF was
-Download alone, Markdown raw text, text over 256 KiB nothing, an SVG a word, a file you sent its
-name, a path an Agent named a bare path, and a delivery over 25 MiB refused.
+Files needed better previews, in Files and in the chat: an SVG, a video, a PDF and even Markdown
+often showed none. Before: a PDF was Download alone, Markdown raw text, text over 256 KiB nothing,
+an SVG a word, a file you sent its name, a path an Agent named a bare path, and a delivery
+over 25 MiB refused.
 
 ## Scope
 
