@@ -382,12 +382,10 @@ function turnHosts(
       })),
     })
   }
-  // A path the Agent names, read as its file tools would: container paths in Docker. A picture by
-  // default; a recording to transcribe up to what its model takes, or whole.
-  const readAgentFile = (
-    path: string,
-    maxBytes: number | undefined = MAX_PICTURE_BYTES,
-  ): Buffer => {
+  // A path the Agent names, read as its file tools would: container paths in Docker. A picture up
+  // to what the image models take; a recording to transcribe up to what its model takes, or whole
+  // when its model states no limit (`undefined`, which a default would have turned into a picture's).
+  const readAgentFile = (path: string, maxBytes: number | undefined): Buffer => {
     if (!turn.docker) {
       // The workspace and the Agent's uploads only, links resolved, as deliver_file reads.
       return readFromRoots(
@@ -445,13 +443,14 @@ function turnHosts(
     imageGenerationHost: imageRoute(env, codexConnected).ready
       ? createImageGenerationHost({
           db,
+          paths,
           agentId: agent.agent.id,
           teamId: agent.team.id,
           conversationId: homeConversation,
           forOwner,
           signal,
           env: secretsEnv,
-          readReference: readAgentFile,
+          readReference: (path) => readAgentFile(path, MAX_PICTURE_BYTES),
           codex: {
             connected: () => hasCredentials(db, authToken),
             accessToken: (wait) => loadAccessToken(db, authToken, wait),

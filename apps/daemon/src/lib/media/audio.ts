@@ -2,8 +2,9 @@
 // sound effect, through the chosen route. ElevenLabs makes both; Lyria makes music. Endpoints and
 // fields as each provider documented them on 2026-11-27.
 
-import type { AudioRouteDef, ChosenRoute } from '../../core/media-routes.ts'
-import { type Fetch, mediaType, okBytes, okJson } from './http.ts'
+import type { AudioRouteDef, ChosenRoute, GufoRouteDef } from '../../core/media-routes.ts'
+import { gufoFetch, gufoJob, gufoModel, routeOf } from '../multi-gufo.ts'
+import { type Fetch, mediaType, okBytes, okJson, type Pause } from './http.ts'
 
 export type AudioKind = 'music' | 'sound'
 
@@ -40,7 +41,15 @@ export interface MadeAudio {
   words?: string
 }
 
-export function checkAudioRequest(route: AudioRouteDef, request: AudioRequest): void {
+/**
+ * Check a request against what the route makes and the lengths it takes. A multi-gufo server says
+ * what its model makes when it is asked.
+ */
+export function checkAudioRequest(
+  route: AudioRouteDef | GufoRouteDef,
+  request: AudioRequest,
+): void {
+  if (route.provider === 'multi-gufo') return
   if (!(route.makes as readonly AudioKind[]).includes(request.kind))
     throw new Error(`${route.model} makes ${route.makes.join(' and ')}, not ${request.kind}`)
   const range = AUDIO_LENGTHS[route.id][request.kind]
@@ -73,13 +82,46 @@ function lyriaPrompt(request: AudioRequest): string {
 export async function generateAudio(
   chosen: Ready,
   request: AudioRequest,
-  options: { fetch?: Fetch; signal?: AbortSignal } = {},
+  options: { fetch?: Fetch; signal?: AbortSignal; pause?: Pause } = {},
 ): Promise<MadeAudio> {
   checkAudioRequest(chosen.route, request)
   const fetchImpl = options.fetch ?? fetch
   const { signal } = options
   const model = chosen.route.model
   switch (chosen.route.provider) {
+    case 'multi-gufo': {
+      // Gufo's music server makes a song, and sounds where its listing names a route for them;
+      // each is a job of minutes. No lyrics is an instrumental; `duration` is the longest it
+      // may be.
+      const { server } = chosen
+      if (!server) throw new Error('multi-gufo has no address')
+      const gufo = options.fetch ?? gufoFetch
+      const listed = await gufoModel(server, chosen.modelId, 'audio', {
+        fetch: gufo,
+        ...(signal ? { signal } : {}),
+      })
+      const music = request.kind === 'music'
+      const route = music
+        ? (listed.route ?? `/upstream/${listed.id}/v1/audio/music`)
+        : listed.also.find((path) => /\/audio\/sound-effects$/.test(path))
+      if (!route) throw new Error(`multi-gufo's ${listed.id} makes music, not sounds`)
+      if (request.loop) throw new Error(`multi-gufo's ${listed.id} makes no sounds that loop`)
+      const body = {
+        model: listed.id,
+        prompt: request.prompt,
+        ...(music && request.lyrics && !request.instrumental ? { lyrics: request.lyrics } : {}),
+        ...(request.seconds !== undefined ? { duration: request.seconds } : {}),
+        response_format: 'wav',
+      }
+      return asAudio(
+        await gufoJob(server, routeOf(server, route), body, `multi-gufo's ${listed.id}`, {
+          fetch: gufo,
+          ...(signal ? { signal } : {}),
+          ...(options.pause ? { wait: options.pause } : {}),
+        }),
+        model,
+      )
+    }
     case 'elevenlabs': {
       const headers = { 'xi-api-key': chosen.apiKey, 'content-type': 'application/json' }
       const music = request.kind === 'music'

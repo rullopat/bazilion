@@ -15,7 +15,13 @@ export interface SettingOption {
  */
 export type SettingInput =
   | { type: 'text' }
-  | { type: 'choice'; options: SettingOption[]; default: string }
+  | {
+      type: 'choice'
+      options: SettingOption[]
+      default: string
+      /** Also `<listed>:<model>`: a model this provider's server lists for the setting. */
+      listed?: string
+    }
   | { type: 'switch'; on: string; off: string; default: boolean }
   | {
       type: 'number'
@@ -202,6 +208,8 @@ export interface CatalogModel {
   /** Agents may use it. */
   selected: boolean
   suggested: boolean
+  /** Chosen, but the local server's own list, read just now, no longer has it. */
+  notListed?: boolean
 }
 
 /** `GET|POST /api/config/providers/:id/catalog`. */
@@ -209,6 +217,16 @@ export interface ProviderCatalogResponse {
   models: CatalogModel[]
   /** Why the provider's own model list could not be read, when it has one. */
   listError?: string
+  /** The models a server lists that are not chat models, when it says what each is (multi-gufo). */
+  others?: OtherModel[]
+}
+
+/** A model a server lists for something other than chat, and the setting that takes it. */
+export interface OtherModel {
+  id: string
+  kind: 'images' | 'video' | 'audio' | 'speech' | 'transcription' | 'embeddings' | 'reranking'
+  /** The setting that takes it, as `<provider>:<id>`; absent when no setting does. */
+  setting?: string
 }
 
 /** `POST /api/config/providers/:id/catalog`: list with field values that are not saved yet. */

@@ -7,6 +7,7 @@
 // Veo on the Gemini API (shut down 2026-10-22; Gemini Omni Flash took its place) and MiniMax
 // music (closed to new users since 2026-08-20).
 
+import { type GufoServer, gufoModelOf, gufoRoute, gufoServer } from './multi-gufo.ts'
 import { findProvider } from './providers.ts'
 
 type Env = Readonly<Record<string, string | undefined>>
@@ -118,11 +119,24 @@ export function mediaRouteNeeds(route: MediaRouteDef, env: Env): string | null {
   return `a ${findProvider(route.provider)?.displayName ?? route.provider} API key`
 }
 
+/** A model of the multi-gufo server, which its listing offers under the setting (BAZ-148). */
+export type GufoRouteDef = ReturnType<typeof gufoRoute>
+
 export type ChosenRoute<R extends MediaRouteDef> =
-  | { ready: true; route: R; modelId: string; apiKey: string }
+  | {
+      ready: true
+      route: R | GufoRouteDef
+      modelId: string
+      apiKey: string
+      /** A multi-gufo model's server. */
+      server?: GufoServer
+    }
   | { ready: false; reason: string }
 
-/** The route a setting chooses, with its key; `off` and a missing key say why not. */
+/**
+ * The route a setting chooses, with its key; `off` and a missing key say why not. A multi-gufo
+ * model needs no key, and whether its server lists it is known when it is called.
+ */
 export function chosenRoute<R extends MediaRouteDef>(
   routes: readonly R[],
   value: string | undefined,
@@ -131,6 +145,15 @@ export function chosenRoute<R extends MediaRouteDef>(
 ): ChosenRoute<R> {
   const chosen = value?.trim() || 'off'
   if (chosen === 'off') return { ready: false, reason: off }
+  const gufo = gufoModelOf(chosen)
+  if (gufo)
+    return {
+      ready: true,
+      route: gufoRoute(gufo),
+      modelId: gufo,
+      apiKey: '',
+      server: gufoServer(env),
+    }
   const route = routes.find(({ id }) => id === chosen)
   if (!route) return { ready: false, reason: `Unknown model "${chosen}".` }
   const apiKey = providerKey(route.provider, env)

@@ -16,6 +16,7 @@ One setting, `BAZILION_IMAGE_MODEL`, chooses the model and the account that pays
 | `openai:gpt-image-2` | `OPENAI_API_KEY` (the OpenAI provider); billed per image by OpenAI. |
 | `openrouter:google/gemini-3.1-flash-image` | `OPENROUTER_API_KEY`; billed by OpenRouter. |
 | `openrouter:openai/gpt-image-2` | `OPENROUTER_API_KEY`; billed by OpenRouter. |
+| `multi-gufo:<model>` | A model your [multi-gufo](models-and-providers.md#a-multi-gufo-server) server lists for pictures; runs on your own hardware. Pictures to start from go to its edits route. |
 
 In the web UI, choose it under **Images** on **Setup → Models** (`/config`). Each choice says
 whether its account is ready, and one that is not has a button that connects the provider it
@@ -43,15 +44,17 @@ balcony-garden.” The Agent passes a prompt (up to 8 KiB) and an optional file 
 - **In the background:** with `background: true` the call answers at once and the turn goes on.
   When the picture is ready it is saved as a Result and the Agent is woken in the same
   conversation, once it is idle, to show it to you. A failed picture wakes it with the error. A
-  picture asked for in the background is still made when the turn ends; a daemon restart before
-  it is ready loses it.
+  picture asked for in the background is still made when the turn ends, and an update waits for
+  it; if Bazilion stops before it is ready, the Agent is told at the next start that it was not
+  made.
 
 The CLI chat saves a delivered image into the current directory unless a file of that name already
 exists; it then prints the result id for `bazilion result download <id> --output <path>`.
 
 ## Limits
 
-- At most four `image_generate` calls per turn; each call waits up to 180 seconds. References are
+- At most four `image_generate` calls per turn; each call waits up to 180 seconds, except on a
+  multi-gufo model, which may have to be loaded first and is waited for. References are
   read up to 25 MiB each.
 - The OpenAI and ChatGPT routes ask for one 1024×1024 PNG; OpenRouter uses the model's defaults
   and may return up to four images, each saved as its own result.

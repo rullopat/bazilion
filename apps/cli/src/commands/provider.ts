@@ -5,6 +5,7 @@ import {
   formatTokens,
   type ModelsResponse,
   type ModelWindow,
+  type OtherModel,
   type ProviderCatalogResponse,
   type ProviderCheck,
   type ProviderConfigEntry,
@@ -266,10 +267,15 @@ const modelsCmd = defineCommand({
     else {
       const { chat } = await client.get<ModelsResponse>('/api/config/models')
       const windows = new Map(chat.map((entry) => [entry.value, entry.window]))
+      const unlisted = new Set(catalog.models.filter((m) => m.notListed).map((m) => m.id))
       printRows(
         p.models.map((m) => {
           const window = windows.get(`${p.id}:${m}`)
-          return [`  ${m}`, window ? `context: ${windowText(window)}` : '']
+          return [
+            `  ${m}`,
+            window ? `context: ${windowText(window)}` : '',
+            unlisted.has(m) ? 'not listed by the server now' : '',
+          ]
         }),
         '',
       )
@@ -287,8 +293,32 @@ const modelsCmd = defineCommand({
       ]),
       '  (nothing listed)',
     )
+    // A server that says what each model is (multi-gufo): its other models, and how to choose them.
+    if (catalog.others?.length) {
+      console.log('\n## other models')
+      printRows(
+        catalog.others.map((model) => [
+          `  ${model.id}`,
+          OTHER_KIND[model.kind],
+          model.setting
+            ? `bazilion config set ${model.setting} ${p.id}:${model.id}`
+            : '(not used by Bazilion)',
+        ]),
+        '',
+      )
+    }
   },
 })
+
+const OTHER_KIND: Record<OtherModel['kind'], string> = {
+  images: 'images',
+  video: 'video',
+  audio: 'music and sound',
+  speech: 'speech',
+  transcription: 'transcription',
+  embeddings: 'memory search by meaning',
+  reranking: 'reranking',
+}
 
 async function saveModels(provider: string, list: string): Promise<void> {
   const models = list

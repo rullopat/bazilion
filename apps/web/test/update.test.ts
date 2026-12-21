@@ -132,7 +132,9 @@ test('an update that waits says for what, and the last one how it went', () => {
       target: '0.69.0',
       running: { turns: 1, media: 1, jobs: 0 },
     }),
-  ).toContain('once the turn that is running and the video or sound being made have finished')
+  ).toContain(
+    'once the turn that is running and the picture, video or sound being made have finished',
+  )
 
   const failed = card({
     ...newer,

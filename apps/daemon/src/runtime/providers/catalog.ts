@@ -5,6 +5,12 @@
 import { getBuiltinModels } from '@earendil-works/pi-ai/providers/all'
 import { fetch as undiciFetch } from 'undici'
 import {
+  describesModels,
+  isGufoListing,
+  type SortedModel,
+  sortListing,
+} from '../../core/multi-gufo.ts'
+import {
   parseModelString,
   piProviderName,
   providerApiKey,
@@ -86,6 +92,10 @@ export interface LiveFetchResult {
   models: string[]
   /** Set when the listing failed, so the UI can say so instead of showing nothing. */
   error?: string
+  /** What each model is for, when the listing says (multi-gufo's does, BAZ-148). */
+  sorted?: SortedModel[]
+  /** The listing is multi-gufo's. */
+  gufo?: boolean
 }
 
 export interface CatalogResult {
@@ -106,7 +116,11 @@ async function fetchLiveModels(
     const res = await undiciFetch(`${baseUrl.replace(/\/$/, '')}/models`, { headers, signal })
     if (!res.ok) return { models: [], error: `${res.status} ${res.statusText}` }
     const body = (await res.json()) as { data?: Array<{ id?: string }> } | null
-    return { models: (body?.data ?? []).flatMap((model) => (model.id ? [model.id] : [])) }
+    return {
+      models: (body?.data ?? []).flatMap((model) => (model.id ? [model.id] : [])),
+      ...(describesModels(body) ? { sorted: sortListing(body) } : {}),
+      ...(isGufoListing(body) ? { gufo: true } : {}),
+    }
   } catch (err) {
     const cause = (err as { cause?: { code?: string; message?: string } }).cause
     return { models: [], error: cause?.code ?? cause?.message ?? (err as Error).message }

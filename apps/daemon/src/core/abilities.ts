@@ -5,6 +5,7 @@
 import type { Ability } from '@bazilion/api-types'
 import { IMAGE_ROUTES } from './image-generation-config.ts'
 import { AUDIO_ROUTES, SPEECH_ROUTES, VIDEO_ROUTES } from './media-routes.ts'
+import { MULTI_GUFO } from './multi-gufo.ts'
 import type { ProviderDef } from './providers.ts'
 import { TRANSCRIPTION_ROUTES } from './transcription-config.ts'
 
@@ -16,12 +17,16 @@ const MEDIA: ReadonlyArray<[Ability, ReadonlyArray<{ provider: string }>]> = [
   ['transcription', TRANSCRIPTION_ROUTES],
 ]
 
-/** The abilities a provider's account gives, in the order the Models page lists them. */
+/**
+ * The abilities a provider's account gives, in the order the Models page lists them. multi-gufo
+ * gives each ability its server has a model for: all of them, as far as can be told before asking.
+ */
 export function providerAbilities(provider: Pick<ProviderDef, 'id' | 'media'>): Ability[] {
   return [
     ...(provider.media ? [] : (['chat'] as const)),
-    ...MEDIA.filter(([, routes]) => routes.some((route) => route.provider === provider.id)).map(
-      ([ability]) => ability,
-    ),
+    ...MEDIA.filter(
+      ([, routes]) =>
+        provider.id === MULTI_GUFO || routes.some((route) => route.provider === provider.id),
+    ).map(([ability]) => ability),
   ]
 }

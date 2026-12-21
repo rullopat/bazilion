@@ -1,12 +1,14 @@
 import type {
   ChatModelEntry,
   ImageRouteEntry,
+  OtherModel,
+  ProviderCatalogResponse,
   ProviderConfigEntry,
   SetProviderModelsResponse,
   TestProviderResponse,
 } from '@bazilion/api-types'
 import { Check, ChevronRight } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { api, errorMessage } from '../../lib/api'
 import { ago, modelName, usedByLine } from '../../lib/model-facts'
 import { Button } from '../Button'
@@ -49,6 +51,16 @@ export function ProviderSheet({
   const [error, setError] = useState<string | null>(null)
   const [showMore, setShowMore] = useState(false)
   const [confirmDisconnect, setConfirmDisconnect] = useState(false)
+  // A local server's list, read when Refresh is pressed: what it has that Chat has not, and the
+  // models in Chat it no longer has.
+  const [listing, setListing] = useState<
+    | { state: 'reading' }
+    | { state: 'read'; catalog: ProviderCatalogResponse }
+    | { state: 'failed'; error: string }
+    | null
+  >(null)
+  const reading = useRef<AbortController | null>(null)
+  useEffect(() => () => reading.current?.abort(), [])
   const path = `/api/config/providers/${encodeURIComponent(provider.id)}`
   const { state, check } = provider
   const signin = provider.connect === 'signin'
@@ -74,6 +86,29 @@ export function ProviderSheet({
   const setEnabled = (enabled: boolean) =>
     run('switch', () => api(`${path}/enabled`, { method: 'PUT', body: { enabled } }))
   const signIn = () => run('signin', () => api('/api/auth/openai/login', { method: 'POST' }))
+
+  async function refresh() {
+    reading.current?.abort()
+    const request = new AbortController()
+    reading.current = request
+    setListing({ state: 'reading' })
+    try {
+      const catalog = await api<ProviderCatalogResponse>(`${path}/catalog`, {
+        signal: request.signal,
+      })
+      setListing({ state: 'read', catalog })
+    } catch (cause) {
+      if (!request.signal.aborted) setListing({ state: 'failed', error: errorMessage(cause) })
+    }
+  }
+  const listed = listing?.state === 'read' ? listing.catalog : undefined
+  const unlisted = useMemo(
+    () => new Set(listed?.models.filter((model) => model.notListed).map((model) => model.id)),
+    [listed],
+  )
+  const notInChat = listed?.listError
+    ? []
+    : (listed?.models.filter((model) => !model.selected && !model.notListed) ?? [])
 
   async function disconnect() {
     await api<SetProviderModelsResponse>(path, { method: 'DELETE' })
@@ -103,13 +138,14 @@ export function ProviderSheet({
           <span className="min-w-0 flex-1 basis-40 font-semibold text-foreground">
             {model ? modelName(model) : id}
           </span>
+          {unlisted.has(id) && <span className="text-warning">No longer listed by the server</span>}
           <span className="text-muted-foreground">
             {model ? usedByLine(model.usedBy) : 'Out of Chat while this is turned off'}
           </span>
         </li>
       )
     })
-  }, [chat, provider.models])
+  }, [chat, provider.models, unlisted])
 
   return (
     <Dialog
@@ -293,6 +329,16 @@ export function ProviderSheet({
         <section aria-label="Its models in Chat">
           <div className="flex items-center gap-3">
             <h3 className={`${HEADING} flex-1`}>Its models in Chat</h3>
+            {provider.connect === 'local' && (
+              <button
+                type="button"
+                disabled={listing?.state === 'reading'}
+                onClick={() => void refresh()}
+                className="text-sm font-semibold text-primary disabled:text-muted-foreground"
+              >
+                {listing?.state === 'reading' ? 'Reading…' : 'Refresh'}
+              </button>
+            )}
             <button
               type="button"
               onClick={onPickModels}
@@ -309,6 +355,27 @@ export function ProviderSheet({
             )}
             {modelRows}
           </ul>
+          {listing?.state === 'failed' && (
+            <p role="alert" className="m-0 mt-2 text-sm text-danger">
+              {listing.error}
+            </p>
+          )}
+          {listed?.listError && (
+            <p role="status" className="m-0 mt-2 text-sm text-warning">
+              Nothing answers at its address: {listed.listError}. Start {provider.displayName} and
+              switch its server on.
+            </p>
+          )}
+          {listed && !listed.listError && (
+            <p role="status" className="m-0 mt-2 text-sm text-muted-foreground">
+              {notInChat.length === 0
+                ? 'Everything the server lists is in Chat.'
+                : `The server also lists ${notInChat.length === 1 ? '1 model' : `${notInChat.length} models`} that ${notInChat.length === 1 ? 'is' : 'are'} not in Chat: ${notInChat.map((model) => modelName(model)).join(', ')}. Choose models to add ${notInChat.length === 1 ? 'it' : 'them'}.`}
+            </p>
+          )}
+          {listed && !listed.listError && listed.others && listed.others.length > 0 && (
+            <p className="m-0 mt-2 text-sm text-muted-foreground">{othersLine(listed.others)}</p>
+          )}
           {imageRoutes.length > 0 && (
             <p className="m-0 mt-2 text-sm text-muted-foreground">
               {drawing
@@ -409,4 +476,32 @@ export function ProviderSheet({
       />
     </Dialog>
   )
+}
+
+/** Where a server's models that are not for chat are chosen: "image under Images, …". */
+const OTHER_PLACE: Record<OtherModel['kind'], string | null> = {
+  images: 'Images',
+  video: 'Video',
+  audio: 'Music and sound',
+  speech: 'Speech',
+  transcription: 'Transcription',
+  embeddings: 'Memory search, on the Tools page',
+  reranking: null,
+}
+
+function othersLine(others: readonly OtherModel[]): string {
+  const chosen = new Map<string, string[]>()
+  const unused: string[] = []
+  for (const model of others) {
+    const place = model.setting ? OTHER_PLACE[model.kind] : null
+    if (place) chosen.set(place, [...(chosen.get(place) ?? []), model.id])
+    else unused.push(model.id)
+  }
+  const places = [...chosen].map(([place, ids]) => `${ids.join(' and ')} under ${place}`)
+  return [
+    places.length > 0 ? `Its other models are chosen elsewhere: ${places.join('; ')}.` : '',
+    unused.length > 0 ? `Bazilion does not use ${unused.join(', ')}.` : '',
+  ]
+    .filter(Boolean)
+    .join(' ')
 }

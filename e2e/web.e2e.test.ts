@@ -22,6 +22,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { expect as pw } from '@playwright/test'
 import type { Browser, Locator } from 'playwright'
 import { afterAll, afterEach, beforeAll, expect, test } from 'vitest'
+import { startGufo } from '../apps/daemon/test/lib/multi-gufo-server.ts'
 import { accessibilityProblems } from './accessibility.ts'
 import { closeBrowser, launchBrowser, type Session, signIn } from './browser.ts'
 import {
@@ -2728,6 +2729,105 @@ test('a model whose server does not say its window gets one set by hand, and its
       method: 'PUT',
       body: { models: before },
     })
+  }
+})
+
+test("a local server's list is read again in its settings and in Chat models, and what it no longer lists is said", async () => {
+  const { providers } = await instance.api<{ providers: Array<{ id: string; models: string[] }> }>(
+    '/api/config/providers',
+  )
+  const before = providers.find((provider) => provider.id === 'lmstudio')?.models ?? []
+  // In Chat, a model the server has since unloaded; the server has loaded another.
+  await instance.api('/api/config/providers/lmstudio/models', {
+    method: 'PUT',
+    body: { models: [...before, 'unloaded-model'] },
+  })
+  model.setModels([model.model, 'paper-writer-8b'])
+  try {
+    const session = await open()
+    const { page } = session
+    await session.go('/config')
+    await page.getByRole('button', { name: 'Settings of LM Studio' }).click()
+    const sheet = page.getByRole('dialog', { name: 'LM Studio' })
+    await sheet.getByRole('button', { name: 'Refresh' }).click()
+    await pw(sheet).toContainText(
+      'The server also lists 1 model that is not in Chat: paper-writer-8b. Choose models to add it.',
+    )
+    const unloaded = sheet.getByRole('listitem').filter({ hasText: 'unloaded-model' })
+    await pw(unloaded).toContainText('No longer listed by the server')
+    expect(await accessibilityProblems(page, 'a provider read again in its settings')).toEqual([])
+
+    // Loaded again: nothing is said about it.
+    model.setModels([model.model, 'paper-writer-8b', 'unloaded-model'])
+    await sheet.getByRole('button', { name: 'Refresh' }).click()
+    await pw(unloaded).not.toContainText('No longer listed by the server')
+
+    await sheet.getByRole('button', { name: 'Choose models' }).click()
+    const picker = page.getByRole('dialog', { name: 'Chat models' })
+    const part = picker.getByRole('region', { name: 'LM Studio' })
+    await part.getByRole('checkbox', { name: /paper-writer-8b/ }).check()
+    // The server unloads what was just ticked and loads another: the tick stays, and says so.
+    model.setModels([model.model, 'unloaded-model', 'paper-writer-14b'])
+    await part.getByRole('button', { name: "Refresh LM Studio's list" }).click()
+    await pw(part.getByRole('checkbox', { name: /paper-writer-14b/ })).not.toBeChecked()
+    const ticked = part.getByRole('checkbox', { name: /paper-writer-8b/ })
+    await pw(ticked).toBeChecked()
+    await pw(part.locator('label').filter({ hasText: 'paper-writer-8b' })).toContainText(
+      'No longer listed by the server',
+    )
+    expect(await accessibilityProblems(page, 'Chat models read again')).toEqual([])
+    await picker.getByRole('button', { name: 'Cancel' }).click()
+    await pw(picker).toBeHidden()
+    expect(session.problems).toEqual([])
+  } finally {
+    model.setModels([model.model])
+    await instance.api('/api/config/providers/lmstudio/models', {
+      method: 'PUT',
+      body: { models: before },
+    })
+  }
+})
+
+test('multi-gufo’s models are offered under the setting for what they make, and its settings say where the others go', async () => {
+  const gufo = await startGufo()
+  try {
+    await instance.api('/api/config/providers/multi-gufo/connect', {
+      method: 'POST',
+      body: { fields: { MULTI_GUFO_URL: gufo.url }, models: ['chat'], test: false },
+    })
+    const session = await open()
+    const { page } = session
+    await session.go('/config?ability=images')
+    const chooser = page.getByRole('dialog', { name: 'Images' })
+    const local = chooser.getByRole('radio', { name: /Runs on your multi-gufo server/ })
+    await pw(local).toBeEnabled()
+    await pw(chooser).toContainText('multi-gufo · Runs on your multi-gufo server')
+    await page.evaluate(
+      `Promise.allSettled(document.getAnimations()
+        .filter((animation) => animation.effect?.getComputedTiming().iterations !== Infinity)
+        .map((animation) => animation.finished))`,
+    )
+    expect(await accessibilityProblems(page, 'a chooser with a multi-gufo model')).toEqual([])
+    await local.check()
+    await chooser.getByRole('button', { name: 'Save' }).click()
+    await pw(chooser).toBeHidden()
+    const { images } = await instance.api<{ images: { selected: string } }>('/api/config/models')
+    expect(images.selected).toBe('multi-gufo:image')
+
+    await page.getByRole('button', { name: 'Settings of multi-gufo' }).click()
+    const sheet = page.getByRole('dialog', { name: 'multi-gufo' })
+    await sheet.getByRole('button', { name: 'Refresh' }).click()
+    await pw(sheet).toContainText(
+      'The server also lists 1 model that is not in Chat: flash-next. Choose models to add it.',
+    )
+    await pw(sheet).toContainText(
+      'Its other models are chosen elsewhere: image under Images; speech under Speech; transcribe under Transcription; minimax-h3 under Video; music under Music and sound; embed under Memory search, on the Tools page. Bazilion does not use speech-design, rerank.',
+    )
+    expect(session.problems).toEqual([])
+  } finally {
+    // Removing it takes its models out of the settings that chose them.
+    await instance.api('/api/config/providers/multi-gufo', { method: 'DELETE' })
+    await gufo.stop()
   }
 })
 

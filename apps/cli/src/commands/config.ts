@@ -26,7 +26,10 @@ function accepts(field: ServiceFieldState): string | undefined {
   const input = field.input
   switch (input.type) {
     case 'choice':
-      return input.options.map((option) => `${option.value} (${option.label})`).join(', ')
+      return [
+        ...input.options.map((option) => `${option.value} (${option.label})`),
+        ...(input.listed ? [`${input.listed}:<model> (a model ${input.listed} lists)`] : []),
+      ].join(', ')
     case 'switch':
       // Yes or no reads the same whichever way round the page shows it.
       return [input.on, input.off].includes('true')

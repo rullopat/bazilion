@@ -5,8 +5,18 @@
 // itself when the video is made. Endpoints and fields as each provider documented them on
 // 2026-11-27.
 
-import type { ChosenRoute, VideoRouteDef } from '../../core/media-routes.ts'
-import { type Fetch, mediaType, okBytes, okJson, pause, requireOk } from './http.ts'
+import type { ChosenRoute, GufoRouteDef, VideoRouteDef } from '../../core/media-routes.ts'
+import { gufoFetch, gufoJob, gufoModel, routeOf } from '../multi-gufo.ts'
+import {
+  type Fetch,
+  look,
+  madeBytes,
+  mediaType,
+  okBytes,
+  okJson,
+  type Pause,
+  pause,
+} from './http.ts'
 
 export type VideoShape = 'landscape' | 'portrait' | 'square'
 
@@ -42,13 +52,20 @@ const RATIO: Record<VideoShape, string> = { landscape: '16:9', portrait: '9:16',
 /** How often a job is asked about, as each provider suggests. */
 const LOOK_EVERY_MS = { xai: 5_000, minimax: 10_000 } as const
 
+/** The size Gufo's video server is asked for, for each shape. */
+const GUFO_SIZE: Record<VideoShape, string> = {
+  landscape: '1344x768',
+  portrait: '768x1344',
+  square: '512x512',
+}
+
 type Ready = Extract<ChosenRoute<VideoRouteDef>, { ready: true }>
 
 export interface VideoOptions {
   fetch?: Fetch
   signal?: AbortSignal
   /** Tests shorten the wait between looks at a job. */
-  pause?: (ms: number, signal?: AbortSignal) => Promise<void>
+  pause?: Pause
 }
 
 export interface MadeVideo {
@@ -57,8 +74,15 @@ export interface MadeVideo {
   extension: string
 }
 
-/** Check a request against what the route takes; throws with what it does take. */
-export function checkVideoRequest(route: VideoRouteDef, request: VideoRequest): void {
+/**
+ * Check a request against what the route takes; throws with what it does take. A multi-gufo
+ * server says what its model takes when it is asked.
+ */
+export function checkVideoRequest(
+  route: VideoRouteDef | GufoRouteDef,
+  request: VideoRequest,
+): void {
+  if (route.provider === 'multi-gufo') return
   const choices = VIDEO_CHOICES[route.id]
   const { least, most } = choices.seconds
   if (!Number.isInteger(request.seconds) || request.seconds < least || request.seconds > most)
@@ -69,57 +93,6 @@ export function checkVideoRequest(route: VideoRouteDef, request: VideoRequest): 
 
 const dataUrl = (image: { bytes: Buffer; mimeType: string }) =>
   `data:${image.mimeType};base64,${image.bytes.toString('base64')}`
-
-/**
- * The provider's answer to `ask`, read by `read`; null when none came: the request failed on the
- * network (a computer that slept, a connection that dropped, a body cut short) or the provider was
- * busy for a moment (429, 5xx). The job is still there at the provider then, so it is asked about
- * again. Only the provider's own answer ends it (a refusal throws with its reason), or `signal`.
- */
-async function answer<T>(
-  ask: () => Promise<Response>,
-  read: (response: Response) => Promise<T>,
-  model: string,
-  signal: AbortSignal | undefined,
-): Promise<T | null> {
-  let response: Response
-  try {
-    response = await ask()
-  } catch (error) {
-    if (signal?.aborted) throw error
-    return null
-  }
-  if (response.status === 429 || response.status >= 500) {
-    await response.body?.cancel().catch(() => {})
-    return null
-  }
-  await requireOk(response, model)
-  try {
-    return await read(response)
-  } catch (error) {
-    if (signal?.aborted) throw error
-    return null
-  }
-}
-
-/** A look at a running job: its JSON, or null to ask again (`answer`). */
-function look<T>(ask: () => Promise<Response>, model: string, signal?: AbortSignal) {
-  return answer(ask, (response) => response.json() as Promise<T>, model, signal)
-}
-
-/** The bytes of what a finished job made, fetched until they come (`answer`). */
-async function madeBytes(
-  ask: () => Promise<Response>,
-  every: number,
-  options: { wait: NonNullable<VideoOptions['pause']>; model: string; signal?: AbortSignal },
-): Promise<Buffer> {
-  for (;;) {
-    const read = (response: Response) => response.arrayBuffer()
-    const bytes = await answer(ask, read, options.model, options.signal)
-    if (bytes) return Buffer.from(bytes)
-    await options.wait(every, options.signal)
-  }
-}
 
 /** The finished video's address: only https, from the provider's answer. */
 function videoAddress(url: string, model: string): string {
@@ -145,6 +118,33 @@ export async function generateVideo(
   const { signal } = options
   const model = chosen.route.model
   switch (chosen.route.provider) {
+    case 'multi-gufo': {
+      const { server } = chosen
+      if (!server) throw new Error('multi-gufo has no address')
+      const gufo = options.fetch ?? gufoFetch
+      const listed = await gufoModel(server, chosen.modelId, 'video', {
+        fetch: gufo,
+        ...(signal ? { signal } : {}),
+      })
+      const body = {
+        model: listed.id,
+        prompt: request.prompt,
+        seconds: request.seconds,
+        // From a picture the video takes the picture's shape.
+        ...(request.image
+          ? { first_frame: dataUrl(request.image) }
+          : { size: GUFO_SIZE[request.shape] }),
+      }
+      const jobs = routeOf(server, listed.route ?? `/upstream/${listed.id}/v1/videos`)
+      return asVideo(
+        await gufoJob(server, jobs, body, `multi-gufo's ${listed.id}`, {
+          fetch: gufo,
+          wait,
+          ...(signal ? { signal } : {}),
+        }),
+        model,
+      )
+    }
     case 'xai': {
       const auth = { authorization: `Bearer ${chosen.apiKey}` }
       const started = await okJson<{ request_id?: string }>(

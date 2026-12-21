@@ -22,6 +22,7 @@ import { makeInBackground } from './media/background.ts'
 import { type Fetch, mediaType } from './media/http.ts'
 import { synthesize } from './media/speech.ts'
 import { checkVideoRequest, generateVideo } from './media/video.ts'
+import { loadingNote } from './multi-gufo.ts'
 import { timedText, transcribeAudio } from './transcription.ts'
 
 const SAFE_NAME = /^[A-Za-z0-9][A-Za-z0-9 _.-]{0,119}$/
@@ -125,6 +126,15 @@ function readPicture(opts: MediaHostOptions, path: string): { bytes: Buffer; mim
   return { bytes, mimeType: type.mimeType }
 }
 
+/** What a tool says while the chosen model loads first (multi-gufo's, BAZ-148); else null. */
+function loading(opts: MediaHostOptions, setting: string, signal?: AbortSignal) {
+  const env = opts.env()
+  return loadingNote(env[setting], env, {
+    ...(opts.fetch ? { fetch: opts.fetch } : {}),
+    signal: signal ? AbortSignal.any([opts.signal, signal]) : opts.signal,
+  })
+}
+
 export function createVideoHost(opts: MediaHostOptions): VideoHost {
   return {
     async generate(input) {
@@ -160,6 +170,7 @@ export function createVideoHost(opts: MediaHostOptions): VideoHost {
 
 export function createAudioHost(opts: MediaHostOptions): AudioHost {
   return {
+    loading: (signal) => loading(opts, 'BAZILION_AUDIO_MODEL', signal),
     async generate(input, signal) {
       const prompt = checkPrompt(input.prompt, 'audio_generate')
       const name = checkName(input.name)
@@ -179,6 +190,7 @@ export function createAudioHost(opts: MediaHostOptions): AudioHost {
         generateAudio(chosen, request, {
           ...(opts.fetch ? { fetch: opts.fetch } : {}),
           ...(callSignal ? { signal: callSignal } : {}),
+          ...(opts.pause ? { pause: opts.pause } : {}),
         }).then((audio) => ({
           files: [
             save(opts, audio, { toolCallId: input.toolCallId, name }, chosen.route.model, what),
@@ -198,6 +210,7 @@ export function createAudioHost(opts: MediaHostOptions): AudioHost {
 
 export function createSpeechHost(opts: MediaHostOptions): SpeechHost {
   return {
+    loading: (signal) => loading(opts, 'BAZILION_SPEECH_MODEL', signal),
     async speak(input, signal) {
       const text = typeof input.text === 'string' ? input.text.trim() : ''
       if (!text) throw new Error('speak needs text to say')
@@ -221,6 +234,7 @@ export function createSpeechHost(opts: MediaHostOptions): SpeechHost {
 
 export function createTranscriptionHost(opts: MediaHostOptions): TranscriptionHost {
   return {
+    loading: (signal) => loading(opts, 'BAZILION_TRANSCRIPTION_MODEL', signal),
     async transcribe(input, signal) {
       const route = transcriptionRoute(opts.env())
       if (!route.ready) throw new Error(route.reason)
@@ -228,9 +242,13 @@ export function createTranscriptionHost(opts: MediaHostOptions): TranscriptionHo
       try {
         bytes = opts.readFile(input.path, route.maxBytes)
       } catch (error) {
-        if (error instanceof ContainedFileError && error.reason === 'too_large')
+        if (
+          error instanceof ContainedFileError &&
+          error.reason === 'too_large' &&
+          route.maxBytes !== undefined
+        )
           throw new Error(
-            `${input.path} is larger than the ${Math.round((route.maxBytes ?? 0) / 1_000_000)} MB ${route.label} takes`,
+            `${input.path} is larger than the ${Math.round(route.maxBytes / 1_000_000)} MB ${route.label} takes`,
           )
         throw error
       }

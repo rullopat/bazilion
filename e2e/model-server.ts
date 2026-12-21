@@ -37,6 +37,8 @@ export interface ModelServer {
   url: string
   /** The model id it is chosen by default; it lists `models`. */
   model: string
+  /** List these from now on, as a server does once models are loaded or unloaded. */
+  setModels(ids: readonly string[]): void
   close(): Promise<void>
 }
 
@@ -207,6 +209,9 @@ export async function startModelServer(
   return {
     url: `http://127.0.0.1:${bound}/v1`,
     model,
+    setModels: (ids) => {
+      models.splice(0, models.length, ...ids)
+    },
     close: () =>
       new Promise((resolve) => {
         for (const timer of held) clearTimeout(timer)

@@ -67,7 +67,7 @@ helpers (pidfile, schema), and CLI tests reach into the daemon for setup.
 | Conversations | `agents/<id>/sessions/<id>.jsonl` | Pi; the database keeps titles and which one is active |
 | Uploaded files | `agents/<id>/uploads/` | The daemon, for non-image attachments |
 | Requests to the model | `agents/<id>/requests/<conversation-id>/` | The worker, while [Developer tools](developer-tools.md) record them; left out of backups |
-| Background jobs; videos and sounds being made | `agents/<id>/jobs/`, `agents/<id>/media/` | The daemon, so that a restart can still tell the Agent how they ended |
+| Background jobs; pictures, videos and sounds being made | `agents/<id>/jobs/`, `agents/<id>/media/` | The daemon, so that a restart can still tell the Agent how they ended |
 | Saved results | `results/<id>`, recorded in `agent_results` | `deliver_file`, `canvas`, `image_generate`, video, sound and speech |
 | Messages, triggers, queue, policy, tokens, sessions | SQLite | The daemon |
 | Credentials | `secrets` (encrypted) | `/config`, `bazilion config set`, ChatGPT sign-in |

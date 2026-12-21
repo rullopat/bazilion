@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { PI_DEFAULT_MODELS } from '../../daemon/src/core/providers.ts'
+import { startGufo } from '../../daemon/test/lib/multi-gufo-server.ts'
 import { type MockLlm, reply, startLmStudioMock } from './fixtures/mock-lmstudio.ts'
 import { startTestServer, type TestServer } from './server-fixture.ts'
 
@@ -160,6 +161,37 @@ test('a local server that is off is not saved as connected', async () => {
   expect(later.stdout).toContain('not tested')
   expect((await server.cli(['provider', 'list'])).stdout).toMatch(/ollama\s+not tested\s+0 models/)
   expect((await server.cli(['provider', 'disconnect', 'ollama', '--yes'])).exitCode).toBe(0)
+})
+
+test('multi-gufo connects with its `chat` model, and says which setting takes each of its other models', async () => {
+  const gufo = await startGufo()
+  try {
+    const connected = await server.cli([
+      'provider',
+      'connect',
+      'multi-gufo',
+      '--url',
+      gufo.url,
+      '--no-test',
+    ])
+    expect(connected.exitCode).toBe(0)
+    expect(connected.stdout).toContain('models: chat')
+    const shown = await server.cli(['provider', 'models', 'multi-gufo'])
+    // Its chat models only; its window from the server's listing.
+    expect(shown.stdout).toMatch(/## in use\n\s+chat\s+context: 262,144 tokens \(the server\)/)
+    expect(shown.stdout).toMatch(/## offered\n\s+flash-next\s*\n\s+chat\s*\n\n## other models/)
+    expect(shown.stdout).toMatch(
+      /## other models\n\s+image\s+images\s+bazilion config set BAZILION_IMAGE_MODEL multi-gufo:image\n/,
+    )
+    expect(shown.stdout).toMatch(/\s+rerank\s+reranking\s+\(not used by Bazilion\)/)
+    const chosen = await server.cli(['config', 'set', 'BAZILION_SPEECH_MODEL', 'multi-gufo:speech'])
+    expect(chosen.exitCode).toBe(0)
+    const fields = await server.cli(['config', 'list'])
+    expect(fields.stdout).toContain('multi-gufo:<model> (a model multi-gufo lists)')
+  } finally {
+    await server.cli(['provider', 'disconnect', 'multi-gufo', '--yes'])
+    await gufo.stop()
+  }
 })
 
 test('a hosted provider connects with its suggested models; the key is never printed', async () => {

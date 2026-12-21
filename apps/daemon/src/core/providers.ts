@@ -477,6 +477,23 @@ export const PROVIDERS: readonly ProviderDef[] = [
         'llama-server runs without auth by default. Set this only if you launched the server with the `--api-key KEY` flag.',
     },
   }),
+  // Many local models behind one llama-swap address (multi-gufo): its listing says what each
+  // model makes, and each goes to the setting for it (`core/multi-gufo.ts`).
+  localServer({
+    id: 'multi-gufo',
+    displayName: 'multi-gufo',
+    hint: 'Local chat, images, speech, transcription, video and music · multi-gufo',
+    urlEnv: 'MULTI_GUFO_URL',
+    url: 'http://127.0.0.1:9931/v1',
+    keyEnv: 'MULTI_GUFO_API_KEY',
+    // llama-swap passes /props?model=… on to the model's server, as llama-server answers it.
+    local: { key: 'no-key', authHeader: true, window: 'llamacpp' },
+    keyField: {
+      label: 'API key (only if llama-swap asks for one)',
+      description:
+        'multi-gufo runs without a key by default. Set this only if its llama-swap configuration lists apiKeys.',
+    },
+  }),
 ]
 
 const BY_ID = new Map(PROVIDERS.map((provider) => [provider.id, provider]))

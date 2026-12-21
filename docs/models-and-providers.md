@@ -43,7 +43,8 @@ column.
 On a first run, `/welcome` is the same step on one screen: choose, connect, say where commands
 run ([coding](coding-environments.md#host-or-docker)), **Start chatting**, with Bazilion's
 extension for Chrome suggested below it ([browser](browser-research.md#your-running-browser)).
-**On this computer** looks for LM Studio, Ollama and llama.cpp at their usual addresses.
+**On this computer** looks for LM Studio, Ollama, llama.cpp and multi-gufo at their usual
+addresses.
 
 `--set NAME=value` sets any other field of a provider (`bazilion provider models <id>` lists
 their names). A provider whose credentials come from the daemon's environment (Amazon Bedrock,
@@ -80,7 +81,11 @@ sign-in; a key two providers share stays while the other one is on.
 **Add a model from …**, under an account's models, lists every model of the connected providers with its name, how much it can read,
 whether it takes images, whether it reasons, and its list price per million tokens. These facts
 come from the catalog bundled with Pi; models a provider reports that the catalog does not know
-are listed by id. A local server lists what it has loaded.
+are listed by id. A local server lists what it has loaded, asked when the list opens: **Refresh**
+on its part of the list, and in its settings beside **Choose models**, asks it again, the ticks
+kept. Its settings then say what it lists that is not in Chat, and mark a model in Chat it no
+longer lists (it stays there until you take it out); `bazilion provider models <id>` asks it each
+time and marks such a model too.
 
 ```sh
 bazilion provider models anthropic                         # in use, and offered
@@ -147,6 +152,39 @@ notes and audio you send into words before the turn, and serves dictation in the
 
 **ElevenLabs**, under **Add a provider**, is an account for media only: connecting it saves its
 key and lists no chat models; its sheet says what it serves.
+
+## A multi-gufo server
+
+[multi-gufo](https://github.com/rullopat/multi-gufo) runs Gufo's models behind llama-swap, at one
+address: chat, pictures, speech, transcription, video, music and sound, and embeddings. Connect it
+under **Add a provider** (or **On this computer**), at `http://127.0.0.1:9931/v1` unless you moved
+it (`MULTI_GUFO_URL`); it needs a key only when its llama-swap configuration asks for one
+(`MULTI_GUFO_API_KEY`). To have a model of every kind, set it up with
+`multi-gufo pull extended && multi-gufo gen`.
+
+Its listing says what each model makes, and Bazilion goes by that, never by a model's name:
+
+- **Chat** offers its chat models only, the one named or aliased `chat` first.
+- **Images, Video, Music and sound, Speech, Transcription** each offer the models it lists for that
+  ability, as `multi-gufo:<model>`, asked when the chooser opens. A speech model is offered when
+  it names its voices; one that makes a voice from words or a recording is not used yet.
+- **Memory search by meaning** can use its embedding model (`multi-gufo:embed`).
+- Its settings, after **Refresh**, and `bazilion provider models multi-gufo` say which setting
+  takes each of its other models, and which ones Bazilion does not use (reranking, a speech
+  model without named voices). Its safety checks and frame upscalers are not listed.
+
+```sh
+bazilion provider connect multi-gufo
+bazilion provider models multi-gufo
+bazilion config set BAZILION_IMAGE_MODEL multi-gufo:image
+```
+
+A model is loaded when it is first asked, which takes from seconds to a few minutes: a tool says
+so under its call when llama-swap says the model is not loaded yet. Bazilion sets no time limit
+on a multi-gufo request; stopping the turn ends it. What the server refuses (no room on the GPU,
+a length its video model does not take) reaches the Agent in its words. A model chosen and then
+no longer listed stays chosen, and the chooser says it is not listed now. Disconnecting
+multi-gufo turns off the media abilities that chose its models.
 
 ## What they cost
 

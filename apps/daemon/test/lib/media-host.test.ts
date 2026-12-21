@@ -15,7 +15,9 @@ import {
   mediaHosts,
 } from '../../src/lib/media-host.ts'
 import { _resetWakesForTest, takeWakes } from '../../src/lib/wakes.ts'
+import { speakTool } from '../../src/runtime/tools/media.ts'
 import { makeTestEnv, type TestEnv } from '../core/helpers.ts'
+import { listing } from './multi-gufo-server.ts'
 
 const MP4 = Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from('ftypisom'), Buffer.alloc(16)])
 const MP3 = Buffer.concat([Buffer.from('ID3'), Buffer.alloc(16)])
@@ -264,4 +266,54 @@ test('a recording is transcribed with its times, up to what the model takes', as
   })
   await expect(host.transcribe({ path: 'huge.mp3' })).rejects.toThrow('too large')
   await expect(host.transcribe({ path: 'notes.txt' })).rejects.toThrow('not an audio or video')
+})
+
+test('a recording for a model that states no limit is read whole (BAZ-148)', async () => {
+  config = {
+    BAZILION_TRANSCRIPTION_MODEL: 'multi-gufo:transcribe',
+    MULTI_GUFO_URL: 'http://gufo.test/v1',
+  }
+  files['meeting.mp3'] = Buffer.concat([MP3, Buffer.alloc(40_000_000)])
+  const asked: Array<number | undefined> = []
+  const read = options().readFile
+  fetcher.mockImplementation(async (input) =>
+    String(input).endsWith('/models')
+      ? Response.json(listing())
+      : Response.json({ text: 'Hello.', segments: [{ start: 1, text: 'Hello.' }] }),
+  )
+  const host = createTranscriptionHost({
+    ...options(),
+    readFile: (path, maxBytes) => {
+      asked.push(maxBytes)
+      return read(path, maxBytes)
+    },
+  })
+  expect(await host.transcribe({ path: 'meeting.mp3' })).toMatchObject({ text: 'Hello.' })
+  expect(asked).toEqual([undefined])
+})
+
+test('a multi-gufo model not loaded yet is said under the tool before it is called (BAZ-148)', async () => {
+  config = { BAZILION_SPEECH_MODEL: 'multi-gufo:speech', MULTI_GUFO_URL: 'http://gufo.test/v1' }
+  fetcher.mockImplementation(async (input) => {
+    if (String(input) === 'http://gufo.test/v1/models') return Response.json(listing())
+    expect(String(input)).toBe('http://gufo.test/running')
+    return Response.json({ running: [{ model: 'chat', state: 'ready' }] })
+  })
+  const host = createSpeechHost(options())
+  const note = 'multi-gufo is loading speech first, which takes from seconds to a few minutes.'
+  expect(await host.loading?.()).toBe(note)
+  // The tool shows it as the call's live output, then makes the call.
+  const shown: string[] = []
+  const speak = vi.fn(async () => ({ model: 'speech', files: [] }))
+  await speakTool({ ...host, speak }).invoke(
+    { text: 'Hello' },
+    { toolCallId: 'call-1', progress: (text) => shown.push(text) },
+  )
+  expect(shown).toEqual([`${note}\n`])
+  expect(speak).toHaveBeenCalledOnce()
+  // A hosted model is never asked about.
+  config = { BAZILION_SPEECH_MODEL: 'xai:tts', XAI_API_KEY: 'xai-key' }
+  fetcher.mockClear()
+  expect(await createSpeechHost(options()).loading?.()).toBeNull()
+  expect(fetcher).not.toHaveBeenCalled()
 })

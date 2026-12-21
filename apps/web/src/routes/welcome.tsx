@@ -175,7 +175,7 @@ function WelcomePage() {
           <Tile
             icon={<Glyph icon={<Monitor className="size-5" />} />}
             title="On this computer"
-            sub="Ollama, LM Studio or llama.cpp."
+            sub="Ollama, LM Studio, llama.cpp or multi-gufo."
             foot="No account needed"
             onClick={() => setStep({ at: 'local' })}
           />

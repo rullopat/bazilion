@@ -75,7 +75,7 @@ export interface UpdateStatus {
   /** The release being installed, while `phase` is not `idle`. */
   target: string | null
   /**
-   * What runs now: the update waits for the turns and for the videos and sounds being made
+   * What runs now: the update waits for the turns and for the pictures, videos and sounds being made
    * (`media`), and stops the jobs.
    */
   running: { turns: number; media: number; jobs: number }
@@ -91,7 +91,7 @@ export interface StartUpdateRequest {
 
 /**
  * What an update waits for, to be followed by "finished": "the turn that is running has", "the 2
- * turns that are running and the video or sound being made have". The web UI and the CLI say it.
+ * turns that are running and the picture, video or sound being made have". The web UI and the CLI say it.
  */
 export function updateWaitsFor(running: UpdateStatus['running']): string {
   const { turns, media } = running
@@ -102,9 +102,9 @@ export function updateWaitsFor(running: UpdateStatus['running']): string {
         ? `the ${turns} turns that are running`
         : '',
     media === 1
-      ? 'the video or sound being made'
+      ? 'the picture, video or sound being made'
       : media > 1
-        ? `the ${media} videos and sounds being made`
+        ? `the ${media} pictures, videos and sounds being made`
         : '',
   ].filter(Boolean)
   if (parts.length === 0) return 'what is running has'

@@ -35,6 +35,7 @@ afterEach(() => env.cleanup())
 function host() {
   return createImageGenerationHost({
     db: env.db,
+    paths: env.paths,
     agentId,
     teamId: env.teamId,
     conversationId,
@@ -287,6 +288,7 @@ test('stopping the turn aborts the request', async () => {
 function hostWith(readReference: (path: string) => Buffer) {
   return createImageGenerationHost({
     db: env.db,
+    paths: env.paths,
     agentId,
     teamId: env.teamId,
     conversationId,
@@ -372,12 +374,39 @@ test('a picture made in the background answers at once and wakes the Agent when 
   expect(saved.map((result) => result.name)).toEqual(['generated-image.png'])
 })
 
+test('a picture made in the background is waited for by an update, ends when Bazilion stops, and is told of at the next start', async () => {
+  const { _resetWakesForTest, takeWakes } = await import('../../src/lib/wakes.ts')
+  const { recoverMedia, runningMediaTotal, stopAllMedia } = await import(
+    '../../src/lib/media/background.ts'
+  )
+  _resetWakesForTest()
+  // A multi-gufo model being loaded: no deadline of Bazilion's, only the stop.
+  config = { BAZILION_IMAGE_MODEL: 'multi-gufo:image', MULTI_GUFO_URL: 'http://gufo.test/v1' }
+  fetcher.mockImplementation(
+    (_input, init) =>
+      new Promise<Response>((_resolve, reject) =>
+        init?.signal?.addEventListener('abort', () => reject(init.signal?.reason)),
+      ),
+  )
+  await host().generate({ toolCallId: 'slow', prompt: 'A boat', background: true })
+  turn.abort()
+  expect(runningMediaTotal()).toBe(1)
+  stopAllMedia()
+  await vi.waitFor(() => expect(runningMediaTotal()).toBe(0), { timeout: 2_000 })
+  expect(takeWakes(agentId)).toEqual([])
+  recoverMedia(env.paths)
+  expect(takeWakes(agentId)).toMatchObject([
+    { id: 'image:slow', summary: 'The picture you asked for was not made' },
+  ])
+})
+
 test('a picture asked for in a turn of a conversation with the owner says so when it is there, or failed', async () => {
   const { _resetWakesForTest, takeWakes } = await import('../../src/lib/wakes.ts')
   _resetWakesForTest()
   const theirs = () =>
     createImageGenerationHost({
       db: env.db,
+      paths: env.paths,
       agentId,
       teamId: env.teamId,
       conversationId,

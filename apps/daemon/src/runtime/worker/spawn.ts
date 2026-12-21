@@ -331,6 +331,15 @@ const RPC_HANDLERS: RpcHandlers = {
   speak: (args, ctx) => host(ctx.hosts.speechHost, 'speech').speak(args, ctx.signal),
   transcribeFile: (args, ctx) =>
     host(ctx.hosts.transcriptionHost, 'transcription').transcribe(args, ctx.signal),
+  mediaLoading: async ({ what }, ctx) => {
+    const loads = {
+      images: ctx.hosts.imageGenerationHost,
+      audio: ctx.hosts.audioHost,
+      speech: ctx.hosts.speechHost,
+      transcription: ctx.hosts.transcriptionHost,
+    }[what]
+    return (await loads?.loading?.(ctx.signal)) ?? null
+  },
   secretRequest: async ({ secret, replace }, ctx) => {
     const asked = host(ctx.hosts.questionHost, 'question').askSecret(secret, replace)
     if (asked.kind === 'asked')

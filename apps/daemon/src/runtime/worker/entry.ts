@@ -157,6 +157,7 @@ async function openAgentTurn(
       : undefined,
     imageGenerationHost: served.has('imageGenerationHost')
       ? {
+          loading: () => call('mediaLoading', { what: 'images' }),
           generate: async (request) => {
             const generated = await call('generateImages', request)
             for (const file of generated.files) {
@@ -221,13 +222,22 @@ async function openAgentTurn(
       ? { generate: (args) => call('generateVideo', args) }
       : undefined,
     audioHost: served.has('audioHost')
-      ? { generate: async (args) => shown(await call('generateAudio', args)) }
+      ? {
+          loading: () => call('mediaLoading', { what: 'audio' }),
+          generate: async (args) => shown(await call('generateAudio', args)),
+        }
       : undefined,
     speechHost: served.has('speechHost')
-      ? { speak: async (args) => shown(await call('speak', args)) }
+      ? {
+          loading: () => call('mediaLoading', { what: 'speech' }),
+          speak: async (args) => shown(await call('speak', args)),
+        }
       : undefined,
     transcriptionHost: served.has('transcriptionHost')
-      ? { transcribe: (args) => call('transcribeFile', args) }
+      ? {
+          loading: () => call('mediaLoading', { what: 'transcription' }),
+          transcribe: (args) => call('transcribeFile', args),
+        }
       : undefined,
     skillHost: served.has('skillHost') ? { write: (args) => call('skillWrite', args) } : undefined,
     scheduleHost: served.has('scheduleHost')

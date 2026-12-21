@@ -98,6 +98,16 @@ export interface RpcMethods {
   generateAudio: { args: AudioInput; result: MediaOutput }
   speak: { args: SpeakInput; result: MediaOutput }
   transcribeFile: { args: TranscribeInput; result: TranscribeOutput }
+  /** What a media tool says before its call while the chosen model loads (BAZ-148). */
+  mediaLoading: { args: { what: LoadingMedia }; result: string | null }
+}
+
+/** The media tools that wait for their model in the turn: each says when it loads first. */
+export type LoadingMedia = 'images' | 'audio' | 'speech' | 'transcription'
+
+/** A host whose model may have to be loaded first; null when it need not be, or none can say. */
+interface Loads {
+  loading?(signal?: AbortSignal): Promise<string | null>
 }
 
 /** `video_generate` (BAZ-095): always in the background; the Agent is woken when it is saved. */
@@ -161,13 +171,13 @@ export interface TranscribeOutput {
 export interface VideoHost {
   generate(input: VideoInput): Promise<MediaOutput>
 }
-export interface AudioHost {
+export interface AudioHost extends Loads {
   generate(input: AudioInput, signal?: AbortSignal): Promise<MediaOutput>
 }
-export interface SpeechHost {
+export interface SpeechHost extends Loads {
   speak(input: SpeakInput, signal?: AbortSignal): Promise<MediaOutput>
 }
-export interface TranscriptionHost {
+export interface TranscriptionHost extends Loads {
   transcribe(input: TranscribeInput, signal?: AbortSignal): Promise<TranscribeOutput>
 }
 
@@ -580,7 +590,7 @@ export interface ResultHost {
   read(resultId: string): Promise<ResultContent>
 }
 
-export interface ImageGenerationHost {
+export interface ImageGenerationHost extends Loads {
   generate(input: ImageGenerationInput): Promise<ImageGenerationOutput>
 }
 

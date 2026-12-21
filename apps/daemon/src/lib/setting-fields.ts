@@ -75,7 +75,7 @@ export function effectiveValue(input: FieldInput, raw: string): string {
       const options = input.options.map((option) => option.value)
       if (value === '') return input.default
       if (isYesNo(options)) return yesNo(value)
-      return options.includes(value) ? value : input.default
+      return options.includes(value) || isListed(input, value) ? value : input.default
     }
     case 'switch': {
       if (value === '') return input.default ? input.on : input.off
@@ -152,9 +152,9 @@ export function normalizeSetting(
       if (isYesNo(options) && (TRUTHY.has(lower) || FALSEY.has(lower))) {
         return { value: yesNo(value) }
       }
-      return options.includes(value)
-        ? { value }
-        : { error: `${name} must be one of: ${options.join(', ')}` }
+      if (options.includes(value) || isListed(input, value)) return { value }
+      const listed = input.listed ? `, or ${input.listed}:<model> for a model it lists` : ''
+      return { error: `${name} must be one of: ${options.join(', ')}${listed}` }
     }
     case 'switch': {
       const lower = value.toLowerCase()
@@ -180,6 +180,11 @@ export function normalizeSetting(
   }
 }
 
+/** A model the choice's provider lists, as `provider:model`: its server says which it has. */
+function isListed(input: Extract<FieldInput, { type: 'choice' }>, value: string): boolean {
+  return Boolean(input.listed && value.startsWith(`${input.listed}:`) && /^[^:]+:\S+$/.test(value))
+}
+
 function wireInput(input: FieldInput): SettingInput {
   switch (input.type) {
     case 'text':
@@ -189,6 +194,7 @@ function wireInput(input: FieldInput): SettingInput {
         type: 'choice',
         default: input.default,
         options: input.options.map((option) => ({ ...option })),
+        ...(input.listed ? { listed: input.listed } : {}),
       }
     default:
       return { ...input }

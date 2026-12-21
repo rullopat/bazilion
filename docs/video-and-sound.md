@@ -16,8 +16,10 @@ has a button that connects the provider it needs.
 | `BAZILION_VIDEO_MODEL` | `xai:grok-imagine-video-1.5` | `XAI_API_KEY`; billed per second of video |
 | | `google:gemini-omni-1.2-flash` | `GEMINI_API_KEY`; billed per second of video |
 | | `minimax:MiniMax-H3` | `MINIMAX_API_KEY`; billed per video |
+| | `multi-gufo:<model>` | A video model your [multi-gufo](models-and-providers.md#a-multi-gufo-server) server lists; runs on your own hardware |
 | `BAZILION_AUDIO_MODEL` | `elevenlabs:music_v2_5` | `ELEVENLABS_API_KEY`; music and sound effects, in credits |
 | | `google:lyria-3.5` | `GEMINI_API_KEY`; music only, billed per song |
+| | `multi-gufo:<model>` | A music model your multi-gufo server lists; music, and sound effects where the model makes them, on your own hardware |
 
 ```sh
 bazilion config set BAZILION_VIDEO_MODEL xai:grok-imagine-video-1.5
@@ -44,6 +46,11 @@ Left out on purpose: OpenAI's Sora (shut down on 2026-09-24), Google's Veo on th
   voices, a length (ElevenLabs: 3 to 600 seconds of music, 0.5 to 30 of a sound effect; Lyria takes
   the length from the prompt), or a looping sound effect. The call waits for the sound, or runs in
   the background with `background: true`. Lyria's lyrics come back with the song.
+
+A multi-gufo video is made at 1344×768, 768×1344 or 512×512 for landscape, portrait or square,
+from a picture when one is given; its model says which lengths it takes. Its music model makes
+songs with lyrics or without, sound effects only where the model makes them (the server says
+when it does not), and no sounds that loop.
 
 ## Limits
 
