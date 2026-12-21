@@ -36,7 +36,9 @@ checked with (BAZ-141); the second is 0.91.0 (2026-12-10), with what came up whi
 Team memory searched by meaning with qmd's whole pipeline joined 1.0 on 2026-12-14 (BAZ-142,
 0.94.0), and Windows in beta on 2026-12-15 (BAZ-143, 0.95.0). 0.96.0 (2026-12-17) trims what every
 request carries to what its Agent needs (BAZ-144), and 0.97.0 keeps a conversation cached for longer
-where a provider lets it and the owner's account name out of the prompt (BAZ-145). What comes after
+where a provider lets it and the owner's account name out of the prompt (BAZ-145). 0.98.0 reads a
+local server's list again (BAZ-147) and adds multi-gufo, a local server for chat and media
+(BAZ-148). What comes after
 1.0 was drafted on 2026-12-08: views beside the chat (BAZ-131), a terminal for you and for Agents
 (BAZ-132), and Bazilion as a building block for custom solutions (BAZ-134, MIT always), with
 packages, a public API, events, an MCP server and many Bazilions run from one place (BAZ-133,
@@ -156,3 +158,5 @@ drafted on 2026-12-18 (BAZ-146).
 | [BAZ-143](done/BAZ-143-windows-in-beta.md) | Windows, in beta | 0.95.0 | [install](../install.md#windows-beta) |
 | [BAZ-144](done/BAZ-144-what-an-agent-is-told.md) | What an Agent is told is Bazilion's, and what it needs | 0.96.0 | [agent engine](../agent-engine.md), [browser](../browser-research.md) |
 | [BAZ-145](done/BAZ-145-cached-for-an-hour.md) | A conversation kept cached for an hour, and no account name in what is sent | 0.97.0 | [models and providers](../models-and-providers.md#what-stays-cached), [agent engine](../agent-engine.md) |
+| [BAZ-147](done/BAZ-147-a-local-servers-list-read-again.md) | A local server's list of models read again | 0.98.0 | [models and providers](../models-and-providers.md#chat-models) |
+| [BAZ-148](done/BAZ-148-multi-gufo.md) | multi-gufo, a local server for chat and media | 0.98.0 | [models and providers](../models-and-providers.md#a-multi-gufo-server) |

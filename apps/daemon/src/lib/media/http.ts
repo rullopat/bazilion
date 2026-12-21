@@ -58,6 +58,9 @@ export async function okBytes(response: Response, what: string): Promise<Buffer>
   return Buffer.from(await response.arrayBuffer())
 }
 
+/** Waits between looks at a job; tests make it shorter. */
+export type Pause = (ms: number, signal?: AbortSignal) => Promise<void>
+
 /** Wait `ms`, or stop at once when `signal` aborts. */
 export function pause(ms: number, signal?: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
@@ -73,6 +76,57 @@ export function pause(ms: number, signal?: AbortSignal): Promise<void> {
     }
     signal?.addEventListener('abort', stop, { once: true })
   })
+}
+
+/**
+ * The provider's answer to `ask`, read by `read`; null when none came: the request failed on the
+ * network (a computer that slept, a connection that dropped, a body cut short) or the provider was
+ * busy for a moment (429, 5xx). The job is still there at the provider then, so it is asked about
+ * again. Only the provider's own answer ends it (a refusal throws with its reason), or `signal`.
+ */
+async function answer<T>(
+  ask: () => Promise<Response>,
+  read: (response: Response) => Promise<T>,
+  model: string,
+  signal: AbortSignal | undefined,
+): Promise<T | null> {
+  let response: Response
+  try {
+    response = await ask()
+  } catch (error) {
+    if (signal?.aborted) throw error
+    return null
+  }
+  if (response.status === 429 || response.status >= 500) {
+    await response.body?.cancel().catch(() => {})
+    return null
+  }
+  await requireOk(response, model)
+  try {
+    return await read(response)
+  } catch (error) {
+    if (signal?.aborted) throw error
+    return null
+  }
+}
+
+/** A look at a running job: its JSON, or null to ask again (`answer`). */
+export function look<T>(ask: () => Promise<Response>, model: string, signal?: AbortSignal) {
+  return answer(ask, (response) => response.json() as Promise<T>, model, signal)
+}
+
+/** The bytes of what a finished job made, fetched until they come (`answer`). */
+export async function madeBytes(
+  ask: () => Promise<Response>,
+  every: number,
+  options: { wait: Pause; model: string; signal?: AbortSignal },
+): Promise<Buffer> {
+  for (;;) {
+    const read = (response: Response) => response.arrayBuffer()
+    const bytes = await answer(ask, read, options.model, options.signal)
+    if (bytes) return Buffer.from(bytes)
+    await options.wait(every, options.signal)
+  }
 }
 
 /** What a media file's first bytes say it is; null when none of these. */

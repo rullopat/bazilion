@@ -30,6 +30,7 @@ export function formatUsd(value: number): string {
 
 /** What a model can do, in one line. A model the catalog does not know has nothing to say. */
 export function factsLine(model: CatalogModel, connect: Connect): string {
+  if (model.notListed) return 'No longer listed by the server'
   const context = formatContext(model.contextWindow)
   if (!model.name && !context) {
     return connect === 'local' ? 'Loaded on the server' : 'Not in the bundled catalog'

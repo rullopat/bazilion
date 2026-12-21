@@ -181,6 +181,7 @@ export async function runTool(check: Check, ctx: ToolContext): Promise<string> {
     case 'music': {
       const chosen = audioRoute(choosing('BAZILION_AUDIO_MODEL', route))
       if (!chosen.ready) throw new Error(chosen.reason)
+      if (chosen.route.provider === 'multi-gufo') throw new Error('a local server is not checked')
       const shortest = AUDIO_LENGTHS[chosen.route.id][check.kind]?.least
       const audio = await generateAudio(
         chosen,
@@ -199,6 +200,7 @@ export async function runTool(check: Check, ctx: ToolContext): Promise<string> {
     case 'video': {
       const chosen = videoRoute(choosing('BAZILION_VIDEO_MODEL', route))
       if (!chosen.ready) throw new Error(chosen.reason)
+      if (chosen.route.provider === 'multi-gufo') throw new Error('a local server is not checked')
       const choices = VIDEO_CHOICES[chosen.route.id]
       const seconds = choices.seconds.least
       const video = await generateVideo(

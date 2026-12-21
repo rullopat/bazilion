@@ -2,6 +2,8 @@ import { createModels } from '@earendil-works/pi-ai'
 import { openrouterProvider } from '@earendil-works/pi-ai/providers/openrouter'
 import type { BazilionDb } from '../core/db/client.ts'
 import { type ImageRoute, imageRoute } from '../core/image-generation-config.ts'
+import { MULTI_GUFO } from '../core/multi-gufo.ts'
+import type { Paths } from '../core/paths.ts'
 import * as results from '../core/repos/results.ts'
 import { MAX_PICTURE_BYTES, pictureType } from '../runtime/tools/pictures.ts'
 import type {
@@ -9,6 +11,9 @@ import type {
   ImageGenerationInput,
   ImageGenerationOutput,
 } from '../runtime/worker/ipc-protocol.ts'
+import { makeInBackground } from './media/background.ts'
+import { requireOk } from './media/http.ts'
+import { gufoFetch, gufoModel, loadingNote, routeOf } from './multi-gufo.ts'
 import {
   assertOk,
   CODEX_RESPONSES_URL,
@@ -16,7 +21,6 @@ import {
   readCapped,
   responsesStream,
 } from './openai-responses.ts'
-import { queueWake } from './wakes.ts'
 
 // image_generate: the daemon calls the selected image model and saves each image as a result.
 
@@ -51,6 +55,8 @@ function cappedFetch(fetchImpl: typeof fetch): typeof fetch {
 
 export interface ImageHostOptions {
   db: BazilionDb
+  /** The home: a picture made in the background is recorded in the Agent's folder until told. */
+  paths: Paths
   agentId: string
   teamId: string
   /** The turn's conversation; saved images are delivered in it. */
@@ -79,6 +85,56 @@ interface Reference {
 
 type Ready = Extract<ImageRoute, { ready: true }>
 
+/**
+ * A picture from a model of the multi-gufo server (BAZ-148), at the route its listing gives: from
+ * the prompt, or from the pictures to start from at its edits route, as OpenAI's API takes them.
+ */
+async function gufoImages(
+  route: Ready,
+  prompt: string,
+  references: readonly Reference[],
+  signal: AbortSignal,
+  opts: { fetch?: typeof fetch },
+): Promise<string[]> {
+  const { server } = route
+  if (!server) throw new Error('multi-gufo has no address')
+  const fetchImpl = opts.fetch ?? gufoFetch
+  const model = await gufoModel(server, route.modelId, 'images', { fetch: fetchImpl, signal })
+  let response: Response
+  if (references.length > 0) {
+    const edits = model.also.find((path) => /\/images\/edits$/.test(path))
+    if (!edits) throw new Error(`multi-gufo's ${model.id} does not start from pictures`)
+    const form = new FormData()
+    form.append('model', model.id)
+    form.append('prompt', prompt)
+    form.append('n', '1')
+    for (const reference of references)
+      form.append(
+        'image[]',
+        new Blob([new Uint8Array(reference.bytes)], { type: reference.mimeType }),
+        reference.name,
+      )
+    response = await fetchImpl(routeOf(server, edits), {
+      method: 'POST',
+      headers: server.headers,
+      body: form,
+      signal,
+    })
+  } else {
+    response = await fetchImpl(routeOf(server, model.route ?? '/v1/images/generations'), {
+      method: 'POST',
+      headers: { ...server.headers, 'content-type': 'application/json' },
+      body: JSON.stringify({ model: model.id, prompt, n: 1 }),
+      signal,
+    })
+  }
+  await requireOk(response, `multi-gufo's ${model.id}`)
+  const body = JSON.parse(await readCapped(response)) as { data?: Array<{ b64_json?: unknown }> }
+  return (body.data ?? []).flatMap((entry) =>
+    typeof entry.b64_json === 'string' ? [entry.b64_json] : [],
+  )
+}
+
 /** The base64 images the provider returned. `pnpm check:real` calls it directly. */
 export async function requestImages(
   route: Ready,
@@ -87,6 +143,7 @@ export async function requestImages(
   signal: AbortSignal,
   opts: Pick<ImageHostOptions, 'codex' | 'fetch'>,
 ): Promise<string[]> {
+  if (route.provider === MULTI_GUFO) return gufoImages(route, prompt, references, signal, opts)
   const fetchImpl = opts.fetch ?? fetch
   if (route.provider === 'openai-codex') {
     // The ChatGPT backend generates images as a tool of a chat model.
@@ -202,6 +259,13 @@ export async function requestImages(
 export function createImageGenerationHost(opts: ImageHostOptions): ImageGenerationHost {
   let calls = 0
   return {
+    loading: (signal) => {
+      const env = opts.env()
+      return loadingNote(env.BAZILION_IMAGE_MODEL, env, {
+        ...(opts.fetch ? { fetch: opts.fetch } : {}),
+        signal: signal ? AbortSignal.any([opts.signal, signal]) : opts.signal,
+      })
+    },
     async generate(input: ImageGenerationInput) {
       const prompt = typeof input?.prompt === 'string' ? input.prompt.trim() : ''
       if (!prompt || Buffer.byteLength(prompt) > 8192)
@@ -215,43 +279,45 @@ export function createImageGenerationHost(opts: ImageHostOptions): ImageGenerati
         throw new Error('Image limit reached: at most four image_generate calls per turn')
       const route = imageRoute(opts.env(), opts.codex.connected())
       if (!route.ready) throw new Error(route.reason)
+      // A multi-gufo model may have to be loaded first, which takes as long as it takes: only the
+      // turn's stop ends the wait for it (BAZ-148).
+      const deadline = route.provider === MULTI_GUFO ? [] : [AbortSignal.timeout(DEADLINE_MS)]
       if (!input.background) {
-        const signal = AbortSignal.any([opts.signal, AbortSignal.timeout(DEADLINE_MS)])
+        const signal = AbortSignal.any([opts.signal, ...deadline])
         return generateAndSave(route, prompt, references, input, signal, opts)
       }
-      // In the background: the turn goes on, and the end of the turn does not stop it.
-      void generateAndSave(
-        route,
-        prompt,
-        references,
-        input,
-        AbortSignal.timeout(DEADLINE_MS),
-        opts,
-      ).then(
-        (output) =>
-          queueWake({
-            id: `image:${input.toolCallId}`,
-            agentId: opts.agentId,
-            conversationId: opts.conversationId,
-            forOwner: opts.forOwner === true,
-            summary: 'A picture you asked for is ready',
-            text: [
-              `The picture is saved: ${output.files.map((file) => `"${file.name}" as result ${file.result.resultId}`).join(', ')}.`,
-              `Show it to the user with deliver_file and result set to ${output.files.map((file) => file.result.resultId).join(', then ')}, and say what it is.`,
-            ].join('\n\n'),
-            at: Date.now(),
-          }),
-        (error: unknown) =>
-          queueWake({
-            id: `image:${input.toolCallId}`,
-            agentId: opts.agentId,
-            conversationId: opts.conversationId,
-            forOwner: opts.forOwner === true,
-            summary: 'A picture you asked for could not be made',
-            text: `${route.model} failed: ${error instanceof Error ? error.message : String(error)}. Tell the user, and try again only if it is worth it.`,
-            at: Date.now(),
-          }),
-      )
+      // In the background: the turn goes on, and the end of the turn does not stop it. Like a
+      // video, it is recorded until its Agent is told, ends when the daemon stops, and an update
+      // waits for it.
+      makeInBackground({
+        paths: opts.paths,
+        wake: `image:${input.toolCallId}`,
+        agentId: opts.agentId,
+        conversationId: opts.conversationId,
+        forOwner: opts.forOwner === true,
+        what: 'picture',
+        model: route.model,
+        make: (stop) =>
+          generateAndSave(
+            route,
+            prompt,
+            references,
+            input,
+            AbortSignal.any([stop, ...deadline]),
+            opts,
+          ),
+        done: (output) => ({
+          summary: 'A picture you asked for is ready',
+          text: [
+            `The picture is saved: ${output.files.map((file) => `"${file.name}" as result ${file.result.resultId}`).join(', ')}.`,
+            `Show it to the user with deliver_file and result set to ${output.files.map((file) => file.result.resultId).join(', then ')}, and say what it is.`,
+          ].join('\n\n'),
+        }),
+        failed: (error) => ({
+          summary: 'A picture you asked for could not be made',
+          text: `${route.model} failed: ${error instanceof Error ? error.message : String(error)}. Tell the user, and try again only if it is worth it.`,
+        }),
+      })
       return { model: route.model, files: [], pending: true }
     },
   }

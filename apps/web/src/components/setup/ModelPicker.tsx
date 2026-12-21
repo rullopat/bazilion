@@ -5,7 +5,7 @@ import type {
   ProviderConfigEntry,
   SetProviderModelsResponse,
 } from '@bazilion/api-types'
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { api, errorMessage } from '../../lib/api'
 import { matchesModel, modelName } from '../../lib/model-facts'
 import { useResource } from '../../lib/use-resource'
@@ -57,6 +57,16 @@ export function ModelPicker({
   const [picked, setPicked] = useState<Record<string, string[]> | null>(null)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  // A local server's list read again (Refresh), by provider: the ticks stay as they are.
+  const [fresh, setFresh] = useState<Record<string, ProviderCatalogResponse>>({})
+  const [refreshing, setRefreshing] = useState<Record<string, string | true>>({})
+  const refreshes = useRef(new Map<string, AbortController>())
+  useEffect(() => {
+    const running = refreshes.current
+    return () => {
+      for (const request of running.values()) request.abort()
+    }
+  }, [])
 
   const ids = providers.map((provider) => provider.id).join(',')
   const catalogs = useResource(
@@ -82,6 +92,36 @@ export function ModelPicker({
     },
     [ids],
   )
+
+  // Each provider's list: the one read when the dialog opened, or the one read again since.
+  const lists = useMemo(
+    () =>
+      (catalogs.data ?? []).map(({ provider, catalog }) => ({
+        provider,
+        catalog: fresh[provider.id] ?? catalog,
+      })),
+    [catalogs.data, fresh],
+  )
+
+  async function refresh(provider: ProviderConfigEntry) {
+    refreshes.current.get(provider.id)?.abort()
+    const request = new AbortController()
+    refreshes.current.set(provider.id, request)
+    setRefreshing((current) => ({ ...current, [provider.id]: true }))
+    try {
+      const catalog = await api<ProviderCatalogResponse>(
+        `/api/config/providers/${encodeURIComponent(provider.id)}/catalog`,
+        { signal: request.signal },
+      )
+      setFresh((current) => ({ ...current, [provider.id]: catalog }))
+      setRefreshing(({ [provider.id]: _, ...rest }) => rest)
+    } catch (cause) {
+      if (request.signal.aborted) return
+      setRefreshing((current) => ({ ...current, [provider.id]: errorMessage(cause) }))
+    } finally {
+      if (refreshes.current.get(provider.id) === request) refreshes.current.delete(provider.id)
+    }
+  }
 
   const picks = picked ?? {}
   const isPicked = (provider: string, model: string) => picks[provider]?.includes(model) ?? false
@@ -113,12 +153,12 @@ export function ModelPicker({
 
   const changed = useMemo(
     () =>
-      (catalogs.data ?? []).filter(({ provider, catalog }) => {
+      lists.filter(({ provider, catalog }) => {
         const before = catalog.models.filter((model) => model.selected).map((model) => model.id)
         const after = picks[provider.id] ?? []
         return before.length !== after.length || before.some((id) => !after.includes(id))
       }),
-    [catalogs.data, picks],
+    [lists, picks],
   )
   // Removing a model somebody runs on is allowed, and said before it happens.
   const stranded = chat.filter(
@@ -180,8 +220,11 @@ export function ModelPicker({
             No provider is connected yet. Add one to see its models here.
           </div>
         )}
-        {(catalogs.data ?? []).map(({ provider, catalog }) => {
-          const matching = catalog.models.filter((model) => shown(model, provider))
+        {lists.map(({ provider, catalog }) => {
+          const matching = withTicked(catalog.models, picks[provider.id]).filter((model) =>
+            shown(model, provider),
+          )
+          const reading = refreshing[provider.id]
           const rows = matching.slice(0, MAX_ROWS)
           const hiddenDated = catalog.models.filter(
             (model) => model.dated && !isPicked(provider.id, model.id),
@@ -200,6 +243,22 @@ export function ModelPicker({
                   <span className="text-xs text-warning">
                     Its own list could not be read: {catalog.listError}
                   </span>
+                )}
+                {typeof reading === 'string' && (
+                  <span role="alert" className="text-xs text-danger">
+                    {reading}
+                  </span>
+                )}
+                {provider.connect === 'local' && (
+                  <button
+                    type="button"
+                    disabled={reading === true || saving}
+                    aria-label={`Refresh ${provider.displayName}'s list`}
+                    onClick={() => void refresh(provider)}
+                    className="ml-auto text-xs font-semibold text-primary disabled:text-muted-foreground"
+                  >
+                    {reading === true ? 'Reading…' : 'Refresh'}
+                  </button>
                 )}
               </div>
               {rows.length === 0 && (
@@ -279,4 +338,17 @@ export function ModelPicker({
       </div>
     </Dialog>
   )
+}
+
+/**
+ * The provider's list, and the models ticked in this dialog that it no longer has (a local server
+ * read again): they stay, marked, until they are unticked.
+ */
+function withTicked(models: CatalogModel[], ticked: string[] | undefined): CatalogModel[] {
+  const missing = (ticked ?? []).filter((id) => !models.some((model) => model.id === id))
+  if (missing.length === 0) return models
+  return [
+    ...models,
+    ...missing.map((id) => ({ id, selected: false, suggested: false, notListed: true })),
+  ]
 }

@@ -4,6 +4,8 @@
 
 import type { SpeechVoice } from '@bazilion/api-types'
 import type { ChosenRoute, SpeechRouteDef } from '../../core/media-routes.ts'
+import { isNamedVoice } from '../../core/multi-gufo.ts'
+import { gufoFetch, gufoModel, routeOf } from '../multi-gufo.ts'
 import { type Fetch, mediaType, okBytes, okJson, wavFromPcm } from './http.ts'
 
 type Ready = Extract<ChosenRoute<SpeechRouteDef>, { ready: true }>
@@ -69,6 +71,8 @@ export async function listVoices(
   const fetchImpl = options.fetch ?? fetch
   const model = chosen.route.model
   switch (chosen.route.provider) {
+    case 'multi-gufo':
+      return gufoVoices(chosen, options)
     case 'elevenlabs': {
       const voices: SpeechVoice[] = []
       let token: string | null = null
@@ -156,6 +160,40 @@ export async function listVoices(
   }
 }
 
+/**
+ * A multi-gufo speech model's voices: its server's own list (`GET /v1/audio/voices?model=`, which
+ * loads nothing), else the ones its listing names. Only named voices: a voice described in words
+ * or cloned from a recording is not offered here.
+ */
+async function gufoVoices(chosen: Ready, options: SpeechOptions): Promise<SpeechVoice[]> {
+  const { server } = chosen
+  if (!server) throw new Error('multi-gufo has no address')
+  const fetchImpl = options.fetch ?? gufoFetch
+  const model = await gufoModel(server, chosen.modelId, 'speech', {
+    fetch: fetchImpl,
+    ...withSignal(options.signal),
+  })
+  const listed = new Set(model.voices)
+  const address = `${server.url}/audio/voices?model=${encodeURIComponent(model.id)}`
+  // A server that does not answer the list has its listing's voices.
+  type Voices = { voices?: unknown[]; data?: unknown[] }
+  const body = await fetchImpl(address, { headers: server.headers, ...withSignal(options.signal) })
+    .then((response) => okJson<Voices>(response, `multi-gufo's ${model.id}`))
+    .catch((): Voices => ({ voices: model.voices }))
+  const voices = [...(body.voices ?? []), ...(body.data ?? [])].flatMap((voice): SpeechVoice[] => {
+    if (typeof voice === 'string') return [{ id: voice, name: voice }]
+    const entry = voice as { id?: unknown; voice_id?: unknown; name?: unknown }
+    const id = typeof entry?.id === 'string' ? entry.id : entry?.voice_id
+    if (typeof id !== 'string') return []
+    return [{ id, name: typeof entry.name === 'string' ? entry.name : id }]
+  })
+  // Named voices only: the server's list also has the ways to make one, from a description or a
+  // recording, which need more than a name.
+  return voices.filter(
+    (voice) => isNamedVoice(voice.id) && (listed.size === 0 || listed.has(voice.id)),
+  )
+}
+
 /** MiniMax answers 200 with its own status: anything but 0 is a refusal. */
 function minimaxOk(base: { status_code?: number; status_msg?: string } | undefined, model: string) {
   if (base && base.status_code !== undefined && base.status_code !== 0)
@@ -182,6 +220,32 @@ export async function synthesize(
   const named = voice?.trim() || (await listVoices(chosen, options))[0]?.id
   if (!named) throw new Error(`${model} lists no voice`)
   switch (chosen.route.provider) {
+    case 'multi-gufo': {
+      const { server } = chosen
+      if (!server) throw new Error('multi-gufo has no address')
+      const gufo = options.fetch ?? gufoFetch
+      const listed = await gufoModel(server, chosen.modelId, 'speech', {
+        fetch: gufo,
+        ...withSignal(options.signal),
+      })
+      return asSpeech(
+        await okBytes(
+          await gufo(routeOf(server, listed.route ?? '/v1/audio/speech'), {
+            method: 'POST',
+            headers: { ...server.headers, 'content-type': 'application/json' },
+            body: JSON.stringify({
+              model: listed.id,
+              input: words,
+              voice: named,
+              response_format: 'wav',
+            }),
+            ...withSignal(options.signal),
+          }),
+          `multi-gufo's ${listed.id}`,
+        ),
+        model,
+      )
+    }
     case 'elevenlabs':
       return asSpeech(
         await okBytes(

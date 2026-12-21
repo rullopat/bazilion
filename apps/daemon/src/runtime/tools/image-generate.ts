@@ -1,4 +1,5 @@
 import type { ImageGenerationHost } from '../worker/ipc-protocol.ts'
+import { sayLoading } from './media.ts'
 import type { ToolHandler } from './types.ts'
 
 /** The image is saved as a result by the daemon; the tool returns its reference, not its bytes. */
@@ -34,6 +35,7 @@ export function imageGenerateTool(host: ImageGenerationHost): ToolHandler {
     async invoke(args, context) {
       if (!context?.toolCallId) throw new Error('image_generate: missing tool call id')
       const references = Array.isArray(args.references) ? args.references.map(String) : []
+      if (args.background !== true) await sayLoading(host, context)
       const output = await host.generate({
         toolCallId: context.toolCallId,
         prompt: String(args.prompt ?? ''),

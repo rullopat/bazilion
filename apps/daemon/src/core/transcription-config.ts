@@ -3,6 +3,7 @@
 // speech-to-text model through one account.
 
 import { chosenRoute, type MediaRouteDef, mediaRouteNeeds } from './media-routes.ts'
+import type { GufoServer, MULTI_GUFO } from './multi-gufo.ts'
 
 const MB = 1000 * 1000
 
@@ -76,11 +77,13 @@ export type TranscriptionRoute =
       ready: true
       model: string
       label: string
-      provider: TranscriptionRouteDef['provider']
+      provider: TranscriptionRouteDef['provider'] | typeof MULTI_GUFO
       /** The largest file the provider takes, when it says. */
       maxBytes?: number
       modelId: string
       apiKey: string
+      /** A multi-gufo model's server. */
+      server?: GufoServer
     }
   | { ready: false; reason: string }
 
@@ -100,5 +103,6 @@ export function transcriptionRoute(env: NodeJS.ProcessEnv): TranscriptionRoute {
     ...('maxBytes' in chosen.route ? { maxBytes: chosen.route.maxBytes } : {}),
     modelId: chosen.modelId,
     apiKey: chosen.apiKey,
+    ...(chosen.server ? { server: chosen.server } : {}),
   }
 }

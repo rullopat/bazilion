@@ -1,7 +1,8 @@
-// Videos, and music or sound asked for in the background (BAZ-095): made past the end of the turn
-// that asked, until the provider says it is done or failed, and then saved; the Agent is woken in
-// the conversation it asked in. No clock of Bazilion's ends one: the daemon stopping does
-// (`stopAllMedia`), and an update waits for them as it waits for turns (`runningMediaTotal`).
+// Videos, and pictures, music or sound asked for in the background (BAZ-095): made past the end of
+// the turn that asked, until the provider says it is done or failed, and then saved; the Agent is
+// woken in the conversation it asked in. No clock of Bazilion's ends a video or a sound (a hosted
+// picture has its own deadline): the daemon stopping does (`stopAllMedia`), and an update waits
+// for them as it waits for turns (`runningMediaTotal`).
 //
 // Each has a record in its Agent's folder (`media/<id>.json`) from the moment it starts until its
 // Agent has been told how it went, so that a daemon that stopped meanwhile tells it at the next
@@ -37,7 +38,7 @@ interface MediaRecord {
   conversationId: string
   /** Asked for in a turn of a conversation with the owner (`Wake.forOwner`). */
   forOwner: boolean
-  /** "video", "music" or "sound". */
+  /** "video", "picture", "music" or "sound". */
   what: string
   model: string
   startedAt: number
@@ -136,7 +137,7 @@ export function makeInBackground<T>(job: BackgroundMedia<T>): void {
     )
 }
 
-/** How many videos and sounds are being made now: an update waits for them. */
+/** How many pictures, videos and sounds are being made now: an update waits for them. */
 export function runningMediaTotal(): number {
   return making().size
 }

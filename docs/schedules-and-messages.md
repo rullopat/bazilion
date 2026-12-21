@@ -111,7 +111,8 @@ is embedded.
 The models run on this computer, and the notes never leave it. Under **Advanced**, the card can
 name a provider's embedding model instead (`BAZILION_MEMORY_EMBEDDINGS`, as `provider:model`):
 OpenAI or Mistral with the key saved for them, or Ollama, LM Studio or llama.cpp
-at their addresses (llama-server started with `--embeddings`). The notes are then sent to it to
+at their addresses (llama-server started with `--embeddings`), or multi-gufo's embedding model
+(`multi-gufo:embed`, as its settings say). The notes are then sent to it to
 be embedded, and the reranker and query expansion still run here. Another embedding model embeds
 every note again. Until it has, and while a provider does not answer, notes are found by their
 words: the card says why embedding failed, and the daemon's log why a search by meaning did.

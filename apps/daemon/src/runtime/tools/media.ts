@@ -16,6 +16,17 @@ const NAME = {
   description: 'Optional file name without a path (letters, digits, space, _ . -).',
 } as const
 
+/** Says, under the call, that the chosen model is loaded first, when it is (BAZ-148). */
+export async function sayLoading(
+  host: { loading?: () => Promise<string | null> },
+  context: { progress?: (text: string) => void } | undefined,
+): Promise<void> {
+  if (!context?.progress || !host.loading) return
+  const note = await host.loading().catch(() => null)
+  // A line of the call's output: the CLI prints live output a whole line at a time.
+  if (note) context.progress(`${note}\n`)
+}
+
 function saved(output: MediaOutput, verb: string): ToolOutput {
   return {
     content: [
@@ -101,6 +112,7 @@ export function audioGenerateTool(host: AudioHost): ToolHandler {
     },
     async invoke(args, context) {
       if (!context?.toolCallId) throw new Error('audio_generate: missing tool call id')
+      if (args.background !== true) await sayLoading(host, context)
       const output = await host.generate(
         {
           toolCallId: context.toolCallId,
@@ -141,6 +153,7 @@ export function speakTool(host: SpeechHost): ToolHandler {
     },
     async invoke(args, context) {
       if (!context?.toolCallId) throw new Error('speak: missing tool call id')
+      await sayLoading(host, context)
       const output = await host.speak(
         {
           toolCallId: context.toolCallId,
@@ -171,6 +184,7 @@ export function transcribeTool(host: TranscriptionHost): ToolHandler {
     async invoke(args, context) {
       const path = typeof args.path === 'string' ? args.path.trim() : ''
       if (!path) throw new Error('transcribe: path is required')
+      await sayLoading(host, context)
       const output = await host.transcribe({ path }, context?.signal)
       if (!output.text.trim()) return `${output.model} heard no words in ${path}.`
       return `Transcribed ${path} with ${output.model}:\n\n${output.timed ?? output.text}`

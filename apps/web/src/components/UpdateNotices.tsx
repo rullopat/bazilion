@@ -1,6 +1,6 @@
 // What every page says about an update (BAZ-113): that Bazilion is updating, while it is away;
-// that it waits for running turns and for videos and sounds being made; and how the last update
-// went, until that is dismissed. The newer release itself is announced in the header and on
+// that it waits for running turns and for pictures, videos and sounds being made; and how the
+// last update went, until that is dismissed. The newer release itself is announced in the header and on
 // Setup → System.
 
 import { updateWaitsFor } from '@bazilion/api-types'

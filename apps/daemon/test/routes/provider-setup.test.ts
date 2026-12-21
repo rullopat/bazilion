@@ -445,16 +445,41 @@ test('the catalog carries names, sizes and prices; a local server lists what it 
   expect(down.listError).toBeTruthy()
 })
 
+test('asked again, a local server says which chosen models it no longer lists', async () => {
+  const models = ['qwen3-coder-30b', 'gemma-3-12b']
+  const url = await modelServer({ models })
+  await connect('lmstudio', { fields: { LMSTUDIO_URL: url }, models: ['qwen3-coder-30b'] })
+  const catalog = () => get<ProviderCatalogResponse>('/providers/lmstudio/catalog')
+  expect((await catalog()).models.some((model) => model.notListed)).toBe(false)
+
+  // The server unloads the chosen model and loads another: it is said, and kept in Chat.
+  models.splice(0, models.length, 'gemma-3-12b', 'mistral-small-3')
+  expect((await catalog()).models).toEqual([
+    { id: 'gemma-3-12b', selected: false, suggested: false },
+    { id: 'mistral-small-3', selected: false, suggested: false },
+    { id: 'qwen3-coder-30b', selected: true, suggested: false, notListed: true },
+  ])
+
+  // A server that does not answer says nothing about its models.
+  await mock?.stop()
+  mock = undefined
+  const down = await catalog()
+  expect(down.listError).toBeTruthy()
+  expect(down.models).toEqual([{ id: 'qwen3-coder-30b', selected: true, suggested: false }])
+})
+
 test('local servers are found at their addresses', async () => {
   const url = await modelServer({ models: ['qwen3-coder-30b'] })
   vi.stubEnv('LMSTUDIO_URL', url)
   vi.stubEnv('OLLAMA_URL', 'http://127.0.0.1:1/v1')
   vi.stubEnv('LLAMACPP_URL', 'http://127.0.0.1:1/v1')
+  vi.stubEnv('MULTI_GUFO_URL', 'http://127.0.0.1:1/v1')
   const { servers } = await get<LocalProvidersResponse>('/providers/local')
   expect(servers.map((server) => [server.id, server.found, server.models])).toEqual([
     ['lmstudio', true, ['qwen3-coder-30b']],
     ['ollama', false, []],
     ['llamacpp', false, []],
+    ['multi-gufo', false, []],
   ])
   expect(servers[0]?.address).toBe(url)
 })
@@ -685,6 +710,7 @@ test('every provider has a group; suggested models exist in the bundled catalog'
     'lmstudio',
     'ollama',
     'llamacpp',
+    'multi-gufo',
   ])
   expect(providers.every((entry) => !entry.listed && entry.state === 'off')).toBe(true)
   expect(providers.find((entry) => entry.id === 'openai-codex')?.connect).toBe('signin')

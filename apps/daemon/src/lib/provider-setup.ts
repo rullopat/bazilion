@@ -46,6 +46,17 @@ import {
   VIDEO_ROUTES,
 } from '../core/media-routes.ts'
 import { fallbackUsage, modelUsage, UNUSED } from '../core/model-usage.ts'
+import {
+  findListed,
+  firstChatModel,
+  gufoModelOf,
+  gufoRoute,
+  type MediaKind,
+  MULTI_GUFO,
+  offeredFor,
+  type SortedModel,
+  settingFor,
+} from '../core/multi-gufo.ts'
 import { readProviderChecks, writeProviderCheck } from '../core/provider-checks.ts'
 import {
   findProvider,
@@ -57,6 +68,7 @@ import {
   providersUsingField,
   suggestedModels,
 } from '../core/providers.ts'
+import { listedModelFields } from '../core/services.ts'
 import { TRANSCRIPTION_ROUTES } from '../core/transcription-config.ts'
 import {
   type CatalogEntry,
@@ -255,6 +267,9 @@ export async function modelsOverview(ctx: SetupCtx): Promise<ModelsResponse> {
     }
   }
   const approval = snap.env.BAZILION_BASH_APPROVAL?.trim()
+  const gufo = snap.enabled.has(MULTI_GUFO) ? await gufoMedia(snap.env) : undefined
+  const listed = (kind: MediaKind, selected: string | undefined) =>
+    gufo ? gufoEntries(gufo, kind, selected?.trim()) : []
   return {
     chat: await Promise.all(chat),
     fallback: { selected: setupFallback(snap.env), spread: fallbacks.spread },
@@ -264,37 +279,107 @@ export async function modelsOverview(ctx: SetupCtx): Promise<ModelsResponse> {
     },
     transcription: {
       selected: snap.env.BAZILION_TRANSCRIPTION_MODEL?.trim() || 'off',
-      routes: TRANSCRIPTION_ROUTES.map((route) => mediaEntry(route, snap.env)),
+      routes: [
+        ...TRANSCRIPTION_ROUTES.map((route) => mediaEntry(route, snap.env)),
+        ...listed('transcription', snap.env.BAZILION_TRANSCRIPTION_MODEL),
+      ],
     },
     video: {
       selected: snap.env.BAZILION_VIDEO_MODEL?.trim() || 'off',
-      routes: VIDEO_ROUTES.map((route) => mediaEntry(route, snap.env)),
+      routes: [
+        ...VIDEO_ROUTES.map((route) => mediaEntry(route, snap.env)),
+        ...listed('video', snap.env.BAZILION_VIDEO_MODEL),
+      ],
     },
     audio: {
       selected: snap.env.BAZILION_AUDIO_MODEL?.trim() || 'off',
-      routes: AUDIO_ROUTES.map((route) => mediaEntry(route, snap.env)),
+      routes: [
+        ...AUDIO_ROUTES.map((route) => mediaEntry(route, snap.env)),
+        ...listed('audio', snap.env.BAZILION_AUDIO_MODEL),
+      ],
     },
     speech: {
       selected: snap.env.BAZILION_SPEECH_MODEL?.trim() || 'off',
-      routes: SPEECH_ROUTES.map((route) => mediaEntry(route, snap.env)),
+      routes: [
+        ...SPEECH_ROUTES.map((route) => mediaEntry(route, snap.env)),
+        ...listed('speech', snap.env.BAZILION_SPEECH_MODEL),
+      ],
       voice: snap.env.BAZILION_SPEECH_VOICE?.trim() || null,
     },
     images: {
       selected: snap.env.BAZILION_IMAGE_MODEL || 'off',
-      routes: IMAGE_ROUTES.map((route) => {
-        const needs = imageRouteNeeds(route, snap.env, snap.codex.connected)
-        return {
-          id: route.id,
-          model: route.model,
-          provider: route.provider,
-          providerName: findProvider(route.provider)?.displayName ?? route.provider,
-          billing: route.billing,
-          ready: needs === null,
-          ...(needs ? { needs } : {}),
-        }
-      }),
+      routes: [
+        ...IMAGE_ROUTES.map((route) => {
+          const needs = imageRouteNeeds(route, snap.env, snap.codex.connected)
+          return {
+            id: route.id,
+            model: route.model,
+            provider: route.provider,
+            providerName: findProvider(route.provider)?.displayName ?? route.provider,
+            billing: route.billing,
+            ready: needs === null,
+            ...(needs ? { needs } : {}),
+          }
+        }),
+        ...listed('images', snap.env.BAZILION_IMAGE_MODEL),
+      ],
     },
   }
+}
+
+/** What the connected multi-gufo server lists, asked as the chat list is; or why it could not say. */
+async function gufoMedia(
+  env: NodeJS.ProcessEnv,
+): Promise<{ models: SortedModel[] } | { error: string }> {
+  const live = await listLiveModels(MULTI_GUFO, env, AbortSignal.timeout(LIST_TIMEOUT_MS))
+  if (!live || live.error) return { error: live?.error ?? 'no answer' }
+  return { models: live.sorted ?? [] }
+}
+
+/**
+ * The models multi-gufo lists for one setting, as its card lists them. The chosen one stays,
+ * with what is wrong, when the server does not list it now: it is still what is chosen.
+ */
+function gufoEntries(
+  gufo: { models: SortedModel[] } | { error: string },
+  kind: MediaKind,
+  selected: string | undefined,
+): MediaRouteEntry[] {
+  const entry = (model: string, billing: string): MediaRouteEntry => {
+    const route = gufoRoute(model)
+    return {
+      id: route.id,
+      model: route.model,
+      provider: MULTI_GUFO,
+      providerName: findProvider(MULTI_GUFO)?.displayName ?? MULTI_GUFO,
+      billing,
+      ready: true,
+    }
+  }
+  const chosen = gufoModelOf(selected)
+  // A setting may name a model by an alias: that model is offered under the name chosen.
+  const named = chosen && 'models' in gufo ? findListed(gufo.models, chosen) : undefined
+  const offered =
+    'models' in gufo
+      ? gufo.models
+          .filter((model) => offeredFor(model, kind))
+          .map((model) => {
+            const name = model === named && chosen ? chosen : model.id
+            return entry(name, gufoRoute(name).billing)
+          })
+      : []
+  if (chosen && !offered.some((route) => route.model === chosen))
+    offered.push(
+      entry(
+        chosen,
+        'error' in gufo
+          ? `multi-gufo does not answer: ${gufo.error}`
+          : named
+            ? 'multi-gufo lists it, but not for this'
+            : 'multi-gufo does not list it now',
+      ),
+    )
+  return offered
 }
 
 /** A media route as a Models card lists it: ready, or what it still needs. */
@@ -391,9 +476,13 @@ export async function providerCatalog(
   const live = ask
     ? await listLiveModels(id, env, signal ? AbortSignal.any([signal, limit]) : limit)
     : undefined
-  const listed = (live?.models ?? []).filter(
-    (model) => !isImageModel(id, model) && !isMediaModel(id, model),
-  )
+  // multi-gufo lists every kind of model: its chat models are the ones it says chat (BAZ-148).
+  const sorted = id === MULTI_GUFO ? live?.sorted : undefined
+  const listed = (
+    sorted
+      ? sorted.filter((model) => model.kind === 'chat').map((model) => model.id)
+      : (live?.models ?? [])
+  ).filter((model) => !isImageModel(id, model) && !isMediaModel(id, model))
   const selected = providerModelRepo.list(ctx.db, id)
   const catalog = provider.local ? [] : chatCatalog(id)
   const facts = new Map(catalog.map((model) => [model.id, model]))
@@ -401,16 +490,32 @@ export async function providerCatalog(
   const ids = [...new Set([...facts.keys(), ...listed, ...selected])]
   const dated = datedCopies(ids)
   const suggested = new Set<string>(suggestedModels(provider))
-  // A local server suggests nothing by name: offer what it lists first.
-  if (provider.local && selected.length === 0 && listed[0]) suggested.add(listed[0])
+  // A local server suggests nothing by name: offer what it lists first, or multi-gufo's `chat`.
+  const first = sorted ? firstChatModel(sorted) : listed[0]
+  if (provider.local && selected.length === 0 && first) suggested.add(first)
+  // What a local server has is its own list: a chosen model it no longer lists is said, once the
+  // list could be read (a server that does not answer says nothing about its models).
+  const serverHas = provider.local && live && !live.error ? new Set(live.models) : undefined
   return {
     models: ids.map((model) => ({
       ...catalogModel(model, facts.get(model)),
       ...(dated.has(model) ? { dated: true } : {}),
       selected: selected.includes(model),
       suggested: suggested.has(model),
+      ...(serverHas && selected.includes(model) && !serverHas.has(model)
+        ? { notListed: true }
+        : {}),
     })),
     ...(live?.error ? { listError: live.error } : {}),
+    ...(sorted && !live?.error
+      ? {
+          others: sorted.flatMap((model) => {
+            if (!model.kind || model.kind === 'chat') return []
+            const setting = settingFor(model)
+            return [{ id: model.id, kind: model.kind, ...(setting ? { setting } : {}) }]
+          }),
+        }
+      : {}),
   }
 }
 
@@ -438,12 +543,16 @@ export async function discoverLocalProviders(ctx: SetupCtx): Promise<LocalProvid
   const servers = await Promise.all(
     PROVIDERS.filter((provider) => provider.local).map(async (provider) => {
       const live = await listLiveModels(provider.id, env, AbortSignal.timeout(DISCOVERY_TIMEOUT_MS))
+      // multi-gufo and llama.cpp may answer at the same address: its listing says which it is.
+      const gufo = provider.id === MULTI_GUFO
       return {
         id: provider.id,
         displayName: provider.displayName,
         address: localAddress(provider, env) ?? '',
-        found: Boolean(live) && !live?.error,
-        models: live?.models ?? [],
+        found: Boolean(live) && !live?.error && Boolean(live?.gufo) === gufo,
+        models: gufo
+          ? (live?.sorted ?? []).filter((model) => model.kind === 'chat').map((model) => model.id)
+          : (live?.models ?? []),
       }
     }),
   )
@@ -767,6 +876,10 @@ export function disconnectProvider(ctx: SetupCtx, id: string): SetProviderModels
       if (!shared) writeSetting(db, authToken, field, '')
     }
     if (provider.id === 'openai-codex') clearOpenAICodexCredentials(db, authToken)
+    // Its models chosen under Images, Video, Music and sound, Speech and Transcription go too.
+    const stored = readStoredSettings(db, authToken)
+    for (const field of listedModelFields(id))
+      if (stored.config[field.envVar]?.startsWith(`${id}:`)) writeSetting(db, authToken, field, '')
     result = replaceCuratedModels(db, id, [])
     writeProviderCheck(db, id, null)
   })()

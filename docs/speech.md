@@ -13,6 +13,7 @@ web chat, and the `transcribe` tool. Both are off until you choose a model on **
 | `google:gemini-3.8-flash-tts` | `GEMINI_API_KEY`; billed per token |
 | `xai:tts` | `XAI_API_KEY`; billed per character |
 | `minimax:speech-2.8-hd` | `MINIMAX_API_KEY`; billed per character |
+| `multi-gufo:<model>` | A speech model your [multi-gufo](models-and-providers.md#a-multi-gufo-server) server lists with its voices; WAV |
 
 The **Speech** card lists the chosen model's voices, as its provider lists them (ElevenLabs, xAI
 and MiniMax from their APIs; Gemini's 30 prebuilt voices), with **Play a sample**. The voice is
@@ -32,8 +33,8 @@ bazilion speech say "Good morning" --output hello.mp3
   code blocks and tables are left out, links and emphasis read as their words. The audio is made
   when you press it and is not saved; one message plays at a time.
 - **Voice replies on Telegram:** when you send a voice note, the answer comes back as a voice
-  note after the text. A message you type gets text only. Gemini's speech is WAV, which Telegram
-  does not show as a voice note: it arrives as a file.
+  note after the text. A message you type gets text only. Gemini's and multi-gufo's speech is WAV,
+  which Telegram does not show as a voice note: it arrives as a file.
 
 ## Transcription
 
@@ -45,6 +46,7 @@ bazilion speech say "Good morning" --output hello.mp3
 | `groq:whisper-large-v3-turbo` | `GROQ_API_KEY` | 25 MB |
 | `mistral:voxtral-mini-transcribe-3` | `MISTRAL_API_KEY` (a public preview) | not documented |
 | `elevenlabs:scribe_v3` | `ELEVENLABS_API_KEY` | 5 GB; video too |
+| `multi-gufo:<model>` | Your [multi-gufo](models-and-providers.md#a-multi-gufo-server) server | as the server takes |
 
 - **What you send:** voice notes and audio files, on Telegram or attached in a chat, are
   transcribed before the turn; the message carries the words and the file's path.

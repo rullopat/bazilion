@@ -1,0 +1,162 @@
+// The multi-gufo server as the media calls reach it (BAZ-148): its address and key, what its listing
+// says of a chosen model, and whether that model is loaded yet. llama-swap loads a model on its
+// first request, from seconds to minutes, and holds the request meanwhile: calls to it wait as
+// long as that takes, stopped only by the turn (or the page) that asked.
+
+import { Agent } from 'undici'
+import {
+  findListed,
+  type GufoServer,
+  gufoModelOf,
+  gufoServer,
+  type MediaKind,
+  type SortedModel,
+  sortListing,
+} from '../core/multi-gufo.ts'
+import { type Fetch, look, madeBytes, okJson, type Pause, pause, requireOk } from './media/http.ts'
+
+/** No limit on how long the server takes to answer: loading a model comes first. */
+const UNHURRIED = new Agent({ headersTimeout: 0, bodyTimeout: 0 })
+
+/** `fetch` that waits for the server as long as it takes, until the caller's signal stops it. */
+export const gufoFetch: Fetch = (input, init) =>
+  fetch(input, { ...init, dispatcher: UNHURRIED } as RequestInit)
+
+/** Every model the server lists, sorted by what it is for. */
+export async function gufoListing(
+  server: GufoServer,
+  options: { fetch?: Fetch; signal?: AbortSignal } = {},
+): Promise<SortedModel[]> {
+  const response = await (options.fetch ?? fetch)(`${server.url}/models`, {
+    headers: { ...server.headers, accept: 'application/json' },
+    ...(options.signal ? { signal: options.signal } : {}),
+  })
+  await requireOk(response, 'multi-gufo')
+  return sortListing(await response.json())
+}
+
+/** The chosen model as the server lists it now; throws, in words, when it does not list it so. */
+export async function gufoModel(
+  server: GufoServer,
+  modelId: string,
+  kind: MediaKind,
+  options: { fetch?: Fetch; signal?: AbortSignal } = {},
+): Promise<SortedModel> {
+  const model = findListed(await gufoListing(server, options), modelId)
+  if (!model) throw new Error(`multi-gufo does not list ${modelId} now`)
+  if (model.kind !== kind)
+    throw new Error(`multi-gufo lists ${modelId}, but not as a ${KIND[kind]}`)
+  return model
+}
+
+const KIND: Record<MediaKind, string> = {
+  images: 'model that draws pictures',
+  video: 'video model',
+  audio: 'music and sound model',
+  speech: 'speech model',
+  transcription: 'transcription model',
+}
+
+/** A route of the model: the listing's, else the one multi-gufo gives that kind. */
+export function routeOf(server: GufoServer, path: string): string {
+  return `${server.root}${path.startsWith('/') ? path : `/${path}`}`
+}
+
+/**
+ * Whether llama-swap has the model loaded and ready (`GET /running`); undefined when it does not
+ * say, so a caller says nothing rather than something wrong.
+ */
+export async function gufoLoaded(
+  server: GufoServer,
+  modelId: string,
+  options: { fetch?: Fetch; signal?: AbortSignal } = {},
+): Promise<boolean | undefined> {
+  try {
+    const response = await (options.fetch ?? fetch)(`${server.root}/running`, {
+      headers: { ...server.headers, accept: 'application/json' },
+      ...(options.signal ? { signal: options.signal } : {}),
+    })
+    if (!response.ok) return undefined
+    const body = (await response.json()) as { running?: { model?: unknown; state?: unknown }[] }
+    if (!Array.isArray(body?.running)) return undefined
+    return body.running.some((entry) => entry?.model === modelId && entry.state === 'ready')
+  } catch {
+    return undefined
+  }
+}
+
+/** How often a job is asked about: a look costs the server nothing. */
+const LOOK_EVERY_MS = 5_000
+
+/**
+ * A job of Gufo's media servers (a video, a song, a sound): started at `jobs`, asked about until it
+ * ends, and what it made. A look that gets no answer is asked again, since the job goes on.
+ */
+export async function gufoJob(
+  server: GufoServer,
+  jobs: string,
+  body: Record<string, unknown>,
+  who: string,
+  options: { fetch?: Fetch; signal?: AbortSignal; wait?: Pause } = {},
+): Promise<Buffer> {
+  const gufo = options.fetch ?? gufoFetch
+  const wait = options.wait ?? pause
+  const { signal } = options
+  const withSignal = signal ? { signal } : {}
+  const started = await okJson<{ id?: string }>(
+    await gufo(jobs, {
+      method: 'POST',
+      headers: { ...server.headers, 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+      ...withSignal,
+    }),
+    who,
+  )
+  if (!started.id) throw new Error(`${who} started no job`)
+  const job = `${jobs}/${encodeURIComponent(started.id)}`
+  for (;;) {
+    await wait(LOOK_EVERY_MS, signal)
+    const looked = await look<{ status?: string; error?: { message?: string } | string }>(
+      () => gufo(job, { headers: server.headers, ...withSignal }),
+      who,
+      signal,
+    )
+    // No answer this time, or still making it: ask again.
+    if (!looked || looked.status === 'queued' || looked.status === 'in_progress') continue
+    if (looked.status !== 'completed') {
+      const reason = typeof looked.error === 'string' ? looked.error : looked.error?.message
+      throw new Error(reason || `${who} ended the job: ${looked.status ?? 'no status'}`)
+    }
+    return madeBytes(
+      () => gufo(`${job}/content`, { headers: server.headers, ...withSignal }),
+      LOOK_EVERY_MS,
+      {
+        wait,
+        model: who,
+        ...withSignal,
+      },
+    )
+  }
+}
+
+/**
+ * What a tool says while the chosen model is loaded first: null when the setting names no model of
+ * multi-gufo's, the model is ready, or the server does not say. llama-swap says which models run
+ * by their ids, and a setting may name one by an alias.
+ */
+export async function loadingNote(
+  chosen: string | undefined,
+  env: Readonly<Record<string, string | undefined>>,
+  options: { fetch?: Fetch; signal?: AbortSignal } = {},
+): Promise<string | null> {
+  const model = gufoModelOf(chosen)
+  if (!model) return null
+  const server = gufoServer(env)
+  const listed = await gufoListing(server, options).catch(() => undefined)
+  const id = listed && findListed(listed, model)?.id
+  if (!id) return null
+  const loaded = await gufoLoaded(server, id, options)
+  return loaded === false
+    ? `multi-gufo is loading ${model} first, which takes from seconds to a few minutes.`
+    : null
+}

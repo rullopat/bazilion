@@ -10,6 +10,7 @@
 import { RECORD_REQUESTS_SETTING } from '@bazilion/api-types'
 import { IMAGE_ROUTES } from './image-generation-config.ts'
 import { AUDIO_ROUTES, SPEECH_ROUTES, VIDEO_ROUTES } from './media-routes.ts'
+import { MULTI_GUFO } from './multi-gufo.ts'
 import { PROVIDERS } from './providers.ts'
 import { TRANSCRIPTION_ROUTES } from './transcription-config.ts'
 
@@ -40,7 +41,13 @@ export type FieldInput =
         | 'age-recipient'
         | 'https-origin'
     }
-  | { type: 'choice'; options: readonly FieldOption[]; default: string }
+  | {
+      type: 'choice'
+      options: readonly FieldOption[]
+      default: string
+      /** Also `<listed>:<model>`: a model this provider's server lists for the setting. */
+      listed?: string
+    }
   /** Stored as `on` or `off`; `default` is the position when nothing is stored. */
   | { type: 'switch'; on: string; off: string; default: boolean }
   /** A whole number in its base unit; people see it divided by `scale`, in `unit`. */
@@ -127,6 +134,7 @@ export const SERVICES: ServiceDef[] = [
             { value: 'off', label: 'Off' },
             ...IMAGE_ROUTES.map((route) => ({ value: route.id, label: route.label })),
           ],
+          listed: MULTI_GUFO,
         },
         description:
           'Off by default. API-key routes are billed per image; the ChatGPT sign-in uses your subscription.',
@@ -152,6 +160,7 @@ export const SERVICES: ServiceDef[] = [
             { value: 'off', label: 'Off' },
             ...VIDEO_ROUTES.map((route) => ({ value: route.id, label: route.label })),
           ],
+          listed: MULTI_GUFO,
         },
         description: 'Off by default. Billed per second or per video by the provider.',
       },
@@ -176,6 +185,7 @@ export const SERVICES: ServiceDef[] = [
             { value: 'off', label: 'Off' },
             ...AUDIO_ROUTES.map((route) => ({ value: route.id, label: route.label })),
           ],
+          listed: MULTI_GUFO,
         },
         description: 'Off by default. Billed per song or in credits by the provider.',
       },
@@ -200,6 +210,7 @@ export const SERVICES: ServiceDef[] = [
             { value: 'off', label: 'Off' },
             ...SPEECH_ROUTES.map((route) => ({ value: route.id, label: route.label })),
           ],
+          listed: MULTI_GUFO,
         },
         description: 'Off by default. Billed per character by the provider.',
       },
@@ -232,6 +243,7 @@ export const SERVICES: ServiceDef[] = [
             { value: 'off', label: 'Off' },
             ...TRANSCRIPTION_ROUTES.map((route) => ({ value: route.id, label: route.label })),
           ],
+          listed: MULTI_GUFO,
         },
         description:
           'Off by default: an Agent then gets the audio file without its words. Billed per minute of audio.',
@@ -620,7 +632,7 @@ export const SERVICES: ServiceDef[] = [
         label: 'Embedding model',
         placeholder: 'openai:text-embedding-3-small',
         description:
-          "A provider's embedding model, as provider:model, instead of the one on this computer: OpenAI, Mistral, Ollama, LM Studio or llama.cpp. The notes are then sent to it.",
+          "A provider's embedding model, as provider:model, instead of the one on this computer: OpenAI, Mistral, Ollama, LM Studio, llama.cpp or multi-gufo. The notes are then sent to it.",
         input: { type: 'text', format: 'embedding-model' },
         advanced: true,
         when: [{ envVar: 'BAZILION_MEMORY_SEARCH', is: ['meaning', 'reranked'] }],
@@ -781,6 +793,13 @@ const FIELD_INDEX: Map<string, ServiceField> = (() => {
   }
   return m
 })()
+
+/** The settings that also take a model `provider` lists (`listed`): its media models. */
+export function listedModelFields(provider: string): ServiceField[] {
+  return SERVICES.flatMap((service) => service.fields).filter(
+    (field) => field.input?.type === 'choice' && field.input.listed === provider,
+  )
+}
 
 export function findFieldByEnvVar(envVar: string): ServiceField | undefined {
   return FIELD_INDEX.get(envVar)
