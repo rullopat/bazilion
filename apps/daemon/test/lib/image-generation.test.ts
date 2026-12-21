@@ -101,6 +101,13 @@ test('an OpenAI image is saved as a result of the turn; the tool returns referen
   expect(results.read(env.db, saved[0]?.id ?? '')).toEqual(png)
   expect(output.details).toEqual({ results: [{ resultId: saved[0]?.id }] })
   expect(JSON.stringify(output)).not.toContain(b64)
+  // The picture is on the user's screen already: the Agent is told, so that it shows it once.
+  expect(output.content).toEqual([
+    {
+      type: 'text',
+      text: `Generated with openai:gpt-image-2: saved "bird.png" as result ${saved[0]?.id}. The user sees it in the conversation.`,
+    },
+  ])
 })
 
 test('the ChatGPT route reads the image from the stream when the completed output is empty', async () => {
