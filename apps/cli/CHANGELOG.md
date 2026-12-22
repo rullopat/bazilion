@@ -1,5 +1,25 @@
 # bazilion
 
+## 0.98.2
+
+### Patch Changes
+
+- [#261](https://github.com/rullopat/bazilion/pull/261) [`71563c5`](https://github.com/rullopat/bazilion/commit/71563c5e68e390d50d2ca4534c390b79277417ce) Thanks [@rullopat](https://github.com/rullopat)! - Dependencies to their newest patch and minor releases. ws 8.23.4 fixes two ways a remote peer
+  could stall a WebSocket server (GHSA-8862-65x6-997w, GHSA-25qv-j4h4-x525), which the daemon uses
+  for the Chrome extension and an Agent's browser. Hono 5.0.5 cancels a streaming answer to a HEAD
+  request, which before ran on as for a GET; DOMPurify 3.5.2 hardens the sanitizer the web UI cleans
+  Markdown with. Also @hono/node-server 2.1.13, marked 18.4.2, typebox 1.4.10, unpdf 3.1.0,
+  Playwright 1.66.1 (whose own Chromium is 161; a Chromium already downloaded is used as before),
+  radix-ui 1.9.1, lucide-react 1.94.0 and tw-animate-css 1.5.0.
+
+- [#261](https://github.com/rullopat/bazilion/pull/261) [`71563c5`](https://github.com/rullopat/bazilion/commit/71563c5e68e390d50d2ca4534c390b79277417ce) Thanks [@rullopat](https://github.com/rullopat)! - Pi 1.11.0, with new models: Claude Opus 5.6 and Claude Sonnet 5.6 (on Anthropic, and through
+  OpenRouter, Vercel AI Gateway and OpenCode), cached for an hour as the other Claude models are,
+  and Gemini Helium (on Google, GitHub Copilot, Radius and the gateways). For Agents: a tool only
+  code mode reaches, called directly, says to call it from a script; `read` names the file of each
+  picture it reads; the file tools keep a leading `@` in a path, and in a turn on the host find a
+  file whose name spells its spaces another way (a macOS screenshot's, say); Opus 5.6 and Sonnet 5.6
+  take a tool whose schema they cannot enforce instead of refusing the request.
+
 ## 0.98.1
 
 ### Patch Changes
