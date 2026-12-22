@@ -142,12 +142,7 @@ export interface CommandRisk {
 }
 
 export type CommandApprovalStatus =
-  | 'pending'
-  | 'allowed'
-  | 'denied'
-  | 'auto_denied'
-  | 'expired'
-  | 'cancelled'
+  'pending' | 'allowed' | 'denied' | 'auto_denied' | 'expired' | 'cancelled'
 
 /** Ephemeral, turn-scoped shell approval state. It is never a Team Policy approval. */
 export interface CommandApproval {

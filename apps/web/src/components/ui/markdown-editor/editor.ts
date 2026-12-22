@@ -36,15 +36,7 @@ import {
 import { escapeIsTheEditors, HOLDS_ESCAPE } from './escape'
 
 export type Action =
-  | 'heading'
-  | 'bold'
-  | 'italic'
-  | 'bullet'
-  | 'number'
-  | 'task'
-  | 'link'
-  | 'quote'
-  | 'code'
+  'heading' | 'bold' | 'italic' | 'bullet' | 'number' | 'task' | 'link' | 'quote' | 'code'
 
 const ACTIONS: Record<Action, StateCommand> = {
   heading: cycleHeading,

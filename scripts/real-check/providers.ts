@@ -11,8 +11,7 @@ export const PROMPT = 'Reply with exactly one word: ready'
 const ROLE = 'Answers the release check of the providers with one word.'
 
 type Connected =
-  | { connected: true }
-  | { connected: false; failure: { title: string; detail?: string } }
+  { connected: true } | { connected: false; failure: { title: string; detail?: string } }
 
 /** The scratch daemons, one for each set of variables left out, started when first needed. */
 export class Daemons {

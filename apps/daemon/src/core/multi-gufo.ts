@@ -35,14 +35,7 @@ export function gufoServer(env: Env): GufoServer {
 
 /** What a listed model is for: chat, a media setting, memory search, or reranking. */
 export type ModelKind =
-  | 'chat'
-  | 'images'
-  | 'video'
-  | 'audio'
-  | 'speech'
-  | 'transcription'
-  | 'embeddings'
-  | 'reranking'
+  'chat' | 'images' | 'video' | 'audio' | 'speech' | 'transcription' | 'embeddings' | 'reranking'
 
 /** The settings media models go under, as the Models page names its abilities. */
 export type MediaKind = Extract<

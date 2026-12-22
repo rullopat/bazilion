@@ -1,9 +1,6 @@
 /** What the daemon keeps a record of until it is dealt with. Telegram can notify about these. */
 export type AttentionRecordedKind =
-  | 'schedule_failure'
-  | 'exchange_stopped'
-  | 'queue_interrupted'
-  | 'turn_failure'
+  'schedule_failure' | 'exchange_stopped' | 'queue_interrupted' | 'turn_failure'
 
 /** An Agent waiting on the operator right now: it lasts while the Agent's turn waits. */
 export type AttentionWaitingKind = 'agent_question' | 'command_approval'
