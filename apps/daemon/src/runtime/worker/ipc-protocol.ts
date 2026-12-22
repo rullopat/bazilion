@@ -196,8 +196,7 @@ export interface WorkspaceHost {
 
 /** What `secret_request` comes back with: the card it showed, or the secret already stored. */
 export type SecretRequestResult =
-  | { kind: 'asked'; question: AgentQuestion }
-  | { kind: 'stored'; secret: AgentSecret }
+  { kind: 'asked'; question: AgentQuestion } | { kind: 'stored'; secret: AgentSecret }
 
 /** A schedule the Agent sets: the message and exactly one of the timings. */
 export interface SkillWriteArgs {

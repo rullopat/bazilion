@@ -11,9 +11,7 @@ export type MessageDecision = { allowed: true } | { allowed: false; reason: stri
  * so), or nothing.
  */
 export type MessageReach =
-  | { may: 'message' }
-  | { may: 'answer'; since: number }
-  | { may: 'nothing'; reason: string }
+  { may: 'message' } | { may: 'answer'; since: number } | { may: 'nothing'; reason: string }
 
 interface Endpoint {
   id: string

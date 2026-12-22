@@ -8,8 +8,7 @@ import type { ResultReference, ToolDef } from '@bazilion/api-types'
  * image results).
  */
 export type ToolResultPart =
-  | { type: 'text'; text: string }
-  | { type: 'image'; data: string; mimeType: string }
+  { type: 'text'; text: string } | { type: 'image'; data: string; mimeType: string }
 
 /**
  * Structured data a tool result carries next to its content. Pi stores it with the result in the
@@ -29,9 +28,7 @@ export interface ToolResultDetails {
  * content with details.
  */
 export type ToolOutput =
-  | string
-  | ToolResultPart[]
-  | { content: ToolResultPart[]; details: ToolResultDetails }
+  string | ToolResultPart[] | { content: ToolResultPart[]; details: ToolResultDetails }
 
 /**
  * How the model reaches a tool (Pi's tool exposure, BAZ-100). Declared to the model is the

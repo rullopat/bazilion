@@ -3,14 +3,7 @@
 
 /** How the web UI shows a file: its face on a tile and its full view. */
 export type FileKind =
-  | 'picture'
-  | 'video'
-  | 'audio'
-  | 'pdf'
-  | 'markdown'
-  | 'html'
-  | 'text'
-  | 'other'
+  'picture' | 'video' | 'audio' | 'pdf' | 'markdown' | 'html' | 'text' | 'other'
 
 /** A file of an Agent's (its workspace or its uploads), as the daemon finds it by the path named. */
 export interface AgentFile {

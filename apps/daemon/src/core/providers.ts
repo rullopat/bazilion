@@ -528,7 +528,7 @@ export const PI_DEFAULT_MODELS: Readonly<Record<string, string>> = {
   deepseek: 'deepseek-v4-pro',
   google: 'gemini-4-argon',
   'google-vertex': 'gemini-4-argon',
-  'google-ai-ultra': 'gemini-4-hydrogen',
+  'google-ai-ultra': 'gemini-helium',
   'github-copilot': 'gpt-6.1-sol',
   openrouter: 'moonshotai/kimi-k2.7-code',
   'vercel-ai-gateway': 'zai/glm-5.3',

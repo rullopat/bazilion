@@ -66,7 +66,4 @@ export interface LiveUpdateEvent {
 }
 
 export type LiveEvent =
-  | LiveActivityEvent
-  | LiveAttentionEvent
-  | LiveWorkspaceEvent
-  | LiveUpdateEvent
+  LiveActivityEvent | LiveAttentionEvent | LiveWorkspaceEvent | LiveUpdateEvent
