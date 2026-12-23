@@ -236,6 +236,32 @@ export function edit(db: BazilionDb, agentId: string, id: string, message: strin
   })()
 }
 
+/**
+ * A failed follow-up waits again with its text and attachments, in its place by when it was sent:
+ * the user tries it again. Whether it was failed.
+ */
+export function retry(db: BazilionDb, agentId: string, id: string): boolean {
+  return db.raw.transaction(() => {
+    const open = db.raw
+      .query<{ n: number }, [string]>(
+        "SELECT count(*) AS n FROM user_queue_items WHERE agent_id = ? AND status IN ('pending','running')",
+      )
+      .get(agentId)
+    if ((open?.n ?? 0) >= QUEUE_LIMITS.perAgent)
+      throw new QueueCapacityError(
+        `The queue is full (${QUEUE_LIMITS.perAgent} follow-ups); wait or remove some`,
+      )
+    return (
+      db.raw.run(
+        `UPDATE user_queue_items SET status = 'pending', diagnostic = NULL, started_at = NULL,
+          finished_at = NULL, updated_at = ?
+        WHERE agent_id = ? AND id = ? AND status = 'failed'`,
+        [Date.now(), agentId, id],
+      ).changes > 0
+    )
+  })()
+}
+
 /** Delete an item that is not running; returns it with its Telegram origin. */
 export function remove(
   db: BazilionDb,

@@ -125,6 +125,9 @@ test('each message says where it is, why a request failed, and the files sent wi
     }),
   )
   expect(html).toContain('Being worked on')
+  // A failed message can be tried again from here; one being worked on cannot.
+  expect(html).toContain('aria-label="Try the message from Bob again"')
+  expect(html.match(/>Try again</g)).toHaveLength(1)
   expect(html).toContain('notes.md')
   expect(html).toContain('2.0 KB')
   expect(html).toContain('Failed')

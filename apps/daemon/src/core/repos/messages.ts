@@ -357,6 +357,22 @@ export function release(db: BazilionDb, ids: readonly string[]): void {
 }
 
 /**
+ * A failed message waits again, as if it had just come: the user tries it again, and the next
+ * turn takes it. Whether it was failed.
+ */
+export function retry(db: BazilionDb, id: string): boolean {
+  const done =
+    db.raw.run(
+      `UPDATE messages SET read_at = NULL, state = 'waiting', state_reason = NULL,
+         state_at = ?, taken_by = NULL
+       WHERE id = ? AND state = 'failed'`,
+      [Date.now(), id],
+    ).changes > 0
+  if (done) changed([id])
+  return done
+}
+
+/**
  * At a start, what a turn of the daemon that ran before was working on waits again: that turn is
  * gone, and the message would be neither delivered nor ended. How many.
  */

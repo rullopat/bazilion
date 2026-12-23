@@ -51,6 +51,10 @@ interface BaseSourceRow {
 interface DiagnosticSourceRow extends BaseSourceRow {
   diagnostic: string | null
 }
+interface ScheduleFailureRow extends DiagnosticSourceRow {
+  /** Its schedule is on, its Agent not archived and no run of it is open: it can run again. */
+  retryable: number
+}
 interface LoopSourceRow extends BaseSourceRow {
   attempted_hop: number
   reason: string
@@ -78,6 +82,10 @@ function agentHref(agentId: string | undefined, section?: 'schedules' | 'mailbox
 type TurnOrigin = 'http' | 'telegram' | 'inbox' | 'wake'
 interface TurnFailureRow {
   id: string
+  /** A follow-up of the queue, not a turn the daemon keeps in memory. */
+  queued: boolean
+  /** Try again gives it once more: a follow-up, or a turn of failed messages between Agents. */
+  retryable: boolean
   agentId: string
   agentName: string
   teamId: string
@@ -121,19 +129,32 @@ export function turnFailureCause(reason: string): string {
 }
 
 /**
- * Background turns that failed, one item per Agent and cause: failed follow-ups (sent from the
- * web, a terminal or Telegram) and turns for new mail. An acknowledged item opens again when a
- * failure of the same cause follows; a follow-up retried or removed leaves it.
+ * Whether the turn of an inbox wake left messages that can be tried again: failed, and not in an
+ * exchange the user stopped (lib/request-states.ts retries them).
  */
-function turnFailures(db: BazilionDb): RawItem[] {
+function failedMessagesOf(db: BazilionDb, turnId: string): string[] {
+  return db.raw
+    .query<{ id: string }, [string]>(
+      `SELECT m.id FROM messages m WHERE m.taken_by = ? AND m.state = 'failed'
+        AND NOT EXISTS (SELECT 1 FROM agent_loop_break_events e
+                         WHERE e.causal_chain_id = m.causal_chain_id AND e.reason = 'stopped')
+        ORDER BY m.created_at, m.rowid`,
+    )
+    .all(turnId)
+    .map((row) => row.id)
+}
+
+/** The failures of each item, those since it was acknowledged (all, when none came since). */
+function turnFailureGroups(db: BazilionDb): Map<string, TurnFailureRow[]> {
   const queued = db.raw
-    .query<TurnFailureRow, [string]>(
+    .query<Omit<TurnFailureRow, 'queued' | 'retryable'>, [string]>(
       `SELECT q.id, q.agent_id agentId, a.name agentName, a.team_id teamId, t.name teamName,
         q.source origin, COALESCE(q.finished_at, q.updated_at) at, q.diagnostic reason
         FROM user_queue_items q JOIN agents a ON a.id = q.agent_id JOIN teams t ON t.id = a.team_id
         WHERE q.status = 'failed' AND (q.diagnostic IS NULL OR q.diagnostic != ?)`,
     )
     .all(INTERRUPTED_BY_RESTART)
+    .map((row): TurnFailureRow => ({ ...row, queued: true, retryable: true }))
   const agents = new Map(
     db.raw
       .query<{ id: string; name: string; teamId: string; teamName: string }, []>(
@@ -148,6 +169,10 @@ function turnFailures(db: BazilionDb): RawItem[] {
       ? [
           {
             id: failure.id,
+            queued: false,
+            // The id of an inbox wake's turn; one that could not start is tried again by itself.
+            retryable:
+              failure.id.startsWith('inbox:') && failedMessagesOf(db, failure.id).length > 0,
             agentId: agent.id,
             agentName: agent.name,
             teamId: agent.teamId,
@@ -172,10 +197,52 @@ function turnFailures(db: BazilionDb): RawItem[] {
     const id = `${failure.agentId}:${turnFailureCause(failure.reason ?? '')}`
     groups.set(id, [...(groups.get(id) ?? []), failure])
   }
-  return [...groups].map(([sourceId, all]): RawItem => {
+  return new Map(
+    [...groups].map(([sourceId, all]) => {
+      const ack = acknowledged.get(sourceId) ?? null
+      const since = all.filter((failure) => ack === null || failure.at > ack)
+      return [sourceId, (since.length > 0 ? since : all).toSorted((a, b) => a.at - b.at)]
+    }),
+  )
+}
+
+/** What Try again on a turn failure gives once more: its follow-ups, and its inbox turns' mail. */
+export function turnFailureRetries(
+  db: BazilionDb,
+  sourceId: string,
+): { agentId: string; followUps: string[]; messages: string[]; turns: string[] } | null {
+  const counted = turnFailureGroups(db).get(sourceId)
+  const first = counted?.[0]
+  if (!counted || !first) return null
+  const turns = counted.filter((failure) => failure.retryable && !failure.queued)
+  return {
+    agentId: first.agentId,
+    followUps: counted
+      .filter((failure) => failure.retryable && failure.queued)
+      .map((failure) => failure.id),
+    messages: turns.flatMap((failure) => failedMessagesOf(db, failure.id)),
+    turns: turns.map((failure) => failure.id),
+  }
+}
+
+/**
+ * Background turns that failed, one item per Agent and cause: failed follow-ups (sent from the
+ * web, a terminal or Telegram) and turns for new mail. An acknowledged item opens again when a
+ * failure of the same cause follows; a follow-up retried or removed leaves it, and so does a
+ * turn for new mail whose messages are tried again.
+ */
+function turnFailures(db: BazilionDb): RawItem[] {
+  const acknowledged = new Map(
+    db.raw
+      .query<{ source_id: string; acknowledged_at: number }, []>(
+        "SELECT source_id, acknowledged_at FROM attention_acknowledgements WHERE source_kind = 'turn_failure'",
+      )
+      .all()
+      .map((row) => [row.source_id, row.acknowledged_at]),
+  )
+  return [...turnFailureGroups(db)].map(([sourceId, counted]): RawItem => {
     const ack = acknowledged.get(sourceId) ?? null
-    const since = all.filter((failure) => ack === null || failure.at > ack)
-    const counted = (since.length > 0 ? since : all).toSorted((a, b) => a.at - b.at)
+    const since = counted.filter((failure) => ack === null || failure.at > ack)
     const first = counted[0] as TurnFailureRow
     const latest = counted.at(-1) as TurnFailureRow
     const reason = bounded(latest.reason, 'The turn ended without a reply.')
@@ -185,7 +252,9 @@ function turnFailures(db: BazilionDb): RawItem[] {
     const breakdown = [...origins]
       .map(([origin, n]) => `${n} ${ORIGIN_COUNT[origin][n === 1 ? 0 : 1]}`)
       .join(', ')
+    const retry = counted.filter((failure) => failure.retryable).length
     return {
+      ...(retry > 0 ? { retry } : {}),
       kind: 'turn_failure',
       severity: 'error',
       sourceId,
@@ -215,17 +284,23 @@ const sources: Source[] = [
     kind: 'schedule_failure',
     query: (db) =>
       db.raw
-        .query<DiagnosticSourceRow, []>(`SELECT d.id sourceId, d.scheduled_at occurredAt,
+        .query<ScheduleFailureRow, []>(`SELECT d.id sourceId, d.scheduled_at occurredAt,
         COALESCE(d.finished_at, d.scheduled_at) updatedAt,
         d.agent_id agentId, a.name agentName, a.team_id teamId, t.name teamName,
-        d.error diagnostic, aa.acknowledged_at FROM trigger_dispatches d
+        d.error diagnostic, aa.acknowledged_at,
+        (s.enabled = 1 AND a.status != 'archived' AND NOT EXISTS (
+          SELECT 1 FROM trigger_dispatches o WHERE o.trigger_id = d.trigger_id
+            AND o.status IN ('pending','running'))) retryable
+        FROM trigger_dispatches d
+        JOIN agent_triggers s ON s.id = d.trigger_id
         JOIN agents a ON a.id = d.agent_id JOIN teams t ON t.id = a.team_id
         LEFT JOIN attention_acknowledgements aa ON aa.source_kind = 'schedule_failure' AND aa.source_id = d.id
         WHERE d.status = 'failed'`)
         .all()
         .map(
-          (r): RawItem => ({
+          ({ retryable, ...r }): RawItem => ({
             ...r,
+            ...(retryable ? { retry: 1 } : {}),
             kind: 'schedule_failure',
             severity: 'error',
             title: 'Scheduled trigger failed',
@@ -310,7 +385,7 @@ function normalize(row: RawItem): AttentionItem {
   return { ...item, key: `${item.kind}:${item.sourceId}`, acknowledgedAt: acknowledged_at }
 }
 
-function parseAttentionKey(key: string): { kind: AttentionKind; sourceId: string } | null {
+export function parseAttentionKey(key: string): { kind: AttentionKind; sourceId: string } | null {
   const at = key.indexOf(':')
   const kind = key.slice(0, at) as AttentionKind
   const sourceId = key.slice(at + 1)

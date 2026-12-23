@@ -30,6 +30,8 @@ export interface Step {
 export interface Script {
   match: RegExp
   steps: () => Step[]
+  /** It answers another Agent's message too, which otherwise gets an acknowledgement. */
+  wakes?: boolean
 }
 
 export interface ModelServer {
@@ -66,9 +68,12 @@ export function answer(
   const lastUser = messages.findLastIndex((message) => message.role === 'user')
   const prompt = lastUser >= 0 ? textOf(messages[lastUser]?.content) : ''
   const step = messages.slice(lastUser + 1).filter((message) => message.role === 'assistant').length
-  if (prompt.includes('[[bazilion:inbox-wake]]'))
+  if (prompt.includes('[[bazilion:inbox-wake]]')) {
+    const own = scripts.find((entry) => entry.wakes && entry.match.test(prompt))
+    if (own) return own.steps()[step] ?? { text: 'Done.' }
     return step === 0 ? { text: WAKE[wakes.count++ % WAKE.length] } : { text: 'Noted.' }
-  const script = scripts.find((entry) => entry.match.test(prompt))
+  }
+  const script = scripts.find((entry) => !entry.wakes && entry.match.test(prompt))
   if (!script) return { text: 'Noted. Tell me what you would like me to do next.' }
   return script.steps()[step] ?? { text: 'Done.' }
 }

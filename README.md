@@ -114,7 +114,8 @@ macOS, except the Docker sandbox, which is tested on Linux only. Windows is in b
 - **Mailbox**: Agents message each other (`send_message`, `read_inbox`, `wait_for_reply`,
   `withdraw_message`), with files; an idle Agent with mail waiting wakes up, a request in a
   conversation of its own, and each message says whether it is waiting, being worked on,
-  answered or failed. A message an Agent repeats is refused, and you can stop an exchange.
+  answered or failed; a failed one can be tried again. A message an Agent repeats is refused,
+  and you can stop an exchange.
 - **Schedule**: an interval, a cron expression or a moment that wakes an Agent with a stored
   message ([schedules, messages and memory](docs/schedules-and-messages.md)).
 - **Coding**: Agents run `bash` and file tools in the Team directory, on the host or in a Docker

@@ -12,6 +12,7 @@ import * as triggerDispatchRepo from '../../src/core/repos/triggerDispatches.ts'
 import * as triggerRepo from '../../src/core/repos/triggers.ts'
 import { forgetTurnFailures } from '../../src/core/turn-failures.ts'
 import { isStopping, registerAgent, unregisterAgent } from '../../src/lib/agent-cancel.ts'
+import { recordExchangeStop } from '../../src/lib/agent-loop-guard.ts'
 import { makeTestEnv, type TestEnv } from '../core/helpers.ts'
 import { seedConversationTarget, seedRegisteredConversation } from '../fixtures/conversation.ts'
 
@@ -558,8 +559,81 @@ describe('scheduler', () => {
     )
     expect(turnCalls[1]?.message).toContain("Producer's turn on your message failed:")
     expect(turnCalls[1]?.message).toContain('tell them in a line what failed')
+    // The user tries it again, so the sender is told not to send it again itself.
+    expect(turnCalls[1]?.message).toContain('they can try it again')
+    expect(turnCalls[1]?.message).toContain('Do not send it again yourself')
     expect(turnCalls[1]?.message).not.toContain('You MUST reply')
     // The notice answers nothing: the request stays failed.
+    expect(messageRepo.get(env.db, request.id)?.state).toBe('failed')
+  })
+
+  test('a failed request tried again goes back to the conversation it opened', async () => {
+    agentRepo.insert(env.db, {
+      id: 'a2',
+      profileId: 'p',
+      name: 'Producer',
+      modelOverride: null,
+      reasoningLevel: 'medium',
+      status: 'idle',
+      teamId: env.teamId,
+    })
+    seedRegisteredConversation(env.db, env.paths, 'a2')
+    const asking = seedRegisteredConversation(env.db, env.paths, 'a1').id
+    const request = messageRepo.send(env.db, {
+      from: 'a1',
+      to: 'a2',
+      payload: JSON.stringify({ text: 'Cut the video to a minute.' }),
+      conversationId: asking,
+    })
+    turnPlans.push({ error: new Error('Request timed out.') })
+    await scheduler._tickOnce()
+    const opened = targets[0] ?? ''
+    expect(messageRepo.get(env.db, request.id)?.state).toBe('failed')
+    const [notice] = messageRepo.answersTo(env.db, 'a1', [request.id])
+    expect(notice?.state).toBe('waiting')
+    const failures = () =>
+      projectAttention(env.db, { state: 'open', kind: 'turn_failure' }).items.filter(
+        (item) => item.agentId === 'a2',
+      )
+    expect(failures()).toMatchObject([
+      { title: 'Turn for new mail failed', href: expect.stringContaining('mailbox') },
+    ])
+
+    // Tried again before the sender read that it failed: Bazilion takes that word back.
+    expect(requestStates.retryMessage(env.db, request.id)).toMatchObject({
+      state: 'waiting',
+      stateReason: null,
+      readAt: null,
+    })
+    expect(messageRepo.get(env.db, notice?.id ?? '')?.state).toBe('withdrawn')
+    // Tried again, the failure leaves Attention.
+    expect(failures()).toEqual([])
+    // Only a failed message is tried again.
+    expect(() => requestStates.retryMessage(env.db, request.id)).toThrow(
+      /is waiting: only a failed one is tried again/,
+    )
+    expect(() => requestStates.retryMessage(env.db, 'nope')).toThrow(/message not found/)
+
+    // Producer takes it in the conversation of its first try, where what that turn did is.
+    await scheduler._tickOnce()
+    expect(turnCalls.map((call) => call.agentId)).toEqual(['a2', 'a2'])
+    expect(targets[1]).toBe(opened)
+    expect(turnCalls[1]?.message).toContain('Cut the video to a minute.')
+    expect(messageRepo.get(env.db, request.id)?.state).toBe('ended')
+  })
+
+  test('a failed message in an exchange the user stopped is not tried again', async () => {
+    const request = messageRepo.send(env.db, {
+      from: 'a1',
+      to: 'a1',
+      payload: JSON.stringify({ text: 'Plan the picnic.' }),
+    })
+    messageRepo.take(env.db, [request.id], 'inbox:t')
+    messageRepo.settle(env.db, [request.id], 'failed', 'Request timed out.')
+    recordExchangeStop(env.db, request.causalChainId)
+    expect(() => requestStates.retryMessage(env.db, request.id)).toThrow(
+      /in an exchange you stopped/,
+    )
     expect(messageRepo.get(env.db, request.id)?.state).toBe('failed')
   })
 

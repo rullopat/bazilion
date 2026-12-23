@@ -3,6 +3,7 @@ import type {
   CommandApprovalDecisionRequest,
   CompactionMark,
   EarlierPart,
+  Message,
   ProviderMessage,
   ReplyFailure,
   ReplyModel,
@@ -19,12 +20,15 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react'
+import { api, errorMessage } from '../../lib/api'
 import { type InboxNote, inboxUpdateLabel, parseInboxWake } from '../../lib/inbox-presentation'
 import { AGENT_FILE_ATTRIBUTE, renderMd } from '../../lib/md'
 import { dayKey, dayLabel, fullTime, timeOfDay, timeRange } from '../../lib/message-time'
 import { formatContext } from '../../lib/model-facts'
+import { useResource } from '../../lib/use-resource'
 import type { WorkspaceSearch } from '../../lib/workspace'
 import { AgentAvatar } from '../AgentAvatar'
+import { Button } from '../Button'
 import { ResultTile } from '../files/ResultTile'
 import { SentFileTile } from '../files/SentFileTile'
 import { useWorkspaceOptional } from '../workspace/context'
@@ -233,7 +237,16 @@ function AgentModelLink({ children }: { children: ReactNode }) {
  * provider said, and what can be done about it, whatever the reason was. `before`: the fallback
  * model had taken the turn over and failed too, so both are said (BAZ-128).
  */
-function ReplyFailed({ failure, before }: { failure: ReplyFailure; before?: ReplyFailure }) {
+function ReplyFailed({
+  failure,
+  before,
+  wake,
+}: {
+  failure: ReplyFailure
+  before?: ReplyFailure
+  /** The turn was a request's: its prompt, which names the messages it was given. */
+  wake?: string
+}) {
   const said = (who: ReactNode, reason: string, first: boolean) => (
     <>
       <p className={`font-semibold text-danger ${first ? '' : 'mt-2'}`}>{who}</p>
@@ -263,11 +276,104 @@ function ReplyFailed({ failure, before }: { failure: ReplyFailure; before?: Repl
       ) : (
         said(<>{named(failure)} did not reply</>, failure.reason, true)
       )}
-      <p className="mt-1 text-[0.92em]">
-        Send your message again to retry, or <AgentModelLink>choose another model</AgentModelLink>{' '}
-        for this Agent.
-      </p>
+      {wake ? (
+        <TryAgain wake={wake} />
+      ) : (
+        <p className="mt-1 text-[0.92em]">
+          Send your message again to retry, or <AgentModelLink>choose another model</AgentModelLink>{' '}
+          for this Agent.
+        </p>
+      )}
     </div>
+  )
+}
+
+/**
+ * What can be done about a request's failed turn: nobody here sent its message, so it is tried
+ * again, while it is still failed. Its messages are the ones the turn's prompt names.
+ */
+function TryAgain({ wake }: { wake: string }) {
+  const notes = useMemo(() => parseInboxWake(wake) ?? [], [wake])
+  const ids = notes.map((note) => note.id).filter(Boolean)
+  const key = ids.join(' ')
+  const failed = useResource(
+    async (signal) =>
+      (
+        await Promise.all(
+          key
+            .split(' ')
+            .filter(Boolean)
+            .map((id) =>
+              api<Message>(`/api/messages/${encodeURIComponent(id)}`, { signal }).catch(() => null),
+            ),
+        )
+      ).filter((message): message is Message => message?.state === 'failed'),
+    [key],
+  )
+  const [busy, setBusy] = useState(false)
+  const [tried, setTried] = useState(false)
+  const [error, setError] = useState('')
+  const asked = notes.filter((note) => failed.data?.some((message) => message.id === note.id))
+  const names = [...new Set(asked.map((note) => note.fromName))]
+  const one = asked[0]
+  const what =
+    asked.length === 1 && one
+      ? `${one.fromName}'s ${one.notice ? 'message' : one.reply ? 'answer' : 'request'}`
+      : names.length === 1
+        ? `${names[0]}'s messages`
+        : 'the messages'
+  async function tryAgain() {
+    setBusy(true)
+    setError('')
+    try {
+      for (const message of failed.data ?? [])
+        await api(`/api/messages/${encodeURIComponent(message.id)}/retry`, { method: 'POST' })
+      setTried(true)
+    } catch (cause) {
+      setError(errorMessage(cause))
+    } finally {
+      setBusy(false)
+      await failed.reload()
+    }
+  }
+  if (tried)
+    return (
+      <p role="status" className="mt-1 text-[0.92em]">
+        Tried again: this Agent takes it in this conversation.
+      </p>
+    )
+  return (
+    <>
+      {asked.length > 0 ? (
+        <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[0.92em]">
+          <p className="m-0 min-w-0 flex-1 basis-60">
+            <strong>Try again</strong> gives {what} to this Agent once more, in this conversation.
+            If its model is what failed, <AgentModelLink>choose another model</AgentModelLink> for
+            it first.
+          </p>
+          <Button
+            variant="ghost"
+            className="min-h-9"
+            disabled={busy}
+            onClick={() => void tryAgain()}
+          >
+            {busy ? 'Trying again…' : 'Try again'}
+          </Button>
+        </div>
+      ) : (
+        failed.data && (
+          <p className="mt-1 text-[0.92em]">
+            If this Agent's model keeps failing,{' '}
+            <AgentModelLink>choose another model</AgentModelLink> for it.
+          </p>
+        )
+      )}
+      {error && (
+        <p role="alert" className="mt-1 text-[0.92em] text-danger">
+          {error}
+        </p>
+      )}
+    </>
   )
 }
 
@@ -317,9 +423,12 @@ function MessageBubble({
   onEdit,
   dropped = false,
   approvals,
+  wake,
 }: {
   entry: Exclude<RenderEntry, { type: 'tool' } | { type: 'result' }>
   markdownReady: boolean
+  /** A failed turn's request: the prompt that started it (TryAgain). */
+  wake?: string
   /** Shown on the last user message: edit and resend it. */
   onEdit?: () => void
   /** Struck through: an edit in progress replaces it. */
@@ -498,7 +607,11 @@ function MessageBubble({
       )
     case 'stopped':
       return entry.reason === 'failed' && entry.failure ? (
-        <ReplyFailed failure={entry.failure} {...(entry.before ? { before: entry.before } : {})} />
+        <ReplyFailed
+          failure={entry.failure}
+          {...(entry.before ? { before: entry.before } : {})}
+          {...(wake ? { wake } : {})}
+        />
       ) : (
         <p className="my-2 px-1 text-[0.85em] italic text-muted-foreground">
           {entry.reason === 'cancelled' ? 'Stopped.' : 'This reply failed.'}
@@ -718,8 +831,14 @@ export function TranscriptBlocks({
   let day: string | null = null
   const blocks = groupEntries(entries)
   const last = blocks[blocks.length - 1]
+  // The prompt of the turn the blocks are in, when another Agent's message started it.
+  let wake: string | undefined
   for (const block of blocks) {
     flush(block.index)
+    if (block.type !== 'work' && block.entry.type === 'user')
+      wake = block.entry.content.startsWith(INBOX_WAKE_PREFIX)
+        ? block.entry.content.slice(INBOX_WAKE_PREFIX.length)
+        : undefined
     const written =
       block.type === 'work' ? block.at : 'at' in block.entry ? block.entry.at : undefined
     const at = markdownReady ? written : undefined
@@ -746,6 +865,7 @@ export function TranscriptBlocks({
           onEdit={block.index === editableEntry ? onEdit : undefined}
           // Only a command's card uses them: deciding one draws no other message again.
           approvals={block.entry.type === 'command_approval' ? approvals : undefined}
+          wake={block.entry.type === 'stopped' ? wake : undefined}
         />
       ),
     )

@@ -52,6 +52,8 @@ let model: ModelServer
 let instance: Instance
 let browser: Browser
 let ids: DemoIds
+// How often the stand-in has been asked to mend the kite: it refuses the first two times.
+let kiteTries = 0
 const sessions: Session[] = []
 
 /** A reply of several views, with what makes a text tall at once: code, a table, a list. */
@@ -101,6 +103,16 @@ beforeAll(async () => {
         steps: () => [
           { refuse: { status: 402, message: 'You have reached your usage limit for this week.' } },
         ],
+      },
+      // Another Agent's request whose first two turns the provider refuses, and whose third, once
+      // it is tried again, goes through.
+      {
+        match: /\) ---\nMend the kite\./,
+        wakes: true,
+        steps: () =>
+          kiteTries++ < 2
+            ? [{ refuse: { status: 400, message: 'The model is not loaded.' } }]
+            : [{ text: 'The kite is mended.' }],
       },
       // The same refusal, answered by the fallback model (BAZ-128), which Bazilion tells to
       // answer in the refused model's place.
@@ -3259,6 +3271,56 @@ test('a request opens a conversation of its own on the Agent that gets it, and s
     await pw(mail).toContainText('From Ada')
     await pw(mail).toContainText('Read')
     expect(await accessibilityProblems(page, 'a request read in its own conversation')).toEqual([])
+    expect(session.problems).toEqual([])
+  } finally {
+    await own.stop()
+  }
+})
+
+test('a request whose turn failed is tried again from its conversation and from Attention', async () => {
+  const own = await startInstance({ modelUrl: model.url, env: { BAZILION_SCHEDULER: 'on' } })
+  try {
+    await connectStandIn(own, DEMO_MODEL)
+    const make = async (name: string) =>
+      (
+        await own.api<{ agent: { id: string } }>('/api/agents', {
+          body: { profileId: 'default', name },
+        })
+      ).agent.id
+    const ada = await make('Ada')
+    const bo = await make('Bo')
+    const sent = await own.api<{ id: string }>(`/api/agents/${bo}/messages`, {
+      body: { from: ada, payload: { text: 'Mend the kite.\nThe blue one.' } },
+    })
+    const state = async () => (await own.api<{ state: string }>(`/api/messages/${sent.id}`)).state
+    await pw.poll(state, { timeout: 60_000 }).toBe('failed')
+
+    const session = await signIn(browser, own)
+    sessions.push(session)
+    const { page } = session
+    await session.go(`/?agent=${bo}`)
+    await page.getByRole('button', { name: /: conversations$|^Conversations$/ }).click()
+    await page.getByRole('menuitem', { name: /From Ada: Mend the kite\./ }).click()
+    // Nobody here sent it, so the failure offers to try it again, not to send it again.
+    const failure = page.getByRole('note').filter({ hasText: 'did not reply' })
+    await pw(failure).toContainText('The model is not loaded.')
+    await pw(failure).toContainText("Try again gives Ada's request to this Agent once more")
+    await pw(failure).not.toContainText('Send your message again')
+    expect(await accessibilityProblems(page, 'a failed request offered again')).toEqual([])
+    await failure.getByRole('button', { name: 'Try again' }).click()
+    await pw(failure).toContainText('Tried again: this Agent takes it in this conversation.')
+    // It fails again; Attention lists the failed turn and gives it once more from there.
+    await pw.poll(state, { timeout: 60_000 }).toBe('failed')
+    await session.go('/attention')
+    const row = page.getByRole('listitem').filter({ hasText: 'Turn for new mail failed' })
+    await pw(row).toContainText('The model is not loaded.')
+    expect(await accessibilityProblems(page, 'a failed turn to try again in Attention')).toEqual([])
+    await row.getByRole('button', { name: 'Try again' }).click()
+    await pw(
+      page.getByRole('status').filter({ hasText: 'Tried again: Bo takes it next.' }),
+    ).toBeVisible()
+    await pw.poll(state, { timeout: 60_000 }).toBe('ended')
+    await pw(page.getByText('Turn for new mail failed')).toHaveCount(0)
     expect(session.problems).toEqual([])
   } finally {
     await own.stop()

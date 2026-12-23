@@ -1,5 +1,6 @@
 // Agent mailbox: /api/agents/:id/messages lists an inbox and sends to it, /api/agents/:id/loop-breaks
-// shows the stopped exchanges it was in, /api/messages/:id reads one message and marks it read,
+// shows the stopped exchanges it was in, /api/messages/:id reads one message and marks it read
+// (its /retry tries a failed one again),
 // /api/teams/:id/messages is the whole Team's thread and /api/teams/:id/exchanges the exchanges
 // between its Agents going on now, which /api/exchanges/:id/stop stops.
 
@@ -17,6 +18,7 @@ import { listAgentLoopBreaks } from '../lib/agent-loop-guard.ts'
 import { sendAgentMessage } from '../lib/communication.ts'
 import { getCtx } from '../lib/ctx.ts'
 import { activeExchanges, stopExchange } from '../lib/exchanges.ts'
+import { retryMessage } from '../lib/request-states.ts'
 import { jsonBody, newRouter, routeAgent, routeTeam } from './http.ts'
 
 export const messagesRouter = newRouter()
@@ -65,6 +67,9 @@ messagesRouter.patch('/:id', async (c) => {
   messageRepo.markRead(db, id)
   return c.json(messageRepo.get(db, id))
 })
+
+/** Try a failed message again: it waits for its recipient as if it had just come. */
+messagesRouter.post('/:id/retry', (c) => c.json(retryMessage(getCtx().db, c.req.param('id'))))
 
 export const agentMessagesRouter = newRouter()
 

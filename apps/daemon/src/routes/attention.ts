@@ -1,6 +1,6 @@
 // /api/attention: what needs the operator's attention (questions and commands Agents are waiting
-// on, failed schedules and background turns, stopped message chains, interrupted follow-ups), and
-// acknowledging what only informs.
+// on, failed schedules and background turns, stopped message chains, interrupted follow-ups),
+// acknowledging what only informs, and trying again what failed.
 
 import type { AttentionKind, AttentionState } from '@bazilion/api-types'
 import {
@@ -10,6 +10,7 @@ import {
   attentionSummary,
   projectAttention,
 } from '../core/index.ts'
+import { retryAttention } from '../lib/attention-retry.ts'
 import { waitingAttention } from '../lib/attention-waiting.ts'
 import { getCtx } from '../lib/ctx.ts'
 import { signalLiveChange } from '../lib/live-signal.ts'
@@ -48,6 +49,12 @@ attentionRouter.post('/:key/acknowledge', (c) => {
   signalLiveChange()
   return c.json({ item })
 })
+/** Try again what the item stands for, where it can be (its `retry`). */
+attentionRouter.post('/:key/retry', (c) => {
+  const ctx = getCtx()
+  return c.json(retryAttention(ctx.db, ctx.paths, c.req.param('key')))
+})
+
 attentionRouter.delete('/:key/acknowledgement', (c) => {
   const item = acknowledgeAttention(getCtx().db, c.req.param('key'), false)
   signalLiveChange()

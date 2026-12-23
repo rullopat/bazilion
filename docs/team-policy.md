@@ -53,7 +53,8 @@ to the other for any message, and the other back for answers only.
   latest message that waits for an answer; one that names another message is refused too.
 - **Each message is answered once.** A second answer to the same message is refused: the Agent
   writes again when the other next writes to it. What it needs meanwhile it asks in its answer,
-  or tells you. An answer it gave some other Agent does not count.
+  or tells you. An answer it gave some other Agent does not count, and neither does Bazilion's
+  word that its turn on the message failed: it still answers once the message is tried again.
 - **Only what was sent since counts.** What the other Agent sent before the connection became
   one for answers only is not there to answer, so the rule starts clean in a Team with a past.
   Saving the Team's connections again keeps that moment; making the connection one for any

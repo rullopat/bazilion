@@ -4,6 +4,7 @@ import type {
   AttentionListResponse,
   AttentionState,
   AttentionSummary,
+  RetryAttentionResponse,
 } from '@bazilion/api-types'
 import { createFileRoute, Link } from '@tanstack/react-router'
 import { createServerFn } from '@tanstack/react-start'
@@ -50,6 +51,12 @@ function actionLabel(item: AttentionItem): string {
     default:
       return 'Open'
   }
+}
+
+/** What Try again says: how many turns it gives once more, or that a paused queue runs again. */
+function retryLabel(item: AttentionItem): string {
+  if (item.kind === 'queue_interrupted') return 'Resume queue'
+  return item.retry && item.retry > 1 ? `Try all ${item.retry} again` : 'Try again'
 }
 
 const clock = (at: number) =>
@@ -182,6 +189,29 @@ function AttentionCenter() {
 
   latest.current = (item, value) => void acknowledge(item, value)
 
+  // Try again (or, for a queue a restart paused, resume it): with what this render has.
+  const latestRetry = useRef<(item: AttentionItem) => void>(() => {})
+  const retryOf = useCallback((item: AttentionItem) => latestRetry.current(item), [])
+  const retry = (item: AttentionItem) =>
+    run(item.key, async () => {
+      if (item.kind === 'queue_interrupted' && item.agentId) {
+        await api(`/api/agents/${encodeURIComponent(item.agentId)}/queue/control`, {
+          method: 'POST',
+          body: { paused: false },
+        })
+        return `The queue of ${item.agentName ?? 'the Agent'} runs again.`
+      }
+      const { retried } = await api<RetryAttentionResponse>(
+        `/api/attention/${encodeURIComponent(item.key)}/retry`,
+        { method: 'POST' },
+      )
+      const tried = retried === 1 ? 'Tried again' : `Tried ${retried} turns again`
+      return item.agentName
+        ? `${tried}: ${item.agentName} takes ${retried === 1 ? 'it' : 'them'} next.`
+        : `${tried}.`
+    })
+  latestRetry.current = (item) => void retry(item)
+
   return (
     <PageShell>
       <PageHeader
@@ -277,6 +307,7 @@ function AttentionCenter() {
                 // leaves the other rows as they were.
                 locked={busy === item.key || busy === 'all'}
                 onAcknowledge={acknowledgeOf}
+                onRetry={retryOf}
               />
             ))}
           </CardList>
@@ -293,6 +324,7 @@ const AttentionRow = memo(function AttentionRow({
   hydrated,
   locked,
   onAcknowledge,
+  onRetry,
 }: {
   item: AttentionItem
   ago: string
@@ -300,6 +332,7 @@ const AttentionRow = memo(function AttentionRow({
   /** An action is running: the others wait. */
   locked: boolean
   onAcknowledge: (item: AttentionItem, value: boolean) => void
+  onRetry: (item: AttentionItem) => void
 }) {
   const label = severityLabel(item.severity)
   const acknowledged = item.acknowledgedAt !== null
@@ -330,6 +363,11 @@ const AttentionRow = memo(function AttentionRow({
       }
       actions={
         <>
+          {(item.retry || (item.kind === 'queue_interrupted' && item.agentId)) && (
+            <Button variant="primary" disabled={locked} onClick={() => onRetry(item)}>
+              {retryLabel(item)}
+            </Button>
+          )}
           <Link to={item.href} className="ghost-btn no-underline">
             {actionLabel(item)}
           </Link>

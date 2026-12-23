@@ -29,7 +29,8 @@ A cron expression has five fields (minute, hour, day of the month, month, day of
 read on this computer's clock, as `--at` is. A run whose Agent is busy waits for it; a run is never
 made twice, and one missed while Bazilion was stopped is not made up, except the last of an
 interval or a one-time schedule, which runs at the next start. A run that fails shows in
-[Attention](attention-notifications.md). By default your devices are notified when each run ends
+[Attention](attention-notifications.md), where **Try again** runs it once more now, in the
+conversation it ran in. By default your devices are notified when each run ends
 ([phone and tablet](phone.md)); a quiet schedule notifies nobody.
 
 An Agent template can hold schedules too, which every Agent spawned from it starts with as its own
@@ -56,9 +57,17 @@ Each message says where it is:
 | Being worked on | A turn of its recipient has it |
 | Answered | Its recipient replied to its sender |
 | Read | That turn ended without an answer, or none was asked |
-| Failed | That turn failed; its sender is told why, in the conversation it asked from |
+| Failed | That turn failed; its sender is told why, in the conversation it asked from, and that you can try it again |
 | Withdrawn | Its sender took it back |
 | Stopped | You stopped its exchange, or the turn working on it |
+
+A failed message can be tried again: **Try again** on the failure in the conversation it opened,
+or on the message in the recipient's Mailbox, or `bazilion inbox retry <message-id>`. It waits
+again as if it had just come, and its recipient takes it in that same conversation, where the
+steps of the failed turn are; choose another model for the Agent first when its model is what
+failed. The sender is not told to send it again itself, and the answer, when it comes, wakes it
+where it asked. Bazilion's word that it failed goes with the retry while the sender has not read
+it, and an exchange you stopped is not tried again.
 
 A message being worked on when Bazilion stops is waiting again at the next start. An Agent waits
 for what it asked with `wait_for_reply`, which returns as soon as something changes (an answer, a
@@ -74,6 +83,7 @@ bazilion send <from-agent> <to-agent> "Can you check the figures?"   # as if <fr
 bazilion inbox list <agent> [--unread]      # what it received, and where each one is
 bazilion inbox show <message-id>            # its text, state and files
 bazilion inbox mark-read <message-id>       # it will not wake the Agent
+bazilion inbox retry <message-id>           # a failed one waits again, as if it had just come
 bazilion team messages <team> [--limit 50]  # every message of a Team's Agents, newest first
 ```
 

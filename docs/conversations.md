@@ -58,7 +58,10 @@ composer while you look at another Agent, for as long as the page is open.
 A reply you stop with **Stop** ends with `Stopped.`. A reply the model's provider refused (a
 usage limit reached, a key refused, the provider down) says which provider and model did not
 reply and what the provider said, the same way for every provider, with the way to choose
-another model for the Agent; send your message again to retry. The terminal, Telegram and the
+another model for the Agent; send your message again to retry. In a conversation another Agent's
+request opened, there is no message of yours to send: **Try again** gives that request to the
+Agent once more ([Messages between Agents](schedules-and-messages.md#messages-between-agents)).
+The terminal, Telegram and the
 notification on your devices say it in one line: `ChatGPT (gpt-6.2-sol) did not reply: …`. A
 refusal the Agent got past by asking again (Pi retries a passing failure twice) is said nowhere.
 
