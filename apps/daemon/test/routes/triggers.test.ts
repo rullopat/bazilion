@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
-import { seedRegisteredConversation } from '../fixtures/conversation.ts'
+import { seedConversationTarget, seedRegisteredConversation } from '../fixtures/conversation.ts'
 
 let home: string
 let oldHome: string | undefined
@@ -149,6 +149,32 @@ describe('one-time schedules and changes', () => {
     expect(past.status).toBe(400)
     expect(await past.json()).toEqual({ error: 'runAt is in the past' })
     expect(ctx.db.raw.query('SELECT count(*) AS n FROM agent_triggers').get()).toEqual({ n: 2 })
+  })
+
+  test('a schedule you add runs in the conversation that is active when you add it', async () => {
+    const { ctx, trigger } = await setupTrigger()
+    const { agentTriggersRouter } = await import('../../src/routes/triggers.ts')
+    const conversations = await import('../../src/core/repos/conversations.ts')
+    const active = seedRegisteredConversation(ctx.db, ctx.paths, trigger.agentId)
+    const created = await agentTriggersRouter.request(`/${trigger.agentId}/triggers`, {
+      method: 'POST',
+      body: JSON.stringify({ kind: 'interval', intervalSec: 3600, message: 'check the inbox' }),
+    })
+    expect(created.status).toBe(201)
+    const { trigger: added } = (await created.json()) as {
+      trigger: { id: string; conversationId: string }
+    }
+    expect(added.conversationId).toBe(active.id)
+
+    // Moving on to another conversation leaves it where it was added.
+    const other = seedConversationTarget(
+      join(ctx.paths.agentDir(trigger.agentId), 'sessions'),
+      ctx.paths.home,
+    )
+    conversations.create(ctx.db, trigger.agentId, other.id)
+    expect(conversations.selectedId(ctx.db, trigger.agentId)).toBe(other.id)
+    const { triggerRepo } = await import('../../src/core/index.ts')
+    expect(triggerRepo.get(ctx.db, added.id)?.conversationId).toBe(active.id)
   })
 
   test('PATCH changes the message and the timing, checking all of it first', async () => {
