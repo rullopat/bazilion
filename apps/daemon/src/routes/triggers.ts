@@ -10,6 +10,7 @@ import type {
   UpdateTriggerRequest,
 } from '@bazilion/api-types'
 import { triggerDispatchRepo, triggerRepo } from '../core/index.ts'
+import * as conversations from '../core/repos/conversations.ts'
 import { getCtx } from '../lib/ctx.ts'
 import { nextRunAt, triggerTiming } from '../lib/trigger-timing.ts'
 import { jsonBody, newRouter, routeAgent } from './http.ts'
@@ -97,12 +98,16 @@ agentTriggersRouter.post('/:id/triggers', async (c) => {
     return c.json({ error: 'notify is true or false' }, 400)
   }
   const timing = triggerTiming(body)
-  const trigger = triggerRepo.insert(getCtx().db, {
-    agentId: routeAgent(c).id,
+  const { db } = getCtx()
+  const agentId = routeAgent(c).id
+  const trigger = triggerRepo.insert(db, {
+    agentId,
     ...timing,
     message: body.message,
     enabled: body.enabled,
     notify: body.notify,
+    // It runs in the conversation that is active now, as one an Agent sets runs in its own.
+    conversationId: conversations.selectedId(db, agentId),
   })
   return c.json({ trigger }, 201)
 })
