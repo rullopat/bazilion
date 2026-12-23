@@ -899,6 +899,9 @@ const SHIPPED_MIGRATIONS: Record<string, string> = {
   '017-templates-as-agents.sql': '3577b922419c92629d285185db453d700251a11bc7fdd6fd7b896018ef4b64ee',
   // 0.94.0: descriptions of the folders of a Team's memory.
   '018-memory-folders.sql': 'b05d947a638b756f61c4af1179f90934299a97c6beaf819fa71d147e2d53b136',
+  // 0.99.0: a state for each message between Agents, and the conversation a request opens.
+  '019-requests-between-agents.sql':
+    'a3bafff987aa53f0fef7dce4aa9bc7d4fdf80514720370cdec67441142f98627',
 }
 
 test('migrations that releases shipped are unchanged', () => {
