@@ -1,4 +1,4 @@
-import type { AgentLoopBreakEvent, Message } from './entities.ts'
+import type { AgentLoopBreakEvent, Message, MessageState } from './entities.ts'
 import type { ConversationUsage } from './usage.ts'
 
 export interface SendMessageRequest {
@@ -21,6 +21,17 @@ export interface ListAgentLoopBreaksResponse {
   events: AgentLoopBreakEvent[]
 }
 
+/** A message of an exchange that is still open: waiting to be read, or being worked on. */
+export interface OpenMessage {
+  id: string
+  fromAgentId: string
+  toAgentId: string
+  state: Extract<MessageState, 'waiting' | 'working'>
+  /** The message it answers: an answer waiting for its asker, not a request. */
+  replyTo: string | null
+  createdAt: number
+}
+
 /**
  * An exchange between Agents going on now: a message waiting to wake its recipient, or a turn
  * one woke. It began with a message sent in a turn someone started; each message sent in a turn
@@ -35,6 +46,8 @@ export interface ActiveExchange {
   lastAt: number
   /** The Agents running a turn it woke. */
   runningAgentIds: string[]
+  /** Its messages still open (waiting or being worked on), in the order they were sent. */
+  open: OpenMessage[]
   /** What the turns it woke have used, as Usage counts it. */
   used: ConversationUsage
 }

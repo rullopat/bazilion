@@ -9,11 +9,12 @@ import type {
   Message,
   SendMessageRequest,
 } from '@bazilion/api-types'
-import { Inbox, OctagonX, Send } from 'lucide-react'
+import { Inbox, OctagonX, Paperclip, Send } from 'lucide-react'
 import { type FormEvent, memo, useCallback, useMemo, useRef, useState } from 'react'
 import { api, errorMessage } from '../../lib/api'
+import { archiveSize } from '../../lib/backup'
 import { useKeptList } from '../../lib/kept'
-import { messageText as decodeText } from '../../lib/messages'
+import { messageText as decodeText, messageState } from '../../lib/messages'
 import { useHydrated, useResource } from '../../lib/use-resource'
 import { AgentAvatar } from '../AgentAvatar'
 import { Button } from '../Button'
@@ -111,7 +112,7 @@ export function MailboxView({
   const when = (at: number) => (hydrated ? new Date(at).toLocaleString() : '')
   // A reload that brings a message again unchanged keeps it: its row is not drawn again.
   const kept = useKeptList(all, (message) => message.id)
-  const unread = kept.filter((message) => message.readAt === null)
+  const unread = kept.filter((message) => message.state === 'waiting')
   const messages = show === 'unread' ? unread : kept
   // The Agents read again with each reload keep their objects: the rows they send are not drawn
   // again for a new copy of the same Agent.
@@ -347,19 +348,26 @@ const MailRow = memo(function MailRow({
   busy: boolean
   onMarkRead: (message: Message) => void
 }) {
-  const isUnread = message.readAt === null
+  const isUnread = message.state === 'waiting'
+  const state = messageState(message)
+  const notice = message.notice !== null
   // Its text read once, not at each drawing of the list.
   const text = useMemo(() => decodeText(message.payload), [message.payload])
   return (
     <ListRow
       inline
-      leading={<AgentAvatar identity={from?.identity} size={32} />}
-      title={`From ${fromName}`}
-      chip={isUnread && <Chip tone="warning">Unread</Chip>}
+      leading={<AgentAvatar identity={notice ? undefined : from?.identity} size={32} />}
+      title={notice ? 'From Bazilion' : `From ${fromName}`}
+      chip={<Chip tone={state.tone}>{state.label}</Chip>}
       meta={
         <>
           <span>{hydrated ? new Date(message.createdAt).toLocaleString() : ''}</span>
-          {message.replyTo && <span>A reply</span>}
+          {notice ? (
+            <span>A request to {fromName} failed</span>
+          ) : (
+            message.replyTo && <span>A reply</span>
+          )}
+          {message.state === 'failed' && message.stateReason && <span>{message.stateReason}</span>}
         </>
       }
       actions={
@@ -378,6 +386,17 @@ const MailRow = memo(function MailRow({
       <p className="m-0 whitespace-pre-wrap break-words rounded-xl bg-muted/50 px-3 py-2 text-sm text-foreground">
         {text}
       </p>
+      {message.files.length > 0 && (
+        <ul aria-label="Files sent with it" className="m-0 mt-2 list-none space-y-1 p-0 text-sm">
+          {message.files.map((file) => (
+            <li key={file.name} className="flex min-w-0 items-center gap-2 text-muted-foreground">
+              <Paperclip className="size-3.5 shrink-0" aria-hidden="true" />
+              <span className="min-w-0 truncate text-foreground">{file.name}</span>
+              <span className="shrink-0">{archiveSize(file.size)}</span>
+            </li>
+          ))}
+        </ul>
+      )}
     </ListRow>
   )
 })

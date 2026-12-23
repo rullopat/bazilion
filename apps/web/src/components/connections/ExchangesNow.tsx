@@ -10,6 +10,7 @@ import {
 import { useState } from 'react'
 import { shortTime, useAgentStates, useTurnsEnded } from '../../lib/activity'
 import { api, errorMessage } from '../../lib/api'
+import { openMessageLine } from '../../lib/messages'
 import { useResource } from '../../lib/use-resource'
 import { Button } from '../Button'
 import { PanelGroup, PanelHeading } from '../panel/SidePanel'
@@ -77,11 +78,21 @@ export function ExchangesNow({ teamId, memberIds }: { teamId: string; memberIds:
                   {shortTime(exchange.startedAt)}
                   {exchange.used.calls > 0 && ` · ${usageSummary(exchange.used)}`}
                 </p>
-                <p className="m-0 mt-0.5 text-xs text-mocha">
-                  {running.length > 0
-                    ? `${namesOf(running)} ${running.length === 1 ? 'is' : 'are'} working on it`
-                    : 'A message is waiting to be read'}
-                </p>
+                {exchange.open.length > 0 ? (
+                  <ul aria-label="Open messages" className="m-0 mt-0.5 list-none p-0">
+                    {exchange.open.map((open) => (
+                      <li key={open.id} className="text-xs text-mocha">
+                        {openMessageLine(name(open.fromAgentId), name(open.toAgentId), open)}
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="m-0 mt-0.5 text-xs text-mocha">
+                    {running.length > 0
+                      ? `${namesOf(running)} ${running.length === 1 ? 'is' : 'are'} working on it`
+                      : 'Nothing is waiting'}
+                  </p>
+                )}
               </div>
               <Button
                 variant="ghost"

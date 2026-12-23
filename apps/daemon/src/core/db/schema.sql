@@ -199,10 +199,15 @@ CREATE TABLE agent_conversations (
   title TEXT NOT NULL,
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL,
+  -- Opened by a request of this Agent (BAZ-151), for the exchange whose messages go there.
+  from_agent_id TEXT REFERENCES agents(id) ON DELETE SET NULL,
+  exchange_id TEXT,
   UNIQUE (agent_id, id)
 );
 CREATE INDEX agent_conversations_agent_time
   ON agent_conversations(agent_id, created_at DESC, id);
+CREATE UNIQUE INDEX agent_conversations_exchange
+  ON agent_conversations(agent_id, exchange_id) WHERE exchange_id IS NOT NULL;
 CREATE TABLE agent_conversation_selection (
   agent_id TEXT PRIMARY KEY REFERENCES agents(id) ON DELETE CASCADE,
   conversation_id TEXT NOT NULL,
@@ -222,9 +227,18 @@ CREATE TABLE messages (
   read_at INTEGER,
   -- The conversation of the sender's turn it was sent from (a helper's: the one it was started
   -- from); null when no turn sent it. A reply to it is handled in that conversation.
-  conversation_id TEXT
+  conversation_id TEXT,
+  -- Where it is (BAZ-151), kept by the daemon: waiting to be read, being worked on by the turn
+  -- that took it (`taken_by`, the turn's attempt), answered, ended without an answer, failed
+  -- (`state_reason` says why), withdrawn by its sender or stopped by the owner.
+  state TEXT NOT NULL DEFAULT 'waiting'
+    CHECK (state IN ('waiting','working','answered','ended','failed','withdrawn','stopped')),
+  state_reason TEXT,
+  state_at INTEGER,
+  taken_by TEXT
 );
 CREATE INDEX messages_to_unread ON messages(to_agent_id) WHERE read_at IS NULL;
+CREATE INDEX messages_taken ON messages(taken_by) WHERE taken_by IS NOT NULL;
 -- Whether a message was answered, which a connection for answers only asks at every answer.
 CREATE INDEX messages_answers ON messages(reply_to) WHERE reply_to IS NOT NULL;
 CREATE TABLE agent_loop_break_events (

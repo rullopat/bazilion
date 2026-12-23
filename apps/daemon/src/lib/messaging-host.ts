@@ -10,12 +10,14 @@
 //      through this host.
 
 import { join } from 'node:path'
-import { chosenName } from '@bazilion/api-types'
+import { chosenName, type Message } from '@bazilion/api-types'
 import { agentRepo, type BazilionDb, loadIdentityFromFile, messageRepo } from '../core/index.ts'
 import type { MessagingHost } from '../runtime/index.ts'
 import { cardFor, cardText } from './agent-card.ts'
 import { sendAgentMessage } from './communication.ts'
+import { messageFileLines } from './message-files.ts'
 import { noteAskedForOwner } from './owner-work.ts'
+import { recipientNow, waitForChange, withdrawMessage } from './request-states.ts'
 
 /**
  * The Agent `ref` names for a message from `from`: an id, else a name of the sender's Team (any
@@ -59,42 +61,86 @@ export function recipientOf(
   )
 }
 
-export function createDbMessagingHost(
-  db: BazilionDb,
-  opts: {
-    causalParentMessageId?: string | null
-    /** The turn works for the owner: a reply to what it sends is news for them (owner-work.ts). */
-    forOwner?: boolean
-    /** The turn's conversation (a helper's: the one it was started from): replies come back there. */
-    conversationId?: string
-  } = {},
-): MessagingHost {
+/** What a messaging host needs of the turn it serves. */
+export interface MessagingTurn {
+  /** The turn's Agent: every call is its own, whatever the worker says. */
+  agentId: string
+  /** The turn's attempt: the messages it reads are its to work on (lib/request-states.ts). */
+  turnId?: string
+  causalParentMessageId?: string | null
+  /** The turn works for the owner: a reply to what it sends is news for them (owner-work.ts). */
+  forOwner?: boolean
+  /** The turn's conversation (a helper's: the one it was started from): replies come back there. */
+  conversationId?: string
+  /** Where the worker's copies of the files it sends are (`Paths.resultsIncomingDir`). */
+  incomingDir?: string
+  /** The turn runs in Docker: the files messages bring are named as `/inputs` holds them. */
+  docker?: boolean
+}
+
+export function createDbMessagingHost(db: BazilionDb, turn: MessagingTurn): MessagingHost {
+  const self = turn.agentId
+  const ownDir = () => agentRepo.get(db, self)?.dir
+  const fileLines = (message: Message) => {
+    const dir = ownDir()
+    return dir ? messageFileLines(dir, message.id, message.files, turn.docker === true) : []
+  }
   return {
     sendMessage(input) {
-      const to = recipientOf(db, input.from, input.to)
+      const to = recipientOf(db, self, input.to)
+      if (input.files?.length && !turn.incomingDir)
+        throw new Error('send_message: files cannot be sent from this turn')
       const m = sendAgentMessage(db, {
-        ...input,
+        from: self,
         to,
-        causalParentMessageId: opts.causalParentMessageId,
-        conversationId: opts.conversationId ?? null,
+        payload: input.payload,
+        replyTo: input.replyTo,
+        ...(input.files?.length && turn.incomingDir
+          ? { files: { copies: input.files, incomingDir: turn.incomingDir } }
+          : {}),
+        causalParentMessageId: turn.causalParentMessageId,
+        conversationId: turn.conversationId ?? null,
         origin: 'agent_tool',
       })
-      if (opts.forOwner) noteAskedForOwner(m.id)
-      // Quiet as sent, or made quiet as the answer to a message that asked for none.
-      return { messageId: m.id, quiet: !messageRepo.deliveryOf(m.payload).wake }
+      if (turn.forOwner) noteAskedForOwner(m.id)
+      return {
+        messageId: m.id,
+        // Quiet as sent, or made quiet as the answer to a message that asked for none.
+        quiet: !messageRepo.deliveryOf(m.payload).wake,
+        recipient: recipientNow(db, to),
+        recipientName: agentRepo.get(db, to)?.name ?? to,
+      }
     },
-    agentCard({ from, agent }) {
-      const card = cardFor(db, from, recipientOf(db, from, agent, 'agent_card'))
-      return cardText(card, agentRepo.get(db, from)?.teamId === card.teamId)
+    agentCard({ agent }) {
+      const card = cardFor(db, self, recipientOf(db, self, agent, 'agent_card'))
+      return cardText(card, agentRepo.get(db, self)?.teamId === card.teamId)
     },
-    listInbox(agentId, opts) {
-      return messageRepo.listInbox(db, agentId, { unreadOnly: opts?.unreadOnly === true })
+    readInbox({ includeRead }) {
+      const messages = messageRepo.listInbox(db, self, { unreadOnly: !includeRead })
+      if (messages.length === 0) return '(no messages)'
+      // What it had not read is the turn's to work on now: no wake brings it again.
+      const waiting = messages.filter((m) => m.state === 'waiting').map((m) => m.id)
+      if (turn.turnId) messageRepo.take(db, waiting, turn.turnId)
+      else for (const id of waiting) messageRepo.markRead(db, id)
+      return messages
+        .map((m) =>
+          [
+            `from ${m.fromAgentId} [${m.id}]${m.replyTo ? ` (reply to ${m.replyTo})` : ''}: ${messageRepo.messageText(m.payload)}`,
+            ...fileLines(m),
+          ].join('\n'),
+        )
+        .join('\n')
     },
-    markRead(messageId) {
-      messageRepo.markRead(db, messageId)
+    waitForReply({ ids, timeoutMs }, signal) {
+      return waitForChange(db, self, ids, {
+        ...(turn.turnId ? { turnId: turn.turnId } : {}),
+        ...(signal ? { signal } : {}),
+        ...(timeoutMs !== undefined ? { timeoutMs } : {}),
+        fileLines,
+      })
     },
-    findReplies(agentId, replyTo) {
-      return messageRepo.listInbox(db, agentId).filter((message) => message.replyTo === replyTo)
+    withdrawMessage({ id }) {
+      return withdrawMessage(db, self, id)
     },
   }
 }

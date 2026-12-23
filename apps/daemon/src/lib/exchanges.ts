@@ -126,7 +126,7 @@ function wokenBy(text: string, lookup: (id: string) => Message | null | undefine
   return latest?.causalChainId ?? null
 }
 
-/** The exchanges a Team's Agents are in now: a message waiting to wake one, or a turn it woke. */
+/** The exchanges a Team's Agents are in now: a message waiting or being worked on, or a turn it woke. */
 export function activeExchanges(db: BazilionDb, paths: Paths, teamId: string): ActiveExchange[] {
   const chains = new Set([...messageRepo.exchangesWithUnread(db), ...exchangeTurns.values()])
   const exchanges: ActiveExchange[] = []
@@ -150,6 +150,20 @@ export function activeExchanges(db: BazilionDb, paths: Paths, teamId: string): A
       runningAgentIds: [...exchangeTurns]
         .filter(([, chain]) => chain === chainId)
         .map(([agentId]) => agentId),
+      open: messages.flatMap((message) =>
+        message.state === 'waiting' || message.state === 'working'
+          ? [
+              {
+                id: message.id,
+                fromAgentId: message.fromAgentId,
+                toAgentId: message.toAgentId,
+                state: message.state,
+                replyTo: message.replyTo,
+                createdAt: message.createdAt,
+              },
+            ]
+          : [],
+      ),
       used: exchangeUsage(db, paths, messages),
     })
   }

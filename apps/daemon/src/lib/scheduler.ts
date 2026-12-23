@@ -45,6 +45,7 @@ import type {
 import {
   agentRepo,
   type BazilionDb,
+  mergeSecretsIntoEnv,
   messageReach,
   messageRepo,
   type Paths,
@@ -53,15 +54,18 @@ import {
 } from '../core/index.ts'
 import * as conversations from '../core/repos/conversations.ts'
 import { forgetTurnFailure, rememberTurnFailure } from '../core/turn-failures.ts'
+import { resolveShellSecurityConfig } from '../runtime/shell/security.ts'
 import { isActiveAgent, isStopping, registerAgent, unregisterAgent } from './agent-cancel.ts'
 import { selectCausalParent } from './agent-loop-guard.ts'
 import { prepareAgentTurn, runAgentTurn } from './agent-turn.ts'
-import { resolveConversationTarget } from './conversation-target.ts'
+import { openRequestConversation, resolveConversationTarget } from './conversation-target.ts'
 import { matchesCron, type ParsedCron, parseCron } from './cron.ts'
 import { getCtx } from './ctx.ts'
 import { endExchangeTurn, exchangeSoFar, noteExchangeTurn } from './exchanges.ts'
 import { signalLiveChange } from './live-signal.ts'
+import { messageFileLines } from './message-files.ts'
 import { repliesToOwnerWork } from './owner-work.ts'
+import { forgetWokenTurn, noteWokenTurn } from './request-states.ts'
 import { floorToMinute } from './trigger-timing.ts'
 import { followTurn, turnFailureReason } from './turn-outcome.ts'
 import { agentsWithWakes, returnWakes, takeWakes, wakeMessage } from './wakes.ts'
@@ -250,8 +254,9 @@ const INBOX_WAKE_PREFIX = '[[bazilion:inbox-wake]]\n'
  * closing a round-trip, so the agent sends nothing back. This single
  * asymmetry is enough to terminate conversations after one exchange instead
  * of ping-ponging forever ("you have to answer me" → "no you have to
- * answer me" → …). The wake runs in the conversation the user reads, so what
- * a reply brought back is told to the user there, with the files it names.
+ * answer me" → …). A request is worked on in a conversation of its own; a reply in the one its
+ * question was sent from, which the user reads, so what it brought back is told to them there,
+ * with the files it names. A notice says a request of the Agent's failed.
  */
 function buildInboxPrompt(
   agentId: string,
@@ -260,6 +265,8 @@ function buildInboxPrompt(
   soFar: string | null = null,
   /** The senders Team Policy lets this Agent only answer. */
   onlyAnswered: ReadonlySet<string> = new Set(),
+  /** Where the files a message brought are, as the Agent's tools name them. */
+  fileLines: (message: Message) => string[] = () => [],
 ): string {
   const lines: string[] = [INBOX_WAKE_PREFIX.trimEnd()]
   lines.push(
@@ -268,6 +275,7 @@ function buildInboxPrompt(
   lines.push('')
   const newThread: Message[] = []
   const noReply: Message[] = []
+  const notices: Message[] = []
   for (const m of messages) {
     const name = fromNames.get(m.fromAgentId)
     const fromLabel = name ? `${name} (${m.fromAgentId})` : m.fromAgentId
@@ -277,15 +285,20 @@ function buildInboxPrompt(
     // A message whose sender asked for no answer says so in its own header, so each message of a
     // wake that brings several is read the way it was sent.
     const silent = !m.replyTo && !messageRepo.deliveryOf(m.payload).reply
-    const header = m.replyTo
-      ? `--- from ${fromLabel} (message ${m.id}, reply to ${m.replyTo}) ---`
-      : silent
-        ? `--- from ${fromLabel} (message ${m.id}, no reply asked) ---`
-        : `--- from ${fromLabel} (message ${m.id}) ---`
+    const header =
+      m.notice === 'failed'
+        ? `--- from Bazilion (message ${m.id}, notice about ${m.replyTo}) ---`
+        : m.replyTo
+          ? `--- from ${fromLabel} (message ${m.id}, reply to ${m.replyTo}) ---`
+          : silent
+            ? `--- from ${fromLabel} (message ${m.id}, no reply asked) ---`
+            : `--- from ${fromLabel} (message ${m.id}) ---`
     lines.push(header)
     lines.push(text)
+    lines.push(...fileLines(m))
     lines.push('')
-    if (silent) noReply.push(m)
+    if (m.notice !== null) notices.push(m)
+    else if (silent) noReply.push(m)
     else if (!m.replyTo) newThread.push(m)
   }
   if (newThread.length > 0) {
@@ -321,10 +334,17 @@ function buildInboxPrompt(
         `came and what you did about it.`,
     )
   }
-  const replies = messages.filter((m) => m.replyTo)
+  if (notices.length > 0) {
+    const one = notices.length === 1
+    lines.push(
+      `${one ? 'The message from Bazilion says' : 'The messages from Bazilion say'} that the turn working on ${one ? 'a request' : 'requests'} you sent failed, so no answer comes. ` +
+        'The user reads this conversation: tell them in a line what failed. Send the request again only when what failed looks like it passes by itself.',
+    )
+  }
+  const replies = messages.filter((m) => m.replyTo && m.notice === null)
   if (replies.length > 0) {
     const which =
-      newThread.length + noReply.length > 0
+      newThread.length + noReply.length + notices.length > 0
         ? `The other message${replies.length === 1 ? ' is a reply' : 's are replies'}`
         : replies.length === 1
           ? 'This message is a reply'
@@ -381,17 +401,26 @@ async function fireInboxWake(agentId: string): Promise<void> {
   let registered = false
   let handoffStarted = false
   let turnStarted = false
+  let woken: string | undefined
   try {
-    // A reply is handled in the conversation its question was sent from; the rest in the
-    // selected one. One conversation's mail per wake: the rest waits for the next.
-    const handledIn = messageRepo.nextInboxConversation(ctx.db, agentId)
-    if (handledIn === undefined) return
+    // A reply is handled in the conversation its question was sent from; a request in its
+    // exchange's own conversation, opened for its first message. One conversation's mail per
+    // wake: the rest waits for the next.
+    const next = messageRepo.nextInboxConversation(ctx.db, agentId)
+    if (next === undefined) return
+    if (agentRepo.get(ctx.db, agentId)?.status === 'archived') return
+    const handledIn =
+      'opens' in next
+        ? openRequestConversation(ctx.db, ctx.paths, agentId, next.opens).id
+        : next.conversationId
     const conversation = readableConversation(ctx.db, ctx.paths, agentId, handledIn)
+    // The wake's mail is its turn's to work on (lib/request-states.ts).
+    const attemptId = `inbox:${'opens' in next ? next.opens.id : next.first.id}`
     // Registering inside the drain transaction puts the messages back if it fails.
     // An Agent archived since the tick listed it keeps its mail unread until unarchived.
     const msgs = ctx.db.raw.transaction(() => {
       if (agentRepo.get(ctx.db, agentId)?.status === 'archived') return []
-      const drained = messageRepo.drainUnreadForAgent(ctx.db, agentId, handledIn)
+      const drained = messageRepo.drainUnreadForAgent(ctx.db, agentId, handledIn, attemptId)
       if (drained.length > 0) {
         registerAgent(agentId, controller)
         registered = true
@@ -400,6 +429,9 @@ async function fireInboxWake(agentId: string): Promise<void> {
     })()
     // Raced with another consumer, or the Agent was archived: nothing to do.
     if (msgs.length === 0) return
+    // Its sender withdrawing a message stops this turn.
+    noteWokenTurn(attemptId, controller)
+    woken = attemptId
     const fromIds = new Set(msgs.map((m) => m.fromAgentId))
     const fromNames = new Map<string, string>()
     for (const fid of fromIds) {
@@ -407,14 +439,18 @@ async function fireInboxWake(agentId: string): Promise<void> {
       if (sender) fromNames.set(fid, sender.name)
     }
     const causalParentMessageId = selectCausalParent(msgs)
+    const dir = agentRepo.get(ctx.db, agentId)?.dir
+    const docker =
+      resolveShellSecurityConfig(mergeSecretsIntoEnv(ctx.db, ctx.authToken)).sandboxMode ===
+      'docker'
     const message = buildInboxPrompt(
       agentId,
       msgs,
       fromNames,
       exchangeSoFar(ctx.db, msgs, causalParentMessageId),
       new Set([...fromIds].filter((fid) => messageReach(ctx.db, agentId, fid).may === 'answer')),
+      (m) => (dir ? messageFileLines(dir, m.id, m.files, docker) : []),
     )
-    const attemptId = `inbox:${msgs[0]?.id}`
     const exchange = msgs.find((m) => m.id === causalParentMessageId)?.causalChainId
     // Preparation now owns the registration.
     handoffStarted = true
@@ -435,7 +471,7 @@ async function fireInboxWake(agentId: string): Promise<void> {
     } catch (error) {
       // No turn started (e.g. an invalid shell configuration): unread again,
       // retried after the backoff recorded below.
-      messageRepo.releaseClaimed(
+      messageRepo.release(
         ctx.db,
         msgs.map((message) => message.id),
       )
@@ -456,15 +492,8 @@ async function fireInboxWake(agentId: string): Promise<void> {
     } finally {
       endExchangeTurn(agentId)
     }
-    // Cut short by the daemon stopping, not by anyone: the mail is unread again, and the next
-    // start delivers it, rather than a teammate's question going unanswered.
-    if (controller.signal.aborted && isStopping()) {
-      messageRepo.releaseClaimed(
-        ctx.db,
-        msgs.map((message) => message.id),
-      )
-      return
-    }
+    // Cut short by the daemon stopping, the turn gave its mail back for the next start.
+    if (controller.signal.aborted && isStopping()) return
     // Stopped by the operator (or the Agent archived): cancelled, not failed.
     if (failure && !controller.signal.aborted) {
       console.warn(JSON.stringify({ event: 'inbox_wake_failed', agentId, failure: 'turn_failed' }))
@@ -503,6 +532,7 @@ async function fireInboxWake(agentId: string): Promise<void> {
       }),
     )
   } finally {
+    if (woken) forgetWokenTurn(woken)
     s.firing.delete(key)
   }
 }

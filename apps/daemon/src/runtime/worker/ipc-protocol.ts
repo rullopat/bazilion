@@ -20,7 +20,6 @@ import type {
   MemoryEntry,
   MemoryFolder,
   MemoryHit,
-  Message,
   ResultReference,
   WorkspaceAction,
 } from '@bazilion/api-types'
@@ -37,10 +36,10 @@ export interface RpcMethods {
   webSearch: { args: WebSearchArgs; result: WebSearchOutput }
   xSearch: { args: XSearchArgs; result: XSearchOutput }
   sendMessage: { args: SendMessageArgs; result: SentMessage }
-  agentCard: { args: { from: string; agent: string }; result: string }
-  listInbox: { args: { agentId: string; unreadOnly: boolean }; result: Message[] }
-  markRead: { args: { messageId: string }; result: null }
-  findReplies: { args: { agentId: string; replyTo: string }; result: Message[] }
+  agentCard: { args: { agent: string }; result: string }
+  readInbox: { args: { includeRead: boolean }; result: string }
+  waitForReply: { args: { ids: string[]; timeoutMs?: number }; result: string }
+  withdrawMessage: { args: { id: string }; result: string }
   userMdGet: { args: { teamId: string; part?: UserMdPart }; result: UserMdGetResult }
   userMdWrite: {
     args: { teamId: string; content: string; ifMatch: string; part?: UserMdPart }
@@ -303,11 +302,16 @@ export type IpcReply =
   | { type: 'rpc-reply'; id: string; ok: true; result: unknown }
   | { type: 'rpc-reply'; id: string; ok: false; error: string }
 
+/**
+ * A message the turn's Agent sends: the daemon knows which Agent that is, so nothing here says
+ * who sends it. `files` are the copies the worker made of the files it names, as deliver_file
+ * makes them.
+ */
 export interface SendMessageArgs {
-  from: string
   to: string
   payload: string
   replyTo: string | null
+  files?: Array<{ name: string; file: string }>
 }
 
 /**
@@ -442,19 +446,30 @@ export interface XSearchOutput {
 // the worker implements the same interfaces as IPC proxies.
 
 /** A message sent: its id, and whether it waits for its recipient's next turn (`wake: false`). */
+/** What the recipient of a message is doing as it is sent. */
+export type RecipientNow = 'free' | 'busy' | 'archived' | 'gone'
+
 export interface SentMessage {
   messageId: string
   quiet?: boolean
+  recipient: RecipientNow
+  recipientName: string
 }
 
+/** The messaging tools' daemon side, for the turn's own Agent (lib/messaging-host.ts). */
 export interface MessagingHost {
   /** `to` is an id, or a name (the sender's teammates first); unknown recipients throw. */
   sendMessage(input: SendMessageArgs): SentMessage | Promise<SentMessage>
-  /** The card of the Agent `agent` names, as `from` may read it (`lib/agent-card.ts`). */
-  agentCard(input: { from: string; agent: string }): string | Promise<string>
-  listInbox(agentId: string, opts: { unreadOnly: boolean }): Message[] | Promise<Message[]>
-  markRead(messageId: string): void | Promise<void>
-  findReplies(agentId: string, replyTo: string): Message[] | Promise<Message[]>
+  /** The card of the Agent `agent` names, as this Agent may read it (`lib/agent-card.ts`). */
+  agentCard(input: { agent: string }): string | Promise<string>
+  /** The Agent's messages, as `read_inbox` shows them; the turn takes those it had not read. */
+  readInbox(input: { includeRead: boolean }): string | Promise<string>
+  /** Wait for the next change of what the Agent sent (lib/request-states.ts). */
+  waitForReply(
+    input: { ids: string[]; timeoutMs?: number },
+    signal?: AbortSignal,
+  ): string | Promise<string>
+  withdrawMessage(input: { id: string }): string | Promise<string>
 }
 
 /**

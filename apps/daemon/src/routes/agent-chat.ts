@@ -337,7 +337,7 @@ agentChatRouter.post('/:id/chat/compact', async (c) => {
       paths,
       env: mergeSecretsIntoEnv(db, authToken),
       memory,
-      messagingHost: createDbMessagingHost(db),
+      messagingHost: createDbMessagingHost(db, { agentId: resolved.agent.id }),
       ...(await resolveAgentApiKey(db, authToken, resolved, c.req.raw.signal)),
     })
     try {
@@ -426,7 +426,7 @@ agentChatRouter.get('/:id/chat/context', (c) =>
       secrets: secrets.map(({ name, hosts }) => ({ name, hosts })),
       ...(docker ? { docker } : {}),
       memory: teamMemory(db, paths, resolved.team),
-      messagingHost: createDbMessagingHost(db),
+      messagingHost: createDbMessagingHost(db, { agentId: resolved.agent.id }),
       userMdHost: createDbUserMdHost(db, paths),
       skillHost: { write: reportOnly },
       jobHost: {

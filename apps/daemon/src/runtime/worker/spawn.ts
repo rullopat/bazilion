@@ -264,14 +264,12 @@ const RPC_HANDLERS: RpcHandlers = {
   xSearch: (args, { hosts }) => host(hosts.xSearchHost, 'X search').search(args),
   sendMessage: (args, { hosts }) => host(hosts.messagingHost, 'messaging').sendMessage(args),
   agentCard: (args, { hosts }) => host(hosts.messagingHost, 'messaging').agentCard(args),
-  listInbox: ({ agentId, unreadOnly }, { hosts }) =>
-    host(hosts.messagingHost, 'messaging').listInbox(agentId, { unreadOnly }),
-  markRead: async ({ messageId }, { hosts }) => {
-    await host(hosts.messagingHost, 'messaging').markRead(messageId)
-    return null
-  },
-  findReplies: ({ agentId, replyTo }, { hosts }) =>
-    host(hosts.messagingHost, 'messaging').findReplies(agentId, replyTo),
+  readInbox: (args, { hosts }) => host(hosts.messagingHost, 'messaging').readInbox(args),
+  // Ends with the turn: the worker it answers is gone then.
+  waitForReply: (args, { hosts, signal }) =>
+    host(hosts.messagingHost, 'messaging').waitForReply(args, signal),
+  withdrawMessage: (args, { hosts }) =>
+    host(hosts.messagingHost, 'messaging').withdrawMessage(args),
   userMdGet: ({ teamId, part }, { hosts }) => host(hosts.userMdHost, 'USER.md').get(teamId, part),
   userMdWrite: ({ teamId, content, ifMatch, part }, { hosts }) =>
     host(hosts.userMdHost, 'USER.md').write(teamId, content, ifMatch, part),

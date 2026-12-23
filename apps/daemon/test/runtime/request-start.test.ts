@@ -358,9 +358,9 @@ function agentSetup(env: Record<string, string> = {}) {
     messagingHost: {
       sendMessage: unused,
       agentCard: unused,
-      listInbox: unused,
-      markRead: unused,
-      findReplies: unused,
+      readInbox: unused,
+      waitForReply: unused,
+      withdrawMessage: unused,
     },
     userMdHost: { get: unused, write: unused },
     browserHost: { invoke: unused, use: unused },

@@ -1,5 +1,6 @@
 import {
   CONVERSATION_LIST_LIMIT,
+  CONVERSATION_TITLE_MAX,
   type Conversation,
   type ConversationListResponse,
 } from '@bazilion/api-types'
@@ -8,7 +9,8 @@ import { DomainError } from '../errors.ts'
 
 // Conversation metadata. The transcript itself is Pi's session file `<id>.jsonl`.
 
-const columns = 'id, agent_id AS agentId, title, created_at AS createdAt, updated_at AS updatedAt'
+const columns =
+  'id, agent_id AS agentId, title, created_at AS createdAt, updated_at AS updatedAt, from_agent_id AS fromAgentId, exchange_id AS exchangeId'
 
 /** A truncate aimed at one conversation while the Agent has since switched to another. */
 export class ConversationChangedError extends DomainError {
@@ -69,7 +71,7 @@ export function validTitle(value: string): string {
   if (
     typeof value !== 'string' ||
     !value.trim() ||
-    value.length > 200 ||
+    value.length > CONVERSATION_TITLE_MAX ||
     Array.from(value).some((char) => char.charCodeAt(0) < 32 || char.charCodeAt(0) === 127)
   )
     throw new DomainError(
@@ -79,22 +81,37 @@ export function validTitle(value: string): string {
   return value.trim()
 }
 
-/** Record a new conversation whose session file already exists, and select it. */
-/** A new conversation, selected unless `select` is false (a helper's own). */
+/** How a new conversation starts: selected unless `select` is false (a helper's own, a request's). */
+export interface NewConversationOptions {
+  select?: boolean
+  /** The Agent whose request opens it, and the exchange whose messages go there (BAZ-151). */
+  from?: { agentId: string; exchangeId: string }
+}
+
+/** Record a new conversation whose session file already exists. */
 export function create(
   db: BazilionDb,
   agentId: string,
   id: string,
   title?: string,
-  options: { select?: boolean } = {},
+  options: NewConversationOptions = {},
 ): Conversation {
   const displayTitle = title === undefined ? undefined : validTitle(title)
   return db.raw.transaction(() => {
     const now = Date.now()
     db.raw.run(
-      `INSERT INTO agent_conversations (id, agent_id, title, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?)`,
-      [id, agentId, displayTitle ?? `Conversation ${list(db, agentId, 1).total + 1}`, now, now],
+      `INSERT INTO agent_conversations
+        (id, agent_id, title, created_at, updated_at, from_agent_id, exchange_id)
+      VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      [
+        id,
+        agentId,
+        displayTitle ?? `Conversation ${list(db, agentId, 1).total + 1}`,
+        now,
+        now,
+        options.from?.agentId ?? null,
+        options.from?.exchangeId ?? null,
+      ],
     )
     if (options.select !== false)
       db.raw.run(

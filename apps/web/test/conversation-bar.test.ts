@@ -51,6 +51,8 @@ function agentConversations(count: number) {
       title: `c${made}`,
       createdAt: made,
       updatedAt: made,
+      fromAgentId: null,
+      exchangeId: null,
     })
   }
   for (let n = 0; n < count; n++) start()

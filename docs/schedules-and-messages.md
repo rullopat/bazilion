@@ -42,23 +42,47 @@ each new Agent as yours.
 ## Messages between Agents
 
 Agents of a Team message each other with their mailbox tools, as its
-[policy](team-policy.md) allows, and an idle Agent with unread mail wakes to read it. A reply is
-read in the conversation its question was sent from ([conversations](conversations.md)).
+[policy](team-policy.md) allows, and an idle Agent with mail waiting wakes to read it. A request
+opens a conversation of its own on the Agent that gets it, titled after its sender and its first
+line ("From Ada: Can you check the figures?"), where the rest of that exchange goes too; the
+conversation you have open stays as it is. A reply is read in the conversation its question was
+sent from ([conversations](conversations.md)).
+
+Each message says where it is:
+
+| State | What it means |
+| --- | --- |
+| Waiting (unread) | Its recipient has not taken it yet |
+| Being worked on | A turn of its recipient has it |
+| Answered | Its recipient replied to its sender |
+| Read | That turn ended without an answer, or none was asked |
+| Failed | That turn failed; its sender is told why, in the conversation it asked from |
+| Withdrawn | Its sender took it back |
+| Stopped | You stopped its exchange, or the turn working on it |
+
+A message being worked on when Bazilion stops is waiting again at the next start. An Agent waits
+for what it asked with `wait_for_reply`, which returns as soon as something changes (an answer, a
+failure, a state), and takes back a message with `withdraw_message`: one still waiting is never
+delivered, and the turn working on one is stopped. It can send files with a message, which the
+recipient gets as copies in its own folder (`uploads/messages/<message-id>/`), and read another
+Agent's card (`agent_card`: its role, and its identity when they are in one Team) before it
+writes. A quiet message (`wake: false`) wakes nobody: the recipient's next turn reads it, and is
+never asked to answer it.
 
 ```sh
 bazilion send <from-agent> <to-agent> "Can you check the figures?"   # as if <from> sent it
-bazilion inbox list <agent> [--unread]      # what it received
-bazilion inbox show <message-id>
+bazilion inbox list <agent> [--unread]      # what it received, and where each one is
+bazilion inbox show <message-id>            # its text, state and files
 bazilion inbox mark-read <message-id>       # it will not wake the Agent
 bazilion team messages <team> [--limit 50]  # every message of a Team's Agents, newest first
 ```
 
-An exchange is a message and everything sent because of it. It goes on as long as the work needs,
-and stops when an Agent sends another the same message again (that one is not delivered) or when
-you stop it:
+An exchange is a message and everything sent because of it. It goes on as long as the work needs.
+A message its sender already sent the same Agent in the exchange is refused and not delivered,
+and the sender is told so; the exchange goes on. You can stop one:
 
 ```sh
-bazilion team exchange list <team>          # those going on, with what each has used
+bazilion team exchange list <team>          # those going on, what is open in each, what it used
 bazilion team exchange stop <exchange-id>   # its turns stop; nothing in it is delivered
 bazilion inbox stopped <agent>              # the exchanges it was in that were stopped
 ```

@@ -3194,7 +3194,10 @@ test('an exchange between Agents going on shows in Connections, with what it use
   await pw(now).toContainText('1 message since')
   // Nothing has used anything yet: no tokens to count.
   await pw(now).not.toContainText('tokens')
-  await pw(now).toContainText('A message is waiting to be read')
+  // Each message still open, and whose turn it is.
+  await pw(now.getByRole('list', { name: 'Open messages' })).toHaveText([
+    "Mira's request waits for Quill",
+  ])
   expect(await accessibilityProblems(session.page, 'the exchanges going on')).toEqual([])
   await now.getByRole('button', { name: 'Stop the exchange of Mira and Quill' }).click()
   await pw(now).toBeHidden()
@@ -3204,6 +3207,62 @@ test('an exchange between Agents going on shows in Connections, with what it use
   )
   expect(items.filter((item) => item.kind === 'exchange_stopped')).toEqual([])
   expect(session.problems).toEqual([])
+})
+
+test('a request opens a conversation of its own on the Agent that gets it, and says where it is', async () => {
+  // A Bazilion of its own whose scheduler runs, so that the request is worked on.
+  const own = await startInstance({ modelUrl: model.url, env: { BAZILION_SCHEDULER: 'on' } })
+  try {
+    await connectStandIn(own, DEMO_MODEL)
+    const make = async (name: string) =>
+      (
+        await own.api<{ agent: { id: string } }>('/api/agents', {
+          body: { profileId: 'default', name },
+        })
+      ).agent.id
+    const ada = await make('Ada')
+    const bo = await make('Bo')
+    type Listed = {
+      selectedId: string | null
+      conversations: Array<{ id: string; title: string; fromAgentId: string | null }>
+    }
+    const before = (await own.api<Listed>(`/api/agents/${bo}/conversations`)).selectedId
+    const sent = await own.api<{ id: string }>(`/api/agents/${bo}/messages`, {
+      body: { from: ada, payload: { text: 'Plan the picnic.\nSaturday, eight people.' } },
+    })
+    // Bo's wake answers (the stand-in says it is on it), and the turn ends.
+    await pw
+      .poll(async () => (await own.api<{ state: string }>(`/api/messages/${sent.id}`)).state, {
+        timeout: 60_000,
+      })
+      .toBe('ended')
+    const listed = await own.api<Listed>(`/api/agents/${bo}/conversations`)
+    const opened = listed.conversations.find((conversation) => conversation.fromAgentId === ada)
+    expect(opened?.title).toBe('From Ada: Plan the picnic.')
+    // What the owner had open stays the active conversation.
+    expect(listed.selectedId).toBe(before)
+
+    const session = await signIn(browser, own)
+    sessions.push(session)
+    const { page } = session
+    await session.go(`/?agent=${bo}`)
+    await page.getByRole('button', { name: /: conversations$|^Conversations$/ }).click()
+    const item = page.getByRole('menuitem', { name: /From Ada: Plan the picnic\./ })
+    await pw(item).toContainText('Opened by a request from an Agent')
+    await item.click()
+    // Read in the conversation, as Ada's words.
+    await pw(page.getByRole('region', { name: 'Message from Ada' })).toContainText(
+      'Saturday, eight people.',
+    )
+    await session.go(`/?agent=${bo}&section=mailbox`)
+    const mail = page.locator('section[aria-labelledby="agent-mailbox"]')
+    await pw(mail).toContainText('From Ada')
+    await pw(mail).toContainText('Read')
+    expect(await accessibilityProblems(page, 'a request read in its own conversation')).toEqual([])
+    expect(session.problems).toEqual([])
+  } finally {
+    await own.stop()
+  }
 })
 
 test('a page opened before an upgrade reloads for the new build instead of failing', async () => {

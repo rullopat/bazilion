@@ -16,12 +16,12 @@ import { ensureContainedRealDirectory, noFollowFlag } from '../runtime/safe-file
 /** Per-file ceiling for stored uploads. */
 const MAX_FILE_BYTES = 25 * 1024 * 1024
 
-function safeName(name: string): string {
+export function safeName(name: string): string {
   const base = name.split(/[\\/]/).pop() ?? 'file'
   return base.replace(/[^\w.-]/g, '_').slice(0, 120) || 'file'
 }
 
-function fmtBytes(n: number): string {
+export function fmtBytes(n: number): string {
   if (n < 1024) return `${n} B`
   if (n < 1024 * 1024) return `${Math.round(n / 1024)} KB`
   return `${(n / (1024 * 1024)).toFixed(1)} MB`

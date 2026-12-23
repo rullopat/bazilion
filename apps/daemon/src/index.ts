@@ -19,6 +19,7 @@ import {
   DatabaseUpgradeError,
   IncompatibleDatabaseError,
   mergeSecretsIntoEnv,
+  messageRepo,
   NewerDatabaseError,
   resolvePaths,
 } from './core/index.ts'
@@ -118,6 +119,9 @@ rmSync(resolvePaths().browserUploadsDir, { recursive: true, force: true })
 // are gone: a save cut short, a removed Team's.
 rmSync(resolvePaths().resultsIncomingDir, { recursive: true, force: true })
 removeFilesOfNoResult(getCtx().db)
+// Messages between Agents a previous daemon's turns were working on: those turns are gone, so the
+// messages wait again and wake their recipients (lib/request-states.ts).
+messageRepo.releaseAllWorking(getCtx().db)
 
 const app = createApp()
 let shuttingDown = false

@@ -2,7 +2,7 @@ export function inboxUpdateLabel(body: string): string {
   const header = body.split('\n').find((line) => line.startsWith('--- from '))
   if (!header) return 'Teammate update received'
   const match =
-    /^--- from (.+?) \(message [0-9a-f-]+(?:, reply to [0-9a-f-]+|, no reply asked)?\) ---$/.exec(
+    /^--- from (.+?) \(message [0-9a-f-]+(?:, reply to [0-9a-f-]+|, no reply asked|, notice about [0-9a-f-]+)?\) ---$/.exec(
       header,
     )
   if (!match) return 'Teammate update received'
@@ -19,17 +19,21 @@ export interface InboxNote {
   fromId: string | null
   /** A reply to something the Agent sent, rather than a new request. */
   reply: boolean
+  /** Bazilion's word that a request the Agent sent failed, not a teammate's. */
+  notice: boolean
   text: string
 }
 
 const HEADER =
-  /^--- from (.+?) \(message [0-9a-f-]+(?:, (reply) to [0-9a-f-]+|, no reply asked)?\) ---$/
+  /^--- from (.+?) \(message [0-9a-f-]+(?:, (reply) to [0-9a-f-]+|, no reply asked|, (notice) about [0-9a-f-]+)?\) ---$/
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 // What the daemon writes after the messages (buildInboxPrompt in apps/daemon/src/lib/scheduler.ts):
 // its instructions to the Agent, the exchange so far, and the recipient.
 const AFTER_MESSAGES = [
   'You MUST reply to the ',
   'No reply was asked for ',
+  'The message from Bazilion says',
+  'The messages from Bazilion say',
   'The other message',
   'This message is a reply',
   'These messages are replies',
@@ -51,10 +55,12 @@ export function parseInboxWake(body: string): InboxNote[] | null {
       const label = header[1]?.trim() ?? ''
       const named = /^(.*) \(([0-9a-f-]{36})\)$/.exec(label)
       const fromId = named ? (named[2] ?? null) : UUID.test(label) ? label : null
+      const notice = Boolean(header[3])
       notes.push({
-        fromName: named?.[1]?.trim() || label,
-        fromId,
+        fromName: notice ? 'Bazilion' : named?.[1]?.trim() || label,
+        fromId: notice ? null : fromId,
         reply: Boolean(header[2]),
+        notice,
         text: '',
       })
       texts.push([])

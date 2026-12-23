@@ -12,7 +12,7 @@ import type { PublishResultArgs, ResultHost } from '../runtime/worker/ipc-protoc
  * own directly in `incomingDir`. Only such a file is saved, by moving it: a path the Agent could
  * still change, or a link, would be read as it is when it is saved.
  */
-function deliveredCopy(file: unknown, incomingDir: string): string {
+export function deliveredCopy(file: unknown, incomingDir: string): string {
   const said = 'deliver_file saves the copy its own tool made'
   if (typeof file !== 'string') throw new Error(said)
   try {

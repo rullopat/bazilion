@@ -1,3 +1,5 @@
+import { readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { afterAll, beforeAll, beforeEach, expect, test } from 'vitest'
 import { type MockLlm, reply, startLmStudioMock, toolCall } from './fixtures/mock-lmstudio.ts'
 import { extractAgentId } from './helpers.ts'
@@ -53,7 +55,7 @@ test('inbox list shows sent messages', async () => {
   expect(r.exitCode).toBe(0)
   expect(parseInboxIds(r.stdout)).toContain(id)
   expect(r.stdout).toContain('first')
-  expect(r.stdout).toContain('NEW')
+  expect(r.stdout).toContain('waiting')
 })
 
 test('team messages lists what Agents sent each other; activity shows every Agent', async () => {
@@ -65,11 +67,11 @@ test('team messages lists what Agents sent each other; activity shows every Agen
   const sent = firstIdFromSend((await server.cli(['send', a, b, 'draft the post'])).stdout)
   const thread = await server.cli(['team', 'messages', 'default'])
   expect(thread.exitCode, thread.stderr).toBe(0)
-  expect(thread.stdout).toMatch(/-> .*NEW\s+draft the post/)
+  expect(thread.stdout).toMatch(/-> .*waiting\s+draft the post/)
   const asJson = await server.cli(['team', 'messages', 'default', '--json'])
   expect(JSON.parse(asJson.stdout).messages).toMatchObject([{ id: sent, fromAgentId: a }])
   // The thread is read-only: the message is still unread for its recipient.
-  expect((await server.cli(['inbox', 'list', b, '--unread'])).stdout).toContain('NEW')
+  expect((await server.cli(['inbox', 'list', b, '--unread'])).stdout).toContain('waiting')
 
   const activity = await server.cli(['activity'])
   expect(activity.exitCode, activity.stderr).toBe(0)
@@ -193,11 +195,13 @@ test('inbox lists the exchanges going on, stops one, and lists the stopped ones'
   expect(exchanges.exitCode, exchanges.stderr).toBe(0)
   expect(exchanges.stdout).toContain(firstId)
   expect(exchanges.stdout).toContain('2 messages')
-  expect(exchanges.stdout).toContain('waiting to be read')
+  // The first is answered; the answer waits for its asker.
+  expect(exchanges.stdout).toMatch(/→ .*: answer waiting/)
 
   const stop = await server.cli(['team', 'exchange', 'stop', firstId])
   expect(stop.stdout).toContain(
-    `stopped exchange ${firstId}: 0 turns stopped, 2 unread messages not delivered`,
+    // The first was answered: only the answer was still waiting.
+    `stopped exchange ${firstId}: 0 turns stopped, 1 unread message not delivered`,
   )
   expect((await server.cli(['team', 'exchange', 'list', 'default'])).stdout).toContain(
     '(no exchange going on)',
@@ -240,4 +244,33 @@ test('send_message from a chat turn lands unread in the peer inbox without start
   expect(inbox.stdout).toContain(sender.slice(0, 8))
   // Both model calls were the sender's: with the scheduler off, delivery starts no peer turn.
   expect(mock.callCount() - calls).toBe(2)
+})
+
+test('a file sent with a message reaches the recipient, and inbox show names it with its state', async () => {
+  await server.cli(['agent-template', 'create', 'filer', '--model', 'lmstudio:test-model'])
+  const sender = extractAgentId(
+    (await server.cli(['agent', 'spawn', '--template', 'filer'])).stdout,
+  )
+  const peer = extractAgentId((await server.cli(['agent', 'spawn', '--template', 'filer'])).stdout)
+  writeFileSync(join(server.home, 'teams', 'default', 'figures.csv'), 'month,total\nmay,12\n')
+  mock.push([
+    toolCall('send_message', { to: peer, text: 'Check the figures.', files: ['figures.csv'] }),
+    reply('Sent with the figures.'),
+  ])
+  const chat = await server.cli(['agent', 'chat', sender, '--message', 'Send the figures.'])
+  expect(chat.exitCode, chat.stderr).toBe(0)
+
+  const listed = await server.cli(['inbox', 'list', peer])
+  expect(listed.stdout).toMatch(/waiting/)
+  expect(listed.stdout).toContain('1 file')
+  const id = parseInboxIds(listed.stdout).find((line) => line !== 'id') ?? ''
+  const shown = await server.cli(['inbox', 'show', id])
+  expect(shown.stdout).toContain('state:     waiting')
+  expect(shown.stdout).toContain(`file:      figures.csv (19 bytes, uploads/messages/${id}/)`)
+  expect(
+    readFileSync(
+      join(server.home, 'agents', peer, 'uploads', 'messages', id, 'figures.csv'),
+      'utf8',
+    ),
+  ).toBe('month,total\nmay,12\n')
 })

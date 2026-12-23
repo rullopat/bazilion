@@ -113,6 +113,7 @@ test('the next turn is given the quiet mail in full, and the mail is read once i
       text: 'The owner will write to you about the brief; no need to answer.',
       replyTo: null,
       reply: false,
+      files: [],
     },
     expect.objectContaining({
       id: moved.id,
@@ -122,6 +123,8 @@ test('the next turn is given the quiet mail in full, and the mail is read once i
   ])
   expect(messageRepo.unreadQuiet(env.db, agentId)).toEqual([])
   expect(messageRepo.get(env.db, brief.id)?.readAt).not.toBeNull()
+  // The turn that read it has ended, so it has too.
+  expect(messageRepo.get(env.db, brief.id)?.state).toBe('ended')
   // The turn after is given nothing again.
   await run()
   expect(given[1]).toEqual([])
@@ -133,7 +136,9 @@ test('a turn that fails leaves the mail unread, and the next turn is given it ag
   worker(new Error('the provider is down'))
   await run()
   expect(given[0]?.map((m) => m.id)).toEqual([moved.id])
+  // About something else, the turn failed: the mail is not, and waits again.
   expect(messageRepo.get(env.db, moved.id)?.readAt).toBeNull()
+  expect(messageRepo.get(env.db, moved.id)?.state).toBe('waiting')
   worker()
   await run()
   expect(given[1]?.map((m) => m.id)).toEqual([moved.id])

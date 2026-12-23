@@ -41,11 +41,13 @@ export interface QuietMail {
   replyTo: string | null
   /** False when its sender asked for no answer. */
   reply: boolean
+  /** Where the files it brought are, a line each, as the Agent's file tools name them. */
+  files?: string[]
 }
 
 /**
  * The messages other Agents sent without waking the Agent, in full, with the turn that follows
- * them: they are its to read now, and are marked read once the turn ends (lib/agent-turn.ts).
+ * them: they are its to read now, and are settled with the turn's end (lib/request-states.ts).
  * None, no note.
  */
 export function quietMailNote(mail: readonly QuietMail[]): string | undefined {
@@ -60,7 +62,7 @@ export function quietMailNote(mail: readonly QuietMail[]): string | undefined {
     const about = m.replyTo ? `, reply to ${m.replyTo}` : m.reply ? '' : ', no reply asked'
     lines.push(`--- from ${label} (message ${m.id}${about}, sent ${clock(m.sentAt)}) ---`)
     // A line shaped like a header would start a message of its own: indented, it is the text.
-    lines.push(m.text.replace(/^--- from /gm, ' --- from '), '')
+    lines.push(m.text.replace(/^--- from /gm, ' --- from '), ...(m.files ?? []), '')
   }
   lines.push(
     `[${one ? 'It was' : 'They were'} sent for you to know rather than to act on at once: use ${one ? 'it' : 'them'} where ${one ? 'it bears' : 'they bear'} on what you are doing. ` +

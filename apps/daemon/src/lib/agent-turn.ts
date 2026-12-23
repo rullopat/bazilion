@@ -39,6 +39,7 @@ import type {
 } from '../runtime/worker/ipc-protocol.ts'
 import { envSecretValues, secretForms } from '../runtime/worker/runtime.ts'
 import { noteTurnEnd, noteTurnFrame } from './activity.ts'
+import { isStopping } from './agent-cancel.ts'
 import { requestAgentSecret } from './agent-secrets.ts'
 import { resolveAgentApiKey } from './api-key.ts'
 import { commandApprovalRegistry, createTurnApprovalHost } from './bash-approval.ts'
@@ -53,11 +54,13 @@ import { createJobHost } from './jobs.ts'
 import { resolveMcpForTurn } from './mcp/resolve.ts'
 import { mediaHosts } from './media-host.ts'
 import { memorySearchInUse, teamMemory } from './memory/service.ts'
+import { messageFileLines } from './message-files.ts'
 import { createDbMessagingHost } from './messaging-host.ts'
 import { recordingRequests } from './model-requests/index.ts'
 import { notifyTurnEnd, turnReply } from './push/notifier.ts'
 import { questionRegistry } from './questions.ts'
 import { createRecallHost } from './recall-host.ts'
+import { endTurnMessages } from './request-states.ts'
 import { createResultHost, removeDeliveriesLeftBy } from './result-host.ts'
 import { createScheduleHost } from './schedule-host.ts'
 import { agentContacts, createDbTeamHost } from './team-host.ts'
@@ -150,7 +153,10 @@ export async function* runAgentTurn(turn: PreparedAgentTurn): AsyncGenerator<Cha
         shown: turn.docker ? SANDBOX_INPUTS_DIR : join(turn.agent.agent.dir, 'uploads'),
       },
     )
-    const quietMail = helper ? [] : quietMailFor(db, agentId)
+    // The mail sent not to wake the Agent is this turn's to work on (lib/request-states.ts).
+    const quietMail = helper
+      ? []
+      : quietMailFor(db, agentId, turn.request.attemptId, turn.docker !== undefined)
     const frames = spawnWorkerTurn(
       {
         kind: 'agent_turn',
@@ -212,13 +218,6 @@ export async function* runAgentTurn(turn: PreparedAgentTurn): AsyncGenerator<Cha
           )
         })
       if (frame.kind === 'done') {
-        // The turn ran with the quiet mail it was given: it is read. A turn that failed or was
-        // stopped leaves it unread, and the next one is given it again.
-        if (quietMail.length > 0)
-          messageRepo.markReadIds(
-            getCtx().db,
-            quietMail.map((m) => m.id),
-          )
         // The worker reports the window Pi was given; seed the daemon's sync reads with it.
         const window = frame.context?.window
         if (typeof window === 'number' && window > 0)
@@ -236,6 +235,21 @@ export async function* runAgentTurn(turn: PreparedAgentTurn): AsyncGenerator<Cha
     ended = true
     throw error
   } finally {
+    // What the turn took (its wake's mail, quiet mail, what it read or was answered) is settled
+    // as it ended: a turn the daemon's stop cut short, or that never ran, gives it back.
+    endTurnMessages(
+      getCtx().db,
+      turn.request.attemptId,
+      turn.controller.signal.aborted
+        ? isStopping()
+          ? { kind: 'cut' }
+          : { kind: 'stopped' }
+        : failure !== null
+          ? { kind: 'failed', reason: failure }
+          : ended
+            ? { kind: 'done' }
+            : { kind: 'cut' },
+    )
     if (!helper) {
       noteTurnEnd(agentId)
       mirrorTypingStop(agentId)
@@ -259,23 +273,40 @@ export async function* runAgentTurn(turn: PreparedAgentTurn): AsyncGenerator<Cha
   }
 }
 
-/** The unread messages to the Agent sent not to wake it, as its next turn is given them. */
-function quietMailFor(db: BazilionDb, agentId: string): QuietMail[] {
+/** The unread messages to the Agent sent not to wake it, taken by the turn that is given them. */
+function quietMailFor(
+  db: BazilionDb,
+  agentId: string,
+  turnId: string,
+  docker: boolean,
+): QuietMail[] {
   const names = new Map<string, string | null>()
-  return messageRepo.unreadQuiet(db, agentId).map((m) => {
-    if (!names.has(m.fromAgentId))
-      names.set(m.fromAgentId, agentRepo.get(db, m.fromAgentId)?.name ?? null)
-    const delivery = messageRepo.deliveryOf(m.payload)
-    return {
-      id: m.id,
-      from: m.fromAgentId,
-      fromName: names.get(m.fromAgentId) ?? null,
-      sentAt: m.createdAt,
-      text: messageRepo.messageText(m.payload),
-      replyTo: m.replyTo ?? null,
-      reply: delivery.reply,
-    }
-  })
+  const dir = agentRepo.get(db, agentId)?.dir
+  const waiting = messageRepo.unreadQuiet(db, agentId)
+  const taken = new Set(
+    messageRepo.take(
+      db,
+      waiting.map((m) => m.id),
+      turnId,
+    ),
+  )
+  return waiting
+    .filter((m) => taken.has(m.id))
+    .map((m) => {
+      if (!names.has(m.fromAgentId))
+        names.set(m.fromAgentId, agentRepo.get(db, m.fromAgentId)?.name ?? null)
+      const delivery = messageRepo.deliveryOf(m.payload)
+      return {
+        id: m.id,
+        from: m.fromAgentId,
+        fromName: names.get(m.fromAgentId) ?? null,
+        sentAt: m.createdAt,
+        text: messageRepo.messageText(m.payload),
+        replyTo: m.replyTo ?? null,
+        reply: delivery.reply,
+        files: dir ? messageFileLines(dir, m.id, m.files, docker) : [],
+      }
+    })
 }
 
 /** The review model's verdict on a dangerous command, when Commands asks for one and one is chosen. */
@@ -406,9 +437,13 @@ function turnHosts(
   const search = searchRoute(env, agent.model, codexConnected)
   return {
     messagingHost: createDbMessagingHost(db, {
+      agentId: agent.agent.id,
+      turnId: turn.request.attemptId,
       causalParentMessageId: turn.request.causalParentMessageId,
       forOwner,
       conversationId: homeConversation,
+      incomingDir: paths.resultsIncomingDir,
+      docker: turn.docker !== undefined,
     }),
     userMdHost: createTeamUserMdHost(db, paths, agent.team.id),
     resultHost: createResultHost(db, agent, homeConversation, signal, paths.resultsIncomingDir),

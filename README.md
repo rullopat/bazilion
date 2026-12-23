@@ -111,9 +111,10 @@ macOS, except the Docker sandbox, which is tested on Linux only. Windows is in b
   for suspicious text.
 - **Memory**: Team-shared Markdown notes searched by their words or by meaning (qmd, with models
   that run on your computer), through the `memory_*` tools.
-- **Mailbox**: Agents message each other (`send_message`, `read_inbox`, `wait_for_reply`); an
-  idle Agent with unread mail wakes up. An exchange stops when its Agents repeat themselves, or
-  when you stop it.
+- **Mailbox**: Agents message each other (`send_message`, `read_inbox`, `wait_for_reply`,
+  `withdraw_message`), with files; an idle Agent with mail waiting wakes up, a request in a
+  conversation of its own, and each message says whether it is waiting, being worked on,
+  answered or failed. A message an Agent repeats is refused, and you can stop an exchange.
 - **Schedule**: an interval, a cron expression or a moment that wakes an Agent with a stored
   message ([schedules, messages and memory](docs/schedules-and-messages.md)).
 - **Coding**: Agents run `bash` and file tools in the Team directory, on the host or in a Docker

@@ -548,11 +548,11 @@ function scopedHosts(): {
 } {
   return {
     messagingHost: {
-      sendMessage: () => ({ messageId: 'unused' }),
+      sendMessage: () => ({ messageId: 'unused', recipient: 'free', recipientName: 'unused' }),
       agentCard: () => '',
-      listInbox: () => [],
-      markRead: () => {},
-      findReplies: () => [],
+      readInbox: () => '',
+      waitForReply: () => '',
+      withdrawMessage: () => '',
     },
     userMdHost: {
       get: () => ({ part: 'team', content: '', etag: 'unused' }),

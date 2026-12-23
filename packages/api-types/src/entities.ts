@@ -261,6 +261,21 @@ export interface SkillMeta {
   changedAt: Timestamp | null
 }
 
+/**
+ * Where a message between Agents is (BAZ-151), as the daemon keeps it: waiting to be read, being
+ * worked on by the turn that took it, answered, ended without an answer, failed (`stateReason`
+ * says why), withdrawn by its sender, or stopped by the owner. Only `waiting` is unread.
+ */
+export type MessageState =
+  'waiting' | 'working' | 'answered' | 'ended' | 'failed' | 'withdrawn' | 'stopped'
+
+/** A file sent with a message, copied among its recipient's uploads. */
+export interface MessageFile {
+  name: string
+  /** Its size in bytes. */
+  size: number
+}
+
 export interface Message {
   id: string
   fromAgentId: string
@@ -271,6 +286,17 @@ export interface Message {
   payload: string
   createdAt: Timestamp
   readAt: Timestamp | null
+  state: MessageState
+  /** Why it failed; null otherwise. */
+  stateReason: string | null
+  /** When it took its state. */
+  stateAt: Timestamp | null
+  files: MessageFile[]
+  /**
+   * `failed`: Bazilion's word to the sender of `replyTo` that its recipient's turn on it failed,
+   * not something the Agent wrote. Null for every message an Agent sent.
+   */
+  notice: 'failed' | null
 }
 
 /**

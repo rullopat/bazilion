@@ -447,6 +447,56 @@ test("a saved result's bytes leave the database for a file of the home, and noth
   expect(readFileSync(path).includes(bytes)).toBe(false)
 })
 
+test('messages between Agents keep their rows and take the state they were in', () => {
+  const path = join(home, 'bazilion.db')
+  const seed = openDb(path)
+  // A home as 0.98 left it: schema 18.
+  for (const migration of shipped.migrations.slice(0, 18)) seed.raw.exec(migration.sql)
+  seed.raw.exec(`
+    PRAGMA user_version = 18;
+    INSERT INTO teams (id, name, created_at) VALUES ('team', 'Team', 1);
+    INSERT INTO profiles (id, name, default_model, created_at, updated_at)
+      VALUES ('profile', 'Profile', 'lmstudio:test', 1, 1);
+    INSERT INTO agents (id, profile_id, name, status, team_id, created_at) VALUES
+      ('a', 'profile', 'A', 'idle', 'team', 1), ('b', 'profile', 'B', 'idle', 'team', 1);
+    INSERT INTO agent_conversations (id, agent_id, title, created_at, updated_at)
+      VALUES ('conversation', 'a', 'Kept', 1, 1);
+    INSERT INTO messages (id, from_agent_id, to_agent_id, reply_to, causal_chain_id, causal_hop,
+      payload, created_at, read_at, conversation_id) VALUES
+      ('unread', 'a', 'b', NULL, 'unread', 0, '{"text":"later"}', 10, NULL, 'conversation'),
+      ('asked', 'a', 'b', NULL, 'asked', 0, '{"text":"when?"}', 20, 21, 'conversation'),
+      ('answer', 'b', 'a', 'asked', 'asked', 1, '{"text":"Monday"}', 22, 23, NULL),
+      ('read', 'a', 'b', NULL, 'read', 0, '{"text":"fyi"}', 30, 31, NULL),
+      ('cut', 'a', 'b', NULL, 'cut', 0, '{"text":"loop"}', 40, 41, NULL);
+    INSERT INTO agent_loop_break_events (id, causal_chain_id, parent_message_id, from_agent_id,
+      to_agent_id, source_team_id, target_team_id, attempted_hop, max_hops, reason, origin,
+      created_at)
+      VALUES ('stop', 'cut', 'cut', 'a', 'b', 'team', 'team', 0, 0, 'stopped', 'operator', 42);
+  `)
+  seed.close()
+  const db = openDb(path)
+  try {
+    initSchema(db, { copyDir: join(home, 'upgrades') })
+    expect(
+      db.raw
+        .query('SELECT id, state, state_at, read_at, taken_by FROM messages ORDER BY created_at')
+        .all(),
+    ).toEqual([
+      { id: 'unread', state: 'waiting', state_at: 10, read_at: null, taken_by: null },
+      { id: 'asked', state: 'answered', state_at: 21, read_at: 21, taken_by: null },
+      { id: 'answer', state: 'ended', state_at: 23, read_at: 23, taken_by: null },
+      { id: 'read', state: 'ended', state_at: 31, read_at: 31, taken_by: null },
+      { id: 'cut', state: 'stopped', state_at: 41, read_at: 41, taken_by: null },
+    ])
+    // Every conversation there was is one with the owner.
+    expect(
+      db.raw.query('SELECT id, from_agent_id, exchange_id FROM agent_conversations').all(),
+    ).toEqual([{ id: 'conversation', from_agent_id: null, exchange_id: null }])
+  } finally {
+    db.close()
+  }
+})
+
 test("Bazilion's own settings keep their values under their BAZILION_ names", () => {
   const path = join(home, 'bazilion.db')
   writeUnversionedHome(path)

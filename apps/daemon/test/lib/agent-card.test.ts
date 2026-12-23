@@ -35,7 +35,7 @@ function spawn(name: string, teamId = env.teamId, role?: string) {
 }
 
 function cardTool(asker: string) {
-  return createToolRegistry(messagingTools(createDbMessagingHost(env.db), asker))
+  return createToolRegistry(messagingTools(createDbMessagingHost(env.db, { agentId: asker })))
 }
 
 test('a teammate reads the whole ROLE.md and the identity lines, never SOUL.md', async () => {
