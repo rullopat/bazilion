@@ -14,6 +14,11 @@ const unread: Message = {
   payload: JSON.stringify({ text: 'hello' }),
   createdAt: Date.UTC(2026, 7, 1, 10, 0),
   readAt: null,
+  state: 'waiting',
+  stateReason: null,
+  stateAt: Date.UTC(2026, 7, 1, 10, 0),
+  files: [],
+  notice: null,
 }
 
 test('the mailbox lists messages by who sent them, can mark them read and send as another Agent', () => {
@@ -55,7 +60,7 @@ test('a mailbox with nothing unread opens no message', () => {
     createElement(MailboxView, {
       agent: { id: 'agent-1', name: 'Ann' },
       agents: [{ id: 'agent-2', name: 'Bob', status: 'idle' }],
-      messages: [{ ...unread, readAt: Date.UTC(2026, 7, 1, 11, 0) }],
+      messages: [{ ...unread, readAt: Date.UTC(2026, 7, 1, 11, 0), state: 'ended' }],
       loopBreaks: [],
       onChanged: async () => {},
     }),
@@ -85,4 +90,46 @@ test('two Agents with one name are told apart by the start of their id', () => {
       { id: 'agent-3bbbbbbb', name: 'Bob', status: 'idle' },
     ]).map((sender) => sender.label),
   ).toEqual(['Bob (agent-2a)', 'Bob (agent-3b)'])
+})
+
+test('each message says where it is, why a request failed, and the files sent with it', () => {
+  const at = Date.UTC(2026, 7, 1, 12, 0)
+  const html = renderToStaticMarkup(
+    createElement(MailboxView, {
+      agent: { id: 'agent-1', name: 'Ann' },
+      agents: [{ id: 'agent-2', name: 'Bob', status: 'idle' }],
+      messages: [
+        {
+          ...unread,
+          id: 'message-2',
+          state: 'working',
+          files: [{ name: 'notes.md', size: 2048 }],
+        },
+        {
+          ...unread,
+          id: 'message-3',
+          state: 'failed',
+          stateReason: 'the model is busy',
+          readAt: at,
+        },
+        {
+          ...unread,
+          id: 'message-4',
+          replyTo: 'message-9',
+          payload: JSON.stringify({ text: "Bob's turn failed", notice: 'failed' }),
+          notice: 'failed',
+        },
+      ],
+      loopBreaks: [],
+      onChanged: async () => {},
+    }),
+  )
+  expect(html).toContain('Being worked on')
+  expect(html).toContain('notes.md')
+  expect(html).toContain('2.0 KB')
+  expect(html).toContain('Failed')
+  expect(html).toContain('the model is busy')
+  // Bazilion's notice is its own, about a request to Bob.
+  expect(html).toContain('From Bazilion')
+  expect(html).toContain('A request to Bob failed')
 })

@@ -99,6 +99,7 @@ test('an Agent read as a template holds its model, files, skills and repeating s
     ).status,
   ).toBe(200)
   writeFileSync(join(vera.dir, 'SOUL.md'), '# Vera\n\nSells boats.\n')
+  writeFileSync(join(vera.dir, 'ROLE.md'), '## How you work\n\n- Prices in euros.\n')
   writeFileSync(join(vera.dir, 'IDENTITY.md'), '- **Name:** Vera\n')
   skill('research')
   skill('boat-notes', vera)
@@ -136,7 +137,11 @@ test('an Agent read as a template holds its model, files, skills and repeating s
       { name: 'boat-notes', writtenByIt: true },
       { name: 'research', writtenByIt: false },
     ],
-    files: { soul: '# Vera\n\nSells boats.\n', identity: '- **Name:** Vera\n' },
+    files: {
+      soul: '# Vera\n\nSells boats.\n',
+      role: '## How you work\n\n- Prices in euros.\n',
+      identity: '- **Name:** Vera\n',
+    },
     schedules: [
       {
         kind: 'cron',
@@ -421,18 +426,27 @@ test('a role keeps its words in a template, not who added the Agent where, and a
     role: 'Writes the weekly newsletter.',
     addedBy: { id: 'agent-1', name: 'Lead' },
   })
-  const own = readFileSync(join(writer.dir, 'SOUL.md'), 'utf8')
+  // Its rules, under the role, go with it into the template.
+  const rules = '## How you work\n\n- One page at most.\n'
+  const roleFile = join(writer.dir, 'ROLE.md')
+  writeFileSync(roleFile, `${readFileSync(roleFile, 'utf8')}\n${rules}`)
+  const own = readFileSync(roleFile, 'utf8')
   expect(own).toMatch(
     /^# Your role\n\nWrites the weekly newsletter\.\n\nLead \(Agent id agent-1\) added you/,
   )
+  expect(readFileSync(join(writer.dir, 'SOUL.md'), 'utf8')).not.toContain('# Your role')
 
   const draft = (await call<AgentAsTemplate>(`/api/agents/${writer.id}/as-template`)).body
-  const rest = own.slice(own.indexOf('\n---\n'))
-  expect(draft.files.soul).toBe(`# Your role\n\nWrites the weekly newsletter.\n${rest}`)
+  expect(draft.files.role).toBe(`# Your role\n\nWrites the weekly newsletter.\n\n${rules}`)
   core.createProfile(ctx.db, ctx.paths, {
     id: 'writer',
     defaultModel: 'lmstudio:model',
-    templates: { soul: draft.files.soul, identity: draft.files.identity, bootstrap: null },
+    templates: {
+      soul: draft.files.soul,
+      role: draft.files.role,
+      identity: draft.files.identity,
+      bootstrap: null,
+    },
   })
 
   // Without a role, an Agent from it knows the job; with one, the new role is its only one.
@@ -441,6 +455,7 @@ test('a role keeps its words in a template, not who added the Agent where, and a
     name: 'Same',
     teamId: 'desk',
   })
+  expect(readFileSync(join(same.dir, 'ROLE.md'), 'utf8')).toBe(draft.files.role)
   expect(readFileSync(join(same.dir, 'SOUL.md'), 'utf8')).toBe(draft.files.soul)
   const other = core.spawnAgent(ctx.db, ctx.paths, {
     profileId: 'writer',
@@ -448,11 +463,11 @@ test('a role keeps its words in a template, not who added the Agent where, and a
     teamId: 'desk',
     role: 'Writes the release notes.',
   })
-  const soul = readFileSync(join(other.dir, 'SOUL.md'), 'utf8')
-  expect(soul.match(/# Your role/g)).toHaveLength(1)
-  expect(soul).toMatch(
+  const role = readFileSync(join(other.dir, 'ROLE.md'), 'utf8')
+  expect(role.match(/# Your role/g)).toHaveLength(1)
+  expect(role).toMatch(
     /^# Your role\n\nWrites the release notes\.\n\nThe operator added you to the Team Desk on /,
   )
-  expect(soul).not.toContain('newsletter')
-  expect(soul.endsWith(rest.slice('\n---\n'.length))).toBe(true)
+  expect(role).not.toContain('newsletter')
+  expect(role.endsWith(`\n\n${rules}`)).toBe(true)
 })

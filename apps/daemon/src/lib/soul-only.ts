@@ -66,7 +66,7 @@ const isShipped = (file: keyof typeof SHIPPED_DEFAULTS, text: string) =>
  * A file's role block (written when the Agent was given a role) and the rest of it. The block
  * ends with the line saying who added the Agent; a role may hold `---` lines of its own.
  */
-function splitRole(text: string): { role: string | null; rest: string } {
+export function splitRole(text: string): { role: string | null; rest: string } {
   const body = normal(text)
   if (!body.startsWith(ROLE_HEADING)) return { role: null, rest: body }
   let end = body.indexOf(ROLE_SEPARATOR)

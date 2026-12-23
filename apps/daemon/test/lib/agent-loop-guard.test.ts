@@ -35,8 +35,10 @@ function agent(name: string) {
 /** A message sent in a turn the message `after` woke, as the scheduler's turns send them. */
 async function continueFrom(after: string, from: string, to: string, text: string) {
   return (
-    await createDbMessagingHost(env.db, { causalParentMessageId: after }).sendMessage({
-      from,
+    await createDbMessagingHost(env.db, {
+      agentId: from,
+      causalParentMessageId: after,
+    }).sendMessage({
       to,
       payload: JSON.stringify({ text }),
       replyTo: null,
@@ -221,9 +223,17 @@ test('an exchange going on lists its Agents, the turn working on it, and what it
   )
   // A file's time can lag the clock: written just after the message, it may look a little older.
   utimesSync(transcript, new Date(first.createdAt - 5), new Date(first.createdAt - 5))
-  messageRepo.markRead(env.db, first.id)
-  expect(activeExchanges(env.db, env.paths, env.teamId)).toEqual([])
+  // Read by the owner, it is not going on.
+  const told = sendAgentMessage(env.db, {
+    from: a.id,
+    to: b.id,
+    payload: JSON.stringify({ text: 'never mind' }),
+    origin: 'test',
+  })
+  messageRepo.markRead(env.db, told.id)
+  expect(activeExchanges(env.db, env.paths, env.teamId).map((x) => x.id)).toEqual([first.id])
 
+  messageRepo.take(env.db, [first.id], `inbox:${first.id}`)
   noteExchangeTurn(b.id, first.id)
   try {
     expect(activeExchanges(env.db, env.paths, env.teamId)).toEqual([
@@ -234,6 +244,16 @@ test('an exchange going on lists its Agents, the turn working on it, and what it
         startedAt: first.createdAt,
         lastAt: first.createdAt,
         runningAgentIds: [b.id],
+        open: [
+          {
+            id: first.id,
+            fromAgentId: a.id,
+            toAgentId: b.id,
+            state: 'working',
+            replyTo: null,
+            createdAt: first.createdAt,
+          },
+        ],
         used: expect.objectContaining({ calls: 2, totalTokens: 240, cost: 0.75 }),
       },
     ])
@@ -242,6 +262,9 @@ test('an exchange going on lists its Agents, the turn working on it, and what it
   } finally {
     endExchangeTurn(b.id)
   }
+  // Its turn ended: nothing of it is going on.
+  messageRepo.settle(env.db, [first.id], 'ended')
+  expect(activeExchanges(env.db, env.paths, env.teamId)).toEqual([])
 })
 
 test('a woken Agent reads the exchange so far, how it began and its latest messages', async () => {

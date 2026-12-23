@@ -30,15 +30,19 @@ it back. **Move to another Team** keeps its conversations and files and leaves i
 behind. **Delete permanently** removes everything, after asking. A row shows the name an Agent
 gave itself in IDENTITY.md when it differs (`· calls itself Juniper`).
 
-An Agent's SOUL.md and IDENTITY.md open under **Soul and identity** in its side panel, one at a
-time, to read and edit (`bazilion agent file show|set|edit <agent> [SOUL.md|IDENTITY.md]`). The
-Agent reads them at the start of every turn and changes them itself as it learns, so a save from
-the web or `edit` is refused when the Agent changed the file since it was opened, and says so;
-nothing it wrote is lost. `set` replaces the file whatever it holds.
+An Agent's SOUL.md (who it is), ROLE.md (what it does and the rules it keeps) and IDENTITY.md
+(its name and look) open under **Soul and identity** in its side panel, one at a time, to read
+and edit (`bazilion agent file show|set|edit <agent> [SOUL.md|ROLE.md|IDENTITY.md]`). The Agent
+reads them at the start of every turn and changes them itself as it learns, so a save from the web
+or `edit` is refused when the Agent changed the file since it was opened, and says so; nothing it
+wrote is lost. `set` replaces the file whatever it holds. The Agents that can message it read its
+ROLE.md and IDENTITY.md as its card before asking it for something, and those of other Teams only
+the role at the top of ROLE.md; `bazilion agent card <agent>` shows both. Nobody else reads
+SOUL.md.
 
 **Add an Agent** asks for a template, a Team, a name and a model. An Agent whose template has a
 BOOTSTRAP.md starts with a first conversation that asks its name and look and about you. Tell it
-what it is for in a conversation, and ask it to keep that in its SOUL.md so that later
+what it is for in a conversation, and ask it to keep that in its ROLE.md so that later
 conversations start knowing it, or write it there yourself. From the CLI: `bazilion agent spawn --template <template> --name
 Ana`. Names are unique within a Team, whatever their case: adding, renaming or moving an Agent to a
 Team that has one by that name is refused (an Agent added without a name takes its template's,
@@ -66,8 +70,8 @@ A template is what a new Agent starts with. Its page has three cards:
   one takes its id), the default model, the fallback (Setup's, none, or a model), the reasoning
   level, and the skills attached at spawn (all installed skills, or chosen ones). A banner says
   when the default model is not in Chat: Agents spawned from it are refused until it is.
-- **Files**: SOUL.md (who the Agent is and how it works), IDENTITY.md and BOOTSTRAP.md, one at a
-  time. A dot marks a file changed and not saved; **Save** keeps every changed file. A template
+- **Files**: SOUL.md (who the Agent is), ROLE.md (what it does and its rules, empty unless you
+  write it: `--role-file` from the CLI), IDENTITY.md and BOOTSTRAP.md, one at a time. A dot marks a file changed and not saved; **Save** keeps every changed file. A template
   without a BOOTSTRAP.md can add one, starting from the built-in text.
 - **Schedules**: the messages each new Agent gets at set times, as schedules of its own, set by
   you and run in its selected conversation. They repeat (every few minutes, hourly, daily,
@@ -81,7 +85,7 @@ it or a Team template uses it.
 **Save as a template** in an Agent's panel makes a template of the Agent as it is now
 (`bazilion agent-template save <agent> <template>`). A page shows what it takes, to choose and
 change before **Save the template**: the name and an ID no template has, its model, fallback and
-reasoning, the skills attached to it, its SOUL.md and IDENTITY.md, and its repeating schedules,
+reasoning, the skills attached to it, its SOUL.md, ROLE.md and IDENTITY.md, and its repeating schedules,
 each with its message in view and who set it, you or the Agent. A skill the Agent wrote for itself starts unticked: a template that names it
 keeps the Agent from rewriting it ([skills](skills.md)). So does a schedule it set for itself,
 since each Agent spawned from the template gets it as one you set, in your words. A role it was

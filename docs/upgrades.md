@@ -134,6 +134,21 @@ Team's own notes empty, so its Agents are told what they were told before. Every
 keeps its text as its notes. A line that both then hold is said twice to those Agents until you
 or an Agent tidy it; a Team that should not be told About you has a switch for that.
 
+0.99.0 moved what an Agent does out of `SOUL.md` into `ROLE.md`, so that the Agents that work with
+it can read it (`agent_card`) without reading who it is. When the daemon starts and finds an Agent
+or template without a `ROLE.md`, it moves there the two parts Bazilion wrote in `SOUL.md`: the role
+at its top (**Your role**, up to the `---` line after it) and each **How you work** section. The
+rest stays, lessons and tool notes included. A `SOUL.md` that is still a built-in default becomes
+today's; in one you changed, only the default's own lines that said it held the role change. Each
+`SOUL.md` as it was is kept in `upgrades/role-files-<time>/`. A `SOUL.md` that is a link is left
+as it is, with a line in the daemon log, until you replace the link with the file and restart.
+
+0.99.0 also gave each message between Agents a state ([messages between
+Agents](schedules-and-messages.md#messages-between-agents)). Upgrading a home from before it
+gives every message the state its record shows: one unread is waiting, one read is answered when
+a reply to it was sent, stopped when you stopped its exchange, and read otherwise. Every
+conversation from before stays one with you; the next request an Agent gets opens one of its own.
+
 Copies in `upgrades/` stay until you delete them. Backups leave them out, and
 `bazilion uninstall` deletes them with the rest of the home.
 
@@ -156,5 +171,7 @@ A release refuses a home that a later release has already upgraded, and says so.
 What changed in the database since that upgrade is lost; files in the home (conversations,
 memory, Team workspaces) are not touched. Going back before 0.67.0, the Agents keep working with
 their `SOUL.md` alone; to have their old `AGENTS.md` and `TOOLS.md` again, copy them back from
-`upgrades/agent-files-<time>/`, with the `SOUL.md` kept there. Going back before 0.70.0, the
+`upgrades/agent-files-<time>/`, with the `SOUL.md` kept there. Going back before 0.99.0, the
+Agents no longer read their `ROLE.md`: copy each `SOUL.md` back from `upgrades/role-files-<time>/`
+to have their roles and rules again. Going back before 0.70.0, the
 skills Agents wrote since stay in `skills/` as files the earlier release treats as imported.

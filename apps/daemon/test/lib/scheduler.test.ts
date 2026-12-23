@@ -11,7 +11,7 @@ import * as teamPolicyRepo from '../../src/core/repos/teamPolicies.ts'
 import * as triggerDispatchRepo from '../../src/core/repos/triggerDispatches.ts'
 import * as triggerRepo from '../../src/core/repos/triggers.ts'
 import { forgetTurnFailures } from '../../src/core/turn-failures.ts'
-import { registerAgent, unregisterAgent } from '../../src/lib/agent-cancel.ts'
+import { isStopping, registerAgent, unregisterAgent } from '../../src/lib/agent-cancel.ts'
 import { makeTestEnv, type TestEnv } from '../core/helpers.ts'
 import { seedConversationTarget, seedRegisteredConversation } from '../fixtures/conversation.ts'
 
@@ -25,6 +25,7 @@ interface TurnPlan {
 
 interface PreparedTurnInput {
   agentId: string
+  attemptId: string
   message: string
   conversationId: string
   claim?: { controller: AbortController }
@@ -34,6 +35,7 @@ interface PreparedTurnInput {
 describe('scheduler', () => {
   let env: TestEnv
   let scheduler: typeof import('../../src/lib/scheduler.ts')
+  let requestStates: typeof import('../../src/lib/request-states.ts')
   let targets: string[]
   let turnPlans: TurnPlan[]
   let turnCalls: Array<{ agentId: string; message: string }>
@@ -94,12 +96,25 @@ describe('scheduler', () => {
             for (const frame of plan.frames ?? []) yield frame
             if (plan.error) throw plan.error
           } finally {
+            // As the real turn settles what it took.
+            requestStates.endTurnMessages(
+              env.db,
+              turn.attemptId,
+              turn.claim?.controller.signal.aborted
+                ? isStopping()
+                  ? { kind: 'cut' }
+                  : { kind: 'stopped' }
+                : plan.error
+                  ? { kind: 'failed', reason: plan.error.message }
+                  : { kind: 'done' },
+            )
             unregisterAgent(turn.agentId)
           }
         })()
       },
     }))
     scheduler = await import('../../src/lib/scheduler.ts')
+    requestStates = await import('../../src/lib/request-states.ts')
     scheduler._resetSchedulerForTest()
   })
 
@@ -161,7 +176,7 @@ describe('scheduler', () => {
     })
   })
 
-  test('inbox turn targets its exact conversation', async () => {
+  test('a request opens a conversation of its own, where the rest of its exchange goes', async () => {
     agentRepo.insert(env.db, {
       id: 'a2',
       profileId: 'p',
@@ -171,18 +186,41 @@ describe('scheduler', () => {
       status: 'idle',
       teamId: env.teamId,
     })
+    const selected = conversations.selectedId(env.db, 'a1')
     const message = messageRepo.send(env.db, {
       from: 'a2',
       to: 'a1',
-      payload: JSON.stringify({ text: 'inbox task' }),
+      payload: JSON.stringify({ text: 'inbox task\nwith the details below' }),
     })
-    const selected = conversations.selectedId(env.db, 'a1')
     await scheduler._tickOnce()
-    expect(targets).toEqual([selected])
-    expect(messageRepo.get(env.db, message.id)?.readAt).not.toBeNull()
+    const opened = targets[0] ?? ''
+    expect(opened).not.toBe(selected)
+    expect(conversations.get(env.db, 'a1', opened)).toMatchObject({
+      title: 'From Sender: inbox task',
+      fromAgentId: 'a2',
+      exchangeId: message.causalChainId,
+    })
+    // The owner's chat stays where they left it; the request was worked on and ended.
+    expect(conversations.selectedId(env.db, 'a1')).toBe(selected)
+    expect(messageRepo.get(env.db, message.id)?.state).toBe('ended')
+
+    // The next message of that exchange goes there too; a new request opens another.
+    messageRepo.send(env.db, {
+      from: 'a2',
+      to: 'a1',
+      payload: JSON.stringify({ text: 'one more thing' }),
+      causalChainId: message.causalChainId,
+      causalHop: 2,
+    })
+    await scheduler._tickOnce()
+    expect(targets[1]).toBe(opened)
+    messageRepo.send(env.db, { from: 'a2', to: 'a1', payload: JSON.stringify({ text: 'new' }) })
+    await scheduler._tickOnce()
+    expect(targets[2]).not.toBe(opened)
+    expect(targets[2]).not.toBe(selected)
   })
 
-  test('a reply is handled in the conversation its question was sent from, the rest in the selected one', async () => {
+  test('a reply is handled in the conversation its question was sent from, a request in its own', async () => {
     agentRepo.insert(env.db, {
       id: 'a2',
       profileId: 'p',
@@ -219,15 +257,16 @@ describe('scheduler', () => {
       replyTo: cuts,
       payload: JSON.stringify({ text: 'Cuts reviewed.' }),
     })
-    // Oldest first, one conversation's mail per turn: the request in the selected conversation...
+    // Oldest first, one conversation's mail per turn: the request in a conversation of its own...
     await scheduler._tickOnce()
-    expect(targets).toEqual([later.id])
+    const own = targets[0] ?? ''
+    expect([later.id, asking]).not.toContain(own)
     expect(turnCalls[0]?.message).toContain('Can you check the logo?')
     expect(turnCalls[0]?.message).not.toContain('Cuts reviewed.')
     expect(messageRepo.get(env.db, reply.id)?.readAt).toBeNull()
     // ...then the reply, where the question was asked; what the owner has open stays open.
     await scheduler._tickOnce()
-    expect(targets).toEqual([later.id, asking])
+    expect(targets).toEqual([own, asking])
     expect(turnCalls[1]?.message).toContain('Cuts reviewed.')
     expect(messageRepo.get(env.db, request.id)?.readAt).not.toBeNull()
     expect(conversations.selectedId(env.db, 'a1')).toBe(later.id)
@@ -256,7 +295,7 @@ describe('scheduler', () => {
     expect(turnCalls.at(-1)?.message).toContain('Chosen.')
   })
 
-  test('mail that does not wake the Agent chooses no conversation; a reply asked from the open one joins it', async () => {
+  test('mail that does not wake the Agent is left to its next turn; what wakes it goes where it belongs', async () => {
     agentRepo.insert(env.db, {
       id: 'a2',
       profileId: 'p',
@@ -291,26 +330,23 @@ describe('scheduler', () => {
       payload: JSON.stringify({ text: 'Cuts reviewed.' }),
     })
     expect(messageRepo.unreadQuietCount(env.db, 'a1')).toBe(1)
-    // Asked from the conversation that is open: the reply, the request and the quiet message
-    // that came before them are one turn there.
+    // The request in a conversation of its own, the reply where it was asked: two turns. Neither
+    // takes the quiet message, which is the next turn's quiet mail, never told to answer it.
     await scheduler._tickOnce()
-    expect(targets).toEqual([open])
-    expect(turnCalls).toHaveLength(1)
+    await scheduler._tickOnce()
+    expect(targets).toHaveLength(2)
+    expect(targets[1]).toBe(open)
     expect(turnCalls[0]?.message).toContain('Can you check the logo?')
-    expect(turnCalls[0]?.message).toContain('Cuts reviewed.')
-    for (const message of [quiet, request, reply]) {
+    expect(turnCalls[1]?.message).toContain('Cuts reviewed.')
+    for (const call of turnCalls) expect(call.message).not.toContain('FYI: the API moved')
+    for (const message of [request, reply]) {
       expect(messageRepo.get(env.db, message.id)?.readAt).not.toBeNull()
     }
+    expect(messageRepo.get(env.db, quiet.id)?.state).toBe('waiting')
 
     // Alone, a quiet message starts nothing; it waits to be read.
-    const alone = messageRepo.send(env.db, {
-      from: 'a2',
-      to: 'a1',
-      payload: JSON.stringify({ text: 'FYI: lunch moved', wake: false }),
-    })
     await scheduler._tickOnce()
-    expect(turnCalls).toHaveLength(1)
-    expect(messageRepo.get(env.db, alone.id)?.readAt).toBeNull()
+    expect(turnCalls).toHaveLength(2)
     expect(messageRepo.nextInboxConversation(env.db, 'a1')).toBeUndefined()
   })
 
@@ -397,17 +433,39 @@ describe('scheduler', () => {
     expect(wake).toContain('`deliver_file` each file it names')
     expect(wake).not.toContain('You MUST reply')
 
-    // Beside a new message, which must still be answered, the reply is "the other" one.
+    // Beside a new message of the same exchange, which must still be answered, the reply is "the
+    // other" one: asked from the exchange's conversation, both are handled there.
+    const exchange = seedConversationTarget(
+      join(env.paths.agentDir('a1'), 'sessions'),
+      env.paths.home,
+    )
+    conversations.create(env.db, 'a1', exchange.id, undefined, {
+      select: false,
+      from: { agentId: 'a2', exchangeId: 'exchange-k' },
+    })
+    const askedThere = messageRepo.send(env.db, {
+      from: 'a1',
+      to: 'a2',
+      payload: JSON.stringify({ text: 'Fix the last frame.' }),
+      conversationId: exchange.id,
+      causalChainId: 'exchange-k',
+      causalHop: 1,
+    })
+    messageRepo.markRead(env.db, askedThere.id)
     messageRepo.send(env.db, {
       from: 'a2',
       to: 'a1',
-      replyTo: asked.id,
+      replyTo: askedThere.id,
       payload: JSON.stringify({ text: 'One more frame fixed.' }),
+      causalChainId: 'exchange-k',
+      causalHop: 2,
     })
     messageRepo.send(env.db, {
       from: 'a2',
       to: 'a1',
       payload: JSON.stringify({ text: 'Which CTA for the Polish cut?' }),
+      causalChainId: 'exchange-k',
+      causalHop: 2,
     })
     await scheduler._tickOnce()
     const mixed = turnCalls.at(-1)?.message ?? ''
@@ -437,6 +495,7 @@ describe('scheduler', () => {
     expect(alone).toContain('do not send its sender anything back')
     expect(alone).not.toContain('You MUST reply')
 
+    // Two messages of one exchange: one wake, in its conversation.
     const asked = messageRepo.send(env.db, {
       from: 'a2',
       to: 'a1',
@@ -446,12 +505,69 @@ describe('scheduler', () => {
       from: 'a2',
       to: 'a1',
       payload: JSON.stringify({ text: 'FYI: the brief is moved to Monday.', reply: false }),
+      causalChainId: asked.causalChainId,
+      causalHop: 1,
     })
     await scheduler._tickOnce()
     const mixed = turnCalls.at(-1)?.message ?? ''
     expect(mixed).toContain(`--- from Trip Planner (a2) (message ${asked.id}) ---`)
     expect(mixed).toContain('You MUST reply to the 1 new message above')
     expect(mixed).toContain('No reply was asked for the message marked "no reply asked"')
+  })
+
+  test('a request whose turn fails tells its sender, in the conversation it asked from', async () => {
+    agentRepo.insert(env.db, {
+      id: 'a2',
+      profileId: 'p',
+      name: 'Producer',
+      modelOverride: null,
+      reasoningLevel: 'medium',
+      status: 'idle',
+      teamId: env.teamId,
+    })
+    seedRegisteredConversation(env.db, env.paths, 'a2')
+    const asking = seedRegisteredConversation(env.db, env.paths, 'a1').id
+    const request = messageRepo.send(env.db, {
+      from: 'a1',
+      to: 'a2',
+      payload: JSON.stringify({ text: 'Cut the video to a minute.' }),
+      conversationId: asking,
+    })
+    // What a2 was told only to know fails with it, and waits for a2's next turn instead.
+    const fyi = messageRepo.send(env.db, {
+      from: 'a1',
+      to: 'a2',
+      payload: JSON.stringify({ text: 'FYI', wake: false }),
+    })
+    // As the turn's quiet mail: taken by the turn the request wakes.
+    messageRepo.take(env.db, [fyi.id], `inbox:${request.id}`)
+    turnPlans.push({ error: new Error('the model is busy') })
+    await scheduler._tickOnce()
+    expect(turnCalls[0]?.agentId).toBe('a2')
+    expect(messageRepo.get(env.db, request.id)).toMatchObject({
+      state: 'failed',
+      stateReason: 'the model is busy',
+    })
+    expect(messageRepo.get(env.db, fyi.id)?.state).toBe('waiting')
+    // a1 wakes where it asked, told by Bazilion, not by Producer.
+    await scheduler._tickOnce()
+    expect(turnCalls[1]?.agentId).toBe('a1')
+    expect(targets[1]).toBe(asking)
+    expect(turnCalls[1]?.message).toMatch(
+      new RegExp(`--- from Bazilion \\(message \\S+, notice about ${request.id}\\) ---`),
+    )
+    expect(turnCalls[1]?.message).toContain("Producer's turn on your message failed:")
+    expect(turnCalls[1]?.message).toContain('tell them in a line what failed')
+    expect(turnCalls[1]?.message).not.toContain('You MUST reply')
+    // The notice answers nothing: the request stays failed.
+    expect(messageRepo.get(env.db, request.id)?.state).toBe('failed')
+  })
+
+  test('a start gives back what the previous daemon was working on', () => {
+    const message = messageRepo.send(env.db, { from: 'a1', to: 'a1', payload: 'x' })
+    messageRepo.take(env.db, [message.id], 'inbox:gone')
+    expect(messageRepo.releaseAllWorking(env.db)).toBe(1)
+    expect(messageRepo.get(env.db, message.id)).toMatchObject({ state: 'waiting', readAt: null })
   })
 
   test('an Agent that can only answer its sender is told its reply is the one message it has', async () => {

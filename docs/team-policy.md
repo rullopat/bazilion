@@ -81,14 +81,15 @@ exchange has no length limit: it lasts as long as its Agents have work to hand e
 - **The Agents see it.** A woken Agent reads the exchange so far after its new messages: how it
   began, and the latest messages. It is told to keep it going only while that moves the first
   request forward, and otherwise to stop writing and tell you where it stands.
-- **Going round in circles stops it.** A message its sender already sent the same Agent in the
+- **Going round in circles is refused.** A message its sender already sent the same Agent in the
   exchange (the same words, whatever the case, punctuation and spacing) is not delivered. The
   sender is told so, and to say where the work stands; Attention shows it, and the Agents'
-  mailboxes list it under **Stopped exchanges**.
+  mailboxes list it under **Stopped exchanges**. The rest of the exchange goes on.
 - **You can stop it.** While an exchange goes on, the Connections tab shows it under **Going on
-  now**: its Agents, how many messages since when, what the turns it woke used, and **Stop**.
-  Stopping it stops the turns it woke, leaves its unread messages unread by anyone, and refuses
-  any further message in it.
+  now**: its Agents, each message still open in it (a request waiting for its recipient or being
+  worked on, an answer waiting), how many messages since when, what the turns it woke used, and
+  **Stop**. Stopping it stops the turns it woke, marks its open messages stopped, which nobody
+  reads then, and refuses any further message in it.
 
 A message can ask for **no reply**: the sender sets `reply: false` when the recipient should have
 it now with nothing to answer, such as something you asked to be passed on while you write to that

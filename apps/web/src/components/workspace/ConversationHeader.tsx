@@ -23,6 +23,7 @@ import {
   ChevronDown,
   GitCommitVertical,
   History,
+  Inbox,
   MessageSquare,
   Pencil,
   Plus,
@@ -449,7 +450,15 @@ const ConversationItem = memo(
           className={reading ? 'bg-accent/70 text-accent-foreground' : ''}
         >
           <span className="min-w-0 flex-1">
-            <span className="block truncate font-medium">{conversation.title}</span>
+            <span className="flex min-w-0 items-center gap-1.5 font-medium">
+              {conversation.fromAgentId && (
+                <>
+                  <Inbox className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+                  <span className="sr-only">Opened by a request from an Agent: </span>
+                </>
+              )}
+              <span className="truncate">{conversation.title}</span>
+            </span>
             {used && (
               <span className="block truncate text-xs text-muted-foreground">
                 {usageSummary(used)}

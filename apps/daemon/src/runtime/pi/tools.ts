@@ -181,7 +181,7 @@ export function createBazilionCustomTools(opts: BazilionCustomToolsOpts): ToolDe
     ...(opts.xSearchHost ? [xSearchTool(opts.xSearchHost)] : []),
   ]
   if (opts.messagingHost) {
-    handlers.push(...messagingTools(opts.messagingHost, opts.agent.agent.id))
+    handlers.push(...messagingTools(opts.messagingHost, opts.deliveryFiles))
   }
   if (opts.userMdHost) {
     handlers.push(

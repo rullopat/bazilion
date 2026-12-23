@@ -82,10 +82,12 @@ test('PUT /api/profiles/:id/files/:file edits SOUL.md post-creation', async () =
   expect(soul).toBe('# edited post-creation\nnew rules')
 })
 
-test('profile create --soul-file and --skip-bootstrap write custom templates', async () => {
+test('profile create --soul-file, --role-file and --skip-bootstrap write custom templates', async () => {
   const scratch = mkdtempSync(join(tmpdir(), 'bazilion-tmpl-'))
   const soulPath = join(scratch, 'soul.md')
   writeFileSync(soulPath, '# custom soul\nmake it yours')
+  const rolePath = join(scratch, 'role.md')
+  writeFileSync(rolePath, '# Your role\n\nWaters the plants.\n')
   try {
     const r = await server.cli([
       'agent-template',
@@ -95,17 +97,23 @@ test('profile create --soul-file and --skip-bootstrap write custom templates', a
       'anthropic:claude-opus-4-6',
       '--soul-file',
       soulPath,
+      '--role-file',
+      rolePath,
       '--skip-bootstrap',
     ])
     expect(r.exitCode).toBe(0)
 
     const soul = readFileSync(join(server.home, 'profiles', 'custom-tmpl', 'SOUL.md'), 'utf8')
     expect(soul).toBe('# custom soul\nmake it yours')
+    expect(readFileSync(join(server.home, 'profiles', 'custom-tmpl', 'ROLE.md'), 'utf8')).toBe(
+      '# Your role\n\nWaters the plants.\n',
+    )
 
     const show = await server.cli(['agent-template', 'show', 'custom-tmpl'])
     expect(show.stdout).toContain('bootstrap: no')
     expect(readdirSync(join(server.home, 'profiles', 'custom-tmpl')).sort()).toEqual([
       'IDENTITY.md',
+      'ROLE.md',
       'SOUL.md',
     ])
   } finally {

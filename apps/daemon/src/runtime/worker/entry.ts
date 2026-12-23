@@ -114,11 +114,10 @@ async function openAgentTurn(
     messagingHost: served.has('messagingHost')
       ? {
           sendMessage: (args) => call('sendMessage', args),
-          listInbox: (agentId, { unreadOnly }) => call('listInbox', { agentId, unreadOnly }),
-          markRead: async (messageId) => {
-            await call('markRead', { messageId })
-          },
-          findReplies: (agentId, replyTo) => call('findReplies', { agentId, replyTo }),
+          agentCard: (args) => call('agentCard', args),
+          readInbox: (args) => call('readInbox', args),
+          waitForReply: (args) => call('waitForReply', args),
+          withdrawMessage: (args) => call('withdrawMessage', args),
         }
       : undefined,
     userMdHost: served.has('userMdHost')

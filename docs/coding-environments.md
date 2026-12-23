@@ -19,7 +19,7 @@ there.
 A file is used when it is a regular file of at most 128 KiB whose real path stays inside the Team
 workspace; a link to another workspace file (such as `AGENTS.md -> CLAUDE.md`) is fine. Anything
 else is skipped with a line in the daemon log, never an error. The Agent's own documents (its
-`SOUL.md` and `IDENTITY.md`) are separate and labelled Agent instructions. Pi's own discovery of
+`ROLE.md`, `SOUL.md` and `IDENTITY.md`) are separate and labelled Agent instructions. Pi's own discovery of
 extensions, skills, context files, prompt templates and prompt files stays off, so a repository's
 `.pi/` runs nothing and changes nothing an Agent is told.
 

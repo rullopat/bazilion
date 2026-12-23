@@ -57,15 +57,18 @@ test('spawnAgent creates dir, copies templates, inserts row, attaches default sk
   expect(agentRepo.listAttachedSkills(env.db, agent.id)).toEqual(['skill-a'])
 })
 
-test('a fresh spawn from a default-template profile has its three home files', () => {
+test('a fresh spawn from a default-template profile has its four home files', () => {
   seedProfile() // no template overrides → default-on set
   const agent = spawn({ name: 'five' })
-  for (const file of ['SOUL.md', 'IDENTITY.md', 'BOOTSTRAP.md']) {
+  for (const file of ['SOUL.md', 'ROLE.md', 'IDENTITY.md', 'BOOTSTRAP.md']) {
     expect(existsSync(join(agent.dir, file))).toBe(true)
   }
+  // What it does is what it is given, never default text.
+  expect(readFileSync(join(agent.dir, 'ROLE.md'), 'utf8')).toBe('')
   expect(readdirSync(agent.dir).sort()).toEqual([
     'BOOTSTRAP.md',
     'IDENTITY.md',
+    'ROLE.md',
     'SOUL.md',
     'sessions',
   ])

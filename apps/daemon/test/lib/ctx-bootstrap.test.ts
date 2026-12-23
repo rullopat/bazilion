@@ -51,13 +51,18 @@ test('the seed is never refused for its name: with another Team called Default, 
   expect(result?.profile.id).toBe('default')
 })
 
-test('the seeded default profile ships SOUL.md, IDENTITY.md and BOOTSTRAP.md', () => {
+test('the seeded default profile ships SOUL.md, ROLE.md, IDENTITY.md and BOOTSTRAP.md', () => {
   providerStateRepo.setEnabled(env.db, 'anthropic', true)
   providerModelRepo.replace(env.db, 'anthropic', ['claude-opus-4-6'])
   const result = ensureSetupSeeded(env.db, env.paths)
   const dir = result?.profile.dir
   expect(dir).toBeTruthy()
-  expect(readdirSync(dir as string).sort()).toEqual(['BOOTSTRAP.md', 'IDENTITY.md', 'SOUL.md'])
+  expect(readdirSync(dir as string).sort()).toEqual([
+    'BOOTSTRAP.md',
+    'IDENTITY.md',
+    'ROLE.md',
+    'SOUL.md',
+  ])
 })
 
 test("the seeded default team's USER.md starts empty", () => {

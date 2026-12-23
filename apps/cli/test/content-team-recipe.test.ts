@@ -18,8 +18,8 @@ const document = JSON.parse(readFileSync(templatePath, 'utf8')) as {
   slots: Array<{ agentTemplate: string; agentName: string }>
   edges: unknown[]
 }
-/** A role's SOUL.md, as the README's install loop puts it together: role, operating rules, tools. */
-const soulOf = (role: (typeof roles)[number]) =>
+/** A role's ROLE.md, as the README's install loop puts it together: role, operating rules, tools. */
+const roleOf = (role: (typeof roles)[number]) =>
   [
     join(recipe, 'profiles', `${role}.md`),
     join(recipe, 'operating-rules.md'),
@@ -74,8 +74,8 @@ beforeAll(async () => {
   expect(imported.exitCode, imported.stderr).toBe(0)
   expect(imported.stdout).toContain('content-preparation')
   for (const role of roles) {
-    const soulFile = join(scratch, `${role}.md`)
-    writeFileSync(soulFile, soulOf(role))
+    const roleFile = join(scratch, `${role}.md`)
+    writeFileSync(roleFile, roleOf(role))
     const created = await server.cli([
       'agent-template',
       'create',
@@ -87,8 +87,8 @@ beforeAll(async () => {
       '--skills',
       'content-preparation',
       '--skip-bootstrap',
-      '--soul-file',
-      soulFile,
+      '--role-file',
+      roleFile,
     ])
     expect(created.exitCode, created.stderr).toBe(0)
   }
@@ -132,7 +132,8 @@ test('the recipe spawns a restricted Team with exact role documents and selected
     const agent = member(first, role)
     expect(agent.teamId).toBe('content-first')
     expect(agent.modelOverride).toBeNull()
-    expect(readFileSync(join(agent.dir, 'SOUL.md'), 'utf8')).toBe(soulOf(role))
+    expect(readFileSync(join(agent.dir, 'ROLE.md'), 'utf8')).toBe(roleOf(role))
+    expect(readFileSync(join(agent.dir, 'SOUL.md'), 'utf8')).toMatch(/^# SOUL\.md/)
     expect(existsSync(join(agent.dir, 'BOOTSTRAP.md'))).toBe(false)
     const skills = await api<ResolvedSkillsResponse>(`/api/agents/${agent.id}/skills`)
     expect(skills.missing).toEqual([])

@@ -230,10 +230,11 @@ describe('agent_create', () => {
     const agent = agentRepo.get(env.db, created.id)
     expect(agent?.teamId).toBe(env.teamId)
     expect(agent?.modelOverride).toBeNull()
-    const soul = readFileSync(join(agent?.dir ?? '', 'SOUL.md'), 'utf8')
-    expect(soul).toMatch(/^# Your role\n\nFind the best route\.\n/)
-    expect(soul).toContain(`Trip Planner (Agent id ${planner}) added you`)
-    expect(soul).toContain('\n---\n\n# SOUL.md')
+    const role = readFileSync(join(agent?.dir ?? '', 'ROLE.md'), 'utf8')
+    expect(role).toMatch(/^# Your role\n\nFind the best route\.\n/)
+    expect(role).toContain(`Trip Planner (Agent id ${planner}) added you`)
+    // Who it is stays the template's, without the role.
+    expect(readFileSync(join(agent?.dir ?? '', 'SOUL.md'), 'utf8')).toMatch(/^# SOUL\.md/)
     expect(existsSync(join(agent?.dir ?? '', 'BOOTSTRAP.md'))).toBe(false)
   })
 

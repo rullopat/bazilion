@@ -15,9 +15,9 @@ import type { ToolHandler } from './types.ts'
 // Files the agent may read/write in its private home directory.
 // BOOTSTRAP.md is readable but not writable — its lifecycle belongs to
 // the `bootstrap_done` tool, not `home_write`.
-const HOME_FILES_READABLE = ['IDENTITY.md', 'SOUL.md', 'BOOTSTRAP.md'] as const
+const HOME_FILES_READABLE = ['IDENTITY.md', 'SOUL.md', 'ROLE.md', 'BOOTSTRAP.md'] as const
 
-const HOME_FILES_WRITABLE = ['IDENTITY.md', 'SOUL.md'] as const
+const HOME_FILES_WRITABLE = ['IDENTITY.md', 'SOUL.md', 'ROLE.md'] as const
 
 export function homeTools(agentDir: string): ToolHandler[] {
   const homeRoot = resolvePrivateHomeRoot(agentDir)
@@ -29,7 +29,7 @@ export function homeTools(agentDir: string): ToolHandler[] {
       def: {
         name: 'home_read',
         description:
-          'Read one of your own home files — your identity, soul, or behaviour rules. These files are private to you and are also injected into your system prompt; read them when you need to quote exact wording or check current state.',
+          'Read one of your own home files: SOUL.md (who you are), ROLE.md (what you do and the rules you keep) or IDENTITY.md (your name and look). They are also in your instructions; read one when you need its exact wording or current state.',
         parameters: {
           type: 'object',
           properties: {
@@ -47,6 +47,10 @@ export function homeTools(agentDir: string): ToolHandler[] {
         try {
           return readRegularFileNoFollow(path)
         } catch (err) {
+          // A home made before 0.99.0 that could not be given one has no ROLE.md: it says nothing.
+          if (file === 'ROLE.md' && (err as NodeJS.ErrnoException).code === 'ENOENT') {
+            return '(ROLE.md is empty)'
+          }
           const msg = err instanceof Error ? err.message : String(err)
           throw new Error(`home_read: could not read ${file}: ${msg}`)
         }
@@ -55,7 +59,7 @@ export function homeTools(agentDir: string): ToolHandler[] {
     {
       def: {
         name: 'home_write',
-        description: `Overwrite one of your own home files. Use this to update your name, personality, persistent self-definition, or the rules you keep about how you work (in SOUL.md). It replaces the whole file: read it first and keep everything you are not changing; to change one passage or add a rule, \`home_edit\` is safer. Do NOT use this for work output (use \`write\` / \`edit\` — those land in your team's shared directory) or for facts you want to remember (use \`memory_write\`).${firstRun ? ' BOOTSTRAP.md is not writable here; call `bootstrap_done` to retire it.' : ''}`,
+        description: `Overwrite one of your own home files. Use this to update your name, personality, persistent self-definition (SOUL.md), or what you do and the rules you keep about how you work (ROLE.md). It replaces the whole file: read it first and keep everything you are not changing; to change one passage or add a rule, \`home_edit\` is safer. Do NOT use this for work output (use \`write\` / \`edit\` — those land in your team's shared directory) or for facts you want to remember (use \`memory_write\`).${firstRun ? ' BOOTSTRAP.md is not writable here; call `bootstrap_done` to retire it.' : ''}`,
         parameters: {
           type: 'object',
           properties: {
@@ -81,7 +85,7 @@ export function homeTools(agentDir: string): ToolHandler[] {
       def: {
         name: 'home_edit',
         description:
-          'Change one passage of one of your own home files, keeping the rest as it is: `old_text` must appear exactly once and becomes `new_text` (empty removes it). With `old_text` empty, `new_text` is added at the end of the file. Use it to add, change or remove a rule under `## How you work` in SOUL.md, or one line of IDENTITY.md.',
+          'Change one passage of one of your own home files, keeping the rest as it is: `old_text` must appear exactly once and becomes `new_text` (empty removes it). With `old_text` empty, `new_text` is added at the end of the file. Use it to add, change or remove a rule under `## How you work` in ROLE.md, or one line of IDENTITY.md.',
         parameters: {
           type: 'object',
           properties: {
@@ -109,8 +113,11 @@ export function homeTools(agentDir: string): ToolHandler[] {
         try {
           current = readRegularFileNoFollow(path)
         } catch (err) {
-          const msg = err instanceof Error ? err.message : String(err)
-          throw new Error(`home_edit: could not read ${file}: ${msg}`)
+          if ((err as NodeJS.ErrnoException).code !== 'ENOENT') {
+            const msg = err instanceof Error ? err.message : String(err)
+            throw new Error(`home_edit: could not read ${file}: ${msg}`)
+          }
+          current = ''
         }
         let next: string
         if (!oldText) {

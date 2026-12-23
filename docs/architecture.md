@@ -46,7 +46,8 @@ helpers (pidfile, schema), and CLI tests reach into the daemon for setup.
   auth.json                   # bootstrap token; the CLI's remote target after `bazilion login`
   daemon.pid                  # PID of the running daemon
   daemon.port                 # its port: the CLI sends its token there, and nowhere else
-  agents/<id>/                # SOUL.md IDENTITY.md [BOOTSTRAP.md], sessions/, uploads/, [requests/]
+  agents/<id>/                # SOUL.md ROLE.md IDENTITY.md [BOOTSTRAP.md], sessions/, uploads/,
+                              # [requests/]
   teams/<slug>/               # Team workspace (a directory, or a symlink to a project)
   memory/<team>/              # a Team's memory notes; memory/.index.sqlite searches them all
   models/                     # the models memory search by meaning runs on, downloaded once

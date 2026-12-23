@@ -17,7 +17,7 @@ that would break any of it waits for 2.0, whose notes list each break and how to
   to set: `BAZILION_HOME`, `BAZILION_SERVER`, `BAZILION_TOKEN`, `BAZILION_HOST`, `BAZILION_PORT`,
   `BAZILION_DAEMON_HOST`, `BAZILION_DAEMON_PORT`, and the installer's `BAZILION_VERSION` and
   `BAZILION_NO_OPEN`.
-- **What Agents read and write.** `SOUL.md`, `IDENTITY.md`, skills (`SKILL.md`), a Team's folder
+- **What Agents read and write.** `SOUL.md`, `ROLE.md`, `IDENTITY.md`, skills (`SKILL.md`), a Team's folder
   and its memory notes, and About you.
 - **Backups.** An archive made by a release restores with any later 1.x release
   ([backup](backup.md)).

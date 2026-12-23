@@ -4,7 +4,7 @@ import type { ListTeamMessagesResponse, Message } from '@bazilion/api-types'
 import { ArrowRight } from 'lucide-react'
 import { shortTime, useTurnsEnded } from '../../lib/activity'
 import { api } from '../../lib/api'
-import { messageText } from '../../lib/messages'
+import { messageState, messageText } from '../../lib/messages'
 import { type Resource, useHydrated, useResource } from '../../lib/use-resource'
 import { AgentAvatar } from '../AgentAvatar'
 import { useWorkspace } from '../workspace/context'
@@ -59,9 +59,17 @@ export function TeamThread({
                   <span className="min-w-0 truncate font-semibold text-foreground">
                     {name(message.toAgentId)}
                   </span>
-                  {message.readAt === null && (
-                    <span className="shrink-0 rounded-full bg-warning/15 px-1.5 text-xs font-semibold text-warning">
-                      unread
+                  {message.state !== 'ended' && (
+                    <span
+                      className={`shrink-0 rounded-full px-1.5 text-xs font-semibold ${
+                        messageState(message).tone === 'warning'
+                          ? 'bg-warning/15 text-warning'
+                          : messageState(message).tone === 'success'
+                            ? 'bg-success/15 text-success'
+                            : 'bg-muted text-muted-foreground'
+                      }`}
+                    >
+                      {messageState(message).label.toLowerCase()}
                     </span>
                   )}
                   {hydrated && (

@@ -109,9 +109,10 @@ After them Pi adds the project instructions, the model's name, the working direc
 
 1. An opening of a few lines, the same for every Agent: it is an Agent in Bazilion, and what
    follows says who it is.
-   **Agent instructions**: the Agent's `SOUL.md` (who it is and how it works: its role, when it
-   was given one, its personality, boundaries and rules) and `IDENTITY.md` (its name and look),
-   copied from its Profile at spawn. Once the first-run ritual is over, what nobody filled in of
+   **Agent instructions**: the Agent's `ROLE.md` (what it does: its role, when it was given one,
+   and the rules it keeps; left out while empty), `SOUL.md` (who it is: its personality, voice and
+   boundaries) and `IDENTITY.md` (its name and look), copied from its Profile at spawn. Once the
+   first-run ritual is over, what nobody filled in of
    `IDENTITY.md` is left out: the fields still at their placeholders, the template's words on
    filling them in, and the whole file when nothing is left (`filledIdentity` in
    `core/profile/identity.ts`). **Agent Home** (3) names the fields it can hold.
@@ -121,7 +122,8 @@ After them Pi adds the project instructions, the model's name, the working direc
    work instead, since nobody is there to answer. Once the file is gone, nothing in the prompt or
    the tools speaks of it.
 3. **Agent Home**: what the private home is for, `home_*` versus `memory_write`, and that a rule
-   you give about how the Agent works goes in its SOUL.md under **How you work**.
+   you give about how the Agent works goes in its ROLE.md under **How you work**, and that the
+   Agents it can message read ROLE.md and IDENTITY.md as its card, never SOUL.md.
    **Time**: each message starts with when it was sent (section 4), on this computer's clock,
    whose zone it names; replies do not start with a time.
    **Telegram**, for an Agent with a topic: its replies are read there too, so keep them short and
@@ -141,7 +143,7 @@ After them Pi adds the project instructions, the model's name, the working direc
    or neither, plus the Agents of other Teams it may reach or only answer
    (`lib/team-host.ts:agentContacts`, read when the turn starts). A
    teammate that calls itself something else in its IDENTITY.md is listed with that name too, and
-   `send_message` takes either name.
+   `send_message` takes either name. It says that `agent_card` tells what one does.
 7. **About the User**: About you (USER.md to the Agent, shared by every Team) and the Team's own
    notes, each under its heading, and how to update either with `user_md_get` / `user_md_write`
    and a `part` ([About you](about-you.md)). A Team that does not read About you gets its notes
@@ -245,31 +247,52 @@ can reconcile its view. The JSONL file is the only record of the conversation.
   `everywhere: true`, `query` also searches every message of the Agent's other conversations, and
   `conversation` with `from` reads one of them; only the Agent's own, read by the daemon
   (`lib/recall-host.ts`).
-- `home_read|write|edit|list`: the Agent's own documents (`SOUL.md`, `IDENTITY.md`, and
-  `BOOTSTRAP.md`, read-only), by name only. `home_edit` changes one passage or adds to the end, so a
-  rule is added without rewriting the rest. You read and edit the first two too
+- `home_read|write|edit|list`: the Agent's own documents (`SOUL.md`, `ROLE.md`, `IDENTITY.md`,
+  and `BOOTSTRAP.md`, read-only), by name only. `home_edit` changes one passage or adds to the end,
+  so a rule is added without rewriting the rest. You read and edit the first three too
   (`routes/agent-home.ts`: **Soul and identity** in the Agent's panel, `bazilion agent file`).
+- `agent_card`: another Agent's card, for one it may message or answer: the filled-in lines of its
+  `IDENTITY.md` and its `ROLE.md`, or for an Agent of another Team only the role at the top of
+  `ROLE.md` (without who added it or the rules under it), and never `SOUL.md`
+  (`lib/agent-card.ts`). `bazilion agent card <agent>` shows you both.
 - `bootstrap_done`: removes `BOOTSTRAP.md`; offered while that is there.
 - `web_fetch`: a guarded page fetch (no private addresses, also after redirects) turned into
   Markdown. `web_search`, when a search backend is ready, runs in the daemon, and so does
   `x_search` (posts on X through xAI) while an xAI key is saved ([web research](web-research.md)).
-- `send_message`, `read_inbox`, `wait_for_reply`: the mailbox. `reply: false` asks for no
+- `send_message`, `read_inbox`, `wait_for_reply`, `withdraw_message`: the mailbox. The sender
+  is the turn's own Agent, never an argument. Each message has a state (`messages.state`):
+  `waiting` until a turn takes it, then `working` with that turn's attempt (`taken_by`), then
+  what the turn's end makes of it (`endTurnMessages` in `lib/request-states.ts`): `ended`, or
+  `answered` once its recipient sent its sender a reply (`reply_to` naming it); `failed`, with
+  the reason (`state_reason`) and a notice to the sender, which is a message of its recipient's
+  with `notice: 'failed'` that wakes the sender where it asked; `stopped` when you stopped it;
+  back to `waiting` when the daemon stopped meanwhile or the turn never ran. A start makes each
+  `working` message `waiting` again. `send_message` says where the recipient is ("reads it now",
+  "busy"), and takes `files`: the worker copies each as `deliver_file` does, and the daemon
+  moves the copies into the recipient's `uploads/messages/<id>/`, which its wake and
+  `read_inbox` name. `read_inbox` takes the waiting messages for the turn. `wait_for_reply`
+  takes message ids and returns at the next change of any of them (`messageRepo.onChange`), at
+  once when an answer or a notice came, a message is settled or its recipient is gone, at
+  `timeout_ms` if given, and with the turn; it takes the answers it returns. `withdraw_message`
+  takes back a message its Agent sent: a waiting one is never delivered, and a turn woken for
+  one is stopped (`noteWokenTurn`). `reply: false` asks for no
   answer: the recipient wakes, its wake marks the message "no reply asked", an answer sent anyway
   is quiet, and `wait_for_reply` refuses the message. `wake: false` sends a quiet message, which
-  starts no turn; the recipient's next turn (not a helper's) is given it in full after its own
-  message (`runtime/pi/message-notes.ts`), and it is marked read when that turn ends with `done`.
-  `wait_for_reply` takes several message ids and returns each reply as it comes. `to` is an id or a name, a
+  starts no turn and is never part of a wake; the recipient's next turn (not a helper's) takes
+  it and is given it in full after its own message (`runtime/pi/message-notes.ts`), and gives it
+  back when it fails. `to` is an id or a name, a
   teammate's name first (`lib/messaging-host.ts:recipientOf`). Every message carries its exchange
   (`causal_chain_id`) and step (`causal_hop`), with no limit on steps. The daemon refuses a message
   its sender already sent the same Agent in the exchange, and any message in an exchange the user
-  stopped (`lib/agent-loop-guard.ts`), recording the stop; an inbox wake shows the exchange so far
+  stopped (`lib/agent-loop-guard.ts`), recording the stop; a `reply_to` that names no message, and
+  an answer to one its sender withdrew. An inbox wake shows the exchange so far
   (`lib/exchanges.ts`). See [Team Policy](team-policy.md#exchanges-between-agents). Along a
   connection for [answers only](team-policy.md#answers-only) a message is delivered as the first
   reply (`reply_to`) to a message its recipient sent it since the connection is so and that asked
   for a reply, and refused otherwise with the reason (`core/team-policy/authorization.ts`).
 - `agent_create`: adds an Agent to the Agent's own Team (name, role, emoji, creature and vibe,
   optional template and model, by default its own), only in a turn you started and at most six per
-  turn (`lib/team-host.ts`). The new Agent's `SOUL.md` starts with its role and who made it, its
+  turn (`lib/team-host.ts`). The new Agent's `ROLE.md` starts with its role and who made it, its
   `IDENTITY.md` holds its name and the emoji, creature and vibe it was given (one line each, the
   emoji a single one), it gets no first-run ritual, and in a restricted Team it is connected with
   its creator both ways.
@@ -533,15 +556,19 @@ the running ones and waits for them before closing browsers, MCP connections and
   change or remove any schedule: in the Schedules sheet (**Change…**, **Stop notifying me**,
   **Delete…**), with `bazilion schedule edit|notify|rm`, or `PATCH /api/triggers/:id`
   (`message`, `notify`, and a new timing as `kind` with its field).
-- **Inbox wakes.** An idle Agent with unread mail gets one turn whose prompt contains the
-  messages, marked read in the same transaction. A reply runs in the conversation its question
-  was sent from (a helper's: the one it was started from), which each message keeps
-  (`messages.conversation_id`); the rest, and a reply whose conversation is gone, in the Agent's
-  selected conversation. One conversation's mail per turn, oldest first. The
+- **Inbox wakes.** An idle Agent with mail waiting gets one turn whose prompt contains the
+  messages, taken for that turn in the same transaction (attempt `inbox:<first message id>`).
+  A reply, and a notice, runs in the conversation its question was sent from (a helper's: the
+  one it was started from), which each message keeps (`messages.conversation_id`); a reply whose
+  conversation is gone, in the Agent's selected conversation. Any other message runs in its
+  exchange's conversation on the recipient (`agent_conversations.exchange_id`, with the sender
+  as `from_agent_id`), which the first one opens unselected, titled "From <sender>: <first
+  line>" (`openRequestConversation` in `lib/conversation-target.ts`). One conversation's mail per
+  turn, oldest first. The
   Agent must answer a new message with `send_message`. A reply is not answered back: the Agent
   tells you what it brought back and delivers the files it names (`buildInboxPrompt` in
-  `lib/scheduler.ts`). If that turn cannot start, the messages go back to
-  unread and the Agent's wakes back off from 10 s, doubling up to 5 minutes. A wake that fails,
+  `lib/scheduler.ts`). If that turn cannot start, the messages are waiting again and the
+  Agent's wakes back off from 10 s, doubling up to 5 minutes. A wake that fails,
   or cannot start, is listed in Attention as a failed turn
   ([Attention](attention-notifications.md#failed-background-turns)).
 - **Wakes.** Something an Agent started that ends after its turn (a background job) starts a

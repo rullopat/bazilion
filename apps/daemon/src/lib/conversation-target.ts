@@ -1,13 +1,20 @@
 import { randomUUID } from 'node:crypto'
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import type { Conversation, ConversationTarget } from '@bazilion/api-types'
+import {
+  CONVERSATION_TITLE_MAX,
+  type Conversation,
+  type ConversationTarget,
+  type Message,
+} from '@bazilion/api-types'
 import { SessionManager } from '@earendil-works/pi-coding-agent'
 import { resolveAgent } from '../core/agent/resolve.ts'
 import type { BazilionDb } from '../core/db/client.ts'
 import { DomainError } from '../core/errors.ts'
 import type { Paths } from '../core/paths.ts'
+import * as agentRepo from '../core/repos/agents.ts'
 import * as conversations from '../core/repos/conversations.ts'
+import { messageText } from '../core/repos/messages.ts'
 import { readSessionHeader, sessionHasEntries } from '../runtime/pi/session-file.ts'
 
 function sessionsDir(paths: Paths, agentId: string): string {
@@ -23,7 +30,7 @@ export function startConversation(
   paths: Paths,
   agentId: string,
   title?: string,
-  options: { select?: boolean } = {},
+  options: conversations.NewConversationOptions = {},
 ): Conversation {
   const agent = resolveAgent(db, paths, agentId)
   // A refused title must not leave a session file behind.
@@ -35,6 +42,47 @@ export function startConversation(
     mode: 0o600,
   })
   return conversations.create(db, agentId, id, title, options)
+}
+
+/** "From Ada: the first line of its text", within a title's length. */
+export function requestTitle(sender: string, text: string): string {
+  const line = text
+    .split('\n')
+    .map((part) => part.trim())
+    .find(Boolean)
+  const title = (line ? `From ${sender}: ${line}` : `From ${sender}`)
+    // biome-ignore lint/suspicious/noControlCharactersInRegex: a title is one line of text.
+    .replace(/[\u0000-\u001f\u007f]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+  if (title.length <= CONVERSATION_TITLE_MAX) return title
+  const chars = Array.from(title)
+  while (chars.join('').length > CONVERSATION_TITLE_MAX - 1) chars.pop()
+  return `${chars.join('').trimEnd()}…`
+}
+
+/**
+ * The conversation of its own a request opens on its recipient (BAZ-151), for the exchange the
+ * request starts there: titled by its sender, and not selected, so the owner's chat stays where
+ * they left it.
+ */
+export function openRequestConversation(
+  db: BazilionDb,
+  paths: Paths,
+  agentId: string,
+  request: Message,
+): Conversation {
+  const sender = agentRepo.get(db, request.fromAgentId)
+  return startConversation(
+    db,
+    paths,
+    agentId,
+    requestTitle(sender?.name ?? 'another Agent', messageText(request.payload)),
+    {
+      select: false,
+      ...(sender ? { from: { agentId: sender.id, exchangeId: request.causalChainId } } : {}),
+    },
+  )
 }
 
 /**

@@ -18,7 +18,7 @@ import { ModelMenu } from '../ModelMenu'
 import { CheckboxRow, ChoiceCards, TextField } from '../ui/form'
 import { Notice } from '../ui/parts'
 
-export type FileKey = 'soul' | 'identity' | 'bootstrap'
+export type FileKey = 'soul' | 'role' | 'identity' | 'bootstrap'
 
 export interface TemplateFile {
   key: FileKey
@@ -33,7 +33,13 @@ export const TEMPLATE_FILES: readonly TemplateFile[] = [
   {
     key: 'soul',
     name: 'SOUL.md',
-    hint: 'Who the Agent is and how it works: persona, boundaries and its rules. Part of every session.',
+    hint: 'Who the Agent is: persona, voice and boundaries. Part of every session; no other Agent reads it.',
+    optional: false,
+  },
+  {
+    key: 'role',
+    name: 'ROLE.md',
+    hint: 'What its Agents do and the rules they keep. Part of every session, and what their teammates read of them. Empty unless you write it.',
     optional: false,
   },
   {
@@ -161,6 +167,7 @@ export function CreateAgentTemplateDialog({
   const [picked, setPicked] = useState<Set<string>>(new Set())
   const [optional, setOptional] = useState<Record<FileKey, boolean>>({
     soul: true,
+    role: true,
     identity: true,
     bootstrap: true,
   })
@@ -184,6 +191,7 @@ export function CreateAgentTemplateDialog({
           skillsMode: mode,
           defaultSkills: mode === 'selected' ? [...picked] : [],
           soul: starter.soul,
+          role: starter.role,
           identity: starter.identity,
           // null leaves an optional file out.
           bootstrap: optional.bootstrap ? starter.bootstrap : null,
@@ -252,7 +260,7 @@ export function CreateAgentTemplateDialog({
         <fieldset className="m-0 grid min-w-0 gap-2.5 border-0 p-0">
           <legend className="mb-2 p-0 text-sm font-semibold text-foreground">Files</legend>
           <p className="m-0 text-xs text-muted-foreground">
-            SOUL.md and IDENTITY.md are always there. This one can be left out:
+            SOUL.md, ROLE.md and IDENTITY.md are always there. This one can be left out:
           </p>
           {TEMPLATE_FILES.filter((file) => file.optional).map((file) => (
             <CheckboxRow

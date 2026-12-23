@@ -29,10 +29,13 @@ it (the first line, 60 characters at most), unless you named it yourself.
   `conversation requests` also has `show` and `rm` ([Developer tools](developer-tools.md)).
 
 What reaches an Agent goes to its active conversation: a message in the chat, the CLI or its
-Telegram topic ([one topic, many conversations](telegram.md#one-topic-many-conversations)), and
-a new message from another Agent. Three things go to a conversation of their own: a schedule
-runs where it was set, a follow-up where it was sent, and a reply from another Agent where the
-question was sent from, also when you have moved on to another conversation since.
+Telegram topic ([one topic, many conversations](telegram.md#one-topic-many-conversations)).
+Four things go to a conversation of their own: a schedule runs where it was set, a follow-up
+where it was sent, a reply from another Agent where the question was sent from, also when you
+have moved on to another conversation since, and a request from another Agent in a conversation
+it opens, titled "From <sender>: <its first line>", where the rest of that exchange goes too
+([messages between Agents](schedules-and-messages.md#messages-between-agents)). Such a
+conversation is marked in the menu, and opening one does not make it the active one.
 
 Starting or switching a conversation is refused while the Agent is running a turn; try again
 when it finishes. A helper's conversation cannot be continued while the helper still works in

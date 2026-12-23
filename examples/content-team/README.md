@@ -7,7 +7,7 @@ to, plus a researcher, a writer and a designer. Nothing here posts anything or a
   message each other; specialists cannot message each other or other Teams.
 - `profiles/*.md`: the role instructions.
 - `operating-rules.md`, `tools.md`: the rules and tool notes every role shares. Each Agent's
-  `SOUL.md` is its role followed by these two.
+  `ROLE.md` is its role followed by these two; its `SOUL.md` is the built-in one.
 - `skills/content-preparation/`: the shared skill every role uses.
 - `brief.md`: a worksheet to fill in with the coordinator at the start of a cycle.
 
@@ -21,7 +21,7 @@ bazilion skill import --from "$recipe/skills"
 for role in coordinator researcher writer designer; do
   bazilion agent-template create "content-$role" --model "$CONTENT_MODEL" \
     --skills-mode selected --skills content-preparation --skip-bootstrap \
-    --soul-file <(cat "$recipe/profiles/$role.md" "$recipe/operating-rules.md" "$recipe/tools.md")
+    --role-file <(cat "$recipe/profiles/$role.md" "$recipe/operating-rules.md" "$recipe/tools.md")
 done
 bazilion team-template import "$recipe/team-template.json"
 bazilion team-template spawn content-preparation content

@@ -71,8 +71,35 @@ export async function handOver<T>(
   }
 }
 
+/**
+ * Hand several files over at once, as `handOver` hands one: each copied alone into a folder of its
+ * own, then all saved together. Whatever is left afterwards is removed.
+ */
+export async function handOverAll<T>(
+  dir: string,
+  names: readonly string[],
+  write: (index: number, path: string) => Promise<unknown> | unknown,
+  save: (paths: string[]) => Promise<T>,
+): Promise<T> {
+  mkdirSync(dir, { recursive: true, mode: 0o700 })
+  const folders: string[] = []
+  try {
+    const paths: string[] = []
+    for (const [index, name] of names.entries()) {
+      const folder = mkdtempSync(join(dir, deliveryFolderPrefix(process.pid)))
+      folders.push(folder)
+      const path = join(folder, name)
+      await write(index, path)
+      paths.push(path)
+    }
+    return await save(paths)
+  } finally {
+    for (const folder of folders) rmSync(folder, { recursive: true, force: true })
+  }
+}
+
 /** Why a file the Agent named is not delivered, in its own words for the path. */
-function whyNot(error: unknown, path: string): string {
+export function whyNot(error: unknown, path: string): string {
   if (error instanceof ContainedFileError && error.reason !== 'too_large')
     return `${REFUSALS[error.reason]}: ${path}`
   // A file system error names the host path, which a Docker Agent is not told.

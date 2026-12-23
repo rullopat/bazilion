@@ -27,7 +27,7 @@ import { discoverSkills } from '../skills/discover.ts'
 import { withRole } from './role.ts'
 
 /**
- * Put the role at the top of the Agent's SOUL.md, in place of one its template had, and drop its
+ * Put the role at the top of the Agent's ROLE.md, in place of one its template had, and drop its
  * first-run ritual.
  */
 function giveRole(
@@ -40,7 +40,7 @@ function giveRole(
   const who = addedBy
     ? `${addedBy.name} (Agent id ${addedBy.id}) added you to the Team ${teamName} on ${day}, when the operator asked. Report back to ${addedBy.name} unless the operator says otherwise.`
     : `The operator added you to the Team ${teamName} on ${day}.`
-  const file = join(dir, 'SOUL.md')
+  const file = join(dir, 'ROLE.md')
   writeFileSync(file, withRole(existsSync(file) ? readFileSync(file, 'utf8') : '', role, who))
   rmSync(join(dir, 'BOOTSTRAP.md'), { force: true })
 }
@@ -93,6 +93,7 @@ export function spawnAgent(db: BazilionDb, paths: Paths, input: SpawnAgentInput)
       // is a pure conversation: the agent asks, the human answers, IDENTITY.md
       // is populated from that exchange.
       writeFileSync(join(dir, 'SOUL.md'), loaded.files.soul)
+      writeFileSync(join(dir, 'ROLE.md'), loaded.files.role)
       if (loaded.files.bootstrap !== null) {
         writeFileSync(join(dir, 'BOOTSTRAP.md'), loaded.files.bootstrap)
       }

@@ -1,15 +1,19 @@
 import {
   AGENT_HOME_FILES,
+  type AgentCardResponse,
   type AgentHomeFile,
   type FileContentResponse,
   type PutAgentHomeFileRequest,
 } from '@bazilion/api-types'
 import type { Context } from 'hono'
+import { cardOf } from '../lib/agent-card.ts'
+import { getCtx } from '../lib/ctx.ts'
 import { readHomeFile, replaceHomeFile } from '../runtime/tools/home.ts'
 import { jsonBody, newRouter, routeAgent } from './http.ts'
 
-// An Agent's SOUL.md and IDENTITY.md, which it reads on every turn and keeps up to date with
-// `home_write` and `home_edit`: read and replaced by the owner, from the Agent's panel and the CLI.
+// An Agent's SOUL.md, ROLE.md and IDENTITY.md, which it reads on every turn and keeps up to date
+// with `home_write` and `home_edit`: read and replaced by the owner, from the Agent's panel and the
+// CLI. Its card is what other Agents read of the last two (`agent_card`).
 
 export const agentHomeRouter = newRouter()
 
@@ -20,7 +24,11 @@ function homeFile(c: Context): AgentHomeFile | null {
     : null
 }
 
-const NO_SUCH_FILE = { error: `An Agent's files are ${AGENT_HOME_FILES.join(' and ')}` }
+const NO_SUCH_FILE = { error: `An Agent's files are ${AGENT_HOME_FILES.join(', ')}` }
+
+agentHomeRouter.get('/:id/card', (c) =>
+  c.json(cardOf(getCtx().db, routeAgent(c)) satisfies AgentCardResponse),
+)
 
 agentHomeRouter.get('/:id/home/:file', (c) => {
   const file = homeFile(c)

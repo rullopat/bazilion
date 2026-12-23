@@ -35,14 +35,14 @@ afterEach(() => {
 const text = (value: string) => JSON.stringify({ text: value })
 
 test('a message sent in a turn that works for the owner is one whose reply is news for them', async () => {
-  const theirs = await createDbMessagingHost(env.db, { forOwner: true }).sendMessage({
-    from: 'a1',
-    to: 'a2',
-    replyTo: null,
-    payload: text('Review the cuts.'),
-  })
-  const nobodys = await createDbMessagingHost(env.db).sendMessage({
-    from: 'a1',
+  const theirs = await createDbMessagingHost(env.db, { agentId: 'a1', forOwner: true }).sendMessage(
+    {
+      to: 'a2',
+      replyTo: null,
+      payload: text('Review the cuts.'),
+    },
+  )
+  const nobodys = await createDbMessagingHost(env.db, { agentId: 'a1' }).sendMessage({
     to: 'a2',
     replyTo: null,
     payload: text('And the nightly report.'),

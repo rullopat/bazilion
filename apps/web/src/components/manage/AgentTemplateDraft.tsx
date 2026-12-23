@@ -41,6 +41,7 @@ export interface AgentDraft {
   reasoning: ReasoningLevel
   skills: ReadonlySet<string>
   soul: string
+  role: string
   identity: string
   bootstrap: boolean
   schedules: readonly ScheduleChoice[]
@@ -61,6 +62,7 @@ export function agentDraft(from: AgentAsTemplate): AgentDraft {
     reasoning: from.reasoningLevel,
     skills: new Set(from.skills.filter((skill) => !skill.writtenByIt).map((skill) => skill.name)),
     soul: from.files.soul,
+    role: from.files.role,
     identity: from.files.identity,
     bootstrap: false,
     schedules: from.schedules.map((schedule, at) => {
@@ -150,6 +152,7 @@ export function draftRequest(draft: AgentDraft, id: string): CreateProfileReques
     skillsMode: 'selected',
     defaultSkills: [...draft.skills],
     soul: draft.soul,
+    role: draft.role,
     identity: draft.identity,
     // Omitted, the daemon writes the built-in one.
     ...(draft.bootstrap ? {} : { bootstrap: null }),
@@ -315,6 +318,13 @@ export function agentDraftSections({
             disabled={busy}
             rows={16}
             onChange={(soul) => set({ soul })}
+          />
+          <MarkdownEditor
+            label="ROLE.md"
+            value={draft.role}
+            disabled={busy}
+            rows={10}
+            onChange={(role) => set({ role })}
           />
           <MarkdownEditor
             label="IDENTITY.md"

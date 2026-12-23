@@ -1,9 +1,9 @@
 ---
 id: BAZ-152
 title: "An Agent's role in ROLE.md, and its card"
-status: draft
+status: done
 created: 2026-12-23
-release: 0.99.0
+release: v0.99.0
 ---
 
 # BAZ-152 — An Agent's role in ROLE.md, and its card

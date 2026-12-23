@@ -337,7 +337,7 @@ agentChatRouter.post('/:id/chat/compact', async (c) => {
       paths,
       env: mergeSecretsIntoEnv(db, authToken),
       memory,
-      messagingHost: createDbMessagingHost(db),
+      messagingHost: createDbMessagingHost(db, { agentId: resolved.agent.id }),
       ...(await resolveAgentApiKey(db, authToken, resolved, c.req.raw.signal)),
     })
     try {
@@ -368,7 +368,7 @@ agentChatRouter.post('/:id/chat/compact', async (c) => {
   })
 })
 
-const CONTEXT_FILE_ORDER = ['SOUL.md', 'IDENTITY.md', 'BOOTSTRAP.md'] as const
+const CONTEXT_FILE_ORDER = ['ROLE.md', 'SOUL.md', 'IDENTITY.md', 'BOOTSTRAP.md'] as const
 
 function estimateTokens(chars: number): number {
   return Math.ceil(Math.max(0, chars) / 4)
@@ -426,7 +426,7 @@ agentChatRouter.get('/:id/chat/context', (c) =>
       secrets: secrets.map(({ name, hosts }) => ({ name, hosts })),
       ...(docker ? { docker } : {}),
       memory: teamMemory(db, paths, resolved.team),
-      messagingHost: createDbMessagingHost(db),
+      messagingHost: createDbMessagingHost(db, { agentId: resolved.agent.id }),
       userMdHost: createDbUserMdHost(db, paths),
       skillHost: { write: reportOnly },
       jobHost: {

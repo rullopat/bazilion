@@ -10,7 +10,14 @@ import {
 } from '@bazilion/api-types'
 import { defineCommand } from 'citty'
 import { type BazilionClient, createClient } from '../client.ts'
-import { agentArg, apiPath, positional, printRows, teamArg } from '../command-helpers.ts'
+import {
+  agentArg,
+  apiPath,
+  positional,
+  printRows,
+  teamArg,
+  terminalSafe,
+} from '../command-helpers.ts'
 
 const messageArg = positional('Message id')
 
@@ -22,12 +29,40 @@ function decodeText(payload: string): string {
   return payload
 }
 
+/** A message's state, as a list shows it. */
+export function stateOf(m: Pick<Message, 'state' | 'notice'>): string {
+  if (m.notice === 'failed') return 'notice'
+  return STATES[m.state]
+}
+
+const STATES: Record<Message['state'], string> = {
+  waiting: 'waiting',
+  working: 'working on it',
+  answered: 'answered',
+  ended: 'ended',
+  failed: 'failed',
+  withdrawn: 'withdrawn',
+  stopped: 'stopped',
+}
+
+/** "2 files", for a list. */
+function filesNote(m: Message): string[] {
+  const n = m.files.length
+  return n === 0 ? [] : [`${n} file${n === 1 ? '' : 's'}`]
+}
+
 function messageRow(m: Message): string[] {
   const when = new Date(m.createdAt).toISOString()
-  const state = m.readAt ? 'read' : 'NEW'
   const text = decodeText(m.payload)
   const preview = text.length > 60 ? `${text.slice(0, 60)}…` : text
-  return [m.id, state, when, `from:${m.fromAgentId.slice(0, 8)}`, `"${preview}"`]
+  return [
+    m.id,
+    stateOf(m),
+    when,
+    `from:${m.fromAgentId.slice(0, 8)}`,
+    ...filesNote(m),
+    terminalSafe(`"${preview}"`),
+  ]
 }
 
 const listCmd = defineCommand({
@@ -56,9 +91,17 @@ const showCmd = defineCommand({
     console.log(`to:        ${m.toAgentId}`)
     console.log(`created:   ${when}`)
     console.log(`read:      ${read}`)
+    console.log(
+      `state:     ${stateOf(m)}${m.stateReason ? ` (${terminalSafe(m.stateReason)})` : ''}`,
+    )
     if (m.replyTo) console.log(`reply_to:  ${m.replyTo}`)
+    // Copied among the recipient's uploads, in a folder of the message's own.
+    for (const file of m.files)
+      console.log(
+        `file:      ${terminalSafe(file.name)} (${file.size} bytes, uploads/messages/${m.id}/)`,
+      )
     console.log('')
-    console.log(decodeText(m.payload))
+    console.log(terminalSafe(decodeText(m.payload)))
   },
 })
 
@@ -88,11 +131,11 @@ const stoppedCmd = defineCommand({
   meta: { name: 'stopped', description: 'List the stopped exchanges an Agent was in' },
   args: {
     agent: agentArg,
-    limit: { type: 'string', description: 'Maximum to show (default 50)' },
+    limit: { type: 'string', default: '50', description: 'Maximum to show (at most 100)' },
   },
   async run({ args }) {
     const client = createClient()
-    const limit = args.limit ? `?limit=${encodeURIComponent(args.limit)}` : ''
+    const limit = `?limit=${encodeURIComponent(args.limit)}`
     const [{ events }, name] = await Promise.all([
       client.get<ListAgentLoopBreaksResponse>(
         `${apiPath('agents', args.agent, 'loop-breaks')}${limit}`,
@@ -131,9 +174,16 @@ export const exchangeListCmd = defineCommand({
         `${exchange.messages} message${exchange.messages === 1 ? '' : 's'}`,
         `since ${new Date(exchange.startedAt).toISOString()}`,
         exchange.used.calls > 0 ? usageSummary(exchange.used) : 'nothing used yet',
-        exchange.runningAgentIds.length > 0
-          ? `working: ${exchange.runningAgentIds.map(name).join(', ')}`
-          : 'waiting to be read',
+        exchange.open.length > 0
+          ? exchange.open
+              .map(
+                (open) =>
+                  `${name(open.fromAgentId)} → ${name(open.toAgentId)}: ${open.replyTo ? 'answer ' : ''}${open.state === 'working' ? 'being worked on' : 'waiting'}`,
+              )
+              .join(', ')
+          : exchange.runningAgentIds.length > 0
+            ? `working: ${exchange.runningAgentIds.map(name).join(', ')}`
+            : 'nothing open',
       ]),
       '(no exchange going on)',
     )

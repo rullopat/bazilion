@@ -74,7 +74,7 @@ Teams have no pages of their own: what used to be the Agent and Team pages is he
   bar's line goes to the next, in this order: the Agent and its Team, the model, then the
   conversation menu with the panel button; none of them is cut.
 - **The side panel** has five tabs, the **Agent** tab only while an Agent is open. **Agent**: model and reasoning, saved as soon as you pick
-  them with an **Undo**; the Team it belongs to; the ways into its SOUL.md and IDENTITY.md
+  them with an **Undo**; the Team it belongs to; the ways into its SOUL.md, ROLE.md and IDENTITY.md
   (**Soul and identity**), schedules, mailbox,
   background jobs, helpers, skills, secrets, Telegram topic and browser, each saying what it holds
   (the counts come from `GET /api/agents/:id/counts`; a list is read when its sheet opens), and

@@ -9,6 +9,7 @@ import {
   teamArg,
   terminalSafe,
 } from '../command-helpers.ts'
+import { stateOf } from './inbox.ts'
 
 // `bazilion team messages`: what the Team's Agents sent each other, newest first. Reading here
 // marks nothing read; `bazilion inbox` is one Agent's mailbox.
@@ -50,7 +51,7 @@ export const teamMessagesCommand = defineCommand({
         return [
           new Date(message.createdAt).toISOString(),
           `${name(message.fromAgentId)} -> ${name(message.toAgentId)}`,
-          message.readAt ? 'read' : 'NEW',
+          stateOf(message),
           terminalSafe(text.length > 80 ? `${text.slice(0, 80)}…` : text),
         ]
       }),

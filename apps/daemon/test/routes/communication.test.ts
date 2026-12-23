@@ -82,7 +82,8 @@ test('over HTTP, a repeated message is refused payload-free, and an exchange is 
   })
   const stop = () =>
     app.request(`/api/exchanges/${firstMessage.id}/stop`, { method: 'POST', headers: auth })
-  expect(await (await stop()).json()).toEqual({ stopped: true, cancelled: [], unread: 2 })
+  // The first was answered, so only the answer was still unread.
+  expect(await (await stop()).json()).toEqual({ stopped: true, cancelled: [], unread: 1 })
   expect(await (await stop()).json()).toEqual({ stopped: false, cancelled: [], unread: 0 })
   expect(
     (await app.request('/api/exchanges/no-such-exchange/stop', { method: 'POST', headers: auth }))

@@ -93,6 +93,11 @@ const createCmd = defineCommand({
       type: 'string',
       description: 'Path to custom SOUL.md content (defaults to the built-in template)',
     },
+    'role-file': {
+      type: 'string',
+      description:
+        'Path to ROLE.md content: what its Agents do and the rules they keep (empty without it)',
+    },
     'identity-file': {
       type: 'string',
       description: 'Path to custom IDENTITY.md content (defaults to the built-in template)',
@@ -118,6 +123,7 @@ const createCmd = defineCommand({
       skillsMode,
       defaultSkills: splitCsv(args.skills),
       soul: readTemplate(args['soul-file']),
+      role: readTemplate(args['role-file']),
       identity: readTemplate(args['identity-file']),
       bootstrap: args['skip-bootstrap'] ? null : readTemplate(args['bootstrap-file']),
       ...modelChoices(args),
@@ -244,7 +250,7 @@ const fileEditCmd = defineCommand({
 const fileCmd = defineCommand({
   meta: {
     name: 'file',
-    description: "An Agent template's files: SOUL.md, IDENTITY.md, BOOTSTRAP.md",
+    description: "An Agent template's files: SOUL.md, ROLE.md, IDENTITY.md, BOOTSTRAP.md",
   },
   subCommands: { show: fileShowCmd, set: fileSetCmd, edit: fileEditCmd },
 })
@@ -328,6 +334,7 @@ export function templateFromAgent(
       skillsMode: 'selected',
       defaultSkills: skills,
       soul: draft.files.soul,
+      role: draft.files.role,
       identity: draft.files.identity,
       // Omitted, the daemon writes the built-in one.
       ...(choices.bootstrap ? {} : { bootstrap: null }),

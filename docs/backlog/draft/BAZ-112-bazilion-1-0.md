@@ -76,8 +76,8 @@ Stories exist where a number is given; the others get one when picked.
     clock to cut it short; 0.97.5, approvals from any terminal; 0.97.6, a Telegram outage logged
     once. The ninth, 0.98.0 (2026-12-21), reads a local server's list again and adds multi-gufo,
     with 0.98.1 and 0.98.2 (Pi 1.11.0) after it. On 2026-12-23 requests between Agents
-    ([BAZ-151](BAZ-151-requests-between-agents.md)) and an Agent's role in ROLE.md with its card
-    ([BAZ-152](BAZ-152-role-and-agent-card.md)) joined 1.0 for 0.99.0, so that the commands and
+    ([BAZ-151](../done/BAZ-151-requests-between-agents.md)) and an Agent's role in ROLE.md with its card
+    ([BAZ-152](../done/BAZ-152-role-and-agent-card.md)) joined 1.0 for 0.99.0, so that the commands and
     the files they change are settled before the promise holds. Each candidate takes the next number, and 1.0.0 is the code
     of the last one.
 

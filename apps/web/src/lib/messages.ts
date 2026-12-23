@@ -1,4 +1,5 @@
-import type { Message } from '@bazilion/api-types'
+import type { Message, OpenMessage } from '@bazilion/api-types'
+import type { Tone } from './model-facts'
 
 /** The text of a message between Agents: its payload is JSON `{ text }`, or plain text. */
 export function messageText(payload: string): string {
@@ -33,4 +34,34 @@ export function trafficByPair(messages: readonly Message[]): Map<string, PairTra
     pairs.set(key, pair)
   }
   return pairs
+}
+
+/** Where a message between Agents is, in a word, with the tone its chip takes. */
+export function messageState(message: Pick<Message, 'state'>): { label: string; tone: Tone } {
+  return STATES[message.state]
+}
+
+const STATES: Record<Message['state'], { label: string; tone: Tone }> = {
+  waiting: { label: 'Unread', tone: 'warning' },
+  working: { label: 'Being worked on', tone: 'neutral' },
+  answered: { label: 'Answered', tone: 'success' },
+  ended: { label: 'Read', tone: 'neutral' },
+  failed: { label: 'Failed', tone: 'warning' },
+  withdrawn: { label: 'Withdrawn', tone: 'neutral' },
+  stopped: { label: 'Stopped', tone: 'neutral' },
+}
+
+/** One open message of an exchange, between the two Agents it is between: where it is. */
+export function openMessageLine(
+  from: string,
+  to: string,
+  open: Pick<OpenMessage, 'replyTo' | 'state'>,
+): string {
+  if (open.replyTo)
+    return open.state === 'working'
+      ? `${to} is reading ${from}'s answer`
+      : `${from}'s answer waits for ${to}`
+  return open.state === 'working'
+    ? `${to} is working on ${from}'s request`
+    : `${from}'s request waits for ${to}`
 }

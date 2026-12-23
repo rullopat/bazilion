@@ -191,7 +191,9 @@ function TeammateMessage({ note, markdownReady }: { note: InboxNote; markdownRea
         ) : (
           <span className="font-semibold text-chocolate">{name}</span>
         )}
-        <span className="text-xs text-mocha">{note.reply ? 'replied' : 'wrote'}</span>
+        <span className="text-xs text-mocha">
+          {note.notice ? 'says a request failed' : note.reply ? 'replied' : 'wrote'}
+        </span>
       </header>
       <Markdown
         text={note.text}

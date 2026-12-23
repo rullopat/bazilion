@@ -37,9 +37,10 @@ test('an inbox wake gives each teammate message without the instructions to the 
       fromName: 'Mira',
       fromId: mira,
       reply: false,
+      notice: false,
       text: 'Can you check the deploy?\n\nIt failed twice.',
     },
-    { fromName: mira, fromId: mira, reply: true, text: 'Done: the tests pass.' },
+    { fromName: mira, fromId: mira, reply: true, notice: false, text: 'Done: the tests pass.' },
   ])
   expect(parseInboxWake('Unrecognized runtime message')).toBeNull()
   // A line of a message shaped like a header comes indented from the daemon: it stays the text.
@@ -71,7 +72,32 @@ test('a message that asks for no reply is read like the others, without the inst
       fromName: 'Trip Planner',
       fromId: planner,
       reply: false,
+      notice: false,
       text: 'The owner will write to you directly.',
+    },
+  ])
+})
+
+test("Bazilion's notice that a request failed is Bazilion's, not the teammate's it names", () => {
+  const msg = '0f4c2a1e-1111-4222-8333-944455556666'
+  const asked = '1f4c2a1e-1111-4222-8333-944455556666'
+  const body = [
+    'You have 1 new message in your inbox:',
+    '',
+    `--- from Bazilion (message ${msg}, notice about ${asked}) ---`,
+    "Producer's turn on your message failed: the model is busy",
+    '',
+    'The message from Bazilion says that the turn working on a request you sent failed.',
+    `(recipient: ${msg})`,
+  ].join('\n')
+  expect(inboxUpdateLabel(body)).toBe('Update from Bazilion')
+  expect(parseInboxWake(body)).toEqual([
+    {
+      fromName: 'Bazilion',
+      fromId: null,
+      reply: false,
+      notice: true,
+      text: "Producer's turn on your message failed: the model is busy",
     },
   ])
 })

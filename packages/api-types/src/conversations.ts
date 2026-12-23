@@ -9,7 +9,16 @@ export interface Conversation {
   title: string
   createdAt: number
   updatedAt: number
+  /**
+   * The Agent whose request opened it (BAZ-151), and the exchange whose messages go there; null
+   * for a conversation with the owner.
+   */
+  fromAgentId: string | null
+  exchangeId: string | null
 }
+
+/** The longest a conversation's title may be. */
+export const CONVERSATION_TITLE_MAX = 200
 
 /** The most `GET /api/agents/:id/conversations` lists in one answer (its `limit`). */
 export const CONVERSATION_LIST_LIMIT = 100

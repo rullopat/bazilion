@@ -32,6 +32,7 @@ import {
   keepApprovedLessons,
   readApprovedLessons,
 } from './approved-lessons.ts'
+import { moveRoleOutOfSoul } from './role-file.ts'
 import { moveOldFilesIntoSoul } from './soul-only.ts'
 import { moveTeamMemoriesHome } from './team-memory-home.ts'
 
@@ -236,6 +237,8 @@ function bootstrap(paths: Paths): { db: BazilionDb; authToken: string } {
 
     // An Agent home or template from before 0.67.0 still has AGENTS.md and TOOLS.md.
     moveOldFilesIntoSoul(paths)
+    // One from before 0.99.0 has its role and rules in SOUL.md, not in ROLE.md.
+    moveRoleOutOfSoul(paths)
 
     // A Team's memory from before 0.92.0 is in the Team's folder, which may be a project.
     moveTeamMemoriesHome(db, paths)

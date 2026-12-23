@@ -1,9 +1,9 @@
 ---
 id: BAZ-151
 title: "Requests between Agents: a state, a conversation of their own, files, a cancel"
-status: draft
+status: done
 created: 2026-12-23
-release: 0.99.0
+release: v0.99.0
 ---
 
 # BAZ-151 — Requests between Agents
@@ -45,10 +45,10 @@ BAZ-152 moves an Agent's role to ROLE.md and gives each Agent a card its teammat
   reason. `bazilion inbox stopped` lists as many as its help says.
 - A schema change with its migration; existing messages count as answered or ended.
 
-## To decide
+## Decided
 
-- **An exchange that repeats a message:** the guide says it stops, the code refuses only the
-  repeat. Make one match the other.
+- **An exchange that repeats a message:** the code stays: the repeat is refused and not
+  delivered, its sender is told, and the exchange goes on. The guide now says so.
 
 ## Checks
 

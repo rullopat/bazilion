@@ -52,8 +52,6 @@ the Agent2Agent protocol (BAZ-150).
 | ID | Story | Release |
 | --- | --- | --- |
 | [BAZ-112](draft/BAZ-112-bazilion-1-0.md) | Bazilion 1.0 (epic) | 1.0 |
-| [BAZ-151](draft/BAZ-151-requests-between-agents.md) | Requests between Agents: a state, a conversation of their own, files, a cancel | 0.99.0 |
-| [BAZ-152](draft/BAZ-152-role-and-agent-card.md) | An Agent's role in ROLE.md, and its card | 0.99.0 |
 | [BAZ-131](draft/BAZ-131-views-beside-the-chat.md) | Views beside the chat: ones Bazilion ships, ones Agents make | later |
 | [BAZ-132](draft/BAZ-132-a-terminal-for-you-and-agents.md) | A terminal for you and for Agents | later |
 | [BAZ-134](draft/BAZ-134-bazilion-as-a-building-block.md) | Bazilion as a building block for custom solutions (epic) | later |
@@ -168,3 +166,5 @@ the Agent2Agent protocol (BAZ-150).
 | [BAZ-145](done/BAZ-145-cached-for-an-hour.md) | A conversation kept cached for an hour, and no account name in what is sent | 0.97.0 | [models and providers](../models-and-providers.md#what-stays-cached), [agent engine](../agent-engine.md) |
 | [BAZ-147](done/BAZ-147-a-local-servers-list-read-again.md) | A local server's list of models read again | 0.98.0 | [models and providers](../models-and-providers.md#chat-models) |
 | [BAZ-148](done/BAZ-148-multi-gufo.md) | multi-gufo, a local server for chat and media | 0.98.0 | [models and providers](../models-and-providers.md#a-multi-gufo-server) |
+| [BAZ-151](done/BAZ-151-requests-between-agents.md) | Requests between Agents: a state, a conversation of their own, files, a cancel | 0.99.0 | [messages](../schedules-and-messages.md#messages-between-agents), [conversations](../conversations.md) |
+| [BAZ-152](done/BAZ-152-role-and-agent-card.md) | An Agent's role in ROLE.md, and its card | 0.99.0 | [agent engine](../agent-engine.md), [upgrades](../upgrades.md) |
