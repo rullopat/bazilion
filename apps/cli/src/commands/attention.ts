@@ -1,4 +1,9 @@
-import type { AttentionItem, AttentionListResponse, AttentionSummary } from '@bazilion/api-types'
+import type {
+  AttentionItem,
+  AttentionListResponse,
+  AttentionSummary,
+  RetryAttentionResponse,
+} from '@bazilion/api-types'
 import { defineCommand } from 'citty'
 import { createClient } from '../client.ts'
 import { columnize } from '../columnize.ts'
@@ -70,6 +75,25 @@ function mutation(name: 'acknowledge' | 'unacknowledge') {
   })
 }
 
+const retry = defineCommand({
+  meta: {
+    name: 'retry',
+    description:
+      'Try again what failed: a request between Agents, a follow-up or a schedule run (see list --json: retry)',
+  },
+  args: { key: positional('Attention item key'), json: jsonFlag },
+  async run({ args }) {
+    const body = await createClient().post<RetryAttentionResponse>(
+      apiPath('attention', args.key, 'retry'),
+    )
+    if (args.json) printJson(body)
+    else
+      console.log(
+        `${args.key}: tried ${body.retried === 1 ? '1 turn' : `${body.retried} turns`} again`,
+      )
+  },
+})
+
 const acknowledgeAll = defineCommand({
   meta: { name: 'acknowledge-all', description: 'Acknowledge all open informational items' },
   args: { yes: yesFlag, json: jsonFlag },
@@ -96,5 +120,6 @@ export const attentionCommand = defineCommand({
     acknowledge: mutation('acknowledge'),
     unacknowledge: mutation('unacknowledge'),
     'acknowledge-all': acknowledgeAll,
+    retry,
   },
 })

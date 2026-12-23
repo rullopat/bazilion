@@ -114,6 +114,18 @@ const readCmd = defineCommand({
   },
 })
 
+const retryCmd = defineCommand({
+  meta: {
+    name: 'retry',
+    description: 'Try a failed message again: its recipient takes it as if it had just come',
+  },
+  args: { id: messageArg },
+  async run({ args }) {
+    const m = await createClient().post<Message>(`${apiPath('messages', args.id)}/retry`, {})
+    console.log(`waiting again: ${m.id}`)
+  },
+})
+
 async function agentNames(client: BazilionClient): Promise<(id: string) => string> {
   const names = new Map(
     (await client.get<Agent[]>('/api/agents?includeArchived=true')).map((a) => [a.id, a.name]),
@@ -221,6 +233,7 @@ export const inboxCommand = defineCommand({
     list: listCmd,
     show: showCmd,
     'mark-read': readCmd,
+    retry: retryCmd,
     stopped: stoppedCmd,
   },
 })

@@ -107,7 +107,8 @@ export function MailboxView({
 }) {
   const [show, setShow] = useState<'all' | 'unread'>('all')
   const [busyId, setBusyId] = useState<string | null>(null)
-  const [markError, setMarkError] = useState<string | null>(null)
+  // What a row's action could not do, with its words.
+  const [failed, setFailed] = useState<{ title: string; text: string } | null>(null)
   const hydrated = useHydrated()
   const when = (at: number) => (hydrated ? new Date(at).toLocaleString() : '')
   // A reload that brings a message again unchanged keeps it: its row is not drawn again.
@@ -124,10 +125,12 @@ export function MailboxView({
   // The rows hold this for good; it marks with what this render has.
   const latest = useRef<(message: Message) => void>(() => {})
   const markReadOf = useCallback((message: Message) => latest.current(message), [])
+  const retryLatest = useRef<(message: Message) => void>(() => {})
+  const retryOf = useCallback((message: Message) => retryLatest.current(message), [])
 
   async function markRead(message: Message) {
     setBusyId(message.id)
-    setMarkError(null)
+    setFailed(null)
     try {
       await api(`/api/messages/${encodeURIComponent(message.id)}`, {
         method: 'PATCH',
@@ -135,13 +138,28 @@ export function MailboxView({
       })
       await onChanged()
     } catch (cause) {
-      setMarkError(errorMessage(cause))
+      setFailed({ title: 'It could not be marked read.', text: errorMessage(cause) })
     } finally {
       setBusyId(null)
     }
   }
 
   latest.current = (message) => void markRead(message)
+
+  async function retry(message: Message) {
+    setBusyId(message.id)
+    setFailed(null)
+    try {
+      await api(`/api/messages/${encodeURIComponent(message.id)}/retry`, { method: 'POST' })
+      await onChanged()
+    } catch (cause) {
+      setFailed({ title: 'It could not be tried again.', text: errorMessage(cause) })
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  retryLatest.current = (message) => void retry(message)
 
   return (
     <div className="grid gap-5">
@@ -171,10 +189,10 @@ export function MailboxView({
             />
           </CardToolbar>
         )}
-        {markError && (
+        {failed && (
           <div className="border-t border-border px-4 py-3 sm:px-5">
-            <Notice role="alert" title="It could not be marked read.">
-              {markError}
+            <Notice role="alert" title={failed.title}>
+              {failed.text}
             </Notice>
           </div>
         )}
@@ -196,6 +214,7 @@ export function MailboxView({
                 hydrated={hydrated}
                 busy={busyId === message.id}
                 onMarkRead={markReadOf}
+                onRetry={retryOf}
               />
             ))}
           </CardList>
@@ -340,6 +359,7 @@ const MailRow = memo(function MailRow({
   hydrated,
   busy,
   onMarkRead,
+  onRetry,
 }: {
   message: Message
   from: Known | undefined
@@ -347,6 +367,7 @@ const MailRow = memo(function MailRow({
   hydrated: boolean
   busy: boolean
   onMarkRead: (message: Message) => void
+  onRetry: (message: Message) => void
 }) {
   const isUnread = message.state === 'waiting'
   const state = messageState(message)
@@ -371,7 +392,7 @@ const MailRow = memo(function MailRow({
         </>
       }
       actions={
-        isUnread && (
+        isUnread ? (
           <Button
             variant="ghost"
             disabled={busy}
@@ -380,6 +401,17 @@ const MailRow = memo(function MailRow({
           >
             Mark read
           </Button>
+        ) : (
+          message.state === 'failed' && (
+            <Button
+              variant="ghost"
+              disabled={busy}
+              aria-label={`Try the message from ${notice ? 'Bazilion' : fromName} again`}
+              onClick={() => onRetry(message)}
+            >
+              Try again
+            </Button>
+          )
         )
       }
     >

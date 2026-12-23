@@ -36,19 +36,12 @@
 // `msg-wake:<agentId>`. last_fired_at is the occurrence watermark and
 // read_at owns inbox-delivery state.
 
-import type {
-  AgentTrigger,
-  ConversationTarget,
-  Message,
-  TriggerDispatch,
-} from '@bazilion/api-types'
+import type { AgentTrigger, Message, TriggerDispatch } from '@bazilion/api-types'
 import {
   agentRepo,
-  type BazilionDb,
   mergeSecretsIntoEnv,
   messageReach,
   messageRepo,
-  type Paths,
   triggerDispatchRepo,
   triggerRepo,
 } from '../core/index.ts'
@@ -58,7 +51,7 @@ import { resolveShellSecurityConfig } from '../runtime/shell/security.ts'
 import { isActiveAgent, isStopping, registerAgent, unregisterAgent } from './agent-cancel.ts'
 import { selectCausalParent } from './agent-loop-guard.ts'
 import { prepareAgentTurn, runAgentTurn } from './agent-turn.ts'
-import { openRequestConversation, resolveConversationTarget } from './conversation-target.ts'
+import { openRequestConversation, readableConversation } from './conversation-target.ts'
 import { matchesCron, type ParsedCron, parseCron } from './cron.ts'
 import { getCtx } from './ctx.ts'
 import { endExchangeTurn, exchangeSoFar, noteExchangeTurn } from './exchanges.ts'
@@ -337,8 +330,8 @@ function buildInboxPrompt(
   if (notices.length > 0) {
     const one = notices.length === 1
     lines.push(
-      `${one ? 'The message from Bazilion says' : 'The messages from Bazilion say'} that the turn working on ${one ? 'a request' : 'requests'} you sent failed, so no answer comes. ` +
-        'The user reads this conversation: tell them in a line what failed. Send the request again only when what failed looks like it passes by itself.',
+      `${one ? 'The message from Bazilion says' : 'The messages from Bazilion say'} that the turn working on ${one ? 'a request' : 'requests'} you sent failed. ` +
+        'The user reads this conversation: tell them in a line what failed, and that they can try it again. Do not send it again yourself: when they try it again, its answer comes to you here.',
     )
   }
   const replies = messages.filter((m) => m.replyTo && m.notice === null)
@@ -363,27 +356,6 @@ function buildInboxPrompt(
   // in case it was spawned without persona context
   lines.push(`(recipient: ${agentId})`)
   return lines.join('\n')
-}
-
-/**
- * The conversation a schedule's run, a wake or an inbox wake runs in: the one it belongs to while
- * its history can be read, else the selected one, so that one conversation lost never holds up or
- * drops the Agent's work.
- */
-function readableConversation(
-  db: BazilionDb,
-  paths: Paths,
-  agentId: string,
-  wanted: string | null | undefined,
-): ConversationTarget {
-  if (wanted) {
-    try {
-      return resolveConversationTarget(db, paths, agentId, wanted)
-    } catch {
-      // Its history is gone or cannot be read: the selected conversation.
-    }
-  }
-  return resolveConversationTarget(db, paths, agentId)
 }
 
 async function fireInboxWake(agentId: string): Promise<void> {

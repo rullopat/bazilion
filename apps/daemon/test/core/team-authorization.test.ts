@@ -288,6 +288,27 @@ test('an answer given to another Agent does not use up the one its asker waits f
   expect(() => send(worker, lead, 'Or Tuesday.', asked.id)).toThrow(/has answered message/)
 })
 
+test("Bazilion's word that a turn failed is no answer: the message is answered once tried again", () => {
+  const lead = spawn()
+  const worker = spawn()
+  teamPolicyRepo.update(env.db, env.teamId, {
+    edges: [{ from: worker.id, to: lead.id, answersOnly: true }],
+  })
+  const asked = send(lead, worker, 'How far is the report?')
+  // As the daemon tells the lead that the worker's turn on it failed.
+  messageRepo.send(env.db, {
+    from: worker.id,
+    to: lead.id,
+    payload: JSON.stringify({ text: 'The turn failed: Request timed out.', notice: 'failed' }),
+    replyTo: asked.id,
+  })
+  expect(() => send(worker, lead, 'Done now.')).toThrow(
+    new RegExp(`that waits for an answer is ${asked.id}`),
+  )
+  expect(send(worker, lead, 'Done now.', asked.id).replyTo).toBe(asked.id)
+  expect(() => send(worker, lead, 'And more.', asked.id)).toThrow(/has answered message/)
+})
+
 test('between Teams, answers only on either side leaves the sender answers only', () => {
   const other = registerTeam(env.db, { id: 'other' }, env.paths)
   const a = spawn()

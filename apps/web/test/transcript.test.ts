@@ -110,6 +110,35 @@ test('a turn reads as steps in words, a hand-off card and the way to the diff', 
   expect(html).toContain('file=site%2Ftheme.js')
 })
 
+test("a request's failed turn offers no message of the owner's to send again", () => {
+  const msg = '0f4c2a1e-1111-4222-8333-944455556666'
+  const wake = [
+    '[[bazilion:inbox-wake]]',
+    'You have 1 new message in your inbox:',
+    '',
+    `--- from Ada (message ${msg}) ---`,
+    'Mend the kite.',
+  ].join('\n')
+  const html = inTheWorkspace(
+    createElement(TranscriptBlocks, {
+      entries: projectMessages([
+        { role: 'user', content: wake },
+        {
+          role: 'assistant',
+          content: '',
+          stopped: 'failed',
+          failure: { provider: 'LM Studio', reason: 'The model is not loaded.' },
+        },
+      ]),
+      markdownReady: false,
+    }),
+  )
+  expect(html).toContain('did not reply')
+  expect(html).toContain('The model is not loaded.')
+  // Whether it can be tried again is asked of the daemon once the page runs (TryAgain).
+  expect(html).not.toContain('Send your message again')
+})
+
 test('outside the workspace the same transcript renders without its links', () => {
   const html = render(false)
   expect(html).toContain('Handed off to a teammate')

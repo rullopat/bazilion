@@ -17,6 +17,8 @@ export interface InboxNote {
   fromName: string
   /** The sender's id, when the header carried one. */
   fromId: string | null
+  /** The message's own id. */
+  id: string
   /** A reply to something the Agent sent, rather than a new request. */
   reply: boolean
   /** Bazilion's word that a request the Agent sent failed, not a teammate's. */
@@ -25,7 +27,7 @@ export interface InboxNote {
 }
 
 const HEADER =
-  /^--- from (.+?) \(message [0-9a-f-]+(?:, (reply) to [0-9a-f-]+|, no reply asked|, (notice) about [0-9a-f-]+)?\) ---$/
+  /^--- from (.+?) \(message ([0-9a-f-]+)(?:, (reply) to [0-9a-f-]+|, no reply asked|, (notice) about [0-9a-f-]+)?\) ---$/
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 // What the daemon writes after the messages (buildInboxPrompt in apps/daemon/src/lib/scheduler.ts):
 // its instructions to the Agent, the exchange so far, and the recipient.
@@ -55,11 +57,12 @@ export function parseInboxWake(body: string): InboxNote[] | null {
       const label = header[1]?.trim() ?? ''
       const named = /^(.*) \(([0-9a-f-]{36})\)$/.exec(label)
       const fromId = named ? (named[2] ?? null) : UUID.test(label) ? label : null
-      const notice = Boolean(header[3])
+      const notice = Boolean(header[4])
       notes.push({
         fromName: notice ? 'Bazilion' : named?.[1]?.trim() || label,
         fromId: notice ? null : fromId,
-        reply: Boolean(header[2]),
+        id: header[2] ?? '',
+        reply: Boolean(header[3]),
         notice,
         text: '',
       })

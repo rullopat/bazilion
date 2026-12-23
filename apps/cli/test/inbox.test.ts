@@ -1,4 +1,5 @@
 import { readFileSync, writeFileSync } from 'node:fs'
+import type { IncomingMessage, ServerResponse } from 'node:http'
 import { join } from 'node:path'
 import { afterAll, beforeAll, beforeEach, expect, test } from 'vitest'
 import { type MockLlm, reply, startLmStudioMock, toolCall } from './fixtures/mock-lmstudio.ts'
@@ -273,4 +274,74 @@ test('a file sent with a message reaches the recipient, and inbox show names it 
       'utf8',
     ),
   ).toBe('month,total\nmay,12\n')
+})
+
+test('inbox retry tries a failed message again, and only a failed one', async () => {
+  await server.cli(['agent-template', 'create', 'talker', '--model', 'lmstudio:test-model'])
+  const sender = extractAgentId(
+    (await server.cli(['agent', 'spawn', '--template', 'talker'])).stdout,
+  )
+  const peer = extractAgentId((await server.cli(['agent', 'spawn', '--template', 'talker'])).stdout)
+  const id = firstIdFromSend((await server.cli(['send', sender, peer, 'Plan the picnic.'])).stdout)
+  // The peer's turn reads it, and its model refuses the next request: the message failed.
+  mock.push([
+    toolCall('read_inbox', {}),
+    (_req: IncomingMessage, res: ServerResponse) => {
+      res.writeHead(400, { 'content-type': 'application/json' })
+      res.end(JSON.stringify({ error: { message: 'the model is not loaded' } }))
+    },
+  ])
+  await server.cli(['agent', 'chat', peer, '--message', 'Read your mail.'])
+  expect((await server.cli(['inbox', 'show', id])).stdout).toMatch(/state: +failed \(/)
+
+  const retried = await server.cli(['inbox', 'retry', id])
+  expect(retried.exitCode, retried.stderr).toBe(0)
+  expect(retried.stdout).toContain(`waiting again: ${id}`)
+  expect((await server.cli(['inbox', 'show', id])).stdout).toContain('state:     waiting')
+
+  const again = await server.cli(['inbox', 'retry', id])
+  expect(again.exitCode).not.toBe(0)
+  expect(again.stderr + again.stdout).toContain('only a failed one is tried again')
+})
+
+test('attention retry gives a failed follow-up once more, and it runs', async () => {
+  await server.cli(['agent-template', 'create', 'talker', '--model', 'lmstudio:test-model'])
+  const agent = extractAgentId(
+    (await server.cli(['agent', 'spawn', '--template', 'talker'])).stdout,
+  )
+  const until = async <T>(read: () => Promise<T>, done: (value: T) => boolean): Promise<T> => {
+    const end = Date.now() + 30_000
+    for (;;) {
+      const value = await read()
+      if (done(value) || Date.now() > end) return value
+      await new Promise((resolve) => setTimeout(resolve, 200))
+    }
+  }
+  type Queue = { items: Array<{ id: string; status: string }> }
+  const queue = async () => JSON.parse((await server.cli(['queue', 'list', agent])).stdout) as Queue
+  // Its model refuses the follow-up's turn: the follow-up failed, and Attention offers it again.
+  mock.push([
+    (_req: IncomingMessage, res: ServerResponse) => {
+      res.writeHead(400, { 'content-type': 'application/json' })
+      res.end(JSON.stringify({ error: { message: 'the model is not loaded' } }))
+    },
+  ])
+  await server.cli(['queue', 'add', agent, '--message', 'Plan the picnic.'])
+  await until(queue, (q) => q.items.some((item) => item.status === 'failed'))
+  type Listed = { items: Array<{ key: string; kind: string; agentId?: string; retry?: number }> }
+  const listed = JSON.parse(
+    (await server.cli(['attention', 'list', '--kind', 'turn_failure', '--json'])).stdout,
+  ) as Listed
+  const item = listed.items.find((entry) => entry.agentId === agent)
+  expect(item?.retry).toBe(1)
+
+  mock.push([reply('The picnic is planned.')])
+  const retried = await server.cli(['attention', 'retry', item?.key ?? ''])
+  expect(retried.exitCode, retried.stderr).toBe(0)
+  expect(retried.stdout).toContain('tried 1 turn again')
+  const after = await until(queue, (q) => q.items.length === 0)
+  // Done, it leaves the queue's list of what waits, runs or failed.
+  expect(after.items).toEqual([])
+  const again = await server.cli(['attention', 'retry', item?.key ?? ''])
+  expect(again.exitCode).not.toBe(0)
 })

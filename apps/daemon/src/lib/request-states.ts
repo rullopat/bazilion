@@ -6,9 +6,13 @@
 // what it sent.
 
 import type { Message, MessageState } from '@bazilion/api-types'
+import { DomainError } from '../core/errors.ts'
 import { agentRepo, type BazilionDb, messageRepo } from '../core/index.ts'
+import { forgetTurnFailure } from '../core/turn-failures.ts'
 import type { RecipientNow } from '../runtime/worker/ipc-protocol.ts'
 import { isActiveAgent } from './agent-cancel.ts'
+import { isStoppedExchange } from './agent-loop-guard.ts'
+import { signalLiveChange } from './live-signal.ts'
 
 /** The inbox wakes running now, by turn: a withdrawal stops the one its message started. */
 const wokenTurns = new Map<string, AbortController>()
@@ -95,6 +99,35 @@ function tellSenderItFailed(db: BazilionDb, request: Message, reason: string): v
     causalChainId: request.causalChainId,
     causalHop: request.causalHop + 1,
   })
+}
+
+/**
+ * The user tries a failed message again: it waits as if it had just come, so its recipient takes
+ * it at its next wake, in the conversation it went to the first time, where what that turn did
+ * is. Bazilion's word to its sender that it failed goes too while unread: an answer may come yet.
+ * Attention no longer lists the failed turn it woke, as a follow-up tried again leaves it.
+ */
+export function retryMessage(db: BazilionDb, id: string): Message {
+  const message = messageRepo.get(db, id)
+  if (!message) throw new DomainError(404, `message not found: ${id}`)
+  if (message.state !== 'failed')
+    throw new DomainError(
+      409,
+      `message ${id} is ${STATE_WORDS[message.state]}: only a failed one is tried again`,
+    )
+  if (isStoppedExchange(db, message.causalChainId))
+    throw new DomainError(
+      409,
+      `message ${id} is in an exchange you stopped, so it is not tried again`,
+    )
+  db.raw.transaction(() => {
+    if (!messageRepo.retry(db, id)) return
+    for (const notice of messageRepo.answersTo(db, message.fromAgentId, [id]))
+      if (notice.notice !== null && notice.state === 'waiting') messageRepo.withdraw(db, notice.id)
+  })()
+  // The id of the wake it started, which Attention keeps a failure of (scheduler.ts).
+  if (forgetTurnFailure(`inbox:${id}`)) signalLiveChange()
+  return messageRepo.get(db, id) ?? message
 }
 
 /** What the recipient of a message is doing, as its sender is told. */

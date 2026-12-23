@@ -166,3 +166,24 @@ export function selectedConversationTarget(
   const id = conversations.selectedId(db, agentId)
   return id ? { id } : null
 }
+
+/**
+ * The conversation a schedule's run, a wake or an inbox wake runs in: the one it belongs to while
+ * its history can be read, else the selected one, so that one conversation lost never holds up or
+ * drops the Agent's work.
+ */
+export function readableConversation(
+  db: BazilionDb,
+  paths: Paths,
+  agentId: string,
+  wanted: string | null | undefined,
+): ConversationTarget {
+  if (wanted) {
+    try {
+      return resolveConversationTarget(db, paths, agentId, wanted)
+    } catch {
+      // Its history is gone or cannot be read: the selected conversation.
+    }
+  }
+  return resolveConversationTarget(db, paths, agentId)
+}

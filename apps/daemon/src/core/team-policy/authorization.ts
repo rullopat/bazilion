@@ -67,6 +67,13 @@ const ASKED_NO_REPLY = `COALESCE(
   CASE WHEN json_valid(asked.payload) THEN json_extract(asked.payload, '$.reply') = 0 END, 0)`
 
 /**
+ * Bazilion's word that the turn on a request failed, sent as from its recipient: no answer of
+ * the recipient's, which may still come once the request is tried again.
+ */
+const IS_NOTICE = `COALESCE(
+  CASE WHEN json_valid(answer.payload) THEN json_extract(answer.payload, '$.notice') IS NOT NULL END, 0)`
+
+/**
  * Team Policy for one Agent-to-Agent message; `replyTo` is the message it says it answers. Where
  * the sender may only answer, the message is allowed as the first answer to a message its
  * recipient sent it since that became so, and that asked for a reply. Nothing else gives it a
@@ -95,7 +102,7 @@ export function mayMessage(
           WHERE asked.from_agent_id = ? AND asked.to_agent_id = ? AND asked.created_at >= ?
             AND NOT ${ASKED_NO_REPLY}
             AND NOT EXISTS (SELECT 1 FROM messages AS answer
-                             WHERE answer.reply_to = asked.id
+                             WHERE answer.reply_to = asked.id AND NOT ${IS_NOTICE}
                                AND answer.from_agent_id = ? AND answer.to_agent_id = ?)
           ORDER BY asked.created_at DESC, asked.rowid DESC LIMIT 1`,
       )
@@ -130,7 +137,8 @@ export function mayMessage(
   }
   const answered = db.raw
     .query<{ found: number }, [string, string, string]>(
-      'SELECT 1 AS found FROM messages WHERE reply_to = ? AND from_agent_id = ? AND to_agent_id = ? LIMIT 1',
+      `SELECT 1 AS found FROM messages AS answer
+        WHERE reply_to = ? AND from_agent_id = ? AND to_agent_id = ? AND NOT ${IS_NOTICE} LIMIT 1`,
     )
     .get(replyTo, fromId, toId)
   if (answered) {
