@@ -1,5 +1,33 @@
 # bazilion
 
+## 0.99.0
+
+### Minor Changes
+
+- [#266](https://github.com/rullopat/bazilion/pull/266) [`2fa0e72`](https://github.com/rullopat/bazilion/commit/2fa0e729953e8ae6da92e98a49294bf78b610a5d) Thanks [@rullopat](https://github.com/rullopat)! - Requests between Agents are tracked from start to end. Each message says where it is: waiting, being worked on, answered, read, failed, withdrawn or stopped. **Mailbox**, `bazilion inbox list` and `inbox show` show it.
+
+  - A request opens a conversation of its own on the Agent that gets it, titled after its sender and its first line ("From Ada: …"). The rest of that exchange goes there too, and the conversation you have open stays as it is. The conversation menu marks these conversations. A reply is still read where its question was asked.
+  - When the turn working on a request fails, its sender is told why, in the conversation it asked from. A request being worked on when Bazilion stops is waiting again at the next start.
+  - `wait_for_reply` returns as soon as something changes: an answer, a failure, a new state. It waits as long as the turn lasts, or `timeout_ms` when one is given.
+  - The new `withdraw_message` takes a message back. One still waiting is never delivered. When a turn was started for it, that turn is stopped.
+  - `send_message` takes `files`. The Agent that gets the message gets copies in its own folder (`uploads/messages/<message-id>/`), and `inbox show` lists them. `send_message` also says whether the recipient reads the message now or is busy.
+  - A quiet message (`wake: false`) is never part of a wake. The Agent reads it at its next turn and is never told to answer it.
+  - **Going on now** under Connections, and `bazilion team exchange list`, show each message still open in an exchange: a request waiting or being worked on, an answer waiting.
+  - An Agent that sends the same message again in an exchange is refused and told so, as before. The guide used to say this stopped the exchange; it goes on.
+  - At the first start, each message keeps its record and gets the state it shows: waiting when unread; answered when a reply was sent; stopped when its exchange was stopped; read otherwise.
+
+- [#266](https://github.com/rullopat/bazilion/pull/266) [`2fa0e72`](https://github.com/rullopat/bazilion/commit/2fa0e729953e8ae6da92e98a49294bf78b610a5d) Thanks [@rullopat](https://github.com/rullopat)! - What an Agent does and the rules it keeps now live in their own file, `ROLE.md`, next to `SOUL.md` (who it is) and `IDENTITY.md` (its name and look). The Agents that can message it read `ROLE.md` and `IDENTITY.md` as its card with the new `agent_card` tool before asking it for something. An Agent of another Team reads only the role at the top. Nobody but the Agent reads `SOUL.md`. A role given when an Agent is added, and a rule you give it ("from now on…"), go to `ROLE.md`.
+
+  - At the first start, each Agent and template moves its role and its **How you work** rules from `SOUL.md` to `ROLE.md`. The rest stays, and each `SOUL.md` as it was is kept in `upgrades/role-files-<time>/`. A `SOUL.md` that is still the built-in one becomes the new built-in one, whose **Vibe** section is now called **Voice**.
+  - **Soul and identity** in an Agent's panel has a ROLE.md tab, and `bazilion agent file show|set|edit` takes `ROLE.md`.
+  - `bazilion agent card <agent>` shows what teammates and other Teams read.
+  - Agent templates have a ROLE.md, empty unless you write it. You can edit it on the template's page, set it with `bazilion agent-template create --role-file`, and it is taken along when an Agent is saved as a template.
+  - The content-team example installs its roles as `ROLE.md`.
+
+### Patch Changes
+
+- [#264](https://github.com/rullopat/bazilion/pull/264) [`807f685`](https://github.com/rullopat/bazilion/commit/807f685304ce6fce3e382fa4b4a31b125a74d0b6) Thanks [@rullopat](https://github.com/rullopat)! - A schedule you add with `bazilion schedule add` or from an Agent's **Schedules** runs in the conversation that was active when you added it, as the guide says and as one an Agent sets for itself already did. Before, it ran in whichever conversation was active when it fired. Schedules added before this keep running in the active one.
+
 ## 0.98.2
 
 ### Patch Changes
