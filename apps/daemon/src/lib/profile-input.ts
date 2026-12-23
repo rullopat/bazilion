@@ -63,8 +63,10 @@ export function profileInput(raw: unknown): CreateProfileInput {
 
   // BOOTSTRAP.md: a non-empty string overrides, `null` skips the file, and omitting it lets
   // createProfile write the default.
-  const templates: { soul?: string; identity?: string; bootstrap?: string | null } = {}
+  const templates: { soul?: string; role?: string; identity?: string; bootstrap?: string | null } =
+    {}
   if (typeof body.soul === 'string' && body.soul) templates.soul = body.soul
+  if (typeof body.role === 'string' && body.role) templates.role = body.role
   if (typeof body.identity === 'string' && body.identity) templates.identity = body.identity
   if (body.bootstrap === null) templates.bootstrap = null
   else if (typeof body.bootstrap === 'string' && body.bootstrap)

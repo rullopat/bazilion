@@ -1,5 +1,6 @@
 import {
   AGENT_HOME_FILES,
+  type AgentCardResponse,
   type AgentHomeFile,
   type FileContentResponse,
   type PutAgentHomeFileRequest,
@@ -11,20 +12,23 @@ import {
   apiPath,
   editInEditor,
   givenText,
+  jsonFlag,
+  printJson,
   printText,
   rawFlag,
+  terminalSafe,
   textFlags,
 } from '../command-helpers.ts'
 import { UsageError } from '../errors.ts'
 
-// An Agent's SOUL.md and IDENTITY.md, which it reads on every turn and keeps up to date itself, as
-// the web UI shows them under the Agent's Soul and identity.
+// An Agent's SOUL.md, ROLE.md and IDENTITY.md, which it reads on every turn and keeps up to date
+// itself, as the web UI shows them under the Agent's Soul and identity.
 
 const fileNameArg = {
   type: 'positional',
   required: false,
   default: 'SOUL.md',
-  description: `${AGENT_HOME_FILES.join(' or ')} (default SOUL.md)`,
+  description: `${AGENT_HOME_FILES.join(', ')} (default SOUL.md)`,
 } as const
 
 function homeFile(name: string): AgentHomeFile {
@@ -37,7 +41,7 @@ function homeFile(name: string): AgentHomeFile {
 }
 
 const showCmd = defineCommand({
-  meta: { name: 'show', description: "Print an Agent's SOUL.md or IDENTITY.md" },
+  meta: { name: 'show', description: "Print an Agent's SOUL.md, ROLE.md or IDENTITY.md" },
   args: { id: agentArg, name: fileNameArg, raw: rawFlag },
   async run({ args }) {
     const file = homeFile(args.name)
@@ -52,7 +56,7 @@ const setCmd = defineCommand({
   meta: {
     name: 'set',
     description:
-      "Replace an Agent's SOUL.md or IDENTITY.md (from --file, --from-stdin, or inline text)",
+      "Replace an Agent's SOUL.md, ROLE.md or IDENTITY.md (from --file, --from-stdin, or inline text)",
   },
   args: {
     id: agentArg,
@@ -68,7 +72,7 @@ const setCmd = defineCommand({
 })
 
 const editCmd = defineCommand({
-  meta: { name: 'edit', description: "Open an Agent's SOUL.md or IDENTITY.md in $EDITOR" },
+  meta: { name: 'edit', description: "Open an Agent's SOUL.md, ROLE.md or IDENTITY.md in $EDITOR" },
   args: { id: agentArg, name: fileNameArg },
   async run({ args }) {
     const file = homeFile(args.name)
@@ -90,7 +94,33 @@ const editCmd = defineCommand({
 export const agentFileCommand = defineCommand({
   meta: {
     name: 'file',
-    description: "An Agent's own SOUL.md and IDENTITY.md, which it reads on every turn",
+    description: "An Agent's own SOUL.md, ROLE.md and IDENTITY.md, which it reads on every turn",
   },
   subCommands: { show: showCmd, set: setCmd, edit: editCmd },
+})
+
+/** What other Agents read of an Agent before asking it for something (its `agent_card`). */
+export const agentCardCommand = defineCommand({
+  meta: {
+    name: 'card',
+    description:
+      'What other Agents read of an Agent: its name and look, and its ROLE.md (the role alone for Agents of other Teams)',
+  },
+  args: { id: agentArg, json: jsonFlag },
+  async run({ args }) {
+    const card = await createClient().get<AgentCardResponse>(apiPath('agents', args.id, 'card'))
+    if (args.json) {
+      printJson(card)
+      return
+    }
+    const { name, creature, vibe, emoji } = card.identity
+    const lines = [`${card.name} (${card.agentId}), Team ${card.teamName}`]
+    if (name && name !== card.name) lines.push(`Calls itself: ${name}`)
+    if (creature) lines.push(`Creature: ${creature}`)
+    if (vibe) lines.push(`Vibe: ${vibe}`)
+    if (emoji) lines.push(`Emoji: ${emoji}`)
+    lines.push('', 'Its teammates read:', '', card.role || '(ROLE.md is empty)')
+    lines.push('', 'Agents of other Teams read:', '', card.roleForOtherTeams || '(nothing)')
+    console.log(terminalSafe(lines.join('\n')))
+  },
 })

@@ -13,6 +13,7 @@ import { join } from 'node:path'
 import { chosenName } from '@bazilion/api-types'
 import { agentRepo, type BazilionDb, loadIdentityFromFile, messageRepo } from '../core/index.ts'
 import type { MessagingHost } from '../runtime/index.ts'
+import { cardFor, cardText } from './agent-card.ts'
 import { sendAgentMessage } from './communication.ts'
 import { noteAskedForOwner } from './owner-work.ts'
 
@@ -20,7 +21,12 @@ import { noteAskedForOwner } from './owner-work.ts'
  * The Agent `ref` names for a message from `from`: an id, else a name of the sender's Team (any
  * case), else a name or id prefix unique across Teams.
  */
-export function recipientOf(db: BazilionDb, from: string, ref: string): string {
+export function recipientOf(
+  db: BazilionDb,
+  from: string,
+  ref: string,
+  tool = 'send_message',
+): string {
   const wanted = ref.trim()
   const exact = db.raw
     .query<{ id: string }, [string]>('SELECT id FROM agents WHERE id = ?')
@@ -34,7 +40,7 @@ export function recipientOf(db: BazilionDb, from: string, ref: string): string {
     const teammates = team.filter((agent) => agent.name.trim().toLowerCase() === key)
     if (teammates.length === 1 && teammates[0]) return teammates[0].id
     if (teammates.length > 1) {
-      throw new Error(`send_message: more than one teammate is named "${wanted}"; use the id`)
+      throw new Error(`${tool}: more than one teammate is named "${wanted}"; use the id`)
     }
     // The name a teammate gave itself ("Juniper" for the Trip Planner) reaches it too.
     const calling = team.filter(
@@ -49,7 +55,7 @@ export function recipientOf(db: BazilionDb, from: string, ref: string): string {
   const found = agentRepo.get(db, wanted)
   if (found) return found.id
   throw new Error(
-    `send_message: no Agent "${wanted}". Use an id or an exact name from your teammates list.`,
+    `${tool}: no Agent "${wanted}". Use an id or an exact name from your teammates list.`,
   )
 }
 
@@ -76,6 +82,10 @@ export function createDbMessagingHost(
       if (opts.forOwner) noteAskedForOwner(m.id)
       // Quiet as sent, or made quiet as the answer to a message that asked for none.
       return { messageId: m.id, quiet: !messageRepo.deliveryOf(m.payload).wake }
+    },
+    agentCard({ from, agent }) {
+      const card = cardFor(db, from, recipientOf(db, from, agent, 'agent_card'))
+      return cardText(card, agentRepo.get(db, from)?.teamId === card.teamId)
     },
     listInbox(agentId, opts) {
       return messageRepo.listInbox(db, agentId, { unreadOnly: opts?.unreadOnly === true })

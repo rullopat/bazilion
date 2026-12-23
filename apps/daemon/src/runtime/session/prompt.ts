@@ -109,6 +109,7 @@ export interface PromptSection {
 
 export interface HomeDocuments {
   'SOUL.md': string | null
+  'ROLE.md': string | null
   'IDENTITY.md': string | null
   'BOOTSTRAP.md': string | null
 }
@@ -211,7 +212,8 @@ export function loadPromptSkills(
   return loaded
 }
 
-// Who the Agent is and how it works (SOUL.md, with its role and rules), then its name and look.
+// What the Agent does and the rules it works by (ROLE.md), who it is (SOUL.md), then its name and
+// look (IDENTITY.md). The role comes first, where it was while SOUL.md held it.
 //
 // BOOTSTRAP.md is intentionally NOT in this generic-context list — it gets
 // its own dedicated "First-Run Ritual" section below with explicit
@@ -220,7 +222,7 @@ export function loadPromptSkills(
 // per turn, so the section auto-vanishes when `bootstrap_done` removes the
 // file (vs. wrapping the user message, which would persist in pi's session
 // JSONL forever and replay on every future turn).
-const CONTEXT_FILE_ORDER = ['SOUL.md', 'IDENTITY.md'] as const
+const CONTEXT_FILE_ORDER = ['ROLE.md', 'SOUL.md', 'IDENTITY.md'] as const
 
 /**
  * The Agent's home files as the prompt gives them, without following fixed-name links; null for
@@ -242,6 +244,7 @@ export function loadHomeDocuments(agentDir: string): HomeDocuments {
   const identity = said('IDENTITY.md')
   return {
     'SOUL.md': said('SOUL.md'),
+    'ROLE.md': said('ROLE.md'),
     'IDENTITY.md': bootstrap || !identity ? identity : filledIdentity(identity),
     'BOOTSTRAP.md': bootstrap,
   }
@@ -320,10 +323,10 @@ export function buildSystemPromptSections(
     text: [
       '# Agent Home',
       '',
-      `Your private home holds who you are: SOUL.md (your role, personality, boundaries and the rules you keep about how you work) and IDENTITY.md (your name and look, a line each: Name, Creature, Vibe, Emoji, and Avatar as an http(s) or data: address${homeDocuments['IDENTITY.md'] ? '' : '; nothing is filled in yet'})${bootstrap ? ', plus BOOTSTRAP.md when you are still in your first-run ritual' : ''}. It is not shared with other agents and cannot be overwritten by them.`,
+      `Your private home holds who you are: SOUL.md (your personality, voice and boundaries), ROLE.md (what you do and the rules you keep about how you work${homeDocuments['ROLE.md'] ? '' : '; empty so far'}) and IDENTITY.md (your name and look, a line each: Name, Creature, Vibe, Emoji, and Avatar as an http(s) or data: address${homeDocuments['IDENTITY.md'] ? '' : '; nothing is filled in yet'})${bootstrap ? ', plus BOOTSTRAP.md when you are still in your first-run ritual' : ''}. Other Agents cannot change it. The Agents you can message read your ROLE.md and IDENTITY.md as your card, to know what to ask you; nobody else reads SOUL.md.`,
       '',
-      '- To change who you are (name, vibe, personality, how you behave): use `home_write`.',
-      '- When the human gives you a rule about how you work that should hold from now on ("always…", "never…", "from now on…"), add it to SOUL.md under `## How you work` with `home_edit` (start that section if it is missing). Change or remove it when they take it back. A preference every Agent should follow belongs under About the User instead (`user_md_write`).',
+      '- To change who you are (name, vibe, personality) or what you do: use `home_write`.',
+      '- When the human gives you a rule about how you work that should hold from now on ("always…", "never…", "from now on…"), add it to ROLE.md under `## How you work` with `home_edit` (start that section if it is missing). Change or remove it when they take it back. A preference every Agent should follow belongs under About the User instead (`user_md_write`).',
       '- To inspect exact wording of your own files: use `home_read` or `home_list`.',
       '- To remember facts the user told you or things you learned: use `memory_write` — NOT `home_write`.',
       ...(options.canWriteSkills
@@ -490,7 +493,7 @@ function teammateLines(agent: ResolvedAgent, options: BuildSystemPromptOptions):
     lines.push(`You are the only Agent in this Team so far.${create}`)
   } else {
     lines.push(
-      `Message an Agent with \`send_message\`: put its id (or its exact name) in \`to\`. These are current; do not ask the human for ids.${create}`,
+      `Message an Agent with \`send_message\`: put its id (or its exact name) in \`to\`. \`agent_card\` tells you what one does before you ask it for something. These are current; do not ask the human for ids.${create}`,
     )
     if (reachable.length > 0) lines.push('', ...listed(reachable, MAX_LISTED_TEAMMATES, true))
     if (reachable.some((contact) => contact.onlyAnswers)) lines.push('', ONLY_ANSWERS_YOU)
@@ -512,7 +515,7 @@ function teammateLines(agent: ResolvedAgent, options: BuildSystemPromptOptions):
   if (outside.length > 0) {
     lines.push(
       '',
-      'Team Policy also lets you message these Agents of other Teams:',
+      `Team Policy also lets you message these Agents of other Teams${teammates.length === 0 ? ' (`agent_card` tells you what one does)' : ''}:`,
       ...listed(outside, MAX_LISTED_OUTSIDE, false),
     )
     // Said once: under the teammates when one of them is marked, else here.

@@ -2296,6 +2296,7 @@ test('an Agent added from the web is given no role, and a Team has each name onc
     const dir = join(instance.home, 'agents', rhea?.id ?? '')
     expect(existsSync(join(dir, 'BOOTSTRAP.md'))).toBe(true)
     expect(readFileSync(join(dir, 'SOUL.md'), 'utf8')).not.toMatch(/^# Your role/)
+    expect(readFileSync(join(dir, 'ROLE.md'), 'utf8')).toBe('')
     // Adding it opened its conversation, its first line ready to be typed.
     await pw(session.page.getByPlaceholder('Message Rhea')).toBeVisible()
     // Another "mira" in Launch is refused, whatever its case. Jump to adds to the open Agent's
@@ -4508,7 +4509,7 @@ test('An Agent’s Telegram topic is unbound by a button of its own, not from a 
   }
 })
 
-test('an Agent’s SOUL.md and IDENTITY.md open from its panel, and a save keeps what it wrote meanwhile', async () => {
+test('an Agent’s SOUL.md, ROLE.md and IDENTITY.md open from its panel, and a save keeps what it wrote meanwhile', async () => {
   const fileOf = (name: string) => join(instance.home, 'agents', ids.sage, name)
   const before = {
     soul: readFileSync(fileOf('SOUL.md')),
@@ -4530,8 +4531,11 @@ test('an Agent’s SOUL.md and IDENTITY.md open from its panel, and a save keeps
         continue
       }
 
-      // Its IDENTITY.md, by the keyboard as any tab list: a new emoji.
+      // Its ROLE.md, then its IDENTITY.md, by the keyboard as any tab list: a new emoji.
       await card.getByRole('tab', { name: 'SOUL.md' }).focus()
+      await page.keyboard.press('ArrowRight')
+      await pw(card.getByRole('tab', { name: 'ROLE.md' })).toHaveAttribute('aria-selected', 'true')
+      await pw(card).toContainText('those of other Teams read only the role at the top')
       await page.keyboard.press('ArrowRight')
       const identity = card.getByRole('textbox', { name: 'IDENTITY.md contents' })
       await identity.click()

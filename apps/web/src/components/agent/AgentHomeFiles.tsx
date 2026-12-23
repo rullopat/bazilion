@@ -1,6 +1,6 @@
-// An Agent's SOUL.md and IDENTITY.md, which it reads on every turn and keeps up to date itself:
-// read afresh when the sheet opens, and saved only over what the editor started from, so that
-// what the Agent wrote meanwhile is never lost.
+// An Agent's SOUL.md, ROLE.md and IDENTITY.md, which it reads on every turn and keeps up to date
+// itself: read afresh when the sheet opens, and saved only over what the editor started from, so
+// that what the Agent wrote meanwhile is never lost.
 
 import {
   AGENT_HOME_FILES,
@@ -25,9 +25,14 @@ type Texts = Record<AgentHomeFile, string>
 const FILES = AGENT_HOME_FILES.map((name) => ({ key: name, name }))
 
 function hintOf(file: AgentHomeFile, name: string): string {
-  return file === 'SOUL.md'
-    ? 'Its role, personality, boundaries and the rules it keeps about how it works.'
-    : `Its name, creature, vibe, emoji and avatar. A Name here other than ${name} is what it calls itself.`
+  switch (file) {
+    case 'SOUL.md':
+      return 'Its personality, voice and boundaries. No other Agent reads it.'
+    case 'ROLE.md':
+      return 'What it does and the rules it keeps about how it works. The Agents that can message it read this, with its name and look, before asking it for something; those of other Teams read only the role at the top.'
+    case 'IDENTITY.md':
+      return `Its name, creature, vibe, emoji and avatar. A Name here other than ${name} is what it calls itself.`
+  }
 }
 
 export function AgentHomeFiles({ agent }: { agent: Agent }) {

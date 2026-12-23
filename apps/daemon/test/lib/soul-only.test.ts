@@ -1,6 +1,7 @@
 // 0.67.0 (BAZ-105): AGENTS.md and TOOLS.md are gone from Agent homes and templates. Starting the
 // daemon on a home from before moves what they held that the defaults did not into SOUL.md, and
-// keeps the files as they were under upgrades/.
+// keeps the files as they were under upgrades/. The same start then moves the role and the rules
+// on to ROLE.md (0.99.0, `role-file.test.ts`).
 
 import {
   existsSync,
@@ -92,16 +93,13 @@ test('starting on a 0.66 home moves AGENTS.md and TOOLS.md into SOUL.md and keep
   await start()
 
   expect(read('agents', 'plain', 'SOUL.md')).toBe(DEFAULT_SOUL)
-  expect(read('agents', 'roled', 'SOUL.md')).toBe(`${ROLE}\n\n---\n\n${DEFAULT_SOUL}`)
+  expect(read('agents', 'roled', 'SOUL.md')).toBe(DEFAULT_SOUL)
+  expect(read('agents', 'roled', 'ROLE.md')).toBe(`${ROLE}\n`)
   expect(read('agents', 'edited', 'SOUL.md')).toBe(
     [
       '# Me',
       '',
       'A custom soul.',
-      '',
-      '## How you work',
-      '',
-      'Always answer in Italian.',
       '',
       '## Tools',
       '',
@@ -110,12 +108,15 @@ test('starting on a 0.66 home moves AGENTS.md and TOOLS.md into SOUL.md and keep
       `${LESSONS}\n`,
     ].join('\n'),
   )
+  expect(read('agents', 'edited', 'ROLE.md')).toBe('## How you work\n\nAlways answer in Italian.\n')
   expect(read('profiles', 'default', 'SOUL.md')).toBe(DEFAULT_SOUL)
   expect(read('agents', 'done', 'SOUL.md')).toBe('Already moved.\n')
   for (const dir of ['agents/plain', 'agents/roled', 'agents/edited', 'profiles/default']) {
-    expect(readdirSync(join(home, dir)).filter((file) => file !== 'IDENTITY.md')).toEqual([
-      'SOUL.md',
-    ])
+    expect(
+      readdirSync(join(home, dir))
+        .filter((file) => file !== 'IDENTITY.md')
+        .sort(),
+    ).toEqual(['ROLE.md', 'SOUL.md'])
   }
 
   const kept = readdirSync(join(home, 'upgrades')).filter((name) => name.startsWith('agent-files-'))
@@ -129,7 +130,8 @@ test('starting on a 0.66 home moves AGENTS.md and TOOLS.md into SOUL.md and keep
 
   // A second start finds nothing to move and keeps no new copy.
   await start()
-  expect(read('agents', 'roled', 'SOUL.md')).toBe(`${ROLE}\n\n---\n\n${DEFAULT_SOUL}`)
+  expect(read('agents', 'roled', 'SOUL.md')).toBe(DEFAULT_SOUL)
+  expect(read('agents', 'roled', 'ROLE.md')).toBe(`${ROLE}\n`)
   expect(
     readdirSync(join(home, 'upgrades')).filter((name) => name.startsWith('agent-files-')),
   ).toEqual(kept)

@@ -368,7 +368,7 @@ agentChatRouter.post('/:id/chat/compact', async (c) => {
   })
 })
 
-const CONTEXT_FILE_ORDER = ['SOUL.md', 'IDENTITY.md', 'BOOTSTRAP.md'] as const
+const CONTEXT_FILE_ORDER = ['ROLE.md', 'SOUL.md', 'IDENTITY.md', 'BOOTSTRAP.md'] as const
 
 function estimateTokens(chars: number): number {
   return Math.ceil(Math.max(0, chars) / 4)

@@ -226,6 +226,7 @@ type Contents = Record<FileKey, string | null>
 function contentsOf(files: LoadedProfile['files']): Contents {
   return {
     soul: files.soul,
+    role: files.role,
     identity: files.identity,
     bootstrap: files.bootstrap,
   }

@@ -114,6 +114,7 @@ async function openAgentTurn(
     messagingHost: served.has('messagingHost')
       ? {
           sendMessage: (args) => call('sendMessage', args),
+          agentCard: (args) => call('agentCard', args),
           listInbox: (agentId, { unreadOnly }) => call('listInbox', { agentId, unreadOnly }),
           markRead: async (messageId) => {
             await call('markRead', { messageId })

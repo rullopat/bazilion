@@ -37,6 +37,7 @@ export interface RpcMethods {
   webSearch: { args: WebSearchArgs; result: WebSearchOutput }
   xSearch: { args: XSearchArgs; result: XSearchOutput }
   sendMessage: { args: SendMessageArgs; result: SentMessage }
+  agentCard: { args: { from: string; agent: string }; result: string }
   listInbox: { args: { agentId: string; unreadOnly: boolean }; result: Message[] }
   markRead: { args: { messageId: string }; result: null }
   findReplies: { args: { agentId: string; replyTo: string }; result: Message[] }
@@ -269,7 +270,7 @@ export interface AgentContact {
 /** A teammate an Agent adds with `agent_create`; the daemon binds it to the Agent's Team. */
 export interface CreateAgentArgs {
   name: string
-  /** What the new Agent is for: written at the top of its SOUL.md, so it starts knowing its job. */
+  /** What the new Agent is for: written at the top of its ROLE.md, so it starts knowing its job. */
   role: string
   /** Its IDENTITY.md, with its name: it has no first conversation to fill it in. */
   emoji: string
@@ -449,6 +450,8 @@ export interface SentMessage {
 export interface MessagingHost {
   /** `to` is an id, or a name (the sender's teammates first); unknown recipients throw. */
   sendMessage(input: SendMessageArgs): SentMessage | Promise<SentMessage>
+  /** The card of the Agent `agent` names, as `from` may read it (`lib/agent-card.ts`). */
+  agentCard(input: { from: string; agent: string }): string | Promise<string>
   listInbox(agentId: string, opts: { unreadOnly: boolean }): Message[] | Promise<Message[]>
   markRead(messageId: string): void | Promise<void>
   findReplies(agentId: string, replyTo: string): Message[] | Promise<Message[]>

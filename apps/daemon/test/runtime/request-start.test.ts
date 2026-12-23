@@ -357,6 +357,7 @@ function agentSetup(env: Record<string, string> = {}) {
     memory: memoryBackend(),
     messagingHost: {
       sendMessage: unused,
+      agentCard: unused,
       listInbox: unused,
       markRead: unused,
       findReplies: unused,

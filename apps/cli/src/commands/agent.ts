@@ -12,7 +12,7 @@ import { UsageError } from '../errors.ts'
 import { browserCommand } from './agent-browser.ts'
 import { chatCommand } from './agent-chat.ts'
 import { contextCommands } from './agent-context.ts'
-import { agentFileCommand } from './agent-file.ts'
+import { agentCardCommand, agentFileCommand } from './agent-file.ts'
 import { agentHelpersCommand } from './agent-helpers.ts'
 import { agentSecretCommand } from './agent-secrets.ts'
 import { agentSkillCommand } from './agent-skills.ts'
@@ -237,6 +237,7 @@ export const agentCommand = defineCommand({
     ...contextCommands,
     cancel: cancelCmd,
     file: agentFileCommand,
+    card: agentCardCommand,
     skill: agentSkillCommand,
     move: moveCmd,
     order: orderCmd,

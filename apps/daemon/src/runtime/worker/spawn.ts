@@ -263,6 +263,7 @@ const RPC_HANDLERS: RpcHandlers = {
   webSearch: (args, { hosts }) => host(hosts.webSearchHost, 'web search').search(args),
   xSearch: (args, { hosts }) => host(hosts.xSearchHost, 'X search').search(args),
   sendMessage: (args, { hosts }) => host(hosts.messagingHost, 'messaging').sendMessage(args),
+  agentCard: (args, { hosts }) => host(hosts.messagingHost, 'messaging').agentCard(args),
   listInbox: ({ agentId, unreadOnly }, { hosts }) =>
     host(hosts.messagingHost, 'messaging').listInbox(agentId, { unreadOnly }),
   markRead: async ({ messageId }, { hosts }) => {

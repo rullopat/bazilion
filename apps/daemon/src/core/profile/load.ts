@@ -16,6 +16,8 @@ export function loadProfile(db: BazilionDb, id: string): LoadedProfile {
   if (!profile) throw new DomainError(404, `profile not found: ${id}`)
 
   const soul = readFileSync(join(profile.dir, 'SOUL.md'), 'utf8')
+  // A template made before 0.99.0 gets its ROLE.md at the next start (`lib/role-file.ts`).
+  const role = readOptional(join(profile.dir, 'ROLE.md')) ?? ''
   const identityRaw = readFileSync(join(profile.dir, 'IDENTITY.md'), 'utf8')
   const bootstrap = readOptional(join(profile.dir, 'BOOTSTRAP.md'))
 
@@ -27,6 +29,7 @@ export function loadProfile(db: BazilionDb, id: string): LoadedProfile {
     schedules: profileTriggerRepo.listForProfile(db, id),
     files: {
       soul,
+      role,
       identity: identityRaw,
       bootstrap,
     },

@@ -14,6 +14,8 @@ export interface CreateProfileRequest {
   defaultSkills?: string[]
   /** Initial SOUL.md content. Falls back to the built-in template when omitted. */
   soul?: string
+  /** Initial ROLE.md content: what its Agents do and the rules they work by. Empty when omitted. */
+  role?: string
   /** Initial IDENTITY.md content. Falls back to the built-in template when omitted. */
   identity?: string
   /** Initial BOOTSTRAP.md content. Omit for default; pass null to skip bootstrap entirely. */
@@ -83,7 +85,7 @@ export interface AgentAsTemplate {
   fallbackModel: string | null
   /** The skills attached to it, in name order. */
   skills: AgentAsTemplateSkill[]
-  files: { soul: string; identity: string }
+  files: { soul: string; role: string; identity: string }
   /** Its repeating schedules, whoever set them. */
   schedules: AgentAsTemplateSchedule[]
   /** Its one-time schedules, which a template cannot hold. */
@@ -116,13 +118,20 @@ export interface ProfileSummary extends Profile {
 /** `GET /api/profiles/_/templates`: the built-in starter text of each template file. */
 export interface ProfileTemplates {
   soul: string
+  /** Empty: a role is what you give it, never default text. */
+  role: string
   identity: string
   bootstrap: string
 }
 
-export type ProfileFileName = 'SOUL.md' | 'IDENTITY.md' | 'BOOTSTRAP.md'
+export type ProfileFileName = 'SOUL.md' | 'ROLE.md' | 'IDENTITY.md' | 'BOOTSTRAP.md'
 
-export const PROFILE_FILES: ProfileFileName[] = ['SOUL.md', 'IDENTITY.md', 'BOOTSTRAP.md']
+export const PROFILE_FILES: ProfileFileName[] = [
+  'SOUL.md',
+  'ROLE.md',
+  'IDENTITY.md',
+  'BOOTSTRAP.md',
+]
 
 export interface FileContentResponse {
   content: string

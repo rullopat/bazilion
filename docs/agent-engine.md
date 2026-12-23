@@ -109,9 +109,10 @@ After them Pi adds the project instructions, the model's name, the working direc
 
 1. An opening of a few lines, the same for every Agent: it is an Agent in Bazilion, and what
    follows says who it is.
-   **Agent instructions**: the Agent's `SOUL.md` (who it is and how it works: its role, when it
-   was given one, its personality, boundaries and rules) and `IDENTITY.md` (its name and look),
-   copied from its Profile at spawn. Once the first-run ritual is over, what nobody filled in of
+   **Agent instructions**: the Agent's `ROLE.md` (what it does: its role, when it was given one,
+   and the rules it keeps; left out while empty), `SOUL.md` (who it is: its personality, voice and
+   boundaries) and `IDENTITY.md` (its name and look), copied from its Profile at spawn. Once the
+   first-run ritual is over, what nobody filled in of
    `IDENTITY.md` is left out: the fields still at their placeholders, the template's words on
    filling them in, and the whole file when nothing is left (`filledIdentity` in
    `core/profile/identity.ts`). **Agent Home** (3) names the fields it can hold.
@@ -121,7 +122,8 @@ After them Pi adds the project instructions, the model's name, the working direc
    work instead, since nobody is there to answer. Once the file is gone, nothing in the prompt or
    the tools speaks of it.
 3. **Agent Home**: what the private home is for, `home_*` versus `memory_write`, and that a rule
-   you give about how the Agent works goes in its SOUL.md under **How you work**.
+   you give about how the Agent works goes in its ROLE.md under **How you work**, and that the
+   Agents it can message read ROLE.md and IDENTITY.md as its card, never SOUL.md.
    **Time**: each message starts with when it was sent (section 4), on this computer's clock,
    whose zone it names; replies do not start with a time.
    **Telegram**, for an Agent with a topic: its replies are read there too, so keep them short and
@@ -141,7 +143,7 @@ After them Pi adds the project instructions, the model's name, the working direc
    or neither, plus the Agents of other Teams it may reach or only answer
    (`lib/team-host.ts:agentContacts`, read when the turn starts). A
    teammate that calls itself something else in its IDENTITY.md is listed with that name too, and
-   `send_message` takes either name.
+   `send_message` takes either name. It says that `agent_card` tells what one does.
 7. **About the User**: About you (USER.md to the Agent, shared by every Team) and the Team's own
    notes, each under its heading, and how to update either with `user_md_get` / `user_md_write`
    and a `part` ([About you](about-you.md)). A Team that does not read About you gets its notes
@@ -245,10 +247,14 @@ can reconcile its view. The JSONL file is the only record of the conversation.
   `everywhere: true`, `query` also searches every message of the Agent's other conversations, and
   `conversation` with `from` reads one of them; only the Agent's own, read by the daemon
   (`lib/recall-host.ts`).
-- `home_read|write|edit|list`: the Agent's own documents (`SOUL.md`, `IDENTITY.md`, and
-  `BOOTSTRAP.md`, read-only), by name only. `home_edit` changes one passage or adds to the end, so a
-  rule is added without rewriting the rest. You read and edit the first two too
+- `home_read|write|edit|list`: the Agent's own documents (`SOUL.md`, `ROLE.md`, `IDENTITY.md`,
+  and `BOOTSTRAP.md`, read-only), by name only. `home_edit` changes one passage or adds to the end,
+  so a rule is added without rewriting the rest. You read and edit the first three too
   (`routes/agent-home.ts`: **Soul and identity** in the Agent's panel, `bazilion agent file`).
+- `agent_card`: another Agent's card, for one it may message or answer: the filled-in lines of its
+  `IDENTITY.md` and its `ROLE.md`, or for an Agent of another Team only the role at the top of
+  `ROLE.md` (without who added it or the rules under it), and never `SOUL.md`
+  (`lib/agent-card.ts`). `bazilion agent card <agent>` shows you both.
 - `bootstrap_done`: removes `BOOTSTRAP.md`; offered while that is there.
 - `web_fetch`: a guarded page fetch (no private addresses, also after redirects) turned into
   Markdown. `web_search`, when a search backend is ready, runs in the daemon, and so does
@@ -269,7 +275,7 @@ can reconcile its view. The JSONL file is the only record of the conversation.
   for a reply, and refused otherwise with the reason (`core/team-policy/authorization.ts`).
 - `agent_create`: adds an Agent to the Agent's own Team (name, role, emoji, creature and vibe,
   optional template and model, by default its own), only in a turn you started and at most six per
-  turn (`lib/team-host.ts`). The new Agent's `SOUL.md` starts with its role and who made it, its
+  turn (`lib/team-host.ts`). The new Agent's `ROLE.md` starts with its role and who made it, its
   `IDENTITY.md` holds its name and the emoji, creature and vibe it was given (one line each, the
   emoji a single one), it gets no first-run ritual, and in a restricted Team it is connected with
   its creator both ways.

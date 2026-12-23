@@ -76,14 +76,20 @@ test('loadProfile returns profile, default skills, and file contents', () => {
   expect(loaded.identity).toBeNull()
 })
 
-test('createProfile writes SOUL.md, IDENTITY.md and BOOTSTRAP.md, and nothing else', () => {
+test('createProfile writes SOUL.md, ROLE.md, IDENTITY.md and BOOTSTRAP.md, and nothing else', () => {
   const profile = createProfile(env.db, env.paths, {
     id: 'felix',
     defaultModel: 'm',
     templates: { identity: '# IDENTITY\n- Name: Felix\n- Emoji: 🐾\n' },
   })
-  expect(readdirSync(profile.dir).sort()).toEqual(['BOOTSTRAP.md', 'IDENTITY.md', 'SOUL.md'])
+  expect(readdirSync(profile.dir).sort()).toEqual([
+    'BOOTSTRAP.md',
+    'IDENTITY.md',
+    'ROLE.md',
+    'SOUL.md',
+  ])
   expect(loadProfile(env.db, 'felix').identity).toEqual({ name: 'Felix', emoji: '🐾' })
+  expect(loadProfile(env.db, 'felix').files.role).toBe('')
 })
 
 test('loadProfile throws on missing profile', () => {

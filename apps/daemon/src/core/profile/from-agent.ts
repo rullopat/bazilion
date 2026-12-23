@@ -46,7 +46,11 @@ export function agentAsTemplate(
       .filter((name) => installed.has(name))
       .sort((a, b) => a.localeCompare(b))
       .map((name) => ({ name, writtenByIt: skillMetaRepo.get(db, name)?.writtenBy === agent.id })),
-    files: { soul: withoutWhoAdded(file('SOUL.md')), identity: file('IDENTITY.md') },
+    files: {
+      soul: file('SOUL.md'),
+      role: withoutWhoAdded(file('ROLE.md')),
+      identity: file('IDENTITY.md'),
+    },
     schedules: triggers.flatMap(
       (trigger): Array<TemplateScheduleFields & { setByIt: boolean }> =>
         trigger.kind === 'once'

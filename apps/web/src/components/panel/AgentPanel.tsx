@@ -93,7 +93,7 @@ export function AgentPanel({ agent: resolved }: { agent: ResolvedAgent }) {
       section: 'soul',
       icon: ScrollText,
       label: 'Soul and identity',
-      detail: 'SOUL.md, IDENTITY.md',
+      detail: 'SOUL.md, ROLE.md, IDENTITY.md',
     },
     {
       section: 'schedules',

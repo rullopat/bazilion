@@ -80,6 +80,25 @@ export function messagingTools(host: MessagingHost, fromAgentId: string): ToolHa
     },
     {
       def: {
+        name: 'agent_card',
+        description:
+          'What another Agent does, before you ask it for something: its name and look (IDENTITY.md) and its ROLE.md, which it keeps itself. Of an Agent of another Team you get its role alone. Only for Agents you can message.',
+        parameters: {
+          type: 'object',
+          properties: {
+            agent: { type: 'string', description: 'The Agent id, or its exact name' },
+          },
+          required: ['agent'],
+        },
+      },
+      async invoke(args) {
+        const agent = String(args.agent ?? '').trim()
+        if (!agent) throw new Error('agent_card: "agent" is required')
+        return await host.agentCard({ from: fromAgentId, agent })
+      },
+    },
+    {
+      def: {
         name: 'read_inbox',
         description: 'Read messages addressed to you. Marks unread messages as read by default.',
         parameters: {

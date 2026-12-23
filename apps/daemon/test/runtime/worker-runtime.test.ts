@@ -549,6 +549,7 @@ function scopedHosts(): {
   return {
     messagingHost: {
       sendMessage: () => ({ messageId: 'unused' }),
+      agentCard: () => '',
       listInbox: () => [],
       markRead: () => {},
       findReplies: () => [],

@@ -62,6 +62,7 @@ profilesRouter.get('/', (c) => {
 profilesRouter.get('/_/templates', (c) =>
   c.json({
     soul: DEFAULT_SOUL,
+    role: '',
     identity: DEFAULT_IDENTITY,
     bootstrap: DEFAULT_BOOTSTRAP,
   } satisfies ProfileTemplates),

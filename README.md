@@ -95,7 +95,8 @@ macOS, except the Docker sandbox, which is tested on Linux only. Windows is in b
 
 ## Concepts
 
-- **Agent template**: `SOUL.md` (who the Agent is and how it works), `IDENTITY.md`, an optional
+- **Agent template**: `SOUL.md` (who the Agent is), `ROLE.md` (what it does and its rules),
+  `IDENTITY.md`, an optional
   first-run `BOOTSTRAP.md`, a default model and skills.
 - **Agent**: spawned from an Agent template into a Team. Its own documents and its conversation
   transcripts (Pi session files) live in `~/.bazilion/agents/<id>/`.

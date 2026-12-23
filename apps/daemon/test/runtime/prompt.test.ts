@@ -39,21 +39,42 @@ test('buildSystemPrompt ignores a legacy on-disk HEARTBEAT.md', () => {
   expect(prompt).not.toContain('LEGACY_HEARTBEAT_PROMPT_SENTINEL')
 })
 
-test("an Agent's instructions are its SOUL.md and IDENTITY.md, and say where its rules go", () => {
+test("an Agent's instructions are its ROLE.md, SOUL.md and IDENTITY.md, and say where its rules go", () => {
   createProfile(env.db, env.paths, { id: 'profile', defaultModel: 'm' })
-  const agent = spawnAgent(env.db, env.paths, { profileId: 'profile', teamId: env.teamId })
+  const agent = spawnAgent(env.db, env.paths, {
+    profileId: 'profile',
+    teamId: env.teamId,
+    role: 'Plans the trips.',
+  })
+  writeFileSync(join(agent.dir, 'IDENTITY.md'), '- **Name:** Juniper\n')
   // A file from before 0.67.0 that the daemon's start has not moved yet is not read.
   writeFileSync(join(agent.dir, 'AGENTS.md'), 'OLD_AGENTS_SENTINEL\n')
   writeFileSync(join(agent.dir, 'TOOLS.md'), 'OLD_TOOLS_SENTINEL\n')
 
   const sections = buildSystemPromptSections(resolveAgent(env.db, env.paths, agent.id))
   const instructions = sections.find((section) => section.id === 'agent-instructions')?.text
-  expect(instructions?.match(/^## [A-Z]+\.md$/gm)).toEqual(['## SOUL.md', '## IDENTITY.md'])
+  expect(instructions?.match(/^## [A-Z]+\.md$/gm)).toEqual([
+    '## ROLE.md',
+    '## SOUL.md',
+    '## IDENTITY.md',
+  ])
+  expect(instructions).toContain('## ROLE.md\n\n# Your role\n\nPlans the trips.')
   const prompt = sections.map((section) => section.text).join('\n')
   expect(prompt).not.toContain('OLD_AGENTS_SENTINEL')
   expect(prompt).not.toContain('OLD_TOOLS_SENTINEL')
   expect(sections.find((section) => section.id === 'agent-home')?.text).toContain(
-    'add it to SOUL.md under `## How you work`',
+    'add it to ROLE.md under `## How you work`',
+  )
+})
+
+test('an empty ROLE.md is left out of the instructions, and the home says so', () => {
+  createProfile(env.db, env.paths, { id: 'profile', defaultModel: 'm' })
+  const agent = spawnAgent(env.db, env.paths, { profileId: 'profile', teamId: env.teamId })
+  const sections = buildSystemPromptSections(resolveAgent(env.db, env.paths, agent.id))
+  const instructions = sections.find((section) => section.id === 'agent-instructions')?.text
+  expect(instructions).not.toContain('## ROLE.md')
+  expect(sections.find((section) => section.id === 'agent-home')?.text).toContain(
+    'ROLE.md (what you do and the rules you keep about how you work; empty so far)',
   )
 })
 

@@ -83,14 +83,12 @@ test('the upgrade keeps approved lessons for one Agent in its SOUL.md and drops 
   const { db, paths } = getCtx()
 
   const instructions = readFileSync(join(home, 'agents', 'agent', 'SOUL.md'), 'utf8')
+  // The role goes on to ROLE.md at the same start (0.99.0); the lessons stay in SOUL.md.
+  expect(readFileSync(join(home, 'agents', 'agent', 'ROLE.md'), 'utf8')).toBe(
+    '# Your role\n\nWrites the newsletter.\n',
+  )
   expect(instructions).toBe(
     [
-      '# Your role',
-      '',
-      'Writes the newsletter.',
-      '',
-      '---',
-      '',
       DEFAULT_SOUL.trim(),
       '',
       '## Lessons the human approved',
@@ -105,7 +103,7 @@ test('the upgrade keeps approved lessons for one Agent in its SOUL.md and drops 
   // An Agent without approved lessons gets none, and neither keeps an AGENTS.md or TOOLS.md.
   expect(readFileSync(join(home, 'agents', 'quiet', 'SOUL.md'), 'utf8')).toBe(DEFAULT_SOUL)
   for (const agent of ['agent', 'quiet']) {
-    expect(readdirSync(join(home, 'agents', agent))).toEqual(['SOUL.md'])
+    expect(readdirSync(join(home, 'agents', agent)).sort()).toEqual(['ROLE.md', 'SOUL.md'])
   }
 
   const tables = db.raw

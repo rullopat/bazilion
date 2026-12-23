@@ -5,7 +5,8 @@ import { afterAll, beforeAll, expect, test } from 'vitest'
 import { extractAgentId } from './helpers.ts'
 import { startTestServer, type TestServer } from './server-fixture.ts'
 
-// An Agent's SOUL.md and IDENTITY.md from the CLI, as the web UI's Soul and identity has them.
+// An Agent's SOUL.md, ROLE.md and IDENTITY.md from the CLI, as the web UI's Soul and identity has
+// them, and its card.
 
 let server: TestServer
 let scratch: string
@@ -74,6 +75,28 @@ test.skipIf(process.platform === 'win32')(
 
     const other = await server.cli(['agent', 'file', 'show', 'Ana', 'BOOTSTRAP.md'])
     expect(other.exitCode).toBe(2)
-    expect(other.stderr).toContain('Its files: SOUL.md, IDENTITY.md')
+    expect(other.stderr).toContain('Its files: SOUL.md, ROLE.md, IDENTITY.md')
   },
 )
+
+test('ROLE.md is set like the others, and the card shows what teammates and other Teams read', async () => {
+  await server.cli(['agent-template', 'create', 'p', '--model', 'm'])
+  const added = await server.cli(['agent', 'spawn', '--template', 'p', '--name', 'Rita'])
+  expect(added.exitCode, added.stderr).toBe(0)
+  const dir = join(server.home, 'agents', extractAgentId(added.stdout))
+  expect(readFileSync(join(dir, 'ROLE.md'), 'utf8')).toBe('')
+  const role =
+    '# Your role\n\nPlans the weekly menu.\n\n## How you work\n\n- Vegetarian on Mondays.\n'
+  const set = await server.cli(['agent', 'file', 'set', 'Rita', 'ROLE.md', '--text', role])
+  expect(set.exitCode, set.stderr).toBe(0)
+  expect(readFileSync(join(dir, 'ROLE.md'), 'utf8')).toBe(role)
+  expect((await server.cli(['agent', 'file', 'show', 'Rita', 'ROLE.md'])).stdout).toBe(role)
+
+  const card = await server.cli(['agent', 'card', 'Rita'])
+  expect(card.exitCode, card.stderr).toBe(0)
+  const [teammates, others] = card.stdout.split('Agents of other Teams read:')
+  expect(teammates).toContain('Vegetarian on Mondays.')
+  expect(others).toContain('Plans the weekly menu.')
+  expect(others).not.toContain('Vegetarian')
+  expect(card.stdout).not.toContain('SOUL')
+})

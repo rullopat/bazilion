@@ -489,6 +489,7 @@ export interface LoadedProfile {
   schedules: TemplateSchedule[]
   files: {
     soul: string
+    role: string
     identity: string
     bootstrap: string | null
   }

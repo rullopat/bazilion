@@ -22,6 +22,7 @@ export interface CreateProfileInput {
   schedules?: readonly profileTriggerRepo.TemplateScheduleFields[]
   templates?: {
     soul?: string
+    role?: string
     identity?: string
     /** undefined = default bootstrap, null = skip bootstrap, string = override */
     bootstrap?: string | null
@@ -45,7 +46,9 @@ export function createProfile(db: BazilionDb, paths: Paths, input: CreateProfile
 
       const soul = input.templates?.soul ?? DEFAULT_SOUL
       const identity = input.templates?.identity ?? DEFAULT_IDENTITY
-      // SOUL + IDENTITY are always written. BOOTSTRAP is default-on
+      // What its Agents do is what you write: no default text (BAZ-152).
+      const role = input.templates?.role ?? ''
+      // SOUL + ROLE + IDENTITY are always written. BOOTSTRAP is default-on
       // (undefined → default template, null → skip, string → override).
       const bootstrap =
         input.templates?.bootstrap === null
@@ -53,6 +56,7 @@ export function createProfile(db: BazilionDb, paths: Paths, input: CreateProfile
           : (input.templates?.bootstrap ?? DEFAULT_BOOTSTRAP)
 
       writeFileSync(join(dir, 'SOUL.md'), soul)
+      writeFileSync(join(dir, 'ROLE.md'), role)
       writeFileSync(join(dir, 'IDENTITY.md'), identity)
       if (bootstrap !== null) {
         writeFileSync(join(dir, 'BOOTSTRAP.md'), bootstrap)
