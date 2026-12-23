@@ -38,16 +38,20 @@ Team memory searched by meaning with qmd's whole pipeline joined 1.0 on 2026-12-
 request carries to what its Agent needs (BAZ-144), and 0.97.0 keeps a conversation cached for longer
 where a provider lets it and the owner's account name out of the prompt (BAZ-145). 0.98.0 reads a
 local server's list again (BAZ-147) and adds multi-gufo, a local server for chat and media
-(BAZ-148). What comes after
+(BAZ-148). Requests between Agents with a state, a conversation of their own, files and a
+cancel joined 1.0 on 2026-12-23 (BAZ-151, 0.99.0). What comes after
 1.0 was drafted on 2026-12-08: views beside the chat (BAZ-131), a terminal for you and for Agents
 (BAZ-132), and Bazilion as a building block for custom solutions (BAZ-134, MIT always), with
 packages, a public API, events, an MCP server and many Bazilions run from one place (BAZ-133,
 BAZ-135 to BAZ-138). Working with other agents both ways through ACP, the Agent Client Protocol, was
-drafted on 2026-12-18 (BAZ-146).
+drafted on 2026-12-18 (BAZ-146), and on 2026-12-23 its client side built on acpx, a ready-made
+ACP client (BAZ-149), and Agents of several Bazilions on one server working together through A2A,
+the Agent2Agent protocol (BAZ-150).
 
 | ID | Story | Release |
 | --- | --- | --- |
 | [BAZ-112](draft/BAZ-112-bazilion-1-0.md) | Bazilion 1.0 (epic) | 1.0 |
+| [BAZ-151](draft/BAZ-151-requests-between-agents.md) | Requests between Agents: a state, a conversation of their own, files, a cancel | 0.99.0 |
 | [BAZ-131](draft/BAZ-131-views-beside-the-chat.md) | Views beside the chat: ones Bazilion ships, ones Agents make | later |
 | [BAZ-132](draft/BAZ-132-a-terminal-for-you-and-agents.md) | A terminal for you and for Agents | later |
 | [BAZ-134](draft/BAZ-134-bazilion-as-a-building-block.md) | Bazilion as a building block for custom solutions (epic) | later |
@@ -57,6 +61,8 @@ drafted on 2026-12-18 (BAZ-146).
 | [BAZ-137](draft/BAZ-137-bazilion-as-an-mcp-server.md) | Bazilion as an MCP server | later |
 | [BAZ-138](draft/BAZ-138-managed-by-other-software.md) | Many Bazilions run from one place | later |
 | [BAZ-146](draft/BAZ-146-other-agents-through-acp.md) | Other agents through ACP, both ways | later |
+| [BAZ-149](draft/BAZ-149-other-agents-through-acpx.md) | Other agents through acpx, a ready-made ACP client | later |
+| [BAZ-150](draft/BAZ-150-agents-across-bazilions-through-a2a.md) | Agents across Bazilions through A2A | later |
 | [BAZ-109](draft/BAZ-109-more-than-one-person.md) | More than one person | later |
 | [BAZ-110](draft/BAZ-110-machines-phone-tablet.md) | Other machines; its phone and tablet part is BAZ-116 | later |
 | [BAZ-111](draft/BAZ-111-agents-own-apps.md) | Databases and apps Agents make | later |

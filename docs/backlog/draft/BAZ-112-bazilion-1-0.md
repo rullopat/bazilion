@@ -73,8 +73,12 @@ Stories exist where a number is given; the others get one when picked.
     Agents write skills without being asked; 0.97.2 (2026-12-19), approvals answered on Telegram,
     **Always** for an MCP tool, and schedules offered rather than added; 0.97.3, queued follow-ups
     wait for approvals and local servers say a model's window; 0.97.4, the Changes review with no
-    clock to cut it short. Each candidate takes the next number, and 1.0.0 is the code of the last
-    one.
+    clock to cut it short; 0.97.5, approvals from any terminal; 0.97.6, a Telegram outage logged
+    once. The ninth, 0.98.0 (2026-12-21), reads a local server's list again and adds multi-gufo,
+    with 0.98.1 and 0.98.2 (Pi 1.11.0) after it. On 2026-12-23 requests between Agents joined 1.0
+    ([BAZ-151](BAZ-151-requests-between-agents.md), 0.99.0), so that the commands they use are
+    settled before the promise holds. Each candidate takes the next number, and 1.0.0 is the code
+    of the last one.
 
 ## Not in 1.0
 
@@ -86,3 +90,5 @@ skill shared with every Agent (BAZ-104 keeps the sketch), nor the rest of BAZ-11
 ## Decided
 
 - 1.0.0 is released from the last candidate.
+- After the first candidate only fixes go in, with one exception: requests between Agents
+  (BAZ-151), chosen on 2026-12-23 because they change commands the promise keeps.
