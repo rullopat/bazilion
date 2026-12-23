@@ -39,7 +39,8 @@ request carries to what its Agent needs (BAZ-144), and 0.97.0 keeps a conversati
 where a provider lets it and the owner's account name out of the prompt (BAZ-145). 0.98.0 reads a
 local server's list again (BAZ-147) and adds multi-gufo, a local server for chat and media
 (BAZ-148). Requests between Agents with a state, a conversation of their own, files and a
-cancel joined 1.0 on 2026-12-23 (BAZ-151, 0.99.0). What comes after
+cancel joined 1.0 on 2026-12-23 (BAZ-151, 0.99.0), with an Agent's role in ROLE.md and the card
+its teammates look up (BAZ-152). What comes after
 1.0 was drafted on 2026-12-08: views beside the chat (BAZ-131), a terminal for you and for Agents
 (BAZ-132), and Bazilion as a building block for custom solutions (BAZ-134, MIT always), with
 packages, a public API, events, an MCP server and many Bazilions run from one place (BAZ-133,
@@ -52,6 +53,7 @@ the Agent2Agent protocol (BAZ-150).
 | --- | --- | --- |
 | [BAZ-112](draft/BAZ-112-bazilion-1-0.md) | Bazilion 1.0 (epic) | 1.0 |
 | [BAZ-151](draft/BAZ-151-requests-between-agents.md) | Requests between Agents: a state, a conversation of their own, files, a cancel | 0.99.0 |
+| [BAZ-152](draft/BAZ-152-role-and-agent-card.md) | An Agent's role in ROLE.md, and its card | 0.99.0 |
 | [BAZ-131](draft/BAZ-131-views-beside-the-chat.md) | Views beside the chat: ones Bazilion ships, ones Agents make | later |
 | [BAZ-132](draft/BAZ-132-a-terminal-for-you-and-agents.md) | A terminal for you and for Agents | later |
 | [BAZ-134](draft/BAZ-134-bazilion-as-a-building-block.md) | Bazilion as a building block for custom solutions (epic) | later |

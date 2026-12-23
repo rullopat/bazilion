@@ -14,7 +14,8 @@ Part of BAZ-112. Messages between Agents take what fits from A2A, the protocol o
 request has a state, gets a conversation of its own, carries files and can be withdrawn. Today an
 Agent that asks another learns nothing until a reply comes. A request lands in the recipient's
 chat with you, text is all it carries, and only you can stop it. This goes in before 1.0, so that
-`send`, `inbox` and `team exchange` are settled before the compatibility promise holds.
+`send`, `inbox` and `team exchange` are settled before the compatibility promise holds. With it,
+BAZ-152 moves an Agent's role to ROLE.md and gives each Agent a card its teammates look up.
 
 ## Scope
 
@@ -46,8 +47,6 @@ chat with you, text is all it carries, and only you can stop it. This goes in be
 
 ## To decide
 
-- **A teammate's card** (what it does, from its SOUL.md, IDENTITY.md and skills), looked up with
-  a tool. Undecided on 2026-12-23. It adds a tool only, so it can come later, even after 1.0.
 - **An exchange that repeats a message:** the guide says it stops, the code refuses only the
   repeat. Make one match the other.
 
