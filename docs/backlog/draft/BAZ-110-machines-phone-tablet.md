@@ -56,5 +56,5 @@ None keeps two installs in sync: each has one hub that holds everything.
 - How a node joins: a device token from Setup → Access, or a pairing code. Pairing codes were
   removed in the November 2026 cleanup (BAZ-093 had nodes as "needs a decision").
 - Installs talking: an open protocol (A2A, as OpenClaw and Hermes) or Bazilion's own, and what
-  one Bazilion may ask another.
+  one Bazilion may ask another. BAZ-150 drafts A2A.
 - macOS as a node is an untested platform.

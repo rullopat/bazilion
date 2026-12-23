@@ -17,7 +17,7 @@ ACP is a JSON-RPC protocol between a client and a coding agent that the client s
 process. The client is usually an editor. Claude Code, Codex and Pi only ever take the agent's
 side, so "both ways" is two parts:
 - **Bazilion as the client.** An Agent hands a task to Claude Code, Codex, Pi or another ACP
-  agent, and follows it as it follows a helper.
+  agent, and follows it as it follows a helper. BAZ-149 builds it on acpx.
 - **Bazilion as the agent.** An ACP editor, such as Zed or JetBrains, talks to a Bazilion Agent.
 
 ## Scope

@@ -50,7 +50,8 @@ migration that makes the owner the first person; CLI and web UI both.
 
 ## To decide
 
-- **One Bazilion with people (recommended), a Bazilion each that talk to each other, or both.**
+- **One Bazilion with people (recommended), a Bazilion each that talk to each other (BAZ-150), or
+  both.**
 - Roles: owner and member only, or a member who manages a Team's Agents too.
 - An Agent's conversations: each person's own (Grok Bot) or visible to everyone (Hermes).
 - Who approves a member's dangerous command: the owner, the person who asked, or either.
