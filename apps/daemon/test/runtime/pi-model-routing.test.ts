@@ -4,7 +4,7 @@ import {
   parseModelString,
   providerModelsUrl,
 } from '../../src/core/providers.ts'
-import { compactionFor } from '../../src/runtime/pi/session.ts'
+import { compactionFor } from '../../src/runtime/pi/compaction.ts'
 import {
   createPiModel,
   createPiModels,

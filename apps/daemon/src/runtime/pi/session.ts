@@ -27,7 +27,6 @@ import {
   createLsToolDefinition,
   createReadToolDefinition,
   createWriteToolDefinition,
-  DEFAULT_COMPACTION_SETTINGS,
   DefaultResourceLoader,
   type ExtensionFactory,
   estimateTokens,
@@ -89,6 +88,7 @@ import {
   redactExactValues,
   secretForms,
 } from '../worker/runtime.ts'
+import { compactionFor } from './compaction.ts'
 import { markFallbackReplies } from './fallback.ts'
 import { branchOf, type ConversationHistory, contextUse, conversationHistory } from './history.ts'
 import { noteMessages, noteTurnMessage, type QuietMail, quietMailNote } from './message-notes.ts'
@@ -260,25 +260,6 @@ interface PiSessionSpec {
   recordRequests?: string
   /** Kept with the turn's message and told the model with it (message-notes.ts). */
   turnNote?: string
-}
-
-/**
- * Pi's compaction, sized to the model's window. Pi's defaults (compact within 16,384 tokens of the
- * window, keep the last 20,000 verbatim) assume a large one: in a 32,768 window, the kept messages
- * and the instructions alone are past that point, so every turn would compact again and Pi would
- * leave the reply almost no room. A smaller window keeps at most a quarter of it each way.
- */
-export function compactionFor(window: number): {
-  enabled: true
-  reserveTokens: number
-  keepRecentTokens: number
-} {
-  const quarter = Math.floor(window / 4)
-  return {
-    enabled: true,
-    reserveTokens: Math.min(DEFAULT_COMPACTION_SETTINGS.reserveTokens, quarter),
-    keepRecentTokens: Math.min(DEFAULT_COMPACTION_SETTINGS.keepRecentTokens, quarter),
-  }
 }
 
 /**

@@ -365,8 +365,16 @@ Every turn has Pi's own `codemode` and, when it has MCP tools, `tool_search`, ad
 Pi extensions (`runtime/pi/tool-reach.ts`); nothing is discovered from disk.
 
 - MCP tools are not declared to the model: the prompt lists their connections, `tool_search`
-  loads the ones a task needs (BM25 over names and descriptions), and they stay loaded for the
-  rest of the conversation (each turn applies the loads its branch recorded again).
+  loads the ones a task needs (BM25 over names and descriptions), and they stay loaded until the
+  conversation is next compacted (each turn applies again the loads its branch recorded since
+  its latest compaction). A declaration is in every request, so the compaction takes them away
+  to free that room, also when it keeps the search verbatim; the Agent searches again for a tool
+  it still needs.
+- A search loads only the tools whose declarations fit in what the conversation has left before
+  it is compacted, in the order it ranks them, and names the others with their size, to be
+  called from a script. A declaration is counted as Pi estimates it, grown by what its schema's
+  references (`$ref`) add once written out, as OpenAI writes them for its models: a tool whose
+  schema shares many definitions can take more than a whole window that way.
 - Of the browser's tools a turn declares `browser_navigate`, `browser_snapshot` and `browser_use`.
   The conversation's first browser call, a script's or one that fails included, declares the
   others from the next request on and for the rest of the conversation (`browserToolsOnUse`): one

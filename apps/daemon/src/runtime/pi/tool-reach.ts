@@ -7,8 +7,11 @@
 // - Pi's `tools` list is an allowlist that also picks the declared tools. Deferred MCP tools stay
 //   out of it: an `mcp__` name in it would make Pi filter every other MCP tool away. Any other
 //   deferred tool has to be let in by a pattern: by its own name it would be declared.
-// - A tool loaded either way stays loaded for the rest of the conversation: each turn is a new
-//   session, so the loads its branch records are applied again.
+// - A browser tool loaded stays loaded for the rest of the conversation: each turn is a new
+//   session, so the loads its branch records are applied again. A tool a search loaded stays until
+//   the conversation is next compacted, which takes it away again: a declaration is in every
+//   request, and only that way can a compaction free the room it took (searched again, the tool
+//   is loaded again). A search loads only what fits in the room left before that compaction.
 // - Calls a script makes go through Pi's tool pipeline; the files and pictures they save are
 //   added to the script's own result, so the conversation shows them like any other step's.
 
@@ -16,19 +19,23 @@ import { closeSync, constants, openSync, rmSync, writeSync } from 'node:fs'
 import { join } from 'node:path'
 import type { ResultReference } from '@bazilion/api-types'
 import type { AgentMessage } from '@earendil-works/pi-agent-core'
+import { estimateTextTokens } from '@earendil-works/pi-ai/utils/estimate'
 import {
   type AgentSession,
   createCodemodeExtension,
   createToolSearchExtension,
+  type ExtensionContext,
   type ExtensionFactory,
   getDocsPath,
   type SessionEntry,
   type ToolDefinition,
+  type ToolInfo,
 } from '@earendil-works/pi-coding-agent'
 import { tildePath } from '../../core/home-path.ts'
 import { noFollowFlag, readRegularFileNoFollow } from '../safe-files.ts'
 import { BROWSER_TOOL_PREFIX, isBrowserTool } from '../tools/browser.ts'
 import { redactDeep, redactExactValues } from '../worker/runtime.ts'
+import { compactionFor } from './compaction.ts'
 
 export const CODEMODE = 'codemode'
 export const TOOL_SEARCH = 'tool_search'
@@ -37,14 +44,175 @@ export const TOOL_SEARCH = 'tool_search'
  * Pi's `tool_search`, looking among the connections' tools alone. The browser's wait too, but come
  * with the first browser call (`browserToolsOnUse`): found by a search, they would take the places
  * of the tools it is for, since "page", "text" and "file" are in most of their descriptions.
+ *
+ * It loads only the tools whose declarations fit in the room the conversation has left before it
+ * is compacted, in the order the search ranks them, and names the others: a connection's tool can
+ * declare a schema larger than a model's whole window, and a declaration stays in every request,
+ * and only a compaction makes room again. Those it leaves out a script still calls, unloaded.
+ * A compaction takes away what the searches before it loaded (`loadedOnBranch`).
  */
 function connectionSearch(): ExtensionFactory {
-  return (pi) =>
-    createToolSearchExtension()(
-      Object.create(pi, {
-        getAllTools: { value: () => pi.getAllTools().filter((tool) => !isBrowserTool(tool.name)) },
-      }),
+  return (pi) => {
+    // The search running now: what it may still declare, and what it found that did not fit.
+    let fitting: Fitting | undefined
+    const tools = Object.create(pi, {
+      getAllTools: { value: () => pi.getAllTools().filter((tool) => !isBrowserTool(tool.name)) },
+      setActiveTools: {
+        value: (names: string[]) => pi.setActiveTools(fitting ? fitting.take(names) : names),
+      },
+      registerTool: {
+        value: (tool: ToolDefinition) =>
+          pi.registerTool({
+            ...tool,
+            async execute(id, params, signal, onUpdate, ctx) {
+              fitting = new Fitting(roomLeft(ctx), pi)
+              try {
+                return fitting.told(await tool.execute(id, params, signal, onUpdate, ctx))
+              } finally {
+                fitting = undefined
+              }
+            },
+          }),
+      },
+    })
+    createToolSearchExtension()(tools)
+    // A compaction during a turn: what the searches before it loaded is declared no more.
+    pi.on('session_compact', (_event, ctx) => {
+      const searched = searchedIn(ctx.sessionManager.getBranch(), pi.getAllTools())
+      if (searched.length === 0) return
+      pi.setActiveTools(pi.getActiveTools().filter((name) => !searched.includes(name)))
+    })
+  }
+}
+
+/** The tokens the conversation can still take before it is compacted, as Pi decides it. */
+function roomLeft(ctx: ExtensionContext): number {
+  const usage = ctx.getContextUsage()
+  if (!usage) return Number.POSITIVE_INFINITY
+  const { reserveTokens } = compactionFor(usage.contextWindow)
+  return usage.contextWindow - reserveTokens - (usage.tokens ?? 0)
+}
+
+/** What one search loads of what it found: those that fit, in its order; and those that did not. */
+class Fitting {
+  readonly tooLarge: { name: string; tokens: number }[] = []
+  private readonly kept = new Set<string>()
+  private room: number
+  private readonly pi: { getActiveTools(): string[]; getAllTools(): ToolInfo[] }
+
+  constructor(room: number, pi: { getActiveTools(): string[]; getAllTools(): ToolInfo[] }) {
+    this.room = room
+    this.pi = pi
+  }
+
+  /** The active tools with the found ones that fit. */
+  take(names: string[]): string[] {
+    const active = new Set(this.pi.getActiveTools())
+    const all = new Map(this.pi.getAllTools().map((tool) => [tool.name, tool]))
+    for (const name of names) {
+      const tool = all.get(name)
+      if (active.has(name) || !tool) continue
+      const tokens = declarationTokens(tool)
+      if (tokens <= this.room) {
+        this.room -= tokens
+        this.kept.add(name)
+      } else this.tooLarge.push({ name, tokens })
+    }
+    return names.filter((name) => active.has(name) || this.kept.has(name))
+  }
+
+  /** Pi's answer, saying what was loaded and naming what was found but left out. */
+  told<T extends { content: { type: string; text?: string }[]; details?: unknown }>(result: T): T {
+    if (this.tooLarge.length === 0) return result
+    const text = result.content
+      .map((part) => (part.type === 'text' ? (part.text ?? '') : ''))
+      .join('')
+    const lines = text.split('\n')
+    const line = (name: string) =>
+      lines.find((entry) => entry.startsWith(`- ${name}:`)) ?? `- ${name}`
+    const loaded = [...this.kept]
+    const left = this.tooLarge.map(({ name, tokens }) =>
+      line(name).replace(`- ${name}`, `- ${name} (about ${tokens.toLocaleString('en')} tokens)`),
     )
+    const room = Math.max(0, Math.floor(this.room)).toLocaleString('en')
+    const told = [
+      ...(loaded.length > 0
+        ? [
+            `Loaded ${loaded.length} tool${loaded.length === 1 ? '' : 's'}. They are available from your next call:`,
+            ...loaded.map(line),
+            '',
+          ]
+        : []),
+      `Found, but not loaded: ${this.tooLarge.length === 1 ? 'its declaration does' : 'their declarations do'} not fit in what this conversation has left before it is compacted (about ${room} tokens). Call ${this.tooLarge.length === 1 ? 'it' : 'them'} from a \`${CODEMODE}\` script, which reaches every tool without declaring it: \`describeTool(name)\` gives its parameters.`,
+      ...left,
+    ].join('\n')
+    return {
+      ...result,
+      content: [{ type: 'text', text: told }],
+      details: {
+        ...(result.details as object),
+        loaded,
+        tooLarge: this.tooLarge.map((tool) => tool.name),
+      },
+    }
+  }
+}
+
+/**
+ * About the tokens a tool's declaration takes in a request: Pi's estimate of it, grown by what its
+ * schema's references (`$ref`) add when they are written out, as OpenAI does for its models. A
+ * schema of a few hundred kilobytes that shares definitions can then take more than a whole
+ * window.
+ */
+export function declarationTokens(
+  tool: Pick<ToolInfo, 'name' | 'description' | 'parameters'>,
+): number {
+  const schema = JSON.stringify(tool.parameters ?? {})
+  const grown = expandedLength(tool.parameters) / Math.max(1, schema.length)
+  return (
+    estimateTextTokens(`${tool.name}${tool.description ?? ''}`) +
+    Math.ceil(estimateTextTokens(schema) * Math.max(1, grown))
+  )
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
+
+/**
+ * The length of a schema's JSON with each reference to its own definitions written out in its
+ * place; a definition that refers to itself is written once. Counted, never built: written out,
+ * definitions that refer to each other can grow past what memory holds.
+ */
+function expandedLength(schema: unknown): number {
+  const root = isRecord(schema) ? schema : {}
+  const definitions = {
+    ...(isRecord(root.definitions) ? root.definitions : {}),
+    ...(isRecord(root.$defs) ? root.$defs : {}),
+  }
+  const lengths = new Map<string, number>()
+  const walk = (value: unknown, open: ReadonlySet<string>): number => {
+    if (Array.isArray(value))
+      return value.reduce<number>((sum, item) => sum + walk(item, open) + 1, 2)
+    if (!isRecord(value)) return JSON.stringify(value)?.length ?? 0
+    const ref = value.$ref
+    const name =
+      typeof ref === 'string' ? /^#\/(?:\$defs|definitions)\/(.+)$/.exec(ref)?.[1] : undefined
+    if (typeof ref === 'string' && name !== undefined && name in definitions) {
+      if (open.has(name)) return ref.length
+      const known = lengths.get(name)
+      if (known !== undefined) return known
+      const length = walk(definitions[name], new Set([...open, name]))
+      lengths.set(name, length)
+      return length
+    }
+    let sum = 2
+    for (const [key, item] of Object.entries(value)) {
+      if (value === root && (key === '$defs' || key === 'definitions')) continue
+      sum += key.length + 4 + walk(item, open)
+    }
+    return sum
+  }
+  return walk(schema, new Set())
 }
 
 /** Pi's reference for scripts, in its package: the last line of `codemode`'s description. */
@@ -209,24 +377,37 @@ export function browserToolsOnUse(): ExtensionFactory {
 }
 
 /**
- * The tools of `tools` this branch has loaded, in the order it did: what `tool_search` found, and
- * every browser tool that waited once the browser was used.
+ * The tools of `tools` this branch has loaded, in the order it did: what the searches since its
+ * latest compaction found, and every browser tool that waited once the browser was used, which
+ * stays.
  */
 export function loadedOnBranch(
   branch: readonly SessionEntry[],
   tools: readonly ReachedTool[],
 ): string[] {
-  const known = new Set(tools.map((tool) => tool.name))
   const waiting = tools
     .filter((tool) => isDeferred(tool) && isBrowserTool(tool.name))
     .map((tool) => tool.name)
   const loaded = new Set<string>()
   for (const entry of branch) {
     if (entry.type !== 'message') continue
+    if (answersBrowserCall(entry.message as ToolResultLike))
+      for (const name of waiting) loaded.add(name)
+  }
+  const compacted = branch.findLastIndex((entry) => entry.type === 'compaction')
+  for (const name of searchedIn(branch.slice(compacted + 1), tools)) loaded.add(name)
+  return [...loaded]
+}
+
+/** What the searches of these entries loaded, of `tools`, in the order they did. */
+function searchedIn(entries: readonly SessionEntry[], tools: readonly ReachedTool[]): string[] {
+  const known = new Set(tools.map((tool) => tool.name))
+  const loaded = new Set<string>()
+  for (const entry of entries) {
+    if (entry.type !== 'message') continue
     const message = entry.message as ToolResultLike
-    if (message.role !== 'toolResult') continue
-    if (answersBrowserCall(message)) for (const name of waiting) loaded.add(name)
-    if (message.toolName !== TOOL_SEARCH || message.isError) continue
+    if (message.role !== 'toolResult' || message.toolName !== TOOL_SEARCH || message.isError)
+      continue
     const names = message.details?.loaded
     if (!Array.isArray(names)) continue
     for (const name of names) if (typeof name === 'string' && known.has(name)) loaded.add(name)

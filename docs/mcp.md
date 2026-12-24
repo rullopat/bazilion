@@ -9,8 +9,10 @@ through it and never connect to a server themselves.
 
 Since 0.66.0 an Agent is not given every MCP tool up front: its prompt lists each connection with
 how many tools it has, and the Agent loads the tools a task needs with `tool_search`; they stay
-loaded for the rest of the conversation. A `codemode` script can call any of them, loaded or
-not, and combine several calls in one step. So many connections, with many tools, no longer fill
+loaded until the conversation is compacted. A search loads only the tools that fit in what the
+conversation has left before it is compacted: a connection whose tools have very large schemas
+can have one that does not fit, which a `codemode` script still calls. A script can call any of
+them, loaded or not, and combine several calls in one step. So many connections, with many tools, no longer fill
 the model's window before the conversation starts. See
 [tool search and Code Mode](agent-engine.md#tool-search-and-code-mode).
 
