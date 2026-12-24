@@ -592,3 +592,145 @@ describe('the browser tools', () => {
     }
   })
 })
+
+describe('the tools a search loads', () => {
+  /**
+   * A connection's tool whose schema shares its definitions: a few kilobytes as JSON, larger than
+   * any window once each reference is written out (as OpenAI does), which is also never built.
+   */
+  const parts: Record<string, unknown> = {
+    Part0: { type: 'string', description: 'A line of the outline.' },
+  }
+  for (let level = 1; level <= 24; level++)
+    parts[`Part${level}`] = {
+      type: 'object',
+      properties: {
+        first: { $ref: `#/$defs/Part${level - 1}` },
+        second: { $ref: `#/$defs/Part${level - 1}` },
+      },
+    }
+  const outline: InjectedMcpTool = {
+    toolName: 'mcp__docs__outline',
+    serverId: 'server-docs',
+    serverName: 'docs',
+    rawName: 'outline',
+    description: 'The docs outline tool: outline pages of the product documentation',
+    inputSchema: {
+      type: 'object',
+      properties: { outline: { $ref: '#/$defs/Part24' } },
+      $defs: parts,
+    },
+  }
+  const docsName = (name: string) => name.startsWith('mcp__docs__')
+
+  /** The requests of one prompt on an open session: the tools each declared, and its messages. */
+  async function prompt(
+    session: Awaited<ReturnType<ReturnType<typeof setup>['open']>>['session'],
+    steps: Parameters<ReturnType<typeof createFauxCore>['setResponses']>[0],
+    text = 'Find the docs',
+  ) {
+    const requests: { tools: string[]; messages: unknown[] }[] = []
+    const faux = createFauxCore({ provider: 'faux', models: [{ id: 'm', contextWindow: 200_000 }] })
+    faux.setResponses(steps)
+    session.agent.streamFunction = (_model, context, options) => {
+      requests.push({
+        tools: getCurrentTools(context.messages).map((tool) => tool.name),
+        messages: [...context.messages],
+      })
+      return faux.streamSimple(faux.getModel(), context, options)
+    }
+    await session.prompt(text)
+    await session.agent.waitForIdle()
+    return requests
+  }
+  const search = fauxAssistantMessage(
+    [fauxToolCall('tool_search', { query: 'outline lookup search pages of the documentation' })],
+    { stopReason: 'toolUse' },
+  )
+  const done = fauxAssistantMessage(fauxText('Done.'))
+  const searchAnswer = (messages: unknown[]) =>
+    (
+      messages as {
+        role?: string
+        toolName?: string
+        content?: { text?: string }[]
+        details?: unknown
+      }[]
+    )
+      .filter((message) => message.role === 'toolResult' && message.toolName === 'tool_search')
+      .at(-1)
+
+  test('load only what fits before the next compaction; the rest is named, for a script', async () => {
+    const { open, conversation } = setup()
+    const handle = await open(conversation, { mcpTools: [...docsTools, outline] })
+    try {
+      const requests = await prompt(handle.session, [search, done])
+      const loaded = (requests[1]?.tools ?? []).filter(docsName).sort()
+      expect(loaded).toEqual(['mcp__docs__lookup', 'mcp__docs__search'])
+      const answer = searchAnswer(requests[1]?.messages ?? [])
+      const text = answer?.content?.map((part) => part.text ?? '').join('') ?? ''
+      expect(text).toContain('Loaded 2 tools')
+      expect(text).toMatch(/Found, but not loaded: its declaration does not fit/)
+      expect(text).toMatch(/- mcp__docs__outline \(about [\d,]+ tokens\): The docs outline tool/)
+      expect(text).toContain('`codemode` script')
+      expect(answer?.details).toMatchObject({
+        loaded: expect.arrayContaining(['mcp__docs__lookup', 'mcp__docs__search']),
+        tooLarge: ['mcp__docs__outline'],
+      })
+    } finally {
+      handle.dispose()
+    }
+  })
+
+  test('a compaction during a turn takes away what the searches before it loaded', async () => {
+    const { open, conversation } = setup()
+    const handle = await open(conversation)
+    try {
+      // Enough before the search for a compaction to summarize.
+      await prompt(handle.session, [fauxAssistantMessage(fauxText('x'.repeat(120_000)))], 'Begin')
+      await prompt(handle.session, [search, done])
+      const faux = createFauxCore({
+        provider: 'faux',
+        models: [{ id: 'm', contextWindow: 200_000 }],
+      })
+      faux.setResponses([fauxAssistantMessage(fauxText('The user had the docs searched.'))])
+      handle.session.agent.streamFunction = (_model, context, options) =>
+        faux.streamSimple(faux.getModel(), context, options)
+      await handle.session.compact()
+      const [after] = await prompt(handle.session, [done], 'And now?')
+      expect((after?.tools ?? []).filter(docsName)).toEqual([])
+      // Searched again, they are there again.
+      const again = await prompt(handle.session, [search, done])
+      expect((again[1]?.tools ?? []).filter(docsName).sort()).toEqual([
+        'mcp__docs__lookup',
+        'mcp__docs__search',
+      ])
+    } finally {
+      handle.dispose()
+    }
+  })
+
+  test('a turn after a compaction declares none of them, even of a search it kept', async () => {
+    const { open, conversation, agentDir, teamDir } = setup()
+    const first = await open(conversation)
+    try {
+      expect((await prompt(first.session, [search, done]))[1]?.tools.filter(docsName)).toHaveLength(
+        2,
+      )
+    } finally {
+      first.dispose()
+    }
+    const sessions = join(agentDir, 'sessions')
+    const file = SessionManager.open(join(sessions, `${conversation.id}.jsonl`), sessions, teamDir)
+    // It keeps the whole turn, the search with it.
+    const asked = file.getBranch().find((entry) => entry.type === 'message')
+    file.appendCompaction('The user had the docs searched.', asked?.id as string, 9_000)
+    const next = await open(conversation)
+    try {
+      const [request] = await prompt(next.session, [done], 'And now?')
+      expect((request?.tools ?? []).filter(docsName)).toEqual([])
+    } finally {
+      next.dispose()
+    }
+  })
+})
