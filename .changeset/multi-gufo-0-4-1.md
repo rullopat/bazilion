@@ -1,5 +1,0 @@
----
-"bazilion": patch
----
-
-Supports multi-gufo 0.4.1 (#271). A turn on a multi-gufo model reads the model's context window from the server's listing, loaded or not, so it no longer fails with "multi-gufo did not say the context window it was started with" when the model has not been loaded yet, as schedule runs did right after Bazilion started. Each chat model shows its window where it is chosen, so `qwen4-35b` (524,288 tokens) and `qwen4-35b-1m` (1,048,576) are told apart. The other names the server gives a model (`chat`, `chat-1m`, `image`, `video`) are offered beside its own name in Chat and in every media chooser, and say which model they are now: a chat model saved as `chat` is shown as listed, not as "No longer listed by the server", and is not offered twice. Video always goes to llama-swap's own `/v1/videos`, which keeps the video model loaded until the video is downloaded, so another request can no longer unload it mid-render and lose the video; video needs multi-gufo 0.3.0 or later. A llama.cpp server behind llama-swap also finds a model named by one of its aliases.
