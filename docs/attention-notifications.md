@@ -20,8 +20,9 @@ What failed can be tried again from its item, once what failed is set right (ano
 a server back up): **Try again** (**Try all 3 again** for an item of several) gives a failed
 follow-up its place in the queue again, with its text and attachments, gives the messages a turn
 for new mail was given back to their Agent ([messages](schedules-and-messages.md#messages-between-agents)),
-and runs a schedule's failed run once more now, in its conversation. The item leaves; a failure
-that follows is a new one. A turn for an update (a job that ended, a picture that is ready) keeps
+runs a schedule's failed run once more now, in its conversation, and gives a turn for an update
+(a job that ended, a picture that is ready) its updates again. The item leaves; a failure that
+follows is a new one. A turn for an update that failed before the daemon last started keeps
 nothing to give again, a schedule that is off or has a run waiting is not run again, and an
 exchange you stopped is not tried again: those items have no **Try again**. A queue paused by a
 restart has **Resume queue**. From the CLI, `bazilion attention retry <key>`; `bazilion attention

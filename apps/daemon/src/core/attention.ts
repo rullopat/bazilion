@@ -170,9 +170,11 @@ function turnFailureGroups(db: BazilionDb): Map<string, TurnFailureRow[]> {
           {
             id: failure.id,
             queued: false,
-            // The id of an inbox wake's turn; one that could not start is tried again by itself.
+            // The id of an inbox wake's turn, or a turn for an update that keeps its wakes; one
+            // that could not start is tried again by itself.
             retryable:
-              failure.id.startsWith('inbox:') && failedMessagesOf(db, failure.id).length > 0,
+              failure.retry !== undefined ||
+              (failure.id.startsWith('inbox:') && failedMessagesOf(db, failure.id).length > 0),
             agentId: agent.id,
             agentName: agent.name,
             teamId: agent.teamId,
