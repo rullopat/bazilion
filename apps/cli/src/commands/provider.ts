@@ -267,14 +267,19 @@ const modelsCmd = defineCommand({
     else {
       const { chat } = await client.get<ModelsResponse>('/api/config/models')
       const windows = new Map(chat.map((entry) => [entry.value, entry.window]))
-      const unlisted = new Set(catalog.models.filter((m) => m.notListed).map((m) => m.id))
+      const offered = new Map(catalog.models.map((model) => [model.id, model]))
       printRows(
         p.models.map((m) => {
           const window = windows.get(`${p.id}:${m}`)
+          const model = offered.get(m)
           return [
             `  ${m}`,
             window ? `context: ${windowText(window)}` : '',
-            unlisted.has(m) ? 'not listed by the server now' : '',
+            model?.notListed
+              ? 'not listed by the server now'
+              : model?.aliasOf
+                ? aliasText(model.aliasOf)
+                : '',
           ]
         }),
         '',
@@ -286,7 +291,7 @@ const modelsCmd = defineCommand({
     printRows(
       catalog.models.map((model) => [
         `  ${model.id}`,
-        model.name ?? '',
+        model.aliasOf ? aliasText(model.aliasOf) : (model.name ?? ''),
         model.contextWindow ? formatTokens(model.contextWindow) : '',
         model.price ? `$${model.price.input} in, $${model.price.output} out per 1M` : '',
         model.suggested ? 'suggested' : '',
@@ -333,6 +338,11 @@ async function saveModels(provider: string, list: string): Promise<void> {
   console.log(`saved ${saved.models.length} model(s) for ${provider}`)
   for (const m of saved.models) console.log(`  ${m}`)
   for (const t of saved.movedTemplates) console.log(`template ${t.id} now uses ${t.model}`)
+}
+
+/** What another name the server gives a model means: chosen, it moves with the name. */
+function aliasText(model: string): string {
+  return `now ${model}; follows whichever model the server gives this name`
 }
 
 /** A chat model's window and what says it. */

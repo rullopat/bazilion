@@ -19,135 +19,147 @@ export const MP4 = Buffer.concat([
   Buffer.alloc(16),
 ])
 
-const text = (aliases: string[], extra: Record<string, unknown> = {}) => ({
+const text = (aliases: string[], window: number, loaded: boolean) => ({
   architecture: { input_modalities: ['text', 'image'], output_modalities: ['text'] },
   capabilities: { vision: true, function_calling: true },
-  context_window: 262144,
+  context_length: window,
+  context_window: window,
   meta: {
-    n_ctx: 262144,
+    n_ctx: window,
     llamaswap: {
       aliases,
       multi_gufo: { modality: 'llm', kind: 'Chat', route: '/v1/chat/completions' },
     },
   },
-  ...extra,
+  status: { value: loaded ? 'loaded' : 'unloaded' },
 })
 
-/** The listing of a stack with one model of every kind, two chat models and three speech models. */
+/** A model that is not a chat model, as 0.4.1 lists it: its own name, its purpose an alias. */
+const media = (
+  aliases: string[],
+  entry: Record<string, unknown>,
+  gufo: Record<string, unknown>,
+) => ({
+  ...entry,
+  meta: { llamaswap: { aliases, multi_gufo: gufo } },
+  status: { value: 'unloaded' },
+})
+
+/**
+ * The listing of multi-gufo 0.4.1's example stack: models by their own names, what each is for an
+ * alias, every chat model in two context sizes (the plain name and `-1m`), one model of every
+ * other kind, and three speech models.
+ */
 export function listing() {
   return {
     object: 'list',
     data: [
-      { id: 'flash-next', ...text([]) },
-      { id: 'chat', ...text(['qwen4']) },
+      { id: 'qwen4-35b', ...text(['chat', 'qwen4'], 524_288, true) },
+      { id: 'qwen4-35b-1m', ...text(['chat-1m'], 1_048_576, false) },
       {
-        id: 'image',
-        architecture: { input_modalities: ['text', 'image'], output_modalities: ['image'] },
-        capabilities: { image_generation: true, image_to_image: true },
-        meta: {
-          llamaswap: {
-            aliases: [],
-            multi_gufo: {
-              modality: 'image',
-              kind: 'Images',
-              route: '/v1/images/generations',
-              also: ['/v1/images/edits'],
-            },
+        id: 'qwen-image-2.1-turbo',
+        ...media(
+          ['image'],
+          {
+            architecture: { input_modalities: ['text', 'image'], output_modalities: ['image'] },
+            capabilities: { image_generation: true, image_to_image: true },
           },
-        },
+          {
+            modality: 'image',
+            kind: 'Images',
+            route: '/v1/images/generations',
+            also: ['/v1/images/edits'],
+          },
+        ),
       },
       {
-        id: 'speech',
-        architecture: { input_modalities: ['text'], output_modalities: ['audio'] },
-        capabilities: { audio_speech: true },
-        meta: {
-          llamaswap: {
-            aliases: ['tts-1'],
-            multi_gufo: {
-              modality: 'tts',
-              kind: 'Text to speech',
-              route: '/v1/audio/speech',
-              also: ['/v1/audio/voices?model=speech'],
-              voices: ['aiden', 'serena', 'vivian'],
-            },
+        id: 'qwen3-tts-customvoice',
+        ...media(
+          ['speech', 'tts-1'],
+          {
+            architecture: { input_modalities: ['text'], output_modalities: ['audio'] },
+            capabilities: { audio_speech: true },
           },
-        },
+          {
+            modality: 'tts',
+            kind: 'Text to speech',
+            route: '/v1/audio/speech',
+            also: ['/v1/audio/voices?model=qwen3-tts-customvoice'],
+            voices: ['aiden', 'serena', 'vivian'],
+          },
+        ),
       },
       {
-        id: 'speech-design',
-        architecture: { input_modalities: ['text'], output_modalities: ['audio'] },
-        capabilities: { audio_speech: true },
-        meta: {
-          llamaswap: {
-            aliases: [],
-            multi_gufo: {
-              modality: 'tts',
-              kind: 'Text to speech',
-              route: '/v1/audio/speech',
-              voices: ['voice-design'],
-            },
+        id: 'qwen3-tts-voicedesign',
+        ...media(
+          ['speech-design'],
+          {
+            architecture: { input_modalities: ['text'], output_modalities: ['audio'] },
+            capabilities: { audio_speech: true },
           },
-        },
+          {
+            modality: 'tts',
+            kind: 'Text to speech',
+            route: '/v1/audio/speech',
+            voices: ['voice-design'],
+          },
+        ),
       },
       {
-        id: 'transcribe',
-        architecture: { input_modalities: ['audio'], output_modalities: ['text'] },
-        capabilities: { audio_transcriptions: true },
-        meta: {
-          llamaswap: {
-            aliases: ['whisper-1'],
-            multi_gufo: {
-              modality: 'asr',
-              kind: 'Speech to text',
-              route: '/v1/audio/transcriptions',
-            },
+        id: 'qwen3-asr',
+        ...media(
+          ['transcribe', 'whisper-1'],
+          {
+            architecture: { input_modalities: ['audio'], output_modalities: ['text'] },
+            capabilities: { audio_transcriptions: true },
           },
-        },
+          { modality: 'asr', kind: 'Speech to text', route: '/v1/audio/transcriptions' },
+        ),
       },
       {
         id: 'minimax-h3',
-        architecture: { input_modalities: ['text', 'image'], output_modalities: ['video'] },
-        meta: {
-          llamaswap: {
-            multi_gufo: {
-              modality: 'video',
-              kind: 'Video',
-              route: '/upstream/minimax-h3/v1/videos',
-            },
+        ...media(
+          ['video'],
+          { architecture: { input_modalities: ['text', 'image'], output_modalities: ['video'] } },
+          { modality: 'video', kind: 'Video', route: '/v1/videos' },
+        ),
+      },
+      {
+        id: 'yue2-3b',
+        ...media(
+          ['music'],
+          { architecture: { output_modalities: ['audio'] } },
+          {
+            modality: 'audio-generation',
+            kind: 'Music and sound',
+            route: '/upstream/yue2-3b/v1/audio/music',
+            also: ['/upstream/yue2-3b/v1/audio/sound-effects'],
           },
-        },
+        ),
       },
       {
-        id: 'music',
-        architecture: { output_modalities: ['audio'] },
-        meta: {
-          llamaswap: {
-            aliases: [],
-            multi_gufo: {
-              modality: 'audio-generation',
-              kind: 'Music and sound',
-              route: '/upstream/music/v1/audio/music',
-              also: ['/upstream/music/v1/audio/sound-effects'],
-            },
-          },
-        },
+        id: 'embeddinggemma-2',
+        ...media(
+          ['embed'],
+          { architecture: { input_modalities: ['text'] }, capabilities: { embeddings: true } },
+          { modality: 'embedding', route: '/v1/embeddings' },
+        ),
       },
       {
-        id: 'embed',
-        architecture: { input_modalities: ['text'] },
-        capabilities: { embeddings: true },
-        meta: { llamaswap: { multi_gufo: { modality: 'embedding', route: '/v1/embeddings' } } },
+        id: 'qwen3-reranker-0.6b',
+        ...media(
+          ['rerank'],
+          { architecture: { input_modalities: ['text'] }, capabilities: { reranker: true } },
+          { modality: 'rerank', route: '/v1/rerank' },
+        ),
       },
       {
-        id: 'rerank',
-        architecture: { input_modalities: ['text'] },
-        capabilities: { reranker: true },
-        meta: { llamaswap: { multi_gufo: { modality: 'rerank', route: '/v1/rerank' } } },
-      },
-      {
-        id: 'guard',
-        architecture: { output_modalities: ['decisions'] },
-        meta: { llamaswap: { multi_gufo: { modality: 'decision', route: '/v1/systemone' } } },
+        id: 'qwen3guard-gen-4b',
+        ...media(
+          ['guard'],
+          { architecture: { output_modalities: ['decisions'] } },
+          { modality: 'decision', route: '/v1/systemone' },
+        ),
       },
     ],
   }
@@ -164,6 +176,8 @@ export interface Received {
 
 export interface GufoStandIn {
   url: string
+  /** What `GET /v1/models` answers; a test may change it. */
+  listed: ReturnType<typeof listing>
   received: Received[]
   /** The models llama-swap has loaded and ready (`GET /running`); null: it does not answer. */
   running: string[] | null
@@ -173,7 +187,12 @@ export interface GufoStandIn {
 }
 
 export async function startGufo(): Promise<GufoStandIn> {
-  const state: Omit<GufoStandIn, 'url' | 'stop'> = { received: [], running: [], looks: 1 }
+  const state: Omit<GufoStandIn, 'url' | 'stop'> = {
+    listed: listing(),
+    received: [],
+    running: [],
+    looks: 1,
+  }
   const jobs = new Map<string, { looked: number; content: Buffer }>()
   const job = (route: string, content: Buffer) => {
     const id = `job-${jobs.size + 1}`
@@ -194,7 +213,7 @@ export async function startGufo(): Promise<GufoStandIn> {
     if (type.startsWith('multipart/form-data')) received.form = await request.formData()
     state.received.push(received)
     const path = url.pathname
-    if (path === '/v1/models') return Response.json(listing())
+    if (path === '/v1/models') return Response.json(state.listed)
     if (path === '/running') {
       if (!state.running) return new Response('not found', { status: 404 })
       return Response.json({
@@ -217,9 +236,8 @@ export async function startGufo(): Promise<GufoStandIn> {
           { start: 1.2, end: 2.5, text: 'See you soon.' },
         ],
       })
-    if (request.method === 'POST' && path === '/upstream/minimax-h3/v1/videos')
-      return job(path, MP4)
-    if (request.method === 'POST' && path.startsWith('/upstream/music/v1/audio/'))
+    if (request.method === 'POST' && path === '/v1/videos') return job(path, MP4)
+    if (request.method === 'POST' && path.startsWith('/upstream/yue2-3b/v1/audio/'))
       return job(path, WAV)
     const content = /^(.*)\/content$/.exec(path)?.[1]
     const known = jobs.get(content ?? path)

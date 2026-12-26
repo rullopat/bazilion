@@ -60,26 +60,32 @@ const connect = async () =>
     )
   ).json()) as ConnectProviderResponse
 
-test('its chat models are the ones that chat, starting with `chat`; the others say where they go', async () => {
+test('its chat models are the ones that chat, each with its other names, starting with `chat`; the others say where they go', async () => {
   const catalog = (await (
     await configRouter.request(
       '/providers/multi-gufo/catalog',
       json('POST', { fields: { MULTI_GUFO_URL: gufo.url } }),
     )
   ).json()) as ProviderCatalogResponse
+  // Each with its window, loaded or not, so the two sizes of one model are told apart.
+  const half = { contextWindow: 524_288, selected: false }
+  const whole = { contextWindow: 1_048_576, selected: false }
   expect(catalog.models).toEqual([
-    { id: 'flash-next', selected: false, suggested: false },
-    { id: 'chat', selected: false, suggested: true },
+    { id: 'qwen4-35b', ...half, suggested: false },
+    { id: 'chat', aliasOf: 'qwen4-35b', ...half, suggested: true },
+    { id: 'qwen4', aliasOf: 'qwen4-35b', ...half, suggested: false },
+    { id: 'qwen4-35b-1m', ...whole, suggested: false },
+    { id: 'chat-1m', aliasOf: 'qwen4-35b-1m', ...whole, suggested: false },
   ])
   expect(catalog.others).toEqual([
-    { id: 'image', kind: 'images', setting: 'BAZILION_IMAGE_MODEL' },
-    { id: 'speech', kind: 'speech', setting: 'BAZILION_SPEECH_MODEL' },
-    { id: 'speech-design', kind: 'speech' },
-    { id: 'transcribe', kind: 'transcription', setting: 'BAZILION_TRANSCRIPTION_MODEL' },
+    { id: 'qwen-image-2.1-turbo', kind: 'images', setting: 'BAZILION_IMAGE_MODEL' },
+    { id: 'qwen3-tts-customvoice', kind: 'speech', setting: 'BAZILION_SPEECH_MODEL' },
+    { id: 'qwen3-tts-voicedesign', kind: 'speech' },
+    { id: 'qwen3-asr', kind: 'transcription', setting: 'BAZILION_TRANSCRIPTION_MODEL' },
     { id: 'minimax-h3', kind: 'video', setting: 'BAZILION_VIDEO_MODEL' },
-    { id: 'music', kind: 'audio', setting: 'BAZILION_AUDIO_MODEL' },
-    { id: 'embed', kind: 'embeddings', setting: 'BAZILION_MEMORY_EMBEDDINGS' },
-    { id: 'rerank', kind: 'reranking' },
+    { id: 'yue2-3b', kind: 'audio', setting: 'BAZILION_AUDIO_MODEL' },
+    { id: 'embeddinggemma-2', kind: 'embeddings', setting: 'BAZILION_MEMORY_EMBEDDINGS' },
+    { id: 'qwen3-reranker-0.6b', kind: 'reranking' },
   ])
   const { providers } = await get<ProviderConfigResponse>('/providers')
   expect(providers.find((entry) => entry.id === 'multi-gufo')?.gives).toEqual([
@@ -102,7 +108,7 @@ test('on this computer, a multi-gufo address is multi-gufo, not llama.cpp', asyn
     ['lmstudio', false, []],
     ['ollama', false, []],
     ['llamacpp', false, expect.any(Array)],
-    ['multi-gufo', true, ['flash-next', 'chat']],
+    ['multi-gufo', true, ['qwen4-35b', 'qwen4-35b-1m']],
   ])
 })
 
@@ -111,26 +117,64 @@ test('connected, its models are offered under the setting for what they make', a
   const models = await get<ModelsResponse>('/models')
   const offered = (routes: { id: string }[]) =>
     routes.filter((route) => route.id.startsWith('multi-gufo:')).map((route) => route.id)
-  expect(offered(models.images.routes)).toEqual(['multi-gufo:image'])
-  expect(offered(models.video.routes)).toEqual(['multi-gufo:minimax-h3'])
-  expect(offered(models.audio.routes)).toEqual(['multi-gufo:music'])
-  expect(offered(models.speech.routes)).toEqual(['multi-gufo:speech'])
-  expect(offered(models.transcription.routes)).toEqual(['multi-gufo:transcribe'])
-  expect(models.images.routes.at(-1)).toEqual({
-    id: 'multi-gufo:image',
-    model: 'image',
-    provider: 'multi-gufo',
-    providerName: 'multi-gufo',
-    billing: 'Runs on your multi-gufo server',
-    ready: true,
-  })
-  expect(models.chat.map((entry) => entry.value)).toEqual(['multi-gufo:chat'])
+  // Each model by its own name, then the other names the server gives it.
+  expect(offered(models.images.routes)).toEqual([
+    'multi-gufo:qwen-image-2.1-turbo',
+    'multi-gufo:image',
+  ])
+  expect(offered(models.video.routes)).toEqual(['multi-gufo:minimax-h3', 'multi-gufo:video'])
+  expect(offered(models.audio.routes)).toEqual(['multi-gufo:yue2-3b', 'multi-gufo:music'])
+  expect(offered(models.speech.routes)).toEqual([
+    'multi-gufo:qwen3-tts-customvoice',
+    'multi-gufo:speech',
+    'multi-gufo:tts-1',
+  ])
+  expect(offered(models.transcription.routes)).toEqual([
+    'multi-gufo:qwen3-asr',
+    'multi-gufo:transcribe',
+    'multi-gufo:whisper-1',
+  ])
+  expect(models.images.routes.slice(-2)).toEqual([
+    {
+      id: 'multi-gufo:qwen-image-2.1-turbo',
+      model: 'qwen-image-2.1-turbo',
+      provider: 'multi-gufo',
+      providerName: 'multi-gufo',
+      billing: 'Runs on your multi-gufo server',
+      ready: true,
+    },
+    {
+      id: 'multi-gufo:image',
+      model: 'image',
+      provider: 'multi-gufo',
+      providerName: 'multi-gufo',
+      billing:
+        'Now qwen-image-2.1-turbo · follows whichever model your multi-gufo server gives this name',
+      ready: true,
+    },
+  ])
+  // Saved as `chat`, the chat model is the one the server gives that name, listed and offered
+  // once, with its window before it is loaded.
+  expect(models.chat.map((entry) => [entry.value, entry.aliasOf, entry.window.tokens])).toEqual([
+    ['multi-gufo:chat', 'qwen4-35b', 524_288],
+  ])
+  const catalog = await get<ProviderCatalogResponse>('/providers/multi-gufo/catalog')
+  expect(catalog.models.filter((model) => model.selected)).toEqual([
+    {
+      id: 'chat',
+      aliasOf: 'qwen4-35b',
+      contextWindow: 524_288,
+      selected: true,
+      suggested: false,
+    },
+  ])
+  expect(catalog.models.filter((model) => model.notListed)).toEqual([])
 
-  // Chosen by an alias, it is the model offered, under the name chosen.
+  // Chosen by an alias, it is offered under the name chosen.
   expect((await setField('BAZILION_SPEECH_MODEL', 'multi-gufo:tts-1')).status).toBe(200)
   const aliased = await get<ModelsResponse>('/models')
-  expect(offered(aliased.speech.routes)).toEqual(['multi-gufo:tts-1'])
-  expect(aliased.speech.routes.at(-1)?.billing).toBe('Runs on your multi-gufo server')
+  expect(aliased.speech.selected).toBe('multi-gufo:tts-1')
+  expect(offered(aliased.speech.routes)).toContain('multi-gufo:tts-1')
   // A model it lists for something else is said to be that.
   expect((await setField('BAZILION_VIDEO_MODEL', 'multi-gufo:chat')).status).toBe(200)
   const other = (await get<ModelsResponse>('/models')).video.routes.at(-1)
@@ -161,7 +205,7 @@ test('the media settings take a model multi-gufo lists, and lose it when multi-g
     ['BAZILION_IMAGE_MODEL', 'multi-gufo:image'],
     ['BAZILION_VIDEO_MODEL', 'multi-gufo:minimax-h3'],
     ['BAZILION_AUDIO_MODEL', 'multi-gufo:music'],
-    ['BAZILION_SPEECH_MODEL', 'multi-gufo:speech'],
+    ['BAZILION_SPEECH_MODEL', 'multi-gufo:qwen3-tts-customvoice'],
     ['BAZILION_TRANSCRIPTION_MODEL', 'multi-gufo:transcribe'],
   ] as const)
     expect((await setField(name, value)).status).toBe(200)

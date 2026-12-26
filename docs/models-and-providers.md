@@ -164,11 +164,25 @@ it (`MULTI_GUFO_URL`); it needs a key only when its llama-swap configuration ask
 
 Its listing says what each model makes, and Bazilion goes by that, never by a model's name:
 
-- **Chat** offers its chat models only, the one named or aliased `chat` first.
+- **Chat** offers its chat models only, each with its context window, and a new connection starts
+  with `chat`.
 - **Images, Video, Music and sound, Speech, Transcription** each offer the models it lists for that
   ability, as `multi-gufo:<model>`, asked when the chooser opens. A speech model is offered when
   it names its voices; one that makes a voice from words or a recording is not used yet.
 - **Memory search by meaning** can use its embedding model (`multi-gufo:embed`).
+
+From multi-gufo 0.4.1 each model has its own name (`qwen4-35b`), and what it is for is another
+name the server gives it (`chat`, `image`, `video`). Both can be chosen, and the choosers say
+which is which: a model's own name stays on that model, while `chat` follows whichever model the
+stack makes its default chat model. In the chat-model picker, **Show other names** lists them.
+
+Each chat model with a context of a million tokens is listed twice: the plain name with 524,288
+tokens, and `<name>-1m` with 1,048,576 (`chat` and `chat-1m`). The smaller one fits beside the
+video model, so an Agent can go on chatting while a video renders. Bazilion never moves a
+conversation from one to the other: each name has its own prompt cache and the two are not loaded
+together, so a conversation that moves is read again from its start. Choose the `-1m` model for a
+conversation you expect to be very long; the plain one is compacted near its window like any
+other. A turn reads the window from the listing, so it knows it before the model is loaded.
 - Its settings, after **Refresh**, and `bazilion provider models multi-gufo` say which setting
   takes each of its other models, and which ones Bazilion does not use (reranking, a speech
   model without named voices). Its safety checks and frame upscalers are not listed.
@@ -177,6 +191,7 @@ Its listing says what each model makes, and Bazilion goes by that, never by a mo
 bazilion provider connect multi-gufo
 bazilion provider models multi-gufo
 bazilion config set BAZILION_IMAGE_MODEL multi-gufo:image
+bazilion provider models multi-gufo chat,chat-1m   # both sizes in Chat
 ```
 
 A model is loaded when it is first asked, which takes from seconds to a few minutes: a tool says

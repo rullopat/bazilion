@@ -281,6 +281,72 @@ test('a llama.cpp server of several models loads the one a turn needs; the page 
   expect(model.contextWindow).toBe(65_536)
 })
 
+test('multi-gufo says each model’s window in its listing, loaded or not, by id or alias', async () => {
+  const asked: string[] = []
+  mock = await startMockServer((request) => {
+    const url = new URL(request.url)
+    asked.push(`${url.pathname}${url.search}`)
+    if (url.pathname === '/v1/models')
+      return Response.json({
+        data: [
+          {
+            id: 'qwen4-35b',
+            context_window: 524_288,
+            meta: { n_ctx: 524_288, llamaswap: { aliases: ['chat', 'qwen4'] } },
+            status: { value: 'loaded' },
+          },
+          {
+            id: 'qwen4-35b-1m',
+            context_window: 1_048_576,
+            meta: { n_ctx: 1_048_576, llamaswap: { aliases: ['chat-1m'] } },
+            status: { value: 'unloaded' },
+          },
+          // As a listing from before 0.4.1 lists it: no window, which /props then says.
+          { id: 'older', meta: { llamaswap: { aliases: [] } }, status: { value: 'unloaded' } },
+        ],
+      })
+    if (url.pathname === '/props' && url.searchParams.get('model') === 'older')
+      return Response.json({ default_generation_settings: { n_ctx: 32_768 } })
+    // llama-swap answers 409 for a model it has not loaded and is told not to load.
+    return new Response('not loaded', { status: 409 })
+  })
+  const env = { MULTI_GUFO_URL: `${mock?.url}/v1` }
+  for (const [modelId, window] of [
+    ['qwen4-35b', 524_288],
+    ['chat', 524_288],
+    ['qwen4-35b-1m', 1_048_576],
+    ['chat-1m', 1_048_576],
+  ] as const) {
+    expect(await serverContextWindow('multi-gufo', modelId, env, { fresh: true })).toBe(window)
+    // A turn knows it without loading the model.
+    const { model } = await createPiModel({ providerName: 'multi-gufo', modelId, env })
+    expect(model.contextWindow).toBe(window)
+  }
+  expect(asked.every((path) => path === '/v1/models')).toBe(true)
+  const { model } = await createPiModel({ providerName: 'multi-gufo', modelId: 'older', env })
+  expect(model.contextWindow).toBe(32_768)
+  expect(asked.slice(-2)).toEqual(['/v1/models', '/props?model=older'])
+})
+
+test('llama.cpp reads the listing of a model llama-swap names by an alias, and a /props that fails', async () => {
+  mock = await startMockServer((request) => {
+    const url = new URL(request.url)
+    if (url.pathname === '/v1/models')
+      return Response.json({
+        data: [
+          { id: 'coder', meta: { n_ctx: 65_536, llamaswap: { aliases: ['code'] } } },
+          { id: 'other', meta: { n_ctx: 8_192 } },
+        ],
+      })
+    // An answer that is not JSON: the listing is still read.
+    if (url.pathname === '/props') return new Response('<html>busy</html>')
+    return new Response('not found', { status: 404 })
+  })
+  const env = { LLAMACPP_URL: `${mock?.url}/v1` }
+  const { model } = await createPiModel({ providerName: 'llamacpp', modelId: 'code', env })
+  expect(model.contextWindow).toBe(65_536)
+})
+
 test('LM Studio says the window a model is loaded with', async () => {
   await serverListing('/api/v1/models', {
     models: [

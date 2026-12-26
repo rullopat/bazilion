@@ -48,7 +48,10 @@ Left out on purpose: OpenAI's Sora (shut down on 2026-09-24), Google's Veo on th
   the background with `background: true`. Lyria's lyrics come back with the song.
 
 A multi-gufo video is made at 1344×768, 768×1344 or 512×512 for landscape, portrait or square,
-from a picture when one is given; its model says which lengths it takes. Its music model makes
+from a picture when one is given; its model says which lengths it takes. Video needs multi-gufo
+0.3.0 or later: it goes to llama-swap's own `/v1/videos`, which keeps the model loaded until the
+video is downloaded, so another request cannot unload it mid-render. Music and sound still go
+straight to the model's server, where a swap to another model can lose the job. Its music model makes
 songs with lyrics or without, sound effects only where the model makes them (the server says
 when it does not), and no sounds that loop.
 

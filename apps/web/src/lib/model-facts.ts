@@ -28,6 +28,14 @@ export function formatUsd(value: number): string {
   return `$${fixed.endsWith('0') ? fixed.slice(0, -1) : fixed}`
 }
 
+/**
+ * What another name a server gives a model means (multi-gufo's `chat`): chosen, it moves with the
+ * name, where the model's own id stays on that model.
+ */
+export function aliasLine(model: string): string {
+  return `Now ${model}. Follows whichever model the server gives this name.`
+}
+
 /** What a model can do, in one line. A model the catalog does not know has nothing to say. */
 export function factsLine(model: CatalogModel, connect: Connect): string {
   if (model.notListed) return 'No longer listed by the server'

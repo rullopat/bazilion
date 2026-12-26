@@ -2825,16 +2825,16 @@ test('multi-gufo’s models are offered under the setting for what they make, an
     await chooser.getByRole('button', { name: 'Save' }).click()
     await pw(chooser).toBeHidden()
     const { images } = await instance.api<{ images: { selected: string } }>('/api/config/models')
-    expect(images.selected).toBe('multi-gufo:image')
+    expect(images.selected).toBe('multi-gufo:qwen-image-2.1-turbo')
 
     await page.getByRole('button', { name: 'Settings of multi-gufo' }).click()
     const sheet = page.getByRole('dialog', { name: 'multi-gufo' })
     await sheet.getByRole('button', { name: 'Refresh' }).click()
     await pw(sheet).toContainText(
-      'The server also lists 1 model that is not in Chat: flash-next. Choose models to add it.',
+      'The server also lists 1 model that is not in Chat: qwen4-35b-1m. Choose models to add it.',
     )
     await pw(sheet).toContainText(
-      'Its other models are chosen elsewhere: image under Images; speech under Speech; transcribe under Transcription; minimax-h3 under Video; music under Music and sound; embed under Memory search, on the Tools page. Bazilion does not use speech-design, rerank.',
+      'Its other models are chosen elsewhere: qwen-image-2.1-turbo under Images; qwen3-tts-customvoice under Speech; qwen3-asr under Transcription; minimax-h3 under Video; yue2-3b under Music and sound; embeddinggemma-2 under Memory search, on the Tools page. Bazilion does not use qwen3-tts-voicedesign, qwen3-reranker-0.6b.',
     )
     expect(session.problems).toEqual([])
   } finally {
