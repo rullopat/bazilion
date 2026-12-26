@@ -137,7 +137,7 @@ test('the models asked for an hour are those whose provider documents it', () =>
   expect(left).toEqual({
     anthropic: [],
     // AWS keeps these two for five minutes, and refuses a request that asks for more.
-    bedrock: expect.arrayContaining(['anthropic.claude-sonnet-4-5-20250929-v1:0']),
+    bedrock: expect.arrayContaining(['us.anthropic.claude-sonnet-4-5-20250929-v1:0']),
     openrouter: expect.arrayContaining(['anthropic/claude-opus-5.5:batch']),
     'vercel-ai-gateway': [],
     'cloudflare-ai-gateway': [],
