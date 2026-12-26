@@ -62,6 +62,8 @@ export interface SortedModel {
   also: string[]
   /** A speech model's voices that are voices: what `voice` names without anything more. */
   voices: string[]
+  /** A chat model's context window, as the listing states it (loaded or not, from 0.4.1). */
+  window?: number
 }
 
 /**
@@ -79,7 +81,9 @@ interface ListedEntry {
   id?: unknown
   architecture?: { input_modalities?: unknown; output_modalities?: unknown }
   capabilities?: Record<string, unknown>
+  context_window?: unknown
   meta?: {
+    n_ctx?: unknown
     llamaswap?: {
       aliases?: unknown
       multi_gufo?: { modality?: unknown; route?: unknown; also?: unknown; voices?: unknown }
@@ -119,6 +123,11 @@ export function modelKind(entry: ListedEntry): ModelKind | undefined {
   return entry.architecture || entry.capabilities ? undefined : 'chat'
 }
 
+/** A whole number of tokens above 0, or null. */
+function tokens(value: unknown): number | null {
+  return typeof value === 'number' && Number.isInteger(value) && value > 0 ? value : null
+}
+
 /** Every model of a listing's body (`{ data: [...] }`), with what it is for and its routes. */
 export function sortListing(body: unknown): SortedModel[] {
   const data = (body as { data?: unknown } | null)?.data
@@ -127,6 +136,7 @@ export function sortListing(body: unknown): SortedModel[] {
     if (typeof raw?.id !== 'string' || !raw.id) return []
     const gufo = raw.meta?.llamaswap?.multi_gufo
     const kind = modelKind(raw)
+    const window = kind === 'chat' ? (tokens(raw.context_window) ?? tokens(raw.meta?.n_ctx)) : null
     return [
       {
         id: raw.id,
@@ -135,6 +145,7 @@ export function sortListing(body: unknown): SortedModel[] {
         ...(typeof gufo?.route === 'string' && gufo.route ? { route: gufo.route } : {}),
         also: strings(gufo?.also),
         voices: strings(gufo?.voices).filter(isNamedVoice),
+        ...(window ? { window } : {}),
       },
     ]
   })
@@ -186,11 +197,15 @@ export function settingFor(model: SortedModel): string | undefined {
   return SETTING[model.kind]
 }
 
-/** The chat model a new connection starts with: the one named or aliased `chat`, else the first. */
+/**
+ * The chat model a new connection starts with: `chat`, the name the stack gives its default chat
+ * model, which follows that model when the stack changes it; else the first chat model.
+ */
 export function firstChatModel(models: readonly SortedModel[]): string | undefined {
   const chat = models.filter((model) => model.kind === 'chat')
-  return (chat.find((model) => model.id === 'chat' || model.aliases.includes('chat')) ?? chat[0])
-    ?.id
+  return chat.some((model) => model.id === 'chat' || model.aliases.includes('chat'))
+    ? 'chat'
+    : chat[0]?.id
 }
 
 /** A multi-gufo model as a media route: what a setting's value `multi-gufo:<id>` chooses. */

@@ -135,7 +135,10 @@ export async function generateVideo(
           ? { first_frame: dataUrl(request.image) }
           : { size: GUFO_SIZE[request.shape] }),
       }
-      const jobs = routeOf(server, listed.route ?? `/upstream/${listed.id}/v1/videos`)
+      // llama-swap's own video route (multi-gufo 0.3.0 on): it keeps the model loaded while a job
+      // it started runs, which it does not do for one started through `/upstream/`, so another
+      // request could unload the model and lose the video. Whatever an older listing names.
+      const jobs = routeOf(server, '/v1/videos')
       return asVideo(
         await gufoJob(server, jobs, body, `multi-gufo's ${listed.id}`, {
           fetch: gufo,

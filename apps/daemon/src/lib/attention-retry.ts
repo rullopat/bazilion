@@ -1,14 +1,16 @@
 // Try again, on an Attention item: what failed is given once more as it was. A follow-up waits in
 // its Agent's queue again, the messages a turn for new mail was given wait for their recipient
 // again (request-states.ts), and a schedule's failed run runs once more now, in its conversation
-// (the selected one when that is gone, as a run of the schedule would), the failed one set aside. What cannot be (a turn for an update, which keeps nothing) stays.
+// (the selected one when that is gone, as a run of the schedule would), the failed one set aside,
+// and a turn for an update is given its updates again. What keeps nothing to give again (a
+// failure from before the daemon's start) stays.
 
 import type { RetryAttentionResponse } from '@bazilion/api-types'
 import { parseAttentionKey, projectAttention, turnFailureRetries } from '../core/attention.ts'
 import { DomainError } from '../core/errors.ts'
 import { type BazilionDb, type Paths, triggerDispatchRepo } from '../core/index.ts'
 import * as queue from '../core/repos/user-queue.ts'
-import { forgetTurnFailure } from '../core/turn-failures.ts'
+import { forgetTurnFailure, retryTurnFailure as retryKeptFailure } from '../core/turn-failures.ts'
 import { readableConversation } from './conversation-target.ts'
 import { signalLiveChange } from './live-signal.ts'
 import { retryMessage } from './request-states.ts'
@@ -36,8 +38,8 @@ function retryTurnFailure(db: BazilionDb, sourceId: string): number {
   for (const id of retries.followUps) if (queue.retry(db, retries.agentId, id)) retried++
   for (const id of retries.messages) retryMessage(db, id)
   // Each turn for new mail is one failure, however many messages it was given; the retry of its
-  // first message may have forgotten it already.
-  for (const turn of retries.turns) forgetTurnFailure(turn)
+  // first message may have forgotten it already. A turn for an update queues its wakes again.
+  for (const turn of retries.turns) if (!retryKeptFailure(turn)) forgetTurnFailure(turn)
   return retried + retries.turns.length
 }
 

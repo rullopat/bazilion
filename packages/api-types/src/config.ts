@@ -210,6 +210,11 @@ export interface CatalogModel {
   suggested: boolean
   /** Chosen, but the local server's own list, read just now, no longer has it. */
   notListed?: boolean
+  /**
+   * Another name the server gives the model `aliasOf` (multi-gufo's `chat`): chosen, it follows
+   * whichever model the server gives that name, as the model's own id stays on that model.
+   */
+  aliasOf?: string
 }
 
 /** `GET|POST /api/config/providers/:id/catalog`. */

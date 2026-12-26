@@ -82,7 +82,8 @@ async function getJson(
 interface LlamaCppListingEntry {
   id?: string
   aliases?: string[]
-  meta?: { n_ctx?: unknown; n_context?: unknown }
+  /** llama-swap lists a model's other names here. */
+  meta?: { n_ctx?: unknown; n_context?: unknown; llamaswap?: { aliases?: unknown } }
   n_ctx?: unknown
   context_window?: unknown
   /** A server that serves several models (router mode) says whether each is loaded. */
@@ -112,19 +113,52 @@ async function llamaCppWindow(
   load: boolean,
 ): Promise<ServerWindow> {
   const query = `model=${encodeURIComponent(modelId)}${load ? '' : '&autoload=false'}`
+  // A server that fails to answer here may still list the model: its listing is asked then.
   const props = (await getJson(`${serverRoot(baseUrl)}/props?${query}`, apiKey, {
     loading: load,
-  })) as { default_generation_settings?: { n_ctx?: unknown } } | null
+  }).catch(() => null)) as { default_generation_settings?: { n_ctx?: unknown } } | null
   const window = positive(props?.default_generation_settings?.n_ctx)
   if (window) return window
-  return llamaCppListed(await getJson(`${baseUrl.replace(/\/+$/, '')}/models`, apiKey), modelId)
+  return llamaCppListed(await getJson(listingUrl(baseUrl), apiKey), modelId)
+}
+
+function listingUrl(baseUrl: string): string {
+  return `${baseUrl.replace(/\/+$/, '')}/models`
+}
+
+/**
+ * multi-gufo: the window its listing states for the model, loaded or not, which is the context
+ * the model is started with; so a turn knows it without loading the model. A listing that states
+ * none (a model listed before multi-gufo 0.4.1, or one it does not describe) is asked as
+ * llama.cpp's is.
+ */
+async function gufoWindow(
+  baseUrl: string,
+  apiKey: string | undefined,
+  modelId: string,
+  load: boolean,
+): Promise<ServerWindow> {
+  const listing = await getJson(listingUrl(baseUrl), apiKey).catch(() => null)
+  const stated = llamaCppEntryWindow(listedEntry(listing, modelId))
+  return stated ?? (await llamaCppWindow(baseUrl, apiKey, modelId, load))
+}
+
+/** A listed model by its id or one of its aliases (llama-swap takes either). */
+function listedEntry(body: unknown, modelId: string): LlamaCppListingEntry | undefined {
+  const data = (body as { data?: LlamaCppListingEntry[] } | null)?.data
+  if (!Array.isArray(data)) return undefined
+  const named = (entry: LlamaCppListingEntry) => {
+    const aliases = [entry.aliases, entry.meta?.llamaswap?.aliases]
+    return aliases.some((list) => Array.isArray(list) && list.includes(modelId))
+  }
+  return data.find((entry) => entry?.id === modelId) ?? data.find((entry) => entry && named(entry))
 }
 
 /** What llama.cpp's model listing says of a model: not loaded yet, or a window stated there. */
 function llamaCppListed(body: unknown, modelId: string): ServerWindow {
   const data = (body as { data?: LlamaCppListingEntry[] } | null)?.data
   if (!Array.isArray(data)) return null
-  const exact = data.find((entry) => entry?.id === modelId || entry?.aliases?.includes(modelId))
+  const exact = listedEntry(body, modelId)
   const status = exact?.status?.value
   if (typeof status === 'string' && status !== 'loaded') return 'not loaded'
   if (exact) return llamaCppEntryWindow(exact)
@@ -219,6 +253,7 @@ async function askServerWindow(
   const load = options.load === true
   try {
     if (source === 'llamacpp') return await llamaCppWindow(baseUrl, apiKey, modelId, load)
+    if (source === 'multi-gufo') return await gufoWindow(baseUrl, apiKey, modelId, load)
     const read = async () =>
       source === 'lmstudio'
         ? lmStudioWindow(await getJson(`${serverRoot(baseUrl)}/api/v1/models`, apiKey), modelId)
@@ -308,7 +343,7 @@ function unknownWindowError(
       ? server.loadAsked
         ? `${name} did not load ${modelId} when asked, so it did not say its context window`
         : `${name} has not loaded ${modelId}, so it does not say its context window yet`
-      : provider?.local?.window === 'llamacpp'
+      : provider?.local?.window === 'llamacpp' || provider?.local?.window === 'multi-gufo'
         ? `${name} did not say the context window it was started with`
         : `${name} did not say the context window of ${modelId}`
   return new Error(

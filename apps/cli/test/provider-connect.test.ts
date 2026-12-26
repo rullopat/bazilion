@@ -177,13 +177,19 @@ test('multi-gufo connects with its `chat` model, and says which setting takes ea
     expect(connected.exitCode).toBe(0)
     expect(connected.stdout).toContain('models: chat')
     const shown = await server.cli(['provider', 'models', 'multi-gufo'])
-    // Its chat models only; its window from the server's listing.
-    expect(shown.stdout).toMatch(/## in use\n\s+chat\s+context: 262,144 tokens \(the server\)/)
-    expect(shown.stdout).toMatch(/## offered\n\s+flash-next\s*\n\s+chat\s*\n\n## other models/)
+    // Its chat models only, each with its other names; its window from the server's listing, before
+    // the model is loaded.
     expect(shown.stdout).toMatch(
-      /## other models\n\s+image\s+images\s+bazilion config set BAZILION_IMAGE_MODEL multi-gufo:image\n/,
+      /## in use\n\s+chat\s+context: 524,288 tokens \(the server\)\s+now qwen4-35b; follows whichever model the server gives this name\n/,
     )
-    expect(shown.stdout).toMatch(/\s+rerank\s+reranking\s+\(not used by Bazilion\)/)
+    expect(shown.stdout).toMatch(
+      /## offered\n\s+qwen4-35b\s+524k\s*\n\s+chat\s+now qwen4-35b; follows whichever model the server gives this name\s+524k\s*\n/,
+    )
+    expect(shown.stdout).toMatch(/\n\s+qwen4-35b-1m\s+1M\s*\n\s+chat-1m\s+now qwen4-35b-1m;/)
+    expect(shown.stdout).toMatch(
+      /## other models\n\s+qwen-image-2.1-turbo\s+images\s+bazilion config set BAZILION_IMAGE_MODEL multi-gufo:qwen-image-2.1-turbo\n/,
+    )
+    expect(shown.stdout).toMatch(/\s+qwen3-reranker-0.6b\s+reranking\s+\(not used by Bazilion\)/)
     const chosen = await server.cli(['config', 'set', 'BAZILION_SPEECH_MODEL', 'multi-gufo:speech'])
     expect(chosen.exitCode).toBe(0)
     const fields = await server.cli(['config', 'list'])

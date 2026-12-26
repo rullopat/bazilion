@@ -106,9 +106,16 @@ export function ProviderSheet({
     () => new Set(listed?.models.filter((model) => model.notListed).map((model) => model.id)),
     [listed],
   )
-  const notInChat = listed?.listError
-    ? []
-    : (listed?.models.filter((model) => !model.selected && !model.notListed) ?? [])
+  // Models by their own names: one in Chat by another name the server gives it is in Chat.
+  const notInChat = useMemo(() => {
+    if (!listed || listed.listError) return []
+    const inChat = new Set(
+      listed.models.filter((model) => model.selected).map((model) => model.aliasOf ?? model.id),
+    )
+    return listed.models.filter(
+      (model) => !model.aliasOf && !model.notListed && !inChat.has(model.id),
+    )
+  }, [listed])
 
   async function disconnect() {
     await api<SetProviderModelsResponse>(path, { method: 'DELETE' })

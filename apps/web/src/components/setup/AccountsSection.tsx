@@ -10,6 +10,7 @@ import { memo, useState } from 'react'
 import { ABILITY_NAMES, agentCount, MEDIA_ORDER, mediaChoice, readsLine } from '../../lib/abilities'
 import { api, errorMessage } from '../../lib/api'
 import {
+  aliasLine,
   credentialLine,
   formatContext,
   modelName,
@@ -342,6 +343,9 @@ const ModelLine = memo(function ModelLine({
         <div className="text-base font-semibold text-foreground">{name}</div>
         {model.name && (
           <div className="break-all font-mono text-xs text-muted-foreground">{model.id}</div>
+        )}
+        {model.aliasOf && (
+          <div className="text-xs text-muted-foreground">{aliasLine(model.aliasOf)}</div>
         )}
       </div>
       <div className="w-36 shrink-0 text-sm text-muted-foreground">

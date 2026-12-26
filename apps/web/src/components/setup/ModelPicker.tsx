@@ -54,6 +54,7 @@ export function ModelPicker({
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState<Filter>('all')
   const [dated, setDated] = useState(false)
+  const [aliases, setAliases] = useState(false)
   const [picked, setPicked] = useState<Record<string, string[]> | null>(null)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -146,6 +147,7 @@ export function ModelPicker({
   const shown = (model: CatalogModel, provider: ProviderConfigEntry) => {
     if (query) return matchesModel(model, query)
     if (model.dated && !dated && !isPicked(provider.id, model.id)) return false
+    if (model.aliasOf && !aliases && !isPicked(provider.id, model.id)) return false
     if (filter === 'images') return model.images === true
     if (filter === 'reasoning') return model.reasoning === true
     return true
@@ -229,6 +231,9 @@ export function ModelPicker({
           const hiddenDated = catalog.models.filter(
             (model) => model.dated && !isPicked(provider.id, model.id),
           ).length
+          const hiddenAliases = catalog.models.filter(
+            (model) => model.aliasOf && !isPicked(provider.id, model.id),
+          ).length
           if (query && matching.length === 0) return null
           return (
             <section key={provider.id} aria-label={provider.displayName}>
@@ -293,6 +298,19 @@ export function ModelPicker({
                     {dated
                       ? 'Hide dated versions'
                       : `Show ${hiddenDated} dated ${hiddenDated === 1 ? 'version' : 'versions'} of the same models`}
+                  </button>
+                </div>
+              )}
+              {!query && hiddenAliases > 0 && (
+                <div className="border-b border-border px-4 py-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setAliases((open) => !open)}
+                    className="text-xs font-semibold text-primary"
+                  >
+                    {aliases
+                      ? 'Hide the other names'
+                      : `Show ${hiddenAliases} other ${hiddenAliases === 1 ? 'name' : 'names'} the server gives these models`}
                   </button>
                 </div>
               )}

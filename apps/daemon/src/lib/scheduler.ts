@@ -61,7 +61,7 @@ import { repliesToOwnerWork } from './owner-work.ts'
 import { forgetWokenTurn, noteWokenTurn } from './request-states.ts'
 import { floorToMinute } from './trigger-timing.ts'
 import { followTurn, turnFailureReason } from './turn-outcome.ts'
-import { agentsWithWakes, returnWakes, takeWakes, wakeMessage } from './wakes.ts'
+import { agentsWithWakes, queueWake, returnWakes, takeWakes, wakeMessage } from './wakes.ts'
 
 const SCHEDULER_KEY = Symbol.for('bazilion.scheduler')
 const TICK_MS = Number(process.env.BAZILION_SCHEDULER_TICK_MS ?? 5_000)
@@ -573,6 +573,12 @@ async function fireWake(agentId: string): Promise<void> {
         origin: 'wake',
         at: Date.now(),
         reason: failure,
+        // Try again gives the same updates once more. Their turn has started, so what they asked
+        // when it was due (a job's end not seen yet) and did then is done: they go without it.
+        retry: () => {
+          for (const { stillWanted: _, onFired: __, ...wake } of wakes) queueWake(wake)
+          signalLiveChange()
+        },
       })
       signalLiveChange()
     }

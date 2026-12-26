@@ -9,6 +9,8 @@ export interface RememberedTurnFailure {
   origin: 'inbox' | 'wake'
   at: number
   reason: string
+  /** Gives the turn once more (Try again): a turn for an update queues its wakes again. */
+  retry?: () => void
 }
 
 const KEY = Symbol.for('bazilion.turn-failures')
@@ -39,6 +41,15 @@ export function rememberTurnFailure(failure: RememberedTurnFailure): void {
     .filter((entry) => entry.at >= since || entry.id === failure.id)
     .slice(-MAX_KEPT)
   kept.splice(0, kept.length, ...fresh)
+}
+
+/** Try a kept failure once more, when it can be: its turn is queued again, and it is forgotten. */
+export function retryTurnFailure(id: string): boolean {
+  const failure = store().find((entry) => entry.id === id)
+  if (!failure?.retry) return false
+  forgetTurnFailure(id)
+  failure.retry()
+  return true
 }
 
 /** Forget one kept failure: the wake-up that could not start has now started. */

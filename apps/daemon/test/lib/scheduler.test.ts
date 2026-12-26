@@ -1449,6 +1449,33 @@ describe('scheduler', () => {
       expect(turnCalls[0]?.message).toContain('A picture is ready')
     })
 
+    test('a turn for an update that failed is given its updates again by Try again', async () => {
+      const { queueWake } = await wakes()
+      const { retryAttention } = await import('../../src/lib/attention-retry.ts')
+      const conversation = seedRegisteredConversation(env.db, env.paths, 'a1').id
+      queueWake({
+        id: 'job:1',
+        agentId: 'a1',
+        conversationId: conversation,
+        summary: 'Background job job-1 ended with exit code 0',
+        text: 'It is done.',
+        at: Date.now(),
+        // As a job's end: no longer wanted once its turn has started.
+        stillWanted: () => turnCalls.length === 0,
+      })
+      turnPlans.push({ error: new Error('The model server did not answer') })
+      await scheduler._tickOnce()
+      expect(turnCalls).toHaveLength(1)
+      const [item] = projectAttention(env.db).items
+      expect(item).toMatchObject({ title: 'Turn for an update failed', retry: 1 })
+
+      expect(retryAttention(env.db, env.paths, item?.key ?? '')).toEqual({ retried: 1 })
+      expect(projectAttention(env.db).items).toEqual([])
+      await scheduler._tickOnce()
+      expect(turnCalls).toHaveLength(2)
+      expect(turnCalls[1]?.message).toContain('Background job job-1 ended with exit code 0')
+    })
+
     test('a wake with no conversation left to read waits, and leaves the Agent free', async () => {
       const { queueWake } = await wakes()
       const { isActiveAgent } = await import('../../src/lib/agent-cancel.ts')

@@ -106,9 +106,11 @@ function apiKey(
 /**
  * Where a local server says a loaded model's context window: llama.cpp in its OpenAI model listing
  * (`meta.n_ctx`), LM Studio in its own `GET /api/v1/models` (`loaded_instances[].config.
- * context_length`), Ollama in `GET /api/ps` (`context_length` of a running model).
+ * context_length`), Ollama in `GET /api/ps` (`context_length` of a running model). multi-gufo's
+ * listing says each model's window, loaded or not (the `--context` it starts the model with):
+ * read first, then llama.cpp's way.
  */
-export type LocalWindowSource = 'llamacpp' | 'lmstudio' | 'ollama'
+export type LocalWindowSource = 'llamacpp' | 'multi-gufo' | 'lmstudio' | 'ollama'
 
 function localServer(
   provider: Pick<ProviderDef, 'id' | 'displayName' | 'hint'> & {
@@ -486,8 +488,9 @@ export const PROVIDERS: readonly ProviderDef[] = [
     urlEnv: 'MULTI_GUFO_URL',
     url: 'http://127.0.0.1:9931/v1',
     keyEnv: 'MULTI_GUFO_API_KEY',
-    // llama-swap passes /props?model=… on to the model's server, as llama-server answers it.
-    local: { key: 'no-key', authHeader: true, window: 'llamacpp' },
+    // Its listing says each model's window, loaded or not; failing that, llama-swap passes
+    // /props?model=… on to the model's server, as llama-server answers it.
+    local: { key: 'no-key', authHeader: true, window: 'multi-gufo' },
     keyField: {
       label: 'API key (only if llama-swap asks for one)',
       description:

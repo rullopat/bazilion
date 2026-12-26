@@ -3,7 +3,14 @@
 import type { CatalogModel, ProviderConfigEntry, ProviderFailure } from '@bazilion/api-types'
 import { AlertTriangle } from 'lucide-react'
 import { memo, type ReactNode } from 'react'
-import { factsLine, modelName, priceLine, providerStatus, type Tone } from '../../lib/model-facts'
+import {
+  aliasLine,
+  factsLine,
+  modelName,
+  priceLine,
+  providerStatus,
+  type Tone,
+} from '../../lib/model-facts'
 import { cn } from '../../lib/utils'
 import { Chip } from '../ui/parts'
 
@@ -120,6 +127,9 @@ export const ModelRow = memo(function ModelRow({
           <span className="block break-all font-mono text-xs text-muted-foreground">
             {model.id}
           </span>
+        )}
+        {model.aliasOf && (
+          <span className="block text-xs text-muted-foreground">{aliasLine(model.aliasOf)}</span>
         )}
       </span>
       <span className="col-start-2 text-xs text-muted-foreground sm:col-start-auto">

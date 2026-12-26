@@ -270,8 +270,15 @@ export async function modelsOverview(ctx: SetupCtx): Promise<ModelsResponse> {
   const gufo = snap.enabled.has(MULTI_GUFO) ? await gufoMedia(snap.env) : undefined
   const listed = (kind: MediaKind, selected: string | undefined) =>
     gufo ? gufoEntries(gufo, kind, selected?.trim()) : []
+  // A chat model chosen by another name multi-gufo gives a model says which model that is now.
+  const gufoModels = gufo && 'models' in gufo ? gufo.models : []
+  const aliasOf = (entry: ChatModelEntry): ChatModelEntry => {
+    if (entry.provider !== MULTI_GUFO) return entry
+    const named = findListed(gufoModels, entry.id)
+    return named && named.id !== entry.id ? { ...entry, aliasOf: named.id } : entry
+  }
   return {
-    chat: await Promise.all(chat),
+    chat: (await Promise.all(chat)).map(aliasOf),
     fallback: { selected: setupFallback(snap.env), spread: fallbacks.spread },
     commandReview: {
       selected: snap.env.BAZILION_COMMAND_REVIEW_MODEL?.trim() || null,
@@ -357,16 +364,17 @@ function gufoEntries(
     }
   }
   const chosen = gufoModelOf(selected)
-  // A setting may name a model by an alias: that model is offered under the name chosen.
   const named = chosen && 'models' in gufo ? findListed(gufo.models, chosen) : undefined
+  // Each model, then the other names the server gives it (an alias such as `image`), which follow
+  // whichever model the server gives that name.
   const offered =
     'models' in gufo
       ? gufo.models
           .filter((model) => offeredFor(model, kind))
-          .map((model) => {
-            const name = model === named && chosen ? chosen : model.id
-            return entry(name, gufoRoute(name).billing)
-          })
+          .flatMap((model) => [
+            entry(model.id, gufoRoute(model.id).billing),
+            ...model.aliases.map((alias) => entry(alias, gufoAliasBilling(model.id))),
+          ])
       : []
   if (chosen && !offered.some((route) => route.model === chosen))
     offered.push(
@@ -380,6 +388,11 @@ function gufoEntries(
       ),
     )
   return offered
+}
+
+/** What another name multi-gufo gives a model means, where a media card says who runs it. */
+function gufoAliasBilling(model: string): string {
+  return `Now ${model} · follows whichever model your multi-gufo server gives this name`
 }
 
 /** A media route as a Models card lists it: ready, or what it still needs. */
@@ -476,13 +489,20 @@ export async function providerCatalog(
   const live = ask
     ? await listLiveModels(id, env, signal ? AbortSignal.any([signal, limit]) : limit)
     : undefined
-  // multi-gufo lists every kind of model: its chat models are the ones it says chat (BAZ-148).
+  // multi-gufo lists every kind of model: its chat models are the ones it says chat (BAZ-148),
+  // each followed by the other names it gives that model (its aliases), which are chosen too.
   const sorted = id === MULTI_GUFO ? live?.sorted : undefined
-  const listed = (
-    sorted
-      ? sorted.filter((model) => model.kind === 'chat').map((model) => model.id)
-      : (live?.models ?? [])
-  ).filter((model) => !isImageModel(id, model) && !isMediaModel(id, model))
+  const gufoChat = new Map<string, Pick<CatalogModel, 'contextWindow' | 'aliasOf'>>()
+  for (const model of sorted ?? []) {
+    if (model.kind !== 'chat') continue
+    const facts = model.window ? { contextWindow: model.window } : {}
+    gufoChat.set(model.id, facts)
+    for (const alias of model.aliases)
+      if (!gufoChat.has(alias)) gufoChat.set(alias, { ...facts, aliasOf: model.id })
+  }
+  const listed = (sorted ? [...gufoChat.keys()] : (live?.models ?? [])).filter(
+    (model) => !isImageModel(id, model) && !isMediaModel(id, model),
+  )
   const selected = providerModelRepo.list(ctx.db, id)
   const catalog = provider.local ? [] : chatCatalog(id)
   const facts = new Map(catalog.map((model) => [model.id, model]))
@@ -495,10 +515,14 @@ export async function providerCatalog(
   if (provider.local && selected.length === 0 && first) suggested.add(first)
   // What a local server has is its own list: a chosen model it no longer lists is said, once the
   // list could be read (a server that does not answer says nothing about its models).
-  const serverHas = provider.local && live && !live.error ? new Set(live.models) : undefined
+  const serverHas =
+    provider.local && live && !live.error
+      ? new Set([...live.models, ...gufoChat.keys()])
+      : undefined
   return {
     models: ids.map((model) => ({
       ...catalogModel(model, facts.get(model)),
+      ...gufoChat.get(model),
       ...(dated.has(model) ? { dated: true } : {}),
       selected: selected.includes(model),
       suggested: suggested.has(model),
