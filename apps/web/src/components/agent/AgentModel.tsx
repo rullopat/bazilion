@@ -1,12 +1,11 @@
 // The model, fallback and reasoning level of one Agent, over its template's defaults and Setup's
 // fallback. A choice is saved as soon as it is made, with an Undo for the one before.
 
-import {
-  type ChatModelEntry,
-  type ModelsResponse,
-  REASONING_LEVELS,
-  type ReasoningLevel,
-  type ResolvedAgent,
+import type {
+  ChatModelEntry,
+  ModelsResponse,
+  ReasoningLevel,
+  ResolvedAgent,
 } from '@bazilion/api-types'
 import { useRouter } from '@tanstack/react-router'
 import { useState } from 'react'
@@ -16,7 +15,7 @@ import { modelName } from '../../lib/model-facts'
 import { useResource } from '../../lib/use-resource'
 import { Button } from '../Button'
 import { MODELS_PATH, ModelMenu } from '../ModelMenu'
-import { SelectField } from '../ui/form'
+import { ReasoningField, reasoningLabel } from '../ReasoningField'
 
 interface Choice {
   model: string
@@ -146,15 +145,13 @@ export function AgentModel({ agent }: { agent: ResolvedAgent }) {
           </p>
         )}
       </div>
-      <SelectField<ReasoningLevel>
-        label="Reasoning"
+      <ReasoningField
         value={shown.reasoning}
-        options={REASONING_LEVELS.map((level) => ({ value: level, label: level }))}
+        model={chat.find((entry) => entry.value === ownModel)}
         disabled={saving}
-        className="max-w-none"
         onChange={(value) => {
           if (value !== shown.reasoning)
-            void save({ ...shown, reasoning: value }, `Reasoning set to ${value}`)
+            void save({ ...shown, reasoning: value }, `Reasoning set to ${reasoningLabel(value)}`)
         }}
       />
       <p

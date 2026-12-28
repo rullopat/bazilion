@@ -1,3 +1,5 @@
+import { MODEL_REASONING_LEVELS, reasoningLevelUsed } from '@bazilion/api-types'
+import { clampThinkingLevel } from '@earendil-works/pi-ai'
 import { afterEach, expect, test, vi } from 'vitest'
 import {
   isProviderConfigured,
@@ -526,6 +528,78 @@ test.each([
     }
   },
 )
+
+test('multi-gufo is sent the reasoning level of the Agent, or the nearest one the model has', async () => {
+  const sent: Record<string, unknown>[] = []
+  const efforts: Record<string, string[] | undefined> = {
+    some: ['none', 'low', 'high', 'xhigh'],
+    always: ['low', 'high', 'max'],
+    never: ['none'],
+    unsaid: undefined,
+  }
+  mock = await startMockServer(async (request) => {
+    if (new URL(request.url).pathname === '/v1/models')
+      return Response.json({
+        data: Object.entries(efforts).map(([id, supported_efforts]) => ({
+          id,
+          context_window: 65_536,
+          ...(supported_efforts ? { reasoning: { mandatory: false, supported_efforts } } : {}),
+        })),
+      })
+    sent.push((await request.json()) as Record<string, unknown>)
+    return new Response(
+      `data: ${JSON.stringify({ id: 'r', choices: [{ index: 0, delta: { content: 'ok' }, finish_reason: 'stop' }] })}\n\ndata: [DONE]\n\n`,
+      { headers: { 'content-type': 'text/event-stream' } },
+    )
+  })
+  const env = { MULTI_GUFO_URL: `${mock.url}/v1` }
+  const efforted = async (modelId: string) => {
+    const { runtime, model } = await createPiModel({ providerName: 'multi-gufo', modelId, env })
+    sent.length = 0
+    for (const set of MODEL_REASONING_LEVELS) {
+      // As a session does with the Agent's level before its first request.
+      const level = clampThinkingLevel(model, set)
+      const reply = await runtime.completeSimple(
+        model,
+        { systemPrompt: 's', messages: [{ role: 'user', content: 'Hi', timestamp: 0 }] },
+        level === 'off' ? {} : { reasoning: level },
+      )
+      expect(reply.errorMessage).toBeUndefined()
+    }
+    // The prompt stays a system message, which every server takes.
+    for (const body of sent) expect(body.messages).toMatchObject([{ role: 'system' }, {}])
+    return sent.map((body) => body.reasoning_effort)
+  }
+  expect(await efforted('some')).toEqual(['none', 'low', 'low', 'high', 'high', 'xhigh'])
+  expect(await efforted('always')).toEqual(['low', 'low', 'low', 'high', 'high', 'high'])
+  const nothing = MODEL_REASONING_LEVELS.map(() => undefined)
+  expect(await efforted('never')).toEqual(nothing)
+  expect(await efforted('unsaid')).toEqual(nothing)
+  // Left at the model's default, it is sent none, whatever levels it has.
+  const left = await createPiModel({
+    providerName: 'multi-gufo',
+    modelId: 'some',
+    env,
+    defaultReasoning: true,
+  })
+  sent.length = 0
+  await left.runtime.completeSimple(
+    left.model,
+    { systemPrompt: 's', messages: [{ role: 'user', content: 'Hi', timestamp: 0 }] },
+    { reasoning: 'medium' },
+  )
+  expect(sent).toHaveLength(1)
+  expect(sent[0]).not.toHaveProperty('reasoning_effort')
+  // What the menu says a level comes to is what is sent.
+  expect(
+    MODEL_REASONING_LEVELS.map((level) =>
+      reasoningLevelUsed(level, ['off', 'low', 'high', 'xhigh']),
+    ),
+  ).toEqual(['off', 'low', 'low', 'high', 'high', 'xhigh'])
+  expect(MODEL_REASONING_LEVELS.map((level) => reasoningLevelUsed(level, ['low', 'high']))).toEqual(
+    ['low', 'low', 'low', 'high', 'high', 'high'],
+  )
+})
 
 test('a llama.cpp listing says what a model not loaded yet reads', async () => {
   await serverListing('/v1/models', {

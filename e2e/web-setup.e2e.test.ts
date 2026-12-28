@@ -184,6 +184,44 @@ test('multi-gufo’s models are offered on the page of what they make, and its o
     await pw(sheet).toContainText(
       'Its other models are chosen elsewhere: qwen-image-2.1-turbo under Images; qwen3-tts-customvoice under Speech; qwen3-asr under Transcription; minimax-h3 under Video; yue2-3b under Music and sound; embeddinggemma-2 under Memory search. Bazilion does not use qwen3-tts-voicedesign, qwen3-reranker-0.6b.',
     )
+
+    // Its chat model's own reasoning levels are the ones offered; the level a template already has
+    // stays in the list, with the one the model answers at.
+    await instance.api('/api/profiles', {
+      method: 'POST',
+      body: { id: 'levels', name: 'Levels', defaultModel: 'multi-gufo:chat' },
+    })
+    await session.go('/templates/agents/levels')
+    const settings = page.getByRole('region', { name: 'Settings' })
+    await pw(settings).toContainText('chat has no medium: it answers at high.')
+    const reasoning = settings.getByRole('combobox', { name: 'Reasoning' })
+    await reasoning.click()
+    await pw(page.getByRole('option')).toHaveText([
+      'Model’s default',
+      'off',
+      'low',
+      'medium',
+      'high',
+      'xhigh',
+    ])
+    await page.getByRole('option', { name: 'low', exact: true }).click()
+    await pw(settings).not.toContainText('it answers at')
+    await reasoning.click()
+    await pw(page.getByRole('option')).toHaveText([
+      'Model’s default',
+      'off',
+      'low',
+      'high',
+      'xhigh',
+    ])
+    await page.getByRole('option', { name: 'Model’s default' }).click()
+    await pw(settings).toContainText('multi-gufo decides how much it reasons.')
+    await settings.getByRole('button', { name: 'Save' }).click()
+    await pw(settings).toContainText('Saved.')
+    expect(
+      (await instance.api<{ profile: unknown }>('/api/profiles/levels')).profile,
+    ).toMatchObject({ reasoningLevel: 'default' })
+    await instance.api('/api/profiles/levels', { method: 'DELETE' })
     expect(session.problems).toEqual([])
   } finally {
     // Removing it takes its models out of the settings that chose them.

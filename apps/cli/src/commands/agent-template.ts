@@ -48,7 +48,8 @@ const MODEL_CHOICE_ARGS = {
   },
   reasoning: {
     type: 'string',
-    description: 'Reasoning level its Agents start with: off|minimal|low|medium|high|xhigh',
+    description:
+      'Reasoning level its Agents start with: default (the model’s own)|off|minimal|low|medium|high|xhigh',
   },
   ...ABILITY_ARGS,
 } as const

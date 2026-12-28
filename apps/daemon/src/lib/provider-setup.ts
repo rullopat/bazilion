@@ -65,6 +65,7 @@ import {
   type MediaKind,
   MULTI_GUFO,
   offeredFor,
+  reasoningFacts,
   type SortedModel,
   settingFor,
 } from '../core/multi-gufo.ts'
@@ -91,6 +92,7 @@ import {
   listLiveModels,
   loadOpenAICodexAccessToken,
   localServerModel,
+  type ServerModel,
   testProviderModel,
 } from '../runtime/index.ts'
 import { describeProviderFailure } from './provider-failure.ts'
@@ -226,7 +228,8 @@ export function providerEntry(ctx: SetupCtx, id: string): ProviderConfigEntry {
 // ─── What Agents think and draw with ─────────────────────────────────────
 
 /**
- * A chat model's window, and what says it (with whether it reads pictures, from its server): Pi's catalog, else the model's local server (its
+ * A chat model's window, and what says it (with whether it reads
+ * pictures and its reasoning levels, from its server): Pi's catalog, else the model's local server (its
  * answer is reused a few minutes; one that has not loaded the model says it once a turn has it
  * load it), else the value set by hand.
  */
@@ -234,17 +237,22 @@ async function modelWindow(
   value: string,
   env: NodeJS.ProcessEnv,
   set: number | null,
-): Promise<{ window: ModelWindow; images?: boolean }> {
+): Promise<
+  { window: ModelWindow } & Pick<CatalogModel, 'images' | 'reasoning' | 'reasoningLevels'>
+> {
   const catalogued = catalogContextWindow(value)
   if (catalogued) return { window: { tokens: catalogued, source: 'catalog', set, settable: false } }
   const { providerName, modelId } = parseModelString(value)
-  const server = findProvider(providerName)?.local
+  const server: ServerModel = findProvider(providerName)?.local
     ? await localServerModel(providerName, modelId, env)
     : { window: null }
-  const images = server.images === undefined ? {} : { images: server.images }
+  const facts = {
+    ...(server.images === undefined ? {} : { images: server.images }),
+    ...reasoningFacts(server.reasoningLevels),
+  }
   const said = (tokens: number | null, source: ModelWindow['source']) => ({
     window: { tokens, source, set, settable: true },
-    ...images,
+    ...facts,
   })
   if (typeof server.window === 'number') return said(server.window, 'server')
   // Its server has not loaded it: a turn has it load the model and reads the window then. Looking
@@ -530,12 +538,13 @@ export async function providerCatalog(
   // multi-gufo lists every kind of model: its chat models are the ones it says chat (BAZ-148),
   // each followed by the other names it gives that model (its aliases), which are chosen too.
   const sorted = id === MULTI_GUFO ? live?.sorted : undefined
-  const gufoChat = new Map<string, Pick<CatalogModel, 'contextWindow' | 'images' | 'aliasOf'>>()
+  const gufoChat = new Map<string, Omit<CatalogModel, 'id' | 'selected' | 'suggested'>>()
   for (const model of sorted ?? []) {
     if (model.kind !== 'chat') continue
     const facts = {
       ...(model.window ? { contextWindow: model.window } : {}),
       ...(model.images === undefined ? {} : { images: model.images }),
+      ...reasoningFacts(model.reasoningLevels),
     }
     gufoChat.set(model.id, facts)
     for (const alias of model.aliases)

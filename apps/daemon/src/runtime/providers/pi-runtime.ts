@@ -1,11 +1,16 @@
 // Pi model runtime for one provider:model, with credentials held in memory only: Pi never reads
 // or writes its own auth or model files, and never fetches catalogs from the network.
 
-import type { ProviderTestResponse } from '@bazilion/api-types'
+import {
+  MODEL_REASONING_LEVELS,
+  type ModelReasoningLevel,
+  type ProviderTestResponse,
+} from '@bazilion/api-types'
 import type { Api, Model } from '@earendil-works/pi-ai'
 import { InMemoryCredentialStore } from '@earendil-works/pi-ai'
 import { ModelRuntime } from '@earendil-works/pi-coding-agent'
 import { fetch as undiciFetch } from 'undici'
+import { effortOf, listedReasoningLevels, reasoningFacts } from '../../core/multi-gufo.ts'
 import {
   findProvider,
   type LocalWindowSource,
@@ -31,6 +36,8 @@ export interface PiModelSpec {
    * nor its server says.
    */
   contextWindow?: number
+  /** Send a local server no reasoning level: it reasons as it does by default. */
+  defaultReasoning?: boolean
 }
 
 /**
@@ -54,6 +61,8 @@ export interface ServerModel {
   window: ServerWindow
   /** Whether it reads pictures; absent when the server does not say. */
   images?: boolean
+  /** The reasoning levels it has; absent when the server does not say (all but multi-gufo). */
+  reasoningLevels?: ModelReasoningLevel[]
 }
 
 /** What local servers last answered, by `provider:model`. */
@@ -102,6 +111,8 @@ interface LlamaCppListingEntry {
   status?: { value?: unknown }
   /** What it reads and writes: `input_modalities` names `image` when it reads pictures. */
   architecture?: { input_modalities?: unknown }
+  /** multi-gufo: the efforts it takes, as `supported_efforts`. */
+  reasoning?: unknown
 }
 
 /** What a server says of a model, with whether it reads pictures only when it says so. */
@@ -155,9 +166,9 @@ function listingUrl(baseUrl: string): string {
 }
 
 /**
- * multi-gufo: what its listing states of the model, loaded or not: what it reads, and its window,
- * which is the context the model is started with; so a turn knows it without loading the model. A listing that states
- * none (a model listed before multi-gufo 0.4.1, or one it does not describe) is asked as
+ * multi-gufo: what its listing states of the model, loaded or not: what it reads, its reasoning
+ * levels, and its window, which is the context the model is started with; so a turn knows it
+ * without loading the model. A listing that states no window (a model listed before multi-gufo 0.4.1, or one it does not describe) is asked as
  * llama.cpp's is.
  */
 async function gufoModel(
@@ -169,10 +180,12 @@ async function gufoModel(
   const listing = await getJson(listingUrl(baseUrl), apiKey).catch(() => null)
   const entry = listedEntry(listing, modelId)
   const images = listedReadsImages(entry)
+  const reasoningLevels = listedReasoningLevels(entry)
+  const levels = reasoningLevels ? { reasoningLevels } : {}
   const stated = llamaCppEntryWindow(entry)
-  if (stated) return serverModel(stated, images)
+  if (stated) return { ...serverModel(stated, images), ...levels }
   const asked = await llamaCppModel(baseUrl, apiKey, modelId, load)
-  return serverModel(asked.window, images ?? asked.images)
+  return { ...serverModel(asked.window, images ?? asked.images), ...levels }
 }
 
 /** A listed model by its id or one of its aliases (llama-swap takes either). */
@@ -417,7 +430,8 @@ function unknownWindowError(
  * A model Pi's catalog lacks, sent to an OpenAI-compatible endpoint. Its reply may use whatever
  * the window leaves (Pi fits each reply's limit into it). `window` is null only for the provider
  * test, whose one short request does not depend on it. `images`: it reads pictures; Pi leaves them
- * out of what a model gets that is not known to.
+ * out of what a model gets that is not known to. `levels`: the reasoning levels it has; without
+ * them no level is sent, and the server reasons as it does by default.
  */
 function endpointModel(
   providerName: string,
@@ -425,14 +439,27 @@ function endpointModel(
   baseUrl: string,
   window: number | null,
   images = false,
+  levels?: ModelReasoningLevel[],
 ): Model<Api> {
+  const reasoning = reasoningFacts(levels).reasoning === true
   return {
     id: modelId,
     name: modelId,
     api: 'openai-completions',
     provider: piProviderName(providerName),
     baseUrl,
-    reasoning: false,
+    reasoning,
+    // Pi moves a level that is null here to the nearest one the model has.
+    ...(reasoning
+      ? {
+          thinkingLevelMap: Object.fromEntries(
+            MODEL_REASONING_LEVELS.map((level) => [
+              level,
+              levels?.includes(level) ? effortOf(level) : null,
+            ]),
+          ),
+        }
+      : {}),
     input: images ? ['text', 'image'] : ['text'],
     cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
     // 0 is Pi's unknown: it then keeps the request's own reply limit.
@@ -534,12 +561,15 @@ async function resolveModel(
   const provider = findProvider(providerName)
   const baseUrl = endpoint ?? provider?.endpoint?.fallback
   if (provider?.local) {
-    // A local server's model is not in Pi's catalog: the server says whether it reads pictures and
-    // the window it loaded the model with, or the value set by hand does.
-    const { window: said, images }: ServerModel =
-      needsWindow && baseUrl
-        ? await askServer(provider.local.window, baseUrl, apiKey, modelId, options)
-        : { window: null }
+    // A local server's model is not in Pi's catalog: the server says whether it reads pictures, its
+    // reasoning levels, and the window it loaded the model with, or the value set by hand does.
+    const {
+      window: said,
+      images,
+      reasoningLevels,
+    }: ServerModel = needsWindow && baseUrl
+      ? await askServer(provider.local.window, baseUrl, apiKey, modelId, options)
+      : { window: null }
     const window = (typeof said === 'number' ? said : null) ?? spec.contextWindow ?? null
     if (!window && needsWindow) {
       throw unknownWindowError(providerName, modelId, {
@@ -547,7 +577,14 @@ async function resolveModel(
         loadAsked: options.load === true,
       })
     }
-    const model = endpointModel(providerName, modelId, baseUrl ?? '', window, images)
+    const model = endpointModel(
+      providerName,
+      modelId,
+      baseUrl ?? '',
+      window,
+      images,
+      spec.defaultReasoning ? undefined : reasoningLevels,
+    )
     // Pi refuses a registered window of 0: the provider test's model, whose window is unknown,
     // goes to the provider's address unregistered.
     const models = [...(local.get(piName) ?? []), ...(window ? [model] : [])]
