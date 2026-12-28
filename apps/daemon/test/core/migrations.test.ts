@@ -902,6 +902,8 @@ const SHIPPED_MIGRATIONS: Record<string, string> = {
   // 0.99.0: a state for each message between Agents, and the conversation a request opens.
   '019-requests-between-agents.sql':
     'a3bafff987aa53f0fef7dce4aa9bc7d4fdf80514720370cdec67441142f98627',
+  // 0.99.4
+  '020-models-per-ability.sql': '65b8257f28917332c1305bbc01b323c6d101e99ea7d0aef23802536a1081bad1',
 }
 
 test('migrations that releases shipped are unchanged', () => {
