@@ -37,7 +37,7 @@ export {
   listCatalogModelsSync,
   listLiveModels,
 } from './providers/catalog.ts'
-export { localServerModel, testProviderModel } from './providers/pi-runtime.ts'
+export { localServerModel, type ServerModel, testProviderModel } from './providers/pi-runtime.ts'
 export type { PromptSection } from './session/prompt.ts'
 export { loadHomeDocuments } from './session/prompt.ts'
 export type {

@@ -211,6 +211,26 @@ describe('what a turn is given', () => {
     ])
   })
 
+  test('a multi-gufo model is asked for the reasoning the Agent is set to, or for none at its default', async () => {
+    const { bodies, url } = await modelServer({
+      context_window: 65_536,
+      reasoning: { mandatory: false, supported_efforts: ['none', 'low', 'high', 'xhigh'] },
+    })
+    const { options, agentDir, teamDir } = agentSetup({ MULTI_GUFO_URL: url })
+    const conversation = seedConversationTarget(join(agentDir, 'sessions'), teamDir)
+    // One conversation, its level changed between turns.
+    for (const reasoningLevel of ['default', 'off', 'medium', 'default'] as const) {
+      const agent = { ...options.agent, model: 'multi-gufo:test-model', reasoningLevel }
+      await turn({ ...options, agent, conversation }, 'Hello.')
+    }
+    expect(bodies.map((body) => body.reasoning_effort)).toEqual([
+      undefined,
+      'none',
+      'high',
+      undefined,
+    ])
+  })
+
   test('a conversation is kept cached for an hour while somebody may go on with it', async () => {
     const { bodies, url } = await modelServer()
     const { options, agentDir, teamDir } = agentSetup({
@@ -330,15 +350,17 @@ test('pictures go to a model whose server says it reads them; one that reads tex
 interface Body {
   tools?: unknown[]
   messages: unknown[]
+  reasoning_effort?: unknown
 }
 
 type Answer = 'text' | { call: string; args?: Record<string, unknown> }
 
 /**
  * A llama.cpp server that keeps each request and answers them in order; text when none is left.
+ * `listed` is what its listing says of the model besides its name.
  * Claude behind a gateway at the same address answers `Noted.` to each.
  */
-async function modelServer(): Promise<{
+async function modelServer(listed: Record<string, unknown> = {}): Promise<{
   bodies: Body[]
   answers: Answer[]
   url: string
@@ -352,7 +374,10 @@ async function modelServer(): Promise<{
     if (request.url.includes('/props') && server.vision !== undefined)
       return Response.json({ modalities: { vision: server.vision } })
     if (request.method === 'GET')
-      return Response.json({ object: 'list', data: [{ id: 'test-model', object: 'model' }] })
+      return Response.json({
+        object: 'list',
+        data: [{ id: 'test-model', object: 'model', ...listed }],
+      })
     bodies.push((await request.json()) as Body)
     if (request.url.includes('/messages')) return claudeReply()
     return completion(answers.shift() ?? 'text')

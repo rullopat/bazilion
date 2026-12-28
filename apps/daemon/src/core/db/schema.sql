@@ -346,7 +346,7 @@ CREATE TABLE team_template_slots (
   agent_name TEXT NOT NULL,
   model_override TEXT,
   reasoning_level TEXT CHECK (reasoning_level IS NULL
-    OR reasoning_level IN ('off','minimal','low','medium','high','xhigh')),
+    OR reasoning_level IN ('default','off','minimal','low','medium','high','xhigh')),
   layout_x REAL,
   layout_y REAL,
   PRIMARY KEY (template_id, position)

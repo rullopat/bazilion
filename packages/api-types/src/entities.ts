@@ -166,9 +166,16 @@ export interface TeamTemplate {
 
 export type AgentStatus = 'idle' | 'archived'
 
-export type ReasoningLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh'
+/** A level a model reasons at. */
+export type ModelReasoningLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh'
 
-export const REASONING_LEVELS: ReasoningLevel[] = [
+/**
+ * What an Agent or a template is set to: a level, or `default`, which sends a local server no level
+ * so that it reasons as it does by default. A hosted model takes `default` as `medium`.
+ */
+export type ReasoningLevel = 'default' | ModelReasoningLevel
+
+export const MODEL_REASONING_LEVELS: ModelReasoningLevel[] = [
   'off',
   'minimal',
   'low',
@@ -177,8 +184,27 @@ export const REASONING_LEVELS: ReasoningLevel[] = [
   'xhigh',
 ]
 
+export const REASONING_LEVELS: ReasoningLevel[] = ['default', ...MODEL_REASONING_LEVELS]
+
 export function isReasoningLevel(value: unknown): value is ReasoningLevel {
   return REASONING_LEVELS.includes(value as ReasoningLevel)
+}
+
+/**
+ * The level a model answers at when an Agent is set to `level`: that one if the model has it, else
+ * the next one up it has, else the next one down, as Pi chooses it. `levels` are the model's own.
+ */
+export function reasoningLevelUsed(
+  level: ModelReasoningLevel,
+  levels: readonly ModelReasoningLevel[],
+): ModelReasoningLevel {
+  const at = MODEL_REASONING_LEVELS.indexOf(level)
+  const has = (candidate: ModelReasoningLevel) => levels.includes(candidate)
+  return (
+    MODEL_REASONING_LEVELS.slice(at).find(has) ??
+    MODEL_REASONING_LEVELS.slice(0, at).reverse().find(has) ??
+    'off'
+  )
 }
 
 /**

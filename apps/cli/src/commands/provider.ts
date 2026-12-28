@@ -1,5 +1,6 @@
 import {
   type AuthenticatedOwnerResponse,
+  type CatalogModel,
   type ConnectProviderRequest,
   type ConnectProviderResponse,
   formatTokens,
@@ -276,6 +277,7 @@ const modelsCmd = defineCommand({
             `  ${m}`,
             entry ? `context: ${windowText(entry.window)}` : '',
             readsText(entry?.images),
+            reasoningText(entry),
             model?.notListed
               ? 'not listed by the server now'
               : model?.aliasOf
@@ -295,6 +297,7 @@ const modelsCmd = defineCommand({
         model.aliasOf ? aliasText(model.aliasOf) : (model.name ?? ''),
         model.contextWindow ? formatTokens(model.contextWindow) : '',
         readsText(model.images),
+        reasoningText(model),
         model.price ? `$${model.price.input} in, $${model.price.output} out per 1M` : '',
         model.suggested ? 'suggested' : '',
       ]),
@@ -350,6 +353,13 @@ function aliasText(model: string): string {
 /** Whether a model reads pictures; empty when nothing says it. */
 function readsText(images: boolean | undefined): string {
   return images === undefined ? '' : images ? 'sees images' : 'text only'
+}
+
+/** The reasoning levels a model has; empty when its server does not say them. */
+function reasoningText(model: Pick<CatalogModel, 'reasoningLevels'> | undefined): string {
+  const levels = model?.reasoningLevels
+  if (!levels) return ''
+  return levels.length > 0 ? `reasoning: ${levels.join(', ')}` : 'no reasoning'
 }
 
 /** A chat model's window and what says it. */

@@ -2,19 +2,19 @@
 // edit, what is wrong with it, the request it becomes and the parts of the form. Nothing is saved
 // but by the page's own Save: until then the draft is the page's alone.
 
-import {
-  type AgentAsTemplate,
-  type AgentAsTemplateSchedule,
-  type ChatModelEntry,
-  type CreateProfileRequest,
-  REASONING_LEVELS,
-  type ReasoningLevel,
+import type {
+  AgentAsTemplate,
+  AgentAsTemplateSchedule,
+  ChatModelEntry,
+  CreateProfileRequest,
+  ReasoningLevel,
 } from '@bazilion/api-types'
 import { CalendarClock, FileCode2, SlidersHorizontal, Sparkles } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { slugify, slugProblem } from '../../lib/manage'
 import { describeSchedule } from '../../lib/schedules'
 import { ModelMenu } from '../ModelMenu'
+import { ReasoningField } from '../ReasoningField'
 import {
   type Abilities,
   type AbilityDrafts,
@@ -22,14 +22,7 @@ import {
   abilityChanges,
   abilityDrafts,
 } from '../setup/AbilityRows'
-import {
-  CheckboxRow,
-  FieldGroup,
-  SelectField,
-  SwitchRow,
-  TextAreaField,
-  TextField,
-} from '../ui/form'
+import { CheckboxRow, FieldGroup, SwitchRow, TextAreaField, TextField } from '../ui/form'
 import { MarkdownEditor } from '../ui/MarkdownEditor'
 import { Chip } from '../ui/parts'
 import { NO_FALLBACK, setupFallbackLabel } from './AgentTemplateCards'
@@ -275,12 +268,10 @@ export function agentDraftSections({
             none={{ value: NO_FALLBACK, label: 'None', detail: 'a refused reply fails' }}
             onChange={(fallback) => set({ fallback })}
           />
-          <SelectField<ReasoningLevel>
-            label="Reasoning"
+          <ReasoningField
             value={draft.reasoning}
-            options={REASONING_LEVELS.map((level) => ({ value: level, label: level }))}
+            model={chat.find((entry) => entry.value === draft.model)}
             disabled={busy}
-            className="max-w-none"
             onChange={(reasoning) => set({ reasoning })}
           />
           <FieldGroup label="Pictures, sound and speech" className="sm:col-span-2">

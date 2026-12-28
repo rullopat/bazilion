@@ -1,13 +1,12 @@
 // The cards of an Agent template's page: its settings, and its files.
 
-import {
-  type ChatModelEntry,
-  type LoadedProfile,
-  type ProfileTemplates,
-  REASONING_LEVELS,
-  type ReasoningLevel,
-  type SkillInfo,
-  type SkillsMode,
+import type {
+  ChatModelEntry,
+  LoadedProfile,
+  ProfileTemplates,
+  ReasoningLevel,
+  SkillInfo,
+  SkillsMode,
 } from '@bazilion/api-types'
 import { FileCode2, SlidersHorizontal } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
@@ -15,9 +14,10 @@ import { api, errorMessage } from '../../lib/api'
 import { modelName } from '../../lib/model-facts'
 import { Button } from '../Button'
 import { ModelMenu } from '../ModelMenu'
+import { ReasoningField } from '../ReasoningField'
 import { type Abilities, AbilityRows, abilityChanges, abilityDrafts } from '../setup/AbilityRows'
 import { FileTabs } from '../ui/FileTabs'
-import { FieldGroup, SaveBar, SelectField, saveStatus, TextField } from '../ui/form'
+import { FieldGroup, SaveBar, saveStatus, TextField } from '../ui/form'
 import { MarkdownEditor } from '../ui/MarkdownEditor'
 import { CardForm, CardToolbar, SetupCard } from '../ui/parts'
 import { type FileKey, SkillsChoice, TEMPLATE_FILES } from './AgentTemplateParts'
@@ -189,12 +189,10 @@ export function TemplateSettingsCard({
               setFallback(value)
             }}
           />
-          <SelectField<ReasoningLevel>
-            label="Reasoning"
+          <ReasoningField
             value={reasoning}
-            options={REASONING_LEVELS.map((level) => ({ value: level, label: level }))}
+            model={chat.find((entry) => entry.value === model)}
             disabled={busy}
-            className="max-w-none"
             onChange={(value) => {
               touched()
               setReasoning(value)

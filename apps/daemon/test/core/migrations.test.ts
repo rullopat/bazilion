@@ -497,6 +497,69 @@ test('messages between Agents keep their rows and take the state they were in', 
   }
 })
 
+test('what runs on multi-gufo goes on at its default reasoning, and the rest keeps its level', () => {
+  const path = join(home, 'bazilion.db')
+  const seed = openDb(path)
+  // A home as 0.99.5 left it: schema 20.
+  for (const migration of shipped.migrations.slice(0, 20)) seed.raw.exec(migration.sql)
+  seed.raw.exec(`
+    PRAGMA user_version = 20;
+    INSERT INTO teams (id, name, created_at) VALUES ('team', 'Team', 1);
+    INSERT INTO profiles (id, name, default_model, reasoning_level, created_at, updated_at) VALUES
+      ('gufo', 'Gufo', 'multi-gufo:chat', 'high', 1, 1),
+      ('hosted', 'Hosted', 'openai:gpt', 'low', 1, 1);
+    INSERT INTO agents (id, profile_id, name, model_override, status, reasoning_level, team_id, created_at) VALUES
+      ('a', 'gufo', 'A', NULL, 'idle', 'medium', 'team', 1),
+      ('b', 'gufo', 'B', 'openai:gpt', 'idle', 'high', 'team', 1),
+      ('c', 'hosted', 'C', NULL, 'idle', 'low', 'team', 1),
+      ('d', 'hosted', 'D', 'multi-gufo:qwen', 'archived', 'xhigh', 'team', 1);
+    INSERT INTO team_templates (id, name, created_at, updated_at) VALUES ('t', 'T', 1, 1);
+    INSERT INTO team_template_slots
+      (template_id, position, profile_id, agent_name, model_override, reasoning_level, layout_x) VALUES
+      ('t', 0, 'gufo', 'follows', NULL, NULL, 1.5),
+      ('t', 1, 'gufo', 'own level', NULL, 'high', NULL),
+      ('t', 2, 'gufo', 'hosted', 'openai:gpt', NULL, NULL),
+      ('t', 3, 'hosted', 'on gufo', 'multi-gufo:chat', NULL, NULL),
+      ('t', 4, 'hosted', 'untouched', NULL, NULL, NULL);
+  `)
+  seed.close()
+  const db = openDb(path)
+  try {
+    initSchema(db, { copyDir: join(home, 'upgrades') })
+    const levels = (query: string) =>
+      db.raw
+        .query<{ id: string; level: string | null }, []>(query)
+        .all()
+        .map((row) => [row.id, row.level])
+    expect(levels('SELECT id, reasoning_level AS level FROM agents ORDER BY id')).toEqual([
+      ['a', 'default'],
+      ['b', 'high'],
+      ['c', 'low'],
+      ['d', 'default'],
+    ])
+    expect(levels('SELECT id, reasoning_level AS level FROM profiles ORDER BY id')).toEqual([
+      ['gufo', 'default'],
+      ['hosted', 'low'],
+    ])
+    expect(
+      levels(
+        'SELECT agent_name AS id, reasoning_level AS level FROM team_template_slots ORDER BY position',
+      ),
+    ).toEqual([
+      ['follows', null],
+      ['own level', 'default'],
+      ['hosted', 'high'],
+      ['on gufo', 'default'],
+      ['untouched', null],
+    ])
+    expect(
+      db.raw.query('SELECT layout_x FROM team_template_slots WHERE position = 0').get(),
+    ).toEqual({ layout_x: 1.5 })
+  } finally {
+    db.close()
+  }
+})
+
 test("Bazilion's own settings keep their values under their BAZILION_ names", () => {
   const path = join(home, 'bazilion.db')
   writeUnversionedHome(path)

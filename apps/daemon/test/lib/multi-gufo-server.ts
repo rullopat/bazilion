@@ -24,6 +24,7 @@ const text = (aliases: string[], window: number, loaded: boolean) => ({
   capabilities: { vision: true, function_calling: true },
   context_length: window,
   context_window: window,
+  reasoning: { mandatory: false, supported_efforts: ['none', 'low', 'high', 'xhigh'] },
   meta: {
     n_ctx: window,
     llamaswap: {

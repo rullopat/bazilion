@@ -1,5 +1,7 @@
 // Setup (`/config`): model providers, the models Agents may use, the tools and their settings.
 
+import type { ModelReasoningLevel } from './entities.ts'
+
 export interface SettingOption {
   value: string
   label: string
@@ -207,6 +209,8 @@ export interface CatalogModel {
   /** It takes images as input. */
   images?: boolean
   reasoning?: boolean
+  /** The reasoning levels it has, when its server says them (multi-gufo). */
+  reasoningLevels?: ModelReasoningLevel[]
   /** List price in US dollars per million tokens; absent when the catalog has none. */
   price?: { input: number; output: number }
   /** A dated copy of another model in the same list. */

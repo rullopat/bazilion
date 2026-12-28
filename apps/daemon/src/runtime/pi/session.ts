@@ -307,7 +307,11 @@ function tellFolder(folder: string): ExtensionFactory {
 }
 
 async function openPiSession(spec: PiSessionSpec): Promise<BazilionSessionHandle> {
-  const built = await createPiModels(spec.model, spec.fallback)
+  const defaultReasoning = spec.reasoningLevel === 'default'
+  const built = await createPiModels(
+    { ...spec.model, defaultReasoning },
+    spec.fallback && { ...spec.fallback, defaultReasoning },
+  )
   const { runtime: modelRuntime, model } = built
   const textOnly = readsNoPictures(model)
   // Set once the fallback takes the turn over: each reply after it is marked as its.
@@ -722,6 +726,7 @@ export function conversationUsage(conversation: SessionManager): {
   }
 }
 
+/** `default` is `medium` where a level is sent: a local server is sent none (`defaultReasoning`). */
 function toPiThinkingLevel(level: string): ThinkingLevel {
   switch (level) {
     case 'off':

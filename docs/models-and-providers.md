@@ -136,6 +136,19 @@ under the message, as the terminal and Telegram do. Chat models get no sound or 
 send is [turned into words](speech.md) when a Transcription model is chosen, and any other file is
 saved where the Agent's tools open it.
 
+### Reasoning levels
+
+An Agent's reasoning level (**Agent** tab, its template, `--reasoning`) is sent to a model that
+reasons. multi-gufo says which levels each of its models has: the **Reasoning** menu then offers
+those only, and `bazilion provider models multi-gufo` lists them. An Agent set to a level its model
+lacks runs at the next one up the model has, else the next one down, and the menu says which.
+`off` is sent as the effort `none`; multi-gufo's `max` is not offered. For a model whose levels its
+server does not say, no level is sent, and the server reasons as it does by default.
+
+**Model's default** (`--reasoning default`), offered for local models, sends no level at all: the
+server decides, and does not say which level that is. An Agent left at it on a hosted model, or
+answered by a hosted fallback, reasons at `medium`.
+
 ## The fallback model
 
 When a provider refuses a reply for good (a usage limit, an outage, an expired sign-in, once Pi
