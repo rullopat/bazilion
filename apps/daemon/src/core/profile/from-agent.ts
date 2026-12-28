@@ -4,17 +4,29 @@
 
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import type { AgentAsTemplate } from '@bazilion/api-types'
+import { type AbilityChoices, type AgentAsTemplate, MEDIA_ABILITIES } from '@bazilion/api-types'
 import { withoutWhoAdded } from '../agent/role.ts'
 import type { BazilionDb } from '../db/client.ts'
 import { DomainError } from '../errors.ts'
 import type { Paths } from '../paths.ts'
+import * as abilityModelRepo from '../repos/abilityModels.ts'
 import * as agentRepo from '../repos/agents.ts'
 import * as profileRepo from '../repos/profiles.ts'
 import { type TemplateScheduleFields, timingOf } from '../repos/profileTriggers.ts'
 import * as skillMetaRepo from '../repos/skillMeta.ts'
 import * as triggerRepo from '../repos/triggers.ts'
 import { discoverSkills } from '../skills/discover.ts'
+
+/** What was chosen for each ability: the Agent's own, else its template's. */
+function chosenModels(own: AbilityChoices, template: AbilityChoices): AbilityChoices {
+  const chosen: AbilityChoices = {}
+  for (const ability of MEDIA_ABILITIES) {
+    const model = own[ability]?.model ?? template[ability]?.model ?? null
+    const fallback = own[ability]?.fallback ?? template[ability]?.fallback ?? null
+    if (model !== null || fallback !== null) chosen[ability] = { model, fallback }
+  }
+  return chosen
+}
 
 /** What the Agent holds, read as a template would hold it. */
 export function agentAsTemplate(
@@ -41,6 +53,7 @@ export function agentAsTemplate(
     defaultModel: agent.modelOverride ?? profile.defaultModel,
     reasoningLevel: agent.reasoningLevel,
     fallbackModel: agent.fallbackModel,
+    abilityModels: chosenModels(abilityModelRepo.get(db, 'agent', agent.id), profile.abilityModels),
     skills: agentRepo
       .listAttachedSkills(db, agent.id)
       .filter((name) => installed.has(name))

@@ -9,10 +9,12 @@ import type {
   TranscribeRequest,
   TranscribeResponse,
 } from '@bazilion/api-types'
+import { agentAbility, voiceFor } from '../core/ability-models.ts'
 import { mergeSecretsIntoEnv } from '../core/index.ts'
 import { speechRoute } from '../core/media-routes.ts'
 import { transcriptionRoute } from '../core/transcription-config.ts'
 import { getCtx } from '../lib/ctx.ts'
+import { CannotTake, inTurn, routePair } from '../lib/media/fallback.ts'
 import { mediaType } from '../lib/media/http.ts'
 import { listVoices, speakableText, synthesize } from '../lib/media/speech.ts'
 import { transcribeAudio } from '../lib/transcription.ts'
@@ -24,22 +26,34 @@ function settings(): NodeJS.ProcessEnv {
   return mergeSecretsIntoEnv(db, authToken)
 }
 
+/** The speech models of an Agent (`agentId`, the one whose conversation asks), or Setup's. */
+const speechPair = (env: NodeJS.ProcessEnv, agentId: string | undefined) =>
+  routePair(agentAbility(getCtx().db, agentId, 'speech', env), (model) => speechRoute(env, model))
+
+const transcriptionPair = (env: NodeJS.ProcessEnv, agentId: string | undefined) =>
+  routePair(agentAbility(getCtx().db, agentId, 'transcription', env), (model) =>
+    transcriptionRoute(env, model),
+  )
+
 const failure = (error: unknown) => (error instanceof Error ? error.message : String(error))
 
 export const speechRouter = newRouter()
 
 // Whether the web offers Read aloud and dictation: a speech model and a transcription model chosen
-// and ready.
+// and ready, for the Agent whose conversation is open.
 speechRouter.get('/status', (c) => {
   const env = settings()
+  const agentId = c.req.query('agentId')
   return c.json({
-    speech: speechRoute(env).ready,
-    transcription: transcriptionRoute(env).ready,
+    speech: 'first' in speechPair(env, agentId),
+    transcription: 'first' in transcriptionPair(env, agentId),
   } satisfies SpeechStatusResponse)
 })
 
 speechRouter.get('/voices', async (c) => {
-  const chosen = speechRoute(settings())
+  // The chosen model's, or those of another the owner is about to choose.
+  const env = settings()
+  const chosen = speechRoute(env, c.req.query('model') || env.BAZILION_SPEECH_MODEL)
   if (!chosen.ready) return c.json({ error: chosen.reason }, 409)
   try {
     const voices = await listVoices(chosen, { signal: c.req.raw.signal })
@@ -55,12 +69,15 @@ speechRouter.post('/', async (c) => {
   const text = body?.markdown ? speakableText(raw) : raw.trim()
   if (!text) return c.json({ error: 'There is nothing to read out' }, 400)
   const env = settings()
-  const chosen = speechRoute(env)
-  if (!chosen.ready) return c.json({ error: chosen.reason }, 409)
-  const voice =
-    typeof body?.voice === 'string' && body.voice.trim() ? body.voice : env.BAZILION_SPEECH_VOICE
+  const pair = speechPair(env, typeof body?.agentId === 'string' ? body.agentId : undefined)
+  if ('reason' in pair) return c.json({ error: pair.reason }, 409)
+  const voice = typeof body?.voice === 'string' ? body.voice.trim() : ''
   try {
-    const spoken = await synthesize(chosen, text, voice, { signal: c.req.raw.signal })
+    const { made: spoken } = await inTurn(pair, (chosen, isFallback) =>
+      synthesize(chosen, text, (!isFallback && voice) || voiceFor(chosen.route.id, env), {
+        signal: c.req.raw.signal,
+      }),
+    )
     c.header('Content-Type', spoken.mimeType)
     c.header('Content-Length', String(spoken.bytes.byteLength))
     c.header('Content-Security-Policy', "default-src 'none'; sandbox")
@@ -76,11 +93,12 @@ transcriptionRouter.post('/', async (c) => {
   const body = await jsonBody<TranscribeRequest>(c)
   if (typeof body?.data !== 'string' || !body.data)
     return c.json({ error: 'data (the recording, base64) is required' }, 400)
-  const route = transcriptionRoute(settings())
-  if (!route.ready) return c.json({ error: route.reason }, 409)
+  const pair = transcriptionPair(
+    settings(),
+    typeof body.agentId === 'string' ? body.agentId : undefined,
+  )
+  if ('reason' in pair) return c.json({ error: pair.reason }, 409)
   const bytes = Buffer.from(body.data, 'base64')
-  if (route.maxBytes !== undefined && bytes.length > route.maxBytes)
-    return c.json({ error: `The recording is larger than ${route.label} takes` }, 413)
   // The browser's recorder says what it made; the bytes say it when it does not.
   const sniffed = mediaType(bytes)
   const given = typeof body.mimeType === 'string' ? body.mimeType.split(';')[0]?.trim() : ''
@@ -90,12 +108,16 @@ transcriptionRouter.post('/', async (c) => {
   const extension =
     sniffed?.extension ?? (mimeType.includes('webm') ? 'webm' : mimeType.split('/')[1])
   try {
-    const transcript = await transcribeAudio(
-      route,
-      { bytes, mimeType, name: `dictation.${extension}` },
-      { signal: c.req.raw.signal },
-    )
-    return c.json({ text: transcript.text, model: route.label } satisfies TranscribeResponse)
+    const { made, route } = await inTurn(pair, async (chosen) => {
+      if (chosen.maxBytes !== undefined && bytes.length > chosen.maxBytes)
+        throw new CannotTake(`The recording is larger than ${chosen.label} takes`)
+      return transcribeAudio(
+        chosen,
+        { bytes, mimeType, name: `dictation.${extension}` },
+        { signal: c.req.raw.signal },
+      )
+    })
+    return c.json({ text: made.text, model: route.label } satisfies TranscribeResponse)
   } catch (error) {
     return c.json({ error: failure(error) }, 502)
   }

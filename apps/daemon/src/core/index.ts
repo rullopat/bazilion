@@ -36,6 +36,7 @@ export {
   DEFAULT_SOUL,
 } from './profile/templates.ts'
 export { updateProfile } from './profile/update.ts'
+export * as abilityModelRepo from './repos/abilityModels.ts'
 export * as aboutYouRepo from './repos/aboutYou.ts'
 export * as agentRepo from './repos/agents.ts'
 export * as commandRuleRepo from './repos/commandRules.ts'

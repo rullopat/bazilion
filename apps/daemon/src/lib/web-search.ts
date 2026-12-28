@@ -29,8 +29,8 @@ export function searchRoute(
   env: NodeJS.ProcessEnv,
   model: string,
   codexConnected: boolean,
+  route = env.BAZILION_WEB_SEARCH || 'auto',
 ): { backend: SearchBackend } | { backend: null; reason: string } {
-  const route = env.BAZILION_WEB_SEARCH || 'auto'
   const provider = model.slice(0, model.indexOf(':'))
   const native = (): { backend: SearchBackend } | { backend: null; reason: string } =>
     provider === 'openai' && env.OPENAI_API_KEY?.trim()
@@ -79,8 +79,27 @@ export function searchRoute(
   }
 }
 
+/**
+ * What a turn searches with, the first that answers: the chosen one, then its fallback; none when
+ * neither is set up, or when search is off.
+ */
+export function searchBackends(
+  env: NodeJS.ProcessEnv,
+  model: string,
+  codexConnected: boolean,
+): SearchBackend[] {
+  if (env.BAZILION_WEB_SEARCH === 'off') return []
+  const fallback = env.BAZILION_WEB_SEARCH_FALLBACK || 'off'
+  const routes = [
+    searchRoute(env, model, codexConnected),
+    searchRoute(env, model, codexConnected, fallback),
+  ]
+  return [...new Set(routes.flatMap(({ backend }) => (backend ? [backend] : [])))]
+}
+
 export interface WebSearchHostOptions {
-  backend: SearchBackend
+  /** What it searches with, and what it asks next when that cannot answer. */
+  backends: readonly SearchBackend[]
   env: () => NodeJS.ProcessEnv
   /** The Agent's model, `provider:id`; hosted search runs on it. */
   model: string
@@ -221,7 +240,7 @@ async function postJson(
   return JSON.parse(await readCapped(response, 2 * 1024 * 1024)) as Record<string, unknown>
 }
 
-type Found = Omit<WebSearchOutput, 'backend' | 'unapplied'> & {
+type Found = Omit<WebSearchOutput, 'unapplied'> & {
   /** Filters this backend applied; the others asked for are reported. */
   applied: string[]
 }
@@ -248,7 +267,7 @@ export function createWebSearchHost(opts: WebSearchHostOptions): WebSearchHost {
       const key = JSON.stringify([query, count, filters])
       const known = earlier.get(key)
       if (known) return known
-      const run = searchOnce(opts, fetchImpl, query, count, filters).then(
+      const run = searchInTurn(opts, fetchImpl, query, count, filters).then(
         ({ applied, ...found }): WebSearchOutput => {
           // A freshness given with dates gives way to them.
           const dropped = args.freshness && (filters.after || filters.before) ? ['freshness'] : []
@@ -257,7 +276,6 @@ export function createWebSearchHost(opts: WebSearchHostOptions): WebSearchHost {
             ...dropped,
           ]
           return {
-            backend: opts.backend,
             ...found,
             ...(unapplied.length ? { unapplied: [...new Set(unapplied)] } : {}),
           }
@@ -271,19 +289,44 @@ export function createWebSearchHost(opts: WebSearchHostOptions): WebSearchHost {
   }
 }
 
-async function searchOnce(
+/**
+ * The search, by the first that can. A search costs little and changes nothing, so the fallback
+ * steps in whatever went wrong, short of the turn being stopped.
+ */
+async function searchInTurn(
   opts: WebSearchHostOptions,
   fetchImpl: typeof fetch,
   query: string,
   count: number,
   filters: Filters,
 ): Promise<Found> {
+  const failures: string[] = []
+  for (const backend of opts.backends) {
+    try {
+      const found = await searchOnce(opts, backend, fetchImpl, query, count, filters)
+      return { ...found, backend }
+    } catch (error) {
+      if (opts.signal.aborted) throw error
+      failures.push((error as Error).message)
+    }
+  }
+  throw new Error(failures.join('; ') || 'web_search: nothing is set up to search with')
+}
+
+async function searchOnce(
+  opts: WebSearchHostOptions,
+  backend: SearchBackend,
+  fetchImpl: typeof fetch,
+  query: string,
+  count: number,
+  filters: Filters,
+): Promise<Omit<Found, 'backend'>> {
   const signal = AbortSignal.any([opts.signal, AbortSignal.timeout(DEADLINE_MS)])
   const env = opts.env()
   const sites =
     filters.sites.length || filters.excludeSites.length ? ['sites', 'exclude_sites'] : []
   try {
-    if (opts.backend === 'brave') {
+    if (backend === 'brave') {
       const range =
         filters.after || filters.before
           ? `${filters.after ?? '1970-01-01'}to${filters.before ?? isoDay(Date.now())}`
@@ -311,7 +354,7 @@ async function searchOnce(
         })),
       }
     }
-    if (opts.backend === 'searxng') {
+    if (backend === 'searxng') {
       const base = (env.SEARXNG_URL ?? '').replace(/\/+$/, '')
       const params = new URLSearchParams({ q: withSites(query, filters), format: 'json' })
       if (filters.freshness) params.set('time_range', filters.freshness)
@@ -328,7 +371,7 @@ async function searchOnce(
         })),
       }
     }
-    if (opts.backend === 'tavily') {
+    if (backend === 'tavily') {
       const country = filters.country
         ? new Intl.DisplayNames(['en'], { type: 'region' }).of(filters.country)?.toLowerCase()
         : undefined
@@ -360,7 +403,7 @@ async function searchOnce(
         })),
       }
     }
-    if (opts.backend === 'exa') {
+    if (backend === 'exa') {
       const start = filters.after ?? since(filters.freshness)
       const body = await postJson(
         'https://api.exa.ai/search',
@@ -391,25 +434,26 @@ async function searchOnce(
         })),
       }
     }
-    return await hostedSearch(opts, query, count, filters, signal, fetchImpl, env)
+    return await hostedSearch(opts, backend, query, count, filters, signal, fetchImpl, env)
   } catch (error) {
     if (opts.signal.aborted) throw new Error('web_search: cancelled')
     if (signal.aborted) throw new Error('web_search: no answer within 30 seconds')
-    throw new Error(`web_search (${opts.backend}): ${(error as Error).message}`)
+    throw new Error(`web_search (${backend}): ${(error as Error).message}`)
   }
 }
 
 /** Search hosted by the Agent's own OpenAI or ChatGPT model: a written answer with its citations. */
 async function hostedSearch(
   opts: WebSearchHostOptions,
+  backend: SearchBackend,
   query: string,
   count: number,
   filters: Filters,
   signal: AbortSignal,
   fetchImpl: typeof fetch,
   env: NodeJS.ProcessEnv,
-): Promise<Found> {
-  const codex = opts.backend === 'openai-codex'
+): Promise<Omit<Found, 'backend'>> {
+  const codex = backend === 'openai-codex'
   const output = await responsesStream(
     codex ? CODEX_RESPONSES_URL : OPENAI_RESPONSES_URL,
     codex

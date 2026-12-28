@@ -14,6 +14,7 @@ import {
   mediaType,
   okBytes,
   okJson,
+  onceTaken,
   type Pause,
   pause,
 } from './http.ts'
@@ -242,12 +243,12 @@ export async function generateVideo(
       if (video?.data) return asVideo(Buffer.from(video.data, 'base64'), model)
       if (video?.uri && new URL(video.uri).host === 'generativelanguage.googleapis.com') {
         return asVideo(
-          await okBytes(
-            await fetchImpl(video.uri, {
+          // Made already: a download that fails is not a request the provider could not take.
+          await onceTaken(
+            fetchImpl(video.uri, {
               headers: { 'x-goog-api-key': chosen.apiKey },
               ...(signal ? { signal } : {}),
-            }),
-            model,
+            }).then((response) => okBytes(response, model)),
           ),
           model,
         )

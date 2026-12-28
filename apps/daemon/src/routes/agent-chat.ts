@@ -14,19 +14,18 @@ import type {
   ContextTeamEntry,
   ContextToolEntry,
   ConversationTarget,
+  MediaAbility,
   SessionHeadResponse,
   SessionMessagesResponse,
   TruncateChatRequest,
   TruncateChatResponse,
 } from '@bazilion/api-types'
 import type { Context } from 'hono'
+import { agentAbility } from '../core/ability-models.ts'
 import { agentSecretValues, usableSecretName } from '../core/agent-secrets.ts'
 import { DomainError } from '../core/errors.ts'
-import { imageRoute } from '../core/image-generation-config.ts'
 import { mergeSecretsIntoEnv, resolveAgent } from '../core/index.ts'
-import { audioRoute, speechRoute, videoRoute } from '../core/media-routes.ts'
 import { ConversationChangedError } from '../core/repos/conversations.ts'
-import { transcriptionRoute } from '../core/transcription-config.ts'
 import { runAgentLifecycleMutation } from '../lib/agent-cancel.ts'
 import { placesOf } from '../lib/agent-files.ts'
 import { prepareAgentTurn, runAgentTurn } from '../lib/agent-turn.ts'
@@ -36,6 +35,7 @@ import { conversationBrowserChoice } from '../lib/browser/host.ts'
 import { dockerTurn } from '../lib/coding-environment.ts'
 import { selectedConversationTarget } from '../lib/conversation-target.ts'
 import { getCtx } from '../lib/ctx.ts'
+import { abilityReady } from '../lib/media/fallback.ts'
 import { teamMemory } from '../lib/memory/service.ts'
 import { createDbMessagingHost } from '../lib/messaging-host.ts'
 import { loadRepositoryInstructions } from '../lib/repository-instructions.ts'
@@ -43,7 +43,7 @@ import { agentContacts } from '../lib/team-host.ts'
 import { telegramLive } from '../lib/telegram/live.ts'
 import { createDbUserMdHost } from '../lib/user-md-host.ts'
 import { stopAgentTurn } from '../lib/user-queue.ts'
-import { searchRoute } from '../lib/web-search.ts'
+import { searchBackends } from '../lib/web-search.ts'
 import { xSearchReady } from '../lib/x-search.ts'
 import { namedFileFinder } from '../runtime/agent-files.ts'
 import { hasCredentials } from '../runtime/auth/openai-codex.ts'
@@ -413,6 +413,8 @@ agentChatRouter.get('/:id/chat/context', (c) =>
       throw new Error('context report only')
     }
     const codexConnected = hasCredentials(db, authToken)
+    const ready = (ability: MediaAbility) =>
+      abilityReady(ability, agentAbility(db, id, ability, env), env, codexConnected)
     // The Agent's own secrets: the prompt names them, and so does web_fetch.
     const secrets = agentSecretValues(db, authToken, id).filter((secret) =>
       usableSecretName(secret.name),
@@ -460,17 +462,15 @@ agentChatRouter.get('/:id/chat/context', (c) =>
             ),
           }
         : {}),
-      ...(searchRoute(env, resolved.model, codexConnected).backend
+      ...(searchBackends(env, resolved.model, codexConnected).length
         ? { webSearchHost: { search: reportOnly } }
         : {}),
       ...(xSearchReady(env) ? { xSearchHost: { search: reportOnly } } : {}),
-      ...(imageRoute(env, codexConnected).ready
-        ? { imageGenerationHost: { generate: reportOnly } }
-        : {}),
-      ...(videoRoute(env).ready ? { videoHost: { generate: reportOnly } } : {}),
-      ...(audioRoute(env).ready ? { audioHost: { generate: reportOnly } } : {}),
-      ...(speechRoute(env).ready ? { speechHost: { speak: reportOnly } } : {}),
-      ...(transcriptionRoute(env).ready ? { transcriptionHost: { transcribe: reportOnly } } : {}),
+      ...(ready('images') ? { imageGenerationHost: { generate: reportOnly } } : {}),
+      ...(ready('video') ? { videoHost: { generate: reportOnly } } : {}),
+      ...(ready('audio') ? { audioHost: { generate: reportOnly } } : {}),
+      ...(ready('speech') ? { speechHost: { speak: reportOnly } } : {}),
+      ...(ready('transcription') ? { transcriptionHost: { transcribe: reportOnly } } : {}),
     }
     const turn = describeTurn(options, conversation.getBranch())
     const sectionChars = (sectionId: PromptSection['id']) =>

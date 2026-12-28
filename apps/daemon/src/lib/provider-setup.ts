@@ -3,6 +3,8 @@
 // never stored and never switches a provider on.
 
 import type {
+  AbilityChooser,
+  AbilityEntry,
   CatalogModel,
   ChatModelEntry,
   ConnectProviderRequest,
@@ -23,14 +25,23 @@ import type {
   TestProviderResponse,
 } from '@bazilion/api-types'
 import { providerAbilities } from '../core/abilities.ts'
+import { setupAbility } from '../core/ability-models.ts'
 import { DomainError } from '../core/errors.ts'
 import { setupFallback } from '../core/fallback.ts'
-import { IMAGE_ROUTES, imageRouteNeeds, isImageModel } from '../core/image-generation-config.ts'
 import {
+  IMAGE_ROUTES,
+  type ImageRouteDef,
+  imageRouteNeeds,
+  isImageModel,
+} from '../core/image-generation-config.ts'
+import {
+  abilityModelRepo,
+  agentRepo,
   type BazilionDb,
   ensureSetupSeeded,
   mergeSecretsIntoEnv,
   type Paths,
+  profileRepo,
   providerModelRepo,
   providerStateRepo,
   readModelWindows,
@@ -268,8 +279,18 @@ export async function modelsOverview(ctx: SetupCtx): Promise<ModelsResponse> {
   }
   const approval = snap.env.BAZILION_BASH_APPROVAL?.trim()
   const gufo = snap.enabled.has(MULTI_GUFO) ? await gufoMedia(snap.env) : undefined
-  const listed = (kind: MediaKind, selected: string | undefined) =>
-    gufo ? gufoEntries(gufo, kind, selected?.trim()) : []
+  const choosers = abilityChoosers(ctx.db)
+  const ability = (kind: MediaKind, routes: readonly MediaRouteEntry[]): AbilityEntry => {
+    const setup = setupAbility(kind, snap.env)
+    const chosenBy = choosers(kind)
+    const chosen = [setup, ...chosenBy].flatMap(({ model, fallback }) => [model, fallback])
+    return {
+      selected: setup.model,
+      fallback: setup.fallback,
+      routes: [...routes, ...(gufo ? gufoEntries(gufo, kind, chosen) : [])],
+      chosenBy,
+    }
+  }
   // A chat model chosen by another name multi-gufo gives a model says which model that is now.
   const gufoModels = gufo && 'models' in gufo ? gufo.models : []
   const aliasOf = (entry: ChatModelEntry): ChatModelEntry => {
@@ -284,54 +305,47 @@ export async function modelsOverview(ctx: SetupCtx): Promise<ModelsResponse> {
       selected: snap.env.BAZILION_COMMAND_REVIEW_MODEL?.trim() || null,
       approvalMode: approval === 'ask' || approval === 'review' ? approval : 'off',
     },
-    transcription: {
-      selected: snap.env.BAZILION_TRANSCRIPTION_MODEL?.trim() || 'off',
-      routes: [
-        ...TRANSCRIPTION_ROUTES.map((route) => mediaEntry(route, snap.env)),
-        ...listed('transcription', snap.env.BAZILION_TRANSCRIPTION_MODEL),
-      ],
-    },
-    video: {
-      selected: snap.env.BAZILION_VIDEO_MODEL?.trim() || 'off',
-      routes: [
-        ...VIDEO_ROUTES.map((route) => mediaEntry(route, snap.env)),
-        ...listed('video', snap.env.BAZILION_VIDEO_MODEL),
-      ],
-    },
-    audio: {
-      selected: snap.env.BAZILION_AUDIO_MODEL?.trim() || 'off',
-      routes: [
-        ...AUDIO_ROUTES.map((route) => mediaEntry(route, snap.env)),
-        ...listed('audio', snap.env.BAZILION_AUDIO_MODEL),
-      ],
-    },
+    images: ability(
+      'images',
+      IMAGE_ROUTES.map((route) => imageEntry(route, snap)),
+    ),
+    video: ability(
+      'video',
+      VIDEO_ROUTES.map((route) => mediaEntry(route, snap.env)),
+    ),
+    audio: ability(
+      'audio',
+      AUDIO_ROUTES.map((route) => mediaEntry(route, snap.env)),
+    ),
+    transcription: ability(
+      'transcription',
+      TRANSCRIPTION_ROUTES.map((route) => mediaEntry(route, snap.env)),
+    ),
     speech: {
-      selected: snap.env.BAZILION_SPEECH_MODEL?.trim() || 'off',
-      routes: [
-        ...SPEECH_ROUTES.map((route) => mediaEntry(route, snap.env)),
-        ...listed('speech', snap.env.BAZILION_SPEECH_MODEL),
-      ],
+      ...ability(
+        'speech',
+        SPEECH_ROUTES.map((route) => mediaEntry(route, snap.env)),
+      ),
       voice: snap.env.BAZILION_SPEECH_VOICE?.trim() || null,
     },
-    images: {
-      selected: snap.env.BAZILION_IMAGE_MODEL || 'off',
-      routes: [
-        ...IMAGE_ROUTES.map((route) => {
-          const needs = imageRouteNeeds(route, snap.env, snap.codex.connected)
-          return {
-            id: route.id,
-            model: route.model,
-            provider: route.provider,
-            providerName: findProvider(route.provider)?.displayName ?? route.provider,
-            billing: route.billing,
-            ready: needs === null,
-            ...(needs ? { needs } : {}),
-          }
-        }),
-        ...listed('images', snap.env.BAZILION_IMAGE_MODEL),
-      ],
-    },
   }
+}
+
+/** Who chose a model or a fallback of their own, by ability: templates, then Agents. */
+function abilityChoosers(db: BazilionDb): (ability: MediaKind) => AbilityChooser[] {
+  const templates = profileRepo.list(db)
+  const byAgent = abilityModelRepo.all(db, 'agent')
+  const agents = agentRepo.list(db)
+  return (ability) => [
+    ...templates.flatMap(({ id, name, abilityModels }): AbilityChooser[] => {
+      const choice = abilityModels[ability]
+      return choice ? [{ kind: 'template', id, name, ...choice }] : []
+    }),
+    ...agents.flatMap(({ id, name }): AbilityChooser[] => {
+      const choice = byAgent.get(id)?.[ability]
+      return choice ? [{ kind: 'agent', id, name, ...choice }] : []
+    }),
+  ]
 }
 
 /** What the connected multi-gufo server lists, asked as the chat list is; or why it could not say. */
@@ -344,13 +358,13 @@ async function gufoMedia(
 }
 
 /**
- * The models multi-gufo lists for one setting, as its card lists them. The chosen one stays,
- * with what is wrong, when the server does not list it now: it is still what is chosen.
+ * The models multi-gufo lists for one setting, as its card lists them. The ones chosen
+ * anywhere stay, with what is wrong, when the server does not list them now.
  */
 function gufoEntries(
   gufo: { models: SortedModel[] } | { error: string },
   kind: MediaKind,
-  selected: string | undefined,
+  selected: readonly (string | null)[],
 ): MediaRouteEntry[] {
   const entry = (model: string, billing: string): MediaRouteEntry => {
     const route = gufoRoute(model)
@@ -363,8 +377,6 @@ function gufoEntries(
       ready: true,
     }
   }
-  const chosen = gufoModelOf(selected)
-  const named = chosen && 'models' in gufo ? findListed(gufo.models, chosen) : undefined
   // Each model, then the other names the server gives it (an alias such as `image`), which follow
   // whichever model the server gives that name.
   const offered =
@@ -376,7 +388,10 @@ function gufoEntries(
             ...model.aliases.map((alias) => entry(alias, gufoAliasBilling(model.id))),
           ])
       : []
-  if (chosen && !offered.some((route) => route.model === chosen))
+  for (const value of new Set(selected)) {
+    const chosen = gufoModelOf(value ?? undefined)
+    if (!chosen || offered.some((route) => route.model === chosen)) continue
+    const named = 'models' in gufo ? findListed(gufo.models, chosen) : undefined
     offered.push(
       entry(
         chosen,
@@ -387,12 +402,26 @@ function gufoEntries(
             : 'multi-gufo does not list it now',
       ),
     )
+  }
   return offered
 }
 
 /** What another name multi-gufo gives a model means, where a media card says who runs it. */
 function gufoAliasBilling(model: string): string {
   return `Now ${model} · follows whichever model your multi-gufo server gives this name`
+}
+
+function imageEntry(route: ImageRouteDef, snap: Snapshot): MediaRouteEntry {
+  const needs = imageRouteNeeds(route, snap.env, snap.codex.connected)
+  return {
+    id: route.id,
+    model: route.model,
+    provider: route.provider,
+    providerName: findProvider(route.provider)?.displayName ?? route.provider,
+    billing: route.billing,
+    ready: needs === null,
+    ...(needs ? { needs } : {}),
+  }
 }
 
 /** A media route as a Models card lists it: ready, or what it still needs. */

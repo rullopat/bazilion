@@ -256,6 +256,7 @@ describe('the browser guide comes with the browser tools', () => {
         skillsMode: 'selected',
         reasoningLevel: 'medium',
         fallbackModel: null,
+        abilityModels: {},
         createdAt: 0,
         updatedAt: 0,
       },
@@ -273,6 +274,7 @@ describe('the browser guide comes with the browser tools', () => {
         createdAt: 0,
       },
       aboutYou: null,
+      abilityModels: {},
       skills: [],
       contextWindowSetting: null,
     }) as ResolvedAgent

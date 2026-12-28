@@ -3,9 +3,11 @@
 // when Telegram or the model refuses, the text alone stays. Never throws.
 
 import { InputFile } from 'grammy'
+import { agentAbility, voiceFor } from '../../core/ability-models.ts'
 import { agentRepo, mergeSecretsIntoEnv } from '../../core/index.ts'
 import { speechRoute } from '../../core/media-routes.ts'
 import { getCtx } from '../ctx.ts'
+import { inTurn, routePair } from '../media/fallback.ts'
 import { speakableText, synthesize } from '../media/speech.ts'
 import { telegramLive } from './live.ts'
 import { enqueueOutbound } from './outbound-queue.ts'
@@ -19,12 +21,16 @@ export async function sendVoiceReply(agentId: string, answer: string): Promise<v
   const topicId = agentRepo.getTelegramTopicId(live.db, agentId)
   if (topicId === null) return
   const env = mergeSecretsIntoEnv(live.db, getCtx().authToken)
-  const chosen = speechRoute(env)
-  if (!chosen.ready) return
+  const pair = routePair(agentAbility(live.db, agentId, 'speech', env), (model) =>
+    speechRoute(env, model),
+  )
+  if ('reason' in pair) return
   const words = speakableText(answer)
   if (!words) return
   try {
-    const spoken = await synthesize(chosen, words, env.BAZILION_SPEECH_VOICE)
+    const { made: spoken } = await inTurn(pair, (chosen) =>
+      synthesize(chosen, words, voiceFor(chosen.route.id, env)),
+    )
     const file = new InputFile(spoken.bytes, `reply.${spoken.extension}`)
     await enqueueOutbound<unknown>(live.chatId, () =>
       VOICE_TYPES.has(spoken.mimeType)

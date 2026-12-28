@@ -51,7 +51,7 @@ export function imageGenerateTool(host: ImageGenerationHost): ToolHandler {
           {
             type: 'text',
             // As the other media tools say: told only that it is saved, an Agent showed it again.
-            text: `Generated with ${output.model}: saved ${output.files.map((file) => `"${file.name}" as result ${file.result.resultId}`).join(', ')}. The user sees it in the conversation.`,
+            text: `Generated with ${output.model}: saved ${output.files.map((file) => `"${file.name}" as result ${file.result.resultId}`).join(', ')}. The user sees it in the conversation.${output.note ? ` ${output.note}` : ''}`,
           },
         ],
         details: { results: output.files.map((file) => file.result) },

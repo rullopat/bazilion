@@ -34,6 +34,7 @@ function saved(output: MediaOutput, verb: string): ToolOutput {
         type: 'text',
         text: [
           `${verb} with ${output.model}: saved ${output.files.map((file) => `"${file.name}" as result ${file.result.resultId}`).join(', ')}. The user sees it in the conversation.`,
+          output.note,
           output.words ? `What the model wrote with it:\n${output.words}` : '',
         ]
           .filter(Boolean)
@@ -187,7 +188,7 @@ export function transcribeTool(host: TranscriptionHost): ToolHandler {
       await sayLoading(host, context)
       const output = await host.transcribe({ path }, context?.signal)
       if (!output.text.trim()) return `${output.model} heard no words in ${path}.`
-      return `Transcribed ${path} with ${output.model}:\n\n${output.timed ?? output.text}`
+      return `Transcribed ${path} with ${output.model}:${output.note ? ` ${output.note}` : ''}\n\n${output.timed ?? output.text}`
     },
   }
 }

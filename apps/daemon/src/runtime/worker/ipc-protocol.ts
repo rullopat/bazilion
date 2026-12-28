@@ -154,6 +154,8 @@ export interface MediaOutput {
   pending?: boolean
   /** What the model wrote beside the sound (a song's lyrics). */
   words?: string
+  /** Why another model than the chosen one made it. */
+  note?: string
 }
 
 /** `transcribe` (BAZ-096): an audio or video file of the Agent's, as a path it sees. */
@@ -166,6 +168,8 @@ export interface TranscribeOutput {
   text: string
   /** The words line by line with their times, when the model gives them. */
   timed?: string
+  /** Why another model than the chosen one heard it. */
+  note?: string
 }
 
 export interface VideoHost {
@@ -392,6 +396,8 @@ export interface ImageGenerationInput {
 /** The saved images; their bytes stay in the daemon's result store. */
 export interface ImageGenerationOutput {
   model: string
+  /** Why another model than the chosen one drew it. */
+  note?: string
   files: Array<{ name: string; mimeType: string; result: ResultReference }>
   /** Being made in the background: nothing is saved yet. */
   pending?: boolean

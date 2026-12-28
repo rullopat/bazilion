@@ -1,6 +1,8 @@
 // The few OpenAI calls the daemon makes itself (image generation, provider-hosted web search):
 // a capped body reader, the provider's own error text, and one streamed Responses request.
 
+import { refusal } from './media/fallback.ts'
+
 export const OPENAI_RESPONSES_URL = 'https://api.openai.com/v1/responses'
 export const CODEX_RESPONSES_URL = 'https://chatgpt.com/backend-api/codex/responses'
 const MAX_RESPONSE_BYTES = 40 * 1024 * 1024
@@ -34,7 +36,8 @@ export async function readCapped(
 export async function assertOk(response: Response): Promise<void> {
   if (response.ok) return
   const body = await readCapped(response, 64 * 1024).catch(() => '')
-  throw new Error(`HTTP ${response.status}: ${body.trim().slice(0, 300) || response.statusText}`)
+  const reason = body.trim().slice(0, 300) || response.statusText
+  throw refusal(`HTTP ${response.status}: ${reason}`, response.status, reason)
 }
 
 /** Headers for the ChatGPT (Codex) backend; the account id is in the login's access token. */
@@ -93,7 +96,7 @@ export async function responsesStream(
     if (!data || data === '[DONE]') continue
     const event = JSON.parse(data) as Record<string, unknown>
     if (['error', 'response.failed', 'response.incomplete'].includes(String(event.type)))
-      throw new Error(eventError(event))
+      throw refusal(eventError(event), undefined, eventError(event))
     if (event.type === 'response.output_item.done' && event.item)
       streamed.push(event.item as ResponseItem)
     if (event.type === 'response.completed' || event.type === 'response.done') {

@@ -36,7 +36,10 @@ async function card() {
 
 test('one image-model setting; its note says whether the chosen account is ready', async () => {
   expect((await card()).note).toBe('Image generation is off.')
-  expect((await card()).fields.map((field) => field.envVar)).toEqual(['BAZILION_IMAGE_MODEL'])
+  expect((await card()).fields.map((field) => field.envVar)).toEqual([
+    'BAZILION_IMAGE_MODEL',
+    'BAZILION_IMAGE_FALLBACK_MODEL',
+  ])
   const input = (await card()).fields[0]?.input
   expect(input?.type === 'choice' && input.options.map((option) => option.value)).toEqual(
     IMAGE_MODEL_CHOICES,

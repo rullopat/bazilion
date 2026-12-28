@@ -3,6 +3,7 @@
 
 import type { CreateProfileRequest, SkillsMode, UpdateProfileRequest } from '@bazilion/api-types'
 import { isReasoningLevel } from '@bazilion/api-types'
+import { abilityChoices } from '../core/ability-models.ts'
 import { DomainError } from '../core/errors.ts'
 import { storedFallback } from '../core/fallback.ts'
 import type { CreateProfileInput } from '../core/profile/create.ts'
@@ -36,11 +37,12 @@ export function scheduleFields(raw: unknown): TemplateScheduleFields {
   }
 }
 
-/** The reasoning level and fallback a body names, checked; absent ones are left out. */
+/** The reasoning level, fallback and models per ability a body names, checked; absent ones are left out. */
 export function modelChoices(body: {
   reasoningLevel?: unknown
   fallbackModel?: unknown
-}): Pick<UpdateProfileRequest, 'reasoningLevel' | 'fallbackModel'> {
+  abilityModels?: unknown
+}): Pick<UpdateProfileRequest, 'reasoningLevel' | 'fallbackModel' | 'abilityModels'> {
   if (body.reasoningLevel !== undefined && !isReasoningLevel(body.reasoningLevel)) {
     throw new DomainError(400, `invalid reasoningLevel: ${String(body.reasoningLevel)}`)
   }
@@ -49,6 +51,9 @@ export function modelChoices(body: {
   return {
     ...(body.reasoningLevel !== undefined ? { reasoningLevel: body.reasoningLevel } : {}),
     ...(fallback ? { fallbackModel: fallback.value } : {}),
+    ...(body.abilityModels !== undefined
+      ? { abilityModels: abilityChoices(body.abilityModels) }
+      : {}),
   }
 }
 

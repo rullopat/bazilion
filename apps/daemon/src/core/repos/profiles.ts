@@ -1,6 +1,7 @@
 import { join } from 'node:path'
-import type { Profile, ReasoningLevel, SkillsMode } from '@bazilion/api-types'
+import type { AbilityChoices, Profile, ReasoningLevel, SkillsMode } from '@bazilion/api-types'
 import type { BazilionDb } from '../db/client.ts'
+import * as abilityModelRepo from './abilityModels.ts'
 
 interface RawProfile {
   id: string
@@ -13,7 +14,7 @@ interface RawProfile {
   fallback_model: string | null
 }
 
-function toProfile(db: BazilionDb, r: RawProfile): Profile {
+function toProfile(db: BazilionDb, r: RawProfile, abilityModels: AbilityChoices): Profile {
   return {
     id: r.id,
     name: r.name,
@@ -22,6 +23,7 @@ function toProfile(db: BazilionDb, r: RawProfile): Profile {
     skillsMode: r.skills_mode as SkillsMode,
     reasoningLevel: r.reasoning_level as ReasoningLevel,
     fallbackModel: r.fallback_model,
+    abilityModels,
     createdAt: r.created_at,
     updatedAt: r.updated_at,
   }
@@ -29,7 +31,10 @@ function toProfile(db: BazilionDb, r: RawProfile): Profile {
 
 export function insert(
   db: BazilionDb,
-  input: Omit<Profile, 'dir' | 'createdAt' | 'updatedAt' | 'reasoningLevel' | 'fallbackModel'> &
+  input: Omit<
+    Profile,
+    'dir' | 'createdAt' | 'updatedAt' | 'reasoningLevel' | 'fallbackModel' | 'abilityModels'
+  > &
     Partial<Pick<Profile, 'reasoningLevel' | 'fallbackModel'>>,
 ): Profile {
   const p = {
@@ -45,19 +50,26 @@ export function insert(
      VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
     [p.id, p.name, p.defaultModel, p.skillsMode, p.reasoningLevel, p.fallbackModel, now, now],
   )
-  return { ...p, dir: join(db.home, 'profiles', p.id), createdAt: now, updatedAt: now }
+  return {
+    ...p,
+    abilityModels: {},
+    dir: join(db.home, 'profiles', p.id),
+    createdAt: now,
+    updatedAt: now,
+  }
 }
 
 export function get(db: BazilionDb, id: string): Profile | null {
   const row = db.raw.query<RawProfile, [string]>('SELECT * FROM profiles WHERE id = ?').get(id)
-  return row ? toProfile(db, row) : null
+  return row ? toProfile(db, row, abilityModelRepo.get(db, 'template', id)) : null
 }
 
 export function list(db: BazilionDb): Profile[] {
+  const chosen = abilityModelRepo.all(db, 'template')
   return db.raw
     .query<RawProfile, []>('SELECT * FROM profiles ORDER BY created_at ASC')
     .all()
-    .map((row) => toProfile(db, row))
+    .map((row) => toProfile(db, row, chosen.get(row.id) ?? {}))
 }
 
 export function remove(db: BazilionDb, id: string): void {

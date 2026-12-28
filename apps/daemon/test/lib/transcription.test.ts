@@ -37,10 +37,6 @@ test('the route is off until chosen, and needs an OpenAI key', () => {
 })
 
 test('audio you send comes with its words; one that fails says why', async () => {
-  const route = transcriptionRoute({
-    BAZILION_TRANSCRIPTION_MODEL: 'openai:gpt-transcribe',
-    OPENAI_API_KEY: 'sk-test',
-  })
   const sent: Array<{ url: string; auth: string | null; model: unknown; file: string }> = []
   const fetchImpl = (async (url: string, init: RequestInit) => {
     const form = init.body as FormData
@@ -58,7 +54,8 @@ test('audio you send comes with its words; one that fails says why', async () =>
     return new Response(JSON.stringify({ text: ' Remind me to call the bank tomorrow. ' }))
   }) as unknown as typeof fetch
   const notes = await transcriptNotes(
-    route,
+    { model: 'openai:gpt-transcribe', fallback: 'off' },
+    { OPENAI_API_KEY: 'sk-test' },
     [
       voice,
       { name: 'report.pdf', mimeType: 'application/pdf', data: '' },
@@ -84,6 +81,8 @@ test('audio you send comes with its words; one that fails says why', async () =>
     '[voice.ogg, transcribed by GPT Transcribe:]\nRemind me to call the bank tomorrow.\n\n[broken could not be transcribed: 400: Audio file might be corrupted]',
   )
   // Without a route nothing is sent.
-  expect(await transcriptNotes(transcriptionRoute({}), [voice], { fetchImpl })).toBe('')
+  expect(await transcriptNotes({ model: 'off', fallback: 'off' }, {}, [voice], { fetchImpl })).toBe(
+    '',
+  )
   expect(sent).toHaveLength(2)
 })

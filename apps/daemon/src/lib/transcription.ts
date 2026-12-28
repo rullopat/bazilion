@@ -2,7 +2,9 @@
 // the chosen speech-to-text model; the turn's message then carries the words and the file's path.
 
 import type { Attachment } from '@bazilion/api-types'
-import type { TranscriptionRoute } from '../core/transcription-config.ts'
+import type { AbilityModels } from '../core/ability-models.ts'
+import { type TranscriptionRoute, transcriptionRoute } from '../core/transcription-config.ts'
+import { CannotTake, insteadNote, inTurn, refusal, routePair } from './media/fallback.ts'
 import { errorReason } from './media/http.ts'
 import { gufoFetch, gufoModel, routeOf } from './multi-gufo.ts'
 
@@ -96,7 +98,7 @@ async function answer<T>(response: Response, label: string): Promise<T> {
   const body = (await response.json().catch(() => null)) as T | null
   if (!response.ok) {
     const reason = errorReason(body)
-    throw new Error(`${response.status}${reason ? `: ${reason}` : ''}`)
+    throw refusal(`${response.status}${reason ? `: ${reason}` : ''}`, response.status, reason)
   }
   if (!body) throw new Error(`${label} gave no answer`)
   return body
@@ -318,6 +320,8 @@ export async function transcribe(
   options: { signal?: AbortSignal; fetchImpl?: Fetch } = {},
 ): Promise<string> {
   const bytes = Buffer.from(file.data, 'base64')
+  if (route.maxBytes !== undefined && bytes.length > route.maxBytes)
+    throw new CannotTake(`it is larger than ${route.label} takes`)
   return (
     await transcribeAudio(route, { bytes, mimeType: file.mimeType, name: fileName(file) }, options)
   ).text
@@ -341,22 +345,26 @@ export function timedText(transcript: Transcript): string {
  * transcribed says why; its path is in the message all the same.
  */
 export async function transcriptNotes(
-  route: TranscriptionRoute,
+  models: AbilityModels,
+  env: NodeJS.ProcessEnv,
   files: readonly Attachment[],
   options: { signal?: AbortSignal; fetchImpl?: Fetch } = {},
 ): Promise<string> {
   const audio = files.filter(isAudio)
-  if (!route.ready || audio.length === 0) return ''
+  if (audio.length === 0) return ''
+  const pair = routePair(models, (model) => transcriptionRoute(env, model))
+  if ('reason' in pair) return ''
   const notes: string[] = []
   for (const file of audio) {
     const label = file.name?.trim() || 'a voice note'
     try {
-      const words = await transcribe(route, file, options)
-      notes.push(
-        words
-          ? `[${label}, transcribed by ${route.label}:]\n${words}`
-          : `[${label}, transcribed by ${route.label}: no words in it]`,
-      )
+      const {
+        made: words,
+        route,
+        instead,
+      } = await inTurn(pair, (chosen) => transcribe(chosen, file, options))
+      const by = [`transcribed by ${route.label}`, insteadNote(instead)].filter(Boolean).join('. ')
+      notes.push(words ? `[${label}, ${by}:]\n${words}` : `[${label}, ${by}: no words in it]`)
     } catch (error) {
       if (options.signal?.aborted) throw error
       notes.push(

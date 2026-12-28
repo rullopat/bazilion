@@ -1,6 +1,8 @@
 // Entity shapes: the daemon reads them from its database and sends them as they are, and the CLI
 // and the web consume them.
 
+import type { AbilityChoices } from './config.ts'
+
 export type Timestamp = number
 
 /**
@@ -93,6 +95,8 @@ export interface Profile {
   reasoningLevel: ReasoningLevel
   /** The fallback model its Agents start with: `provider:model`, `off` for none, null for Setup's. */
   fallbackModel: string | null
+  /** The models it chose for images, video, music and sound, transcription and speech. */
+  abilityModels: AbilityChoices
   createdAt: Timestamp
   updatedAt: Timestamp
 }
@@ -442,6 +446,8 @@ export interface ResolvedAgent {
   agent: Agent
   profile: Profile
   model: string
+  /** The models it chose itself for its other abilities; the rest follow `profile.abilityModels`. */
+  abilityModels: AbilityChoices
   reasoningLevel: ReasoningLevel
   team: Team
   /** About you as this Agent is told it; null when its Team does not read it. */

@@ -99,6 +99,28 @@ const yesNo = (fallback: boolean): FieldInput => ({
   default: fallback,
 })
 
+/** The model that steps in when an ability's own cannot take a request. */
+const fallbackField = (
+  envVar: string,
+  label: string,
+  routes: readonly { id: string; label: string }[],
+): ServiceField => ({
+  envVar,
+  kind: 'config',
+  label,
+  input: {
+    type: 'choice',
+    default: 'off',
+    options: [
+      { value: 'off', label: 'None' },
+      ...routes.map((route) => ({ value: route.id, label: route.label })),
+    ],
+    listed: MULTI_GUFO,
+  },
+  description:
+    'Steps in when the model cannot take a request: a usage limit, an outage, a sign-in that ran out. Not when what was asked for is refused, nor once something was started.',
+})
+
 const BROWSER_ON = { envVar: 'BAZILION_BROWSER_ENABLED', is: ['true'] } as const
 const BACKUP_ON = { envVar: 'BAZILION_BACKUP_SCHEDULE', is: ['daily', 'weekly'] } as const
 
@@ -139,6 +161,7 @@ export const SERVICES: ServiceDef[] = [
         description:
           'Off by default. API-key routes are billed per image; the ChatGPT sign-in uses your subscription.',
       },
+      fallbackField('BAZILION_IMAGE_FALLBACK_MODEL', 'Image fallback', IMAGE_ROUTES),
     ],
   },
 
@@ -164,6 +187,7 @@ export const SERVICES: ServiceDef[] = [
         },
         description: 'Off by default. Billed per second or per video by the provider.',
       },
+      fallbackField('BAZILION_VIDEO_FALLBACK_MODEL', 'Video fallback', VIDEO_ROUTES),
     ],
   },
 
@@ -189,6 +213,7 @@ export const SERVICES: ServiceDef[] = [
         },
         description: 'Off by default. Billed per song or in credits by the provider.',
       },
+      fallbackField('BAZILION_AUDIO_FALLBACK_MODEL', 'Music and sound fallback', AUDIO_ROUTES),
     ],
   },
 
@@ -214,6 +239,7 @@ export const SERVICES: ServiceDef[] = [
         },
         description: 'Off by default. Billed per character by the provider.',
       },
+      fallbackField('BAZILION_SPEECH_FALLBACK_MODEL', 'Speech fallback', SPEECH_ROUTES),
       {
         envVar: 'BAZILION_SPEECH_VOICE',
         kind: 'config',
@@ -248,6 +274,11 @@ export const SERVICES: ServiceDef[] = [
         description:
           'Off by default: an Agent then gets the audio file without its words. Billed per minute of audio.',
       },
+      fallbackField(
+        'BAZILION_TRANSCRIPTION_FALLBACK_MODEL',
+        'Transcription fallback',
+        TRANSCRIPTION_ROUTES,
+      ),
     ],
   },
 
@@ -337,6 +368,29 @@ export const SERVICES: ServiceDef[] = [
             { value: 'off', label: 'Off', hint: 'Agents cannot search the web.' },
           ],
         },
+      },
+      {
+        envVar: 'BAZILION_WEB_SEARCH_FALLBACK',
+        kind: 'config',
+        label: 'When that one cannot answer',
+        input: {
+          type: 'choice',
+          default: 'off',
+          options: [
+            { value: 'off', label: 'Nothing: the search fails' },
+            { value: 'brave', label: 'Brave Search' },
+            { value: 'searxng', label: 'SearXNG' },
+            { value: 'tavily', label: 'Tavily' },
+            { value: 'exa', label: 'Exa' },
+            { value: 'native', label: 'The model’s own search' },
+          ],
+        },
+        when: [
+          {
+            envVar: 'BAZILION_WEB_SEARCH',
+            is: ['auto', 'brave', 'searxng', 'tavily', 'exa', 'native'],
+          },
+        ],
       },
       {
         envVar: 'BAZILION_X_SEARCH',

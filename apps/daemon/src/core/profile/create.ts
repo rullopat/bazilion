@@ -1,9 +1,10 @@
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import type { Profile, ReasoningLevel, SkillsMode } from '@bazilion/api-types'
+import type { AbilityChoicesPatch, Profile, ReasoningLevel, SkillsMode } from '@bazilion/api-types'
 import { type BazilionDb, inTx } from '../db/client.ts'
 import { DomainError } from '../errors.ts'
 import type { Paths } from '../paths.ts'
+import * as abilityModelRepo from '../repos/abilityModels.ts'
 import * as profileRepo from '../repos/profiles.ts'
 import * as profileTriggerRepo from '../repos/profileTriggers.ts'
 import { DEFAULT_BOOTSTRAP, DEFAULT_IDENTITY, DEFAULT_SOUL } from './templates.ts'
@@ -19,6 +20,8 @@ export interface CreateProfileInput {
   reasoningLevel?: ReasoningLevel
   /** `provider:model`, `off` for none, or null (the default) for Setup's. */
   fallbackModel?: string | null
+  /** Its models for images, video and the rest; one left out follows Setup. */
+  abilityModels?: AbilityChoicesPatch
   schedules?: readonly profileTriggerRepo.TemplateScheduleFields[]
   templates?: {
     soul?: string
@@ -78,7 +81,9 @@ export function createProfile(db: BazilionDb, paths: Paths, input: CreateProfile
       for (const schedule of input.schedules ?? []) {
         profileTriggerRepo.insert(db, { ...schedule, profileId: input.id })
       }
-      return profile
+      if (!input.abilityModels) return profile
+      abilityModelRepo.set(db, 'template', input.id, input.abilityModels)
+      return { ...profile, abilityModels: abilityModelRepo.get(db, 'template', input.id) }
     })
   } catch (error) {
     if (made) rmSync(dir, { recursive: true, force: true })

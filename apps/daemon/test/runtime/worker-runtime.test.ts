@@ -81,7 +81,7 @@ describe('minimal worker runtime', () => {
     const controller = new AbortController()
     const timeout = setTimeout(() => controller.abort(), 25000)
     const host = createWebSearchHost({
-      backend: 'openai',
+      backends: ['openai'],
       env: () => ({ OPENAI_API_KEY: 'fixture-search-key' }),
       model: prepared.agent.model,
       codexToken: async () => {
@@ -520,6 +520,7 @@ function resolvedAgent(agentDir: string, teamDir: string): ResolvedAgent {
       skillsMode: 'selected',
       reasoningLevel: 'medium',
       fallbackModel: null,
+      abilityModels: {},
       createdAt: 0,
       updatedAt: 0,
     },
@@ -537,6 +538,7 @@ function resolvedAgent(agentDir: string, teamDir: string): ResolvedAgent {
       createdAt: 0,
     },
     aboutYou: null,
+    abilityModels: {},
     skills: [],
     contextWindowSetting: null,
   }

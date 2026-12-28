@@ -71,8 +71,12 @@ export type ImageRoute =
     }
   | { ready: false; reason: string }
 
-export function imageRoute(env: NodeJS.ProcessEnv, codexConnected: boolean): ImageRoute {
-  const model = env.BAZILION_IMAGE_MODEL || 'off'
+/** The route of an image model: the one named, else Setup's. */
+export function imageRoute(
+  env: NodeJS.ProcessEnv,
+  codexConnected: boolean,
+  model = env.BAZILION_IMAGE_MODEL || 'off',
+): ImageRoute {
   if (model === 'off') return { ready: false, reason: 'Image generation is off.' }
   // A model of the multi-gufo server (BAZ-148): whether it lists it is known when it draws.
   const gufo = gufoModelOf(model)

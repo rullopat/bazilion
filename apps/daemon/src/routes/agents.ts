@@ -10,9 +10,11 @@ import {
   type MoveAgentRequest,
   type SpawnAgentRequest,
 } from '@bazilion/api-types'
+import { abilityChoices } from '../core/ability-models.ts'
 import { listAgentSecrets } from '../core/agent-secrets.ts'
 import { storedFallback } from '../core/fallback.ts'
 import {
+  abilityModelRepo,
   agentRepo,
   archiveAgent,
   deleteAgent,
@@ -96,6 +98,7 @@ agentsRouter.patch('/:id', async (c) => {
     reasoningLevel,
     modelOverride,
     fallbackModel,
+    abilityModels,
   } = body
   if (name !== undefined && (typeof name !== 'string' || !name.trim())) {
     return c.json(
@@ -133,6 +136,7 @@ agentsRouter.patch('/:id', async (c) => {
   }
   const fallback = fallbackModel === undefined ? undefined : storedFallback(fallbackModel)
   if (fallback && 'problem' in fallback) return c.json({ error: fallback.problem }, 400)
+  const abilities = abilityModels === undefined ? undefined : abilityChoices(abilityModels)
 
   const { db } = getCtx()
   if (typeof name === 'string') agentRepo.setName(db, id, name.trim())
@@ -145,6 +149,7 @@ agentsRouter.patch('/:id', async (c) => {
   if (reasoningLevel !== undefined) agentRepo.setReasoningLevel(db, id, reasoningLevel)
   if (modelOverride !== undefined) agentRepo.setModelOverride(db, id, modelOverride || null)
   if (fallback) agentRepo.setFallbackModel(db, id, fallback.value)
+  if (abilities) abilityModelRepo.set(db, 'agent', id, abilities)
   // The Telegram directory shows agent names.
   if (name !== undefined) notifyDirectoryDirty()
   return c.json(agentRepo.get(db, id))

@@ -13,6 +13,7 @@ import {
   type SortedModel,
   sortListing,
 } from '../core/multi-gufo.ts'
+import { CannotTake } from './media/fallback.ts'
 import { type Fetch, look, madeBytes, okJson, type Pause, pause, requireOk } from './media/http.ts'
 
 /** No limit on how long the server takes to answer: loading a model comes first. */
@@ -43,9 +44,9 @@ export async function gufoModel(
   options: { fetch?: Fetch; signal?: AbortSignal } = {},
 ): Promise<SortedModel> {
   const model = findListed(await gufoListing(server, options), modelId)
-  if (!model) throw new Error(`multi-gufo does not list ${modelId} now`)
+  if (!model) throw new CannotTake(`multi-gufo does not list ${modelId} now`)
   if (model.kind !== kind)
-    throw new Error(`multi-gufo lists ${modelId}, but not as a ${KIND[kind]}`)
+    throw new CannotTake(`multi-gufo lists ${modelId}, but not as a ${KIND[kind]}`)
   return model
 }
 
