@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-// Which checks of macOS and Windows a change needs. CI runs the Mac's checks, and Windows'
-// installer and packed CLI, only when something they are about has changed; Windows' unit tests run
-// on every pull request, whatever this says.
+// Which checks of macOS and Windows a change needs. The Mac's checks (mac.yml) and Windows'
+// installer and packed CLI (ci.yml) run only when something they are about has changed; Windows'
+// unit tests run on every pull request, whatever this says.
 //
 //   node scripts/platform-checks.mjs <base commit>     what differs between it and HEAD
 //   node scripts/platform-checks.mjs --release         what differs from the last release
@@ -18,7 +18,7 @@ import { pathToFileURL } from 'node:url'
 
 /** What changes the installed package, or how it is made and checked, on any system. */
 const BOTH = [
-  /^\.github\/(actions\/|workflows\/(ci|mac-again)\.yml$)/,
+  /^\.github\/(actions\/|workflows\/(ci|mac|mac-again)\.yml$)/,
   /^(pnpm-lock|pnpm-workspace)\.yaml$/,
   /^(package\.json|mise\.toml|\.npmrc|vitest\.(config|setup|global-setup)\.ts)$/,
   /^apps\/cli\/(tsup\.config\.ts|package\.json|npm-shrinkwrap\.json)$/,

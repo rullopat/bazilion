@@ -1,0 +1,133 @@
+name: macOS
+
+# What Bazilion does on a Mac: its unit tests, and the installer with the Bazilion app, its service
+# and an update under it, which no other system tries. GitHub often has no Mac to give, so nothing
+# waits for this workflow: a release goes out once CI is green, and what this finds is mended in the
+# next one. The Release workflow asks for it on the version pull request, with `changed_only`: only
+# when something the checks are about has changed since the last release
+# (scripts/platform-checks.mjs says what). By hand, everything but the browser tests runs:
+# `gh workflow run mac.yml --ref <branch>`. Those, the same web UI in the same Chrome as on Linux,
+# run with `-f browser=true`. mac-again.yml asks again for a Mac GitHub did not have.
+on:
+  workflow_dispatch:
+    inputs:
+      browser:
+        description: Run the browser tests too
+        type: boolean
+        default: false
+      changed_only:
+        description: Run only when what changed since the last release needs it
+        type: boolean
+        default: false
+
+# A new run of the same branch cancels the older one.
+concurrency:
+  group: mac-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions: {}
+
+env:
+  PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+
+jobs:
+  # Its log says which files are why.
+  changes:
+    name: What changed
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      mac: ${{ steps.needed.outputs.mac }}
+    steps:
+      - name: Get the code, with the last release's tag
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - name: Find whether it needs a Mac
+        id: needed
+        run: node scripts/platform-checks.mjs "$SINCE"
+        env:
+          SINCE: ${{ inputs.changed_only && '--release' || '--all' }}
+
+  # In one part: a second would need a second Mac.
+  unit:
+    name: Unit tests (macOS)
+    needs: changes
+    if: needs.changes.outputs.mac == 'true'
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - name: Get the code
+        uses: actions/checkout@v6
+      - name: Set up Node.js, pnpm and the dependencies
+        uses: ./.github/actions/setup
+      - name: Run the unit tests that drive a real browser, one at a time
+        run: pnpm test:live
+      - name: Run the other unit tests
+        run: pnpm test:rest
+
+  # As a new user with no Node.js runs it. It also opens the Bazilion app, restarts it after a
+  # crash, updates it and removes it.
+  installer:
+    name: Installer (macOS)
+    needs: changes
+    if: needs.changes.outputs.mac == 'true'
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - name: Get the code
+        uses: actions/checkout@v6
+      - name: Set up Node.js, pnpm and the dependencies
+        uses: ./.github/actions/setup
+      - name: Build the web UI and the CLI
+        run: pnpm build
+      - name: Pack the CLI as it is published
+        run: cd apps/cli && pnpm pack --pack-destination "$RUNNER_TEMP"
+      - name: Run install.sh as a new user would, and check what it left
+        run: bash scripts/install-check.sh "$RUNNER_TEMP"/bazilion-*.tgz
+
+  browser:
+    name: Browser tests (macOS, ${{ matrix.part }} of 2)
+    if: inputs.browser
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2]
+    runs-on: macos-latest
+    timeout-minutes: 30
+    env:
+      PART: ${{ matrix.part }}/2
+    steps:
+      - name: Get the code
+        uses: actions/checkout@v6
+      - name: Set up Node.js, pnpm and the dependencies
+        uses: ./.github/actions/setup
+      - name: Build the web UI and the CLI
+        run: pnpm build
+      - name: Run the browser tests
+        run: pnpm test:e2e --shard="$PART"
+
+  # A run cannot start itself again, so another workflow does, once this one is over. A job no Mac
+  # took reads as `abandoned` here and as `cancelled` once the run is over: any that ran and did not
+  # succeed is handed on, and mac-again.yml sees why.
+  again:
+    name: Ask again for a Mac
+    needs: [unit, browser, installer]
+    if: >-
+      always() &&
+      !(contains(fromJSON('["success", "skipped"]'), needs.unit.result) &&
+      contains(fromJSON('["success", "skipped"]'), needs.browser.result) &&
+      contains(fromJSON('["success", "skipped"]'), needs.installer.result))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Say how the Mac jobs ended
+        run: echo "$RESULTS"
+        env:
+          RESULTS: ${{ join(needs.*.result, ', ') }}
+      - name: Start mac-again.yml for this run
+        run: gh workflow run mac-again.yml --repo "$GITHUB_REPOSITORY" -f run="$GITHUB_RUN_ID"
+        env:
+          GH_TOKEN: ${{ github.token }}

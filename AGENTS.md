@@ -313,15 +313,17 @@ Daemon paths are again relative to `apps/daemon/`.
   the unit tests on Linux and Windows; the browser tests on Linux (with the picture comparison);
   the Docker sandbox on Linux; and the packed CLI and the installer on Linux, and on Windows when
   something they are about has changed. GitHub's Windows runner is the only Windows a change is
-  tried on. macOS runs before a release: the Release workflow asks for a run on the version pull
-  request, with the unit tests and the installer on macOS too when something they are about has
-  changed since the last release, and that pull request merges once it is green.
-  `scripts/platform-checks.mjs` decides, by the paths it lists and by the code that names the
-  system: list there a file that matters to one and does not name it.
-  `gh workflow run ci.yml --ref <branch>` runs all of it on a branch, macOS too, which a change to
-  the Mac app, the service, the installer, processes or paths deserves; `-f browser_mac=true` adds
-  the browser tests on macOS. A job that GitHub had no Mac for is started again by itself
-  (`mac-again.yml`). The Release workflow also runs typecheck and the unit suite on Linux at every
+  tried on. macOS has a workflow of its own (`mac.yml`: the unit tests and the installer),
+  which the Release workflow asks for beside CI on the version pull request, when something it is
+  about has changed since the last release. GitHub often has no Mac, so no release waits for it: a
+  job no Mac took is asked for again by itself (`mac-again.yml`), and what it finds is mended in the
+  next release. Say so when a release that changes the installer, the Mac app, the service or
+  updating goes out without its result.
+  `scripts/platform-checks.mjs` decides what has changed for a system, by the paths it lists and by
+  the code that names the system: list there a file that matters to one and does not name it. By
+  hand, on a branch, everything runs: `gh workflow run ci.yml --ref <branch>`, and `mac.yml` for a
+  change to the Mac app, the service, the installer, processes or paths, with `-f browser=true` for
+  the browser tests too. The Release workflow also runs typecheck and the unit suite on Linux at every
   push to main.
 - `vitest.setup.ts` gives every test file a throwaway `BAZILION_HOME` under a temporary root that
   is removed after the run, and keeps the daemons tests boot from asking the npm registry for
@@ -419,8 +421,8 @@ Daemon paths are again relative to `apps/daemon/`.
   shims, feature flags for cutover or deprecation periods. Database migrations keep every
   home.
 - Every management feature ships in both the CLI and the web UI.
-- Linux first; macOS runs plain host execution, and CI runs the unit suite and the installer on
-  macOS before a release that changes something they are about. Windows is a beta from 0.95.0, native (not WSL), outside the
+- Linux first; macOS runs plain host execution, and its unit suite and installer run on
+  GitHub's Macs before a release that changes something they are about, and hold none up. Windows is a beta from 0.95.0, native (not WSL), outside the
   compatibility promise: Bazilion runs in a window there, with no background service and no
   update from Setup, and Agents' commands run in Git for Windows' bash, never in Docker (not
   offered there: `services.ts`, `resolveShellSecurityConfig`). A child process is

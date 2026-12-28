@@ -1,14 +1,14 @@
 name: Ask again for a Mac
 
-# GitHub cancels a job no Mac took within about a quarter of an hour. CI starts this workflow when
-# one of its Mac jobs was cancelled: it waits for that run to end and starts the cancelled jobs
+# GitHub cancels a job no Mac took within about a quarter of an hour. mac.yml starts this workflow
+# when one of its jobs was cancelled: it waits for that run to end and starts the cancelled jobs
 # again, as often as GitHub has no Mac. A run in which something failed, or that a person or a
 # newer run stopped, is left as it is.
 on:
   workflow_dispatch:
     inputs:
       run:
-        description: The CI run to start again
+        description: The macOS run to start again
         required: true
 
 permissions: {}

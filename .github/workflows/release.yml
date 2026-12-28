@@ -77,11 +77,13 @@ jobs:
           NPM_CONFIG_PROVENANCE: 'true'
 
       # GitHub starts no workflow for a pull request a workflow opened, so CI is asked for here, on what
-      # is about to be published: with macOS's unit tests and installer, which pull requests leave
-      # out, when something they are about has changed since the last release.
+      # is about to be published. macOS is asked for beside it, when something its checks are about
+      # has changed since the last release; the version PR does not wait for that one.
       - name: Start CI on the version PR
         if: steps.changesets.outputs.hasChangesets == 'true'
-        run: gh workflow run ci.yml --ref changeset-release/main -f changed_only=true
+        run: |
+          gh workflow run ci.yml --ref changeset-release/main -f changed_only=true
+          gh workflow run mac.yml --ref changeset-release/main -f changed_only=true
         env:
           GH_TOKEN: ${{ github.token }}
 
