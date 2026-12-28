@@ -6,6 +6,7 @@ import type {
   SpawnAgentRequest,
 } from '@bazilion/api-types'
 import { defineCommand } from 'citty'
+import { ABILITY_ARGS, abilityFlags, abilityLines } from '../ability-choices.ts'
 import { createClient } from '../client.ts'
 import { agentArg, apiPath, askFirst, printRows, teamArg, yesFlag } from '../command-helpers.ts'
 import { UsageError } from '../errors.ts'
@@ -47,7 +48,7 @@ const editCmd = defineCommand({
   meta: {
     name: 'edit',
     description:
-      'Edit agent settings (name, model override, fallback model, reasoning level, telegram mirror)',
+      'Edit agent settings (name, model override, fallback model, models of its other abilities, reasoning level, telegram mirror)',
   },
   args: {
     id: agentArg,
@@ -58,6 +59,7 @@ const editCmd = defineCommand({
       description:
         'The model that answers when a provider refuses a reply: provider:model, off for none, or "" for Setup\'s',
     },
+    ...ABILITY_ARGS,
     reasoning: {
       type: 'string',
       description: 'Reasoning level: off|minimal|low|medium|high|xhigh',
@@ -68,8 +70,10 @@ const editCmd = defineCommand({
       description: 'Telegram topic emoji (e.g. 📚). Use --topic-icon "" to clear.',
     },
   },
-  async run({ args }) {
+  async run({ args, rawArgs }) {
     const body: Record<string, unknown> = {}
+    const abilityModels = abilityFlags(rawArgs)
+    if (abilityModels) body.abilityModels = abilityModels
     if (args.name !== undefined) body.name = args.name
     if (args.model !== undefined) body.modelOverride = args.model === '' ? null : args.model
     if (args['fallback-model'] !== undefined) {
@@ -87,7 +91,7 @@ const editCmd = defineCommand({
     }
     if (Object.keys(body).length === 0) {
       throw new UsageError(
-        'specify at least one of --name, --model, --fallback-model, --reasoning, --mirror, --topic-icon',
+        'specify at least one of --name, --model, --fallback-model, --ability, --ability-fallback, --reasoning, --mirror, --topic-icon',
       )
     }
     const agent = await createClient().patch<Agent>(apiPath('agents', args.id), body)
@@ -133,6 +137,11 @@ const showCmd = defineCommand({
     console.log(
       `fallback: ${fallback === null ? "Setup's (BAZILION_FALLBACK_MODEL)" : fallback === 'off' ? 'none' : fallback}`,
     )
+    for (const line of abilityLines(r.abilityModels, {
+      choices: r.profile.abilityModels,
+      whose: "its template's",
+    }))
+      console.log(line)
     console.log(`dir:     ${r.agent.dir}`)
     console.log(`team:   ${r.team.id} ${r.team.path}`)
     console.log('skills:')

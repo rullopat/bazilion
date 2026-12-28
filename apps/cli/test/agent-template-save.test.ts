@@ -180,3 +180,27 @@ test('a Team saved as a template makes a new Agent template only for the Agents 
   expect(await ok(['agent-template', 'show', 'desk-lead'])).toMatch(/name:\s+Lead/)
   expect(await ok(['agent-template', 'show', 'desk-helper'])).toMatch(/bootstrap: no/)
 })
+
+test('abilities are chosen for a template and an Agent, followed, and taken into a template', async () => {
+  await ok([
+    ...['agent-template', 'create', 'maker', '--model', 'lmstudio:test-model'],
+    ...['--ability', 'images=openai:gpt-image-2', '--ability-fallback', 'images=multi-gufo:sketch'],
+  ])
+  const vera = extractAgentId(await ok(['agent', 'spawn', '--template', 'maker', '--name', 'Vera']))
+  await ok(['agent', 'edit', vera, '--ability-fallback', 'images=off', '--ability', 'speech=off'])
+  const shown = await ok(['agent', 'show', vera])
+  expect(shown).toContain("images: openai:gpt-image-2 (its template's), fallback: none")
+  expect(shown).toContain("speech: none, fallback: Setup's")
+  expect(shown).toContain("video: Setup's, fallback: Setup's")
+
+  await ok(['agent-template', 'save', vera, 'maker-two'])
+  expect(await ok(['agent-template', 'show', 'maker-two'])).toContain(
+    'images: openai:gpt-image-2, fallback: none',
+  )
+  await ok(['agent', 'edit', vera, '--ability', 'speech='])
+  expect(await ok(['agent', 'show', vera])).toContain("speech: Setup's")
+
+  const typo = await server.cli(['agent', 'edit', vera, '--ability', 'pictures=off'])
+  expect(typo.exitCode).not.toBe(0)
+  expect(typo.stderr).toContain('one of images, video, audio, transcription, speech')
+})
