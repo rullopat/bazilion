@@ -10,6 +10,7 @@ import {
   getMcpConnection,
   listMcpTools,
   type McpServerConfig,
+  skippedMcpTools,
 } from '../../src/lib/mcp/pool.ts'
 import { mcpFileSaver } from '../../src/lib/mcp/resolve.ts'
 import { reapIdleResources, resources, shutdownResources } from '../../src/lib/resources.ts'
@@ -127,12 +128,13 @@ test('a server of the stateless revision alone is spoken to on it, and listed at
   expect(count(f, 'server/discover')).toBe(1)
 })
 
-test('a tool name a model API would reject is skipped with a warning', async () => {
+test('a tool name a model API would reject is skipped, and said', async () => {
   const { f, server } = await setup()
   const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
   await f.changeTools([fixtureTool, { ...fixtureTool, name: 'bad.name' }])
   expect((await listMcpTools(server, bearer)).map((tool) => tool.rawName)).toEqual(['foo'])
-  expect(warn).toHaveBeenCalledWith(expect.stringContaining('"bad.name"'))
+  expect(skippedMcpTools(server.id)).toEqual([{ name: 'bad.name', reason: 'unusable' }])
+  expect(warn).toHaveBeenCalledWith(expect.stringContaining('do not get 1 of its tools'))
 })
 
 test('closing during initialization publishes no connection; the next use reconnects', async () => {

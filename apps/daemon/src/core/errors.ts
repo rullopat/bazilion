@@ -1,5 +1,5 @@
 /** The HTTP status a route answers a DomainError with. */
-export type DomainErrorStatus = 400 | 403 | 404 | 409 | 429
+export type DomainErrorStatus = 400 | 403 | 404 | 409 | 429 | 502
 
 /**
  * An expected failure the caller can act on: a not-found id, invalid input, a conflict. Routes

@@ -1,9 +1,15 @@
 import { randomUUID } from 'node:crypto'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import type { CommandApproval, McpServer } from '@bazilion/api-types'
+import type {
+  AttentionListResponse,
+  CommandApproval,
+  McpCheckResponse,
+  McpServer,
+  McpSignInResponse,
+} from '@bazilion/api-types'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { mcpHttpFixture } from '../fixtures/mcp-http.ts'
 
@@ -71,7 +77,10 @@ test('the bearer token is write-only, and /test connects afresh with it', async 
   expect(f.requests).toEqual([]) // Saving a server never connects to it.
   const tested = await r.request(`/${server.id}/test`, { method: 'POST' })
   expect(tested.status).toBe(200)
-  expect(await tested.json()).toMatchObject({ ok: true, tools: [{ name: 'foo' }] })
+  expect(await tested.json()).toMatchObject({
+    server: { status: { state: 'working', tools: 1 } },
+    tools: [{ name: 'foo' }],
+  })
   expect(f.requests[0]?.authorization).toBe('Bearer PRIVATE_MCP_TOKEN')
 })
 
@@ -79,8 +88,10 @@ test('/test reports why a server cannot start', async () => {
   const created = await post({ name: 'missing', transport: 'stdio', command: '/nonexistent/mcp' })
   const { server } = (await created.json()) as { server: McpServer }
   const tested = await (await router()).request(`/${server.id}/test`, { method: 'POST' })
-  expect(tested.status).toBe(502)
-  expect(((await tested.json()) as { error: string }).error).toMatch(
+  expect(tested.status).toBe(200)
+  const { status } = ((await tested.json()) as McpCheckResponse).server
+  expect(status.state).toBe('failing')
+  expect(status.detail).toMatch(
     // Windows says so in its own words.
     /failed to start: [\s\S]*(ENOENT|cannot find the path)/,
   )
@@ -334,4 +345,120 @@ test('Always on an approval: the tool asks no more, from the same turn’s next 
   // The same turn's next call goes out without asking.
   await expect(mcp?.host.invoke(server.id, 'foo', {})).resolves.toBeDefined()
   expect(asked).toEqual(['foo'])
+})
+
+/** A server that signs in its own way, and what makes it signed in. */
+async function signInServer(way: 'code' | 'email' | 'link', name = way as string) {
+  const mark = join(home, `signed-in-${way}`)
+  const created = await post({
+    name,
+    transport: 'stdio',
+    command: process.execPath,
+    args: [fileURLToPath(new URL('../fixtures/mcp-sign-in.mjs', import.meta.url)), way, mark],
+  })
+  const { server } = (await created.json()) as { server: McpServer }
+  const ask = async <T>(path: string, body?: unknown) => {
+    const response = await (await router()).request(`/${server.id}/${path}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body ?? {}),
+    })
+    expect(response.status, await response.clone().text()).toBe(200)
+    return (await response.json()) as T
+  }
+  return {
+    server,
+    signIn: (body?: unknown) => ask<McpSignInResponse>('sign-in', body),
+    check: async (body?: unknown) => (await ask<McpCheckResponse>('check', body)).server.status,
+    follow: () => writeFileSync(mark, ''),
+  }
+}
+async function attention() {
+  const { attentionRouter } = await import('../../src/routes/attention.ts')
+  const listed = (await (await attentionRouter.request('/')).json()) as AttentionListResponse
+  return listed.items.filter((item) => item.kind === 'app_signed_out')
+}
+
+test('an app that is signed out says so, is in Attention, and is signed in with its code', async () => {
+  const app = await signInServer('code')
+  expect(await attention()).toEqual([])
+  expect(await app.check()).toMatchObject({
+    state: 'signed-out',
+    signIn: 'code',
+    detail: 'No valid token found',
+  })
+  expect(await attention()).toEqual([
+    expect.objectContaining({
+      title: 'code is signed out',
+      href: `/config/accounts?open=${app.server.id}`,
+      acknowledgeable: false,
+    }),
+  ])
+  expect(await app.signIn()).toEqual({
+    state: 'waiting',
+    way: 'code',
+    url: 'https://login.example.com/device',
+    code: 'K7PQ4RTM',
+  })
+  // Looking keeps the connection the sign-in waits on.
+  expect(await app.check()).toMatchObject({ detail: 'Waiting for the code' })
+  app.follow()
+  expect(await app.check()).toMatchObject({ state: 'working', account: 'you@example.com' })
+  expect(await attention()).toEqual([])
+})
+
+test('an app that asks for an address is signed out when a call says so, and back by the owner’s word', async () => {
+  const app = await signInServer('email')
+  // Nothing says how it is until it is used.
+  expect(await app.check()).toMatchObject({ state: 'working', signIn: 'email' })
+  await expect((await turn())?.host.invoke(app.server.id, 'list_events', {})).rejects.toThrow(
+    'ACTION REQUIRED',
+  )
+  expect(await app.check()).toMatchObject({ state: 'signed-out' })
+  expect(await app.signIn()).toEqual({ state: 'needs-email', way: 'email' })
+  expect(await app.signIn({ email: 'you@example.com' })).toEqual({
+    state: 'waiting',
+    way: 'email',
+    url: 'https://accounts.example.com/auth?login=you@example.com',
+  })
+  app.follow()
+  expect(await app.check({ signedIn: true })).toMatchObject({ state: 'working' })
+  await (await turn())?.host.invoke(app.server.id, 'list_events', {})
+  expect(await app.check()).toMatchObject({ state: 'working' })
+})
+
+test('an app that waits for its link gives it, and connects once it is followed', async () => {
+  const app = await signInServer('link')
+  expect(await app.check()).toMatchObject({ state: 'signed-out', signIn: 'link' })
+  expect(await app.signIn()).toEqual({
+    state: 'waiting',
+    way: 'link',
+    url: 'https://designs.example.com/authorize?client=1',
+  })
+  app.follow()
+  await vi.waitFor(async () =>
+    expect(await app.check()).toMatchObject({ state: 'working', tools: 1 }),
+  )
+  // Nothing left to sign in to: it says where its sign-in is.
+  const again = await (await router()).request(`/${app.server.id}/sign-in`, { method: 'POST' })
+  expect(again.status).toBe(409)
+})
+
+test('a turn that meets an app signed out leaves word of it', async () => {
+  await signInServer('code')
+  await turn()
+  await vi.waitFor(async () => expect(await attention()).toHaveLength(1))
+})
+
+test('a shorter name keeps the tools a long one drops', async () => {
+  const app = await signInServer('code', 'a_name_that_is_much_too_long_for_its_tools')
+  expect(await app.check()).toMatchObject({
+    tools: 3,
+    skipped: [{ name: expect.stringMatching(/^list-x+$/), reason: 'name-too-long' }],
+  })
+  app.follow()
+  expect((await patch(app.server.id, { name: 'ms' })).status).toBe(200)
+  const status = await app.check()
+  expect(status).toMatchObject({ state: 'working', tools: 4 })
+  expect(status.skipped).toBeUndefined()
 })

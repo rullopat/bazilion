@@ -19,6 +19,7 @@ import { toolCallSummary } from '../../runtime/tools/mcp.ts'
 import type { BashApprovalHandle } from '../../runtime/worker/ipc-protocol.ts'
 import { callMcpTool, listMcpTools, type McpConnectOptions, type McpServerConfig } from './pool.ts'
 import { askChoices, serverEnv, toolAsks } from './settings.ts'
+import { checkMcp, mcpStatus, noteMcpUse } from './status.ts'
 
 /** How long a turn waits for the enabled servers' tool lists before it starts without them. */
 const DISCOVERY_MS = 10_000
@@ -91,6 +92,10 @@ export async function resolveMcpForTurn(
   const names = new Set<string>()
   for (const [index, server] of servers.entries()) {
     const result = listed[index]
+    // One that is not known to work is asked how it is, while the turn goes on.
+    const known = mcpStatus(server.id)?.state
+    if (result?.status === 'fulfilled' && (known === undefined || known === 'failing'))
+      void checkMcp(server, () => mcpConnectOptions(db, authToken, server)).catch(() => {})
     if (result?.status !== 'fulfilled') {
       const error: unknown = result?.reason
       const reason =
@@ -100,6 +105,7 @@ export async function resolveMcpForTurn(
             ? error.message
             : String(error)
       console.warn(`mcp: server ${server.name} is unavailable: ${reason}`)
+      noteMcpUse(server, () => mcpConnectOptions(db, authToken, server), error)
       continue
     }
     const chosen = askChoices(db, authToken, server.id)
@@ -149,11 +155,20 @@ export async function resolveMcpForTurn(
         }
         callSignal?.throwIfAborted()
       }
-      return callMcpTool(server, toolName, args, {
-        connect: () => mcpConnectOptions(db, authToken, server),
-        ...(callSignal ? { signal: callSignal } : {}),
-        ...(files ? { saveOutput: mcpFileSaver(files, server.name) } : {}),
-      })
+      const connect = () => mcpConnectOptions(db, authToken, server)
+      try {
+        const answer = await callMcpTool(server, toolName, args, {
+          connect,
+          ...(callSignal ? { signal: callSignal } : {}),
+          ...(files ? { saveOutput: mcpFileSaver(files, server.name) } : {}),
+        })
+        noteMcpUse(server, connect)
+        return answer
+      } catch (error) {
+        // A stopped turn says nothing about the app.
+        if (!callSignal?.aborted) noteMcpUse(server, connect, error)
+        throw error
+      }
     },
   }
   return { tools, host }
