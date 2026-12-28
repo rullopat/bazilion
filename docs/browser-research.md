@@ -99,8 +99,8 @@ names them, and `npx playwright install-deps chromium` installs them.
 
 ## Settings
 
-Set them on the **Browser** card under **Setup → Tools** (`/config/tools`), where the rarer ones
-are under **More settings**, or with `bazilion config set <KEY> <value>`:
+Set them on **Setup → What Agents can do**, **Browser** (`/config?open=browser`), where the rarer
+ones are under **More settings**, or with `bazilion config set <KEY> <value>`:
 
 | Key | Default | Meaning |
 | --- | --- | --- |
@@ -131,7 +131,7 @@ Chrome, signed in wherever you are, through Bazilion's extension. Once it is add
 nothing: not after Bazilion updates or restarts, nor after Chrome or the computer does.
 
 1. Add the extension to Chrome, once. Bazilion keeps it in its home, in `chrome-extension/`:
-   the **Browser** card under **Setup → Tools** shows the folder with a button to copy it, as
+   **Setup → What Agents can do**, **Browser** shows the folder with a button to copy it, as
    the end of first run does, and so does `bazilion chrome-extension`. In Chrome, open
    `chrome://extensions`, turn on **Developer mode**, choose **Load unpacked** and pick that
    folder (in that dialog, ⌘⇧G on a Mac or Ctrl+L on Linux lets you paste the path). It shows

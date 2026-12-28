@@ -22,12 +22,13 @@ Inspect sizes with `du -sh ~/.bazilion/* ~/.bazilion/agents/*`, and the database
 `sqlite3 ~/.bazilion/bazilion.db "SELECT name, SUM(pgsize) FROM dbstat GROUP BY name ORDER BY 2 DESC"`.
 
 To reclaim space: delete an Agent you no longer need (`bazilion agent rm`, which removes its
-directory and sessions), reset its browser (`bazilion agent browser reset`), or delete results.
-A conversation's recorded requests go with `bazilion conversation requests rm <agent> <id>`.
-The memory search index, `memory/.index.sqlite` in the home, can be deleted while Bazilion is
-stopped; the next start makes it again from the Markdown notes, and embeds them again. The models
-in `models/` (up to 2.25 GB) go when Setup → Tools → Memory search is set to By their words. Do not delete session files by hand: the database still lists those conversations, and the
-active one's next turn continues from its file.
+directory and sessions), reset its browser (`bazilion agent browser reset`), or delete results. A
+conversation's recorded requests go with `bazilion conversation requests rm <agent> <id>`. The
+memory search index, `memory/.index.sqlite` in the home, can be deleted while Bazilion is stopped;
+the next start makes it again from the Markdown notes, and embeds them again. The models in
+`models/` (up to 2.25 GB) go when **Memory search** in Setup is set to By their words. Do not delete
+session files by hand: the database still lists those conversations, and the active one's next turn
+continues from its file.
 
 Background jobs' folders and the copies in `upgrades/` are kept until you delete them: a job's
 folder once it has ended, a copy once you no longer want to go back to the release before

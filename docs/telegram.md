@@ -12,7 +12,7 @@ internet.
 2. Create a supergroup, enable **Topics** in its settings, add the bot and make it an admin with
    the **Manage topics** permission.
 3. Save the bot token and the supergroup chat id (`-100…`) on the **Bot** card under
-   **Setup → Telegram** (`/config/telegram`), or with
+   **Setup → You and your devices**, **Telegram**, or with
    `bazilion telegram config set --chat <id>`, which asks for the token without showing it
    (`--token <token>` gives it on the command line). The two are saved together; a
    stored token is shown as saved, never in full, so a new group needs the token again. In the
@@ -73,7 +73,7 @@ at a time, in the Agent's active conversation ([below](#one-topic-many-conversat
 reaction shows the message was received. Photos reach the model as images; other
 files are saved for the Agent to read (up to 20 MB), a PDF with `pdf_read`. A voice note or audio
 file is transcribed before the turn when a model is chosen under **Transcription** on
-**Setup → Models**: the turn's message carries its words and the file's path
+**Setup → What Agents can do**: the turn's message carries its words and the file's path
 ([speech](speech.md#transcription)). Without one the Agent gets the file alone. With a **Speech**
 model chosen too, a voice note is answered by a voice note after the text
 ([speech](speech.md#speech)). If a queued message fails, is cancelled or is removed, the bot

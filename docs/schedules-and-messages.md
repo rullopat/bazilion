@@ -120,7 +120,7 @@ with any editor too; search finds a change at its next look.
 
 ### How notes are found
 
-Setup → Tools → **Memory search** says how (`BAZILION_MEMORY_SEARCH`):
+Setup → What Agents can do, **Memory search** says how (`BAZILION_MEMORY_SEARCH`):
 
 - **By their words** (`keywords`): the notes that hold every word of the search first, then those
   that hold some of them, the rarer words counting more. A word also finds longer words that

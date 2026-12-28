@@ -1,27 +1,24 @@
 # Models and providers
 
-**Setup → Models** (`/config`) starts from what your Agents can do:
+Setup keeps two things apart:
 
-- **What your Agents can do**: one line per ability (Chat, Fallback, Images, Video, Music and
-  sound, Speech, Transcription, Command review) with the model that does it and its account.
-  Chat and Fallback can differ from Agent to Agent, so their lines show how the Agents are spread
-  over models, each part with its Agents, which open to their names. Every other ability is one
-  choice for all Agents: **Turn on** or **Change** opens its chooser, where a model whose account
-  is not connected offers to connect it.
-- **Accounts**: the accounts and local servers the models run on. Each says what it **gives**
-  (filled while Agents use it from there), and lists its chat models with what each reads,
-  whether it reasons, its window and who runs on it. **Settings** opens the account's sheet.
-- An account to add, when abilities have none: the ones that would turn on the most of them.
+- **What Agents can do** (`/config`): one line per ability (Chat, Web search, Images, Speech, …)
+  with what does it. A line opens the ability's page: the default model and its fallback, the
+  models you can choose from, and what each template and Agent has.
+- **Accounts and apps** (`/config/accounts`): what Bazilion is connected to, and whether it works:
+  the [apps your Agents work in](mcp.md), the accounts that give models, and the web services. A
+  line opens everything about that one: its state, its key, its models, its settings, and how to
+  remove it.
 
-A line above the cards says whether every provider answers, and names the one that does not.
+A line above the accounts says whether every provider answers, and names the one that does not.
 
 ## Connect a provider
 
-A provider is connected in one step. In the web UI press **Add a provider**, choose one, paste its
-key (or sign in with ChatGPT, or give a local server's address), leave the suggested model ticked
-or choose others, and press **Connect and test**. The suggested model is the one Pi itself uses by
-default for that provider (a local server's is the first it lists), and on a first run it becomes
-the Default template's model. From a terminal:
+A provider is connected in one step. In the web UI press **Add** on Accounts and apps, choose one,
+paste its key (or sign in with ChatGPT, or give a local server's address), leave the suggested model
+ticked or choose others, and press **Connect and test**. The suggested model is the one Pi itself
+uses by default for that provider (a local server's is the first it lists), and on a first run it
+becomes the Default template's model. From a terminal:
 
 ```sh
 bazilion provider connect anthropic                 # asks for the key without echoing it
@@ -36,7 +33,7 @@ provider refuses for your account is left out and the next one is asked. With no
 because a local server is off or lists none, nothing is saved either. **Save without testing**
 (`--no-test`) skips the request and leaves the provider "not tested".
 
-**Add a provider** lists each provider with what it gives; the chips above the list (Chat,
+**Add** lists every provider, app and web service in one place; the chips above the list (Chat,
 Images, Video, …) narrow it to the ones that give one. `bazilion provider list` has the same
 column.
 
@@ -55,7 +52,7 @@ Google Vertex AI) connects without a key.
 | State | |
 | --- | --- |
 | Working | Its last test got a reply; the page says when |
-| Key rejected, Not answering, Model unavailable, Limit reached | Its last test failed; the provider's sheet has what to do and the provider's own message |
+| Key rejected, Not answering, Model unavailable, Limit reached | Its last test failed; the provider's page has what to do and the provider's own message |
 | Not tested yet | Saved without a test, or its key or models changed since |
 | Needs a key | Switched on, but its credentials are gone |
 | Turned off | Paused; what is saved stays saved |
@@ -78,14 +75,14 @@ sign-in; a key two providers share stays while the other one is on.
 
 ## Chat models
 
-**Add a model from …**, under an account's models, lists every model of the connected providers with its name, how much it can read,
-whether it takes images, whether it reasons, and its list price per million tokens. These facts
-come from the catalog bundled with Pi; models a provider reports that the catalog does not know
-are listed by id. A local server lists what it has loaded, asked when the list opens: **Refresh**
-on its part of the list, and in its settings beside **Choose models**, asks it again, the ticks
-kept. Its settings then say what it lists that is not in Chat, and mark a model in Chat it no
-longer lists (it stays there until you take it out); `bazilion provider models <id>` asks it each
-time and marks such a model too.
+**Add chat models**, on the page of Chat, lists every model of the connected providers with its
+name, how much it can read, whether it takes images, whether it reasons, and its list price per
+million tokens. These facts come from the catalog bundled with Pi; models a provider reports that
+the catalog does not know are listed by id. A local server lists what it has loaded, asked when the
+list opens: **Refresh** on its part of the list, and on its own page beside **Choose models**, asks
+it again, the ticks kept. Its page then says what it lists that is not in Chat, and marks a model in
+Chat it no longer lists (it stays there until you take it out); `bazilion provider models <id>` asks
+it each time and marks such a model too.
 
 ```sh
 bazilion provider models anthropic                         # in use, and offered
@@ -102,11 +99,11 @@ long each reply may be, so Bazilion never assumes it:
   (the window one request gets, also on a server of several models), LM Studio (0.4 or later)
   and Ollama. A model the server has not loaded yet is loaded first, the way the turn's first
   request would have it, with the server's own settings, and the window it got is read then: the
-  first turn waits for the load, as it would anyway, and **Stop** ends the wait. Looking at the
-  Models page loads nothing: such a model's row says **Context window from the server, once a
+  first turn waits for the load, as it would anyway, and **Stop** ends the wait. Looking at
+  its page loads nothing: such a model's row says **Context window from the server, once a
   turn loads the model**. A fallback model is not loaded for this, so that it does not take the
   memory of the one in use: one its server has not loaded is used with a window set by hand.
-- **Set by hand** otherwise: the model's row on the Models page says **Context window not
+- **Set by hand** otherwise: the model's row on its account's page says **Context window not
   known**, and **Set** takes the number of tokens; or `bazilion provider window
   ollama:qwen3 32768` (`--clear` forgets it, no number shows it). What a server says wins over it,
   so it matters only while the server does not say, such as one that does not load a model when
@@ -121,7 +118,7 @@ Wherever a model is chosen (an Agent's **Agent** tab, **Add an Agent**, an Agent
 menu shows these names by provider, with how much each model reads and whether it sees images.
 The CLI and the API keep the `provider:model` id.
 
-Each row on the page says who uses the model. Removing a model an Agent template defaults to
+Each row says who uses the model. Removing a model an Agent template defaults to
 moves the template to another model and says so; an Agent with its own model on a removed model
 is refused until it gets another one in its **Agent** tab.
 
@@ -132,7 +129,7 @@ will not ask again), the **fallback model** answers that turn instead, once. The
 on the Agent's own model again. It never steps in for a turn you stop, for a conversation too
 large for any summary, or in place of itself.
 
-- **For every Agent**: **Fallback** on the Models page, or `bazilion config set
+- **For every Agent**: **Setup → What Agents can do**, **Chat**, or `bazilion config set
   BAZILION_FALLBACK_MODEL anthropic:claude-sonnet-5-5`. None until you choose one.
 - **Per Agent**: **Fallback** under **Model** in the Agent tab, or `bazilion agent edit <agent>
   --fallback-model <provider:model>`; `off` gives that Agent none, `""` Setup's again.
@@ -142,37 +139,57 @@ usage limit stops both, and when it reads text only while the Agent's model read
 pictures in the conversation are left out of the turn it answers. The conversation says what
 happened ([conversations](conversations.md)).
 
-## Video, music and sound, speech, transcription
+## A model and a fallback for each ability
 
-Four more abilities on the Models page each choose one model for every Agent, through one provider's
-account, or **Off**: **Video** and **Music and sound** ([video and sound](video-and-sound.md)),
-**Speech** with its voice, and **Transcription** ([speech](speech.md)). Transcription turns voice
-notes and audio you send into words before the turn, and serves dictation in the chat and the
-`transcribe` tool. Off, its default, changes nothing: the Agent gets the file.
+[Images](image-generation.md), [video, music and sound](video-and-sound.md), and
+[speech and transcription](speech.md) work as chat models do: a default for every Agent, a fallback
+behind it, and a choice of its own for any Agent template or Agent.
 
-**ElevenLabs**, under **Add a provider**, is an account for media only: connecting it saves its
-key and lists no chat models; its sheet says what it serves.
+| | Web | CLI |
+| --- | --- | --- |
+| Every Agent | the ability's page, **For every Agent** | `bazilion config set BAZILION_IMAGE_MODEL …`, `BAZILION_IMAGE_FALLBACK_MODEL …` |
+| A template | the same page, **Templates and Agents**, or the template's settings | `bazilion agent-template edit writer --ability images=…` |
+| One Agent | the same page, or **Pictures, sound and speech** in its Agent tab | `bazilion agent edit mira --ability images=… --ability-fallback images=…` |
+
+The abilities are `images`, `video`, `audio`, `transcription` and `speech`; the settings are
+`BAZILION_<IMAGE|VIDEO|AUDIO|TRANSCRIPTION|SPEECH>_MODEL` and `…_FALLBACK_MODEL`.
+
+- An Agent follows its template, and a template follows Setup, each for the model and for the
+  fallback apart, until you choose. **None** (`off`) is a choice too: that Agent does not have the
+  ability, or has no fallback. `--ability images=` follows again.
+- The fallback steps in when the provider cannot take the request: a usage limit, no credit, a
+  sign-in that ran out, an outage, a server that is not running. It does not when the provider
+  refuses what was asked for, nor once a video or a picture has been started, since both would be
+  paid for. The Agent is told which model answered.
+- An account you disconnect leaves these choices as they are (Setup's own on a multi-gufo model go
+  with it): the fallback does the work, or the ability stops, until you choose again.
+
+Transcription turns voice notes and audio you send into words before the turn, and serves
+dictation in the chat and the `transcribe` tool. Off, its default, the Agent gets the file.
+
+**ElevenLabs** is an account for media only: connecting it saves its key and lists no chat models;
+its page says what it serves.
 
 ## A multi-gufo server
 
 [multi-gufo](https://github.com/rullopat/multi-gufo) runs Gufo's models behind llama-swap, at one
 address: chat, pictures, speech, transcription, video, music and sound, and embeddings. Connect it
-under **Add a provider** (or **On this computer**), at `http://127.0.0.1:9931/v1` unless you moved
-it (`MULTI_GUFO_URL`); it needs a key only when its llama-swap configuration asks for one
-(`MULTI_GUFO_API_KEY`). To have a model of every kind, set it up with
-`multi-gufo pull extended && multi-gufo gen`.
+under **Accounts and apps** (or **On this computer**), at `http://127.0.0.1:9931/v1` unless you
+moved it (`MULTI_GUFO_URL`); it needs a key only when its llama-swap configuration asks for one
+(`MULTI_GUFO_API_KEY`). To have a model of every kind, set it up with `multi-gufo pull extended &&
+multi-gufo gen`.
 
 Its listing says what each model makes, and Bazilion goes by that, never by a model's name:
 
 - **Chat** offers its chat models only, each with its context window, and a new connection starts
   with `chat`.
 - **Images, Video, Music and sound, Speech, Transcription** each offer the models it lists for that
-  ability, as `multi-gufo:<model>`, asked when the chooser opens. A speech model is offered when
+  ability, as `multi-gufo:<model>`, asked when the page opens. A speech model is offered when
   it names its voices; one that makes a voice from words or a recording is not used yet.
 - **Memory search by meaning** can use its embedding model (`multi-gufo:embed`).
 
 From multi-gufo 0.4.1 each model has its own name (`qwen4-35b`), and what it is for is another
-name the server gives it (`chat`, `image`, `video`). Both can be chosen, and the choosers say
+name the server gives it (`chat`, `image`, `video`). Both can be chosen, and the pages say
 which is which: a model's own name stays on that model, while `chat` follows whichever model the
 stack makes its default chat model. In the chat-model picker, **Show other names** lists them.
 
@@ -183,9 +200,11 @@ conversation from one to the other: each name has its own prompt cache and the t
 together, so a conversation that moves is read again from its start. Choose the `-1m` model for a
 conversation you expect to be very long; the plain one is compacted near its window like any
 other. A turn reads the window from the listing, so it knows it before the model is loaded.
-- Its settings, after **Refresh**, and `bazilion provider models multi-gufo` say which setting
-  takes each of its other models, and which ones Bazilion does not use (reranking, a speech
-  model without named voices). Its safety checks and frame upscalers are not listed.
+
+Its page, after **Refresh**, and `bazilion provider models multi-gufo` say where each
+of its other models is chosen, and which ones Bazilion does not use (reranking, a speech model
+without named voices). Its safety checks and frame upscalers are
+not listed.
 
 ```sh
 bazilion provider connect multi-gufo
@@ -198,7 +217,7 @@ A model is loaded when it is first asked, which takes from seconds to a few minu
 so under its call when llama-swap says the model is not loaded yet. Bazilion sets no time limit
 on a multi-gufo request; stopping the turn ends it. What the server refuses (no room on the GPU,
 a length its video model does not take) reaches the Agent in its words. A model chosen and then
-no longer listed stays chosen, and the chooser says it is not listed now. Disconnecting
+no longer listed stays chosen, and the page says it is not listed now. Disconnecting
 multi-gufo turns off the media abilities that chose its models.
 
 ## What they cost

@@ -527,14 +527,14 @@ test("a provider's long list of models draws nothing as its key is typed, and on
   const key = 'sk-or-v1-not-a-real-key'
   const typing = await measure(page, () => page.keyboard.type(key, { delay: 20 }), [list])
   // Its rows are plain markup inside: what is made again of them counts.
-  expectNotRedrawn('Add a provider', 'typing its key', rows, list, typing, {
+  expectNotRedrawn('Add an account', 'typing its key', rows, list, typing, {
     times: key.length,
     rebuilt: true,
   })
   await dialog.getByRole('searchbox', { name: 'Search OpenRouter models' }).click()
   const words = 'claude'
   const searching = await measure(page, () => page.keyboard.type(words, { delay: 40 }), [list])
-  expectNotRedrawn('Add a provider', 'searching its models', rows, list, searching, {
+  expectNotRedrawn('Add an account', 'searching its models', rows, list, searching, {
     times: words.length,
     rebuilt: true,
   })

@@ -298,7 +298,7 @@ agentTelegramRouter.post('/:id/telegram/bind', async (c) => {
     return c.json(
       {
         error:
-          'Telegram bot is not running: set it up under Setup → You and your devices (/config/telegram)',
+          'Telegram bot is not running: set it up under Setup → You and your devices (/config/you?open=telegram)',
       },
       503,
     )

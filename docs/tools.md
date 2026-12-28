@@ -1,22 +1,26 @@
 # Tools
 
-**Setup → Tools** (`/config/tools`) holds what Agents can do besides thinking. Every setting
-applies to all Agents, in every kind of turn (chat, Telegram, follow-ups, schedules, inbox wakes),
-from the next turn on.
+**Setup → What Agents can do** (`/config`) holds what Agents can do, one line each. Chat, pictures,
+sound and speech are a choice of [models](models-and-providers.md); the ones here are Bazilion's own
+tools. A line opens its page. Every setting applies to all Agents, in every kind of turn (chat,
+Telegram, follow-ups, schedules, inbox wakes), from the next turn on.
 
-| Card | Sets | Guide |
+| Page | Sets | Guide |
 | --- | --- | --- |
-| Web search | Where searches go: Brave, SearXNG, Tavily, Exa, the model's own search, or off | [web research](web-research.md) |
+| Web search | Where searches go: Brave, SearXNG, Tavily, Exa, the model's own search, or off; and where next when that one cannot answer | [web research](web-research.md) |
 | Web pages | The optional Firecrawl fallback of the page reader | [web research](web-research.md) |
 | Browser | Whether Agents get a browser, and whose | [managed browser](browser-research.md) |
-| Commands | Where shell commands run, and whether dangerous ones ask you, a review model, or nobody | [coding](coding-environments.md) |
+| Commands | Where shell commands run, and whether dangerous ones ask you, a review model, or nobody; the review model, and the commands allowed without asking | [coding](coding-environments.md) |
 | Memory search | How Agents find their Team's notes: by their words, by meaning, or reranked; the models' downloads under it | [memory](schedules-and-messages.md#how-notes-are-found) |
 
-Each card says what is in effect now (`Using Brave`, `On: a browser per Agent`,
+Each line says what is in effect now (`Using Brave`, `On: a browser per Agent`,
 `Runs in Docker, asks first`, `By meaning for now` while the reranker downloads) and what a choice would meet on this machine before you save it:
 a key that is missing, or whether Docker has the image. A setting that only matters with another
 choice shows up when that choice is made: the Docker image under **More settings** once
 commands run in Docker, the address of a running browser once Agents use yours.
+
+The keys and addresses of web services (Brave, SearXNG, Tavily, Exa, Firecrawl) are on **Setup →
+Accounts and apps**, each with a page of its own and **Delete**.
 
 ## One Save per card
 

@@ -269,7 +269,7 @@ async function askServerWindow(
 
 /**
  * The window a local server reports for a model. A turn asks every time (`fresh`); the daemon's
- * Models page reuses an answer for a while, and a silence for less.
+ * Accounts and apps page reuses an answer for a while, and a silence for less.
  */
 export async function serverContextWindow(
   providerName: string,

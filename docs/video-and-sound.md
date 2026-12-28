@@ -7,9 +7,10 @@ choose a model.
 
 ## Configure
 
-Each is one setting, chosen on **Setup → Models** (`/config`) on the **Video** and **Music and
-sound** cards, or from a terminal. Each choice says whether its account is ready; one that is not
-has a button that connects the provider it needs.
+Each has a default model and a fallback, chosen on **Setup → What Agents can do**, **Video** and
+**Music and sound** (`/config?open=video`, `/config?open=audio`), or from a terminal. A template or
+an Agent can have [its own](models-and-providers.md#a-model-and-a-fallback-for-each-ability), or
+none.
 
 | Setting | Value | Account |
 | --- | --- | --- |
@@ -21,13 +22,15 @@ has a button that connects the provider it needs.
 | | `google:lyria-3.5` | `GEMINI_API_KEY`; music only, billed per song |
 | | `multi-gufo:<model>` | A music model your multi-gufo server lists; music, and sound effects where the model makes them, on your own hardware |
 
+`BAZILION_VIDEO_FALLBACK_MODEL` and `BAZILION_AUDIO_FALLBACK_MODEL` take the same values.
+
 ```sh
 bazilion config set BAZILION_VIDEO_MODEL xai:grok-imagine-video-1.5
 bazilion config set BAZILION_AUDIO_MODEL off
 ```
 
-**ElevenLabs** is under **Add a provider** like the others, but it is an account for media only:
-connecting it saves its key, and it has no chat models. It serves Music and sound,
+**ElevenLabs** is added under **Accounts and apps** like the others, but it is an account for media
+only: connecting it saves its key, and it has no chat models. It serves Music and sound,
 [speech](speech.md) and transcription.
 
 Left out on purpose: OpenAI's Sora (shut down on 2026-09-24), Google's Veo on the Gemini API

@@ -14,14 +14,14 @@ you, from whichever Team the Agent is in, and reaches the others at their next t
 
 | | Web | CLI |
 | --- | --- | --- |
-| About you | **Setup → About you** | `bazilion about-you show\|set\|clear` |
+| About you | **Setup → You and your devices**, **About you** | `bazilion about-you show\|set\|clear` |
 | A Team's notes | the Team tab, **About you in this Team** | `bazilion team about-you show\|set\|clear <team>` |
 | Whether a Team reads About you | the switch when the Team is made, and on that card | `bazilion team add <team> --no-about-you`, `bazilion team about-you read <team> [on\|off]` |
 
 On the web both are written in the [Markdown editor](workspace.md#writing-markdown).
 `set` takes `--text`, `--file` or `--from-stdin`. `show` prints control characters escaped, so
 that a text an Agent wrote cannot drive your terminal; `show --raw` prints it byte for byte.
-Setup → About you lists the Teams with which of them read it.
+Its page lists the Teams with which of them read it.
 
 ## A Team that leaves About you out
 

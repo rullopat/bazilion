@@ -1,9 +1,11 @@
-# MCP servers
+# Apps (MCP servers)
 
-Tools from Model Context Protocol servers are offered to every Agent turn (chat, Telegram,
-schedules and inbox) as `mcp__<server>__<tool>`. Servers are configured once for the whole
-installation. The daemon runs the MCP client (Pi's `@earendil-works/pi-mcp`); workers call tools
-through it and never connect to a server themselves.
+The apps your Agents work in (mail, calendars, notes, any server of the Model Context Protocol) are
+on **Setup → Accounts and apps**, one line each with whether it works. Tools from Model Context
+Protocol servers are offered to every Agent turn (chat, Telegram, schedules and inbox) as
+`mcp__<server>__<tool>`. Servers are configured once for the whole installation. The daemon runs the
+MCP client (Pi's `@earendil-works/pi-mcp`); workers call tools through it and never connect to a
+server themselves.
 
 ## Tools found when needed
 
@@ -18,13 +20,13 @@ the model's window before the conversation starts. See
 
 ## Common connections
 
-**Common connections** on `/config/mcp` (and `bazilion mcp presets`) lists four third-party
-servers for the services a business Team works in. Each runs on this computer as a stdio server;
-connecting one asks only for what it needs.
+**Add** on Setup → Accounts and apps (and `bazilion mcp presets`) lists four third-party servers for
+the services a business Team works in. Each runs on this computer as a stdio server; connecting one
+asks only for what it needs.
 
 | Connection | Runs | Needs |
 | --- | --- | --- |
-| Microsoft 365 (Outlook mail and calendar, OneDrive, Excel; Teams and SharePoint with a work account) | `npx -y @softeria/ms-365-mcp-server` | Nothing to paste: ask an Agent to sign in, and its login tool gives a link and a code |
+| Microsoft 365 (Outlook mail and calendar, OneDrive, Excel; Teams and SharePoint with a work account) | `npx -y @softeria/ms-365-mcp-server` | Nothing to paste: **Sign in** on its page gives a link and a code |
 | Google Workspace (Gmail, Calendar, Drive, Docs, Sheets) | `uvx workspace-mcp --tool-tier core` | `uv`, and an OAuth client of your own from Google Cloud |
 | Slack (channels, threads, search; posting when allowed) | `npx -y slack-mcp-server@latest --transport stdio` | A user token (`xoxp-…`) |
 | Notion (pages and databases shared with it) | `npx -y @notionhq/notion-mcp-server` | An internal integration secret (`ntn_…`); Notion no longer maintains this server |
@@ -37,6 +39,25 @@ bazilion mcp add outlook --preset microsoft365 --option org
 
 They are other people's programs: each one's own guide (linked from the page and from
 `mcp presets`) is the reference for what it can do.
+
+## When an app is signed out
+
+A server can run while its service has no sign-in for it: every call an Agent makes then fails.
+Bazilion notices when an Agent uses the app and when its page is opened, never on a timer, and says
+so: on its line and at the top of **Accounts and apps**, on Setup's tabs, and in
+[Attention](attention-notifications.md). **Sign in** on its page (`bazilion mcp sign-in <server>`)
+goes the server's own way:
+
+- **A code** (Microsoft 365): open the page it gives and enter the code. Bazilion sees when it is
+  done.
+- **An address** (Google Workspace): give the address to sign in with (`--email`), and open the
+  page. This server cannot say whether it is signed in, so tell Bazilion that you did (**I have
+  signed in**, `bazilion mcp sign-in <server> --done`); if a call still asks for a sign-in, it shows
+  as signed out again.
+- **A link** a server prints while it connects (`mcp-remote`): open it.
+
+An app that signs in with a key says to look at its **Keys and variables** instead. How an app was
+is kept in memory: after a start, its first use says.
 
 ## Tools that ask first
 
@@ -54,7 +75,7 @@ from `BAZILION_BASH_APPROVAL`, which only concerns shell commands.
 **Always allow this tool** (on the card; `a` in a terminal chat; `bazilion approval allow <id>
 --always`; **Always allow …** on Telegram) allows the call, and the tool asks no more, for every
 Agent, from its next call on, in the same turn too. It is the same choice as unticking the tool
-after **Test** below, where you tick it again to have it ask.
+under **Tools** on the app's page, where you tick it again to have it ask.
 
 By default a tool asks when its name says it sends, posts, replies, shares, creates, updates,
 modifies, moves, renames, deletes, uploads, writes, adds or marks something (`send-mail`,
@@ -69,37 +90,42 @@ as a POST (`API-post-search`) does not ask, and neither do the words that also n
 (run, type, order, comment, close, …) where they name a thing rather than say what the tool
 does: after a word that reads (`get_type`, `get_run_logs`, `list_order_items`) or before one
 that ends the name (`order_get`). The rule reads names only: a tool that changes something under
-a name like `get-…` is not caught, so look at the list after **Test**. There, tick or
+a name like `get-…` is not caught, so look at the list under **Tools**. There, tick or
 untick single tools: your choices are kept, and every other tool, one the server adds later too,
 still follows the rule. **Back to the default** forgets your choices. From the CLI:
 `bazilion mcp set <server-id> --ask run-query --skip mark_as_read`, or `--ask default`.
 
 ## Configure
 
-On the web: `/config/mcp`. From the CLI:
+On the web, **Add**, **Another app** connects one by its command or its address. Its page shows how
+it is, and changes its name, its command or address, its variables and which tools ask first, turns
+it off, and deletes it. From the CLI:
 
 ```sh
 bazilion mcp add files --command npx --arg -y --arg @modelcontextprotocol/server-filesystem --arg /my/project
 bazilion mcp add docs --transport http --url https://mcp.example.com/mcp --ask-token
 bazilion mcp add notes --command npx --arg -y --arg some-server --env SOME_TOKEN   # asks for its value
 bazilion mcp set notes --env SOME_TOKEN --unset-env OLD_NAME
+bazilion mcp set notes --name papers     # or --command, --arg, --url, --ask-token
+bazilion mcp sign-in outlook       # the page to open, and its code
 bazilion mcp list
 bazilion mcp show notes            # --json for everything
-bazilion mcp test notes            # connect afresh and list the tools
+bazilion mcp test notes            # connect afresh, say how it is and list the tools
 bazilion mcp disable notes         # or enable
 bazilion mcp rm notes              # asks first (--yes to skip)
 ```
 
-Commands take a server's name or its id. `--arg` passes one argument as it is, spaces included,
-and is repeated in order. `--env NAME` without a value and `--ask-token` ask for the value without
-showing it, so that a key is not on the command line. The HTTP API is `/api/mcp-servers[/:id[/test]]`,
-where `:id` may also be the name. A server name may use letters, digits and `_`.
+Commands take a server's name or its id. `--arg` passes one argument as it is, spaces included, and
+is repeated in order. `--env NAME` without a value and `--ask-token` ask for the value without
+showing it, so that a key is not on the command line. `mcp test` exits with 1 when the server fails
+or is signed out. The HTTP API is `/api/mcp-servers[/:id[/check|/test|/sign-in]]`, where `:id` may
+also be the name. A server name may use letters, digits and `_`.
 
 - **stdio** servers run as daemon child processes, each in its own process group. Their
-  environment is the daemon's, with the provider keys and secrets configured on `/config`, but
+  environment is the daemon's, with the provider keys and secrets saved under Setup, but
   never Bazilion's own credentials (the ChatGPT sign-in, MCP bearer tokens, the Telegram bot token,
   the bootstrap or CLI token), plus the server's own variables. Those (a token, a client id) are
-  stored encrypted, shown by name only (**Variables** on the server's row changes them), and put in
+  stored encrypted, shown by name only (**Keys and variables** on its page changes them), and put in
   that server's environment alone, never in another server's or an Agent's. With host execution
   an Agent's shell still runs as your user and can read what your user can, other processes'
   environments included; the Docker sandbox ([coding environments](coding-environments.md)) keeps
@@ -112,7 +138,7 @@ where `:id` may also be the name. A server name may use letters, digits and `_`.
 
 - A server is started on first use and shared by all turns; one that fails to start, or does not
   list its tools within 10 seconds, is skipped for that turn with a warning in the daemon log, and
-  `bazilion mcp test` shows why.
+  its page and `bazilion mcp test` show why.
 - A connection unused for 15 minutes is closed, and so is one whose server is edited, disabled,
   removed or tested; the next use starts it again. A stdio server keeps the environment it was
   started with until then.
@@ -135,7 +161,8 @@ where `:id` may also be the name. A server name may use letters, digits and `_`.
   (see Limits).
 - If two servers produce the same tool name, the first server's tool is kept. Tool names that a
   model API would reject (other characters than letters, digits, `_` and `-`, or longer than 64
-  characters with the prefix) are skipped with a warning.
+  characters with the prefix) are skipped: the app's page and `mcp test` say how many and which. A
+  shorter name for the app keeps those that were too long.
 
 ## Limits
 

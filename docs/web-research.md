@@ -32,12 +32,12 @@ and the result names the others so the Agent checks them itself:
 
 The same search twice in one turn is answered from the first one.
 
-`x_search` searches posts on X (Twitter) through xAI, while an xAI key is saved under
-**Setup → Models**. The daemon makes the call with the key: Grok searches X, reads the posts and
+`x_search` searches posts on X (Twitter) through xAI, while an xAI key is saved under **Setup →
+Accounts and apps**. The daemon makes the call with the key: Grok searches X, reads the posts and
 answers from them, and the Agent gets that answer, the links of the posts it cites and how many
-posts it read. It takes `handles` (only these accounts) or `exclude_handles`, and `from`/`to`
-dates (`YYYY-MM-DD`; `to` is the first day left out). **Posts on X** on the **Web search** card
-turns it off (`BAZILION_X_SEARCH=false`); its model is `grok-4.7` unless **X search model**
+posts it read. It takes `handles` (only these accounts) or `exclude_handles`, and `from`/`to` dates
+(`YYYY-MM-DD`; `to` is the first day left out). **Posts on X** on the **Web search** page turns it
+off (`BAZILION_X_SEARCH=false`); its model is `grok-4.7` unless **X search model**
 (`BAZILION_X_SEARCH_MODEL`) names another.
 
 Search results are leads: the Agent reads the pages it cites with `web_fetch`. Every kind of turn
@@ -46,21 +46,24 @@ The managed browser is separate from search; see [managed browser](browser-resea
 
 ## Configure the search backend
 
-`BAZILION_WEB_SEARCH` picks the backend: the **Web search** card under **Setup → Tools**
-(`/config/tools`), or `bazilion config set BAZILION_WEB_SEARCH <value>`:
+`BAZILION_WEB_SEARCH` picks the backend: **Setup → What Agents can do**, **Web search**
+(`/config?open=web-search`), or `bazilion config set BAZILION_WEB_SEARCH <value>`:
 
 | Value | Backend |
 | --- | --- |
 | `auto` (default) | The first that is set up: Brave (`BRAVE_API_KEY`), SearXNG (`SEARXNG_URL`), Tavily (`TAVILY_API_KEY`), Exa (`EXA_API_KEY`), then `native`. |
-| `brave` | The Brave Search API with `BRAVE_API_KEY` (the key field on the same card). |
+| `brave` | The Brave Search API with `BRAVE_API_KEY` (its key is saved under **Setup → Accounts and apps**, as the others' are). |
 | `searxng` | Your SearXNG instance at `SEARXNG_URL`, with its JSON output enabled. |
 | `tavily` | The Tavily Search API with `TAVILY_API_KEY`. |
 | `exa` | The Exa Search API with `EXA_API_KEY`; each result's snippet is its highlights. |
 | `native` | The search built into the Agent's own model: OpenAI models with `OPENAI_API_KEY`, or ChatGPT models with the ChatGPT login. It returns a written answer and the pages it cites. Other models get no `web_search`. |
 | `off` | No `web_search` tool. |
 
-The **Web search** card shows which backend is in use. A backend that is chosen but not
-configured leaves Agents without `web_search`; nothing falls back to another backend.
+The page shows which backend is in use. `BAZILION_WEB_SEARCH_FALLBACK` (**When that one cannot
+answer**; `off` by default) names a second one: it searches when the first cannot take the
+request (no credit, a limit, an outage), and when the first is chosen but not configured. Without
+it, a backend that is chosen but not configured leaves Agents without `web_search`. The choice is
+for every Agent.
 
 ## Limits
 

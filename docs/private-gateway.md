@@ -27,8 +27,8 @@ alias tailscale=/Applications/Tailscale.app/Contents/MacOS/Tailscale
    tailscale serve status --json       # must show Serve on the web port, never Funnel
    ```
 
-2. Give Bazilion that address, on its own computer: **Setup → Access**, **From other devices**,
-   or
+2. Give Bazilion that address, on its own computer: **Setup → You and your devices**, **From other
+   devices**, or
 
    ```sh
    bazilion config set BAZILION_PUBLIC_ORIGIN https://bazilion.example.ts.net
@@ -69,8 +69,8 @@ cookie; the browser does not keep the token. A session ends after 30 days withou
 A phone or tablet can keep Bazilion on its home screen and be notified while it is closed
 ([phone and tablet](phone.md)).
 
-Give each browser, phone or remote CLI its own device token, on **Setup → Access**
-(`/config/access`) or with the CLI. The plaintext is shown once; every token has full access
+Give each browser, phone or remote CLI its own device token, on **Setup → You and your devices**,
+**Signed in**, or with the CLI. The plaintext is shown once; every token has full access
 (with `BAZILION_BASH_SANDBOX=off` that includes running host commands through an Agent) and
 expires only when you ask:
 
@@ -90,10 +90,10 @@ changes between releases ([compatibility](compatibility.md)).
 
 ## Lost device
 
-Revoke its token (`bazilion token revoke <id>`, or the Tokens card under **Setup → Access**); every browser session opened
-with it ends at once. A single session can be revoked with `bazilion session revoke <id>`. The
-bootstrap token cannot be revoked, but it can be replaced: **Replace** on its row under
-**Setup → Access**, or `bazilion token replace` on the server. The old one stops signing in at
-once, every browser session opened with it ends (other than the one that asked), and the saved
+Revoke its token (`bazilion token revoke <id>`, or **Signed in** under **Setup → You and your
+devices**); every browser session opened with it ends at once. A single session can be revoked with
+`bazilion session revoke <id>`. The bootstrap token cannot be revoked, but it can be replaced:
+**Replace** on its row there, or `bazilion token replace` on the server. The old one stops signing
+in at once, every browser session opened with it ends (other than the one that asked), and the saved
 secrets are encrypted again with the new one, which `bazilion token show-local` prints on the
 server. A remote CLI that used the old one signs in again ([security](security.md)).
