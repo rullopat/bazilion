@@ -1,5 +1,15 @@
 # bazilion
 
+## 0.99.4
+
+### Patch Changes
+
+- [#274](https://github.com/rullopat/bazilion/pull/274) [`10f581a`](https://github.com/rullopat/bazilion/commit/10f581a3214645dfd0d39e44afa121b749dbc8e1) Thanks [@rullopat](https://github.com/rullopat)! - A connected app (an MCP server) says how it is: working, signed out or failing. One that lost its sign-in, such as Microsoft 365, is named in Setup and in Attention, and **Sign in** on its page or `bazilion mcp sign-in` gives the page to open and the code. An app's name, command, arguments and address can be changed on its page and with `bazilion mcp set`. Tools left out because their name, with the app's name in front, is longer than the 64 characters models take are now counted and listed, and a shorter name for the app brings them back. `bazilion mcp test` exits with 1 when the app is signed out.
+
+- [#274](https://github.com/rullopat/bazilion/pull/274) [`10f581a`](https://github.com/rullopat/bazilion/commit/10f581a3214645dfd0d39e44afa121b749dbc8e1) Thanks [@rullopat](https://github.com/rullopat)! - Images, video, music and sound, transcription and speech each have a default model and a fallback, and an Agent template or an Agent can choose its own model and fallback, or none: on the ability's page in Setup, in the template's settings, in the Agent tab, or with `--ability images=<provider:model>` and `--ability-fallback` on `bazilion agent edit` and `bazilion agent-template`. The fallback steps in when a provider cannot take the request (a usage limit, no credit, an expired sign-in, an outage), not when it refuses what was asked for, and never once something was started. Web search takes a second backend the same way (`BAZILION_WEB_SEARCH_FALLBACK`), for every Agent.
+
+- [#274](https://github.com/rullopat/bazilion/pull/274) [`10f581a`](https://github.com/rullopat/bazilion/commit/10f581a3214645dfd0d39e44afa121b749dbc8e1) Thanks [@rullopat](https://github.com/rullopat)! - Setup is rebuilt on four pages with one line per thing: **What Agents can do**, **Accounts and apps**, **You and your devices** and **System**. A line opens everything about that thing on one page, Delete or Disconnect included, and a single **Add** finds every provider, app and web service. The old pages (Models, Tools, MCP, Telegram, Access, About you) are parts of these four; settings and CLI commands keep their names.
+
 ## 0.99.3
 
 ### Patch Changes
