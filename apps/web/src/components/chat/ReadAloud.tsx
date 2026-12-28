@@ -1,5 +1,5 @@
-// Read aloud (BAZ-096): a button on each Agent message that plays it in the voice chosen under
-// Setup → Models. The daemon reads only the message's prose (no code blocks or tables); the audio
+// Read aloud (BAZ-096): a button on each Agent message that plays it by the Agent's
+// speech model. The daemon reads only the message's prose (no code blocks or tables); the audio
 // is made when asked and not saved. One message plays at a time: the latest one pressed.
 
 import type { SpeakRequest } from '@bazilion/api-types'
@@ -12,7 +12,7 @@ let latest = 0
 /** The one message playing, and how to stop it. */
 let playing: { token: number; stop: () => void } | null = null
 
-export function ReadAloud({ text }: { text: string }) {
+export function ReadAloud({ text, agentId }: { text: string; agentId?: string | undefined }) {
   const [phase, setPhase] = useState<'idle' | 'loading' | 'playing'>('idle')
   const [error, setError] = useState<string | null>(null)
   /** This message's reading, while it loads or plays. */
@@ -34,7 +34,7 @@ export function ReadAloud({ text }: { text: string }) {
     setError(null)
     setPhase('loading')
     try {
-      const body: SpeakRequest = { text, markdown: true }
+      const body: SpeakRequest = { text, markdown: true, ...(agentId ? { agentId } : {}) }
       const response = await apiFetch('/api/speech', { body })
       const blob = await response.blob()
       // Another message was pressed meanwhile, or this one left the page.

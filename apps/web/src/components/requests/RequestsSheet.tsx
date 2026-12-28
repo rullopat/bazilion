@@ -37,7 +37,7 @@ import { RequestBars, StartMark } from './RequestBars'
 import { type DetailView, RequestDetail } from './RequestDetail'
 
 /** Where Developer tools are turned on. */
-export const DEVELOPER_TOOLS_HREF = '/config/system#system-developer'
+export const DEVELOPER_TOOLS_HREF = '/config/system?open=developer'
 
 /**
  * Whether the ways into the sheet show: while Developer tools record requests, and after they

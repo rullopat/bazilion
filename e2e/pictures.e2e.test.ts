@@ -96,7 +96,9 @@ const SCENES: Scene[] = [
   { name: 'attention', path: () => '/attention' },
   { name: 'agents', path: () => '/agents' },
   { name: 'skills', path: () => '/skills' },
-  { name: 'models', path: () => '/config' },
+  { name: 'abilities', path: () => '/config' },
+  { name: 'ability', path: () => '/config?open=images' },
+  { name: 'accounts', path: () => '/config/accounts' },
   { name: 'phone', path: () => '/', options: { width: 390, height: 844 } },
 ]
 

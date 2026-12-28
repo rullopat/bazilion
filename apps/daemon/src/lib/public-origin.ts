@@ -1,7 +1,7 @@
 // The address other devices reach Bazilion at (docs/private-gateway.md): one HTTPS origin that a
 // private gateway (Tailscale Serve) serves in front of the loopback web UI. It is
 // BAZILION_PUBLIC_ORIGIN in the daemon's environment, else the stored setting of that name, which
-// Setup → Access and `bazilion config set` write: the Bazilion app and the services start with an
+// Setup → You and your devices and `bazilion config set` write: the Bazilion app and the services start with an
 // environment of their own, so a stored one is the only way to tell them.
 //
 // The computer itself always has its loopback address too. Which of the two a browser used

@@ -246,7 +246,8 @@ export function CreateAgentTemplateDialog({
         />
         {chat.length === 0 && (
           <Notice tone="warning">
-            No chat model is in use yet. Add one under <a href="/config">Setup → Models</a> first.
+            No chat model is in use yet. Add one under{' '}
+            <a href="/config/accounts">Setup → Accounts and apps</a> first.
           </Notice>
         )}
         <SkillsChoice

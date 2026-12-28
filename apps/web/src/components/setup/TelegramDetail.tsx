@@ -1,38 +1,25 @@
-// /config/telegram: the bot's credentials, the checks Telegram answers, owner pairing,
-// Attention notifications and who else may use the bot.
+// Telegram's page: the bot's credentials, the checks Telegram answers, owner pairing, Attention
+// notifications and who else may use the bot.
 
 import type {
   NotificationSettingsResponse,
   TelegramConfigState,
   TelegramHealth,
 } from '@bazilion/api-types'
-import { createFileRoute, useRouter } from '@tanstack/react-router'
-import { createServerFn } from '@tanstack/react-start'
+import { useRouter } from '@tanstack/react-router'
 import { useState } from 'react'
-import { ConfigPage } from '../../components/ConfigPage'
-import { NotificationsCard } from '../../components/setup/NotificationsCard'
-import { AllowedUsersCard } from '../../components/setup/telegram/AllowedUsersCard'
-import { BotCard } from '../../components/setup/telegram/BotCard'
-import { MigrationBanner } from '../../components/setup/telegram/MigrationBanner'
-import { PairingCard } from '../../components/setup/telegram/PairingCard'
-import { PreflightCard } from '../../components/setup/telegram/PreflightCard'
-import { TELEGRAM_PATH } from '../../components/setup/telegram/parts'
 import { api, errorMessage } from '../../lib/api'
-import { daemonClient } from '../../lib/daemon-client'
 import { botState } from '../../lib/telegram-setup'
 import { useResource } from '../../lib/use-resource'
+import { NotificationsCard } from './NotificationsCard'
+import { AllowedUsersCard } from './telegram/AllowedUsersCard'
+import { BotCard } from './telegram/BotCard'
+import { MigrationBanner } from './telegram/MigrationBanner'
+import { PairingCard } from './telegram/PairingCard'
+import { PreflightCard } from './telegram/PreflightCard'
+import { TELEGRAM_PATH } from './telegram/parts'
 
-const fetchTelegramConfig = createServerFn({ method: 'GET' }).handler(() =>
-  daemonClient().get<TelegramConfigState>('/api/config/telegram'),
-)
-
-export const Route = createFileRoute('/config/telegram')({
-  loader: () => fetchTelegramConfig(),
-  component: TelegramPage,
-})
-
-function TelegramPage() {
-  const stored = Route.useLoaderData()
+export function TelegramDetail({ stored }: { stored: TelegramConfigState }) {
   const router = useRouter()
   // They also say whether the bot is up, without asking Telegram.
   const notifications = useResource(
@@ -97,10 +84,7 @@ function TelegramPage() {
   }
 
   return (
-    <ConfigPage
-      title="Telegram"
-      description="Connect one forum-supergroup bot with one topic per Agent, so conversations stay reachable from your phone."
-    >
+    <>
       {stored.migratedChatId && (
         <MigrationBanner
           toChatId={stored.migratedChatId}
@@ -142,6 +126,6 @@ function TelegramPage() {
         onSaved={notifications.reload}
       />
       {stored.configured && <AllowedUsersCard key={`allowed:${changes}:${ownerResets}`} />}
-    </ConfigPage>
+    </>
   )
 }

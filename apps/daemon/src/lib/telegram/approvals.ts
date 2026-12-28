@@ -158,7 +158,7 @@ export function decideFromTelegram(
   if (!pending) return 'That command is no longer waiting.'
   let kept: string | undefined
   if (decision === 'always' && pending.mcpTool) {
-    // The tool asks no more, for every Agent: the same choice as under Setup → Tools.
+    // The tool asks no more, for every Agent: the same choice as under Setup → Accounts and apps.
     stopAsking(db, getCtx().authToken, pending.mcpTool.serverId, pending.mcpTool.name)
     kept = `${pending.mcpTool.name} no longer asks`
   } else if (decision === 'always' && pending.suggestedRule && !pending.tool) {

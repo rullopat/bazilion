@@ -75,7 +75,7 @@ export function CodingDefaultsCard({ teamId }: { teamId: string }) {
         <p className="m-0 text-sm text-muted-foreground">
           {status.sandboxMode === 'docker'
             ? 'Commands run in Docker now. '
-            : 'Commands run on this computer now; these apply once Setup → Tools runs them in Docker. '}
+            : 'Commands run on this computer now; these apply once Setup → What Agents can do runs them in Docker. '}
           The image must already be on this computer: Bazilion never downloads one.
         </p>
       </div>

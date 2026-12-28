@@ -18,7 +18,7 @@ const MEDIA: ReadonlyArray<[Ability, ReadonlyArray<{ provider: string }>]> = [
 ]
 
 /**
- * The abilities a provider's account gives, in the order the Models page lists them. multi-gufo
+ * The abilities a provider's account gives, in the order Setup lists them. multi-gufo
  * gives each ability its server has a model for: all of them, as far as can be told before asking.
  */
 export function providerAbilities(provider: Pick<ProviderDef, 'id' | 'media'>): Ability[] {

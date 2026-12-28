@@ -94,7 +94,7 @@ test('connect tests before it saves, switches the provider on and finishes first
   const settings = await server.cli(['config', 'list'])
   expect(settings.stdout).toMatch(/BAZILION_BASH_SANDBOX\s+config\s+\(not chosen yet\)/)
   expect(settings.stdout).toContain('Not chosen yet')
-  // The Setup routes stay open, the setting among them, and what the Tools page lists.
+  // The Setup routes stay open, the setting among them, and what Setup lists.
   expect(
     (
       await fetch(`${server.url}/api/command-rules`, {

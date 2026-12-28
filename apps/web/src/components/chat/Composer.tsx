@@ -47,6 +47,7 @@ const PendingPicture = memo(function PendingPicture({ attachment }: { attachment
 /** The message box: text, attachments, the edit banner, Send and Stop, and the window meter. */
 export function Composer({
   agentName,
+  agentId,
   value,
   onChange,
   onSubmit,
@@ -62,6 +63,7 @@ export function Composer({
   context = null,
 }: {
   agentName: string
+  agentId: string
   value: string
   onChange: (value: string) => void
   onSubmit: () => void
@@ -183,6 +185,7 @@ export function Composer({
           {dictation && (
             <DictationButton
               agentName={agentName}
+              agentId={agentId}
               onText={(text) => {
                 setDictationError(null)
                 const typed = valueRef.current

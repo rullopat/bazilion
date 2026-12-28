@@ -27,7 +27,7 @@ export interface PiModelSpec {
   /** Wins over the endpoint in `env`, for a provider that has no setting for one. */
   baseUrl?: string
   /**
-   * The context window set by hand (Setup → Models), for a model whose window neither Pi's catalog
+   * The context window set by hand (Setup → Accounts and apps), for a model whose window neither Pi's catalog
    * nor its server says.
    */
   contextWindow?: number
@@ -103,7 +103,7 @@ function llamaCppEntryWindow(entry: LlamaCppListingEntry | undefined): number | 
 /**
  * llama.cpp: the window one request gets, a slot's, in `/props`. `model` picks the model on a
  * server that serves several (router mode), which loads it for the asking unless told not to
- * (`autoload=false`), as the Models page does; one that serves one model leaves both unread.
+ * (`autoload=false`), as Setup does; one that serves one model leaves both unread.
  * Failing that, its model listing: a model it lists as not loaded, or a window it states there.
  */
 async function llamaCppWindow(
@@ -347,7 +347,7 @@ function unknownWindowError(
         ? `${name} did not say the context window it was started with`
         : `${name} did not say the context window of ${modelId}`
   return new Error(
-    `${why}, and none is set for it. Set it in Setup → Models, or run \`bazilion provider window ${model} <tokens>\`.`,
+    `${why}, and none is set for it. Set it in Setup → Accounts and apps, or run \`bazilion provider window ${model} <tokens>\`.`,
   )
 }
 

@@ -444,6 +444,7 @@ function AgentChat({
       <AgentQuestions agentId={agentId} agentName={agentName} refreshKey={chat.questionsKey} />
       <Composer
         agentName={agentName}
+        agentId={agentId}
         value={input}
         onChange={setInput}
         onSubmit={() => void submit()}

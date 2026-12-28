@@ -161,7 +161,7 @@ export interface CommandApproval {
   /** That MCP tool: its server and its name there, which Always sets to ask no more. */
   mcpTool?: { serverId: string; name: string }
   status: CommandApprovalStatus
-  /** Allowed with Always: the MCP tool asks no more, for every Agent (Setup → Tools). */
+  /** Allowed with Always: the MCP tool asks no more, for every Agent (Setup → Accounts and apps). */
   always?: boolean
   /** Allowed without asking, by this rule of the Agent's (the prefix it matched). */
   rule?: string

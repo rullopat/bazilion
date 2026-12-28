@@ -1,4 +1,4 @@
-// Common connections for Setup → MCP and `bazilion mcp add --preset`: third-party MCP servers for
+// Common connections for Setup → Accounts and apps and `bazilion mcp add --preset`: third-party MCP servers for
 // the services a business Team works in, with what each needs. They run on this computer as stdio
 // servers; their tools that send or change something ask the operator first.
 
@@ -59,7 +59,7 @@ export const MCP_PRESETS: readonly McpPreset[] = [
       },
     ],
     signIn:
-      'No key to paste: once it is added, ask any Agent to sign in to Microsoft 365. Its login tool gives a link and a code to enter there, and the Agent then checks the sign-in.',
+      'No key to paste: once it is added, Sign in on its page gives a link and a code to enter there.',
     guide: 'https://github.com/Softeria/ms-365-mcp-server',
   },
   {

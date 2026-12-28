@@ -155,7 +155,7 @@ const allowCmd = defineCommand({
     const remember = request.remember
     if (remember && 'tool' in remember)
       console.log(
-        `Allowed, and ${terminalSafe(approval.mcpTool?.name ?? '')} no longer asks first, for every Agent (Setup → Tools, or bazilion mcp set --ask, changes it back).`,
+        `Allowed, and ${terminalSafe(approval.mcpTool?.name ?? '')} no longer asks first, for every Agent (Setup → Accounts and apps, or bazilion mcp set --ask, changes it back).`,
       )
     else if (remember)
       console.log(

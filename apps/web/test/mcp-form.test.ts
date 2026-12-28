@@ -1,5 +1,14 @@
+import type { McpServer } from '@bazilion/api-types'
 import { expect, test } from 'vitest'
-import { EMPTY_MCP_DRAFT, type McpDraft, mcpServerForm, serversState } from '../src/lib/mcp-form.ts'
+import {
+  appChanges,
+  appDraft,
+  argsOf,
+  argsText,
+  EMPTY_MCP_DRAFT,
+  type McpDraft,
+  mcpServerForm,
+} from '../src/lib/mcp-form.ts'
 
 const draft = (more: Partial<McpDraft>): McpDraft => ({ ...EMPTY_MCP_DRAFT, ...more })
 
@@ -10,12 +19,10 @@ test('nothing typed: nothing to add and nothing to complain about', () => {
 test('a stdio server needs a name and a command, and sends its arguments split', () => {
   expect(mcpServerForm(draft({ name: 'files' }))).toEqual({
     problems: {},
-    missing: 'A stdio server needs a name and a command.',
+    missing: 'It needs a name and a command.',
     body: null,
   })
-  expect(mcpServerForm(draft({ command: 'npx' })).missing).toBe(
-    'A stdio server needs a name and a command.',
-  )
+  expect(mcpServerForm(draft({ command: 'npx' })).missing).toBe('It needs a name and a command.')
   expect(
     mcpServerForm(
       draft({ name: ' files ', command: ' npx ', args: ' -y  @scope/server /srv/data ' }),
@@ -41,7 +48,7 @@ test('a stdio server needs a name and a command, and sends its arguments split',
 
 test('an http server needs a name and an address the daemon accepts', () => {
   const http = (more: Partial<McpDraft>) => mcpServerForm(draft({ transport: 'http', ...more }))
-  expect(http({ name: 'docs' }).missing).toBe('An http server needs a name and a URL.')
+  expect(http({ name: 'docs' }).missing).toBe('It needs a name and an address.')
   expect(http({ name: 'docs', url: ' https://mcp.example.com/mcp ', token: 'secret' })).toEqual({
     problems: {},
     missing: null,
@@ -86,12 +93,67 @@ test('the name becomes part of every tool’s name, so it is letters, digits and
   )
 })
 
-test('the Servers card says how many are offered to Agents', () => {
-  const on = { enabled: true }
-  const off = { enabled: false }
-  expect(serversState([])).toBeNull()
-  expect(serversState([on])).toEqual({ label: '1 server on', tone: 'success' })
-  expect(serversState([on, on])).toEqual({ label: '2 servers on', tone: 'success' })
-  expect(serversState([on, off, off])).toEqual({ label: '1 of 3 on', tone: 'success' })
-  expect(serversState([off, off])).toEqual({ label: 'None on', tone: 'neutral' })
+test('a line of arguments is the list a command gets, and reads back as it was', () => {
+  expect(argsOf(' -y  @scope/server "/srv/my data" ')).toEqual([
+    '-y',
+    '@scope/server',
+    '/srv/my data',
+  ])
+  for (const args of [
+    ['-y', '@scope/server', '/srv/data'],
+    ['--name', 'two words', ''],
+    ['a "quoted" word', 'back\\slash', 'C:\\my files'],
+    [],
+  ]) {
+    expect(argsOf(argsText(args))).toEqual(args)
+  }
+})
+
+const app = (more: Partial<McpServer> = {}): McpServer => ({
+  id: 's1',
+  name: 'files',
+  transport: 'stdio',
+  command: 'npx',
+  args: ['-y', '@scope/server', '/srv/my data'],
+  url: null,
+  hasAuthToken: false,
+  enabled: true,
+  createdAt: 0,
+  updatedAt: 0,
+  ...more,
+})
+
+test('changing an app sends only what was changed', () => {
+  const server = app()
+  const change = (more: Partial<ReturnType<typeof appDraft>>, taken: string[] = []) =>
+    appChanges(server, { ...appDraft(server), ...more }, taken)
+  expect(change({})).toEqual({ problems: {}, body: {} })
+  expect(change({ name: ' docs ' }).body).toEqual({ name: 'docs' })
+  expect(change({ args: '-y @scope/server' }).body).toEqual({ args: ['-y', '@scope/server'] })
+  expect(change({ name: 'mail' }, ['mail'])).toEqual({
+    problems: { name: 'Another app has this name.' },
+    body: null,
+  })
+  expect(change({ command: ' ' })).toEqual({
+    problems: { command: 'It needs a command.' },
+    body: null,
+  })
+})
+
+test('the token of an app at an address is replaced, removed or kept', () => {
+  const server = app({
+    transport: 'http',
+    command: null,
+    args: [],
+    url: 'https://mcp.example.com/mcp',
+    hasAuthToken: true,
+  })
+  const change = (more: Partial<ReturnType<typeof appDraft>>) =>
+    appChanges(server, { ...appDraft(server), ...more }, []).body
+  expect(change({ token: 'new' })).toEqual({ authToken: 'new' })
+  expect(change({ removeToken: true })).toEqual({ authToken: null })
+  expect(change({ url: 'https://mcp.example.com/v2' })).toEqual({
+    url: 'https://mcp.example.com/v2',
+  })
+  expect(change({ url: 'nothing' })).toBeNull()
 })

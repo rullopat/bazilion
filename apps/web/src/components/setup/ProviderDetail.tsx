@@ -1,46 +1,42 @@
 import type {
-  ChatModelEntry,
-  ImageRouteEntry,
+  MediaAbility,
+  ModelsResponse,
   OtherModel,
   ProviderCatalogResponse,
   ProviderConfigEntry,
   SetProviderModelsResponse,
   TestProviderResponse,
 } from '@bazilion/api-types'
-import { Check, ChevronRight } from 'lucide-react'
+import { Link } from '@tanstack/react-router'
+import { Boxes, Check, KeyRound, MessageSquare, SlidersHorizontal, Trash2 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { andList, MEDIA, MEDIA_ORDER, routeUse } from '../../lib/abilities'
 import { api, errorMessage } from '../../lib/api'
-import { ago, modelName, usedByLine } from '../../lib/model-facts'
+import { ago, modelName } from '../../lib/model-facts'
 import { Button } from '../Button'
 import { ConfirmDialog } from '../ConfirmDialog'
-import { Dialog } from '../Dialog'
 import { FieldRow } from '../FieldRow'
-import { Switch, Waiting } from '../ui/parts'
+import { SwitchRow } from '../ui/form'
+import { CardBody, CardList, Chip, ListRow, SetupCard, Waiting } from '../ui/parts'
+import { ChatModels } from './ChatModels'
 import { FailureBox } from './provider-parts'
 
-const HEADING = 'm-0 font-body text-xs font-bold uppercase tracking-[0.08em] text-muted-foreground'
-
 /**
- * One provider: whether it answers, its credentials, its models in Chat, and the rarer settings.
- * Every change here reloads the page behind it.
+ * One provider: whether it answers, its credentials, its models in Chat, what else it is used for,
+ * and the rarer settings. Every change here reloads the page.
  */
-export function ProviderSheet({
+export function ProviderDetail({
   provider,
-  chat,
-  imageRoutes,
-  imageSelected,
-  onClose,
+  models,
+  onGone,
   onChanged,
   onPickModels,
   onReconnect,
 }: {
   provider: ProviderConfigEntry
-  /** Its models in Chat. */
-  chat: ChatModelEntry[]
-  /** The image routes its account serves. */
-  imageRoutes: ImageRouteEntry[]
-  imageSelected: string
-  onClose: () => void
+  models: ModelsResponse
+  /** It was disconnected: back to the list. */
+  onGone: () => void
   onChanged: () => Promise<void>
   onPickModels: () => void
   /** Open the connect form for it: a new key or address is tested before it replaces the old. */
@@ -49,7 +45,6 @@ export function ProviderSheet({
   const now = useMemo(() => Date.now(), [])
   const [busy, setBusy] = useState<'test' | 'switch' | 'signin' | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const [showMore, setShowMore] = useState(false)
   const [confirmDisconnect, setConfirmDisconnect] = useState(false)
   // A local server's list, read when Refresh is pressed: what it has that Chat has not, and the
   // models in Chat it no longer has.
@@ -66,8 +61,14 @@ export function ProviderSheet({
   const signin = provider.connect === 'signin'
   const mainFields = provider.fields.filter((field) => !field.advanced)
   const advancedFields = provider.fields.filter((field) => field.advanced)
+  // Its models in Chat, the same list while Chat is the same: a test running draws none of them.
+  const chat = useMemo(
+    () => models.chat.filter((model) => model.provider === provider.id),
+    [models.chat, provider.id],
+  )
   const agents = chat.reduce((sum, model) => sum + model.usedBy.agents, 0)
-  const drawing = imageRoutes.find((route) => route.id === imageSelected)
+  const media = mediaUses(models, provider.id)
+  const stops = media.filter((entry) => entry.used).map((entry) => MEDIA[entry.ability].name)
 
   async function run(kind: 'test' | 'switch' | 'signin', work: () => Promise<unknown>) {
     setBusy(kind)
@@ -120,7 +121,7 @@ export function ProviderSheet({
   async function disconnect() {
     await api<SetProviderModelsResponse>(path, { method: 'DELETE' })
     await onChanged()
-    onClose()
+    onGone()
   }
 
   const canTest = provider.models.length > 0
@@ -134,34 +135,8 @@ export function ProviderSheet({
     </Button>
   )
 
-  // Its models in Chat, looked up once by id and drawn when they change: not at each render of the
-  // sheet (a section opened, a test running).
-  const modelRows = useMemo(() => {
-    const byId = new Map(chat.map((entry) => [entry.id, entry]))
-    return provider.models.map((id) => {
-      const model = byId.get(id)
-      return (
-        <li key={id} className="flex flex-wrap items-center gap-x-3 px-3 py-2.5 text-sm">
-          <span className="min-w-0 flex-1 basis-40 font-semibold text-foreground">
-            {model ? modelName(model) : id}
-          </span>
-          {unlisted.has(id) && <span className="text-warning">No longer listed by the server</span>}
-          <span className="text-muted-foreground">
-            {model ? usedByLine(model.usedBy) : 'Out of Chat while this is turned off'}
-          </span>
-        </li>
-      )
-    })
-  }, [chat, provider.models, unlisted])
-
   return (
-    <Dialog
-      title={provider.displayName}
-      description={provider.hint}
-      onClose={onClose}
-      busy={busy === 'signin'}
-      className="top-[4dvh] max-h-[92dvh] max-w-2xl translate-y-0 content-start gap-5"
-    >
+    <>
       {busy === 'test' ? (
         <div className="rounded-2xl border border-border bg-muted/40 p-4">
           <Waiting>Asking for a short reply…</Waiting>
@@ -265,191 +240,209 @@ export function ProviderSheet({
         </p>
       )}
 
-      <section aria-label="Credentials">
-        <h3 className={HEADING}>
-          {signin ? 'Sign-in' : provider.connect === 'local' ? 'Address' : 'Credentials'}
-        </h3>
-        <div className="mt-2 flex flex-wrap items-center gap-3">
-          <div className="min-w-0 flex-1 basis-56 text-sm">
-            {signin ? (
-              provider.configured ? (
-                <>
-                  Signed in with your ChatGPT account
-                  {provider.account && (
-                    <span className="text-muted-foreground"> ({provider.account})</span>
-                  )}
-                  . Bazilion renews the sign-in by itself.
-                </>
+      <SetupCard
+        labelledBy="account-credentials"
+        icon={<KeyRound className="size-5" />}
+        title={signin ? 'Sign-in' : provider.connect === 'local' ? 'Address' : 'Key'}
+        description={
+          signin
+            ? 'With your own ChatGPT plan.'
+            : provider.connect === 'local'
+              ? 'Where the model server answers.'
+              : 'Stored encrypted, and used for everything this account does.'
+        }
+      >
+        <CardBody>
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="min-w-0 flex-1 basis-56 text-sm">
+              {signin ? (
+                provider.configured ? (
+                  <>
+                    Signed in with your ChatGPT account
+                    {provider.account && (
+                      <span className="text-muted-foreground"> ({provider.account})</span>
+                    )}
+                    . Bazilion renews the sign-in by itself.
+                  </>
+                ) : (
+                  'Not signed in.'
+                )
+              ) : mainFields.length === 0 ? (
+                <span className="text-muted-foreground">
+                  {provider.configured
+                    ? 'Read from the environment of the machine Bazilion runs on.'
+                    : 'Not found in the environment of the machine Bazilion runs on.'}
+                </span>
               ) : (
-                'Not signed in.'
-              )
-            ) : mainFields.length === 0 ? (
-              <span className="text-muted-foreground">
-                {provider.configured
-                  ? 'Read from the environment of the machine Bazilion runs on.'
-                  : 'Not found in the environment of the machine Bazilion runs on.'}
-              </span>
-            ) : (
-              <dl className="m-0 grid gap-1">
-                {mainFields.map((field) => (
-                  <div key={field.envVar} className="flex flex-wrap gap-x-2">
-                    <dt className="text-muted-foreground">{field.label}</dt>
-                    <dd className="m-0 min-w-0 break-all font-mono text-[0.85em]">
-                      {field.kind === 'secret'
-                        ? field.set
-                          ? `${field.preview ?? 'saved'}, stored encrypted`
-                          : 'not saved'
-                        : field.value || (provider.address ?? 'not set')}
-                    </dd>
-                  </div>
-                ))}
-              </dl>
-            )}
-          </div>
-          {signin ? (
-            <Button variant="ghost" disabled={busy !== null} onClick={() => void signIn()}>
-              {provider.configured ? 'Sign in again' : 'Sign in with ChatGPT'}
-            </Button>
-          ) : (
-            mainFields.length > 0 && (
-              <Button variant="ghost" disabled={busy !== null} onClick={onReconnect}>
-                {provider.connect === 'local'
-                  ? 'Change the address'
-                  : mainFields.some((field) => field.kind === 'secret' && !field.set)
-                    ? 'Add the key'
-                    : 'Replace the key'}
+                <dl className="m-0 grid gap-1">
+                  {mainFields.map((field) => (
+                    <div key={field.envVar} className="flex flex-wrap gap-x-2">
+                      <dt className="text-muted-foreground">{field.label}</dt>
+                      <dd className="m-0 min-w-0 break-all font-mono text-[0.85em]">
+                        {field.kind === 'secret'
+                          ? field.set
+                            ? `${field.preview ?? 'saved'}, stored encrypted`
+                            : 'not saved'
+                          : field.value || (provider.address ?? 'not set')}
+                      </dd>
+                    </div>
+                  ))}
+                </dl>
+              )}
+            </div>
+            {signin ? (
+              <Button variant="ghost" disabled={busy !== null} onClick={() => void signIn()}>
+                {provider.configured ? 'Sign in again' : 'Sign in with ChatGPT'}
               </Button>
-            )
-          )}
-        </div>
-      </section>
-
-      {provider.media ? (
-        <section aria-label="What it is used for">
-          <h3 className={HEADING}>What it is used for</h3>
-          <p className="m-0 mt-2 text-sm text-muted-foreground">
-            {provider.displayName} has no chat models. Its key serves the Speech, Music and sound
-            and Transcription cards above, when one of its models is chosen there.
-          </p>
-        </section>
-      ) : (
-        <section aria-label="Its models in Chat">
-          <div className="flex items-center gap-3">
-            <h3 className={`${HEADING} flex-1`}>Its models in Chat</h3>
-            {provider.connect === 'local' && (
-              <button
-                type="button"
-                disabled={listing?.state === 'reading'}
-                onClick={() => void refresh()}
-                className="text-sm font-semibold text-primary disabled:text-muted-foreground"
-              >
-                {listing?.state === 'reading' ? 'Reading…' : 'Refresh'}
-              </button>
+            ) : (
+              mainFields.length > 0 && (
+                <Button variant="ghost" disabled={busy !== null} onClick={onReconnect}>
+                  {provider.connect === 'local'
+                    ? 'Change the address'
+                    : mainFields.some((field) => field.kind === 'secret' && !field.set)
+                      ? 'Add the key'
+                      : 'Replace the key'}
+                </Button>
+              )
             )}
-            <button
-              type="button"
-              onClick={onPickModels}
-              className="text-sm font-semibold text-primary"
-            >
-              Choose models
-            </button>
           </div>
-          <ul className="m-0 mt-2 list-none divide-y divide-border overflow-hidden rounded-xl border border-border p-0">
-            {provider.models.length === 0 && (
-              <li className="px-3 py-2.5 text-sm text-muted-foreground">
-                None of its models is in Chat.
-              </li>
-            )}
-            {modelRows}
-          </ul>
-          {listing?.state === 'failed' && (
-            <p role="alert" className="m-0 mt-2 text-sm text-danger">
-              {listing.error}
-            </p>
+        </CardBody>
+      </SetupCard>
+
+      {provider.gives.includes('chat') && (
+        <SetupCard
+          labelledBy="account-models"
+          icon={<MessageSquare className="size-5" />}
+          title="Chat models"
+          description="The models your Agents can think with, and who runs on each."
+          action={
+            provider.enabled && (
+              <div className="flex flex-wrap gap-2">
+                {provider.connect === 'local' && (
+                  <Button
+                    variant="ghost"
+                    disabled={listing?.state === 'reading'}
+                    onClick={() => void refresh()}
+                  >
+                    {listing?.state === 'reading' ? 'Reading…' : 'Refresh'}
+                  </Button>
+                )}
+                <Button variant="ghost" onClick={onPickModels}>
+                  Choose models
+                </Button>
+              </div>
+            )
+          }
+        >
+          <ChatModels provider={provider} models={chat} unlisted={unlisted} onChanged={onChanged} />
+          {listing && listing.state !== 'reading' && (
+            <CardBody className="gap-2">
+              {listing?.state === 'failed' && (
+                <p role="alert" className="m-0 text-sm text-danger">
+                  {listing.error}
+                </p>
+              )}
+              {listed?.listError && (
+                <p role="status" className="m-0 text-sm text-warning">
+                  Nothing answers at its address: {listed.listError}. Start {provider.displayName}{' '}
+                  and switch its server on.
+                </p>
+              )}
+              {listed && !listed.listError && (
+                <p role="status" className="m-0 text-sm text-muted-foreground">
+                  {notInChat.length === 0
+                    ? 'Everything the server lists is in Chat.'
+                    : `The server also lists ${notInChat.length === 1 ? '1 model' : `${notInChat.length} models`} that ${notInChat.length === 1 ? 'is' : 'are'} not in Chat: ${notInChat.map((model) => modelName(model)).join(', ')}. Choose models to add ${notInChat.length === 1 ? 'it' : 'them'}.`}
+                </p>
+              )}
+              {listed && !listed.listError && listed.others && listed.others.length > 0 && (
+                <p className="m-0 text-sm text-muted-foreground">{othersLine(listed.others)}</p>
+              )}
+            </CardBody>
           )}
-          {listed?.listError && (
-            <p role="status" className="m-0 mt-2 text-sm text-warning">
-              Nothing answers at its address: {listed.listError}. Start {provider.displayName} and
-              switch its server on.
-            </p>
-          )}
-          {listed && !listed.listError && (
-            <p role="status" className="m-0 mt-2 text-sm text-muted-foreground">
-              {notInChat.length === 0
-                ? 'Everything the server lists is in Chat.'
-                : `The server also lists ${notInChat.length === 1 ? '1 model' : `${notInChat.length} models`} that ${notInChat.length === 1 ? 'is' : 'are'} not in Chat: ${notInChat.map((model) => modelName(model)).join(', ')}. Choose models to add ${notInChat.length === 1 ? 'it' : 'them'}.`}
-            </p>
-          )}
-          {listed && !listed.listError && listed.others && listed.others.length > 0 && (
-            <p className="m-0 mt-2 text-sm text-muted-foreground">{othersLine(listed.others)}</p>
-          )}
-          {imageRoutes.length > 0 && (
-            <p className="m-0 mt-2 text-sm text-muted-foreground">
-              {drawing
-                ? `Images are drawn by ${drawing.model} through this provider.`
-                : `Can also draw images: ${[...new Set(imageRoutes.map((route) => route.model))].join(', ')}.`}
-            </p>
-          )}
-        </section>
+        </SetupCard>
       )}
 
-      <section aria-label="More settings">
-        <button
-          type="button"
-          aria-expanded={showMore}
-          onClick={() => setShowMore((open) => !open)}
-          className="flex items-center gap-1.5 text-sm font-semibold text-foreground"
+      {media.length > 0 && (
+        <SetupCard
+          labelledBy="account-media"
+          icon={<Boxes className="size-5" />}
+          title={provider.media ? 'What it is used for' : 'What it is also used for'}
+          description="Each is chosen on the ability’s own page."
         >
-          <ChevronRight
-            className={`size-4 text-muted-foreground transition-transform ${showMore ? 'rotate-90' : ''}`}
-            aria-hidden="true"
-          />
-          More settings
-        </button>
-        {showMore && (
-          <div className="mt-2 grid gap-3 rounded-xl border border-border bg-muted/40 p-4">
-            <div className="flex items-center gap-3">
-              <div className="min-w-0 flex-1 text-sm">
-                <div className="font-semibold text-foreground">Agents may use this provider</div>
-                <div className="text-muted-foreground">
-                  Turn off to pause it without removing what is saved.
-                </div>
-              </div>
-              <Switch
-                checked={provider.enabled}
-                label="Agents may use this provider"
-                disabled={busy !== null || (!provider.enabled && !provider.configured)}
-                onChange={(enabled) => void setEnabled(enabled)}
+          <CardList>
+            {media.map(({ ability, names, use, used }) => (
+              <ListRow
+                key={ability}
+                inline
+                title={MEDIA[ability].name}
+                chip={used && <Chip tone="success">In use</Chip>}
+                meta={
+                  <>
+                    <span>{names}</span>
+                    <span>{use}</span>
+                  </>
+                }
+                actions={
+                  <Link
+                    to="/config"
+                    search={{ open: ability }}
+                    className="ghost-btn no-underline"
+                    aria-label={`Open ${MEDIA[ability].name}`}
+                  >
+                    Open
+                  </Link>
+                }
               />
-            </div>
-            {advancedFields.map((field) => (
-              <FieldRow key={field.envVar} field={field} />
             ))}
-            {provider.fields.length > 0 && (
-              <p className="m-0 text-xs text-muted-foreground">
-                Setting names, for <code>bazilion config set</code> and the daemon’s environment:{' '}
-                {provider.fields.map((field) => field.envVar).join(', ')}. A value set in the
-                environment wins over the one saved here.
-              </p>
-            )}
-          </div>
-        )}
-      </section>
+          </CardList>
+        </SetupCard>
+      )}
 
-      <section aria-label="Disconnect" className="border-t border-frost pt-4">
-        <Button
-          variant="danger"
-          disabled={busy !== null}
-          onClick={() => setConfirmDisconnect(true)}
-        >
-          Disconnect {provider.displayName}
-        </Button>
-        <p className="m-0 mt-2 text-sm text-muted-foreground">
-          Removes{' '}
-          {signin ? 'the sign-in' : provider.connect === 'local' ? 'the address' : 'the key'}, its
-          models from Chat and its test.
-        </p>
-      </section>
+      <SetupCard
+        labelledBy="account-settings"
+        icon={<SlidersHorizontal className="size-5" />}
+        title="Settings"
+        description="Pause it, or change what is rarely changed."
+      >
+        <CardBody>
+          <SwitchRow
+            label="Agents may use this provider"
+            description="Turn off to pause it without removing what is saved."
+            checked={provider.enabled}
+            disabled={busy !== null || (!provider.enabled && !provider.configured)}
+            onChange={(enabled) => void setEnabled(enabled)}
+          />
+          {advancedFields.map((field) => (
+            <FieldRow key={field.envVar} field={field} />
+          ))}
+          {provider.fields.length > 0 && (
+            <p className="m-0 text-xs text-muted-foreground">
+              Setting names, for <code>bazilion config set</code> and the daemon’s environment:{' '}
+              {provider.fields.map((field) => field.envVar).join(', ')}. A value set in the
+              environment wins over the one saved here.
+            </p>
+          )}
+        </CardBody>
+      </SetupCard>
+
+      <SetupCard
+        labelledBy="account-delete"
+        icon={<Trash2 className="size-5" />}
+        title={`Disconnect ${provider.displayName}`}
+        description={`Removes ${
+          signin ? 'the sign-in' : provider.connect === 'local' ? 'the address' : 'the key'
+        }, its models from Chat and its test.`}
+        action={
+          <Button
+            variant="danger"
+            disabled={busy !== null}
+            onClick={() => setConfirmDisconnect(true)}
+          >
+            Disconnect
+          </Button>
+        }
+      />
 
       <ConfirmDialog
         open={confirmDisconnect}
@@ -473,16 +466,43 @@ export function ProviderSheet({
                 themselves.
               </p>
             )}
-            {drawing && (
-              <p className="m-0 mt-2">Image generation stops until another route is chosen.</p>
+            {stops.length > 0 && (
+              <p className="m-0 mt-2">
+                {andList(stops)} {stops.length === 1 ? 'uses' : 'use'} it too, and{' '}
+                {stops.length === 1 ? 'stops' : 'stop'} until another model is chosen, unless a
+                fallback steps in.
+              </p>
             )}
           </>
         }
         confirmLabel={`Disconnect ${provider.displayName}`}
         onConfirm={disconnect}
       />
-    </Dialog>
+    </>
   )
+}
+
+/** The media abilities an account does or could do, with its models and what each is used for. */
+function mediaUses(
+  models: ModelsResponse,
+  provider: string,
+): { ability: MediaAbility; names: string; use: string; used: boolean }[] {
+  return MEDIA_ORDER.flatMap((ability) => {
+    const entry = models[ability]
+    const routes = entry.routes.filter((route) => route.provider === provider)
+    if (routes.length === 0) return []
+    const uses = routes
+      .map((route) => routeUse(entry, route.id))
+      .filter((use) => use !== 'Not used yet')
+    return [
+      {
+        ability,
+        names: routes.map((route) => route.model).join(', '),
+        use: uses.length > 0 ? uses.join(' · ') : 'Not used yet',
+        used: uses.length > 0,
+      },
+    ]
+  })
 }
 
 /** Where a server's models that are not for chat are chosen: "image under Images, …". */
@@ -492,7 +512,7 @@ const OTHER_PLACE: Record<OtherModel['kind'], string | null> = {
   audio: 'Music and sound',
   speech: 'Speech',
   transcription: 'Transcription',
-  embeddings: 'Memory search, on the Tools page',
+  embeddings: 'Memory search',
   reranking: null,
 }
 

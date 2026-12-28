@@ -11,11 +11,14 @@ export function SectionTabs({
   label,
   base,
   tabs,
+  marked,
   children,
 }: {
   label: string
   base: string
   tabs: readonly (readonly [suffix: string, label: string])[]
+  /** A tab with something on it that needs the operator, by its suffix, and what that is. */
+  marked?: { suffix: string; what: string } | null
   children?: ReactNode
 }) {
   const pathname = useRouterState({ select: (state) => state.location.pathname })
@@ -43,6 +46,12 @@ export function SectionTabs({
             }}
           >
             {text}
+            {marked?.suffix === suffix && (
+              <>
+                <span aria-hidden="true" className="ml-1.5 size-2 rounded-full bg-warning" />
+                <span className="sr-only">, {marked.what}</span>
+              </>
+            )}
           </Link>
         )
       })}
@@ -62,11 +71,8 @@ export const MANAGE_TABS = [
 ] as const
 
 export const CONFIG_TABS = [
-  ['', 'Models'],
-  ['/about-you', 'About you'],
-  ['/tools', 'Tools'],
-  ['/mcp', 'MCP'],
-  ['/telegram', 'Telegram'],
-  ['/access', 'Access'],
+  ['', 'What Agents can do'],
+  ['/accounts', 'Accounts and apps'],
+  ['/you', 'You and your devices'],
   ['/system', 'System'],
 ] as const

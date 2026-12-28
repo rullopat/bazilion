@@ -1,4 +1,4 @@
-// `bazilion speech` (BAZ-096): the voices of the speech model chosen under Setup → Models (choose
+// `bazilion speech` (BAZ-096): the voices of the speech model chosen under Setup → What Agents can do (choose
 // one with `bazilion config set BAZILION_SPEECH_VOICE <id>`), and text read out into a file.
 
 import { existsSync, writeFileSync } from 'node:fs'

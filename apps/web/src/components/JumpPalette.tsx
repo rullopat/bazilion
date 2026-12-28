@@ -87,7 +87,7 @@ const PAGES: Array<[label: string, hint: string, path: string]> = [
   ['Team templates', 'Rosters that spawn a whole Team', '/templates/teams'],
   ['Skills', 'Import, review and remove prompt skills', '/skills'],
   ['Usage', 'Tokens and money spent, per Team, Agent, model and day', '/usage'],
-  ['Setup', 'Models, tools, MCP, Telegram, access, system', '/config'],
+  ['Setup', 'Abilities, accounts, apps, Telegram, devices, system', '/config'],
 ]
 
 /** How many Agents' conversations are looked at for "Recent conversations", and how many shown. */

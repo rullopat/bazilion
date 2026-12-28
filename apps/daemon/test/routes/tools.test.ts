@@ -348,7 +348,7 @@ test('a value stored before values were checked is flagged when the daemon canno
   const commands = await tool('commands')
   expect(commands.state).toEqual({ label: 'Not usable', tone: 'warning' })
   expect(commands.note).toContain('BAZILION_BASH_APPROVAL')
-  expect(commands.note).toContain('Save this card to replace it.')
+  expect(commands.note).toContain('Save the choice again to replace it.')
   expect(field(commands, 'BAZILION_BASH_APPROVAL')).toMatchObject({
     effective: 'off',
     unusable: true,

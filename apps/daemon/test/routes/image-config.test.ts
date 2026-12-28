@@ -27,7 +27,7 @@ const set = (key: string, value: string) =>
   })
 async function card() {
   const body = (await (await configRouter.request('/tools')).json()) as ToolsResponse
-  // A model function: chosen on the Models page, so the Tools page does not list it.
+  // A model function: chosen among the abilities, so the tools do not list it.
   expect(body.tools.map((tool) => tool.id)).not.toContain('image-generation')
   const service = body.functions.find((service) => service.id === 'image-generation')
   if (!service) throw new Error('Missing image service')

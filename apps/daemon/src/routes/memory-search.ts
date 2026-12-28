@@ -1,4 +1,4 @@
-// /api/config/memory-search: how Team memory is searched (Setup → Tools → Memory search), and the
+// /api/config/memory-search: how Team memory is searched (Setup → What Agents can do → Memory search), and the
 // downloads of the models that search by meaning runs on.
 
 import type { MemorySearchStatus } from '@bazilion/api-types'

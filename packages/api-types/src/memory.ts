@@ -43,7 +43,7 @@ export interface DescribeMemoryFolderRequest {
  */
 export type MemoryWhere = Record<string, string | number | boolean | (string | number | boolean)[]>
 
-/** How a Team's notes are searched (Setup → Tools → Memory search). */
+/** How a Team's notes are searched (Setup → What Agents can do → Memory search). */
 export type MemorySearchMethod = 'keywords' | 'meaning' | 'reranked'
 
 /** One of the models search by meaning runs on: embedding, reranking, query expansion. */

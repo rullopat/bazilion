@@ -48,6 +48,8 @@ function actionLabel(item: AttentionItem): string {
       return 'Answer'
     case 'command_approval':
       return 'Decide'
+    case 'app_signed_out':
+      return 'Sign in'
     default:
       return 'Open'
   }

@@ -369,8 +369,7 @@ async function workspacePictures(main: Session, ids: DemoIds): Promise<void> {
   await main.go('/templates/agents/writer', 1200)
   await settle()
   await shoot(page, 'agent-template', { x: 0, y: 0, width: 1440, height: 1440 })
-  await main.go('/config/mcp', 1200)
-  await settle()
+  await main.go('/config/accounts?add=new', 1200)
   await shoot(page, 'common-connections', { x: 0, y: 0, width: 1440, height: 900 })
 }
 
@@ -416,8 +415,8 @@ function seedSignIn(home: string): void {
 }
 
 /**
- * Setup: the first run, the connect form and its end, Models, Tools with the extension's card,
- * Access and the model menu.
+ * Setup: the first run, the connect form and its end, What Agents can do, an ability, Accounts and
+ * apps, the extension's card, the address for other devices and the model menu.
  */
 async function setupPictures(browser: Browser): Promise<void> {
   const model = await startModelServer([], {
@@ -548,12 +547,13 @@ async function setupPictures(browser: Browser): Promise<void> {
       await shoot(page.page, name)
       await page.close()
     }
-    await tall('/config', 'models', 1620)
-    await tall('/config/tools', 'tools', 1710)
-    // Bazilion's extension for Chrome, under the Browser card: not connected yet, with its steps.
+    await tall('/config', 'abilities', 1260)
+    await tall('/config?open=images', 'ability', 1620)
+    await tall('/config/accounts', 'accounts', 960)
+    // Bazilion's extension for Chrome, on Browser's page: not connected yet, with its steps.
     if (wanted('chrome-extension')) {
       const tools = await session(browser, instance, { height: 3600 })
-      await tools.go('/config/tools', 1200)
+      await tools.go('/config?open=browser', 1200)
       await tools.page
         .locator('section[aria-labelledby=chrome-extension]')
         .getByRole('button', { name: 'Copy the folder' })
@@ -563,7 +563,7 @@ async function setupPictures(browser: Browser): Promise<void> {
       await tools.close()
     }
 
-    // Setup → Access once a phone reaches this computer, cut to the card with the address
+    // Setup → You and your devices once a phone reaches this computer, cut to the card with the address
     // Tailscale Serve printed (made up); then, on the phone, the menu that turns notifications on.
     // The card's command is this computer's: the app's path on a Mac with Tailscale's app.
     if (wanted('access') || wanted('phone-notify')) {
@@ -572,7 +572,7 @@ async function setupPictures(browser: Browser): Promise<void> {
         body: { value: 'https://studio.tail4f2a9c.ts.net' },
       })
       const access = await session(browser, instance, { height: 2400 })
-      await access.go('/config/access', 1200)
+      await access.go('/config/you?open=other-devices', 1200)
       // The web UI's usual address, not the scratch instance's free port.
       const scratch = JSON.stringify(new URL(instance.web).host)
       await access.page.evaluate(`{

@@ -408,17 +408,42 @@ function pages(): string[] {
     `/templates/agents/from/${ids.mira}`,
     '/templates/teams',
     '/templates/teams/from/launch',
-    '/config',
-    '/config/about-you',
-    '/config/tools',
-    '/config/mcp',
-    '/config/telegram',
-    '/config/access',
-    '/config/system',
+    ...SETUP_PAGES,
     '/usage',
     `/usage?days=7&agent=${ids.mira}`,
   ]
 }
+
+/** Setup: its four pages, and what opens on each. */
+const SETUP_PAGES = [
+  '/config',
+  ...[
+    'chat',
+    'web-search',
+    'web-pages',
+    'browser',
+    'commands',
+    'memory-search',
+    'images',
+    'video',
+    'audio',
+    'transcription',
+    'speech',
+  ].map((open) => `/config?open=${open}`),
+  '/config/accounts',
+  '/config/accounts?open=lmstudio',
+  '/config/accounts?add=new',
+  '/config/accounts?add=app',
+  '/config/accounts?add=microsoft365',
+  '/config/accounts?add=brave',
+  '/config/accounts?pick=true',
+  '/config/you',
+  ...['about-you', 'telegram', 'notifications', 'other-devices', 'signed-in'].map(
+    (open) => `/config/you?open=${open}`,
+  ),
+  '/config/system',
+  ...['version', 'health', 'backup', 'developer'].map((open) => `/config/system?open=${open}`),
+]
 
 test('every page renders without errors', async () => {
   const session = await open()
@@ -709,7 +734,7 @@ test('the keyboard reaches the controls of the main pages, and each shows it has
   const unmarked: string[] = []
   const left: string[] = []
   const paths = ['/', `/?agent=${ids.mira}`, '/usage', '/attention', '/agents', '/config']
-  for (const path of [...paths, '/config/about-you']) {
+  for (const path of [...paths, '/config/you?open=about-you']) {
     await session.go(path)
     await session.page.locator('body').click({ position: { x: 1, y: 1 } })
     const seen = new Set<string>()
@@ -734,7 +759,7 @@ test('the keyboard reaches the controls of the main pages, and each shows it has
   }
   expect(unmarked).toEqual([])
   // About you's text was reached, and left.
-  expect(left.filter((entry) => entry.startsWith('/config/about-you: '))).toHaveLength(1)
+  expect(left.filter((entry) => entry.startsWith('/config/you?open=about-you: '))).toHaveLength(1)
   expect(session.problems).toEqual([])
 })
 
@@ -914,7 +939,7 @@ test('notifications are turned on and off from the session menu; without a push 
   await page.keyboard.press('Escape')
 
   // The card says how this device is notified, and that the rest was asked for in vain.
-  await session.go('/config/access')
+  await session.go('/config/you?open=notifications')
   const card = page.getByRole('region', { name: 'Notifications on your devices' })
   await pw(card).toContainText('while a Bazilion tab is open')
   await card.getByRole('button', { name: 'Also while Bazilion is closed' }).click()
@@ -984,7 +1009,7 @@ test('a device is notified while Bazilion is closed: it subscribes, is listed an
   const present = page.waitForResponse(
     (response) => response.url().endsWith('/api/presence') && response.status() === 200,
   )
-  await session.go('/config/access', 2_000)
+  await session.go('/config/you?open=notifications', 2_000)
   await present
   expect(said).toEqual(['{"focused":true}'])
   const card = page.getByRole('region', { name: 'Notifications on your devices' })
@@ -1002,7 +1027,7 @@ test('a device is notified while Bazilion is closed: it subscribes, is listed an
   expect(await accessibilityProblems(page, 'a device that is notified')).toEqual([])
 
   // Loaded again, the browser is still the device it was: one row, not two.
-  await session.go('/config/access')
+  await session.go('/config/you?open=notifications')
   await pw(card.getByRole('listitem')).toHaveCount(1)
 
   // What the service worker does with a push: the notification, with where a tap leads. Read
@@ -1040,14 +1065,14 @@ test('a device is notified while Bazilion is closed: it subscribes, is listed an
   await push('not a message')
   await push(JSON.stringify({ title: 'Slashes', url: '//elsewhere.example/x' }))
   await push(JSON.stringify({ title: 'Backslash', url: '/\\elsewhere.example/x' }))
-  await push(JSON.stringify({ title: 'Path', url: '/config/access?x=1#top' }))
+  await push(JSON.stringify({ title: 'Path', url: '/config/you?x=1#top' }))
   await pw.poll(shown).toEqual([
     { ...question, renotify: true },
     { title: 'Bazilion', body: '', url: '/' },
     { title: 'Bazilion', body: '', url: '/' },
     { title: 'Slashes', body: '', url: '/' },
     { title: 'Backslash', body: '', url: '/' },
-    { title: 'Path', body: '', url: '/config/access?x=1#top' },
+    { title: 'Path', body: '', url: '/config/you?x=1#top' },
   ])
   await cdp.detach()
 
@@ -2148,7 +2173,7 @@ test('a page loaded after an upgrade is not told to reload by a file preview the
   }
 })
 
-test('Bazilion is opened from another device at the address saved on Setup → Access, and this computer keeps its own', async () => {
+test('Bazilion is opened from another device at the address saved in Setup, and this computer keeps its own', async () => {
   const gateway = await startGateway(instance.web)
   const device = await browser.newContext({ ignoreHTTPSErrors: true })
   const before = (await instance.api<{ text: string }>('/api/about-you')).text
@@ -2158,12 +2183,12 @@ test('Bazilion is opened from another device at the address saved on Setup → A
     const refused = await lost.goto(`${gateway.origin}/`)
     expect(refused?.status()).toBe(403)
     await pw(lost.locator('body')).toContainText('not set to answer at this address')
-    await pw(lost.locator('body')).toContainText('Setup → Access')
+    await pw(lost.locator('body')).toContainText('Setup → You and your devices')
 
     // On the computer: the card says what to run and takes the address.
     const session = await open()
     const page = session.page
-    await session.go('/config/access')
+    await session.go('/config/you?open=other-devices')
     const card = page.getByRole('region', { name: 'From other devices' })
     await pw(card).toContainText('This computer only')
     // A Mac with Tailscale's app is told the command inside it, which a shell has no name for.
@@ -2194,10 +2219,10 @@ test('Bazilion is opened from another device at the address saved on Setup → A
     for (const cookie of cookies) expect(cookie.secure, cookie.name).toBe(true)
     // It works there: a page that reads, and a change that is written (a request that carries
     // the session and its CSRF token, from that origin).
-    await phone.go('/config/access')
+    await phone.go('/config/you?open=other-devices')
     const there = phone.page.getByRole('region', { name: 'From other devices' })
     await pw(there.getByText('On', { exact: true })).toBeVisible()
-    await phone.go('/config/about-you')
+    await phone.go('/config/you?open=about-you')
     const about = phone.page.getByRole('region', { name: 'About you' })
     await about.getByLabel('About you').fill('Written from the phone.')
     await about.getByRole('button', { name: 'Save' }).click()
@@ -2670,10 +2695,13 @@ test("a Team's name opens it, its arrow folds it, and the panel's switch is the 
 
 test('a common connection asks only for what it needs and keeps its secret', async () => {
   const session = await open()
-  await session.go('/config/mcp')
-  await session.page.getByRole('button', { name: 'Connect Notion' }).click()
+  await session.go('/config/accounts')
+  await session.page.getByRole('button', { name: 'Add', exact: true }).click()
+  const all = session.page.getByRole('dialog', { name: 'Add an account or app' })
+  await all.getByRole('searchbox', { name: 'Search accounts and apps' }).fill('notion')
+  await all.getByRole('button', { name: /^Notion/ }).click()
   const dialog = session.page.getByRole('dialog', { name: 'Connect Notion' })
-  const add = dialog.getByRole('button', { name: 'Add Notion' })
+  const add = dialog.getByRole('button', { name: 'Connect Notion' })
   await pw(add).toBeDisabled()
   // Checked once it has faded in: halfway, its colours are blended with the page behind it.
   await session.page.evaluate(
@@ -2684,17 +2712,19 @@ test('a common connection asks only for what it needs and keeps its secret', asy
   )
   expect(await accessibilityProblems(session.page, 'the Connect Notion dialog')).toEqual([])
   await dialog.getByLabel('Integration secret').fill('ntn_PRIVATE_E2E_VALUE')
+  // What the app would download and run is never started here.
+  await session.page.route('**/api/mcp-servers/*/check', (route) => route.abort())
   await add.click()
   await pw(dialog).toBeHidden()
   try {
-    const servers = session.page.getByRole('region', { name: 'Servers' })
-    await pw(servers).toContainText('variables: NOTION_TOKEN')
-    await pw(servers).toContainText('asks you before tools that send or change something')
-    await pw(
-      session.page.getByRole('region', { name: 'Common connections' }).getByText('Added as notion'),
-    ).toBeVisible()
+    // Its own page, with the secret by its name alone.
+    await pw(session.page.getByRole('heading', { level: 1, name: 'notion' })).toBeVisible()
+    await pw(session.page.getByRole('region', { name: 'Keys and variables' })).toContainText(
+      'NOTION_TOKEN',
+    )
     expect(await session.page.content()).not.toContain('ntn_PRIVATE_E2E_VALUE')
-    expect(session.problems).toEqual([])
+    // The refused look was this test's own.
+    expect(session.problems.filter((problem) => !/check|ERR_FAILED/.test(problem))).toEqual([])
   } finally {
     // No later turn may start it: it would download the server.
     const { servers } = await instance.api<{ servers: Array<{ id: string }> }>('/api/mcp-servers')
@@ -2715,8 +2745,8 @@ test('a model whose server does not say its window gets one set by hand, and its
   })
   try {
     const session = await open()
-    await session.go('/config')
-    const chat = session.page.getByRole('region', { name: 'LM Studio' })
+    await session.go('/config/accounts?open=lmstudio')
+    const chat = session.page.getByRole('region', { name: 'Chat models' })
     await pw(chat).toContainText('Context window not known')
     await chat.getByRole('button', { name: 'Set the context window of unloaded-model' }).click()
     const dialog = session.page.getByRole('dialog', { name: 'Context window of unloaded-model' })
@@ -2745,7 +2775,7 @@ test('a model whose server does not say its window gets one set by hand, and its
   }
 })
 
-test("a local server's list is read again in its settings and in Chat models, and what it no longer lists is said", async () => {
+test("a local server's list is read again on its page and in Chat models, and what it no longer lists is said", async () => {
   const { providers } = await instance.api<{ providers: Array<{ id: string; models: string[] }> }>(
     '/api/config/providers',
   )
@@ -2759,21 +2789,20 @@ test("a local server's list is read again in its settings and in Chat models, an
   try {
     const session = await open()
     const { page } = session
-    await session.go('/config')
-    await page.getByRole('button', { name: 'Settings of LM Studio' }).click()
-    const sheet = page.getByRole('dialog', { name: 'LM Studio' })
+    await session.go('/config/accounts?open=lmstudio')
+    const sheet = page.getByRole('region', { name: 'Chat models' })
     await sheet.getByRole('button', { name: 'Refresh' }).click()
     await pw(sheet).toContainText(
       'The server also lists 1 model that is not in Chat: paper-writer-8b. Choose models to add it.',
     )
-    const unloaded = sheet.getByRole('listitem').filter({ hasText: 'unloaded-model' })
-    await pw(unloaded).toContainText('No longer listed by the server')
-    expect(await accessibilityProblems(page, 'a provider read again in its settings')).toEqual([])
+    const gone = sheet.getByText('No longer listed by the server')
+    await pw(gone).toHaveCount(1)
+    expect(await accessibilityProblems(page, 'a provider read again on its page')).toEqual([])
 
     // Loaded again: nothing is said about it.
     model.setModels([model.model, 'paper-writer-8b', 'unloaded-model'])
     await sheet.getByRole('button', { name: 'Refresh' }).click()
-    await pw(unloaded).not.toContainText('No longer listed by the server')
+    await pw(gone).toHaveCount(0)
 
     await sheet.getByRole('button', { name: 'Choose models' }).click()
     const picker = page.getByRole('dialog', { name: 'Chat models' })
@@ -2801,7 +2830,7 @@ test("a local server's list is read again in its settings and in Chat models, an
   }
 })
 
-test('multi-gufo’s models are offered under the setting for what they make, and its settings say where the others go', async () => {
+test('multi-gufo’s models are offered on the page of what they make, and its own page says where the others go', async () => {
   const gufo = await startGufo()
   try {
     await instance.api('/api/config/providers/multi-gufo/connect', {
@@ -2810,31 +2839,29 @@ test('multi-gufo’s models are offered under the setting for what they make, an
     })
     const session = await open()
     const { page } = session
-    await session.go('/config?ability=images')
-    const chooser = page.getByRole('dialog', { name: 'Images' })
-    const local = chooser.getByRole('radio', { name: /Runs on your multi-gufo server/ })
-    await pw(local).toBeEnabled()
-    await pw(chooser).toContainText('multi-gufo · Runs on your multi-gufo server')
-    await page.evaluate(
-      `Promise.allSettled(document.getAnimations()
-        .filter((animation) => animation.effect?.getComputedTiming().iterations !== Infinity)
-        .map((animation) => animation.finished))`,
+    await session.go('/config?open=images')
+    const card = page.getByRole('region', { name: 'For every Agent' })
+    await card.getByRole('combobox', { name: 'Default model' }).click()
+    await page.getByRole('option', { name: /qwen-image-2\.1-turbo.*multi-gufo/ }).click()
+    await pw(card).toContainText('Not saved yet')
+    await page.evaluate(ANIMATIONS_OVER)
+    expect(await accessibilityProblems(page, 'Images with a multi-gufo model')).toEqual([])
+    await card.getByRole('button', { name: 'Save' }).click()
+    await pw(card.getByRole('button', { name: 'Save' })).toBeDisabled()
+    await pw(page.getByRole('list', { name: 'Models you can choose from' })).toContainText(
+      'Runs on your multi-gufo server',
     )
-    expect(await accessibilityProblems(page, 'a chooser with a multi-gufo model')).toEqual([])
-    await local.check()
-    await chooser.getByRole('button', { name: 'Save' }).click()
-    await pw(chooser).toBeHidden()
     const { images } = await instance.api<{ images: { selected: string } }>('/api/config/models')
     expect(images.selected).toBe('multi-gufo:qwen-image-2.1-turbo')
 
-    await page.getByRole('button', { name: 'Settings of multi-gufo' }).click()
-    const sheet = page.getByRole('dialog', { name: 'multi-gufo' })
+    await session.go('/config/accounts?open=multi-gufo')
+    const sheet = page.getByRole('region', { name: 'Chat models' })
     await sheet.getByRole('button', { name: 'Refresh' }).click()
     await pw(sheet).toContainText(
       'The server also lists 1 model that is not in Chat: qwen4-35b-1m. Choose models to add it.',
     )
     await pw(sheet).toContainText(
-      'Its other models are chosen elsewhere: qwen-image-2.1-turbo under Images; qwen3-tts-customvoice under Speech; qwen3-asr under Transcription; minimax-h3 under Video; yue2-3b under Music and sound; embeddinggemma-2 under Memory search, on the Tools page. Bazilion does not use qwen3-tts-voicedesign, qwen3-reranker-0.6b.',
+      'Its other models are chosen elsewhere: qwen-image-2.1-turbo under Images; qwen3-tts-customvoice under Speech; qwen3-asr under Transcription; minimax-h3 under Video; yue2-3b under Music and sound; embeddinggemma-2 under Memory search. Bazilion does not use qwen3-tts-voicedesign, qwen3-reranker-0.6b.',
     )
     expect(session.problems).toEqual([])
   } finally {
@@ -2844,39 +2871,220 @@ test('multi-gufo’s models are offered under the setting for what they make, an
   }
 })
 
-test('an ability’s chooser connects the account a way needs and comes back with it chosen', async () => {
+test('an ability’s page connects the account a model needs and comes back with it chosen', async () => {
   const session = await open()
   const { page } = session
   try {
-    await session.go('/config?ability=audio')
-    const chooser = page.getByRole('dialog', { name: 'Music and sound' })
-    const way = chooser.getByRole('radio', { name: /ElevenLabs Music and Sound Effects/ })
-    await pw(way).toBeDisabled()
-    await chooser.getByRole('button', { name: 'Connect ElevenLabs' }).click()
+    await session.go('/config?open=audio')
+    await pw(page.getByText('None of your accounts can do this yet.')).toBeVisible()
+    await page.getByRole('link', { name: 'Connect ElevenLabs' }).click()
     // ElevenLabs has no chat model to ask: connecting saves its key and sends nothing.
     const connect = page.getByRole('dialog', { name: 'Connect ElevenLabs' })
     await connect.getByLabel(/API key/).fill('sk_not_a_real_elevenlabs_key_0000')
     await connect.getByRole('button', { name: 'Connect', exact: true }).click()
-    // Back in the chooser, with the way chosen and not yet saved.
+    // Back on the page, with the model chosen and not yet saved.
     await pw(connect).toBeHidden()
-    await pw(chooser).toBeVisible()
-    await pw(way).toBeChecked()
-    await pw(chooser.getByRole('button', { name: 'Save' })).toBeEnabled()
-    // The chooser fades in again: checked half faded, its text would be too pale.
-    await page.evaluate(
-      `Promise.allSettled(document.getAnimations()
-        .filter((animation) => animation.effect?.getComputedTiming().iterations !== Infinity)
-        .map((animation) => animation.finished))`,
-    )
-    expect(await accessibilityProblems(page, 'a chooser after connecting its account')).toEqual([])
-    // Closing it keeps the old choice: nothing was saved.
-    await chooser.getByRole('button', { name: 'Cancel' }).click()
-    await pw(chooser).toBeHidden()
+    const card = page.getByRole('region', { name: 'For every Agent' })
+    const chosen = card.getByRole('combobox', { name: 'Default model' })
+    await pw(chosen).toContainText('ElevenLabs')
+    await pw(card.getByRole('button', { name: 'Save' })).toBeEnabled()
+    await page.evaluate(ANIMATIONS_OVER)
+    expect(await accessibilityProblems(page, 'an ability after connecting its account')).toEqual([])
+    // Leaving keeps the old choice: nothing was saved.
     const { audio } = await instance.api<{ audio: { selected: string } }>('/api/config/models')
     expect(audio.selected).toBe('off')
     expect(session.problems).toEqual([])
   } finally {
     await instance.api('/api/config/providers/elevenlabs', { method: 'DELETE' })
+  }
+})
+
+test('an ability has a default and a fallback, and a template and an Agent choose their own', async () => {
+  type Models = {
+    images: {
+      selected: string
+      fallback: string
+      chosenBy: { kind: string; id: string; model: string | null; fallback: string | null }[]
+    }
+  }
+  const images = async () => (await instance.api<Models>('/api/config/models')).images
+  const { agent } = await instance.api<{ agent: { id: string } }>('/api/agents', {
+    body: { profileId: 'default', name: 'Easel', teamId: 'launch' },
+  })
+  const session = await open()
+  const { page } = session
+  const pick = async (from: Locator, name: string, option: RegExp) => {
+    await from.getByRole('combobox', { name: new RegExp(`^${name}`) }).click()
+    await page.getByRole('option', { name: option }).click()
+  }
+  try {
+    for (const [id, field] of [
+      ['openai', 'OPENAI_API_KEY'],
+      ['openrouter', 'OPENROUTER_API_KEY'],
+    ] as const)
+      await instance.api(`/api/config/providers/${id}/connect`, {
+        body: { fields: { [field]: 'sk-not-a-real-key-000000000000' }, models: [], test: false },
+      })
+    await session.go('/config?open=images')
+    const card = page.getByRole('region', { name: 'For every Agent' })
+    await pick(card, 'Default model', /^GPT Image 2 \(OpenAI\)/)
+    await pick(card, 'Fallback, when the provider refuses', /^Gemini.*OpenRouter$/)
+    await card.getByRole('button', { name: 'Save' }).click()
+    await pw(card.getByRole('button', { name: 'Save' })).toBeDisabled()
+    await pw.poll(async () => (await images()).selected).toBe('openai:gpt-image-2')
+    const behind = (await images()).fallback
+    expect(behind).toMatch(/^openrouter:/)
+
+    // The Agent, from the ability's page: another model. The row says so and comes first.
+    const who = page.getByRole('region', { name: 'Templates and Agents' })
+    await who.getByRole('searchbox').fill('Easel')
+    await who.getByRole('button', { name: 'Change the models of Easel' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Images: Easel' })
+    await pw(dialog.getByRole('combobox', { name: /^Model/ })).toContainText(
+      'GPT Image 2',
+    )
+    await pick(dialog, 'Model', /^None/)
+    await page.evaluate(ANIMATIONS_OVER)
+    expect(await accessibilityProblems(page, 'an Agent’s image model')).toEqual([])
+    await dialog.getByRole('button', { name: 'Save' }).click()
+    await pw(dialog).toBeHidden()
+    await pw(who.getByRole('list', { name: 'Agents' })).toContainText('None')
+    expect((await images()).chosenBy).toEqual([
+      expect.objectContaining({ kind: 'agent', id: agent.id, model: 'off', fallback: null }),
+    ])
+
+    // The same choice in the Agent's own tab, saved as it is made and undone.
+    await session.go(`/?agent=${agent.id}&panel=agent`)
+    const line = page.getByRole('button', { name: /^Images/ })
+    await pw(line).toContainText('None')
+    await line.click()
+    await page.getByRole('combobox', { name: 'Images: model' }).click()
+    await page.getByRole('option', { name: /^Gemini/ }).click()
+    await pw(page.getByText('Images changed. It applies from the next turn.')).toBeVisible()
+    await pw(line).toContainText('Gemini')
+    await page.evaluate(ANIMATIONS_OVER)
+    expect(await accessibilityProblems(page, 'an Agent’s abilities')).toEqual([])
+    await page.getByRole('button', { name: 'Undo' }).click()
+    await pw(line).toContainText('None')
+    await pw
+      .poll(async () => (await images()).chosenBy.map((choice) => choice.model))
+      .toEqual(['off'])
+
+    // A template: its Agents follow it, unless they chose.
+    await session.go('/templates/agents/default')
+    const settings = page.getByRole('region', { name: 'Settings' })
+    await settings.getByRole('button', { name: /^Images/ }).click()
+    await settings.getByRole('combobox', { name: 'Images: fallback' }).click()
+    await page.getByRole('option', { name: /^None/ }).click()
+    await settings.getByRole('button', { name: 'Save' }).click()
+    await pw
+      .poll(async () => (await images()).chosenBy.find((choice) => choice.kind === 'template'))
+      .toMatchObject({ id: 'default', model: null, fallback: 'off' })
+    expect(session.problems).toEqual([])
+  } finally {
+    await instance.api(`/api/agents/${agent.id}`, { method: 'DELETE' })
+    await instance.api('/api/profiles/default', {
+      method: 'PATCH',
+      body: { abilityModels: { images: { model: null, fallback: null } } },
+    })
+    for (const id of ['openai', 'openrouter'])
+      await instance.api(`/api/config/providers/${id}`, { method: 'DELETE' })
+    await instance.api('/api/config/fields', {
+      method: 'PUT',
+      body: { values: { BAZILION_IMAGE_MODEL: 'off', BAZILION_IMAGE_FALLBACK_MODEL: 'off' } },
+    })
+  }
+})
+
+test('an app that is signed out says so, is signed in from its page, renamed and deleted', async () => {
+  const folder = mkdtempSync(join(tmpdir(), 'bazilion-e2e-sign-in-'))
+  const signedIn = join(folder, 'signed-in')
+  const { server } = await instance.api<{ server: { id: string } }>('/api/mcp-servers', {
+    body: {
+      // Long enough that one of its tools goes past what models take.
+      name: 'calendar_and_mail',
+      transport: 'stdio',
+      command: process.execPath,
+      args: [
+        join(import.meta.dirname, '../apps/daemon/test/fixtures/mcp-sign-in.mjs'),
+        'code',
+        signedIn,
+      ],
+    },
+  })
+  const session = await open()
+  const { page } = session
+  try {
+    await instance.api(`/api/mcp-servers/${server.id}/check`, { body: {} })
+    // Said on every page of Setup, and at the top of the list.
+    await session.go('/config/accounts')
+    await pw(page.getByText('calendar_and_mail is signed out.')).toBeVisible()
+    await pw(page.getByRole('link', { name: /^Accounts and apps/ })).toContainText('signed out')
+    expect(await accessibilityProblems(page, 'accounts with an app signed out')).toEqual([])
+    await page.getByRole('link', { name: 'Sign in to calendar_and_mail' }).click()
+    const card = page.getByRole('region', { name: 'It is signed out' })
+    await card.getByRole('button', { name: 'Sign in' }).click()
+    await pw(card.getByRole('link', { name: 'Open the sign-in page' })).toHaveAttribute(
+      'href',
+      'https://login.example.com/device',
+    )
+    await pw(card).toContainText('K7PQ4RTM')
+    await page.evaluate(ANIMATIONS_OVER)
+    expect(await accessibilityProblems(page, 'an app being signed in')).toEqual([])
+    // The owner signs in there: the page finds out by itself.
+    writeFileSync(signedIn, '')
+    await pw(page.getByText('Signed in as you@example.com.')).toBeVisible({ timeout: 30_000 })
+    await pw(card).toHaveCount(0)
+
+    // A shorter name gives back the tool the long one lost.
+    await pw(page.getByText('Agents do not get 1 tool of it.')).toBeVisible()
+    const settings = page.getByRole('region', { name: 'Settings' })
+    await settings.getByLabel('Name').fill('cal')
+    await settings.getByRole('button', { name: 'Save' }).click()
+    await pw(page.getByRole('heading', { level: 1, name: 'cal', exact: true })).toBeVisible()
+    await pw(page.getByText('Agents do not get 1 tool of it.')).toHaveCount(0)
+    await pw(page.getByText('Agents have 4 tools of it.')).toBeVisible()
+
+    await page.getByRole('button', { name: 'Delete', exact: true }).click()
+    await page
+      .getByRole('dialog', { name: 'Delete cal?' })
+      .getByRole('button', { name: 'Delete cal' })
+      .click()
+    await pw(page).toHaveURL(/\/config\/accounts$/)
+    await pw(page.getByRole('heading', { name: 'Apps your Agents work in' })).toHaveCount(0)
+    expect((await instance.api<{ servers: unknown[] }>('/api/mcp-servers')).servers).toEqual([])
+    expect(session.problems).toEqual([])
+  } finally {
+    await instance.api(`/api/mcp-servers/${server.id}`, { method: 'DELETE' }).catch(() => {})
+    rmSync(folder, { recursive: true, force: true })
+  }
+})
+
+test('a web service is added with its key, and deleted from its own page', async () => {
+  const session = await open()
+  const { page } = session
+  try {
+    await session.go('/config/accounts?add=brave')
+    const dialog = page.getByRole('dialog', { name: 'Connect Brave Search' })
+    await dialog.getByLabel(/API key/).fill('BSA-not-a-real-key-000000')
+    await dialog.getByRole('button', { name: 'Save' }).click()
+    await pw(page.getByRole('heading', { level: 1, name: 'Brave Search' })).toBeVisible()
+    await page.getByRole('link', { name: 'Open Web search' }).click()
+    await pw(page.getByRole('region', { name: 'Settings' })).toContainText('Now: Brave.')
+    await session.go('/config/accounts?open=brave')
+    await page.getByRole('button', { name: 'Delete', exact: true }).click()
+    await page
+      .getByRole('dialog', { name: 'Delete Brave Search?' })
+      .getByRole('button', { name: 'Delete Brave Search' })
+      .click()
+    await pw(page).toHaveURL(/\/config\/accounts$/)
+    await pw(page.getByRole('heading', { name: 'Web services' })).toHaveCount(0)
+    expect(session.problems).toEqual([])
+  } finally {
+    await instance.api('/api/config/fields', {
+      method: 'PUT',
+      body: { values: { BRAVE_API_KEY: '' } },
+    })
   }
 })
 
@@ -2931,10 +3139,14 @@ test('first run connects a model, asks where commands run, and only then makes t
     try {
       for (const path of [
         '/config',
-        '/config/tools',
-        '/config/mcp',
-        '/config/telegram',
-        '/config/access',
+        '/config?open=chat',
+        '/config?open=images',
+        '/config?open=commands',
+        '/config/accounts',
+        '/config/you',
+        '/config/you?open=telegram',
+        '/config/you?open=notifications',
+        '/config/you?open=signed-in',
         '/config/system',
       ]) {
         await setup.go(path)
@@ -2945,7 +3157,7 @@ test('first run connects a model, asks where commands run, and only then makes t
       await setup.page.getByRole('button', { name: /Jump to or do anything/ }).click()
       await pw(setup.page.getByRole('option', { name: /Setup/ }).first()).toBeVisible()
       await setup.page.keyboard.press('Escape')
-      await setup.go('/config/about-you')
+      await setup.go('/config/you?open=about-you')
       const about = setup.page.getByRole('region', { name: 'About you' })
       await about.getByLabel('About you').fill('I am Lena.')
       await about.getByRole('button', { name: 'Save' }).click()
@@ -2968,7 +3180,7 @@ test('first run connects a model, asks where commands run, and only then makes t
     await pw(steps.locator('[aria-current=step]')).toContainText('Start chatting')
     await pw(page.getByText('Commands run on this computer.')).toBeVisible()
     // Working in the owner's Chrome is suggested, never asked: the extension's steps and folder,
-    // and that no Chrome is connected yet, as on Setup → Tools.
+    // and that no Chrome is connected yet, as on Browser in Setup.
     const extension = page.getByRole('region', { name: 'Bazilion’s extension for Chrome' })
     await pw(extension).toContainText('Not connected')
     await pw(extension).toContainText('chrome://extensions')
@@ -3008,25 +3220,25 @@ test('first run connects a model, asks where commands run, and only then makes t
   }
 })
 
-test('Setup → System says first which release the installation runs', async () => {
+test('Setup → System says which release the installation runs', async () => {
   const { version } = JSON.parse(
     readFileSync(join(import.meta.dirname, '../apps/cli/package.json'), 'utf8'),
   ) as { version: string }
   const session = await open()
   await session.go('/config/system')
-  const card = session.page.getByRole('region', { name: 'Version' })
-  await pw(card).toContainText(`Bazilion${version}`)
-  // It is the first card of the page.
-  await pw(session.page.locator('main section').first()).toHaveAttribute(
-    'aria-labelledby',
-    'system-version',
+  // On its line, the first of the page, and once opened.
+  const line = session.page.getByRole('main').getByRole('listitem').first()
+  await pw(line).toContainText(`Bazilion ${version}`)
+  await line.getByRole('link').click()
+  await pw(session.page.getByRole('region', { name: 'Version' })).toContainText(
+    `Bazilion${version}`,
   )
   expect(session.problems).toEqual([])
 })
 
 test('a newer release is said at the top of every page and on Setup → System', async () => {
   const session = await open()
-  await session.go('/config/system')
+  await session.go('/config/system?open=version')
   const card = session.page.getByRole('region', { name: 'Version' })
   const chip = session.page.getByRole('link', { name: 'Update: Bazilion 99.0.0 is out' })
   await pw(card).toContainText('Up to date')
@@ -3061,7 +3273,7 @@ test('a newer release is said at the top of every page and on Setup → System',
     // From any page, the notice leads to the card.
     await session.go('/agents')
     await chip.click()
-    await pw(session.page).toHaveURL(/\/config\/system#system-version$/)
+    await pw(session.page).toHaveURL(/\/config\/system\?open=version$/)
     await pw(card).toBeVisible()
   } finally {
     await instance.release(BUILT_VERSION)
@@ -3076,7 +3288,7 @@ test('a backup schedule saved on Setup → System makes the first backup at once
   const archives = join(folder, 'archives')
   const session = await open()
   try {
-    await session.go('/config/system')
+    await session.go('/config/system?open=backup')
     const card = session.page.getByRole('region', { name: 'Backup' })
     await pw(card).toContainText('On a schedule')
     // Off: nothing was made and nothing is due, and no folder is asked for yet.
@@ -3102,7 +3314,6 @@ test('a backup schedule saved on Setup → System makes the first backup at once
     expect(written[0]).toMatch(/^bazilion-scheduled-\d{4}-\d{2}-\d{2}T\d{6}Z\.tar\.gz$/)
     await pw(card).toContainText(written[0] ?? '')
     await pw(card.getByLabel('Keep')).toHaveValue('3')
-    await pw(session.page.getByRole('region', { name: 'Health' })).toContainText('Healthy')
     await session.page.evaluate(ANIMATIONS_OVER)
     expect(await accessibilityProblems(session.page, 'System, with a schedule')).toEqual([])
     expect(session.problems).toEqual([])
@@ -3138,7 +3349,7 @@ test('Update now asks first, says that Bazilion is updating, and then how it wen
     await own.release('99.0.0')
     const session = await signIn(browser, own)
     sessions.push(session)
-    await session.go('/config/system')
+    await session.go('/config/system?open=version')
     const card = session.page.getByRole('region', { name: 'Version' })
     await card.getByRole('button', { name: 'Update now' }).click()
     const question = session.page.getByRole('dialog', { name: 'Update Bazilion to 99.0.0?' })
@@ -4276,8 +4487,8 @@ test('About you is written once for every Team; a Team adds its notes, and can l
     // An Agent of another Team is told it too.
     expect(await told(ids.mira)).toBe(DEMO_ABOUT_YOU_LEARNED)
 
-    // Setup → About you shows what the Agent added, and takes your own edit.
-    await session.go('/config/about-you')
+    // About you in Setup shows what the Agent added, and takes your own edit.
+    await session.go('/config/you?open=about-you')
     const about = page.getByRole('region', { name: 'About you' })
     const text = about.getByRole('textbox', { name: 'About you' })
     await expect.poll(() => editorText(text)).toBe(DEMO_ABOUT_YOU_LEARNED)
@@ -4307,7 +4518,7 @@ test('About you is written once for every Team; a Team adds its notes, and can l
       '/api/teams/research',
     )
     expect(team).toMatchObject({ userMd: 'Here I am the client’s editor.', readsAboutYou: false })
-    await session.go('/config/about-you')
+    await session.go('/config/you?open=about-you')
     await pw(
       page
         .getByRole('region', { name: 'Teams' })
@@ -4739,14 +4950,14 @@ test('a lone action is a button of its own, not the only item of a menu', async 
     },
   })
   try {
-    // Setup → Tools: a kept command rule.
-    await session.go('/config/tools')
+    // Commands, in Setup: a kept command rule.
+    await session.go('/config?open=commands')
     const rules = page.getByRole('region', { name: 'Commands allowed without asking' })
     await rules.getByRole('button', { name: 'Remove git status for Mira' }).click()
     await pw(rules.getByText('None yet')).toBeVisible()
 
-    // Setup → Models: each chat model.
-    await session.go('/config')
+    // An account's page: each chat model.
+    await session.go('/config/accounts?open=lmstudio')
     await pw(page.getByRole('button', { name: /^Remove .+ from Chat$/ }).first()).toBeVisible()
 
     // A Team's memory note.
@@ -4779,7 +4990,11 @@ test('a lone action is a button of its own, not the only item of a menu', async 
       .click()
     await pw(page).toHaveURL(/\/templates\/teams$/)
 
-    for (const path of ['/config/tools', '/config', '/templates/agents/default']) {
+    for (const path of [
+      '/config?open=commands',
+      '/config/accounts?open=lmstudio',
+      '/templates/agents/default',
+    ]) {
       await session.go(path)
       await pw(page.getByRole('main').getByRole('button', { name: /^More for / })).toHaveCount(0)
     }
@@ -4836,7 +5051,7 @@ test('Developer tools record the requests sent to the model, and the conversatio
   const page = session.page
   try {
     // Off by default: switched on under Setup → System.
-    await session.go('/config/system')
+    await session.go('/config/system?open=developer')
     const card = page.getByRole('region', { name: 'Developer tools' })
     const record = card.getByRole('switch', { name: 'Record requests to the model' })
     await pw(record).toHaveAttribute('aria-checked', 'false')
@@ -4932,7 +5147,7 @@ test('Developer tools record the requests sent to the model, and the conversatio
     // to it, to read and to delete.
     await page.keyboard.press('Escape')
     await pw(sheet).toBeHidden()
-    await session.go('/config/system')
+    await session.go('/config/system?open=developer')
     await record.click()
     await pw(record).toHaveAttribute('aria-checked', 'false')
     await pw(card).toContainText('Off')

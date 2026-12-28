@@ -37,6 +37,7 @@ import {
 import { UnsavedChangesGuard } from '../../../../components/UnsavedChangesGuard'
 import { ChoiceCards, SaveBar, saveStatus, TextField } from '../../../../components/ui/form'
 import { CardBody, CardForm, Notice, SetupCard } from '../../../../components/ui/parts'
+import { mediaOf } from '../../../../lib/abilities'
 import { api, errorMessage } from '../../../../lib/api'
 import { daemonClient } from '../../../../lib/daemon-client'
 import { slugify, slugProblem, templateName } from '../../../../lib/manage'
@@ -73,6 +74,7 @@ const fetchTeam = createServerFn({ method: 'GET' })
       drafts,
       chat: models.chat,
       setupFallback: models.fallback.selected,
+      abilities: mediaOf(models),
       profiles: profiles.map(({ id, name }) => ({ id, name })),
       teamTemplateIds: teamTemplates.map((template) => template.id),
     }
@@ -104,7 +106,7 @@ interface Planned {
 }
 
 function SaveTeamAsTemplatePage() {
-  const { team, agents, drafts, chat, setupFallback, profiles, teamTemplateIds } =
+  const { team, agents, drafts, chat, setupFallback, abilities, profiles, teamTemplateIds } =
     Route.useLoaderData()
   const navigate = useNavigate()
   const [templatesTaken] = useState(() => new Set(teamTemplateIds))
@@ -271,6 +273,7 @@ function SaveTeamAsTemplatePage() {
               busy,
               chat,
               setupFallback,
+              abilities,
               onChange: changeDraft(agent.id),
             })
           : []

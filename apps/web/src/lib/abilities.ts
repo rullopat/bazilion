@@ -1,90 +1,83 @@
-// What Agents can do, as Setup → Models words it (BAZ-127): one line per ability, how the Agents
-// are spread over models where they can differ, and which account would turn on what is missing.
+// What Agents can do, as Setup words it: one line per ability, the model that does it and the one
+// behind it, who chose apart from the rest, and how the Agents are spread over chat models.
 
 import type {
   Ability,
+  AbilityChoice,
+  AbilityEntry,
   AgentRef,
   ChatModelEntry,
-  ImageRouteEntry,
+  MediaAbility,
   MediaRouteEntry,
   ModelsResponse,
-  ProviderConfigEntry,
 } from '@bazilion/api-types'
-import { modelName, windowLine } from './model-facts'
+import { modelName, type Tone, windowLine } from './model-facts'
 
-/** A media ability: one model does it for every Agent. */
-export type MediaAbility = Exclude<Ability, 'chat'>
+export type { MediaAbility }
 
-/** What the Models page lets the owner choose, besides each Agent's own chat model. */
-export type Choosable = MediaAbility | 'fallback' | 'review'
+/** A choice of no model. */
+export const OFF = 'off'
 
 interface MediaInfo {
   name: string
-  /** What it is for, in a few words. */
-  purpose: string
   /** The setting that names its model. */
   field: string
+  /** The setting that names the model behind it. */
+  fallbackField: string
   /** What happens while it is off. */
   offText: string
-  /** What the setting should name, for a value that names none. */
-  unknown: string
-  /** What it does, at the top of its chooser. */
+  /** What it does, at the top of its page. */
   description: string
 }
 
 export const MEDIA: Record<MediaAbility, MediaInfo> = {
   images: {
     name: 'Images',
-    purpose: 'Make and edit pictures',
     field: 'BAZILION_IMAGE_MODEL',
+    fallbackField: 'BAZILION_IMAGE_FALLBACK_MODEL',
     offText: 'Agents have no image tool.',
-    unknown: 'an image route',
-    description: 'What Agents draw with. One model for every Agent, up to four images a turn.',
+    description: 'What Agents make and edit pictures with, up to four images a turn.',
   },
   video: {
     name: 'Video',
-    purpose: 'Make short videos',
     field: 'BAZILION_VIDEO_MODEL',
+    fallbackField: 'BAZILION_VIDEO_FALLBACK_MODEL',
     offText: 'Agents have no video tool.',
-    unknown: 'a video route',
     description:
       'What Agents make short videos with, from a prompt or a picture. They run in the background.',
   },
   audio: {
     name: 'Music and sound',
-    purpose: 'Songs and sound effects',
     field: 'BAZILION_AUDIO_MODEL',
+    fallbackField: 'BAZILION_AUDIO_FALLBACK_MODEL',
     offText: 'Agents have no music or sound tool.',
-    unknown: 'a music and sound route',
     description: 'What Agents make songs, jingles, background music and sound effects with.',
-  },
-  speech: {
-    name: 'Speech',
-    purpose: 'Read replies aloud',
-    field: 'BAZILION_SPEECH_MODEL',
-    offText: 'Agents do not speak; Read aloud is not offered.',
-    unknown: 'a speech route',
-    description:
-      'What Agents speak with: the speak tool, Read aloud in the chat, and voice replies when you send a voice note on Telegram.',
   },
   transcription: {
     name: 'Transcription',
-    purpose: 'Hear your voice notes',
     field: 'BAZILION_TRANSCRIPTION_MODEL',
+    fallbackField: 'BAZILION_TRANSCRIPTION_FALLBACK_MODEL',
     offText: 'Voice notes are not transcribed and there is no dictation: Agents get the file.',
-    unknown: 'a transcription route',
     description:
       'What turns speech into words: voice notes and audio you send (before the turn), dictation in the chat, and recordings an Agent transcribes.',
   },
+  speech: {
+    name: 'Speech',
+    field: 'BAZILION_SPEECH_MODEL',
+    fallbackField: 'BAZILION_SPEECH_FALLBACK_MODEL',
+    offText: 'Agents do not speak; Read aloud is not offered.',
+    description:
+      'What Agents speak with: the speak tool, Read aloud in the chat, and voice replies when you send a voice note on Telegram.',
+  },
 }
 
-/** The media abilities in the order the page lists them. */
+/** The media abilities in the order every page lists them. */
 export const MEDIA_ORDER: readonly MediaAbility[] = [
   'images',
   'video',
   'audio',
-  'speech',
   'transcription',
+  'speech',
 ]
 
 /** Every ability's name, for chips and filters. */
@@ -93,11 +86,135 @@ export const ABILITY_NAMES: Record<Ability, string> = {
   ...Object.fromEntries(MEDIA_ORDER.map((id) => [id, MEDIA[id].name])),
 } as Record<Ability, string>
 
-export type RouteChoice = { selected: string; routes: (ImageRouteEntry | MediaRouteEntry)[] }
+export function isMediaAbility(value: unknown): value is MediaAbility {
+  return typeof value === 'string' && (MEDIA_ORDER as readonly string[]).includes(value)
+}
 
-/** A media ability's choice, from the Models response. */
-export function mediaChoice(models: ModelsResponse, ability: MediaAbility): RouteChoice {
-  return models[ability]
+/**
+ * A media model by its name, with its account where another of yours gives one of that name; a
+ * value that names none as it is stored.
+ */
+export function mediaModelName(entry: AbilityEntry, value: string): string {
+  if (value === OFF) return 'None'
+  const route = entry.routes.find((each) => each.id === value)
+  if (!route) return value
+  const shared = entry.routes.some(
+    (each) => each.ready && each.id !== route.id && each.model === route.model,
+  )
+  return shared ? `${route.model} (${route.providerName})` : route.model
+}
+
+/** What an ability is doing, for its row and the top of its page. */
+export interface AbilityState {
+  text: string
+  status: { label: string; tone: Tone }
+}
+
+/** "GPT Image 2, then qwen-image; 2 chosen apart", or what keeps it off. */
+export function mediaState(entry: AbilityEntry): AbilityState {
+  const name = (value: string) => mediaModelName(entry, value)
+  const selected = entry.routes.find((route) => route.id === entry.selected)
+  const apart = entry.chosenBy.length
+  const chosenApart = apart > 0 ? `; ${apart} chosen apart` : ''
+  if (entry.selected === OFF) {
+    const some = entry.chosenBy.filter((each) => each.model !== null && each.model !== OFF)
+    if (some.length > 0) {
+      return {
+        text: `Only for ${andList(some.map((each) => each.name))}`,
+        status: { label: 'On for some', tone: 'success' },
+      }
+    }
+    return {
+      text: entry.routes.some((route) => route.ready)
+        ? `No model chosen${chosenApart}`
+        : `Needs ${orList(accountsFor(entry))}`,
+      status: { label: 'Off', tone: 'neutral' },
+    }
+  }
+  if (!selected?.ready) {
+    return {
+      text: selected
+        ? `${selected.model} needs ${selected.needs}${chosenApart}`
+        : `“${entry.selected}” is not one of its models${chosenApart}`,
+      status: { label: 'Not working', tone: 'warning' },
+    }
+  }
+  const then =
+    entry.fallback !== OFF && entry.fallback !== entry.selected
+      ? `, then ${name(entry.fallback)}`
+      : ''
+  return {
+    text: `${selected.model}${then}${chosenApart}`,
+    status: { label: 'On', tone: 'success' },
+  }
+}
+
+/** The Chat row: the model most Agents run on, how many others, and the one behind them. */
+export function chatState(models: ModelsResponse): AbilityState {
+  const { chat, fallback } = models
+  if (chat.length === 0) {
+    return {
+      text: 'Agents cannot answer until an account gives a model',
+      status: { label: 'Needs an account', tone: 'warning' },
+    }
+  }
+  const [first, ...others] = chatShares(chat)
+  const behind = chat.find((model) => model.value === fallback.selected)
+  const then = fallback.selected ? `, then ${behind ? modelName(behind) : fallback.selected}` : ''
+  const text = first
+    ? `${first.label}${others.length > 0 ? ` and ${others.length} more` : ''}${then}`
+    : `${chat.length === 1 ? '1 model' : `${chat.length} models`} to choose from${then}`
+  const runs = chat.filter((model) => model.usedBy.agents > 0)
+  const down = (runs.length > 0 ? runs : chat).every(
+    (model) => model.providerState === 'failing' || model.providerState === 'incomplete',
+  )
+  return {
+    text,
+    status: down ? { label: 'Not working', tone: 'warning' } : { label: 'On', tone: 'success' },
+  }
+}
+
+/** What a model of an ability is used for: "Default", "Fallback", who chose it. */
+export function routeUse(entry: AbilityEntry, id: string): string {
+  const chosen = entry.chosenBy.filter((each) => each.model === id || each.fallback === id)
+  const uses = [
+    entry.selected === id ? 'Default' : null,
+    entry.fallback === id && entry.selected !== id && entry.selected !== OFF ? 'Fallback' : null,
+    chosen.length > 0 ? `Chosen for ${andList(chosen.map((each) => each.name))}` : null,
+  ].filter(Boolean)
+  return uses.length > 0 ? uses.join(' · ') : 'Not used yet'
+}
+
+/** What an Agent or a template follows where it chooses nothing. */
+export interface Followed {
+  /** Whose choice it is, as a menu says it: "Setup’s", "Template’s". */
+  model: { from: string; value: string }
+  fallback: { from: string; value: string }
+}
+
+/** What a template follows (Setup), or an Agent of it (the template, and Setup behind that). */
+export function followed(
+  setup: { model: string; fallback: string },
+  template?: AbilityChoice,
+): Followed {
+  const part = (key: 'model' | 'fallback') =>
+    template?.[key] != null
+      ? { from: 'Template’s', value: template[key] }
+      : { from: 'Setup’s', value: setup[key] }
+  return { model: part('model'), fallback: part('fallback') }
+}
+
+/** What to know about the two models an Agent, a template or Setup ends up with; null for nothing. */
+export function pairNote(model: string, fallback: string, whose: string): string | null {
+  if (model === OFF) return `Off for ${whose}.`
+  if (fallback === model) return 'The same model, so there is no fallback.'
+  return null
+}
+
+/** Names joined as people say them: "A", "A and B", "A, B and C". */
+export function andList(names: readonly string[]): string {
+  if (names.length <= 1) return names[0] ?? ''
+  return `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`
 }
 
 /** Names joined as people say them: "A", "A or B", "A, B or C". */
@@ -107,7 +224,7 @@ export function orList(names: readonly string[]): string {
 }
 
 /** The accounts that could give a media ability: each provider of its routes, once. */
-export function accountsFor(choice: RouteChoice): string[] {
+export function accountsFor(choice: { routes: readonly MediaRouteEntry[] }): string[] {
   return [...new Set(choice.routes.map((route) => route.providerName))]
 }
 
@@ -139,23 +256,6 @@ export function chatShares(chat: readonly ChatModelEntry[]): Share[] {
       agents: model.usedBy.agentList,
     }))
     .sort((a, b) => b.agents.length - a.agents.length)
-}
-
-/** The Fallback line: Setup's share first, then the ones Agents chose, as the daemon sorts them. */
-export function fallbackShares(
-  fallback: ModelsResponse['fallback'],
-  chat: readonly ChatModelEntry[],
-): Share[] {
-  return fallback.spread.map((share) => {
-    const model = share.model ? chat.find((entry) => entry.value === share.model) : undefined
-    return {
-      key: `${share.own ? 'own' : 'setup'}:${share.model ?? 'none'}`,
-      label: share.model === null ? 'None' : model ? modelName(model) : share.model,
-      ...(model ? { account: model.providerName } : {}),
-      note: share.own ? 'their own' : 'Setup’s choice',
-      agents: share.agents,
-    }
-  })
 }
 
 /** "1 Agent", "4 Agents". */
@@ -205,7 +305,7 @@ export function fallbackBlocked(
   model: Pick<ChatModelEntry, 'window'> | undefined,
 ): string | undefined {
   return model?.window && windowLine(model.window)?.missing
-    ? 'Its context window is not known, so it cannot answer: set it on the Models page.'
+    ? 'Its context window is not known, so it cannot answer: set it on the page of its account.'
     : undefined
 }
 
@@ -216,35 +316,13 @@ export function readsLine(model: Pick<ChatModelEntry, 'images'>): string {
   return 'Text; pictures not known'
 }
 
-/** A missing media ability, and an account that would turn on several. */
-export interface Suggestion {
-  provider: ProviderConfigEntry
-  /** The missing abilities it would turn on. */
-  turnsOn: MediaAbility[]
-}
-
-/** The media abilities no ready route gives: nothing connected can do them. */
-export function missingAbilities(models: ModelsResponse): MediaAbility[] {
-  return MEDIA_ORDER.filter((ability) =>
-    mediaChoice(models, ability).routes.every((route) => !route.ready),
-  )
-}
-
-/**
- * The accounts not set up yet that turn on the most of what is missing, ties included: the
- * shortest way to the abilities Agents lack. Each says all that it would turn on.
- */
-export function bestAccounts(
-  providers: readonly ProviderConfigEntry[],
-  missing: readonly MediaAbility[],
-): Suggestion[] {
-  const candidates = providers
-    .filter((provider) => !provider.listed)
-    .map((provider) => ({
-      provider,
-      turnsOn: missing.filter((ability) => provider.gives.includes(ability)),
-    }))
-    .filter((candidate) => candidate.turnsOn.length > 0)
-  const most = Math.max(0, ...candidates.map((candidate) => candidate.turnsOn.length))
-  return candidates.filter((candidate) => candidate.turnsOn.length === most)
+/** Setup's models for the abilities but chat, of all it has. */
+export function mediaOf({
+  images,
+  video,
+  audio,
+  transcription,
+  speech,
+}: ModelsResponse): Pick<ModelsResponse, MediaAbility> {
+  return { images, video, audio, transcription, speech }
 }

@@ -19,5 +19,5 @@ test('the badge counts everything open; the title only what waits on you', () =>
       byKind: { agent_question: 1 } as never,
       degraded: [],
     }),
-  ).toEqual({ open: 5, waiting: 2, agentWaits: 1 })
+  ).toEqual({ open: 5, waiting: 2, agentWaits: 1, appsSignedOut: 0 })
 })

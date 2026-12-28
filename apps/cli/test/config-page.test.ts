@@ -147,7 +147,7 @@ test('bazilion config set routes config-kind fields to plaintext store', async (
 
 // Not on Windows: the Docker sandbox is not offered there.
 test.skipIf(process.platform === 'win32')(
-  'the Commands settings are the same from the CLI and the Tools page, and are checked',
+  'the Commands settings are the same from the CLI and Setup, and are checked',
   async () => {
     const commands = await findService('commands')
     expect(commands.fields.map((field) => field.envVar)).toEqual([

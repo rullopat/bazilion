@@ -20,7 +20,7 @@ import {
 
 /** What a request gets that names neither address. It is plain text: a phone shows it as it is. */
 export const NOT_THIS_ADDRESS =
-  'Bazilion is not set to answer at this address. On its own computer, give it this address for other devices: Setup → Access, or `bazilion config set BAZILION_PUBLIC_ORIGIN https://<this name>`.'
+  'Bazilion is not set to answer at this address. On its own computer, give it this address for other devices: Setup → You and your devices, or `bazilion config set BAZILION_PUBLIC_ORIGIN https://<this name>`.'
 
 /** What a request gets while the daemon cannot be asked and nothing is remembered of its host. */
 export const DAEMON_AWAY =

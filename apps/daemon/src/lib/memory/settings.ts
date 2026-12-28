@@ -1,4 +1,4 @@
-// What the home's memory index is opened for: the search the owner chose (Setup → Tools → Memory
+// What the home's memory index is opened for: the search the owner chose (Setup → What Agents can do → Memory
 // search), the embedding model (the one on this computer, or a provider's), and the model files
 // that are here. Until the chosen search's models are, notes are searched by keywords.
 

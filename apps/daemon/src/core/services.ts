@@ -4,7 +4,7 @@
 // providers.ts), a model function (image generation), a tool (web search, the browser, …) or an
 // integration (Telegram). A field knows where it is stored (`secret`: the encrypted `secrets`
 // table, `config`: the plaintext `config` table) and how it is entered and checked (`input`).
-// The registry is the single source of truth for the Tools page, for `bazilion config` and for
+// The registry is the single source of truth for the Setup pages, for `bazilion config` and for
 // the field-write endpoints.
 
 import { RECORD_REQUESTS_SETTING } from '@bazilion/api-types'
@@ -71,11 +71,13 @@ export interface ServiceField {
   asked?: boolean
   /** It matters only while these other fields of its card have one of these values. */
   when?: readonly { envVar: string; is: readonly string[] }[]
+  /** Or while any of these is so: a search's key, for the search or the one behind it. */
+  whenAny?: readonly { envVar: string; is: readonly string[] }[]
 }
 
 /**
- * `function` is a model function with its own place on the Models page (image generation);
- * `tool` is a card on the Tools page; `system` is a setting of the installation itself, set on
+ * `function` is a model function with its own page under What Agents can do (image generation);
+ * `tool` is another ability there; `system` is a setting of the installation itself, set on
  * the System page.
  */
 export type ServiceCategory = 'provider' | 'function' | 'tool' | 'integration' | 'system'
@@ -121,10 +123,16 @@ const fallbackField = (
     'Steps in when the model cannot take a request: a usage limit, an outage, a sign-in that ran out. Not when what was asked for is refused, nor once something was started.',
 })
 
+/** A search service's own setting is asked for while a search uses it, first or as the fallback. */
+const searchesWith = (service: string) => [
+  { envVar: 'BAZILION_WEB_SEARCH', is: [service] },
+  { envVar: 'BAZILION_WEB_SEARCH_FALLBACK', is: [service] },
+]
+
 const BROWSER_ON = { envVar: 'BAZILION_BROWSER_ENABLED', is: ['true'] } as const
 const BACKUP_ON = { envVar: 'BAZILION_BACKUP_SCHEDULE', is: ['daily', 'weekly'] } as const
 
-/** Order here is the display order on the Tools page and in `bazilion config list`. */
+/** Order here is the display order in `bazilion config list`. */
 export const SERVICES: ServiceDef[] = [
   // LLM providers: one entry per row of the provider table.
   ...PROVIDERS.map(
@@ -141,7 +149,7 @@ export const SERVICES: ServiceDef[] = [
   {
     id: 'image-generation',
     displayName: 'Image generation',
-    // Chosen under Images on the Models page; the field is here for `bazilion config`.
+    // Chosen under Images in Setup; the field is here for `bazilion config`.
     category: 'function',
     hint: 'The image_generate tool: images are saved to Team Results. At most four image_generate calls per turn.',
     fields: [
@@ -168,7 +176,7 @@ export const SERVICES: ServiceDef[] = [
   {
     id: 'video-generation',
     displayName: 'Video',
-    // Chosen under Video on the Models page; the field is here for `bazilion config`.
+    // Chosen under Video in Setup; the field is here for `bazilion config`.
     category: 'function',
     hint: 'The video_generate tool: short clips with sound, saved to Team Results.',
     fields: [
@@ -194,7 +202,7 @@ export const SERVICES: ServiceDef[] = [
   {
     id: 'audio-generation',
     displayName: 'Music and sound',
-    // Chosen under Music and sound on the Models page; the field is here for `bazilion config`.
+    // Chosen under Music and sound in Setup; the field is here for `bazilion config`.
     category: 'function',
     hint: 'The audio_generate tool: songs, background music and sound effects, saved to Team Results.',
     fields: [
@@ -220,7 +228,7 @@ export const SERVICES: ServiceDef[] = [
   {
     id: 'speech',
     displayName: 'Speech',
-    // Chosen under Speech on the Models page; the fields are here for `bazilion config`.
+    // Chosen under Speech in Setup; the fields are here for `bazilion config`.
     category: 'function',
     hint: 'The speak tool, Read aloud in the web chat, and voice replies to voice notes on Telegram.',
     fields: [
@@ -254,7 +262,7 @@ export const SERVICES: ServiceDef[] = [
   {
     id: 'transcription',
     displayName: 'Transcription',
-    // Chosen under Transcription on the Models page; the field is here for `bazilion config`.
+    // Chosen under Transcription in Setup; the field is here for `bazilion config`.
     category: 'function',
     hint: 'Voice notes and audio you send, turned into words before the turn.',
     fields: [
@@ -285,7 +293,7 @@ export const SERVICES: ServiceDef[] = [
   {
     id: 'fallback',
     displayName: 'Fallback model',
-    // Chosen under Fallback on the Models page; the field is here for `bazilion config`.
+    // Chosen under Fallback in Setup; the field is here for `bazilion config`.
     category: 'function',
     hint: 'The model that takes a turn over when a provider refuses a reply.',
     fields: [
@@ -304,7 +312,7 @@ export const SERVICES: ServiceDef[] = [
   {
     id: 'command-review',
     displayName: 'Command review',
-    // Chosen under Command review on the Models page; the field is here for `bazilion config`.
+    // Chosen under Command review in Setup; the field is here for `bazilion config`.
     category: 'function',
     hint: 'The model that answers first for dangerous commands, when Commands asks it to.',
     fields: [
@@ -343,22 +351,22 @@ export const SERVICES: ServiceDef[] = [
             {
               value: 'brave',
               label: 'Brave Search',
-              hint: 'Needs the key below. Free tier at brave.com/search/api.',
+              hint: 'Needs a key. Free tier at brave.com/search/api.',
             },
             {
               value: 'searxng',
               label: 'SearXNG',
-              hint: 'Your own instance, at the address below.',
+              hint: 'Your own instance, at its address.',
             },
             {
               value: 'tavily',
               label: 'Tavily',
-              hint: 'Needs the key below. Search made for Agents; free tier at tavily.com.',
+              hint: 'Needs a key. Search made for Agents; free tier at tavily.com.',
             },
             {
               value: 'exa',
               label: 'Exa',
-              hint: 'Needs the key below. Search by meaning; free credits at exa.ai.',
+              hint: 'Needs a key. Search by meaning; free credits at exa.ai.',
             },
             {
               value: 'native',
@@ -397,7 +405,7 @@ export const SERVICES: ServiceDef[] = [
         kind: 'config',
         label: 'Posts on X',
         description:
-          'Agents search X with x_search through xAI, while an xAI key is saved under Models. xAI bills by the posts it reads.',
+          'Agents search X with x_search through xAI, while xAI is one of your accounts. xAI bills by the posts it reads.',
         input: yesNo(true),
       },
       {
@@ -409,15 +417,33 @@ export const SERVICES: ServiceDef[] = [
         advanced: true,
         when: [{ envVar: 'BAZILION_X_SEARCH', is: ['true'] }],
       },
-      { envVar: 'BRAVE_API_KEY', kind: 'secret', label: 'Brave API key', placeholder: 'BSA…' },
-      { envVar: 'TAVILY_API_KEY', kind: 'secret', label: 'Tavily API key', placeholder: 'tvly-…' },
-      { envVar: 'EXA_API_KEY', kind: 'secret', label: 'Exa API key' },
+      {
+        envVar: 'BRAVE_API_KEY',
+        kind: 'secret',
+        label: 'Brave API key',
+        placeholder: 'BSA…',
+        whenAny: searchesWith('brave'),
+      },
+      {
+        envVar: 'TAVILY_API_KEY',
+        kind: 'secret',
+        label: 'Tavily API key',
+        placeholder: 'tvly-…',
+        whenAny: searchesWith('tavily'),
+      },
+      {
+        envVar: 'EXA_API_KEY',
+        kind: 'secret',
+        label: 'Exa API key',
+        whenAny: searchesWith('exa'),
+      },
       {
         envVar: 'SEARXNG_URL',
         kind: 'config',
         label: 'SearXNG address',
         placeholder: 'https://searxng.example.com',
         input: { type: 'text', format: 'url' },
+        whenAny: searchesWith('searxng'),
       },
     ],
   },
@@ -625,7 +651,7 @@ export const SERVICES: ServiceDef[] = [
             {
               value: 'review',
               label: 'A review model first',
-              hint: 'The Command review model on the Models page allows, refuses or asks you.',
+              hint: 'The review model below allows, refuses or asks you.',
             },
           ],
         },
@@ -695,7 +721,7 @@ export const SERVICES: ServiceDef[] = [
   },
 
   // --- External integrations (chat bridges, etc) ---
-  // Telegram has its own page (`/config/telegram`) with its own flow (preflight, pairing, …).
+  // Telegram has its own page (`/config/you?open=telegram`) with its own flow (preflight, pairing, …).
   // The fields are here so that the keys are known to the stores and to
   // `PUT /api/config/fields/:envVar`.
   // Daemon-managed internal state keys (watermarks, derived topic ids) live
@@ -761,7 +787,7 @@ export const SERVICES: ServiceDef[] = [
       },
     ],
   },
-  // On the "From other devices" card of the Access page. The web server asks the daemon about it
+  // On the "From other devices" page of Setup. The web server asks the daemon about it
   // for every request that does not name this computer (lib/public-origin.ts).
   {
     id: 'gateway',

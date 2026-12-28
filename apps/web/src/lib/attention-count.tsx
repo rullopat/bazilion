@@ -26,6 +26,8 @@ export interface AttentionCount {
   waiting: number
   /** Of those, the Agents' questions and commands to approve. */
   agentWaits: number
+  /** Of those, the apps that have to be signed in again. */
+  appsSignedOut: number
   /** Ask again now, after something here changed what is open. */
   refresh: () => void
 }
@@ -34,6 +36,7 @@ const AttentionCountContext = createContext<AttentionCount>({
   open: 0,
   waiting: 0,
   agentWaits: 0,
+  appsSignedOut: 0,
   refresh: () => {},
 })
 
@@ -49,6 +52,7 @@ export function attentionCounts(summary: AttentionSummary): Counts {
     open: summary.openTotal,
     waiting: summary.bySeverity.action_required,
     agentWaits: (summary.byKind.agent_question ?? 0) + (summary.byKind.command_approval ?? 0),
+    appsSignedOut: summary.byKind.app_signed_out ?? 0,
   }
 }
 
@@ -61,14 +65,20 @@ export function AttentionCountProvider({
   children: ReactNode
 }) {
   const pathname = useRouterState({ select: (state) => state.location.pathname })
-  const [counts, setAll] = useState<Counts>({ open: 0, waiting: 0, agentWaits: 0 })
+  const [counts, setAll] = useState<Counts>({
+    open: 0,
+    waiting: 0,
+    agentWaits: 0,
+    appsSignedOut: 0,
+  })
   // The same counts read again leave the same value: what shows them is not drawn again.
   const setCounts = useCallback(
     (next: Counts) =>
       setAll((current) =>
         current.open === next.open &&
         current.waiting === next.waiting &&
-        current.agentWaits === next.agentWaits
+        current.agentWaits === next.agentWaits &&
+        current.appsSignedOut === next.appsSignedOut
           ? current
           : next,
       ),

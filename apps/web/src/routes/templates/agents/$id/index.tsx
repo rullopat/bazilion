@@ -23,6 +23,7 @@ import { TemplateSchedulesCard } from '../../../../components/manage/TemplateSch
 import { SpawnDialog } from '../../../../components/SpawnDialog'
 import { UnsavedChangesGuard } from '../../../../components/UnsavedChangesGuard'
 import { Banner } from '../../../../components/ui/parts'
+import { mediaOf } from '../../../../lib/abilities'
 import { api } from '../../../../lib/api'
 import { daemonClient } from '../../../../lib/daemon-client'
 import {
@@ -55,6 +56,7 @@ const fetchTemplate = createServerFn({ method: 'GET' })
       loaded,
       chat: models.chat,
       setupFallback: models.fallback.selected,
+      abilities: mediaOf(models),
       skills,
       starter,
       templates,
@@ -73,8 +75,17 @@ export const Route = createFileRoute('/templates/agents/$id/')({
 })
 
 function AgentTemplatePage() {
-  const { loaded, chat, setupFallback, skills, starter, templates, teamTemplates, teams } =
-    Route.useLoaderData()
+  const {
+    loaded,
+    chat,
+    setupFallback,
+    abilities,
+    skills,
+    starter,
+    templates,
+    teamTemplates,
+    teams,
+  } = Route.useLoaderData()
   const { profile } = loaded
   const router = useRouter()
   const navigate = useNavigate()
@@ -132,8 +143,8 @@ function AgentTemplatePage() {
           tone="warning"
           lead={`Its default model, ${model.name}, is not in Chat.`}
           action={
-            <a href="/config" className="ghost-btn no-underline">
-              Open Setup → Models
+            <a href="/config/accounts" className="ghost-btn no-underline">
+              Open Setup → Accounts and apps
             </a>
           }
         >
@@ -145,6 +156,7 @@ function AgentTemplatePage() {
         loaded={loaded}
         chat={chat}
         setupFallback={setupFallback}
+        abilities={abilities}
         skills={skills}
         onDirtyChange={onSettingsDirty}
         onSaved={() => router.invalidate({ sync: true })}

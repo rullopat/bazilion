@@ -77,7 +77,7 @@ function board(data: ModelRequestListResponse, working = false): string {
 test('with nothing recorded, the sheet says where Developer tools are turned on, or that they are', () => {
   const off = board({ recording: false, requests: [] })
   expect(text(off)).toContain('Developer tools are off')
-  expect(off).toContain('href="/config/system#system-developer"')
+  expect(off).toContain('href="/config/system?open=developer"')
   expect(off).not.toContain('Delete these requests')
 
   const on = board({ recording: true, requests: [] })

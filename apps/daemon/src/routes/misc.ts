@@ -386,7 +386,7 @@ miscRouter.delete('/tokens/:id', (c) => {
     return c.json(
       {
         error:
-          'the bootstrap token cannot be revoked: the CLI on this computer signs in with it, and the saved secrets are encrypted with it. Replace it instead (`bazilion token replace`, or Replace on the Access page)',
+          'the bootstrap token cannot be revoked: the CLI on this computer signs in with it, and the saved secrets are encrypted with it. Replace it instead (`bazilion token replace`, or Replace under Setup → You and your devices)',
       },
       409,
     )

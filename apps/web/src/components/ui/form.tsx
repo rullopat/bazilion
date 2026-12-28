@@ -371,6 +371,10 @@ function SelectMenuView<Value extends string>({
           key={option.value}
           value={option.value === '' ? EMPTY : option.value}
           className={ITEM}
+          // The hint can be what tells two options apart: it is read with the label.
+          {...(option.hint
+            ? { 'aria-label': `${option.label}, ${option.hint}`, 'aria-labelledby': undefined }
+            : {})}
           // The highlight is the focus mark of a list row; the app's outline would double it.
           style={{ outline: 'none' }}
         >
@@ -760,5 +764,23 @@ export function SaveBar({
         {status.text}
       </p>
     </div>
+  )
+}
+
+/** Controls that belong together in a form, under one label. */
+export function FieldGroup({
+  label,
+  className,
+  children,
+}: {
+  label: string
+  className?: string
+  children: ReactNode
+}) {
+  return (
+    <fieldset className={cn('m-0 min-w-0 border-0 p-0', className)}>
+      <legend className="mb-1.5 p-0 text-sm font-semibold text-foreground">{label}</legend>
+      {children}
+    </fieldset>
   )
 }

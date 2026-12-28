@@ -24,6 +24,7 @@ import { api, errorMessage } from '../../lib/api'
 import { useHydrated, useResource } from '../../lib/use-resource'
 import type { AgentSection } from '../../lib/workspace'
 import { AgentAvatar } from '../AgentAvatar'
+import { AgentAbilities } from '../agent/AgentAbilities'
 import { AgentModel } from '../agent/AgentModel'
 import { RenameAgentDialog } from '../agent/RenameAgentDialog'
 import { Button } from '../Button'
@@ -231,6 +232,9 @@ export function AgentPanel({ agent: resolved }: { agent: ResolvedAgent }) {
 
       <PanelHeading>Model</PanelHeading>
       <AgentModel agent={resolved} />
+
+      <PanelHeading>Pictures, sound and speech</PanelHeading>
+      <AgentAbilities key={agent.id} agent={resolved} />
 
       <PanelHeading>More about this Agent</PanelHeading>
       <PanelGroup>

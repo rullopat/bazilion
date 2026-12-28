@@ -227,6 +227,9 @@ export function fieldStates(
       ...(field.when
         ? { when: field.when.map((rule) => ({ envVar: rule.envVar, is: [...rule.is] })) }
         : {}),
+      ...(field.whenAny
+        ? { whenAny: field.whenAny.map((rule) => ({ envVar: rule.envVar, is: [...rule.is] })) }
+        : {}),
       ...(fromEnvironment.length > 0 ? { environment: true } : {}),
     }
     if (field.kind === 'config') {

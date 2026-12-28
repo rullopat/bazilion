@@ -516,7 +516,7 @@ test('Usage draws the chart, not the table and breakdowns, when money and tokens
 test("a provider's long list of models draws nothing as its key is typed, and only what comes or goes as it is searched", async () => {
   const session = await open()
   const page = session.page
-  await session.go('/config?add=openrouter', 2500)
+  await session.go('/config/accounts?add=openrouter', 2500)
   const dialog = page.getByRole('dialog', { name: 'Connect OpenRouter' })
   await pw(dialog).toBeVisible()
   await dialog.getByRole('button', { name: /^See all \d+$/ }).click()
@@ -544,7 +544,7 @@ test("a provider's long list of models draws nothing as its key is typed, and on
     method: 'PUT',
     body: { models: [MODEL, ...LISTED.slice(0, 40)] },
   })
-  await session.go('/config?pick=true', 2500)
+  await session.go('/config/accounts?pick=true', 2500)
   const picker = '[role="dialog"] section[aria-label="LM Studio"]'
   await pw(page.locator(`${picker} input[type="checkbox"]`).nth(40)).toBeAttached()
   const shown = await count(page, `${picker} input[type="checkbox"]`)
@@ -645,7 +645,7 @@ test("an Agent's secrets and skills sheets draw only the row that changes", asyn
   expect(session.problems).toEqual([])
 })
 
-test('MCP: testing a server and ticking one of its tools draw that server and that tool alone', async () => {
+test("An app's tools draw nothing as its settings are typed in, and an ability's Agents as one is opened", async () => {
   const SERVERS = 12
   const TOOLS = 120
   const fixture = join(import.meta.dirname, 'mcp-many-tools.mjs')
@@ -661,30 +661,36 @@ test('MCP: testing a server and ticking one of its tools draw that server and th
     })
   const session = await open()
   const page = session.page
-  await session.go('/config/mcp', 2000)
-  const list = 'section[aria-labelledby="mcp-servers"]'
-  await page.getByRole('button', { name: 'Test service_01' }).click()
-  const editor = `${list} fieldset`
-  await pw(page.locator(`${editor} input[type="checkbox"]`).nth(TOOLS - 1)).toBeAttached({
+  await session.go('/config/accounts', 2000)
+  await page.getByRole('link', { name: /^service_01/ }).click()
+  const list = 'section[aria-labelledby="app-tools"] fieldset'
+  await pw(page.locator(`${list} input[type="checkbox"]`).nth(TOOLS - 1)).toBeAttached({
     timeout: 20_000,
   })
-  // The first server's tools, in its own row.
-  const first = `${list} ul > li:first-child fieldset`
-  const testing = await measure(page, async () => {
-    await page.getByRole('button', { name: 'Test service_02' }).click()
-    await pw(page.locator(editor)).toHaveCount(2, { timeout: 20_000 })
-  }, [first])
-  // The first server's tools are plain rows: what is made again of them counts.
-  expectNotRedrawn('MCP', "testing another server (the first's tools)", TOOLS, first, testing, {
+  await page.getByRole('region', { name: 'Settings' }).getByLabel('Name').click()
+  const more = '_renamed'
+  const typing = await measure(page, () => page.keyboard.type(more, { delay: 30 }), [list])
+  // Its tools are plain rows: what is made again of them counts.
+  expectNotRedrawn('An app', 'typing its new name', TOOLS, list, typing, {
+    times: more.length,
     rebuilt: true,
   })
   const ticking = await measure(page, async () => {
-    const box = page.locator(editor).first().getByRole('checkbox').nth(4)
-    await box.click()
-  }, [first])
-  expectNotRedrawn('MCP', 'ticking one tool', TOOLS, first, ticking, {
-    rebuilt: true,
-  })
+    await page.locator(list).getByRole('checkbox').nth(4).click()
+  }, [list])
+  expectNotRedrawn('An app', 'ticking one tool', TOOLS, list, ticking, { rebuilt: true })
+
+  // Many Agents on an ability's page: what one is changed to is chosen over the list.
+  await session.go('/config?open=chat', 2000)
+  const who = 'section[aria-labelledby="ability-who"]'
+  const rows = await count(page, `${who} li`)
+  expect(rows).toBeGreaterThan(20)
+  const first = page.locator(`${who} li button`).first()
+  const opening = await measure(page, async () => {
+    await first.click()
+    await pw(page.getByRole('dialog')).toBeVisible()
+  }, [who])
+  expectNotRedrawn('Chat', "opening one Agent's choice", rows, who, opening)
   expect(session.problems).toEqual([])
 })
 
@@ -725,7 +731,7 @@ test("Telegram's allowed users draw nothing while another one is typed in", asyn
   }
   const session = await open()
   const page = session.page
-  await session.go('/config/telegram', 2500)
+  await session.go('/config/you?open=telegram', 2500)
   const users = 'section[aria-labelledby="telegram-allowed"] ul'
   await pw(page.locator(`${users} > li`).nth(USERS - 1)).toBeAttached()
   await page.getByLabel('Telegram user ID').click()

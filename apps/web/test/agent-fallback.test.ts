@@ -44,6 +44,6 @@ test('a fallback whose window nothing says is told it cannot answer', () => {
     window: { tokens: null, source: 'server', set: null, settable: true },
   } as ChatModelEntry
   expect(fallbackHint('openai-codex:gpt-6.2-sol', 'ollama:qwen3', [...chat, unknown])).toBe(
-    'Answers once when ChatGPT refuses a reply. Its context window is not known, so it cannot answer: set it on the Models page.',
+    'Answers once when ChatGPT refuses a reply. Its context window is not known, so it cannot answer: set it on the page of its account.',
   )
 })

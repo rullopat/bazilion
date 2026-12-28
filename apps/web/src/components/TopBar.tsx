@@ -141,7 +141,7 @@ export function TopBar({ settled }: { settled: boolean }) {
         {!setupOnly && newer && (
           <Link
             to="/config/system"
-            hash="system-version"
+            search={{ open: 'version' }}
             aria-label={`Update: Bazilion ${newer} is out`}
             title={`Bazilion ${newer} is out`}
             className="unstyled inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-warning/40 bg-warning/10 px-2 text-sm font-semibold text-foreground transition-colors hover:bg-warning/20 sm:px-2.5"
@@ -305,7 +305,7 @@ function SessionMenu() {
 
 /**
  * Notifications on this device. Turning them on asks the browser's permission; a browser that
- * blocks them, or an address where it offers none, is said so instead. Setup → Access has the rest:
+ * blocks them, or an address where it offers none, is said so instead. Setup → You and your devices has the rest:
  * which devices are notified, and a test.
  */
 function NotificationsItem({ state }: { state: NotificationsState }) {

@@ -128,7 +128,7 @@ export function CommandApprovalCard({
               ? 'Deny keeps it in its own browser; Stop ends the whole turn.'
               : `Deny blocks only this ${approval.tool ? 'call' : 'command'}; Stop ends the whole turn.`}
             {approval.mcpTool &&
-              ' Always allow stops this tool asking first, for every Agent; you can turn that back under Setup → Tools.'}
+              ' Always allow stops this tool asking first, for every Agent; you can turn that back under Setup → Accounts and apps.'}
           </p>
           {error && (
             <p
@@ -184,7 +184,7 @@ export function CommandApprovalCard({
                 value={prefix}
                 onChange={setPrefix}
                 mono
-                hint="Whole words, from the start. It applies to single commands only: one joined to another with ; && | or a redirect still asks. You can remove it under Setup → Tools."
+                hint="Whole words, from the start. It applies to single commands only: one joined to another with ; && | or a redirect still asks. You can remove it under Setup → What Agents can do."
               />
               <div className="flex flex-wrap gap-2">
                 <Button variant="danger" type="submit" disabled={busy || !prefix.trim()}>

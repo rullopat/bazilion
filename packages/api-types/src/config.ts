@@ -68,6 +68,8 @@ export interface ServiceFieldState {
   environment?: boolean
   /** It matters only while these other settings of its card have one of these values. */
   when?: { envVar: string; is: string[] }[]
+  /** It matters only while any of these is so. */
+  whenAny?: { envVar: string; is: string[] }[]
 }
 
 /** What a tool is doing now, in a few words. */
@@ -93,15 +95,19 @@ export interface ServiceCard {
 export interface ToolsResponse {
   /** What Agents can do besides thinking: search, read pages, browse, run commands. */
   tools: ServiceCard[]
-  /** Model functions (image generation): chosen on the Models page, listed by `config list`. */
+  /** Model functions (image generation): chosen in Setup, listed by `config list`. */
   functions: ServiceCard[]
   /** Settings of the installation itself (updates): set on the System page. */
   system: ServiceCard[]
 }
 
-/** `GET /api/config/system`: the same `system` cards, read from the stores alone. */
+/**
+ * `GET /api/config/system`: the same `system` cards, and the tools' without what each is doing now:
+ * read from the stores alone, so that nothing waits for a tool to say how it is.
+ */
 export interface SystemSettingsResponse {
   system: ServiceCard[]
+  tools: ServiceCard[]
 }
 
 export interface SetFieldRequest {
@@ -165,7 +171,7 @@ export interface ProviderConfigEntry {
   configured: boolean
   /** Agents may use it. */
   enabled: boolean
-  /** It belongs on the Models page: switched on, or holding credentials or models. */
+  /** It is one of the owner's accounts: switched on, or holding credentials or models. */
   listed: boolean
   state: ProviderState
   check?: ProviderCheck
@@ -300,7 +306,7 @@ export interface SetProviderEnabledResponse {
 
 // ─── Models by function ──────────────────────────────────────────────────
 
-/** A chat model Agents may use, as the Models page lists it. */
+/** A chat model Agents may use, as Setup lists it. */
 export interface ChatModelEntry extends CatalogModel {
   /** The `provider:model` string Agents and templates store. */
   value: string

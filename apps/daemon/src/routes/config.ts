@@ -116,7 +116,7 @@ configRouter.put('/providers/:name/models', async (c) => {
 // ─── Models by function ──────────────────────────────────────────────────
 
 // What Agents think with (chat models with their names and facts, and who uses each) and draw
-// with (image routes). The Models page and the model menus of Agents and templates read this.
+// with (image routes). Setup and the model menus of Agents and templates read this.
 configRouter.get('/models', async (c) => c.json(await modelsOverview(getCtx())))
 
 // A chat model's context window set by hand, for one whose window neither Pi's catalog nor its
@@ -136,13 +136,13 @@ configRouter.put('/models/window', async (c) => {
 // ─── Tools ───────────────────────────────────────────────────────────────
 
 // The tools (web search, the browser, commands, …) with what each is doing now, and the model
-// functions chosen on the Models page.
+// functions chosen in Setup.
 configRouter.get('/tools', async (c) => c.json(await toolsOverview(getCtx())))
 
-// The settings of the installation itself, without a look at any tool: what the Access page
-// shows of them (the address for other devices) is there at once.
+// The settings of the installation itself and of the tools, without a look at any tool: what a
+// page shows of them (the address for other devices, a search's key) is there at once.
 configRouter.get('/system', (c) =>
-  c.json({ system: systemSettings(getCtx()) } satisfies SystemSettingsResponse),
+  c.json(systemSettings(getCtx()) satisfies SystemSettingsResponse),
 )
 
 // ─── Fields ──────────────────────────────────────────────────────────────
@@ -180,7 +180,7 @@ function settingsStored(envVars: readonly string[]): void {
   }
 }
 
-// Several settings saved together, as one card of the Tools page does: every value is checked
+// Several settings saved together, as one form of Setup does: every value is checked
 // first, and nothing is stored unless all of them pass. An empty value clears a setting.
 configRouter.put('/fields', async (c) => {
   const body = await jsonBody<SetFieldsRequest>(c)

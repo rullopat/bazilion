@@ -424,7 +424,7 @@ function imageEntry(route: ImageRouteDef, snap: Snapshot): MediaRouteEntry {
   }
 }
 
-/** A media route as a Models card lists it: ready, or what it still needs. */
+/** A media route as an ability's page lists it: ready, or what it still needs. */
 function mediaEntry(route: MediaRouteDef, env: NodeJS.ProcessEnv): MediaRouteEntry {
   const needs = mediaRouteNeeds(route, env)
   return {
@@ -452,7 +452,10 @@ export async function setModelWindow(
   const { providerName, modelId } = parsed
   const value = `${providerName}:${modelId}`
   if (!providerModelRepo.list(ctx.db, providerName).includes(modelId)) {
-    throw new DomainError(404, `${value} is not a chat model: add it on the Models page first`)
+    throw new DomainError(
+      404,
+      `${value} is not a chat model: add it under Setup → Accounts and apps first`,
+    )
   }
   if (catalogContextWindow(value)) {
     throw new DomainError(400, `${value}'s context window comes from Pi's catalog`)

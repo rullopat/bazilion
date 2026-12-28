@@ -22,6 +22,7 @@ import {
 import { UnsavedChangesGuard } from '../../../../components/UnsavedChangesGuard'
 import { SaveBar, saveStatus } from '../../../../components/ui/form'
 import { CardForm, Notice, SetupCard } from '../../../../components/ui/parts'
+import { mediaOf } from '../../../../lib/abilities'
 import { api, errorMessage } from '../../../../lib/api'
 import { daemonClient } from '../../../../lib/daemon-client'
 
@@ -46,6 +47,7 @@ const fetchDraft = createServerFn({ method: 'GET' })
       from,
       chat: models.chat,
       setupFallback: models.fallback.selected,
+      abilities: mediaOf(models),
       takenIds: templates.map((template) => template.id),
     }
   })
@@ -60,7 +62,7 @@ export const Route = createFileRoute('/templates/agents/from/$agentId')({
 })
 
 function SaveAgentAsTemplatePage() {
-  const { from, chat, setupFallback, takenIds } = Route.useLoaderData()
+  const { from, chat, setupFallback, abilities, takenIds } = Route.useLoaderData()
   const [taken] = useState(() => new Set(takenIds))
   const navigate = useNavigate()
   const agent = from.name
@@ -109,6 +111,7 @@ function SaveAgentAsTemplatePage() {
     busy,
     chat,
     setupFallback,
+    abilities,
     onChange: change,
   })
 

@@ -454,7 +454,7 @@ export interface ResolvedAgent {
   aboutYou: string | null
   skills: string[]
   /**
-   * The context window set by hand for `model` (Setup → Models), used when neither Pi's catalog
+   * The context window set by hand for `model` (Setup → Accounts and apps), used when neither Pi's catalog
    * nor the model's server says it; null when none is set.
    */
   contextWindowSetting: number | null

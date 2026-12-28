@@ -134,7 +134,7 @@ export async function resolveMcpForTurn(
           ? AbortSignal.any([signal, options.signal])
           : (options?.signal ?? signal)
       // Asked at each call, not as the turn began: Always on an earlier call of this turn, or a
-      // change under Setup → Tools, holds from the next call on.
+      // change under Setup → Accounts and apps, holds from the next call on.
       if (toolAsks(askChoices(db, authToken, server.id), toolName)) {
         // It sends or changes something outside: the operator approves this one call first.
         if (!gate) throw new Error(`${tool.toolName} needs the operator's approval first`)

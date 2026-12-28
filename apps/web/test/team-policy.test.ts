@@ -26,6 +26,7 @@ const profile: Profile = {
   skillsMode: 'selected',
   reasoningLevel: 'medium',
   fallbackModel: null,
+  abilityModels: {},
   createdAt: 1,
   updatedAt: 1,
 }
