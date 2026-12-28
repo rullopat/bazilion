@@ -66,14 +66,14 @@ your browser, signed in with a one-time link. On first start the daemon creates 
 signs a browser in again, and another device signs in with a token
 (`bazilion token show-local` prints this one). The CLI reads it by itself.
 
-Until first run is done, every page leads to its screen: choose a provider, sign in with ChatGPT
-or paste an API key (or pick a model server running on this computer), and press
-**Connect and test**. Bazilion asks the model for a short reply, then creates a `default` Agent
-template and a `default` Team. It then asks where your Agents run commands, on this computer or in a
-Docker container, and chooses neither for you ([security](docs/security.md) says what each
-leaves an Agent able to reach). **Start chatting** opens your first Agent. Below it, the same
-screen suggests [Bazilion's extension for Chrome](docs/browser-research.md#your-running-browser),
-for Agents to work in your Chrome too: optional, and kept under **Setup → Tools**.
+Until first run is done, every page leads to its screen: choose a provider, sign in with ChatGPT or
+paste an API key (or pick a model server running on this computer), and press **Connect and test**.
+Bazilion asks the model for a short reply, then creates a `default` Agent template and a `default`
+Team. It then asks where your Agents run commands, on this computer or in a Docker container, and
+chooses neither for you ([security](docs/security.md) says what each leaves an Agent able to reach).
+**Start chatting** opens your first Agent. Below it, the same screen suggests [Bazilion's extension
+for Chrome](docs/browser-research.md#your-running-browser), for Agents to work in your Chrome too:
+optional, and kept under **Setup → What Agents can do**, **Browser**.
 
 The same from a second terminal:
 
@@ -165,12 +165,13 @@ and runs the common actions; `?` lists the keyboard shortcuts.
 The top bar has three places. **Attention** counts what needs you, an Agent's question or a
 command to approve first. **Manage** holds the housekeeping pages, under one tab bar: Agents
 (grouped by Team), Teams, Agent templates, Team templates and Skills ([manage](docs/manage.md)).
-**Setup** (`/config`) is the configuration. Setup opens on **Models**: the chat models your Agents
-think with, the image model they draw with, and the providers behind them, each with whether it
-answers ([models and providers](docs/models-and-providers.md)). **Tools** holds web search, the
-browser and how commands run, one card each ([tools](docs/tools.md)); the other tabs are MCP,
-Telegram, Access (tokens, sessions and the devices that are notified) and System (the version it
-runs, health and backups).
+**Setup** (`/config`) is the configuration, on four pages of one line per thing, each opening
+everything about it. **What Agents can do**: chat, web search, the browser, commands, images, video,
+sound and speech, each with the model or service that does it, its fallback, and what a template or
+an Agent has of its own ([models](docs/models-and-providers.md), [tools](docs/tools.md)). **Accounts
+and apps**: the accounts that give models, the [apps](docs/mcp.md) your Agents work in and the web
+services, each with whether it works. **You and your devices**: About you, Telegram, notifications,
+and what is signed in. **System**: the version it runs, health and backups.
 **Attention** lists what needs you.
 The web UI and the CLI offer the same management features. On a phone or tablet Bazilion goes on
 the home screen and notifies you while it is closed ([phone and tablet](docs/phone.md)).
@@ -203,8 +204,8 @@ daemon, `BAZILION_SERVER` and `BAZILION_TOKEN`.
 
 ChatGPT sign-in: `bazilion provider chatgpt login` runs the browser flow on `localhost:1455`
 (`--device-code` works headless or remote), then `bazilion provider connect openai-codex`; in the
-web UI, choose ChatGPT under **Add a provider**. Credentials are stored encrypted and refreshed
-by the daemon.
+web UI, press **Add** on **Setup → Accounts and apps** and choose ChatGPT. Credentials are stored
+encrypted and refreshed by the daemon.
 
 Telegram, MCP servers and remote access each have a guide: [Telegram](docs/telegram.md),
 [MCP](docs/mcp.md), [private gateway](docs/private-gateway.md). What Bazilion protects, what it

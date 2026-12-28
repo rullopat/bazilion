@@ -231,7 +231,7 @@ test('the address named in the environment wins over the stored one', async () =
   expect((await set(ADDRESS)).status).toBe(200)
   expect(await isPublic('named.example.ts.net')).toBe(true)
   expect(await isPublic('bazilion.example.ts.net')).toBe(false)
-  // The card of the Access page says so: what is stored, and that the environment wins.
+  // Its page in Setup says so: what is stored, and that the environment wins.
   type Cards = {
     system: {
       id: string

@@ -1,37 +1,14 @@
 import type { AboutYou, SetAboutYouRequest, Team } from '@bazilion/api-types'
-import { ApiClientError } from '@bazilion/client'
-import { createFileRoute, Link } from '@tanstack/react-router'
-import { createServerFn } from '@tanstack/react-start'
+import { Link } from '@tanstack/react-router'
 import { UserRound, UsersRound } from 'lucide-react'
-import { ConfigPage } from '../../components/ConfigPage'
-import { NotesEditor } from '../../components/NotesEditor'
-import { CardEmpty, CardList, Chip, ListRow, SetupCard } from '../../components/ui/parts'
 import { api } from '../../lib/api'
-import { daemonClient } from '../../lib/daemon-client'
+import { NotesEditor } from '../NotesEditor'
+import { CardEmpty, CardList, Chip, ListRow, SetupCard } from '../ui/parts'
 
-// Before first run is settled the daemon answers only what Setup needs, and there are no Teams to
-// list: the page is then the text alone.
-const fetchTeams = createServerFn({ method: 'GET' }).handler(() =>
-  daemonClient()
-    .get<Team[]>('/api/teams')
-    .catch((error: unknown) => {
-      if (error instanceof ApiClientError && error.status === 409) return null
-      throw error
-    }),
-)
-
-export const Route = createFileRoute('/config/about-you')({
-  loader: () => fetchTeams(),
-  component: AboutYouPage,
-})
-
-function AboutYouPage() {
-  const teams = Route.useLoaderData()
+/** What Agents are told about the operator in every Team, and which Teams are told it. */
+export function AboutYouDetail({ teams }: { teams: Team[] | null }) {
   return (
-    <ConfigPage
-      title="About you"
-      description="What your Agents are told about you in every Team: who you are and how you like to work. Each Team adds its own notes."
-    >
+    <>
       <NotesEditor
         labelledBy="about-you"
         icon={<UserRound className="size-5" />}
@@ -89,6 +66,6 @@ function AboutYouPage() {
           )}
         </SetupCard>
       )}
-    </ConfigPage>
+    </>
   )
 }

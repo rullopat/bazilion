@@ -569,7 +569,9 @@ function MessageBubble({
             <div className="mt-1 flex items-center gap-2">
               {entry.by && <WrittenBy by={entry.by} />}
               <MessageTime at={entry.at} ready={markdownReady} />
-              {readAloud && entry.content.trim() && <ReadAloud text={entry.content} />}
+              {readAloud && entry.content.trim() && (
+                <ReadAloud text={entry.content} agentId={agentId} />
+              )}
             </div>
           )}
         </div>

@@ -1,16 +1,10 @@
-// What the MCP and Access cards put on the page for what the daemon reports. Their forms and
-// buttons are walked in a browser.
-import type { McpServer, WebSession, WebToken } from '@bazilion/api-types'
+// What the Signed in page puts on it for what the daemon reports. Its forms and buttons are walked
+// in a browser.
+import type { WebSession, WebToken } from '@bazilion/api-types'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterAll, expect, test, vi } from 'vitest'
-import {
-  MintTokenCard,
-  replacedSummary,
-  SessionsCard,
-  TokensCard,
-} from '../src/components/setup/AccessCards.tsx'
-import { AddServerCard, ServersCard } from '../src/components/setup/McpCards.tsx'
+import { replacedSummary, SignedInCard } from '../src/components/setup/AccessCards.tsx'
 
 // The cards as the browser draws them once the page runs there: moments in its time zone, here
 // UTC, where the server draws none.
@@ -20,6 +14,15 @@ afterAll(() => {
   if (zone === undefined) delete process.env.TZ
   else process.env.TZ = zone
 })
+// The page's links, without a router around them.
+vi.mock('@tanstack/react-router', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@tanstack/react-router')>()),
+  Link: ({ to, search, ...props }: { to: string; search: Record<string, unknown> }) =>
+    createElement('a', {
+      ...props,
+      href: `${to}?${new URLSearchParams(search as Record<string, string>)}`,
+    }),
+}))
 vi.mock('../src/lib/use-resource', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../src/lib/use-resource')>()),
   useHydrated: () => true,
@@ -34,69 +37,6 @@ const rows = (html: string): string[] =>
       .replace(/\s+/g, ' ')
       .trim(),
   )
-
-const server = (more: Partial<McpServer>): McpServer => ({
-  id: 's1',
-  name: 'files',
-  transport: 'stdio',
-  command: 'npx',
-  args: ['-y', '@scope/server', '/srv/data'],
-  url: null,
-  hasAuthToken: false,
-  enabled: true,
-  createdAt: 0,
-  updatedAt: 0,
-  ...more,
-})
-
-test('the Servers card lists each server with its state, how it is reached and what can be done', () => {
-  const html = renderToStaticMarkup(
-    createElement(ServersCard, {
-      servers: [
-        server({}),
-        server({
-          id: 's2',
-          name: 'docs_search',
-          transport: 'http',
-          command: null,
-          args: [],
-          url: 'https://mcp.example.com/mcp',
-          hasAuthToken: true,
-          enabled: false,
-        }),
-      ],
-      onChanged: done,
-    }),
-  )
-  expect(html).toContain('1 of 2 on')
-  expect(rows(html)).toEqual([
-    'files Enabled stdio asks you before tools that send or change something npx -y @scope/server /srv/data Test Variables Disable Delete',
-    'docs_search Disabled http bearer token asks you before tools that send or change something https://mcp.example.com/mcp Test Enable Delete',
-  ])
-  // Each button says which server it is for.
-  for (const name of ['Test files', 'Disable files', 'Delete files', 'Enable docs_search']) {
-    expect(html).toContain(`aria-label="${name}"`)
-  }
-  // The token itself is never part of the page.
-  expect(html).not.toContain('type="password"')
-})
-
-test('with no server the card says so and claims no state', () => {
-  const html = renderToStaticMarkup(createElement(ServersCard, { servers: [], onChanged: done }))
-  expect(html).toContain('No MCP servers yet; add one above.')
-  expect(rows(html)).toEqual([])
-  expect(html).not.toContain('servers on')
-})
-
-test('the add form starts on stdio and cannot be sent empty', () => {
-  const html = renderToStaticMarkup(createElement(AddServerCard, { onAdded: done }))
-  for (const label of ['Name', 'Transport', 'Command', 'Args (space-separated)']) {
-    expect(html).toContain(`>${label}</label>`)
-  }
-  expect(html).not.toContain('>URL</label>')
-  expect(html).toMatch(/<button type="submit"[^>]*disabled=""[^>]*>Add server<\/button>/)
-  expect(html).toMatch(/role="combobox"[^>]*>.*>stdio<\/span>/)
-})
 
 const now = Date.UTC(2026, 10, 22, 12, 0)
 const token = (more: Partial<WebToken>): WebToken => ({
@@ -120,9 +60,9 @@ const session = (more: Partial<WebSession>): WebSession => ({
   ...more,
 })
 
-test('the Tokens card shows what each token is; the bootstrap one is replaced, the others revoked', () => {
+test('each token is listed with the browsers signed in with it; the bootstrap one is replaced', () => {
   const html = renderToStaticMarkup(
-    createElement(TokensCard, {
+    createElement(SignedInCard, {
       tokens: [
         token({
           id: 'boot',
@@ -135,65 +75,49 @@ test('the Tokens card shows what each token is; the bootstrap one is replaced, t
         token({ id: 'old', label: 'ci-script', revokedAt: now - 5, expiresAt: null }),
         token({ id: 'gone', label: 'phone', expiresAt: now - 1 }),
       ],
-      sessions: [session({})],
+      sessions: [
+        session({}),
+        session({
+          id: 'other',
+          tokenId: 'b6a695b7',
+          tokenLabel: 'laptop-tailscale',
+          current: false,
+        }),
+      ],
       includeRevoked: true,
       now,
+      onMinted: done,
       onRevoked: done,
     }),
   )
   expect(rows(html)).toEqual([
     'bootstrap Active bootstrap (auth.json) created 2026-11-21 23:13 last used 2026-11-22 12:00 expires never boot Replace',
+    'Browser This browser last seen 2026-11-22 11:58 expires 2026-12-22 11:58 3a1d0214 Sign out',
     'laptop-tailscale Active device created 2026-11-21 23:13 last used never expires 2026-12-21 23:13 b6a695b7 Revoke',
+    'Browser last seen 2026-11-22 11:58 expires 2026-12-22 11:58 other Sign out',
     'ci-script Revoked device created 2026-11-21 23:13 last used never expires never old',
     'phone Expired device created 2026-11-21 23:13 last used never expires 2026-11-22 11:59 gone Revoke',
   ])
   expect(html).toContain('aria-label="Revoke laptop-tailscale"')
   expect(html).toContain('aria-label="Replace the bootstrap token"')
   expect(html).not.toContain('aria-label="Revoke bootstrap"')
-  expect(html).toContain('href="/config/access"')
+  expect(html).toContain('aria-label="Sign out this browser"')
+  expect(html).toContain('href="/config/you?open=signed-in"')
   expect(html).toContain('>Hide revoked<')
 
   const hidden = renderToStaticMarkup(
-    createElement(TokensCard, {
+    createElement(SignedInCard, {
       tokens: [],
       sessions: [],
       includeRevoked: false,
       now,
+      onMinted: done,
       onRevoked: done,
     }),
   )
-  expect(hidden).toContain('href="/config/access?all=1"')
+  expect(hidden).toContain('href="/config/you?open=signed-in&amp;all=1"')
   expect(hidden).toContain('>Show revoked<')
-  expect(hidden).toContain('No tokens yet; mint one above.')
-})
-
-test('the sessions card marks the browser that is looking at it', () => {
-  const html = renderToStaticMarkup(
-    createElement(SessionsCard, {
-      sessions: [
-        session({}),
-        session({ id: 'other', tokenLabel: 'laptop-tailscale', current: false }),
-      ],
-      onRevoked: done,
-    }),
-  )
-  expect(rows(html)).toEqual([
-    'bootstrap This browser last seen 2026-11-22 11:58 expires 2026-12-22 11:58 3a1d0214 Revoke',
-    'laptop-tailscale last seen 2026-11-22 11:58 expires 2026-12-22 11:58 other Revoke',
-  ])
-  expect(html).toContain('aria-label="Revoke the session of this browser"')
-  expect(
-    renderToStaticMarkup(createElement(SessionsCard, { sessions: [], onRevoked: done })),
-  ).toContain('No active browser sessions.')
-})
-
-test('minting starts with an empty form, no token on show, and Create off', () => {
-  const html = renderToStaticMarkup(createElement(MintTokenCard, { onMinted: done }))
-  expect(html).toContain('>Label</label>')
-  expect(html).toContain('>Expires in days</label>')
-  expect(html).toContain('placeholder="never"')
-  expect(html).toMatch(/<button type="submit"[^>]*disabled=""[^>]*>Create<\/button>/)
-  expect(html).not.toContain('Copy this token now')
+  expect(hidden).toContain('No tokens yet.')
 })
 
 test('what a replacement of the bootstrap token did is said in a sentence or two', () => {

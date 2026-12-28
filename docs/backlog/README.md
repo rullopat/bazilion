@@ -40,7 +40,8 @@ where a provider lets it and the owner's account name out of the prompt (BAZ-145
 local server's list again (BAZ-147) and adds multi-gufo, a local server for chat and media
 (BAZ-148). Requests between Agents with a state, a conversation of their own, files and a
 cancel joined 1.0 on 2026-12-23 (BAZ-151, 0.99.0), with an Agent's role in ROLE.md and the card
-its teammates look up (BAZ-152). What comes after
+its teammates look up (BAZ-152). 0.99.4 rebuilds Setup with one line per thing, and gives every
+ability a model and a fallback per Agent (BAZ-153). What comes after
 1.0 was drafted on 2026-12-08: views beside the chat (BAZ-131), a terminal for you and for Agents
 (BAZ-132), and Bazilion as a building block for custom solutions (BAZ-134, MIT always), with
 packages, a public API, events, an MCP server and many Bazilions run from one place (BAZ-133,
@@ -168,3 +169,4 @@ the Agent2Agent protocol (BAZ-150).
 | [BAZ-148](done/BAZ-148-multi-gufo.md) | multi-gufo, a local server for chat and media | 0.98.0 | [models and providers](../models-and-providers.md#a-multi-gufo-server) |
 | [BAZ-151](done/BAZ-151-requests-between-agents.md) | Requests between Agents: a state, a conversation of their own, files, a cancel | 0.99.0 | [messages](../schedules-and-messages.md#messages-between-agents), [conversations](../conversations.md) |
 | [BAZ-152](done/BAZ-152-role-and-agent-card.md) | An Agent's role in ROLE.md, and its card | 0.99.0 | [agent engine](../agent-engine.md), [upgrades](../upgrades.md) |
+| [BAZ-153](done/BAZ-153-setup-one-line-per-thing.md) | Setup with one line per thing, and models per ability | 0.99.4 | [models and providers](../models-and-providers.md), [apps](../mcp.md) |

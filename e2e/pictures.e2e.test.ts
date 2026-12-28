@@ -56,6 +56,8 @@ const STEADY = String.raw`(() => {
     [/\b\d+ (?:seconds?|secs?|minutes?|mins?|hours?|h|m|s) ago\b|\bjust now\b/g, '1 min ago'],
     // A scratch folder's random end: paperboat-skills-8bX7Cs.
     [/\b(paperboat-[a-z]+)-[A-Za-z0-9]{6}\b/g, '$1'],
+    // The port the stand-in model server got this time.
+    [/\b127\.0\.0\.1:\d+/g, '127.0.0.1:33369'],
     [/\bin \d+ (?:min|minutes?|hours?|h)\b/g, 'in 1 min'],
   ]
   const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT)
@@ -96,7 +98,9 @@ const SCENES: Scene[] = [
   { name: 'attention', path: () => '/attention' },
   { name: 'agents', path: () => '/agents' },
   { name: 'skills', path: () => '/skills' },
-  { name: 'models', path: () => '/config' },
+  { name: 'abilities', path: () => '/config' },
+  { name: 'ability', path: () => '/config?open=images' },
+  { name: 'accounts', path: () => '/config/accounts' },
   { name: 'phone', path: () => '/', options: { width: 390, height: 844 } },
 ]
 

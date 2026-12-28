@@ -1,4 +1,4 @@
-// Setup → Access: the devices that are notified while Bazilion is closed (BAZ-116). Each browser
+// Setup → You and your devices: the devices that are notified while Bazilion is closed (BAZ-116). Each browser
 // asks for itself, so the card turns this one on or off, lists the others, and sends a test.
 
 import type { PushDevice, PushTestResponse } from '@bazilion/api-types'

@@ -1,4 +1,4 @@
-// "From other devices" on Setup → Access: the address a private gateway (Tailscale Serve) gives
+// "From other devices" on Setup → You and your devices: the address a private gateway (Tailscale Serve) gives
 // this Bazilion, which a phone, a tablet or another computer then opens (docs/private-gateway.md).
 // It is a stored setting, so the Bazilion app and the services have it too, and it holds from the
 // moment it is saved: the web server asks the daemon about it (lib/address.ts).

@@ -5,10 +5,9 @@ that arrive also while it is closed. There is no native app.
 
 ## On the home screen
 
-1. Reach Bazilion from the device over the [private gateway](private-gateway.md) (Tailscale
-   Serve): the device needs the `https://` address, which Bazilion is given once on its own
-   computer, under **Setup → Access**, **From other devices**. Sign in with a device token of
-   its own.
+1. Reach Bazilion from the device over the [private gateway](private-gateway.md) (Tailscale Serve):
+   the device needs the `https://` address, which Bazilion is given once on its own computer, under
+   **Setup → You and your devices**, **From other devices**. Sign in with a device token of its own.
 2. Add it to the home screen:
    - **iPhone and iPad:** in Safari, **Share**, then **Add to Home Screen**.
    - **Android:** in Chrome, the menu, then **Install app** (or **Add to Home screen**).
@@ -21,7 +20,7 @@ On a narrow screen the list, the conversation and the panel take turns
 ## Notifications
 
 They are off until you turn them on, on each device, from that device: the person menu, **Notify
-me on this device**, or **Setup → Access**, **Notifications on your devices**. The browser asks
+me on this device**, or **Setup → You and your devices**, **Notifications**. The browser asks
 you once. On an iPhone or iPad this works for the installed app only, not in a Safari tab. A
 browser that never did this before first signs on to its push service, which can take half a
 minute: the device is listed once that is done, and an open page notifies meanwhile.
@@ -61,7 +60,7 @@ notification is kept for a device that is off for a day, a question no longer th
 
 ### Devices
 
-**Setup → Access** lists the devices that are notified, with when each last was, and has **Send a
+That page lists the devices that are notified, with when each last was, and has **Send a
 test** and **Remove** for each. From a terminal:
 
 ```sh

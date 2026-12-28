@@ -190,7 +190,7 @@ function ModelMenuView({
               )}
             </Select.Viewport>
             <a
-              href="/config?pick=true"
+              href="/config/accounts?pick=true"
               className="block border-t border-border px-4 py-2.5 text-sm font-semibold text-primary hover:bg-muted/50"
             >
               Add models in Setup

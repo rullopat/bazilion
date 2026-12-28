@@ -1,20 +1,23 @@
 import type {
+  AbilityEntry,
   AgentRef,
   ChatModelEntry,
   MediaRouteEntry,
   ModelsResponse,
-  ProviderConfigEntry,
 } from '@bazilion/api-types'
 import { expect, test } from 'vitest'
 import {
   accountsFor,
-  bestAccounts,
+  andList,
   chatShares,
+  chatState,
   fallbackConcerns,
-  fallbackShares,
-  missingAbilities,
+  followed,
+  mediaState,
   orList,
+  pairNote,
   readsLine,
+  routeUse,
   takingSetupFallback,
 } from '../src/lib/abilities.ts'
 
@@ -66,10 +69,6 @@ function route(id: string, providerName: string, ready: boolean): MediaRouteEntr
   return { id, model: id, provider, providerName, billing: '', ready }
 }
 
-function provider(id: string, gives: ProviderConfigEntry['gives'], listed = false) {
-  return { id, displayName: id, gives, listed } as ProviderConfigEntry
-}
-
 test('the Chat line spreads the Agents over their models, the most used first', () => {
   expect(
     chatShares(CHAT).map((share) => [share.label, share.account, share.note, share.agents.length]),
@@ -79,23 +78,14 @@ test('the Chat line spreads the Agents over their models, the most used first', 
   ])
 })
 
-test('the Fallback line names Setup’s share and the Agents’ own, None included', () => {
+test('the Agents that take Setup’s fallback', () => {
   const fallback: ModelsResponse['fallback'] = {
     selected: 'fireworks:auto',
     spread: [
       { model: 'fireworks:auto', own: false, agents: [agent('a'), agent('b')] },
       { model: null, own: true, agents: [agent('c')] },
-      { model: 'gone:model', own: true, agents: [agent('d')] },
     ],
   }
-  expect(
-    fallbackShares(fallback, CHAT).map((share) => [share.label, share.account, share.note]),
-  ).toEqual([
-    ['auto', 'Fireworks AI', 'Setup’s choice'],
-    ['None', undefined, 'their own'],
-    // A model out of Chat is named as it is stored.
-    ['gone:model', undefined, 'their own'],
-  ])
   expect(takingSetupFallback(fallback).map((ref) => ref.id)).toEqual(['a', 'b'])
 })
 
@@ -119,7 +109,6 @@ test('what a model reads, and lists said the way people say them', () => {
   expect(orList(['xAI', 'Google Gemini', 'MiniMax'])).toBe('xAI, Google Gemini or MiniMax')
   expect(
     accountsFor({
-      selected: 'off',
       routes: [
         route('xai:a', 'xAI', false),
         route('xai:b', 'xAI', false),
@@ -129,31 +118,85 @@ test('what a model reads, and lists said the way people say them', () => {
   ).toEqual(['xAI', 'G'])
 })
 
-test('what is missing, and the accounts that turn on the most of it, ties included', () => {
-  const off = (routes: MediaRouteEntry[]) => ({ selected: 'off', routes })
-  const models = {
-    images: off([route('openai-codex:gpt-image-2', 'ChatGPT', true)]),
-    video: off([route('xai:v', 'xAI', false), route('gemini:v', 'Gemini', false)]),
-    audio: off([route('elevenlabs:m', 'ElevenLabs', false), route('gemini:m', 'Gemini', false)]),
-    speech: off([route('elevenlabs:s', 'ElevenLabs', false), route('xai:s', 'xAI', false)]),
-    transcription: off([route('groq:t', 'Groq', false)]),
-  } as unknown as ModelsResponse
-  const missing = missingAbilities(models)
-  expect(missing).toEqual(['video', 'audio', 'speech', 'transcription'])
-  const providers = [
-    provider('gemini', ['chat', 'video', 'audio']),
-    provider('elevenlabs', ['audio', 'speech']),
-    provider('xai', ['chat', 'video', 'speech']),
-    provider('groq', ['chat', 'transcription']),
-    // Already set up: it is not offered again.
-    provider('minimax', ['chat', 'video', 'audio', 'speech'], true),
-  ]
+const IMAGES: AbilityEntry = {
+  selected: 'openai:gpt-image-2',
+  fallback: 'off',
+  routes: [
+    route('openai:gpt-image-2', 'OpenAI', true),
+    route('xai:grok-image', 'xAI', true),
+    { ...route('google:imagen', 'Google Gemini', false), needs: 'an API key' },
+  ],
+  chosenBy: [],
+}
+const chosen = (name: string, model: string | null, fallback: string | null = null) => ({
+  kind: 'agent' as const,
+  id: name.toLowerCase(),
+  name,
+  model,
+  fallback,
+})
+
+test('an ability’s line says what does it, what stands behind it and who chose apart', () => {
+  const line = (more: Partial<AbilityEntry>) => {
+    const { text, status } = mediaState({ ...IMAGES, ...more })
+    return [text, status.label]
+  }
+  expect(line({})).toEqual(['openai:gpt-image-2', 'On'])
   expect(
-    bestAccounts(providers, missing).map((entry) => [entry.provider.id, entry.turnsOn]),
-  ).toEqual([
-    ['gemini', ['video', 'audio']],
-    ['elevenlabs', ['audio', 'speech']],
-    ['xai', ['video', 'speech']],
+    line({ fallback: 'xai:grok-image', chosenBy: [chosen('Lena', 'xai:grok-image')] }),
+  ).toEqual(['openai:gpt-image-2, then xai:grok-image; 1 chosen apart', 'On'])
+  // The same model twice is no fallback.
+  expect(line({ fallback: 'openai:gpt-image-2' })).toEqual(['openai:gpt-image-2', 'On'])
+  expect(line({ selected: 'google:imagen' })).toEqual([
+    'google:imagen needs an API key',
+    'Not working',
   ])
-  expect(bestAccounts(providers, [])).toEqual([])
+  expect(line({ selected: 'gone:model' })).toEqual([
+    '“gone:model” is not one of its models',
+    'Not working',
+  ])
+  expect(line({ selected: 'off' })).toEqual(['No model chosen', 'Off'])
+  expect(line({ selected: 'off', chosenBy: [chosen('Lena', 'xai:grok-image')] })).toEqual([
+    'Only for Lena',
+    'On for some',
+  ])
+  expect(line({ selected: 'off', routes: IMAGES.routes.filter((each) => !each.ready) })).toEqual([
+    'Needs Google Gemini',
+    'Off',
+  ])
+})
+
+test('a model says what it is used for', () => {
+  const entry = {
+    ...IMAGES,
+    fallback: 'xai:grok-image',
+    chosenBy: [chosen('Lena', 'xai:grok-image'), chosen('Otto', null, 'xai:grok-image')],
+  }
+  expect(routeUse(entry, 'openai:gpt-image-2')).toBe('Default')
+  expect(routeUse(entry, 'xai:grok-image')).toBe('Fallback · Chosen for Lena and Otto')
+  expect(routeUse(entry, 'google:imagen')).toBe('Not used yet')
+  expect(andList(['Lena', 'Otto', 'Mia'])).toBe('Lena, Otto and Mia')
+})
+
+test('an Agent follows its template where that chose, and Setup where it did not', () => {
+  const setup = { model: 'openai:gpt-image-2', fallback: 'off' }
+  expect(followed(setup)).toEqual({
+    model: { from: 'Setup’s', value: 'openai:gpt-image-2' },
+    fallback: { from: 'Setup’s', value: 'off' },
+  })
+  expect(followed(setup, { model: 'xai:grok-image', fallback: null })).toEqual({
+    model: { from: 'Template’s', value: 'xai:grok-image' },
+    fallback: { from: 'Setup’s', value: 'off' },
+  })
+  expect(pairNote('off', 'xai:grok-image', 'this Agent')).toBe('Off for this Agent.')
+  expect(pairNote('a', 'a', 'this Agent')).toBe('The same model, so there is no fallback.')
+  expect(pairNote('a', 'b', 'this Agent')).toBeNull()
+})
+
+test('Chat’s line names the model most Agents run on and the one behind them', () => {
+  const models = (chat: ChatModelEntry[], selected: string | null) =>
+    ({ chat, fallback: { selected, spread: [] } }) as unknown as ModelsResponse
+  expect(chatState(models(CHAT, 'fireworks:auto')).text).toBe('GPT-6.2 Sol and 1 more, then auto')
+  expect(chatState(models([auto], null)).text).toBe('1 model to choose from')
+  expect(chatState(models([], null)).status.label).toBe('Needs an account')
 })

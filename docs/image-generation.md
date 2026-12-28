@@ -7,28 +7,31 @@ and, for a bound Agent, in its Telegram topic. Image generation is off until you
 
 ## Configure
 
-One setting, `BAZILION_IMAGE_MODEL`, chooses the model and the account that pays for it:
+`BAZILION_IMAGE_MODEL` is the default model, with the account that pays for it, and
+`BAZILION_IMAGE_FALLBACK_MODEL` the one that steps in when that account cannot take a request:
 
 | Value | Account |
 | --- | --- |
 | `off` (default) | Image generation is off; Agents have no `image_generate` tool. |
-| `openai-codex:gpt-image-2` | Your ChatGPT login (ChatGPT under **Add a provider**, or `bazilion provider chatgpt login`); uses the subscription. |
+| `openai-codex:gpt-image-2` | Your ChatGPT login (ChatGPT under **Accounts and apps**, or `bazilion provider chatgpt login`); uses the subscription. |
 | `openai:gpt-image-2` | `OPENAI_API_KEY` (the OpenAI provider); billed per image by OpenAI. |
 | `openrouter:google/gemini-3.1-flash-image` | `OPENROUTER_API_KEY`; billed by OpenRouter. |
 | `openrouter:openai/gpt-image-2` | `OPENROUTER_API_KEY`; billed by OpenRouter. |
 | `multi-gufo:<model>` | A model your [multi-gufo](models-and-providers.md#a-multi-gufo-server) server lists for pictures; runs on your own hardware. Pictures to start from go to its edits route. |
 
-In the web UI, choose it under **Images** on **Setup → Models** (`/config`). Each choice says
-whether its account is ready, and one that is not has a button that connects the provider it
-needs. From the CLI:
+In the web UI, choose them on **Setup → What Agents can do**, **Images** (`/config?open=images`),
+which lists the models your accounts give, and those another account would. From the CLI:
 
 ```sh
 bazilion config set BAZILION_IMAGE_MODEL openai-codex:gpt-image-2
+bazilion config set BAZILION_IMAGE_FALLBACK_MODEL multi-gufo:image
 bazilion config set BAZILION_IMAGE_MODEL off
 ```
 
-The setting applies to every Agent and every kind of turn (chat, Telegram, follow-ups, schedules
-and inbox wakes) from the next turn on. Set spending limits in the provider's own account.
+They apply to every Agent that did not choose its own, in every kind of turn (chat, Telegram,
+follow-ups, schedules and inbox wakes), from the next turn on; a template or an Agent can have [its
+own](models-and-providers.md#a-model-and-a-fallback-for-each-ability), or none. Set spending limits
+in the provider's own account.
 
 ## Use
 
@@ -60,5 +63,6 @@ exists; it then prints the result id for `bazilion result download <id> --output
   and may return up to four images, each saved as its own result.
 - Only PNG, JPEG and WebP are accepted, from a provider response of at most 40 MiB. The images of
   one call are saved together or not at all.
-- A failed call shows the provider's own error to the Agent. Nothing is retried automatically, and
-  a call that failed or was stopped after the request was sent may still have been billed.
+- A failed call shows the provider's own error to the Agent. Nothing is asked again of the same
+  model, and a call that failed or was stopped after the request was sent may still have been
+  billed.

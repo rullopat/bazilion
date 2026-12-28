@@ -96,7 +96,7 @@ export function AgentBrowserCard({
       {status && (
         <Facts>
           <Fact label="Browser tools" tone={status.enabled ? undefined : 'warning'}>
-            {status.enabled ? 'On' : 'Off in Setup → Tools'}
+            {status.enabled ? 'On' : 'Off in Setup → What Agents can do'}
           </Fact>
           <Fact label="Saved sign-ins">
             {status.profilePresent ? 'Kept: cookies and sign-ins' : 'None yet'}

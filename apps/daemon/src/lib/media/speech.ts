@@ -6,6 +6,7 @@ import type { SpeechVoice } from '@bazilion/api-types'
 import type { ChosenRoute, SpeechRouteDef } from '../../core/media-routes.ts'
 import { isNamedVoice } from '../../core/multi-gufo.ts'
 import { gufoFetch, gufoModel, routeOf } from '../multi-gufo.ts'
+import { refusal } from './fallback.ts'
 import { type Fetch, mediaType, okBytes, okJson, wavFromPcm } from './http.ts'
 
 type Ready = Extract<ChosenRoute<SpeechRouteDef>, { ready: true }>
@@ -194,10 +195,31 @@ async function gufoVoices(chosen: Ready, options: SpeechOptions): Promise<Speech
   )
 }
 
+/**
+ * MiniMax's own codes for an account or a service that cannot take a request now (1002 rate limit,
+ * 1004 not signed in, 1008 no balance, 1024 and 1033 internal, 1039 token limit, 1041 connections,
+ * 2049 invalid key, 2056 usage limit), as the HTTP status they stand for.
+ */
+const MINIMAX_STATUS: Record<number, number> = {
+  1002: 429,
+  1004: 401,
+  1008: 402,
+  1024: 500,
+  1033: 500,
+  1039: 429,
+  1041: 429,
+  2049: 401,
+  2056: 429,
+}
+
 /** MiniMax answers 200 with its own status: anything but 0 is a refusal. */
 function minimaxOk(base: { status_code?: number; status_msg?: string } | undefined, model: string) {
   if (base && base.status_code !== undefined && base.status_code !== 0)
-    throw new Error(`${model} answered ${base.status_code}: ${base.status_msg ?? 'refused'}`)
+    throw refusal(
+      `${model} answered ${base.status_code}: ${base.status_msg ?? 'refused'}`,
+      MINIMAX_STATUS[base.status_code],
+      base.status_msg ?? '',
+    )
 }
 
 function asSpeech(bytes: Buffer, model: string): Spoken {

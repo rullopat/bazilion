@@ -6,7 +6,7 @@ messages and settings, and where it starts differently from the request before i
 is what a provider's prompt cache reuses: a request whose tools or system prompt changed at the
 top is processed whole again, at the full price and, on a local server, at full length.
 
-Turn them on under **Setup → System → Developer tools**, or with
+Turn them on under **Setup → System**, **Developer tools**, or with
 `bazilion config set BAZILION_RECORD_REQUESTS true`. They are off by default: the record takes
 about as much room again as the conversations themselves. Turning them off keeps what was
 recorded, which stays to read and to delete in the web UI and the CLI.

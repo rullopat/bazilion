@@ -1,13 +1,16 @@
-// What Agents are waiting on the operator for right now: their questions and the dangerous
-// commands they want to run. Both live only in this daemon process, so Attention asks here instead
-// of the database. Each lasts until it is answered, expires, or its turn ends.
+// What waits on the operator right now: the Agents' questions, the dangerous commands they want to
+// run, and the apps that are signed out. All live only in this daemon process, so Attention asks
+// here instead of the database. A question or a command lasts until it is answered, expires, or its
+// turn ends; an app until it is signed in again, turned off or deleted.
 
 import type { AttentionItem } from '@bazilion/api-types'
 import { questionTitle } from '@bazilion/api-types'
 import { bounded } from '../core/attention.ts'
 import type { BazilionDb } from '../core/db/client.ts'
 import * as agentRepo from '../core/repos/agents.ts'
+import * as mcpServerRepo from '../core/repos/mcpServers.ts'
 import { commandApprovalRegistry } from './bash-approval.ts'
+import { mcpStatus } from './mcp/status.ts'
 import { questionRegistry } from './questions.ts'
 
 interface Who {
@@ -25,7 +28,26 @@ function teamNames(db: BazilionDb): Map<string, string> {
 export function waitingAttention(db: BazilionDb): AttentionItem[] {
   const questions = questionRegistry.list()
   const approvals = commandApprovalRegistry.list()
-  if (questions.length === 0 && approvals.length === 0) return []
+  const signedOut = mcpServerRepo.listEnabled(db).flatMap((server): AttentionItem[] => {
+    const status = mcpStatus(server.id)
+    if (status?.state !== 'signed-out') return []
+    return [
+      {
+        key: `app_signed_out:${server.id}`,
+        kind: 'app_signed_out',
+        severity: 'action_required',
+        sourceId: server.id,
+        occurredAt: status.checkedAt,
+        updatedAt: status.checkedAt,
+        title: `${server.name} is signed out`,
+        diagnostic: 'Agents cannot use its tools until you sign in again.',
+        href: `/config/accounts?${new URLSearchParams({ open: server.id })}`,
+        acknowledgeable: false,
+        acknowledgedAt: null,
+      },
+    ]
+  })
+  if (questions.length === 0 && approvals.length === 0) return signedOut
   const agents = new Map(agentRepo.list(db).map((agent) => [agent.id, agent]))
   const teams = teamNames(db)
   const who = (agentId: string): Who => {
@@ -88,5 +110,6 @@ export function waitingAttention(db: BazilionDb): AttentionItem[] {
         acknowledgedAt: null,
       }
     }),
+    ...signedOut,
   ]
 }

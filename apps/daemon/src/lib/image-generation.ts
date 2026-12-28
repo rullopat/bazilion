@@ -1,5 +1,6 @@
 import { createModels } from '@earendil-works/pi-ai'
 import { openrouterProvider } from '@earendil-works/pi-ai/providers/openrouter'
+import { agentAbility } from '../core/ability-models.ts'
 import type { BazilionDb } from '../core/db/client.ts'
 import { type ImageRoute, imageRoute } from '../core/image-generation-config.ts'
 import { MULTI_GUFO } from '../core/multi-gufo.ts'
@@ -12,6 +13,15 @@ import type {
   ImageGenerationOutput,
 } from '../runtime/worker/ipc-protocol.ts'
 import { makeInBackground } from './media/background.ts'
+import {
+  CannotTake,
+  cannotTake,
+  insteadNote,
+  inTurn,
+  type Pair,
+  refusal,
+  routePair,
+} from './media/fallback.ts'
 import { requireOk } from './media/http.ts'
 import { gufoFetch, gufoModel, loadingNote, routeOf } from './multi-gufo.ts'
 import {
@@ -149,7 +159,13 @@ export async function requestImages(
     // The ChatGPT backend generates images as a tool of a chat model.
     const output = await responsesStream(
       CODEX_RESPONSES_URL,
-      codexHeaders(await opts.codex.accessToken(signal)),
+      codexHeaders(
+        await opts.codex.accessToken(signal).catch((error: unknown) => {
+          if (signal.aborted) throw error
+          // The sign-in ran out: nothing was asked for yet.
+          throw new CannotTake(error instanceof Error ? error.message : String(error))
+        }),
+      ),
       {
         model: 'gpt-6-astra',
         instructions: 'Generate the requested image using the image generation tool.',
@@ -236,6 +252,14 @@ export async function requestImages(
   models.setProvider(openrouterProvider())
   const model = models.getModelOfType('image', 'openrouter', route.modelId)
   if (!model) throw new Error(`OpenRouter image model ${route.modelId} is not available`)
+  // Pi gives a failed request as words: the connection that was never made is kept here.
+  let lost: unknown
+  const send = cappedFetch((input, init) =>
+    fetchImpl(input, init).catch((error: unknown) => {
+      lost = error
+      throw error
+    }),
+  )
   const response = await models.generateImages(
     model,
     {
@@ -248,10 +272,15 @@ export async function requestImages(
         })),
       ],
     },
-    { apiKey: route.apiKey, signal, maxRetries: 0, fetch: cappedFetch(fetchImpl) },
+    { apiKey: route.apiKey, signal, maxRetries: 0, fetch: send },
   )
+  if (response.stopReason !== 'stop' && cannotTake(lost)) throw lost
   if (response.stopReason !== 'stop')
-    throw new Error(response.errorMessage || `OpenRouter stopped: ${response.stopReason}`)
+    throw refusal(
+      response.errorMessage || `OpenRouter stopped: ${response.stopReason}`,
+      Number(/^(\d{3})\b/.exec(response.errorMessage ?? '')?.[1]) || undefined,
+      response.errorMessage ?? '',
+    )
   return response.output.flatMap((part) => (part.type === 'image' ? [part.data] : []))
 }
 
@@ -261,7 +290,7 @@ export function createImageGenerationHost(opts: ImageHostOptions): ImageGenerati
   return {
     loading: (signal) => {
       const env = opts.env()
-      return loadingNote(env.BAZILION_IMAGE_MODEL, env, {
+      return loadingNote(agentAbility(opts.db, opts.agentId, 'images', env).model, env, {
         ...(opts.fetch ? { fetch: opts.fetch } : {}),
         signal: signal ? AbortSignal.any([opts.signal, signal]) : opts.signal,
       })
@@ -277,14 +306,13 @@ export function createImageGenerationHost(opts: ImageHostOptions): ImageGenerati
       const references = (input.references ?? []).map((path) => readReference(opts, path))
       if (++calls > MAX_CALLS_PER_TURN)
         throw new Error('Image limit reached: at most four image_generate calls per turn')
-      const route = imageRoute(opts.env(), opts.codex.connected())
-      if (!route.ready) throw new Error(route.reason)
-      // A multi-gufo model may have to be loaded first, which takes as long as it takes: only the
-      // turn's stop ends the wait for it (BAZ-148).
-      const deadline = route.provider === MULTI_GUFO ? [] : [AbortSignal.timeout(DEADLINE_MS)]
+      const env = opts.env()
+      const pair = routePair(agentAbility(opts.db, opts.agentId, 'images', env), (model) =>
+        imageRoute(env, opts.codex.connected(), model),
+      )
+      if ('reason' in pair) throw new Error(pair.reason)
       if (!input.background) {
-        const signal = AbortSignal.any([opts.signal, ...deadline])
-        return generateAndSave(route, prompt, references, input, signal, opts)
+        return generateAndSave(pair, prompt, references, input, opts.signal, opts)
       }
       // In the background: the turn goes on, and the end of the turn does not stop it. Like a
       // video, it is recorded until its Agent is told, ends when the daemon stops, and an update
@@ -296,29 +324,21 @@ export function createImageGenerationHost(opts: ImageHostOptions): ImageGenerati
         conversationId: opts.conversationId,
         forOwner: opts.forOwner === true,
         what: 'picture',
-        model: route.model,
-        make: (stop) =>
-          generateAndSave(
-            route,
-            prompt,
-            references,
-            input,
-            AbortSignal.any([stop, ...deadline]),
-            opts,
-          ),
+        model: pair.first.model,
+        make: (stop) => generateAndSave(pair, prompt, references, input, stop, opts),
         done: (output) => ({
           summary: 'A picture you asked for is ready',
           text: [
-            `The picture is saved: ${output.files.map((file) => `"${file.name}" as result ${file.result.resultId}`).join(', ')}.`,
+            `The picture is saved: ${output.files.map((file) => `"${file.name}" as result ${file.result.resultId}`).join(', ')}.${output.note ? ` ${output.note}` : ''}`,
             `Show it to the user with deliver_file and result set to ${output.files.map((file) => file.result.resultId).join(', then ')}, and say what it is.`,
           ].join('\n\n'),
         }),
         failed: (error) => ({
           summary: 'A picture you asked for could not be made',
-          text: `${route.model} failed: ${error instanceof Error ? error.message : String(error)}. Tell the user, and try again only if it is worth it.`,
+          text: `${pair.first.model} failed: ${(error instanceof Error ? error.message : String(error)).replace(/\.$/, '')}. Tell the user, and try again only if it is worth it.`,
         }),
       })
-      return { model: route.model, files: [], pending: true }
+      return { model: pair.first.model, files: [], pending: true }
     },
   }
 }
@@ -335,23 +355,44 @@ function readReference(opts: ImageHostOptions, path: string): Reference {
   return { bytes, mimeType: type.mimeType, name: `reference.${type.extension}` }
 }
 
-async function generateAndSave(
+/** One model's pictures, decoded and checked. */
+async function drawn(
   route: Ready,
   prompt: string,
   references: readonly Reference[],
-  input: ImageGenerationInput,
   signal: AbortSignal,
   opts: ImageHostOptions,
-): Promise<ImageGenerationOutput> {
-  const images = (await requestImages(route, prompt, references, signal, opts)).slice(0, 4)
+) {
+  // A multi-gufo model may have to be loaded first, which takes as long as it takes: only the
+  // turn's stop ends the wait for it (BAZ-148). Each model has the whole of the deadline.
+  const wait =
+    route.provider === MULTI_GUFO
+      ? signal
+      : AbortSignal.any([signal, AbortSignal.timeout(DEADLINE_MS)])
+  const images = (await requestImages(route, prompt, references, wait, opts)).slice(0, 4)
   if (!images.length) throw new Error(`${route.model} returned no image`)
-  const decoded = images.map((data) => {
+  return images.map((data) => {
     const bytes = Buffer.from(data, 'base64')
     const type = pictureType(bytes)
     if (!type || type.mimeType === 'image/gif')
       throw new Error(`${route.model} returned data that is not a PNG, JPEG or WebP image`)
     return { bytes, ...type }
   })
+}
+
+async function generateAndSave(
+  pair: Pair<ImageRoute>,
+  prompt: string,
+  references: readonly Reference[],
+  input: ImageGenerationInput,
+  signal: AbortSignal,
+  opts: ImageHostOptions,
+): Promise<ImageGenerationOutput> {
+  const {
+    made: decoded,
+    route,
+    instead,
+  } = await inTurn(pair, (chosen) => drawn(chosen, prompt, references, signal, opts))
   const stem = (input.name ?? 'generated-image').replace(/\.(png|jpe?g|webp)$/i, '')
   // All images of the call are saved, or none (a disk that is full).
   const saved = results.publishAll(
@@ -373,5 +414,6 @@ async function generateAndSave(
     mimeType: file.mimeType,
     result: { resultId: file.id },
   }))
-  return { model: route.model, files }
+  const note = insteadNote(instead)
+  return { model: route.model, files, ...(note ? { note } : {}) }
 }

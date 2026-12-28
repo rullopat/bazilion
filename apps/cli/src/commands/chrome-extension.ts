@@ -1,5 +1,5 @@
 // `bazilion chrome-extension`: where Bazilion's extension for Chrome is, how to add it, and whether
-// a Chrome with it is connected. Setup → Tools in the web UI says the same.
+// a Chrome with it is connected. Setup → What Agents can do in the web UI says the same.
 
 import type { ChromeExtensionStatus } from '@bazilion/api-types'
 import { defineCommand } from 'citty'

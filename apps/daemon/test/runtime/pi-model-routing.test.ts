@@ -77,7 +77,7 @@ test('a model newer than the catalog stays on Fireworks’ own endpoint, with th
   }
   // Nothing says its window: a turn on it is refused until one is set.
   await expect(createPiModel(spec)).rejects.toThrow(
-    /not in Fireworks AI's catalog, so its context window is unknown, and none is set for it\. Set it in Setup → Models/,
+    /not in Fireworks AI's catalog, so its context window is unknown, and none is set for it\. Set it in Setup → Accounts and apps/,
   )
   const { model } = await createPiModel({ ...spec, contextWindow: 131_072 })
   expect(model).toMatchObject({
@@ -250,7 +250,7 @@ test('llama.cpp says the window one request gets in /props, for the model asked'
   const { model } = await createPiModel({ providerName: 'llamacpp', modelId: 'Big-Model', env })
   expect(model.contextWindow).toBe(1_048_576)
   expect(asked).toEqual(['/props?model=Big-Model'])
-  // The Models page asks a server of several models not to load one for the asking.
+  // Setup asks a server of several models not to load one for the asking.
   expect(await serverContextWindow('llamacpp', 'Big-Model', env, { fresh: true })).toBe(1_048_576)
   expect(asked.at(-1)).toBe('/props?model=Big-Model&autoload=false')
 })
@@ -366,7 +366,7 @@ test('LM Studio says the window a model is loaded with', async () => {
   await expect(
     createPiModel({ providerName: 'lmstudio', modelId: 'idle-model', env }),
   ).rejects.toThrow(
-    /LM Studio did not load idle-model when asked, so it did not say its context window, and none is set for it\. Set it in Setup → Models, or run `bazilion provider window lmstudio:idle-model <tokens>`/,
+    /LM Studio did not load idle-model when asked, so it did not say its context window, and none is set for it\. Set it in Setup → Accounts and apps, or run `bazilion provider window lmstudio:idle-model <tokens>`/,
   )
   const set = await createPiModel({
     providerName: 'lmstudio',
@@ -422,7 +422,7 @@ test.each([
           })
     })
     const env = { [setting]: `${mock?.url}/v1` }
-    // The Models page loads nothing: it says the window comes once a turn loads the model.
+    // Setup loads nothing: it says the window comes once a turn loads the model.
     expect(await serverContextWindow(provider, 'gemma', env, { fresh: true })).toBe('not loaded')
     expect(requests).toEqual([])
     const { model } = await createPiModel({ providerName: provider, modelId: 'gemma', env })

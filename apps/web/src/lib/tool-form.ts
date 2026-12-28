@@ -1,4 +1,4 @@
-// What a card of the Tools page holds while it is being edited, and what it sends when saved.
+// What a tool's settings hold while it is being edited, and what it sends when saved.
 
 import type { ServiceCard, ServiceFieldState } from '@bazilion/api-types'
 
@@ -56,7 +56,9 @@ export function initialDraft(card: ServiceCard): Draft {
 
 /** Whether a setting matters with the rest of the form as it is now. */
 export function applies(field: ServiceFieldState, draft: Draft): boolean {
-  return (field.when ?? []).every((rule) => rule.is.includes(draft.values[rule.envVar] ?? ''))
+  const holds = (rule: { envVar: string; is: string[] }) =>
+    rule.is.includes(draft.values[rule.envVar] ?? '')
+  return (field.when ?? []).every(holds) && (!field.whenAny || field.whenAny.some(holds))
 }
 
 /** The numbers that cannot be saved as typed, with what to say about each. */
@@ -88,6 +90,7 @@ export function changedValues(card: ServiceCard, draft: Draft): Record<string, s
     if (field.environment && field.kind !== 'secret') continue
     const typed = draft.values[field.envVar] ?? ''
     if (field.kind === 'secret') {
+      if (!applies(field, draft)) continue
       if (typed.trim()) changed[field.envVar] = typed.trim()
       else if (draft.removed.includes(field.envVar) && field.set) changed[field.envVar] = ''
       continue

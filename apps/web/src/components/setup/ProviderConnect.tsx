@@ -2,7 +2,6 @@ import type {
   CatalogModel,
   ConnectProviderRequest,
   ConnectProviderResponse,
-  ImageRouteEntry,
   ProviderCatalogResponse,
   ProviderConfigEntry,
   ProviderFailure,
@@ -10,6 +9,7 @@ import type {
 } from '@bazilion/api-types'
 import { ChevronRight, Images, X } from 'lucide-react'
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { ABILITY_NAMES, andList } from '../../lib/abilities'
 import { api, errorMessage } from '../../lib/api'
 import { cheapest, initialPicks, matchesModel, modelName } from '../../lib/model-facts'
 import { useResource } from '../../lib/use-resource'
@@ -60,14 +60,12 @@ function changedFields(
  */
 export function ProviderConnect({
   provider,
-  imageRoutes = [],
   onConnected,
 }: {
   provider: ProviderConfigEntry
-  /** The image routes this provider's account would serve. */
-  imageRoutes?: ImageRouteEntry[]
   onConnected: (result: Connected) => void | Promise<void>
 }) {
+  const more = provider.media ? [] : provider.gives.filter((ability) => ability !== 'chat')
   const [values, setValues] = useState(() => initialValues(provider))
   // What the provider's own list is asked with: the address, once it has been typed.
   const [lookup, setLookup] = useState(() => changedLookup(provider, initialValues(provider)))
@@ -214,7 +212,7 @@ export function ProviderConnect({
   }
 
   let testNote = provider.media
-    ? `${provider.displayName} has no chat models. Its key is saved for the Models cards that use it, and checked when one does.`
+    ? `${provider.displayName} has no chat models. Its key is saved for the abilities that use it, and checked when one does.`
     : 'No chat model is ticked, so nothing is tested.'
   if (chosen.length > 0) {
     const target = asked ? modelName(asked) : 'a model'
@@ -403,13 +401,17 @@ export function ProviderConnect({
         </fieldset>
       )}
 
-      {imageRoutes.length > 0 && (
+      {more.length > 0 && (
         <p className="m-0 flex items-start gap-2 text-sm text-muted-foreground">
           <Images className="mt-0.5 size-4 shrink-0 text-accent-foreground" aria-hidden="true" />
           <span>
-            {signin ? 'The same sign-in' : 'The same key'} makes{' '}
-            {[...new Set(imageRoutes.map((route) => route.model))].join(' and ')} available under
-            Images.
+            {signin
+              ? 'The same sign-in'
+              : provider.connect === 'local'
+                ? 'The same server'
+                : 'The same key'}{' '}
+            can also be used for{' '}
+            {andList(more.map((ability) => ABILITY_NAMES[ability].toLowerCase()))}.
           </span>
         </p>
       )}

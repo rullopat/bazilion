@@ -22,10 +22,11 @@ export const RECORDED_ATTENTION_KINDS = [
   'turn_failure',
 ] as const satisfies readonly AttentionRecordedKind[]
 
-/** An Agent waiting on the operator: held in memory while its turn waits (lib/attention-waiting). */
+/** Waiting on the operator, held in memory: an Agent's turn, a signed-out app (attention-waiting). */
 export const WAITING_ATTENTION_KINDS = [
   'agent_question',
   'command_approval',
+  'app_signed_out',
 ] as const satisfies readonly AttentionKind[]
 
 export const ATTENTION_KINDS = [

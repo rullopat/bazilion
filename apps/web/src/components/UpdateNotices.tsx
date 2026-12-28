@@ -73,7 +73,7 @@ export function UpdateNotices() {
                 What’s new
               </a>
             ) : (
-              <a href="/config/system#system-version" className="font-semibold">
+              <a href="/config/system?open=version" className="font-semibold">
                 What it said
               </a>
             )}

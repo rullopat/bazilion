@@ -94,7 +94,7 @@ export function createXSearchHost(opts: XSearchHostOptions): XSearchHost {
       const to = day(args.to, 'to')
       const env = opts.env()
       const key = env.XAI_API_KEY?.trim()
-      if (!key) throw new Error('X search needs an xAI key (Setup → Models)')
+      if (!key) throw new Error('X search needs an xAI key (Setup → Accounts and apps)')
       const response = await fetchImpl(XAI_RESPONSES_URL, {
         method: 'POST',
         headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },

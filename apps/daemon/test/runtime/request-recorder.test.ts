@@ -518,6 +518,7 @@ function localAgent(agentDir: string, teamDir: string): ResolvedAgent {
       skillsMode: 'selected',
       reasoningLevel: 'medium',
       fallbackModel: null,
+      abilityModels: {},
       createdAt: 0,
       updatedAt: 0,
     },
@@ -535,6 +536,7 @@ function localAgent(agentDir: string, teamDir: string): ResolvedAgent {
       createdAt: 0,
     },
     aboutYou: null,
+    abilityModels: {},
     skills: [],
     contextWindowSetting: 32_768,
   }

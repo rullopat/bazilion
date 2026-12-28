@@ -1,16 +1,8 @@
-// One card of the Tools page: a tool's settings, each as the thing it is (a choice, a switch, a
+// The settings of a tool, on its page, each as the thing it is (a choice, a switch, a
 // number with its unit, a key), what the tool is doing now, and one Save for the card.
 
 import type { ServiceCard, ServiceFieldState, SetFieldsResponse } from '@bazilion/api-types'
-import {
-  AppWindow,
-  ChevronRight,
-  FileText,
-  type LucideIcon,
-  Search,
-  SquareTerminal,
-  Wrench,
-} from 'lucide-react'
+import { ChevronRight, SlidersHorizontal } from 'lucide-react'
 import { useId, useState } from 'react'
 import { ApiError, api, errorMessage } from '../../lib/api'
 import type { Tone } from '../../lib/model-facts'
@@ -31,24 +23,23 @@ import {
   saveStatus,
   TextField,
 } from '../ui/form'
-import { CardForm, Chip, Notice, SetupCard } from '../ui/parts'
-
-const ICONS: Record<string, LucideIcon> = {
-  'web-search': Search,
-  'web-pages': FileText,
-  browser: AppWindow,
-  commands: SquareTerminal,
-}
+import { CardForm, Notice, SetupCard } from '../ui/parts'
 
 /** The daemon names the setting it refuses; under the setting itself, "It" reads better. */
 function plain(envVar: string, message: string | undefined): string | undefined {
   return message?.startsWith(`${envVar} `) ? `It ${message.slice(envVar.length + 1)}.` : message
 }
 
-const TONE: Record<NonNullable<ServiceCard['state']>['tone'], Tone> = {
-  on: 'success',
-  warning: 'warning',
-  off: 'neutral',
+/** A tool's state as the chip its line and its page show. */
+export function toolStatus(card: ServiceCard): { label: string; tone: Tone } {
+  switch (card.state?.tone) {
+    case 'on':
+      return { label: 'On', tone: 'success' }
+    case 'warning':
+      return { label: 'Needs you', tone: 'warning' }
+    default:
+      return { label: 'Off', tone: 'neutral' }
+  }
 }
 
 export function ToolCard({
@@ -62,14 +53,15 @@ export function ToolCard({
   /** Called after a save; resolves once the page has the new state. */
   onSaved: () => Promise<void>
 }) {
-  const Icon = ICONS[card.id] ?? Wrench
   return (
     <SetupCard
-      icon={<Icon className="size-5" />}
-      title={card.displayName}
-      description={card.hint ?? ''}
+      icon={<SlidersHorizontal className="size-5" />}
+      title="Settings"
+      description="For every Agent, in every kind of turn."
       labelledBy={`tool-${card.id}`}
-      action={card.state && <Chip tone={TONE[card.state.tone]}>{card.state.label}</Chip>}
+      action={
+        card.state && <span className="text-sm text-muted-foreground">{card.state.label}</span>
+      }
     >
       <SettingsForm
         card={card}
@@ -84,7 +76,7 @@ export function ToolCard({
 /**
  * The settings of one card and their one Save: each setting as the thing it is, those that do
  * not matter with the choices made left out, and what the daemon refuses said under the setting
- * it refuses. The Tools cards are this form; the Backup card of the System page ends with it.
+ * it refuses. A tool’s page is this form; the Backup page ends with it.
  */
 export function SettingsForm({
   card,

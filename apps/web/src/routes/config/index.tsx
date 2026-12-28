@@ -1,209 +1,256 @@
+// Setup → What Agents can do: one line for each ability and what does it. A line opens
+// everything about that ability.
+
 import type {
-  Ability,
+  Agent,
+  MediaAbility,
   ModelsResponse,
-  ProviderConfigResponse,
-  TestProviderResponse,
+  Profile,
+  Team,
+  ToolsResponse,
 } from '@bazilion/api-types'
+import { ApiClientError } from '@bazilion/client'
 import { createFileRoute, useRouter } from '@tanstack/react-router'
 import { createServerFn } from '@tanstack/react-start'
-import { useMemo, useState } from 'react'
-import { ConfigPage } from '../../components/ConfigPage'
-import { AbilitiesCard, MissingAbilitiesCard } from '../../components/setup/AbilitiesCard'
-import { AbilityDialog } from '../../components/setup/AbilityDialog'
-import { AccountsSection } from '../../components/setup/AccountsSection'
-import { AddProviderDialog } from '../../components/setup/AddProviderDialog'
-import { ModelPicker } from '../../components/setup/ModelPicker'
-import { ProviderSheet } from '../../components/setup/ProviderSheet'
-import { StatusLine } from '../../components/setup/StatusLine'
-import { ABILITY_NAMES, type Choosable, MEDIA_ORDER, type MediaAbility } from '../../lib/abilities'
-import { api } from '../../lib/api'
+import {
+  AppWindow,
+  AudioLines,
+  Brain,
+  Clapperboard,
+  FileText,
+  Images,
+  type LucideIcon,
+  MessageSquare,
+  Music,
+  Search,
+  Speech,
+  SquareTerminal,
+} from 'lucide-react'
+import { useState } from 'react'
+import { ConfigDetail, ConfigPage } from '../../components/ConfigPage'
+import { ChatDetail } from '../../components/setup/ChatDetail'
+import {
+  ChromeExtensionCard,
+  usesChromeExtension,
+} from '../../components/setup/ChromeExtensionCard'
+import { CommandRulesCard } from '../../components/setup/CommandRulesCard'
+import { MediaDetail } from '../../components/setup/MediaDetail'
+import { MemorySearchCard } from '../../components/setup/MemorySearchCard'
+import { ReviewModelCard } from '../../components/setup/ReviewModelCard'
+import { ToolCard, toolStatus } from '../../components/setup/ToolCard'
+import { IconTile, Notice, OpenList, OpenRow } from '../../components/ui/parts'
+import { chatState, isMediaAbility, MEDIA, mediaState } from '../../lib/abilities'
 import { daemonClient } from '../../lib/daemon-client'
 
-/** What is open over the page, in the address so that a link or the back button finds it. */
-interface ModelsSearch {
-  /** A provider's sheet. */
-  provider?: string
-  /** "Add a provider": `new` for the list, or a provider id to connect straight away. */
-  add?: string
-  /** With `add=new`: the ability the list starts on. */
-  gives?: Ability
-  /** The chat model picker: `true` for every account, or one account's id. */
-  pick?: true | string
-  /** The chooser of an ability. */
-  ability?: Choosable
-  /**
-   * With `ability`: the way to start chosen. With `add`: the way the account is connected for,
-   * chosen in its ability's chooser once it is connected.
-   */
-  route?: string
-  /** With `add`: the chooser that asked for the account, which closing or connecting goes back to. */
-  back?: MediaAbility
+/** The abilities a tool of Bazilion's does, by the id of its settings. */
+const TOOLS = ['web-search', 'web-pages', 'browser', 'commands', 'memory-search'] as const
+type ToolAbility = (typeof TOOLS)[number]
+type AbilityId = 'chat' | ToolAbility | MediaAbility
+
+const isTool = (value: unknown): value is ToolAbility =>
+  (TOOLS as readonly unknown[]).includes(value)
+
+const ICONS: Record<AbilityId, LucideIcon> = {
+  chat: MessageSquare,
+  'web-search': Search,
+  'web-pages': FileText,
+  browser: AppWindow,
+  commands: SquareTerminal,
+  'memory-search': Brain,
+  images: Images,
+  video: Clapperboard,
+  audio: Music,
+  transcription: AudioLines,
+  speech: Speech,
 }
 
-const CHOOSABLE: readonly string[] = [...MEDIA_ORDER, 'fallback', 'review']
+const GROUPS: readonly { id: string; title: string; abilities: readonly AbilityId[] }[] = [
+  {
+    id: 'abilities-think',
+    title: 'Think and act',
+    abilities: ['chat', ...TOOLS],
+  },
+  { id: 'abilities-make', title: 'Make', abilities: ['images', 'video', 'audio'] },
+  {
+    id: 'abilities-listen',
+    title: 'Listen and speak',
+    abilities: ['transcription', 'speech'],
+  },
+]
 
-const fetchModelsPage = createServerFn({ method: 'GET' }).handler(async () => {
+interface AbilitiesSearch {
+  /** The ability whose page is open. */
+  open?: AbilityId
+  /** On a media ability's page: the model to start chosen, whose account was just connected. */
+  route?: string
+}
+
+/** Before first run is settled the daemon answers only what Setup needs: there is nobody to list. */
+const orNobody = <T,>(list: Promise<T[]>): Promise<T[]> =>
+  list.catch((error: unknown) => {
+    if (error instanceof ApiClientError && error.status === 409) return []
+    throw error
+  })
+
+const fetchAbilities = createServerFn({ method: 'GET' }).handler(async () => {
   const daemon = daemonClient()
-  const [{ providers }, models] = await Promise.all([
-    daemon.get<ProviderConfigResponse>('/api/config/providers'),
+  const [models, { tools }, templates, agents, teams] = await Promise.all([
     daemon.get<ModelsResponse>('/api/config/models'),
+    daemon.get<ToolsResponse>('/api/config/tools'),
+    orNobody(daemon.get<Profile[]>('/api/profiles')),
+    orNobody(daemon.get<Agent[]>('/api/agents?includeArchived=false')),
+    orNobody(daemon.get<Team[]>('/api/teams')),
   ])
-  // "Tested two minutes ago" is counted from one clock, on the server and in the browser.
-  return { providers, models, now: Date.now() }
+  return { models, tools, everyone: { templates, agents, teams } }
 })
 
 export const Route = createFileRoute('/config/')({
-  validateSearch: (search: Record<string, unknown>): ModelsSearch => ({
-    ...(typeof search.provider === 'string' && search.provider
-      ? { provider: search.provider }
-      : {}),
-    ...(typeof search.add === 'string' && search.add ? { add: search.add } : {}),
-    ...(typeof search.gives === 'string' && search.gives in ABILITY_NAMES
-      ? { gives: search.gives as Ability }
-      : {}),
-    ...(search.pick === true || search.pick === 'true'
-      ? { pick: true as const }
-      : typeof search.pick === 'string' && search.pick
-        ? { pick: search.pick }
-        : {}),
-    ...(typeof search.ability === 'string' && CHOOSABLE.includes(search.ability)
-      ? { ability: search.ability as Choosable }
+  validateSearch: (search: Record<string, unknown>): AbilitiesSearch => ({
+    ...(search.open === 'chat' || isTool(search.open) || isMediaAbility(search.open)
+      ? { open: search.open }
       : {}),
     ...(typeof search.route === 'string' && search.route ? { route: search.route } : {}),
-    ...(typeof search.back === 'string' && (MEDIA_ORDER as readonly string[]).includes(search.back)
-      ? { back: search.back as MediaAbility }
-      : {}),
   }),
-  loader: () => fetchModelsPage(),
-  component: ModelsPage,
+  loader: () => fetchAbilities(),
+  // Opened, closed or gone back to: what was changed on a line's page is on its line.
+  shouldReload: true,
+  component: AbilitiesPage,
 })
 
-function ModelsPage() {
-  const { providers, models, now } = Route.useLoaderData()
-  const search = Route.useSearch()
-  const navigate = Route.useNavigate()
+const BACK = { to: '/config', label: 'What Agents can do' } as const
+
+function AbilitiesPage() {
+  const { models, tools, everyone } = Route.useLoaderData()
+  const { open, route } = Route.useSearch()
   const router = useRouter()
-  const [testing, setTesting] = useState(false)
-
-  const listed = providers.filter((provider) => provider.listed)
-  const usable = listed.filter((provider) => provider.enabled)
-  const open = (next: ModelsSearch) => void navigate({ search: next })
-  const close = () => open({})
   const reload = () => router.invalidate({ sync: true })
-  const sheet = providers.find((provider) => provider.id === search.provider && provider.listed)
-  // The sheet's models, the same list while Chat is the same: the sheet draws its rows when they
-  // change, not at each render of the page.
-  const sheetId = sheet?.id
-  const sheetChat = useMemo(
-    () => (sheetId ? models.chat.filter((model) => model.provider === sheetId) : []),
-    [models.chat, sheetId],
-  )
-  const picking =
-    search.pick === true ? usable : usable.filter((provider) => provider.id === search.pick)
-  // An account connected from an ability's chooser: back to the chooser, with the way chosen.
-  const back = search.add ? search.back : undefined
-  const backTo = (connected: boolean) =>
-    back && open({ ability: back, ...(connected && search.route ? { route: search.route } : {}) })
 
-  async function testAll() {
-    setTesting(true)
-    try {
-      // One short request each; a failure is that provider's state, not an error of the page.
-      await Promise.all(
-        usable
-          .filter((provider) => provider.models.length > 0)
-          .map((provider) =>
-            api<TestProviderResponse>(
-              `/api/config/providers/${encodeURIComponent(provider.id)}/test`,
-              { method: 'POST' },
-            ).catch(() => undefined),
-          ),
-      )
-      await reload()
-    } finally {
-      setTesting(false)
-    }
+  if (open === 'chat') {
+    return (
+      <ConfigDetail
+        key="chat"
+        back={BACK}
+        title="Chat"
+        description="What Agents think, write and use their tools with."
+        status={chatState(models).status}
+      >
+        <ChatDetail models={models} everyone={everyone} onChanged={reload} />
+      </ConfigDetail>
+    )
   }
+  if (isMediaAbility(open)) {
+    return (
+      <ConfigDetail
+        key={open}
+        back={BACK}
+        title={MEDIA[open].name}
+        description={MEDIA[open].description}
+        status={mediaState(models[open]).status}
+      >
+        <MediaDetail
+          ability={open}
+          models={models}
+          everyone={everyone}
+          {...(route ? { route } : {})}
+          onChanged={reload}
+        />
+      </ConfigDetail>
+    )
+  }
+  if (open)
+    return <ToolDetail key={open} id={open} tools={tools} models={models} onChanged={reload} />
 
+  const line = (id: AbilityId) => {
+    if (id === 'chat') return { title: 'Chat', ...chatState(models) }
+    if (isMediaAbility(id)) return { title: MEDIA[id].name, ...mediaState(models[id]) }
+    const card = tools.find((tool) => tool.id === id)
+    return card
+      ? { title: card.displayName, text: card.state?.label ?? '', status: toolStatus(card) }
+      : null
+  }
   return (
     <ConfigPage
-      title="Models"
-      description="What your Agents can do, which model does it, and the account behind each one."
+      title="What Agents can do"
+      description="One line for each ability, and what does it. For every Agent."
     >
-      <StatusLine
-        providers={listed}
-        chat={models.chat}
-        now={now}
-        testing={testing}
-        onOpen={(id) => open({ provider: id })}
-        onTestAll={() => void testAll()}
-      />
-      <AbilitiesCard models={models} onChoose={(ability) => open({ ability })} />
-      <AccountsSection
-        providers={listed}
-        models={models}
-        total={providers.length}
-        now={now}
-        onOpen={(id) => open({ provider: id })}
-        onAdd={() => open({ add: 'new' })}
-        onPick={(id) => open({ pick: id })}
-        onChanged={reload}
-      />
-      <MissingAbilitiesCard
-        models={models}
-        providers={providers}
-        onConnect={(id) => open({ add: id })}
-        onBrowse={(ability) => open({ add: 'new', gives: ability })}
-      />
-
-      {search.add && (
-        <AddProviderDialog
-          key={search.add}
-          providers={providers}
-          imageRoutes={models.images.routes}
-          start={search.add === 'new' ? undefined : search.add}
-          {...(search.gives ? { ability: search.gives } : {})}
-          onClose={back ? () => backTo(false) : close}
-          onConnected={reload}
-          {...(back ? { afterConnect: () => backTo(true) } : {})}
-          onOpenProvider={(id) => open({ provider: id })}
-        />
-      )}
-      {search.ability && (
-        <AbilityDialog
-          key={search.ability}
-          ability={search.ability}
-          {...(search.route ? { route: search.route } : {})}
-          models={models}
-          onClose={close}
-          onChanged={reload}
-          onConnect={(ability, route) =>
-            open({ add: route.provider, back: ability, route: route.id })
-          }
-        />
-      )}
-      {search.pick && picking.length > 0 && (
-        <ModelPicker
-          providers={picking}
-          chat={models.chat}
-          onClose={close}
-          onSaved={reload}
-          onAddProvider={() => open({ add: 'new' })}
-        />
-      )}
-      {sheet && (
-        <ProviderSheet
-          key={sheet.id}
-          provider={sheet}
-          chat={sheetChat}
-          imageRoutes={models.images.routes.filter((route) => route.provider === sheet.id)}
-          imageSelected={models.images.selected}
-          onClose={close}
-          onChanged={reload}
-          onPickModels={() => open({ pick: true })}
-          onReconnect={() => open({ add: sheet.id })}
-        />
-      )}
+      {GROUPS.map((group) => (
+        <OpenList key={group.id} id={group.id} title={group.title}>
+          {group.abilities.map((id) => {
+            const shown = line(id)
+            const Icon = ICONS[id]
+            return (
+              shown && (
+                <OpenRow
+                  key={id}
+                  to="/config"
+                  open={id}
+                  icon={
+                    <IconTile on={shown.status.tone === 'success'}>
+                      <Icon className="size-5" />
+                    </IconTile>
+                  }
+                  title={shown.title}
+                  text={shown.text}
+                  status={shown.status}
+                />
+              )
+            )
+          })}
+        </OpenList>
+      ))}
     </ConfigPage>
+  )
+}
+
+/** An ability one of Bazilion's own tools does: its settings, and what belongs with them. */
+function ToolDetail({
+  id,
+  tools,
+  models,
+  onChanged,
+}: {
+  id: ToolAbility
+  tools: ToolsResponse['tools']
+  models: ModelsResponse
+  onChanged: () => Promise<void>
+}) {
+  // Saved settings start again from what is stored now.
+  const [saves, setSaves] = useState(0)
+  const card = tools.find((tool) => tool.id === id)
+  const saved = async () => {
+    await onChanged()
+    setSaves((count) => count + 1)
+  }
+  if (!card) {
+    return (
+      <ConfigDetail back={BACK} title="Not here" description="">
+        <Notice>This Bazilion does not have it.</Notice>
+      </ConfigDetail>
+    )
+  }
+  return (
+    <ConfigDetail
+      back={BACK}
+      title={card.displayName}
+      description={card.hint ?? ''}
+      status={toolStatus(card)}
+    >
+      <ToolCard key={saves} card={card} justSaved={saves > 0} onSaved={saved} />
+      {/* The model that looks first, and the commands it need not look at. */}
+      {id === 'commands' && (
+        <>
+          <ReviewModelCard
+            key={models.commandReview.selected ?? ''}
+            models={models}
+            onChanged={onChanged}
+          />
+          <CommandRulesCard />
+        </>
+      )}
+      {/* How Agents reach the owner's Chrome, unless a browser's own address is given. */}
+      {id === 'browser' && usesChromeExtension(card) && <ChromeExtensionCard />}
+      {/* The models the chosen search downloads, and how far they are. */}
+      {id === 'memory-search' && <MemorySearchCard key={saves} onSettingChanged={saved} />}
+    </ConfigDetail>
   )
 }

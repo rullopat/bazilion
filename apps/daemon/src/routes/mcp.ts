@@ -5,11 +5,18 @@
 // stored in the encrypted secrets table under `MCP_TOKEN_<id>` and never returned. Any mutation
 // closes the live connection so the next use reconnects with the new configuration.
 
-import type { McpServer, McpServerInput, McpToolInfo, McpTransport } from '@bazilion/api-types'
+import type {
+  McpCheckRequest,
+  McpCheckResponse,
+  McpServer,
+  McpServerInput,
+  McpSignInRequest,
+  McpToolInfo,
+  McpTransport,
+} from '@bazilion/api-types'
 import type { BazilionDb } from '../core/db/client.ts'
 import { mcpServerRepo, openSecrets } from '../core/index.ts'
 import { getCtx } from '../lib/ctx.ts'
-import { closeMcpConnection, listMcpTools } from '../lib/mcp/pool.ts'
 import { mcpConnectOptions, mcpTokenSecretKey } from '../lib/mcp/resolve.ts'
 import {
   askChoices,
@@ -21,17 +28,20 @@ import {
   toolAsks,
   validEnvName,
 } from '../lib/mcp/settings.ts'
+import { checkMcp, forgetMcp, mcpStatus, restartMcp, signInMcp } from '../lib/mcp/status.ts'
 import { jsonBody, newRouter } from './http.ts'
 
 export const mcpRouter = newRouter()
 
 const TRANSPORTS = new Set<McpTransport>(['stdio', 'http'])
 
-/** A server as the API shows it: with its variables' names and which tools ask first. */
+/** A server as the API shows it: how it is, its variables' names, which tools ask first. */
 function shown(server: McpServer): McpServer {
   const { db, authToken } = getCtx()
+  const status = mcpStatus(server.id)
   return {
     ...server,
+    ...(status ? { status } : {}),
     envNames: serverEnvNames(db, authToken, server.id),
     ask: askChoices(db, authToken, server.id),
   }
@@ -179,8 +189,11 @@ mcpRouter.patch('/:id', async (c) => {
   })
   if (!server) return c.json({ error: 'MCP server not found' }, 404)
   applySettings(id, body)
-  // Config changed — drop the cached connection so the next turn reconnects.
-  await closeMcpConnection(id)
+  // Choosing which tools ask first changes nothing about how it runs.
+  if (Object.keys(body).some((key) => key !== 'ask')) {
+    // Config changed — drop the cached connection so the next turn reconnects.
+    await forgetMcp(id)
+  }
   return c.json({ server: shown(server) })
 })
 
@@ -189,31 +202,59 @@ mcpRouter.delete('/:id', async (c) => {
   const found = serverByRef(db, c.req.param('id'))
   if (!found) return c.json({ error: 'MCP server not found' }, 404)
   const id = found.id
-  await closeMcpConnection(id)
+  // Gone before it is closed: a call that ends with its connection does not start it again.
+  mcpServerRepo.remove(db, id)
   openSecrets(db, authToken).remove(mcpTokenSecretKey(id))
   removeServerSettings(db, authToken, id)
-  mcpServerRepo.remove(db, id)
+  await forgetMcp(id)
   return c.body(null, 204)
 })
 
+/** How a server is now, with its tools: which ask first, by the owner's choice or by default. */
+async function check(server: McpServer, signedIn = false): Promise<McpCheckResponse> {
+  const { db, authToken } = getCtx()
+  const connect = () => mcpConnectOptions(db, authToken, server)
+  const { status, tools = [] } = await checkMcp(server, connect, signedIn)
+  const chosen = askChoices(db, authToken, server.id)
+  return {
+    server: { ...shown(server), status },
+    tools: tools.map(
+      (tool): McpToolInfo => ({
+        name: tool.rawName,
+        description: tool.description,
+        asks: toolAsks(chosen, tool.rawName),
+        asksByDefault: looksOutward(tool.rawName),
+      }),
+    ),
+  }
+}
+
+// How it is, on the connection it has: what its page asks when it opens, and while it waits for a
+// sign-in, which would be lost with the connection.
+mcpRouter.post('/:id/check', async (c) => {
+  const server = serverByRef(getCtx().db, c.req.param('id'))
+  if (!server) return c.json({ error: 'MCP server not found' }, 404)
+  const body = await jsonBody<McpCheckRequest>(c)
+  return c.json(await check(server, body?.signedIn === true))
+})
+
+// The same on a new connection: what changed outside Bazilion is read again.
 mcpRouter.post('/:id/test', async (c) => {
+  const server = serverByRef(getCtx().db, c.req.param('id'))
+  if (!server) return c.json({ error: 'MCP server not found' }, 404)
+  await restartMcp(server.id)
+  return c.json(await check(server))
+})
+
+// Sign in again, the server's own way: what the owner opens, and the code to enter there.
+mcpRouter.post('/:id/sign-in', async (c) => {
   const { db, authToken } = getCtx()
   const server = serverByRef(db, c.req.param('id'))
   if (!server) return c.json({ error: 'MCP server not found' }, 404)
-  const id = server.id
-  // Force a fresh connection so the test reflects the current configuration.
-  await closeMcpConnection(id)
-  try {
-    const tools = await listMcpTools(server, () => mcpConnectOptions(db, authToken, server))
-    const chosen = askChoices(db, authToken, server.id)
-    const info: McpToolInfo[] = tools.map((t) => ({
-      name: t.rawName,
-      description: t.description,
-      asks: toolAsks(chosen, t.rawName),
-      asksByDefault: looksOutward(t.rawName),
-    }))
-    return c.json({ ok: true, tools: info })
-  } catch (err) {
-    return c.json({ ok: false, error: err instanceof Error ? err.message : String(err) }, 502)
-  }
+  const body = await jsonBody<McpSignInRequest>(c)
+  return c.json(
+    await signInMcp(server, () => mcpConnectOptions(db, authToken, server), {
+      ...(typeof body?.email === 'string' ? { email: body.email } : {}),
+    }),
+  )
 })

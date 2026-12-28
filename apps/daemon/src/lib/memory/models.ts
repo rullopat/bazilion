@@ -1,6 +1,6 @@
 // The model files memory search by meaning runs on: qmd's own three, downloaded once from Hugging
 // Face into `models/` in the home and given to qmd by their path. Which are needed follows the
-// search the owner chose (Setup → Tools → Memory search); a download starts by itself. A file no
+// search the owner chose (Setup → What Agents can do → Memory search); a download starts by itself. A file no
 // longer needed stays until the owner removes it (Setup offers to), or chooses By their words.
 
 import {

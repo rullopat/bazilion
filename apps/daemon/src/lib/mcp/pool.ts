@@ -5,7 +5,12 @@
 // explicit environment; Streamable HTTP servers may send a bearer token. Workers never connect:
 // they call tools over IPC.
 
-import type { McpTransport } from '@bazilion/api-types'
+import {
+  MCP_TOOL_NAME_MAX,
+  type McpSkippedTool,
+  type McpTransport,
+  mcpToolName,
+} from '@bazilion/api-types'
 import {
   McpAbortError,
   McpClient,
@@ -107,6 +112,10 @@ export interface McpConnection {
    */
   tools?: InjectedMcpTool[]
   toolsStale: boolean
+  /** The tools of that list that no Agent gets. */
+  skipped?: McpSkippedTool[]
+  /** What a stdio server printed beside its answers so far (`mcp-remote`'s link to sign in). */
+  output(): string
   /** Why the connection closed, when the server-to-client stream found the session gone. */
   sessionLost?: McpSessionExpiredError
   close(): Promise<void>
@@ -156,7 +165,14 @@ function open(server: McpServerConfig, options: McpConnectOptions): McpConnectio
       // A redirect would carry the bearer token to another endpoint.
       fetch: (url, init) => fetch(url, { ...init, redirect: 'error' }),
     })
-  const client = new McpClient({ name: 'bazilion', version: '1', requestTimeoutMs: REQUEST_MS })
+  const client = new McpClient({
+    name: 'bazilion',
+    version: '1',
+    requestTimeoutMs: REQUEST_MS,
+    // A program can take long to start: npx downloads it first, or it waits for its owner to sign
+    // in. Whoever asked for it waits as long as they like; it stays until it is idle.
+    ...(stdio ? { connectTimeoutMs: IDLE_MS } : {}),
+  })
   let closing: Promise<void> | undefined
   const conn: McpConnection = {
     serverId: server.id,
@@ -178,6 +194,7 @@ function open(server: McpServerConfig, options: McpConnectOptions): McpConnectio
       },
     ),
     toolsStale: false,
+    output: () => stdio?.stderr ?? '',
     close() {
       if (resources().mcp.get(server.id) === conn) resources().mcp.delete(server.id)
       // Set before closing starts: Pi's close notification calls back in here synchronously. Pi's
@@ -275,11 +292,16 @@ export async function listMcpTools(
   conn.busy++
   try {
     const tools: InjectedMcpTool[] = []
+    const skipped: McpSkippedTool[] = []
     for (const tool of await conn.client.listTools({ signal })) {
-      const toolName = `mcp__${server.name}__${tool.name}`
+      const toolName = mcpToolName(server.name, tool.name)
       const schema = tool.inputSchema as Record<string, unknown> | undefined
-      if (!TOOL_NAME.test(tool.name) || toolName.length > 64 || schema?.type !== 'object') {
-        console.warn(`mcp: server ${server.name}: skipped tool ${JSON.stringify(tool.name)}`)
+      if (!TOOL_NAME.test(tool.name) || schema?.type !== 'object') {
+        skipped.push({ name: tool.name, reason: 'unusable' })
+        continue
+      }
+      if (toolName.length > MCP_TOOL_NAME_MAX) {
+        skipped.push({ name: tool.name, reason: 'name-too-long' })
         continue
       }
       tools.push({
@@ -292,6 +314,11 @@ export async function listMcpTools(
       })
     }
     conn.tools = tools
+    conn.skipped = skipped
+    if (skipped.length > 0)
+      console.warn(
+        `mcp: server ${server.name}: Agents do not get ${skipped.length} of its tools (bazilion mcp test ${server.name} says which)`,
+      )
     return tools
   } catch (raw) {
     conn.toolsStale = true // List again next time.
@@ -339,6 +366,17 @@ export async function callMcpTool(
     conn.busy--
     conn.lastUsedAt = Date.now()
   }
+}
+
+/** The tools of the server's last list that no Agent gets, and why. */
+export function skippedMcpTools(serverId: string): McpSkippedTool[] {
+  return resources().mcp.get(serverId)?.skipped ?? []
+}
+
+/** What the server printed on a connection that is still opening. */
+export function mcpConnectionOutput(serverId: string): string | undefined {
+  const conn = resources().mcp.get(serverId)
+  return conn?.client.connectionState === 'connecting' ? conn.output() : undefined
 }
 
 /** Close the server's connection, including one still opening. */

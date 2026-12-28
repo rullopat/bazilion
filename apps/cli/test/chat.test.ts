@@ -1098,7 +1098,7 @@ test('a turn runs on the window LM Studio says or one set by hand, and is refuse
   const refused = await server.cli(['agent', 'chat', agentId, '--message', 'once more'])
   expect(refused.exitCode).not.toBe(0)
   expect(refused.stdout + refused.stderr).toContain(
-    'LM Studio did not load test-model when asked, so it did not say its context window, and none is set for it. Set it in Setup → Models, or run `bazilion provider window lmstudio:test-model <tokens>`.',
+    'LM Studio did not load test-model when asked, so it did not say its context window, and none is set for it. Set it in Setup → Accounts and apps, or run `bazilion provider window lmstudio:test-model <tokens>`.',
   )
   expect(mock.callCount()).toBe(4)
 

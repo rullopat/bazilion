@@ -248,7 +248,7 @@ function bootstrap(paths: Paths): { db: BazilionDb; authToken: string } {
     if (kept?.from === 'before') {
       console.log(
         'bazilion stored where commands run as it has been until now: on this computer ' +
-          '(BAZILION_BASH_SANDBOX=off). Change it on the Commands card under Setup → Tools.',
+          '(BAZILION_BASH_SANDBOX=off). Change it on Commands, under Setup → What Agents can do.',
       )
     } else if (kept) {
       console.log(

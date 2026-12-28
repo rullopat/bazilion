@@ -1,6 +1,6 @@
 // The review model for dangerous commands (BAZILION_BASH_APPROVAL=review): before a command that
 // the classifier finds dangerous goes to the owner, the model chosen as Command review (Setup →
-// Models) reads it and allows it, refuses it, or passes it on. A model that cannot be reached, or
+// What Agents can do) reads it and allows it, refuses it, or passes it on. A model that cannot be reached, or
 // whose answer cannot be read, passes it on: the owner decides, or nobody does and it is denied.
 
 import type { CommandReview } from '@bazilion/api-types'

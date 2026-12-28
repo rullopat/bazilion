@@ -15,8 +15,9 @@ import { api, errorMessage } from '../../lib/api'
 import { modelName } from '../../lib/model-facts'
 import { Button } from '../Button'
 import { ModelMenu } from '../ModelMenu'
+import { type Abilities, AbilityRows, abilityChanges, abilityDrafts } from '../setup/AbilityRows'
 import { FileTabs } from '../ui/FileTabs'
-import { SaveBar, SelectField, saveStatus, TextField } from '../ui/form'
+import { FieldGroup, SaveBar, SelectField, saveStatus, TextField } from '../ui/form'
 import { MarkdownEditor } from '../ui/MarkdownEditor'
 import { CardForm, CardToolbar, SetupCard } from '../ui/parts'
 import { type FileKey, SkillsChoice, TEMPLATE_FILES } from './AgentTemplateParts'
@@ -42,6 +43,7 @@ export function TemplateSettingsCard({
   loaded,
   chat,
   setupFallback,
+  abilities,
   skills,
   onDirtyChange,
   onSaved,
@@ -50,6 +52,8 @@ export function TemplateSettingsCard({
   chat: readonly ChatModelEntry[]
   /** Setup's fallback model, which a template without its own gives its Agents. */
   setupFallback: string | null
+  /** Setup's models for the abilities but chat. */
+  abilities: Abilities
   skills: readonly SkillInfo[]
   onDirtyChange: (dirty: boolean) => void
   /** Called after a save; resolves once the page has the new template. */
@@ -62,6 +66,7 @@ export function TemplateSettingsCard({
     // '' for Setup's.
     fallback: profile.fallbackModel ?? '',
     reasoning: profile.reasoningLevel,
+    abilities: abilityDrafts(profile.abilityModels),
     mode: profile.skillsMode,
     picked: new Set(loaded.defaultSkills),
   }))
@@ -69,6 +74,7 @@ export function TemplateSettingsCard({
   const [model, setModel] = useState(stored.model)
   const [fallback, setFallback] = useState(stored.fallback)
   const [reasoning, setReasoning] = useState<ReasoningLevel>(stored.reasoning)
+  const [others, setOthers] = useState(stored.abilities)
   const [mode, setMode] = useState<SkillsMode>(stored.mode)
   const [picked, setPicked] = useState<Set<string>>(() => new Set(stored.picked))
   const [busy, setBusy] = useState(false)
@@ -79,6 +85,7 @@ export function TemplateSettingsCard({
     model !== stored.model ||
     fallback !== stored.fallback ||
     reasoning !== stored.reasoning ||
+    abilityChanges(stored.abilities, others) !== undefined ||
     mode !== stored.mode ||
     (mode === 'selected' && !sameSet(picked, stored.picked))
   useEffect(() => onDirtyChange(dirty), [dirty, onDirtyChange])
@@ -101,12 +108,14 @@ export function TemplateSettingsCard({
         model,
         fallback,
         reasoning,
+        abilities: others,
         mode,
         picked: mode === 'selected' ? new Set(picked) : stored.picked,
       }
       const skillsChanged =
         next.mode !== stored.mode ||
         (next.mode === 'selected' && !sameSet(next.picked, stored.picked))
+      const abilityModels = abilityChanges(stored.abilities, next.abilities)
       await api(profilePath(profile.id), {
         method: 'PATCH',
         body: {
@@ -114,6 +123,7 @@ export function TemplateSettingsCard({
           ...(next.model !== stored.model ? { defaultModel: next.model } : {}),
           ...(next.fallback !== stored.fallback ? { fallbackModel: next.fallback || null } : {}),
           ...(next.reasoning !== stored.reasoning ? { reasoningLevel: next.reasoning } : {}),
+          ...(abilityModels ? { abilityModels } : {}),
           ...(skillsChanged
             ? {
                 skillsMode: next.mode,
@@ -191,6 +201,18 @@ export function TemplateSettingsCard({
             }}
           />
         </div>
+        <FieldGroup label="Pictures, sound and speech">
+          <AbilityRows
+            abilities={abilities}
+            value={others}
+            whose="its Agents"
+            disabled={busy}
+            onChange={(ability, value) => {
+              touched()
+              setOthers((current) => ({ ...current, [ability]: value }))
+            }}
+          />
+        </FieldGroup>
         <SkillsChoice
           mode={mode}
           picked={picked}

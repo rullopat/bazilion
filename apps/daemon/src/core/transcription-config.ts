@@ -87,13 +87,11 @@ export type TranscriptionRoute =
     }
   | { ready: false; reason: string }
 
-export function transcriptionRoute(env: NodeJS.ProcessEnv): TranscriptionRoute {
-  const chosen = chosenRoute(
-    TRANSCRIPTION_ROUTES,
-    env.BAZILION_TRANSCRIPTION_MODEL,
-    'Voice notes are not transcribed.',
-    env,
-  )
+export function transcriptionRoute(
+  env: NodeJS.ProcessEnv,
+  model = env.BAZILION_TRANSCRIPTION_MODEL,
+): TranscriptionRoute {
+  const chosen = chosenRoute(TRANSCRIPTION_ROUTES, model, 'Voice notes are not transcribed.', env)
   if (!chosen.ready) return chosen
   return {
     ready: true,

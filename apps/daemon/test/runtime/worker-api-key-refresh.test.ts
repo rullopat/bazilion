@@ -258,6 +258,7 @@ test('Bazilion session gives pi the IPC-backed refresher for openai-codex', asyn
       skillsMode: 'selected',
       reasoningLevel: 'medium',
       fallbackModel: null,
+      abilityModels: {},
       createdAt: 0,
       updatedAt: 0,
     },
@@ -275,6 +276,7 @@ test('Bazilion session gives pi the IPC-backed refresher for openai-codex', asyn
       createdAt: 0,
     },
     aboutYou: null,
+    abilityModels: {},
     skills: [],
     contextWindowSetting: null,
   } satisfies ResolvedAgent
@@ -350,6 +352,7 @@ function resolvedOpenAICodexAgent(paths: ReturnType<typeof resolvePaths>): Resol
       skillsMode: 'selected',
       reasoningLevel: 'medium',
       fallbackModel: null,
+      abilityModels: {},
       createdAt: 0,
       updatedAt: 0,
     },
@@ -367,6 +370,7 @@ function resolvedOpenAICodexAgent(paths: ReturnType<typeof resolvePaths>): Resol
       createdAt: 0,
     },
     aboutYou: null,
+    abilityModels: {},
     skills: [],
     contextWindowSetting: null,
   }

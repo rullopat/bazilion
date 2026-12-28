@@ -123,9 +123,11 @@ const fetchWorkspace = createServerFn({ method: 'GET' })
         client.get<TeamTemplate[]>('/api/team-templates'),
         client.get<Team[]>('/api/teams'),
         client.get<ActivityResponse>('/api/activity'),
-        // Read aloud and dictation show only while their models are ready.
+        // Read aloud and dictation show only while the open Agent's models are ready.
         client
-          .get<SpeechStatusResponse>('/api/speech/status')
+          .get<SpeechStatusResponse>(
+            `/api/speech/status${data.agentId ? `?agentId=${encodeURIComponent(data.agentId)}` : ''}`,
+          )
           .catch((): SpeechStatusResponse => ({ speech: false, transcription: false })),
         // Whether Developer tools record the requests sent to the model (useRequestsShown).
         client

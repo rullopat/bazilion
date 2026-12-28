@@ -39,7 +39,7 @@ const SETUP_OPEN_PREFIXES = [
   '/api/logout',
   // The rest of the Setup pages (/config/*), its backup download and its updates.
   '/api/mcp-servers',
-  // The rules listed on the Tools page: none yet, but the card is there during first run.
+  // The rules listed with Commands: none yet, but the card is there during first run.
   '/api/command-rules',
   '/api/notifications',
   // The session menu's notifications are in the header of every page, the Setup ones too.
@@ -48,7 +48,7 @@ const SETUP_OPEN_PREFIXES = [
   '/api/update',
   // About you is a Setup page too: it can be written before the first Agent is made.
   '/api/about-you',
-  // The voices of the speech model chosen on Setup → Models.
+  // The voices of the speech model chosen on Setup → What Agents can do.
   '/api/speech/voices',
   // A fresh installation must be able to prove provider connectivity before
   // the provider gate opens the rest of the product.

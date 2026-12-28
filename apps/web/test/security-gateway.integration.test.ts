@@ -1075,7 +1075,7 @@ test.each([
       expect((await whoami(local, computer.cookies)).status).toBe(200)
       // A page rendered on the server reads the session of the address it was asked at.
       const rendered = (headers: Record<string, string>, cookies: string[]) =>
-        rawRequest(site, '/config/access', {
+        rawRequest(site, '/config/you?open=other-devices', {
           method: 'GET',
           headers: { ...headers, cookie: sent(cookies) },
         })

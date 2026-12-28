@@ -68,6 +68,8 @@ export interface ServiceFieldState {
   environment?: boolean
   /** It matters only while these other settings of its card have one of these values. */
   when?: { envVar: string; is: string[] }[]
+  /** It matters only while any of these is so. */
+  whenAny?: { envVar: string; is: string[] }[]
 }
 
 /** What a tool is doing now, in a few words. */
@@ -93,15 +95,19 @@ export interface ServiceCard {
 export interface ToolsResponse {
   /** What Agents can do besides thinking: search, read pages, browse, run commands. */
   tools: ServiceCard[]
-  /** Model functions (image generation): chosen on the Models page, listed by `config list`. */
+  /** Model functions (image generation): chosen in Setup, listed by `config list`. */
   functions: ServiceCard[]
   /** Settings of the installation itself (updates): set on the System page. */
   system: ServiceCard[]
 }
 
-/** `GET /api/config/system`: the same `system` cards, read from the stores alone. */
+/**
+ * `GET /api/config/system`: the same `system` cards, and the tools' without what each is doing now:
+ * read from the stores alone, so that nothing waits for a tool to say how it is.
+ */
 export interface SystemSettingsResponse {
   system: ServiceCard[]
+  tools: ServiceCard[]
 }
 
 export interface SetFieldRequest {
@@ -165,7 +171,7 @@ export interface ProviderConfigEntry {
   configured: boolean
   /** Agents may use it. */
   enabled: boolean
-  /** It belongs on the Models page: switched on, or holding credentials or models. */
+  /** It is one of the owner's accounts: switched on, or holding credentials or models. */
   listed: boolean
   state: ProviderState
   check?: ProviderCheck
@@ -300,7 +306,7 @@ export interface SetProviderEnabledResponse {
 
 // ─── Models by function ──────────────────────────────────────────────────
 
-/** A chat model Agents may use, as the Models page lists it. */
+/** A chat model Agents may use, as Setup lists it. */
 export interface ChatModelEntry extends CatalogModel {
   /** The `provider:model` string Agents and templates store. */
   value: string
@@ -336,6 +342,26 @@ export interface ModelUsers {
  * media abilities, each of which one model does for every Agent.
  */
 export type Ability = 'chat' | 'images' | 'video' | 'audio' | 'speech' | 'transcription'
+
+/** An ability other than thinking: each has a model and a fallback, chosen as Chat's are. */
+export type MediaAbility = Exclude<Ability, 'chat'>
+
+export const MEDIA_ABILITIES = ['images', 'video', 'audio', 'transcription', 'speech'] as const
+
+/**
+ * What an Agent template or an Agent chose for a media ability: a `provider:model`, `off` for none,
+ * or null to follow (an Agent its template, a template Setup).
+ */
+export interface AbilityChoice {
+  model: string | null
+  fallback: string | null
+}
+
+/** The choices made; an ability without one follows for both. */
+export type AbilityChoices = Partial<Record<MediaAbility, AbilityChoice>>
+
+/** A change to some of them: a part left out stays as it is. */
+export type AbilityChoicesPatch = Partial<Record<MediaAbility, Partial<AbilityChoice>>>
 
 /** How the Agents' fallbacks fall (BAZ-128): one share per model, or none. */
 export interface FallbackShare {
@@ -376,21 +402,6 @@ export interface SetModelWindowResponse {
   window: ModelWindow
 }
 
-/** One way to generate images: a model through one provider's account. */
-export interface ImageRouteEntry {
-  /** The value of BAZILION_IMAGE_MODEL that selects it. */
-  id: string
-  model: string
-  provider: string
-  providerName: string
-  /** Who pays, in a few words. */
-  billing: string
-  ready: boolean
-  /** What is missing when it is not ready. */
-  needs?: string
-}
-
-/** One way to turn speech into words: a model through one provider's account. */
 /** One way to make or hear media: a model on one provider's account (BAZ-095, BAZ-096). */
 export interface MediaRouteEntry {
   /** The setting's value that selects it. */
@@ -419,6 +430,8 @@ export interface SpeakRequest {
   voice?: string
   /** The text is a Markdown message: only its prose is read (Read aloud). */
   markdown?: boolean
+  /** The Agent whose words they are: read by its speech model. Setup's when absent. */
+  agentId?: string
 }
 
 /** `GET /api/speech/status`: what the web chat offers, Read aloud and dictation. */
@@ -434,6 +447,8 @@ export interface TranscribeRequest {
   mimeType: string
   /** The recording, base64. */
   data: string
+  /** The Agent it is dictated to: heard by its transcription model. Setup's when absent. */
+  agentId?: string
 }
 
 export interface TranscribeResponse {
@@ -447,37 +462,38 @@ export interface SpeechVoicesResponse {
   voices: SpeechVoice[]
 }
 
-export interface TranscriptionRouteEntry {
-  /** The value of BAZILION_TRANSCRIPTION_MODEL that selects it. */
+/** A template or an Agent that chose its own model or fallback for an ability. */
+export interface AbilityChooser extends AbilityChoice {
+  kind: 'template' | 'agent'
   id: string
-  model: string
-  provider: string
-  providerName: string
-  billing: string
-  ready: boolean
-  needs?: string
+  name: string
+}
+
+/** A media ability as Setup has it, and who chose apart from it. */
+export interface AbilityEntry {
+  /** Setup's model: a route's id, or `off`. */
+  selected: string
+  /** Setup's fallback: a route's id, or `off`. */
+  fallback: string
+  /** The models there are for it, of every provider; the ones that are ready can be chosen. */
+  routes: MediaRouteEntry[]
+  /** The templates, then the Agents that are not archived, that chose for themselves. */
+  chosenBy: AbilityChooser[]
 }
 
 /** `GET /api/config/models`: what Agents think, draw and hear with. */
 export interface ModelsResponse {
   chat: ChatModelEntry[]
-  images: {
-    /** The selected route's id, or `off`. */
-    selected: string
-    routes: ImageRouteEntry[]
-  }
+  /** What Agents draw with (BAZILION_IMAGE_MODEL). */
+  images: AbilityEntry
   /** What Agents make videos with (BAZILION_VIDEO_MODEL). */
-  video: { selected: string; routes: MediaRouteEntry[] }
+  video: AbilityEntry
   /** What Agents make music and sound effects with (BAZILION_AUDIO_MODEL). */
-  audio: { selected: string; routes: MediaRouteEntry[] }
+  audio: AbilityEntry
   /** What Agents speak with (BAZILION_SPEECH_MODEL), in which voice (BAZILION_SPEECH_VOICE). */
-  speech: { selected: string; routes: MediaRouteEntry[]; voice: string | null }
+  speech: AbilityEntry & { voice: string | null }
   /** What voice notes and audio you send are transcribed with, before the turn. */
-  transcription: {
-    /** The selected route's id, or `off`. */
-    selected: string
-    routes: TranscriptionRouteEntry[]
-  }
+  transcription: AbilityEntry
   /**
    * The model that takes a turn over when a provider refuses a reply (BAZ-128):
    * BAZILION_FALLBACK_MODEL, unless an Agent chose its own.

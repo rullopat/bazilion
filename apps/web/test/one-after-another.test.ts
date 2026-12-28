@@ -1,5 +1,5 @@
 // A look at a list that changes while it is looked at: the look asked for after the change must
-// not be answered by one that started before it (the devices on Setup → Access).
+// not be answered by one that started before it (the devices on Setup → You and your devices).
 import { expect, test } from 'vitest'
 import { oneAfterAnother } from '../src/lib/utils.ts'
 

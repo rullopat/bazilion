@@ -184,14 +184,14 @@ set with `npm_config_registry` is trusted the same way.
 
 ## When something leaked
 
-- **A device token, or a lost device:** revoke its token under **Setup → Access**, or with
-  `bazilion token revoke <id>`. Its browser sessions end at once.
-- **The bootstrap token** (`auth.json`): replace it, with **Replace** on its row under
-  **Setup → Access** or `bazilion token replace`. The old one stops signing in at once, the
-  browsers signed in with it are signed out (other than the one that asked), and the saved
-  secrets are encrypted again with the new one, which `bazilion token show-local` prints.
-  Device tokens and their sessions stay: whoever held the token could have made one, so look
-  through the tokens and sessions on that page and revoke what you do not know.
+- **A device token, or a lost device:** revoke its token under **Setup → You and your devices**, or
+  with `bazilion token revoke <id>`. Its browser sessions end at once.
+- **The bootstrap token** (`auth.json`): replace it, with **Replace** on its row under **Setup → You
+  and your devices** or `bazilion token replace`. The old one stops signing in at once, the browsers
+  signed in with it are signed out (other than the one that asked), and the saved secrets are
+  encrypted again with the new one, which `bazilion token show-local` prints. Device tokens and
+  their sessions stay: whoever held the token could have made one, so look through the tokens and
+  sessions on that page and revoke what you do not know.
 - **`auth.json` together with the database, or a backup:** every saved key was readable. Replace
   the bootstrap token, then replace each key where it comes from (the model providers, search
   and the other tools, the Telegram bot, MCP servers, what you gave single Agents) and sign in

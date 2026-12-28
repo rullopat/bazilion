@@ -1,9 +1,11 @@
 // The parts every page outside the workspace is built from: a card with its heading, rows and
 // lists, notices and banners, facts, check lists, chips. The form parts are in form.tsx.
 
+import { Link } from '@tanstack/react-router'
 import {
   AlertTriangle,
   Check,
+  ChevronRight,
   Info,
   type LucideIcon,
   MoreHorizontal,
@@ -234,6 +236,93 @@ export function ListRow({
       </div>
       {children && <div className="min-w-0 basis-full pb-1">{children}</div>}
     </li>
+  )
+}
+
+/**
+ * One thing in a list that opens on a page of its own: what it is, what there is to say about it,
+ * how it is. The whole line is the link.
+ */
+export function OpenRow({
+  to,
+  open,
+  icon,
+  title,
+  text,
+  status,
+}: {
+  /** The page the thing is on. */
+  to: '/config' | '/config/accounts' | '/config/you' | '/config/system'
+  /** The thing's id in that page's address. */
+  open: string
+  icon: ReactNode
+  title: string
+  text: ReactNode
+  status?: { label: string; tone: Tone } | null
+}) {
+  return (
+    <li>
+      <Link
+        to={to}
+        search={{ open } as never}
+        className={cn(
+          CARD_ROW,
+          'min-h-16 flex-nowrap py-2.5 text-foreground no-underline hover:bg-accent/40',
+        )}
+      >
+        <span className="flex shrink-0" aria-hidden="true">
+          {icon}
+        </span>
+        <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-4 gap-y-1">
+          <span className="min-w-0 flex-1 basis-56">
+            <span className="block break-words text-base font-semibold">{title}</span>
+            <span className="block break-words text-sm text-muted-foreground">{text}</span>
+          </span>
+          {status && <Chip tone={status.tone}>{status.label}</Chip>}
+        </span>
+        <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+      </Link>
+    </li>
+  )
+}
+
+/** A page's list of things that open, under a heading that groups them. */
+export function OpenList({
+  id,
+  title,
+  children,
+}: {
+  id: string
+  title: string
+  children: ReactNode
+}) {
+  return (
+    <section aria-labelledby={id} className="min-w-0">
+      <h2
+        id={id}
+        className="m-0 mb-2 px-1 font-body text-xs font-bold uppercase tracking-[0.08em] text-muted-foreground"
+      >
+        {title}
+      </h2>
+      <ul className="m-0 list-none overflow-hidden rounded-2xl border border-border bg-card p-0 shadow-baziu-sm [&>li:first-child>*]:border-t-0">
+        {children}
+      </ul>
+    </section>
+  )
+}
+
+/** An icon in its tile, as a line or a card begins with. */
+export function IconTile({ on = true, children }: { on?: boolean; children: ReactNode }) {
+  return (
+    <span
+      aria-hidden="true"
+      className={cn(
+        'flex size-10 shrink-0 items-center justify-center rounded-xl',
+        on ? 'bg-accent text-accent-foreground' : 'bg-muted text-muted-foreground',
+      )}
+    >
+      {children}
+    </span>
   )
 }
 

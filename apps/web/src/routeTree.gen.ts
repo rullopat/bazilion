@@ -16,12 +16,9 @@ import { Route as AgentsIndexRouteImport } from './routes/agents/index'
 import { Route as ApiSplatRouteImport } from './routes/api/$'
 import { Route as AttentionIndexRouteImport } from './routes/attention/index'
 import { Route as ConfigIndexRouteImport } from './routes/config/index'
-import { Route as ConfigAboutYouRouteImport } from './routes/config/about-you'
-import { Route as ConfigAccessRouteImport } from './routes/config/access'
-import { Route as ConfigMcpRouteImport } from './routes/config/mcp'
+import { Route as ConfigAccountsRouteImport } from './routes/config/accounts'
 import { Route as ConfigSystemRouteImport } from './routes/config/system'
-import { Route as ConfigTelegramRouteImport } from './routes/config/telegram'
-import { Route as ConfigToolsRouteImport } from './routes/config/tools'
+import { Route as ConfigYouRouteImport } from './routes/config/you'
 import { Route as SkillsIndexRouteImport } from './routes/skills/index'
 import { Route as TeamsIndexRouteImport } from './routes/teams/index'
 import { Route as TemplatesIndexRouteImport } from './routes/templates/index'
@@ -68,19 +65,9 @@ const ConfigIndexRoute = ConfigIndexRouteImport.update({
   path: '/config/',
   getParentRoute: () => rootRouteImport,
 } as any)
-const ConfigAboutYouRoute = ConfigAboutYouRouteImport.update({
-  id: '/config/about-you',
-  path: '/config/about-you',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const ConfigAccessRoute = ConfigAccessRouteImport.update({
-  id: '/config/access',
-  path: '/config/access',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const ConfigMcpRoute = ConfigMcpRouteImport.update({
-  id: '/config/mcp',
-  path: '/config/mcp',
+const ConfigAccountsRoute = ConfigAccountsRouteImport.update({
+  id: '/config/accounts',
+  path: '/config/accounts',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ConfigSystemRoute = ConfigSystemRouteImport.update({
@@ -88,14 +75,9 @@ const ConfigSystemRoute = ConfigSystemRouteImport.update({
   path: '/config/system',
   getParentRoute: () => rootRouteImport,
 } as any)
-const ConfigTelegramRoute = ConfigTelegramRouteImport.update({
-  id: '/config/telegram',
-  path: '/config/telegram',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const ConfigToolsRoute = ConfigToolsRouteImport.update({
-  id: '/config/tools',
-  path: '/config/tools',
+const ConfigYouRoute = ConfigYouRouteImport.update({
+  id: '/config/you',
+  path: '/config/you',
   getParentRoute: () => rootRouteImport,
 } as any)
 const SkillsIndexRoute = SkillsIndexRouteImport.update({
@@ -156,12 +138,9 @@ export interface FileRoutesByFullPath {
   '/login': typeof LoginRoute
   '/welcome': typeof WelcomeRoute
   '/api/$': typeof ApiSplatRoute
-  '/config/about-you': typeof ConfigAboutYouRoute
-  '/config/access': typeof ConfigAccessRoute
-  '/config/mcp': typeof ConfigMcpRoute
+  '/config/accounts': typeof ConfigAccountsRoute
   '/config/system': typeof ConfigSystemRoute
-  '/config/telegram': typeof ConfigTelegramRoute
-  '/config/tools': typeof ConfigToolsRoute
+  '/config/you': typeof ConfigYouRoute
   '/agents/': typeof AgentsIndexRoute
   '/attention/': typeof AttentionIndexRoute
   '/config/': typeof ConfigIndexRoute
@@ -181,12 +160,9 @@ export interface FileRoutesByTo {
   '/login': typeof LoginRoute
   '/welcome': typeof WelcomeRoute
   '/api/$': typeof ApiSplatRoute
-  '/config/about-you': typeof ConfigAboutYouRoute
-  '/config/access': typeof ConfigAccessRoute
-  '/config/mcp': typeof ConfigMcpRoute
+  '/config/accounts': typeof ConfigAccountsRoute
   '/config/system': typeof ConfigSystemRoute
-  '/config/telegram': typeof ConfigTelegramRoute
-  '/config/tools': typeof ConfigToolsRoute
+  '/config/you': typeof ConfigYouRoute
   '/agents': typeof AgentsIndexRoute
   '/attention': typeof AttentionIndexRoute
   '/config': typeof ConfigIndexRoute
@@ -207,12 +183,9 @@ export interface FileRoutesById {
   '/login': typeof LoginRoute
   '/welcome': typeof WelcomeRoute
   '/api/$': typeof ApiSplatRoute
-  '/config/about-you': typeof ConfigAboutYouRoute
-  '/config/access': typeof ConfigAccessRoute
-  '/config/mcp': typeof ConfigMcpRoute
+  '/config/accounts': typeof ConfigAccountsRoute
   '/config/system': typeof ConfigSystemRoute
-  '/config/telegram': typeof ConfigTelegramRoute
-  '/config/tools': typeof ConfigToolsRoute
+  '/config/you': typeof ConfigYouRoute
   '/agents/': typeof AgentsIndexRoute
   '/attention/': typeof AttentionIndexRoute
   '/config/': typeof ConfigIndexRoute
@@ -234,12 +207,9 @@ export interface FileRouteTypes {
     | '/login'
     | '/welcome'
     | '/api/$'
-    | '/config/about-you'
-    | '/config/access'
-    | '/config/mcp'
+    | '/config/accounts'
     | '/config/system'
-    | '/config/telegram'
-    | '/config/tools'
+    | '/config/you'
     | '/agents/'
     | '/attention/'
     | '/config/'
@@ -259,12 +229,9 @@ export interface FileRouteTypes {
     | '/login'
     | '/welcome'
     | '/api/$'
-    | '/config/about-you'
-    | '/config/access'
-    | '/config/mcp'
+    | '/config/accounts'
     | '/config/system'
-    | '/config/telegram'
-    | '/config/tools'
+    | '/config/you'
     | '/agents'
     | '/attention'
     | '/config'
@@ -284,12 +251,9 @@ export interface FileRouteTypes {
     | '/login'
     | '/welcome'
     | '/api/$'
-    | '/config/about-you'
-    | '/config/access'
-    | '/config/mcp'
+    | '/config/accounts'
     | '/config/system'
-    | '/config/telegram'
-    | '/config/tools'
+    | '/config/you'
     | '/agents/'
     | '/attention/'
     | '/config/'
@@ -310,12 +274,9 @@ export interface RootRouteChildren {
   LoginRoute: typeof LoginRoute
   WelcomeRoute: typeof WelcomeRoute
   ApiSplatRoute: typeof ApiSplatRoute
-  ConfigAboutYouRoute: typeof ConfigAboutYouRoute
-  ConfigAccessRoute: typeof ConfigAccessRoute
-  ConfigMcpRoute: typeof ConfigMcpRoute
+  ConfigAccountsRoute: typeof ConfigAccountsRoute
   ConfigSystemRoute: typeof ConfigSystemRoute
-  ConfigTelegramRoute: typeof ConfigTelegramRoute
-  ConfigToolsRoute: typeof ConfigToolsRoute
+  ConfigYouRoute: typeof ConfigYouRoute
   AgentsIndexRoute: typeof AgentsIndexRoute
   AttentionIndexRoute: typeof AttentionIndexRoute
   ConfigIndexRoute: typeof ConfigIndexRoute
@@ -382,25 +343,11 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ConfigIndexRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/config/about-you': {
-      id: '/config/about-you'
-      path: '/config/about-you'
-      fullPath: '/config/about-you'
-      preLoaderRoute: typeof ConfigAboutYouRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/config/access': {
-      id: '/config/access'
-      path: '/config/access'
-      fullPath: '/config/access'
-      preLoaderRoute: typeof ConfigAccessRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/config/mcp': {
-      id: '/config/mcp'
-      path: '/config/mcp'
-      fullPath: '/config/mcp'
-      preLoaderRoute: typeof ConfigMcpRouteImport
+    '/config/accounts': {
+      id: '/config/accounts'
+      path: '/config/accounts'
+      fullPath: '/config/accounts'
+      preLoaderRoute: typeof ConfigAccountsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/config/system': {
@@ -410,18 +357,11 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ConfigSystemRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/config/telegram': {
-      id: '/config/telegram'
-      path: '/config/telegram'
-      fullPath: '/config/telegram'
-      preLoaderRoute: typeof ConfigTelegramRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/config/tools': {
-      id: '/config/tools'
-      path: '/config/tools'
-      fullPath: '/config/tools'
-      preLoaderRoute: typeof ConfigToolsRouteImport
+    '/config/you': {
+      id: '/config/you'
+      path: '/config/you'
+      fullPath: '/config/you'
+      preLoaderRoute: typeof ConfigYouRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/skills/': {
@@ -502,12 +442,9 @@ const rootRouteChildren: RootRouteChildren = {
   LoginRoute: LoginRoute,
   WelcomeRoute: WelcomeRoute,
   ApiSplatRoute: ApiSplatRoute,
-  ConfigAboutYouRoute: ConfigAboutYouRoute,
-  ConfigAccessRoute: ConfigAccessRoute,
-  ConfigMcpRoute: ConfigMcpRoute,
+  ConfigAccountsRoute: ConfigAccountsRoute,
   ConfigSystemRoute: ConfigSystemRoute,
-  ConfigTelegramRoute: ConfigTelegramRoute,
-  ConfigToolsRoute: ConfigToolsRoute,
+  ConfigYouRoute: ConfigYouRoute,
   AgentsIndexRoute: AgentsIndexRoute,
   AttentionIndexRoute: AttentionIndexRoute,
   ConfigIndexRoute: ConfigIndexRoute,

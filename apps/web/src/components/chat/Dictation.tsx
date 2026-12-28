@@ -1,5 +1,5 @@
 // Dictation in the message field (BAZ-096): press the microphone to record, press it again to stop;
-// the transcription model chosen under Setup turns the recording into words, which land in the
+// the Agent's transcription model turns the recording into words, which land in the
 // field to edit before sending. Browsers give the microphone only to https:// pages and to this
 // computer (127.0.0.1, localhost).
 
@@ -36,10 +36,13 @@ function unavailable(): string | null {
 
 export function DictationButton({
   agentName,
+  agentId,
   onText,
   onError,
 }: {
   agentName: string
+  /** The Agent dictated to, whose transcription model hears it. */
+  agentId: string
   /** The words heard, to add to the message. */
   onText: (text: string) => void
   onError: (message: string) => void
@@ -65,7 +68,7 @@ export function DictationButton({
   async function transcribe(blob: Blob, mimeType: string) {
     setPhase('transcribing')
     try {
-      const body: TranscribeRequest = { mimeType, data: await base64(blob) }
+      const body: TranscribeRequest = { mimeType, data: await base64(blob), agentId }
       const { text } = await api<TranscribeResponse>('/api/transcription', { body })
       if (!alive.current) return
       if (text.trim()) onText(text.trim())

@@ -1,4 +1,4 @@
-// The Tools page and `bazilion config list`: each tool with its settings, what it is doing now
+// Setup's tools and `bazilion config list`: each tool with its settings, what it is doing now
 // and what a choice would meet on this installation.
 
 import type {
@@ -7,6 +7,7 @@ import type {
   ServiceFieldState,
   ServiceState,
   SettingOption,
+  SystemSettingsResponse,
   ToolsResponse,
 } from '@bazilion/api-types'
 import { imageRoute } from '../core/image-generation-config.ts'
@@ -151,7 +152,7 @@ async function describeCommands(env: NodeJS.ProcessEnv, said: boolean): Promise<
   } catch (error) {
     return {
       state: warning('Not usable'),
-      note: `A stored setting cannot be used, so Agents cannot run commands: ${error instanceof Error ? error.message : String(error)}. Save this card to replace it.`,
+      note: `A stored setting cannot be used, so Agents cannot run commands: ${error instanceof Error ? error.message : String(error)}. Save the choice again to replace it.`,
     }
   }
   const asks =
@@ -162,7 +163,7 @@ async function describeCommands(env: NodeJS.ProcessEnv, said: boolean): Promise<
         : ''
   const unsaid = {
     state: warning('Not chosen yet'),
-    note: 'Nobody has said where commands run, so no Agent can be made yet. Choose, and save this card.',
+    note: 'Nobody has said where commands run, so no Agent can be made yet. Choose, and save.',
   }
   // Docker is not offered on Windows (services.ts), so there is nothing of it to look at.
   if (process.platform === 'win32')
@@ -275,12 +276,14 @@ function settingsCard(def: ServiceDef, stored: StoredSettings): ServiceCard {
 
 /**
  * The settings of the installation itself (updates, the scheduled backup, the address for other
- * devices). Read from the stores alone: a page that shows one of them does not wait for every
+ * devices) and of the tools. Read from the stores alone: a page that shows one of them does not wait for every
  * tool to say how it is.
  */
-export function systemSettings(ctx: { db: BazilionDb; authToken: string }): ServiceCard[] {
+export function systemSettings(ctx: { db: BazilionDb; authToken: string }): SystemSettingsResponse {
   const stored = readStoredSettings(ctx.db, ctx.authToken)
-  return servicesByCategory('system').map((def) => settingsCard(def, stored))
+  const cards = (category: 'system' | 'tool') =>
+    servicesByCategory(category).map((def) => settingsCard(def, stored))
+  return { system: cards('system'), tools: cards('tool') }
 }
 
 /** Every tool with its settings and state, and the model functions `config list` also prints. */

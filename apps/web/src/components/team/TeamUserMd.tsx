@@ -60,7 +60,11 @@ export function TeamUserMd({ team }: { team: Team }) {
             description={
               <>
                 Its Agents are also told{' '}
-                <Link to="/config/about-you" className="underline underline-offset-2">
+                <Link
+                  to="/config/you"
+                  search={{ open: 'about-you' }}
+                  className="underline underline-offset-2"
+                >
                   About you
                 </Link>
                 , which every Team shares. Turn it off for a Team that works for someone else: its

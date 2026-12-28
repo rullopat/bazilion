@@ -27,7 +27,7 @@ const set = (key: string, value: string) =>
   })
 async function card() {
   const body = (await (await configRouter.request('/tools')).json()) as ToolsResponse
-  // A model function: chosen on the Models page, so the Tools page does not list it.
+  // A model function: chosen among the abilities, so the tools do not list it.
   expect(body.tools.map((tool) => tool.id)).not.toContain('image-generation')
   const service = body.functions.find((service) => service.id === 'image-generation')
   if (!service) throw new Error('Missing image service')
@@ -36,7 +36,10 @@ async function card() {
 
 test('one image-model setting; its note says whether the chosen account is ready', async () => {
   expect((await card()).note).toBe('Image generation is off.')
-  expect((await card()).fields.map((field) => field.envVar)).toEqual(['BAZILION_IMAGE_MODEL'])
+  expect((await card()).fields.map((field) => field.envVar)).toEqual([
+    'BAZILION_IMAGE_MODEL',
+    'BAZILION_IMAGE_FALLBACK_MODEL',
+  ])
   const input = (await card()).fields[0]?.input
   expect(input?.type === 'choice' && input.options.map((option) => option.value)).toEqual(
     IMAGE_MODEL_CHOICES,

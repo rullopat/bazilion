@@ -63,27 +63,27 @@ which load once there instead of in every turn (`lib/memory/service.ts`).
 is an error, never a silent fresh start) and builds a Pi `AgentSession` with:
 
 - the model from `createPiModel` (credentials in memory, see section 7);
-- Pi settings held in memory: cache warming off, two provider retries, and Pi's compaction: a
-  turn summarizes older messages when the conversation comes within 16,384 tokens of the model's
-  window, keeping about the last 20,000 verbatim, and redoes a reply the full window cut short. A
-  window under 80,000 tokens keeps at most a quarter of it each way (`compactionFor`), so a
-  summary leaves room to grow and to reply. The window is Pi's catalog's. For a local server's
-  model it is the one the server says it loaded the model with, asked each turn: llama.cpp's
-  `default_generation_settings.n_ctx` in `GET /props?model=<id>` (a slot's, what one request
-  gets; the model's `meta.n_ctx` in `GET /v1/models` failing that, never its `n_ctx_train`), LM
-  Studio's `loaded_instances[].config.context_length` in `GET /api/v1/models`, Ollama's
-  `context_length` in `GET /api/ps`. A model the server lists as not loaded is loaded first, as the
-  turn's first request would have it: a llama.cpp server of several models (router mode) loads it
-  for `/props` itself, and LM Studio and Ollama for one request of a reply of one token through
-  their OpenAI-compatible API; the window is read then. That waits as long as the load takes, and
-  stopping the turn ends it. The fallback model is not loaded for it (it would take the memory of
-  the one in use): one its server has not loaded takes the window set by hand. The Models page asks with a
-  2-second limit and loads nothing (`autoload=false` for llama.cpp). Otherwise the window is the
-  one set by hand (`ResolvedAgent.contextWindowSetting`, from the `MODEL_CONTEXT_WINDOWS` config
-  row), and with none the turn is refused. A reply may
-  use what the window leaves: Pi fits each request's limit into it. The daemon keeps the window
-  each turn's model was given for its own reads, such as the meter (`turnContextWindow`). The
-  summarized messages stay in the file, and `recall` reads them (section 5);
+- Pi settings held in memory: cache warming off, two provider retries, and Pi's compaction: a turn
+  summarizes older messages when the conversation comes within 16,384 tokens of the model's window,
+  keeping about the last 20,000 verbatim, and redoes a reply the full window cut short. A window
+  under 80,000 tokens keeps at most a quarter of it each way (`compactionFor`), so a summary leaves
+  room to grow and to reply. The window is Pi's catalog's. For a local server's model it is the one
+  the server says it loaded the model with, asked each turn: llama.cpp's
+  `default_generation_settings.n_ctx` in `GET /props?model=<id>` (a slot's, what one request gets;
+  the model's `meta.n_ctx` in `GET /v1/models` failing that, never its `n_ctx_train`), LM Studio's
+  `loaded_instances[].config.context_length` in `GET /api/v1/models`, Ollama's `context_length` in
+  `GET /api/ps`. A model the server lists as not loaded is loaded first, as the turn's first request
+  would have it: a llama.cpp server of several models (router mode) loads it for `/props` itself,
+  and LM Studio and Ollama for one request of a reply of one token through their OpenAI-compatible
+  API; the window is read then. That waits as long as the load takes, and stopping the turn ends it.
+  The fallback model is not loaded for it (it would take the memory of the one in use): one its
+  server has not loaded takes the window set by hand. The Accounts and apps page asks with a
+  2-second limit and loads nothing (`autoload=false` for llama.cpp). Otherwise the window is the one
+  set by hand (`ResolvedAgent.contextWindowSetting`, from the `MODEL_CONTEXT_WINDOWS` config row),
+  and with none the turn is refused. A reply may use what the window leaves: Pi fits each request's
+  limit into it. The daemon keeps the window each turn's model was given for its own reads, such as
+  the meter (`turnContextWindow`). The summarized messages stay in the file, and `recall` reads them
+  (section 5);
 - a resource loader with every discovery switched off (no extensions, skills, prompt templates,
   themes, context files or prompt files), so a repository's `.pi/` can neither run code nor put
   words in the Agent's instructions;
@@ -228,7 +228,7 @@ can reconcile its view. The JSONL file is the only record of the conversation.
 - `memory_write|read|search|list|folder`: the Team's shared notes in `memory/<team>/` in the
   home, a collection of the home's qmd index; keys are Markdown paths such as `notes/topic.md`
   (`runtime/memory/qmd.ts`, `runtime/tools/memory.ts`). `memory_search` finds notes as Setup →
-  Tools → Memory search says, and its description says the same: by keywords (every word first,
+  Memory search says, and its description says the same: by keywords (every word first,
   then some of them by the sum of each word's BM25); by meaning, keywords and the embedding
   model's vectors fused; or reranked, qmd's whole pipeline with the question widened and what is
   found reranked. The notes that hold the words follow those found by meaning, so a note written a
@@ -313,13 +313,13 @@ can reconcile its view. The JSONL file is the only record of the conversation.
 - `helper_start`, `helper_wait`, `helper_stop`: [helpers](#helpers), not in a helper's own turn.
 - `schedule_add`, `schedule_list`, `schedule_remove`: the Agent's own schedules
   (`lib/schedule-host.ts`), in every kind of turn; see [the scheduler](#9-scheduler).
-- `video_generate`, `audio_generate`, `speak` and `transcribe`: each while its model is chosen
-  under Setup → Models and has its key (`lib/media-host.ts`, the calls in `lib/media/`). A video
-  always runs in the background and wakes the Agent when it is saved; music and sound wait, or
-  run in the background with `background: true`. What they make is saved as a result.
-  `transcribe` reads a file of the workspace or uploads, up to what the transcription
-  model takes, and gives its lines with their times when the model gives them. See
-  [video and sound](video-and-sound.md) and [speech](speech.md).
+- `video_generate`, `audio_generate`, `speak` and `transcribe`: each while its model is chosen for
+  it (Setup's, its template's or its own) and has its key (`lib/media-host.ts`, the calls in
+  `lib/media/`). A video always runs in the background and wakes the Agent when it is saved; music
+  and sound wait, or run in the background with `background: true`. What they make is saved as a
+  result. `transcribe` reads a file of the workspace or uploads, up to what the transcription model
+  takes, and gives its lines with their times when the model gives them. See [video and
+  sound](video-and-sound.md) and [speech](speech.md).
 - `progress`, `screen`, `theme` and `canvas`: the Agent in the workspace
   (`runtime/tools/workspace.ts`). `progress` is a card of steps that later calls update by its id
   (one Telegram message, edited); `screen` opens a panel tab, a view or one of the Agent's sheets,

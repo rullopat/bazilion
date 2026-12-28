@@ -217,6 +217,10 @@ Paths in this section are relative to `apps/daemon/`.
   dashboard that watches it is gone (it holds the other end of its input). The dashboard that
   carried an update out keeps running the code of the release it was until the service next
   starts, so a mistake there outlives the release that fixes it.
+- How each connected app (MCP server) is lives in the daemon's memory (`src/lib/mcp/status.ts`): it
+  is asked when an Agent uses it and when its page opens, never on a timer, since a server can run
+  and still be signed out of its service. Signing in goes the server's own way, over a connection
+  kept open meanwhile.
 - Agent fetches go through `src/runtime/tools/web-ssrf.ts`, browser traffic through
   `src/lib/browser/proxy.ts`. Bazilion's own credentials are removed from worker, shell and MCP
   environments (`toolEnvironment` in `src/runtime/shell/security.ts`).
@@ -285,9 +289,14 @@ Daemon paths are again relative to `apps/daemon/`.
   command in `apps/cli/src/commands/` and a web page or component; both clients call the same
   route.
 - A setting: a field in `src/core/services.ts` with its `input` (a choice, a switch, a number or
-  text); a provider: an entry in `src/core/providers.ts`. A tool's field then shows on its card
-  under Setup → Tools (a provider under **Add a provider**) and is accepted by
+  text); a provider: an entry in `src/core/providers.ts`. A tool's field then shows on its page
+  under Setup → What Agents can do, a web service's key (its choice in `web-services.ts` of the web
+  app) and a provider under Accounts and apps, and all are accepted by
   `bazilion config set`, with the same check in both.
+- A media model: a route in `src/core/image-generation-config.ts`, `media-routes.ts` or
+  `transcription-config.ts`. Setup, templates and Agents choose from it by themselves
+  (`src/core/ability-models.ts`); a provider call that refuses throws `refusal`
+  (`src/lib/media/fallback.ts`), which decides whether the fallback steps in.
 - An Agent tool: a handler in `src/runtime/tools/`, added in `src/runtime/pi/tools.ts`. When it
   needs the daemon (the database, credentials, a long-lived resource), add a host in `src/lib/`,
   an RPC method and the worker-side proxy. A browser tool waits for a conversation's first browser
@@ -381,7 +390,9 @@ Daemon paths are again relative to `apps/daemon/`.
   Attention pages are built from the parts in `apps/web/src/components/ui/`: `parts.tsx` (the
   card, its rows and lists, row menus, empty states, notices, facts, check lists, chips) and
   `form.tsx` (fields, choice cards, a saved key, switch rows, the Save bar and its status words),
-  not from markup of their own.
+  not from markup of their own. A Setup page is a list of lines that open (`OpenList`, `OpenRow`),
+  what a line opens is a `ConfigDetail` at `?open=<id>` with everything about that one thing, its
+  Delete included, and what can be added is behind the page's one Add button.
 - Docs are short operator guides of current behaviour; update them with the code. Stories in
   `docs/backlog/` stay at 25–60 lines. Do not commit test evidence, release journals or build
   output.

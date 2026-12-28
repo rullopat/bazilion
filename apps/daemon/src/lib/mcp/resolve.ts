@@ -6,6 +6,7 @@
 import { createHash } from 'node:crypto'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import type { McpServer } from '@bazilion/api-types'
 import type { McpOutputSaver } from '@earendil-works/pi-mcp'
 import {
   type BazilionDb,
@@ -19,6 +20,7 @@ import { toolCallSummary } from '../../runtime/tools/mcp.ts'
 import type { BashApprovalHandle } from '../../runtime/worker/ipc-protocol.ts'
 import { callMcpTool, listMcpTools, type McpConnectOptions, type McpServerConfig } from './pool.ts'
 import { askChoices, serverEnv, toolAsks } from './settings.ts'
+import { checkMcp, mcpStatus, noteMcpUse } from './status.ts'
 
 /** How long a turn waits for the enabled servers' tool lists before it starts without them. */
 const DISCOVERY_MS = 10_000
@@ -47,6 +49,21 @@ export function mcpConnectOptions(
     }
   const token = openSecrets(db, authToken).get(mcpTokenSecretKey(server.id))
   return token ? { authToken: token } : {}
+}
+
+/**
+ * What a turn's use of a server says about it (`noteMcpUse`), unless the server was changed, turned
+ * off or deleted since the turn read it: looking then would start it again as it was.
+ */
+function noteUse(
+  db: BazilionDb,
+  authToken: string,
+  used: McpServer,
+  about: { tool?: string; error?: unknown },
+): void {
+  const now = mcpServerRepo.get(db, used.id)
+  if (!now?.enabled || now.updatedAt !== used.updatedAt) return
+  noteMcpUse(now, () => mcpConnectOptions(db, authToken, now), about)
 }
 
 /**
@@ -91,6 +108,12 @@ export async function resolveMcpForTurn(
   const names = new Set<string>()
   for (const [index, server] of servers.entries()) {
     const result = listed[index]
+    // One that is not known to work is asked how it is, while the turn goes on.
+    if (result?.status === 'fulfilled' && mcpStatus(server.id)?.state !== 'working') {
+      const now = mcpServerRepo.get(db, server.id)
+      if (now?.enabled && now.updatedAt === server.updatedAt)
+        void checkMcp(now, () => mcpConnectOptions(db, authToken, now)).catch(() => {})
+    }
     if (result?.status !== 'fulfilled') {
       const error: unknown = result?.reason
       const reason =
@@ -100,6 +123,7 @@ export async function resolveMcpForTurn(
             ? error.message
             : String(error)
       console.warn(`mcp: server ${server.name} is unavailable: ${reason}`)
+      noteUse(db, authToken, server, { error })
       continue
     }
     const chosen = askChoices(db, authToken, server.id)
@@ -128,7 +152,7 @@ export async function resolveMcpForTurn(
           ? AbortSignal.any([signal, options.signal])
           : (options?.signal ?? signal)
       // Asked at each call, not as the turn began: Always on an earlier call of this turn, or a
-      // change under Setup → Tools, holds from the next call on.
+      // change under Setup → Accounts and apps, holds from the next call on.
       if (toolAsks(askChoices(db, authToken, server.id), toolName)) {
         // It sends or changes something outside: the operator approves this one call first.
         if (!gate) throw new Error(`${tool.toolName} needs the operator's approval first`)
@@ -149,11 +173,20 @@ export async function resolveMcpForTurn(
         }
         callSignal?.throwIfAborted()
       }
-      return callMcpTool(server, toolName, args, {
-        connect: () => mcpConnectOptions(db, authToken, server),
-        ...(callSignal ? { signal: callSignal } : {}),
-        ...(files ? { saveOutput: mcpFileSaver(files, server.name) } : {}),
-      })
+      const connect = () => mcpConnectOptions(db, authToken, server)
+      try {
+        const answer = await callMcpTool(server, toolName, args, {
+          connect,
+          ...(callSignal ? { signal: callSignal } : {}),
+          ...(files ? { saveOutput: mcpFileSaver(files, server.name) } : {}),
+        })
+        noteUse(db, authToken, server, { tool: toolName })
+        return answer
+      } catch (error) {
+        // A stopped turn says nothing about the app.
+        if (!callSignal?.aborted) noteUse(db, authToken, server, { tool: toolName, error })
+        throw error
+      }
     },
   }
   return { tools, host }

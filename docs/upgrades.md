@@ -8,7 +8,7 @@ working is in [compatibility](compatibility.md).
 
 When it starts and once a day, Bazilion asks the npm registry which release is the latest. When
 one is newer than the one that runs, **Update** shows at the top of every page, and the Version
-card of **Setup → System** says which release it is, with a link to What's new. **Look for new
+line of **Setup → System** says which release it is, with a link to What's new. **Look for new
 releases** on that card switches this off (the `BAZILION_UPDATE_CHECK` setting); **Look now** and
 `bazilion update --check` ask at once, whatever the switch says. Nothing is installed by itself.
 

@@ -116,7 +116,7 @@ export async function runTool(check: Check, ctx: ToolContext): Promise<string> {
   switch (check.kind) {
     case 'search': {
       const host = createWebSearchHost({
-        backend: route as SearchBackend,
+        backends: [route as SearchBackend],
         env: () => env,
         model: `openai:${check.model ?? ''}`,
         codexToken: NO_SIGN_IN.accessToken,

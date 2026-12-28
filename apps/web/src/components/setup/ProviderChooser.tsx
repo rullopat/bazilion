@@ -1,19 +1,13 @@
-import type {
-  Ability,
-  ImageRouteEntry,
-  LocalProvidersResponse,
-  ProviderConfigEntry,
-} from '@bazilion/api-types'
-import { ArrowLeft, Check, ChevronRight } from 'lucide-react'
+import type { Ability, LocalProvidersResponse, ProviderConfigEntry } from '@bazilion/api-types'
+import { Check, ChevronRight } from 'lucide-react'
 import { useMemo, useState } from 'react'
-import { ABILITY_NAMES } from '../../lib/abilities'
+import { ABILITY_NAMES, andList } from '../../lib/abilities'
 import { api } from '../../lib/api'
 import { providerStatus } from '../../lib/model-facts'
 import { useResource } from '../../lib/use-resource'
-import { Button } from '../Button'
-import { Dialog, DialogActions } from '../Dialog'
+import { matchesText } from '../../lib/web-services'
 import { SearchField } from '../ui/parts'
-import { type Connected, ProviderConnect } from './ProviderConnect'
+import type { Connected } from './ProviderConnect'
 import { ProviderAvatar } from './provider-parts'
 
 type LocalServers = LocalProvidersResponse['servers']
@@ -42,6 +36,18 @@ function matches(provider: ProviderConfigEntry, query: string): boolean {
   )
 }
 
+/** Something to add that is not a provider: an app, a web service. */
+export interface OtherChoice {
+  id: string
+  name: string
+  about: string
+  /** One is added already, and how it is called. */
+  added?: string | undefined
+  /** Offered whatever was searched for: what is not found by name can still be added this way. */
+  always?: boolean
+  onPick: () => void
+}
+
 const ABILITIES = Object.keys(ABILITY_NAMES) as Ability[]
 
 /**
@@ -53,6 +59,7 @@ export function ProviderChooser({
   expanded = false,
   byAbility = false,
   ability: startAbility,
+  others,
   onPick,
 }: {
   providers: ProviderConfigEntry[]
@@ -62,6 +69,8 @@ export function ProviderChooser({
   byAbility?: boolean
   /** The ability the list starts on. */
   ability?: Ability
+  /** What else can be added: apps before the providers, web services after them. */
+  others?: { apps: readonly OtherChoice[]; web: readonly OtherChoice[] }
   onPick: (provider: ProviderConfigEntry) => void
 }) {
   const [query, setQuery] = useState('')
@@ -130,6 +139,46 @@ export function ProviderChooser({
       </button>
     )
   }
+  const otherTile = (choice: OtherChoice) => (
+    <button
+      key={choice.id}
+      type="button"
+      onClick={choice.onPick}
+      className="flex min-h-16 min-w-0 items-center gap-3 rounded-2xl border border-border bg-card px-3.5 py-2.5 text-left transition-colors hover:border-primary/40 hover:bg-accent/40"
+    >
+      <ProviderAvatar name={choice.name} tone={choice.added ? 'success' : 'neutral'} />
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-sm font-semibold text-foreground">{choice.name}</span>
+        <span
+          className={`line-clamp-2 text-xs leading-snug ${choice.added ? 'text-success' : 'text-muted-foreground'}`}
+        >
+          {choice.added ?? choice.about}
+        </span>
+      </span>
+      {choice.added ? (
+        <Check className="size-4 shrink-0 text-success" aria-hidden="true" />
+      ) : (
+        <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+      )}
+    </button>
+  )
+  // An ability is what a provider's models do: chosen, the rest is left out.
+  const found = (choices: readonly OtherChoice[] = []) =>
+    ability
+      ? []
+      : choices.filter((choice) => choice.always || matchesText([choice.name, choice.about], query))
+  const apps = found(others?.apps)
+  const web = found(others?.web)
+  const nothing = visible.length === 0 && web.length === 0 && apps.every((choice) => choice.always)
+  const otherSection = (title: string, choices: readonly OtherChoice[]) =>
+    choices.length > 0 && (
+      <div>
+        <h3 className="m-0 mb-2 font-body text-xs font-bold uppercase tracking-[0.08em] text-muted-foreground">
+          {title}
+        </h3>
+        <div className="grid gap-2 sm:grid-cols-2">{choices.map(otherTile)}</div>
+      </div>
+    )
   const section = (title: string, entries: ProviderConfigEntry[]) =>
     entries.length > 0 && (
       <div>
@@ -143,8 +192,8 @@ export function ProviderChooser({
   return (
     <div className="grid gap-4">
       <SearchField
-        label="Search providers"
-        placeholder={`Search ${providers.length} providers`}
+        label={others ? 'Search accounts and apps' : 'Search providers'}
+        placeholder={others ? 'Search by name' : `Search ${providers.length} providers`}
         value={query}
         onChange={setQuery}
       />
@@ -166,16 +215,19 @@ export function ProviderChooser({
           </div>
         </fieldset>
       )}
-      {section('Most used', group('popular'))}
-      {section('On this computer', group('local'))}
-      {(searching || showMore) && section('More', more)}
-      {visible.length === 0 && (
+      {nothing && (
         <p className="m-0 text-sm text-muted-foreground">
-          {query.trim()
-            ? `No provider matches “${query}”${ability ? ` and gives ${ABILITY_NAMES[ability]}` : ''}.`
-            : 'No provider gives that.'}
+          {others && !ability
+            ? 'Nothing by that name. Another app adds any MCP server.'
+            : query.trim()
+              ? `No provider matches “${query}”${ability ? ` and gives ${ABILITY_NAMES[ability]}` : ''}.`
+              : 'No provider gives that.'}
         </p>
       )}
+      {otherSection('Apps your Agents work in', apps)}
+      {section(others ? 'Accounts that give models' : 'Most used', group('popular'))}
+      {section('On this computer', group('local'))}
+      {(searching || showMore) && section('More', more)}
       {!searching && !showMore && more.length > 0 && (
         <button
           type="button"
@@ -190,21 +242,16 @@ export function ProviderChooser({
           …
         </button>
       )}
+      {otherSection('Web services', web)}
     </div>
   )
 }
 
 /** What a finished connect says: who answered, what was added, what was left out. */
-export function ConnectedSummary({
-  result,
-  imageRoutes,
-}: {
-  result: Connected
-  imageRoutes: ImageRouteEntry[]
-}) {
+export function ConnectedSummary({ result }: { result: Connected }) {
   const { provider, check, dropped, movedTemplates } = result
   const count = provider.models.length
-  const images = [...new Set(imageRoutes.map((route) => route.model))]
+  const more = provider.gives.filter((ability) => ability !== 'chat')
   return (
     <div role="status" className="flex items-start gap-4">
       <span
@@ -225,20 +272,27 @@ export function ConnectedSummary({
               {check.modelName ?? check.model} answered in {((check.ms ?? 0) / 1000).toFixed(1)} s.
             </li>
           )}
-          <li>
-            {count === 0
-              ? 'No chat model is in use from it.'
-              : count === 1
-                ? '1 model is in Chat.'
-                : `${count} models are in Chat.`}
-            {!check && count > 0 && ' Test it from its row before you rely on it.'}
-          </li>
+          {provider.gives.includes('chat') && (
+            <li>
+              {count === 0
+                ? 'No chat model is in use from it.'
+                : count === 1
+                  ? '1 model is in Chat.'
+                  : `${count} models are in Chat.`}
+              {!check && count > 0 && ' Test it from its page before you rely on it.'}
+            </li>
+          )}
           {dropped.map((entry) => (
             <li key={entry.model} className="text-warning">
               {entry.model} was left out: this account cannot use it.
             </li>
           ))}
-          {images.length > 0 && <li>{images.join(' and ')} can now be chosen under Images.</li>}
+          {more.length > 0 && (
+            <li>
+              It can also be chosen for{' '}
+              {andList(more.map((ability) => ABILITY_NAMES[ability].toLowerCase()))}.
+            </li>
+          )}
           {movedTemplates.map((template) => (
             <li key={template.id}>
               The {template.name} template now uses {template.model}.
@@ -247,94 +301,5 @@ export function ConnectedSummary({
         </ul>
       </div>
     </div>
-  )
-}
-
-/** "Add a provider": choose one, connect it, see that it answered. */
-export function AddProviderDialog({
-  providers,
-  imageRoutes,
-  start,
-  ability,
-  onClose,
-  onConnected,
-  afterConnect,
-  onOpenProvider,
-}: {
-  providers: ProviderConfigEntry[]
-  imageRoutes: ImageRouteEntry[]
-  /** A provider to connect straight away, skipping the list. */
-  start?: string
-  /** The ability the list starts on. */
-  ability?: Ability
-  onClose: () => void
-  /** Reload the page's data; the dialog waits for it before saying "connected". */
-  onConnected: () => Promise<void>
-  /** Where to go once connected, in place of saying what was connected. */
-  afterConnect?: () => void
-  onOpenProvider: (id: string) => void
-}) {
-  const [chosen, setChosen] = useState<string | null>(
-    start && providers.some((provider) => provider.id === start) ? start : null,
-  )
-  const [done, setDone] = useState<Connected | null>(null)
-  const provider = providers.find((entry) => entry.id === chosen) ?? null
-  const routesOf = (id: string) => imageRoutes.filter((route) => route.provider === id)
-
-  if (done) {
-    return (
-      <Dialog title={done.provider.displayName} onClose={onClose} className="max-w-xl">
-        <ConnectedSummary result={done} imageRoutes={routesOf(done.provider.id)} />
-        <DialogActions>
-          <Button variant="primary" onClick={onClose}>
-            Done
-          </Button>
-        </DialogActions>
-      </Dialog>
-    )
-  }
-  if (provider) {
-    return (
-      <Dialog
-        title={`Connect ${provider.displayName}`}
-        onClose={onClose}
-        className="top-[6dvh] max-h-[88dvh] max-w-2xl translate-y-0 content-start"
-      >
-        {!start && (
-          <button
-            type="button"
-            onClick={() => setChosen(null)}
-            className="-mt-1 flex items-center gap-1 justify-self-start text-sm font-semibold text-primary"
-          >
-            <ArrowLeft className="size-4" aria-hidden="true" />
-            All providers
-          </button>
-        )}
-        <ProviderConnect
-          key={provider.id}
-          provider={provider}
-          imageRoutes={routesOf(provider.id).filter((route) => !route.ready)}
-          onConnected={async (result) => {
-            await onConnected()
-            if (afterConnect) afterConnect()
-            else setDone(result)
-          }}
-        />
-      </Dialog>
-    )
-  }
-  return (
-    <Dialog
-      title="Add a provider"
-      onClose={onClose}
-      className="top-[6dvh] max-h-[88dvh] max-w-2xl translate-y-0 content-start"
-    >
-      <ProviderChooser
-        providers={providers}
-        byAbility
-        {...(ability ? { ability } : {})}
-        onPick={(picked) => (picked.listed ? onOpenProvider(picked.id) : setChosen(picked.id))}
-      />
-    </Dialog>
   )
 }

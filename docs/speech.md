@@ -1,9 +1,11 @@
 # Speech
 
-Agents speak, and you can talk to them. A **Speech** model reads text out: the `speak` tool,
-**Read aloud** on each Agent message in the web chat, and voice replies on Telegram. A
-**Transcription** model turns speech into words: voice notes and audio you send, dictation in the
-web chat, and the `transcribe` tool. Both are off until you choose a model on **Setup → Models**.
+Agents speak, and you can talk to them. A **Speech** model reads text out: the `speak` tool, **Read
+aloud** on each Agent message in the web chat, and voice replies on Telegram. A **Transcription**
+model turns speech into words: voice notes and audio you send, dictation in the web chat, and the
+`transcribe` tool. Both are off until you choose a model on **Setup → What Agents can do**
+(`/config?open=speech`, `/config?open=transcription`), for every Agent, with a fallback; a template
+or an Agent can have [its own](models-and-providers.md#a-model-and-a-fallback-for-each-ability).
 
 ## Speech
 
@@ -15,9 +17,10 @@ web chat, and the `transcribe` tool. Both are off until you choose a model on **
 | `minimax:speech-2.8-hd` | `MINIMAX_API_KEY`; billed per character |
 | `multi-gufo:<model>` | A speech model your [multi-gufo](models-and-providers.md#a-multi-gufo-server) server lists with its voices; WAV |
 
-The **Speech** card lists the chosen model's voices, as its provider lists them (ElevenLabs, xAI
+The **Speech** page lists the default model's voices, as its provider lists them (ElevenLabs, xAI
 and MiniMax from their APIs; Gemini's 30 prebuilt voices), with **Play a sample**. The voice is
-`BAZILION_SPEECH_VOICE`; empty means the model's first voice. OpenAI's speech endpoint is left out:
+`BAZILION_SPEECH_VOICE`; empty means the model's first voice, which is also what any other
+model (a fallback, an Agent's own) speaks in. OpenAI's speech endpoint is left out:
 every model it takes is shut down on 2027-01-06.
 
 ```sh
@@ -29,9 +32,9 @@ bazilion speech say "Good morning" --output hello.mp3
 
 - **`speak`:** the Agent reads text out in the chosen voice, or one it names. The audio is saved
   as a result, played in the chat, and sent to a bound Agent's Telegram topic as a voice note.
-- **Read aloud:** the speaker button under an Agent message plays it. Only its prose is read:
-  code blocks and tables are left out, links and emphasis read as their words. The audio is made
-  when you press it and is not saved; one message plays at a time.
+- **Read aloud:** the speaker button under an Agent message plays it, with that Agent's model. Only
+  its prose is read: code blocks and tables are left out, links and emphasis read as their words.
+  The audio is made when you press it and is not saved; one message plays at a time.
 - **Voice replies on Telegram:** when you send a voice note, the answer comes back as a voice
   note after the text. A message you type gets text only. Gemini's and multi-gufo's speech is WAV,
   which Telegram does not show as a voice note: it arrives as a file.

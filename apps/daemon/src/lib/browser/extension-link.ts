@@ -132,14 +132,14 @@ export function extensionMissing(home: string): string {
     return "Bazilion's extension in Chrome is from another release of Bazilion: reload it at chrome://extensions, or restart Chrome."
   }
   if (seenBefore()) {
-    return "Bazilion's extension in the user's Chrome is not connected right now: Chrome is not open, or the extension is reconnecting. Ask the user to open Chrome, then try again in a moment. If they removed the extension, Setup → Tools in Bazilion shows how to add it again."
+    return "Bazilion's extension in the user's Chrome is not connected right now: Chrome is not open, or the extension is reconnecting. Ask the user to open Chrome, then try again in a moment. If they removed the extension, Setup → What Agents can do in Bazilion shows how to add it again."
   }
   return [
     "Bazilion's extension is not connected to Chrome, so you cannot work in the user's Chrome yet. Tell the user how to add it to Chrome, once:",
     '1. In Chrome, open chrome://extensions.',
     '2. Turn on Developer mode, at the top right, and leave it on.',
     `3. Choose Load unpacked and pick the folder ${chromeExtensionDir(home)}.`,
-    'Setup → Tools in Bazilion shows the same steps, with a button to copy the folder, and so does `bazilion chrome-extension`. Once added, it connects by itself whenever Chrome is open: then try again.',
+    'Setup → What Agents can do in Bazilion shows the same steps, with a button to copy the folder, and so does `bazilion chrome-extension`. Once added, it connects by itself whenever Chrome is open: then try again.',
   ].join('\n')
 }
 
@@ -149,7 +149,7 @@ export function extensionMissingForOwner(): string {
     return "Bazilion's extension in Chrome is from another release of Bazilion: reload it at chrome://extensions, or restart Chrome."
   }
   if (seenBefore()) return "Chrome is not open, or Bazilion's extension in it is reconnecting."
-  return "Bazilion's extension is not in Chrome yet: add it once, as the Browser card under Setup → Tools shows (or `bazilion chrome-extension`)."
+  return "Bazilion's extension is not in Chrome yet: add it once, as Browser under Setup → What Agents can do shows (or `bazilion chrome-extension`)."
 }
 
 /** Agents cannot work in the owner's Chrome: no extension is connected. */

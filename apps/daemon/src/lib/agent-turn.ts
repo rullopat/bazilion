@@ -5,8 +5,8 @@
 import { randomUUID } from 'node:crypto'
 import { join, posix } from 'node:path'
 import type { ChatFrame } from '@bazilion/api-types'
+import { agentAbility } from '../core/ability-models.ts'
 import { agentSecretValues, listAgentSecrets, usableSecretName } from '../core/agent-secrets.ts'
-import { imageRoute } from '../core/image-generation-config.ts'
 import {
   agentRepo,
   type BazilionDb,
@@ -52,6 +52,7 @@ import { createHelperHost, turnClosed, turnOpened } from './helpers.ts'
 import { createImageGenerationHost } from './image-generation.ts'
 import { createJobHost } from './jobs.ts'
 import { resolveMcpForTurn } from './mcp/resolve.ts'
+import { abilityReady } from './media/fallback.ts'
 import { mediaHosts } from './media-host.ts'
 import { memorySearchInUse, teamMemory } from './memory/service.ts'
 import { messageFileLines } from './message-files.ts'
@@ -73,7 +74,7 @@ import {
   releasePreparedAgentTurn,
 } from './turn-preparation.ts'
 import { createTeamUserMdHost } from './user-md-host.ts'
-import { createWebSearchHost, searchRoute } from './web-search.ts'
+import { createWebSearchHost, searchBackends } from './web-search.ts'
 import { createWorkspaceHost } from './workspace-host.ts'
 import { createXSearchHost, xSearchReady } from './x-search.ts'
 
@@ -434,7 +435,7 @@ function turnHosts(
     return files.readFile(posix.resolve(containerWorkdir(turn.docker.cwd), path))
   }
   const codexConnected = hasCredentials(db, authToken)
-  const search = searchRoute(env, agent.model, codexConnected)
+  const search = searchBackends(env, agent.model, codexConnected)
   return {
     messagingHost: createDbMessagingHost(db, {
       agentId: agent.agent.id,
@@ -475,7 +476,12 @@ function turnHosts(
           }
         : nobodyToAsk,
     secretHost: { list: async () => listAgentSecrets(db, authToken, agent.agent.id) },
-    imageGenerationHost: imageRoute(env, codexConnected).ready
+    imageGenerationHost: abilityReady(
+      'images',
+      agentAbility(db, agent.agent.id, 'images', env),
+      env,
+      codexConnected,
+    )
       ? createImageGenerationHost({
           db,
           paths,
@@ -492,9 +498,9 @@ function turnHosts(
           },
         })
       : undefined,
-    webSearchHost: search.backend
+    webSearchHost: search.length
       ? createWebSearchHost({
-          backend: search.backend,
+          backends: search,
           env: secretsEnv,
           model: agent.model,
           codexToken: (wait) => loadAccessToken(db, authToken, wait),

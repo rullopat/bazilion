@@ -1,4 +1,4 @@
-// "From other devices" on Setup → Access says what is so: this computer only, an address in
+// "From other devices" on Setup → You and your devices says what is so: this computer only, an address in
 // use, or one that is saved and left aside.
 import type { ServiceCard } from '@bazilion/api-types'
 import { createElement } from 'react'

@@ -1,6 +1,8 @@
 // What every media provider call shares: the provider's own reason for a refusal, whatever shape
 // its error body has, and waiting between looks at a job that runs on the provider's side.
 
+import { cannotTake, refusal } from './fallback.ts'
+
 export type Fetch = typeof fetch
 
 /** The words a provider's error body gives, from the shapes the media providers use. */
@@ -33,23 +35,51 @@ export function errorReason(body: unknown): string {
   return ''
 }
 
+/** The provider's own code for an error (`content_policy_violation`), where its body has one. */
+function errorCode(body: unknown): string {
+  const error = (body as { error?: unknown } | null)?.error
+  if (!error || typeof error !== 'object') return ''
+  const { code, type } = error as Record<string, unknown>
+  return [code, type].filter((each) => typeof each === 'string').join(' ')
+}
+
 /** Throw with the status and the provider's reason when `response` is not a success. */
 export async function requireOk(response: Response, what: string): Promise<void> {
   if (response.ok) return
   const text = await response.text().catch(() => '')
   let reason = ''
+  let code = ''
   try {
-    reason = errorReason(JSON.parse(text))
+    const body: unknown = JSON.parse(text)
+    reason = errorReason(body)
+    code = errorCode(body)
   } catch {
     reason = text.slice(0, 300)
   }
-  throw new Error(`${what} answered ${response.status}${reason ? `: ${reason}` : ''}`)
+  throw refusal(
+    `${what} answered ${response.status}${reason ? `: ${reason}` : ''}`,
+    response.status,
+    `${reason} ${code}`,
+  )
 }
 
 /** The JSON body of a successful response. */
 export async function okJson<T>(response: Response, what: string): Promise<T> {
   await requireOk(response, what)
   return (await response.json()) as T
+}
+
+/**
+ * `look` at something already made or being made: whatever fails there, the request was taken, so
+ * no fallback steps in.
+ */
+export async function onceTaken<T>(look: Promise<T>): Promise<T> {
+  try {
+    return await look
+  } catch (error) {
+    // Without its cause: a connection refused there is no request that was never made.
+    throw cannotTake(error) ? new Error((error as Error).message) : error
+  }
 }
 
 /** The bytes of a successful response. */
@@ -101,7 +131,7 @@ async function answer<T>(
     await response.body?.cancel().catch(() => {})
     return null
   }
-  await requireOk(response, model)
+  await onceTaken(requireOk(response, model))
   try {
     return await read(response)
   } catch (error) {

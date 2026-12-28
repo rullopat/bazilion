@@ -1,6 +1,6 @@
 // Notifications on this device: when an Agent starts waiting for the owner (a question, a command
 // to approve), ends a turn of a conversation with them or ends a schedule's run. Off until turned on from the session
-// menu or Setup → Access, which asks the browser's permission. Where the browser has a push
+// menu or Setup → You and your devices, which asks the browser's permission. Where the browser has a push
 // service, the daemon sends them and they arrive also while Bazilion is closed (BAZ-116); where
 // it has none, an open page shows them itself, for what waits. The choice is kept in this browser.
 

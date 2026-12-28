@@ -25,17 +25,17 @@ extensions, skills, context files, prompt templates and prompt files stays off, 
 
 ## Host or Docker
 
-`BAZILION_BASH_SANDBOX` applies to every turn: chat, Telegram, follow-ups, schedules and inbox.
-A new installation is asked for it on the first-run page, after the provider is connected:
-nothing is chosen for you, and until it is said no Agent can be made (the API answers only the
-Setup routes). From a terminal, `bazilion config set BAZILION_BASH_SANDBOX docker` or `off`
-answers it. Change it later on the **Commands** card under **Setup → Tools** (`/config/tools`),
-which says whether Docker has the image before you save. It can be changed, not removed: there
-is nothing to fall back on. A place named in the daemon's own environment answers the question
-too, and is stored, so that a later start without it runs commands where the first did. A home
-that had Agents before 0.69.0 is not asked: `off`, what it lived with, is stored the first time
-0.69.0 starts on it, and it goes on running commands on the host until you change it.
-[Security](security.md) says what each choice leaves an Agent able to reach.
+`BAZILION_BASH_SANDBOX` applies to every turn: chat, Telegram, follow-ups, schedules and inbox. A
+new installation is asked for it on the first-run page, after the provider is connected: nothing is
+chosen for you, and until it is said no Agent can be made (the API answers only the Setup routes).
+From a terminal, `bazilion config set BAZILION_BASH_SANDBOX docker` or `off` answers it. Change it
+later on **Setup → What Agents can do**, **Commands** (`/config?open=commands`), which says whether
+Docker has the image before you save. It can be changed, not removed: there is nothing to fall back
+on. A place named in the daemon's own environment answers the question too, and is stored, so that a
+later start without it runs commands where the first did. A home that had Agents before 0.69.0 is
+not asked: `off`, what it lived with, is stored the first time 0.69.0 starts on it, and it goes on
+running commands on the host until you change it. [Security](security.md) says what each choice
+leaves an Agent able to reach.
 
 | Setting | What runs |
 | --- | --- |
@@ -106,7 +106,7 @@ symbolic link.
 Bazilion's own credentials are kept out of the environment of shell commands and MCP stdio
 servers: the ChatGPT sign-in (`OPENAI_CODEX_OAUTH`), MCP bearer tokens (`MCP_TOKEN_*`), the
 Telegram bot token and the bootstrap or CLI token (`BAZILION_TOKEN`). On the host, the provider
-API keys and other secrets saved on `/config` are in the commands' environment, and a command runs
+API keys and other secrets saved under Setup are in the commands' environment, and a command runs
 as the daemon's user: it can read the Bazilion home, including `auth.json` and the database whose
 secrets that token decrypts. In Docker only the Team directory, the uploads and the attached skills
 are mounted and no host environment is passed, so those stay out of reach.
@@ -180,18 +180,18 @@ without asking, in every kind of turn. The card offers the program and its subco
 and lets you change it. A rule applies only to a single simple command: one joined to another with
 `;`, `&&` or `|`, or with a redirect or a substitution, still asks. A path in your home folder is
 the same word written whole or from `~`. The rules are listed under **Commands allowed without
-asking** on the Tools page, with **Remove**, and in the CLI:
+asking** on the same page, with **Remove**, and in the CLI:
 
 ```sh
 bazilion approval rule list [--agent <agent>]
 bazilion approval rule rm <rule-id>
 ```
 
-With `review`, a flagged command first goes to the **Command review** model (Setup → Models, or
-`BAZILION_COMMAND_REVIEW_MODEL` as `provider:model`), which allows it, refuses it or passes it to
-you; the card shows what it said. What it passes on asks you as with `ask`, and is denied
-when nobody can answer. A model that cannot be reached, or whose answer cannot be read, passes the
-command on. Without a review model chosen, `review` asks you.
+With `review`, a flagged command first goes to the **Review model** (Setup → What Agents can do,
+**Commands**, or `BAZILION_COMMAND_REVIEW_MODEL` as `provider:model`), which allows it, refuses it
+or passes it to you; the card shows what it said. What it passes on asks you as with `ask`, and is
+denied when nobody can answer. A model that cannot be reached, or whose answer cannot be read,
+passes the command on. Without a review model chosen, `review` asks you.
 
 The classifier is a tripwire, not a sandbox: a determined command can get around it. Pending
 approvals are listed at `GET /api/shell-approvals[?agentId=…]` and answered with

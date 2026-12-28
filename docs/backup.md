@@ -8,7 +8,7 @@ bazilion backup create ~/backups/home.tar.gz
 bazilion backup create --recipient age1…              # encrypted to an age recipient (.age)
 ```
 
-On the web, **Download backup** under **Setup → System** (`/config/system`) saves the same
+On the web, **Download backup** on **Setup → System**, **Backup** saves the same
 archive. Once an age recipient is saved in **Encrypt to** on that card (the
 `BAZILION_BACKUP_RECIPIENT` setting, which the scheduled backups use too), the button reads
 **Download encrypted backup** and the daemon encrypts the archive to it on the way out
@@ -32,7 +32,7 @@ home.
 ## On a schedule
 
 Bazilion can make the same archive by itself, every day or every week, into a folder you name.
-It is off until you switch it on: on the **Backup** card under **Setup → System**, or from a
+It is off until you switch it on: on **Setup → System**, **Backup**, or from a
 terminal:
 
 ```sh
@@ -62,7 +62,7 @@ bazilion backup status                                  # the schedule, the last
 - **Size.** Each archive holds the Team folders too (not a project a Team links to), so it can
   be large, and the folder holds `BAZILION_BACKUP_KEEP` of them.
 - **When a backup fails** (the folder is gone, the disk is full), the Backup card and the Health
-  card of **Setup → System** say why, as do `bazilion backup status` and `bazilion doctor`.
+  line of **Setup → System** say why, as do `bazilion backup status` and `bazilion doctor`.
   Bazilion tries again at its next look. A run that fails removes no older archive.
 - **One file that cannot be read fails the run:** an archive that leaves a file out is not kept
   as a backup. A file in a Team folder that its owner may not read, or a folder removed while

@@ -9,12 +9,12 @@ import type {
   ConversationTarget,
   ResolvedAgent,
 } from '@bazilion/api-types'
+import { agentAbility } from '../core/ability-models.ts'
 import { DomainError } from '../core/errors.ts'
 import { agentFallback } from '../core/fallback.ts'
 import { mergeSecretsIntoEnv, resolveAgent } from '../core/index.ts'
 import { modelWindowSetting } from '../core/model-windows.ts'
 import { isProviderConfigured, parseModelString } from '../core/providers.ts'
-import { transcriptionRoute } from '../core/transcription-config.ts'
 import { resolveShellSecurityConfig } from '../runtime/shell/security.ts'
 import { type DockerTurn, SANDBOX_INPUTS_DIR } from '../runtime/shell/tooling.ts'
 import { MODEL_PICTURE_TYPES } from '../runtime/tools/pictures.ts'
@@ -180,9 +180,12 @@ export async function prepareAgentTurn(request: TurnRequest): Promise<PreparedAg
     )
     // Audio you sent comes with its words when a Transcription model is chosen; the file is
     // saved above all the same.
-    const transcripts = await transcriptNotes(transcriptionRoute(env), documents, {
-      signal: controller.signal,
-    })
+    const transcripts = await transcriptNotes(
+      agentAbility(db, agentId, 'transcription', env),
+      env,
+      documents,
+      { signal: controller.signal },
+    )
     return {
       request,
       agent,

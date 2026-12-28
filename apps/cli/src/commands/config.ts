@@ -37,7 +37,7 @@ function accepts(field: ServiceFieldState): string | undefined {
         : `${input.on} or ${input.off}`
     case 'number': {
       const shown = input.scale
-        ? ` (the Tools page shows ${input.unit ?? 'units'}: ${input.scale} each)`
+        ? ` (Setup shows ${input.unit ?? 'units'}: ${input.scale} each)`
         : ''
       return `a whole number from ${input.min} to ${input.max}${shown}`
     }

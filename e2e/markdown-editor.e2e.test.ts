@@ -103,7 +103,7 @@ test('the editor writes Markdown with its toolbar and keys, shows it, and saves 
   expect(await workspace()).toEqual([])
 
   const fetched = editorScripts(page)
-  await session.go('/config/about-you')
+  await session.go('/config/you?open=about-you')
   const about = page.getByRole('region', { name: 'About you' })
   const text = about.getByRole('textbox', { name: 'About you' })
   await pw(text).toBeVisible()
@@ -177,7 +177,7 @@ test('the editor writes Markdown with its toolbar and keys, shows it, and saves 
   await about.getByRole('button', { name: 'Save' }).click()
   await pw(about).toContainText('Saved.')
   expect((await instance.api<{ text: string }>('/api/about-you')).text).toBe(written)
-  await session.go('/config/about-you')
+  await session.go('/config/you?open=about-you')
   await expect.poll(() => editorText(text)).toBe(written)
 
   // Tab stays in the text, as a list's or an indent; Escape then Tab leaves it, changing nothing.
@@ -200,7 +200,7 @@ test('the editor writes Markdown with its toolbar and keys, shows it, and saves 
 
 test('Split shows the text alone on a phone, and the editor passes the checks in the dark', async () => {
   const phone = await open({ width: 390 })
-  await phone.go('/config/about-you')
+  await phone.go('/config/you?open=about-you')
   const about = phone.page.getByRole('region', { name: 'About you' })
   await about.getByRole('button', { name: 'Split' }).click()
   await pw(about.getByRole('textbox', { name: 'About you' })).toBeVisible()
@@ -208,7 +208,7 @@ test('Split shows the text alone on a phone, and the editor passes the checks in
   expect(phone.problems).toEqual([])
 
   const dark = await open({ dark: true })
-  await dark.go('/config/about-you')
+  await dark.go('/config/you?open=about-you')
   const darkAbout = dark.page.getByRole('region', { name: 'About you' })
   await darkAbout.getByRole('button', { name: 'Split' }).click()
   await pw(darkAbout.getByRole('region', { name: 'Preview' })).toBeVisible()
@@ -227,7 +227,7 @@ test('while its code is on its way, the editor passes the checks and its toolbar
     await held
     await route.continue()
   })
-  await session.go('/config/about-you')
+  await session.go('/config/you?open=about-you')
   const about = session.page.getByRole('region', { name: 'About you' })
   await pw(about.getByRole('status').filter({ hasText: 'Opening the editor…' })).toBeVisible()
   await pw(about.getByRole('toolbar', { name: 'Formatting' })).not.toHaveAttribute('aria-controls')

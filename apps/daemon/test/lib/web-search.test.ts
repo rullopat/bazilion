@@ -2,7 +2,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import type { AddressInfo } from 'node:net'
 import { expect, test, vi } from 'vitest'
 import { responsesStream } from '../../src/lib/openai-responses.ts'
-import { createWebSearchHost, searchRoute } from '../../src/lib/web-search.ts'
+import { createWebSearchHost, searchBackends, searchRoute } from '../../src/lib/web-search.ts'
 import { webSearchTool } from '../../src/runtime/tools/web.ts'
 import type { WebSearchOutput } from '../../src/runtime/worker/ipc-protocol.ts'
 
@@ -43,7 +43,7 @@ test('Brave and SearXNG results come back as readable links', async () => {
   )
   const host = (backend: 'brave' | 'searxng') =>
     createWebSearchHost({
-      backend,
+      backends: [backend],
       env: () => ({ ...brave, ...searx }),
       model: 'lmstudio:m',
       codexToken: async () => '',
@@ -93,7 +93,7 @@ test('hosted search returns the model’s answer and its cited sources', async (
   const tokenWaits: Array<AbortSignal | undefined> = []
   const host = (backend: 'openai' | 'openai-codex') =>
     createWebSearchHost({
-      backend,
+      backends: [backend],
       env: () => ({ OPENAI_API_KEY: 'sk-search' }),
       model: `${backend}:gpt-6-astra`,
       codexToken: async (signal) => {
@@ -138,7 +138,7 @@ test('hosted search returns the model’s answer and its cited sources', async (
 
 test('a backend error carries the provider’s own status and message', async () => {
   const host = createWebSearchHost({
-    backend: 'openai',
+    backends: ['openai'],
     env: () => ({ OPENAI_API_KEY: 'sk' }),
     model: 'openai:gpt-6-astra',
     codexToken: async () => '',
@@ -181,7 +181,7 @@ test('credentialed backend requests never follow a redirect, and oversized bodie
   })
   const searxng = (url: string) =>
     createWebSearchHost({
-      backend: 'searxng',
+      backends: ['searxng'],
       env: () => ({ SEARXNG_URL: url }),
       model: 'lmstudio:m',
       codexToken: async () => '',
@@ -213,7 +213,7 @@ function hostWith(
   env: NodeJS.ProcessEnv = {},
 ) {
   return createWebSearchHost({
-    backend,
+    backends: [backend],
     env: () => ({ TAVILY_API_KEY: 'tvly-key', EXA_API_KEY: 'exa-key', ...brave, ...searx, ...env }),
     model: 'openai:gpt-5',
     codexToken: async () => '',
@@ -346,4 +346,33 @@ test('the tool names what the backend could not apply', async () => {
   const text = String(await tool.invoke({ query: 'q', country: 'IT' }, { toolCallId: 'c' }))
   expect(text).toContain('Published: 2026-01-02')
   expect(text).toContain('Not applied by searxng search: country.')
+})
+
+test('the fallback searches when the chosen one fails, and only then', async () => {
+  const env = { ...brave, ...searx, BAZILION_WEB_SEARCH_FALLBACK: 'searxng' }
+  expect(searchBackends(env, 'lmstudio:m', false)).toEqual(['brave', 'searxng'])
+  // Off is off, and the same one twice is one.
+  expect(searchBackends({ ...env, BAZILION_WEB_SEARCH: 'off' }, 'lmstudio:m', false)).toEqual([])
+  expect(searchBackends({ ...env, BAZILION_WEB_SEARCH: 'searxng' }, 'lmstudio:m', false)).toEqual([
+    'searxng',
+  ])
+  const fetcher = vi.fn<typeof fetch>(async (input) =>
+    String(input).includes('brave')
+      ? new Response('no credit', { status: 402 })
+      : Response.json({ results: [{ title: 'A', url: 'https://a.example', content: 'a' }] }),
+  )
+  const host = createWebSearchHost({
+    backends: ['brave', 'searxng'],
+    env: () => env,
+    model: 'lmstudio:m',
+    codexToken: async () => '',
+    signal: new AbortController().signal,
+    fetch: fetcher,
+  })
+  expect(await host.search({ query: 'ferries' })).toMatchObject({
+    backend: 'searxng',
+    results: [{ title: 'A' }],
+  })
+  fetcher.mockImplementation(async () => new Response('down', { status: 503 }))
+  await expect(host.search({ query: 'trains' })).rejects.toThrow(/brave.*503.*searxng.*503/)
 })

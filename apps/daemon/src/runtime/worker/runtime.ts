@@ -64,7 +64,7 @@ export interface AgentTurnWorkerSpec {
 export interface TurnFallback {
   /** `provider:model`. */
   model: string
-  /** The window set by hand for it (Setup → Models), when neither catalog nor server says. */
+  /** The window set by hand for it (Setup → Accounts and apps), when neither catalog nor server says. */
   contextWindowSetting: number | null
 }
 

@@ -77,7 +77,7 @@ function ThisComputer({ status }: { status: MemorySearchStatus }) {
 export function MemorySearchCard({
   onSettingChanged,
 }: {
-  /** After the card changed the search: the Tools page shows what is stored now. */
+  /** After the card changed the search: Setup shows what is stored now. */
   onSettingChanged: () => Promise<void>
 }) {
   const data = useResource(

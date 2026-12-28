@@ -12,8 +12,8 @@ import { ArrowRight, Check, Monitor, Search } from 'lucide-react'
 import { type ReactNode, useState } from 'react'
 import { Button } from '../components/Button'
 import { PageShell } from '../components/Page'
-import { ConnectedSummary, hostOf, ProviderChooser } from '../components/setup/AddProviderDialog'
 import { ChromeExtensionCard, usesChromeExtension } from '../components/setup/ChromeExtensionCard'
+import { ConnectedSummary, hostOf, ProviderChooser } from '../components/setup/ProviderChooser'
 import { type Connected, ProviderConnect } from '../components/setup/ProviderConnect'
 import { ProviderAvatar } from '../components/setup/provider-parts'
 import { type Choice, ChoiceCards } from '../components/ui/form'
@@ -247,7 +247,7 @@ function WelcomePage() {
       {step.at === 'done' && (
         <section className={`${CARD} p-6`}>
           {step.result ? (
-            <ConnectedSummary result={step.result} imageRoutes={[]} />
+            <ConnectedSummary result={step.result} />
           ) : (
             <div role="status" className="text-base font-semibold text-foreground">
               Bazilion is ready
@@ -271,7 +271,7 @@ function WelcomePage() {
               {starting ? 'Opening…' : startError ? 'Try again' : 'Start chatting'}
               <ArrowRight className="size-4" aria-hidden="true" />
             </Button>
-            <a href="/config?add=new" className="text-sm font-semibold">
+            <a href="/config/accounts?add=new" className="text-sm font-semibold">
               Add another provider
             </a>
             <span className="min-w-0 flex-1 basis-56 text-sm text-muted-foreground sm:text-right">
@@ -299,7 +299,7 @@ function WelcomePage() {
 /**
  * Suggested once first run is settled, and never in the way of starting: Agents have a browser
  * of their own, and work in the owner's Chrome only through Bazilion's extension, which only the
- * owner can add to it. The same card as on Setup → Tools, which keeps it for later.
+ * owner can add to it. The same card as on Setup → What Agents can do, which keeps it for later.
  */
 function YourChrome() {
   const tools = useResource((signal) => api<ToolsResponse>('/api/config/tools', { signal }), [])
@@ -310,7 +310,7 @@ function YourChrome() {
       <p className="m-0 max-w-2xl text-sm leading-6 text-muted-foreground">
         <strong className="font-semibold text-foreground">Optional:</strong> each Agent has a
         browser of its own. For Agents to work in your Chrome too, signed in as you and after asking
-        you, add Bazilion’s extension to it once, now or later under Setup → Tools.
+        you, add Bazilion’s extension to it once, now or later under Setup → What Agents can do.
       </p>
       <ChromeExtensionCard />
     </div>
@@ -332,7 +332,7 @@ const PLACES: Choice<CommandsPlace>[] = [
 
 /**
  * The one question a new installation is asked, and never answered for: where the commands of
- * its Agents run. What Docker would meet right now comes from the daemon, as on Setup → Tools.
+ * its Agents run. What Docker would meet right now comes from the daemon, as on Setup → What Agents can do.
  */
 function CommandsStep({
   result,
@@ -387,7 +387,7 @@ function CommandsStep({
       </h2>
       <p className="mt-2 mb-4 max-w-2xl text-sm leading-6 text-muted-foreground">
         Agents work by running commands: they read and write files, run scripts and install what
-        they need. You can change this later under Setup → Tools.
+        they need. You can change this later under Setup → What Agents can do.
       </p>
       <ChoiceCards
         legend="Commands run"

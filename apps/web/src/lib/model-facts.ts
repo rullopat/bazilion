@@ -104,7 +104,7 @@ export interface MenuGroup {
   models: ChatModelEntry[]
 }
 
-/** Chat models by provider, in the order the Models page lists them. */
+/** Chat models by provider, in the order Setup lists them. */
 export function menuGroups(models: readonly ChatModelEntry[]): MenuGroup[] {
   const groups = new Map<string, MenuGroup>()
   for (const model of models) {

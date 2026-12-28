@@ -38,7 +38,7 @@ const applicationsArg = {
 
 /** What installing again says when it moved Bazilion from the web port it ran on. */
 export function moved(was: string): string {
-  return `moved:     from http://127.0.0.1:${was}; a Tailscale Serve that points there needs its command again, as Setup → Access shows it`
+  return `moved:     from http://127.0.0.1:${was}; a Tailscale Serve that points there needs its command again, as Setup → You and your devices shows it`
 }
 
 /** Shorten the user's home to ~ in what is printed. */

@@ -61,7 +61,7 @@ helpers (pidfile, schema), and CLI tests reach into the daemon for setup.
 | --- | --- | --- |
 | Agent documents | `agents/<id>/` | Copied from the Agent template at spawn; the Agent edits them with `home_write` and `home_edit`. `BOOTSTRAP.md` is read-only to it and removed by `bootstrap_done` |
 | Agent template documents | `profiles/<id>/` | You; existing Agents keep their own copies |
-| About you | `about_you` | You (Setup → About you, `bazilion about-you`); Agents through `user_md_get` / `user_md_write` with an etag ([About you](about-you.md)) |
+| About you | `about_you` | You (Setup → You and your devices, `bazilion about-you`); Agents through `user_md_get` / `user_md_write` with an etag ([About you](about-you.md)) |
 | A Team's notes about you | `teams.user_md` | You (the Team's sheet, `bazilion team about-you`); its Agents through the same tools, part `team` |
 | Skills | `skills/<name>/`; who wrote one in `skill_meta` | Imports; an Agent's `skill_write` for a skill of its own; your edits under Manage → Skills ([skills](skills.md)) |
 | Team memory | `memory/<team>/`, in the home, never in the Team's folder | `memory_*` tools, the Team's memory sheet in the web workspace, `bazilion memory`; the home's qmd index (`memory/.index.sqlite`) is rebuilt from them, folder descriptions are in `memory_folders` |
@@ -104,7 +104,7 @@ bootstrap token cannot be revoked; it can be replaced (below).
 - The browser logs in with any active token and receives a session cookie and a session-bound
   CSRF cookie; the token itself is not stored. A session ends after 30 days without use, or when
   its token is revoked. A browser that signs in again, with a token or a link, ends the session
-  its cookie held: **Browser sessions** on Setup → Access lists one per browser.
+  its cookie held: **Signed in**, on Setup → You and your devices, lists one per browser.
 - A token (not a session) can ask `POST /api/auth/sign-in-link` for a one-time link,
   `GET /api/login/link?code=…`, that gives a browser such a session. The code is random, works
   once, for two minutes, while its token is active, and lives only in the daemon's memory
@@ -132,11 +132,11 @@ are AES-256-GCM envelopes in `secrets`, with the key derived from the bootstrap 
 Anyone who can read both the database and `auth.json` can decrypt them. The daemon's effective
 environment is its process environment over stored secrets over stored config.
 
-The bootstrap token can be replaced (**Setup → Access**, `bazilion token replace`): `auth.json`
-names the new token beside the old one, one transaction encrypts the secrets again, adds the new
-token's row and revokes the old, and the file then names the new one alone. A daemon that
-starts on a file naming both keeps the one the database holds. [Security](security.md) says
-what all of this protects.
+The bootstrap token can be replaced (**Setup → You and your devices**, `bazilion token replace`):
+`auth.json` names the new token beside the old one, one transaction encrypts the secrets again, adds
+the new token's row and revokes the old, and the file then names the new one alone. A daemon that
+starts on a file naming both keeps the one the database holds. [Security](security.md) says what all
+of this protects.
 
 ## Turns
 

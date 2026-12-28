@@ -1,6 +1,8 @@
 // Entity shapes: the daemon reads them from its database and sends them as they are, and the CLI
 // and the web consume them.
 
+import type { AbilityChoices } from './config.ts'
+
 export type Timestamp = number
 
 /**
@@ -93,6 +95,8 @@ export interface Profile {
   reasoningLevel: ReasoningLevel
   /** The fallback model its Agents start with: `provider:model`, `off` for none, null for Setup's. */
   fallbackModel: string | null
+  /** The models it chose for images, video, music and sound, transcription and speech. */
+  abilityModels: AbilityChoices
   createdAt: Timestamp
   updatedAt: Timestamp
 }
@@ -442,13 +446,15 @@ export interface ResolvedAgent {
   agent: Agent
   profile: Profile
   model: string
+  /** The models it chose itself for its other abilities; the rest follow `profile.abilityModels`. */
+  abilityModels: AbilityChoices
   reasoningLevel: ReasoningLevel
   team: Team
   /** About you as this Agent is told it; null when its Team does not read it. */
   aboutYou: string | null
   skills: string[]
   /**
-   * The context window set by hand for `model` (Setup → Models), used when neither Pi's catalog
+   * The context window set by hand for `model` (Setup → Accounts and apps), used when neither Pi's catalog
    * nor the model's server says it; null when none is set.
    */
   contextWindowSetting: number | null
@@ -480,7 +486,71 @@ export interface McpServer {
   enabled: boolean
   createdAt: number
   updatedAt: number
+  /** How it was when it was last used or looked at; absent until then. */
+  status?: McpStatus
 }
+
+/**
+ * How an app signs in to the service behind it, when that can be done from Bazilion: a page and a
+ * code to enter there, a page for an email address, or a page alone.
+ */
+export type McpSignInWay = 'code' | 'email' | 'link'
+
+export interface McpStatus {
+  /** `signed-out`: it answers, or waits, and its service has no sign-in for it. */
+  state: 'working' | 'signed-out' | 'failing'
+  checkedAt: number
+  /** Its own words, when something is wrong. */
+  detail?: string
+  /** The account it is signed in as, when it says. */
+  account?: string
+  signIn?: McpSignInWay
+  /** How many of its tools Agents get. */
+  tools?: number
+  /** The tools Agents do not get. */
+  skipped?: McpSkippedTool[]
+}
+
+export interface McpSkippedTool {
+  name: string
+  /**
+   * `name-too-long`: with the app's name in front it is longer than models take, so a shorter name
+   * keeps it. `unusable`: its name or its description is one no model takes.
+   */
+  reason: 'name-too-long' | 'unusable'
+}
+
+/** The longest name of a tool that the providers take. */
+export const MCP_TOOL_NAME_MAX = 64
+
+/** What a tool of an app is called by an Agent. */
+export function mcpToolName(server: string, tool: string): string {
+  return `mcp__${server}__${tool}`
+}
+
+/** `POST /api/mcp-servers/:id/check` and `/test`: how it is now, and its tools when it answered. */
+export interface McpCheckResponse {
+  server: McpServer & { status: McpStatus }
+  tools: McpToolInfo[]
+}
+
+/** `POST /api/mcp-servers/:id/check`. */
+export interface McpCheckRequest {
+  /** The owner says they signed in, for an app that cannot say so itself. */
+  signedIn?: boolean
+}
+
+/** `POST /api/mcp-servers/:id/sign-in`. */
+export interface McpSignInRequest {
+  /** The address to sign in with, for an app that asks for one. */
+  email?: string
+}
+
+export type McpSignInResponse =
+  | { state: 'signed-in' }
+  | { state: 'needs-email'; way: McpSignInWay }
+  /** Waiting for the owner to open `url`, and to enter `code` there when there is one. */
+  | { state: 'waiting'; way: McpSignInWay; url: string; code?: string }
 
 /** Create/update payload for an MCP server. `authToken` is write-only. */
 export interface McpServerInput {

@@ -328,10 +328,11 @@ export function matchesSkill(skill: SkillInfo, query: string): boolean {
 // ---------------------------------------------------------------------------------------------
 // Attention
 
-/** What each kind of Attention item is called: the Attention page and Setup → Telegram say it. */
+/** What each kind of Attention item is called: the Attention page and Telegram’s page in Setup say it. */
 export const ATTENTION_KINDS: Record<AttentionItem['kind'], string> = {
   agent_question: 'Questions',
   command_approval: 'Commands to approve',
+  app_signed_out: 'Apps signed out',
   schedule_failure: 'Schedule failures',
   exchange_stopped: 'Exchanges stopped',
   queue_interrupted: 'Queues paused by a restart',
@@ -374,11 +375,13 @@ export function attentionSummary(summary: AttentionSummary): {
   const decisions = bySeverity.action_required
   const questions = summary.byKind.agent_question ?? 0
   const commands = summary.byKind.command_approval ?? 0
-  const others = decisions - questions - commands
+  const apps = summary.byKind.app_signed_out ?? 0
+  const others = decisions - questions - commands - apps
   const problems = bySeverity.error + bySeverity.warning
   const parts = [
     questions > 0 ? `${count(questions, 'question')} waiting for your answer` : null,
     commands > 0 ? `${count(commands, 'command')} waiting for your approval` : null,
+    apps > 0 ? `${count(apps, 'app')} to sign in to` : null,
     others > 0 ? `${count(others, 'decision')} waiting for you` : null,
     problems > 0 ? `${count(problems, 'error or warning', 'errors or warnings')} to look at` : null,
   ].filter(Boolean)

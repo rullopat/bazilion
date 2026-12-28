@@ -75,6 +75,7 @@ const template = (id: string, more: Partial<ProfileSummary> = {}): ProfileSummar
   skillsMode: 'all',
   reasoningLevel: 'medium',
   fallbackModel: null,
+  abilityModels: {},
   createdAt: 0,
   updatedAt: 0,
   agentCount: 0,
@@ -364,13 +365,13 @@ test('Attention says how much is open and of what kind', () => {
   expect(attentionSource({} as AttentionItem)).toBe('System')
 })
 
-test('each kind of Attention item has one name, which Setup → Telegram lists for the kinds it sends', () => {
+test('each kind of Attention item has one name, which Setup → You and your devices lists for the kinds it sends', () => {
   const names = Object.values(ATTENTION_KINDS)
   expect(new Set(names).size).toBe(names.length)
-  // Telegram can tell about every kind the daemon keeps, and only those: not what an Agent waits on.
+  // Telegram can tell about every kind the daemon keeps, and only those: not what an Agent waits on, nor an app to sign in to.
   expect([...RECORDED_ATTENTION_KINDS].sort()).toEqual(
     Object.keys(ATTENTION_KINDS)
-      .filter((kind) => kind !== 'agent_question' && kind !== 'command_approval')
+      .filter((kind) => !['agent_question', 'command_approval', 'app_signed_out'].includes(kind))
       .sort(),
   )
   expect(RECORDED_ATTENTION_KINDS.map((kind) => ATTENTION_KINDS[kind])).toEqual([

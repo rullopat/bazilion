@@ -15,7 +15,21 @@ import type { ReactNode } from 'react'
 import { slugify, slugProblem } from '../../lib/manage'
 import { describeSchedule } from '../../lib/schedules'
 import { ModelMenu } from '../ModelMenu'
-import { CheckboxRow, SelectField, SwitchRow, TextAreaField, TextField } from '../ui/form'
+import {
+  type Abilities,
+  type AbilityDrafts,
+  AbilityRows,
+  abilityChanges,
+  abilityDrafts,
+} from '../setup/AbilityRows'
+import {
+  CheckboxRow,
+  FieldGroup,
+  SelectField,
+  SwitchRow,
+  TextAreaField,
+  TextField,
+} from '../ui/form'
 import { MarkdownEditor } from '../ui/MarkdownEditor'
 import { Chip } from '../ui/parts'
 import { NO_FALLBACK, setupFallbackLabel } from './AgentTemplateCards'
@@ -39,6 +53,7 @@ export interface AgentDraft {
   model: string
   fallback: string
   reasoning: ReasoningLevel
+  abilities: AbilityDrafts
   skills: ReadonlySet<string>
   soul: string
   role: string
@@ -60,6 +75,7 @@ export function agentDraft(from: AgentAsTemplate): AgentDraft {
     model: from.defaultModel,
     fallback: from.fallbackModel ?? '',
     reasoning: from.reasoningLevel,
+    abilities: abilityDrafts(from.abilityModels),
     skills: new Set(from.skills.filter((skill) => !skill.writtenByIt).map((skill) => skill.name)),
     soul: from.files.soul,
     role: from.files.role,
@@ -142,13 +158,17 @@ export function problemWords(problems: DraftProblems): string[] {
   ]
 }
 
+const FOLLOWS = abilityDrafts({})
+
 export function draftRequest(draft: AgentDraft, id: string): CreateProfileRequest {
+  const abilityModels = abilityChanges(FOLLOWS, draft.abilities)
   return {
     id,
     name: draft.name.trim(),
     defaultModel: draft.model,
     fallbackModel: draft.fallback || null,
     reasoningLevel: draft.reasoning,
+    ...(abilityModels ? { abilityModels } : {}),
     skillsMode: 'selected',
     defaultSkills: [...draft.skills],
     soul: draft.soul,
@@ -186,6 +206,7 @@ export function agentDraftSections({
   busy,
   chat,
   setupFallback,
+  abilities,
   onChange,
 }: {
   from: AgentAsTemplate
@@ -198,6 +219,7 @@ export function agentDraftSections({
   busy: boolean
   chat: readonly ChatModelEntry[]
   setupFallback: string | null
+  abilities: Abilities
   onChange: (change: (draft: AgentDraft) => AgentDraft) => void
 }): DraftSection[] {
   const agent = from.name
@@ -261,6 +283,20 @@ export function agentDraftSections({
             className="max-w-none"
             onChange={(reasoning) => set({ reasoning })}
           />
+          <FieldGroup label="Pictures, sound and speech" className="sm:col-span-2">
+            <AbilityRows
+              abilities={abilities}
+              value={draft.abilities}
+              whose="its Agents"
+              disabled={busy}
+              onChange={(ability, value) =>
+                onChange((current) => ({
+                  ...current,
+                  abilities: { ...current.abilities, [ability]: value },
+                }))
+              }
+            />
+          </FieldGroup>
         </div>
       ),
     },

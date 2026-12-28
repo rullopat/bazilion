@@ -5,7 +5,7 @@ import type {
   ProviderConfigEntry,
 } from '@bazilion/api-types'
 import { expect, test } from 'vitest'
-import { hostOf, localLine } from '../src/components/setup/AddProviderDialog.tsx'
+import { hostOf, localLine } from '../src/components/setup/ProviderChooser.tsx'
 import {
   ago,
   cheapest,

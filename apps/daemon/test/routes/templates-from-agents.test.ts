@@ -133,6 +133,7 @@ test('an Agent read as a template holds its model, files, skills and repeating s
     defaultModel: 'lmstudio:other',
     reasoningLevel: 'high',
     fallbackModel: 'off',
+    abilityModels: {},
     skills: [
       { name: 'boat-notes', writtenByIt: true },
       { name: 'research', writtenByIt: false },

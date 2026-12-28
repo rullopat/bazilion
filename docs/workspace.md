@@ -247,7 +247,7 @@ its place, and the text can still be written and saved.
 
 ## The browser tab
 
-The tab names the page, most specific first (`Mira · Launch — bazilion`, `Models · Setup —
+The tab names the page, most specific first (`Mira · Launch — bazilion`, `Images · Setup —
 bazilion`), and puts the number of things waiting for you in front (`(1) Quill · Launch —
 bazilion`), so another tab tells you an Agent needs you.
 

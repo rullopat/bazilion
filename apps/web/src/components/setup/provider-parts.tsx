@@ -1,4 +1,4 @@
-// The parts of the Models page and its dialogs that are about providers and their models.
+// The parts of Setup and its dialogs that are about providers and their models.
 
 import type { CatalogModel, ProviderConfigEntry, ProviderFailure } from '@bazilion/api-types'
 import { AlertTriangle } from 'lucide-react'

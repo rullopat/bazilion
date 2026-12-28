@@ -1,3 +1,4 @@
+import type { AbilityChoices, AbilityChoicesPatch } from './config.ts'
 import type {
   Profile,
   ReasoningLevel,
@@ -24,6 +25,8 @@ export interface CreateProfileRequest {
   reasoningLevel?: ReasoningLevel
   /** `provider:model`, `off` for none; null or omitted for Setup's. */
   fallbackModel?: string | null
+  /** Its models for images, video and the rest; an ability left out follows Setup. */
+  abilityModels?: AbilityChoicesPatch
   /** The schedules its Agents start with. */
   schedules?: CreateTemplateScheduleRequest[]
 }
@@ -36,6 +39,8 @@ export interface UpdateProfileRequest {
   reasoningLevel?: ReasoningLevel
   /** `provider:model`, `off` for none, or null for Setup's. */
   fallbackModel?: string | null
+  /** The abilities to change; the others stay as they are. */
+  abilityModels?: AbilityChoicesPatch
 }
 
 /** `POST /api/profiles/:id/schedules`: a repeating schedule for the template's Agents. */
@@ -83,6 +88,8 @@ export interface AgentAsTemplate {
   reasoningLevel: ReasoningLevel
   /** Its own choice: `provider:model`, `off` for none, or null for Setup's. */
   fallbackModel: string | null
+  /** The models for its other abilities: its own choices, else its template's. */
+  abilityModels: AbilityChoices
   /** The skills attached to it, in name order. */
   skills: AgentAsTemplateSkill[]
   files: { soul: string; role: string; identity: string }

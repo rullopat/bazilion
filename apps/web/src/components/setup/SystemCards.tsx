@@ -1,13 +1,11 @@
-// The cards of the System page: the release it runs and updating to a newer one, whether the
-// installation is in order, how Agents run commands, and a backup of everything, by hand and on
-// a schedule.
+// What the System page opens: the release it runs and updating to a newer one, whether the
+// installation is in order, a backup of everything, by hand and on a schedule, and the developer
+// tools.
 
 import {
   type BackupStatus,
-  type HealthReport,
   RECORD_REQUESTS_SETTING,
   type ServiceCard,
-  type ServiceState,
   type UpdateStatus,
   updateWaitsFor,
 } from '@bazilion/api-types'
@@ -19,14 +17,12 @@ import {
   Lock,
   RefreshCw,
   ScanSearch,
-  SquareTerminal,
   Tag,
 } from 'lucide-react'
 import { useState } from 'react'
 import { api, errorMessage } from '../../lib/api'
 import { keptLabel, lastBackupLabel, nextBackupLabel, useBackupStatus } from '../../lib/backup'
 import { dayLabel, timeOfDay } from '../../lib/message-time'
-import type { Tone } from '../../lib/model-facts'
 import { recordsRequests } from '../../lib/model-requests'
 import {
   cancelUpdate,
@@ -43,12 +39,6 @@ import { CopyButton } from '../CopyButton'
 import { Problem, SwitchRow } from '../ui/form'
 import { CardBody, CardRow, Chip, Fact, Facts, GroupHeader, Notice, SetupCard } from '../ui/parts'
 import { SettingsForm } from './ToolCard'
-
-const TONE: Record<ServiceState['tone'], Tone> = {
-  on: 'success',
-  warning: 'warning',
-  off: 'neutral',
-}
 
 /** One line of what a failed update said, as it was printed. */
 function Said({ text }: { text: string }) {
@@ -340,68 +330,7 @@ export function HealthCard({ ok, problems }: { ok: boolean; problems: string[] }
   )
 }
 
-/**
- * How Agents run commands. The sandbox and the approval apply the same way to every turn: chat,
- * Telegram, schedules and inbox.
- */
-export function RuntimeCard({
-  shell,
-  state,
-}: {
-  shell: HealthReport['shellSecurity']
-  /** What the Commands card under Tools says is in effect. */
-  state?: ServiceState | null
-}) {
-  return (
-    <SetupCard
-      labelledBy="system-runtime"
-      icon={<SquareTerminal className="size-5" />}
-      title="Agent runtime"
-      description="How Agents run commands in every kind of turn: chat, Telegram, schedules and inbox. Unattended turns deny dangerous commands by themselves."
-      action={state && <Chip tone={TONE[state.tone]}>{state.label}</Chip>}
-    >
-      {shell.ok ? (
-        <Facts>
-          <Fact label="Sandbox">
-            {shell.sandboxMode === 'docker'
-              ? `Docker (${shell.sandboxImage}) — bash in a network-disabled container`
-              : 'Off — bash and file tools run on the host, unisolated'}
-          </Fact>
-          {shell.docker && (
-            <Fact label="Docker" tone={shell.docker.ready ? 'success' : 'warning'}>
-              {shell.docker.ready ? 'Ready' : `Unavailable — ${shell.docker.reason}`}
-            </Fact>
-          )}
-          {shell.docker?.remediation && <Fact label="Remediation">{shell.docker.remediation}</Fact>}
-          <Fact label="Dangerous-command approval">
-            {shell.approvalMode === 'ask'
-              ? 'On — chat can allow once; unattended turns auto-deny'
-              : shell.approvalMode === 'review'
-                ? 'On — a review model answers first, then you; unattended turns deny what it passes on'
-                : 'Off'}
-          </Fact>
-        </Facts>
-      ) : (
-        <CardBody>
-          <Notice tone="warning" role="alert" title="The command settings cannot be used.">
-            {shell.error}
-          </Notice>
-        </CardBody>
-      )}
-      <CardRow className="bg-muted/50 py-3 text-sm text-muted-foreground">
-        <span>
-          These are set on the Commands card under{' '}
-          <a href="/config/tools#tool-commands" className="font-semibold">
-            Tools
-          </a>
-          .
-        </span>
-      </CardRow>
-    </SetupCard>
-  )
-}
-
-const SCHEDULE: Record<BackupStatus['schedule'], string> = {
+export const SCHEDULE: Record<BackupStatus['schedule'], string> = {
   off: 'Off',
   daily: 'Every day',
   weekly: 'Every week',

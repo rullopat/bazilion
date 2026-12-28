@@ -12,6 +12,7 @@ import type {
 } from '@bazilion/api-types'
 import { PROFILE_FILES } from '@bazilion/api-types'
 import { defineCommand } from 'citty'
+import { ABILITY_ARGS, abilityFlags, abilityLines } from '../ability-choices.ts'
 import { createClient } from '../client.ts'
 import {
   agentArg,
@@ -49,13 +50,19 @@ const MODEL_CHOICE_ARGS = {
     type: 'string',
     description: 'Reasoning level its Agents start with: off|minimal|low|medium|high|xhigh',
   },
+  ...ABILITY_ARGS,
 } as const
 
-function modelChoices(args: {
-  'fallback-model'?: string
-  reasoning?: string
-}): Pick<UpdateProfileRequest, 'fallbackModel' | 'reasoningLevel'> {
+function modelChoices(
+  args: {
+    'fallback-model'?: string
+    reasoning?: string
+  },
+  rawArgs: readonly string[],
+): Pick<UpdateProfileRequest, 'fallbackModel' | 'reasoningLevel' | 'abilityModels'> {
+  const abilityModels = abilityFlags(rawArgs)
   return {
+    ...(abilityModels ? { abilityModels } : {}),
     ...(args['fallback-model'] !== undefined
       ? { fallbackModel: args['fallback-model'] === '' ? null : args['fallback-model'] }
       : {}),
@@ -112,7 +119,7 @@ const createCmd = defineCommand({
     },
     ...MODEL_CHOICE_ARGS,
   },
-  async run({ args }) {
+  async run({ args, rawArgs }) {
     const skillsMode = parseSkillsMode(args['skills-mode'])
     const readTemplate = (path: string | undefined): string | undefined =>
       path ? readFileSync(path, 'utf8') : undefined
@@ -126,7 +133,7 @@ const createCmd = defineCommand({
       role: readTemplate(args['role-file']),
       identity: readTemplate(args['identity-file']),
       bootstrap: args['skip-bootstrap'] ? null : readTemplate(args['bootstrap-file']),
-      ...modelChoices(args),
+      ...modelChoices(args, rawArgs),
     }
     const profile = await createClient().post<Profile>('/api/profiles', body)
     console.log(`created Agent template ${profile.id} at ${profile.dir}`)
@@ -154,6 +161,7 @@ const showCmd = defineCommand({
     console.log(`dir:            ${loaded.profile.dir}`)
     console.log(`default model:  ${loaded.profile.defaultModel}`)
     console.log(`fallback model: ${loaded.profile.fallbackModel ?? "(Setup's)"}`)
+    for (const line of abilityLines(loaded.profile.abilityModels)) console.log(line)
     console.log(`reasoning:      ${loaded.profile.reasoningLevel}`)
     console.log(`skills mode:    ${loaded.profile.skillsMode}`)
     console.log(
@@ -259,7 +267,7 @@ const editCmd = defineCommand({
   meta: {
     name: 'edit',
     description:
-      "Change an Agent template's settings (name, model, fallback model, reasoning, skills-mode, skills)",
+      "Change an Agent template's settings (name, model, fallback model, models of the other abilities, reasoning, skills-mode, skills)",
   },
   args: {
     id: templateArg,
@@ -272,8 +280,8 @@ const editCmd = defineCommand({
     },
     skills: { type: 'string', description: 'Replacement default skills, comma-separated' },
   },
-  async run({ args }) {
-    const body: UpdateProfileRequest = { ...modelChoices(args) }
+  async run({ args, rawArgs }) {
+    const body: UpdateProfileRequest = { ...modelChoices(args, rawArgs) }
     if (args.name !== undefined) body.name = args.name
     if (args.model !== undefined) body.defaultModel = args.model
     const mode = parseSkillsMode(args['skills-mode'])
@@ -281,7 +289,7 @@ const editCmd = defineCommand({
     if (args.skills !== undefined) body.defaultSkills = splitCsv(args.skills) ?? []
     if (Object.keys(body).length === 0) {
       throw new UsageError(
-        'nothing to change: give at least one of --name, --model, --fallback-model, --reasoning, --skills-mode, --skills',
+        'nothing to change: give at least one of --name, --model, --fallback-model, --ability, --ability-fallback, --reasoning, --skills-mode, --skills',
       )
     }
     const profile = await createClient().patch<Profile>(apiPath('profiles', args.id), body)
@@ -331,6 +339,7 @@ export function templateFromAgent(
       defaultModel: draft.defaultModel,
       reasoningLevel: draft.reasoningLevel,
       fallbackModel: draft.fallbackModel,
+      abilityModels: draft.abilityModels,
       skillsMode: 'selected',
       defaultSkills: skills,
       soul: draft.files.soul,
@@ -368,7 +377,7 @@ const saveCmd = defineCommand({
   meta: {
     name: 'save',
     description:
-      'Save an Agent as a new template: its files, model, fallback, reasoning, skills and repeating schedules',
+      'Save an Agent as a new template: its files, models, fallbacks, reasoning, skills and repeating schedules',
   },
   args: {
     agent: agentArg,

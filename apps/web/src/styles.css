@@ -283,6 +283,11 @@
   outline-offset: 2px;
 }
 
+/* A page's title takes the focus so that reading goes on there; nothing can be done with it. */
+:where(h1):focus-visible {
+  outline: none;
+}
+
 /* React Flow inherits Bazilion's semantic palette instead of its default blue UI. */
 .policy-flow {
   --xy-background-color: var(--color-ivory);

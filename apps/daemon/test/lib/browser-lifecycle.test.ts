@@ -750,7 +750,7 @@ test("the owner's status says what is wrong with their Chrome to them, and only 
   await expect(run('s', yours)).rejects.toThrow(/Tell the user how to add it to Chrome/)
   // The owner is told in their own words, under their Chrome and not under the Agent's own.
   expect(browserStatus('s', yours, paths, true).error).toBe(
-    "Bazilion's extension is not in Chrome yet: add it once, as the Browser card under Setup → Tools shows (or `bazilion chrome-extension`).",
+    "Bazilion's extension is not in Chrome yet: add it once, as Browser under Setup → What Agents can do shows (or `bazilion chrome-extension`).",
   )
   expect(browserStatus('s', config(), paths, true).error).toBeUndefined()
 

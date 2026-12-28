@@ -37,7 +37,7 @@ shellApprovalsRouter.post('/:id', async (c) => {
     const pending = commandApprovalRegistry.get(c.req.param('id'))
     if (!pending) return c.json({ error: 'no pending shell approval with this id' }, 404)
     if ('tool' in remember) {
-      // An MCP tool asks no more, for every Agent: the same choice as under Setup → Tools.
+      // An MCP tool asks no more, for every Agent: the same choice as under Setup → Accounts and apps.
       if (decision !== 'allow' || !pending.mcpTool || remember.tool !== true) {
         return c.json({ error: 'only an allowed MCP tool can stop asking' }, 400)
       }

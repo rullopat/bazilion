@@ -164,12 +164,12 @@ export function chosenRoute<R extends MediaRouteDef>(
   return { ready: true, route, modelId: chosen.slice(chosen.indexOf(':') + 1), apiKey }
 }
 
-export const videoRoute = (env: Env) =>
-  chosenRoute(VIDEO_ROUTES, env.BAZILION_VIDEO_MODEL, 'Video generation is off.', env)
-export const audioRoute = (env: Env) =>
-  chosenRoute(AUDIO_ROUTES, env.BAZILION_AUDIO_MODEL, 'Music and sound are off.', env)
-export const speechRoute = (env: Env) =>
-  chosenRoute(SPEECH_ROUTES, env.BAZILION_SPEECH_MODEL, 'Speech is off.', env)
+export const videoRoute = (env: Env, model = env.BAZILION_VIDEO_MODEL) =>
+  chosenRoute(VIDEO_ROUTES, model, 'Video generation is off.', env)
+export const audioRoute = (env: Env, model = env.BAZILION_AUDIO_MODEL) =>
+  chosenRoute(AUDIO_ROUTES, model, 'Music and sound are off.', env)
+export const speechRoute = (env: Env, model = env.BAZILION_SPEECH_MODEL) =>
+  chosenRoute(SPEECH_ROUTES, model, 'Speech is off.', env)
 
 /** Media models are chosen on their own cards, never as chat models. */
 export function isMediaModel(provider: string, model: string): boolean {

@@ -1,4 +1,4 @@
-// The Access page: what minting a token sends, and how a token is doing.
+// Signed in, in Setup: what minting a token sends, and how a token is doing.
 
 import type { CreateTokenRequest, WebToken } from '@bazilion/api-types'
 import type { Tone } from './model-facts'
@@ -40,7 +40,7 @@ export function tokenState(token: WebToken, now: number): { label: string; tone:
 }
 
 /**
- * The Access page's moments, once the page runs in the browser, whose time zone the server does
+ * The page's moments, once the page runs in the browser, whose time zone the server does
  * not know; nothing before that, so that the page the server drew is the one the browser takes.
  */
 export function useWhen(): (timestamp: number) => string {

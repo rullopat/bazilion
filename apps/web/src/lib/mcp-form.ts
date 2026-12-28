@@ -1,7 +1,7 @@
-// The "Add a server" form of the MCP page: what it sends, and what the daemon would refuse,
-// said before it is sent.
+// The forms of an app (an MCP server): what adding one and changing one send, and what the daemon
+// would refuse, said before it is sent.
 
-import type { McpServerInput, McpTransport } from '@bazilion/api-types'
+import type { McpServer, McpServerInput, McpTransport } from '@bazilion/api-types'
 
 export interface McpDraft {
   name: string
@@ -55,7 +55,7 @@ export function mcpServerForm(draft: McpDraft): McpForm {
   const url = draft.url.trim()
   const problems: McpForm['problems'] = {}
   // The name is the middle of every tool's name, mcp__<name>__<tool>.
-  if (name && !/^[a-zA-Z0-9_]+$/.test(name)) {
+  if (name && !NAME.test(name)) {
     problems.name = 'Letters, digits and underscores only: its tools are named after it.'
   }
   const stdio = draft.transport === 'stdio'
@@ -68,8 +68,8 @@ export function mcpServerForm(draft: McpDraft): McpForm {
   const missing =
     started && !complete
       ? stdio
-        ? 'A stdio server needs a name and a command.'
-        : 'An http server needs a name and a URL.'
+        ? 'It needs a name and a command.'
+        : 'It needs a name and an address.'
       : null
   if (!complete || problems.name || problems.url) return { problems, missing, body: null }
   return {
@@ -79,22 +79,93 @@ export function mcpServerForm(draft: McpDraft): McpForm {
       name,
       transport: draft.transport,
       command: stdio ? command : null,
-      args: stdio ? draft.args.split(' ').filter(Boolean) : [],
+      args: stdio ? argsOf(draft.args) : [],
       url: stdio ? null : url,
       authToken: !stdio && draft.token ? draft.token : undefined,
     },
   }
 }
 
-/** How many servers Agents are offered, as a card's state. */
-export function serversState(
-  servers: readonly { enabled: boolean }[],
-): { label: string; tone: 'success' | 'neutral' } | null {
-  if (servers.length === 0) return null
-  const on = servers.filter((server) => server.enabled).length
-  if (on === 0) return { label: 'None on', tone: 'neutral' }
-  if (on === servers.length) {
-    return { label: on === 1 ? '1 server on' : `${on} servers on`, tone: 'success' }
+/**
+ * A line of arguments as the list a command gets: what is in quotes keeps its spaces, wherever in
+ * an argument it is (`--dir="/srv/my data"`). A backslash is one, as in a Windows path, but before
+ * a quote or a backslash inside quotes.
+ */
+export function argsOf(line: string): string[] {
+  return [...line.matchAll(/(?:"(?:\\["\\]|[^"])*"|[^\s"]|")+/g)].map(([arg]) =>
+    arg.replace(/"((?:\\["\\]|[^"])*)"/g, (_, quoted: string) =>
+      quoted.replace(/\\(["\\])/g, '$1'),
+    ),
+  )
+}
+
+/** The list as a line that `argsOf` reads back. */
+export function argsText(args: readonly string[]): string {
+  return args
+    .map((arg) => (/^[^\s"]+$/.test(arg) ? arg : `"${arg.replace(/["\\]/g, '\\$&')}"`))
+    .join(' ')
+}
+
+const NAME = /^[a-zA-Z0-9_]+$/
+
+/** Why an app cannot have this name; undefined when it can. */
+export function nameProblem(name: string, taken: readonly string[]): string | undefined {
+  if (!NAME.test(name)) {
+    return 'Letters, digits and underscores only: its tools are named after it.'
   }
-  return { label: `${on} of ${servers.length} on`, tone: 'success' }
+  return taken.includes(name) ? 'Another app has this name.' : undefined
+}
+
+export interface AppDraft {
+  name: string
+  command: string
+  args: string
+  url: string
+  /** A new token; empty keeps the stored one. */
+  token: string
+  removeToken: boolean
+}
+
+export function appDraft(server: McpServer): AppDraft {
+  return {
+    name: server.name,
+    command: server.command ?? '',
+    args: argsText(server.args),
+    url: server.url ?? '',
+    token: '',
+    removeToken: false,
+  }
+}
+
+/** What saving an app's settings sends: only what was changed; null while something is wrong. */
+export function appChanges(
+  server: McpServer,
+  draft: AppDraft,
+  taken: readonly string[],
+): {
+  problems: { name?: string; command?: string; url?: string }
+  body: Partial<McpServerInput> | null
+} {
+  const was = appDraft(server)
+  const name = draft.name.trim()
+  const command = draft.command.trim()
+  const url = draft.url.trim()
+  const stdio = server.transport === 'stdio'
+  const problem = {
+    name: nameProblem(name, taken),
+    command: stdio && !command ? 'It needs a command.' : undefined,
+    url: stdio ? undefined : endpointProblem(url),
+  }
+  const problems = Object.fromEntries(Object.entries(problem).filter(([, text]) => text))
+  if (Object.keys(problems).length > 0) return { problems, body: null }
+  return {
+    problems,
+    body: {
+      ...(name !== was.name ? { name } : {}),
+      ...(stdio && command !== was.command ? { command } : {}),
+      ...(stdio && draft.args.trim() !== was.args ? { args: argsOf(draft.args) } : {}),
+      ...(!stdio && url !== was.url ? { url } : {}),
+      ...(draft.token ? { authToken: draft.token } : draft.removeToken ? { authToken: null } : {}),
+    },
+  }
 }
