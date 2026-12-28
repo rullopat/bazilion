@@ -1,16 +1,12 @@
 // Pi model runtime for one provider:model, with credentials held in memory only: Pi never reads
 // or writes its own auth or model files, and never fetches catalogs from the network.
 
-import {
-  MODEL_REASONING_LEVELS,
-  type ModelReasoningLevel,
-  type ProviderTestResponse,
-} from '@bazilion/api-types'
+import { MODEL_REASONING_LEVELS, type ProviderTestResponse } from '@bazilion/api-types'
 import type { Api, Model } from '@earendil-works/pi-ai'
 import { InMemoryCredentialStore } from '@earendil-works/pi-ai'
 import { ModelRuntime } from '@earendil-works/pi-coding-agent'
 import { fetch as undiciFetch } from 'undici'
-import { effortOf, listedReasoningLevels, reasoningFacts } from '../../core/multi-gufo.ts'
+import { effortOf, type ListedReasoning, listedReasoning, reasons } from '../../core/multi-gufo.ts'
 import {
   findProvider,
   type LocalWindowSource,
@@ -61,8 +57,8 @@ export interface ServerModel {
   window: ServerWindow
   /** Whether it reads pictures; absent when the server does not say. */
   images?: boolean
-  /** The reasoning levels it has; absent when the server does not say (all but multi-gufo). */
-  reasoningLevels?: ModelReasoningLevel[]
+  /** Its reasoning; absent when the server does not say (all but multi-gufo). */
+  reasoning?: ListedReasoning
 }
 
 /** What local servers last answered, by `provider:model`. */
@@ -180,12 +176,12 @@ async function gufoModel(
   const listing = await getJson(listingUrl(baseUrl), apiKey).catch(() => null)
   const entry = listedEntry(listing, modelId)
   const images = listedReadsImages(entry)
-  const reasoningLevels = listedReasoningLevels(entry)
-  const levels = reasoningLevels ? { reasoningLevels } : {}
+  const said = listedReasoning(entry)
+  const reasoning = said ? { reasoning: said } : {}
   const stated = llamaCppEntryWindow(entry)
-  if (stated) return { ...serverModel(stated, images), ...levels }
+  if (stated) return { ...serverModel(stated, images), ...reasoning }
   const asked = await llamaCppModel(baseUrl, apiKey, modelId, load)
-  return { ...serverModel(asked.window, images ?? asked.images), ...levels }
+  return { ...serverModel(asked.window, images ?? asked.images), ...reasoning }
 }
 
 /** A listed model by its id or one of its aliases (llama-swap takes either). */
@@ -430,7 +426,7 @@ function unknownWindowError(
  * A model Pi's catalog lacks, sent to an OpenAI-compatible endpoint. Its reply may use whatever
  * the window leaves (Pi fits each reply's limit into it). `window` is null only for the provider
  * test, whose one short request does not depend on it. `images`: it reads pictures; Pi leaves them
- * out of what a model gets that is not known to. `levels`: the reasoning levels it has; without
+ * out of what a model gets that is not known to. `said`: its reasoning levels; without
  * them no level is sent, and the server reasons as it does by default.
  */
 function endpointModel(
@@ -439,9 +435,9 @@ function endpointModel(
   baseUrl: string,
   window: number | null,
   images = false,
-  levels?: ModelReasoningLevel[],
+  said?: ListedReasoning,
 ): Model<Api> {
-  const reasoning = reasoningFacts(levels).reasoning === true
+  const reasoning = said !== undefined && reasons(said)
   return {
     id: modelId,
     name: modelId,
@@ -455,7 +451,7 @@ function endpointModel(
           thinkingLevelMap: Object.fromEntries(
             MODEL_REASONING_LEVELS.map((level) => [
               level,
-              levels?.includes(level) ? effortOf(level) : null,
+              said?.levels.includes(level) ? effortOf(level) : null,
             ]),
           ),
         }
@@ -566,7 +562,7 @@ async function resolveModel(
     const {
       window: said,
       images,
-      reasoningLevels,
+      reasoning,
     }: ServerModel = needsWindow && baseUrl
       ? await askServer(provider.local.window, baseUrl, apiKey, modelId, options)
       : { window: null }
@@ -583,7 +579,7 @@ async function resolveModel(
       baseUrl ?? '',
       window,
       images,
-      spec.defaultReasoning ? undefined : reasoningLevels,
+      spec.defaultReasoning ? undefined : reasoning,
     )
     // Pi refuses a registered window of 0: the provider test's model, whose window is unknown,
     // goes to the provider's address unregistered.

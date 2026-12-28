@@ -3,7 +3,11 @@
 // `meta.llamaswap.multi_gufo`, its kind and routes, loaded or not. Each model goes to the setting
 // for what it makes, never by its name: every stack names its own models, and serves any subset.
 
-import { MODEL_REASONING_LEVELS, type ModelReasoningLevel } from '@bazilion/api-types'
+import {
+  type CatalogModel,
+  MODEL_REASONING_LEVELS,
+  type ModelReasoningLevel,
+} from '@bazilion/api-types'
 import type { MediaRouteDef } from './media-routes.ts'
 import { findProvider, providerApiKey, providerEndpoint } from './providers.ts'
 
@@ -67,8 +71,8 @@ export interface SortedModel {
   window?: number
   /** Whether a chat model reads pictures; absent when the listing does not say what it reads. */
   images?: boolean
-  /** The reasoning levels a chat model has; absent when the listing does not say. */
-  reasoningLevels?: ModelReasoningLevel[]
+  /** A chat model's reasoning; absent when the listing does not say. */
+  reasoning?: ListedReasoning
 }
 
 /**
@@ -134,18 +138,31 @@ function tokens(value: unknown): number | null {
   return typeof value === 'number' && Number.isInteger(value) && value > 0 ? value : null
 }
 
+/** What a listing says of a model's reasoning. */
+export interface ListedReasoning {
+  /** The levels it has. */
+  levels: ModelReasoningLevel[]
+  /** The one it answers at when it is sent none; absent when the listing does not say. */
+  standard?: ModelReasoningLevel
+}
+
 /**
- * The reasoning levels a listed model has, from its `reasoning.supported_efforts`; undefined when
- * its entry does not say. `none` is Bazilion's `off`; an effort Bazilion has no level for (`max`)
- * is left out.
+ * What a listed model's entry says of its reasoning: its levels, in `reasoning.supported_efforts`,
+ * and its default, which multi-gufo gives from 0.5.0 on; undefined when it does not say. `none` is
+ * Bazilion's `off`; an effort Bazilion has no level for is left out.
  */
-export function listedReasoningLevels(
-  entry: { reasoning?: unknown } | undefined,
-): ModelReasoningLevel[] | undefined {
+export function listedReasoning(
+  entry: { reasoning?: unknown; meta?: { llamaswap?: object } } | undefined,
+): ListedReasoning | undefined {
   const efforts = (entry?.reasoning as { supported_efforts?: unknown } | null | undefined)
     ?.supported_efforts
   if (!Array.isArray(efforts)) return undefined
-  return MODEL_REASONING_LEVELS.filter((level) => efforts.includes(effortOf(level)))
+  const levels = MODEL_REASONING_LEVELS.filter((level) => efforts.includes(effortOf(level)))
+  const gufo = (
+    entry?.meta?.llamaswap as { multi_gufo?: { reasoning_default?: unknown } } | undefined
+  )?.multi_gufo
+  const standard = levels.find((level) => effortOf(level) === gufo?.reasoning_default)
+  return { levels, ...(standard ? { standard } : {}) }
 }
 
 /** A reasoning level as `reasoning_effort` names it. */
@@ -153,13 +170,21 @@ export function effortOf(level: ModelReasoningLevel): string {
   return level === 'off' ? 'none' : level
 }
 
-/** What is said of a model whose reasoning levels are known: the levels, and whether it reasons. */
-export function reasoningFacts(levels: ModelReasoningLevel[] | undefined): {
-  reasoning?: boolean
-  reasoningLevels?: ModelReasoningLevel[]
-} {
-  if (!levels) return {}
-  return { reasoning: levels.some((level) => level !== 'off'), reasoningLevels: levels }
+/** What Setup and the menus are told of a model's reasoning, where its server says it. */
+export function reasoningFacts(
+  said: ListedReasoning | undefined,
+): Pick<CatalogModel, 'reasoning' | 'reasoningLevels' | 'reasoningDefault'> {
+  if (!said) return {}
+  return {
+    reasoning: reasons(said),
+    reasoningLevels: said.levels,
+    ...(said.standard ? { reasoningDefault: said.standard } : {}),
+  }
+}
+
+/** Whether a model reasons at all. */
+export function reasons(said: ListedReasoning): boolean {
+  return said.levels.some((level) => level !== 'off')
 }
 
 /** Every model of a listing's body (`{ data: [...] }`), with what it is for and its routes. */
@@ -170,7 +195,7 @@ export function sortListing(body: unknown): SortedModel[] {
     if (typeof raw?.id !== 'string' || !raw.id) return []
     const gufo = raw.meta?.llamaswap?.multi_gufo
     const kind = modelKind(raw)
-    const levels = kind === 'chat' ? listedReasoningLevels(raw) : undefined
+    const reasoning = kind === 'chat' ? listedReasoning(raw) : undefined
     const window = kind === 'chat' ? (tokens(raw.context_window) ?? tokens(raw.meta?.n_ctx)) : null
     return [
       {
@@ -184,7 +209,7 @@ export function sortListing(body: unknown): SortedModel[] {
         ...(kind === 'chat' && Array.isArray(raw.architecture?.input_modalities)
           ? { images: strings(raw.architecture.input_modalities).includes('image') }
           : {}),
-        ...(levels ? { reasoningLevels: levels } : {}),
+        ...(reasoning ? { reasoning } : {}),
       },
     ]
   })

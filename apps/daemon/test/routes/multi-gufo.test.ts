@@ -70,7 +70,13 @@ test('its chat models are the ones that chat, each with its other names, startin
   // Each with its window, loaded or not, so the two sizes of one model are told apart, and with
   // whether it reads pictures and its reasoning levels.
   const levels = { reasoning: true, reasoningLevels: ['off', 'low', 'high', 'xhigh'] }
-  const half = { contextWindow: 524_288, images: true, ...levels, selected: false }
+  const half = {
+    contextWindow: 524_288,
+    images: true,
+    ...levels,
+    reasoningDefault: 'high',
+    selected: false,
+  }
   const whole = { contextWindow: 1_048_576, images: true, ...levels, selected: false }
   expect(catalog.models).toEqual([
     { id: 'qwen4-35b', ...half, suggested: false },
@@ -164,6 +170,7 @@ test('connected, its models are offered under the setting for what they make', a
     images: true,
     reasoning: true,
     reasoningLevels: ['off', 'low', 'high', 'xhigh'],
+    reasoningDefault: 'high',
   })
   const catalog = await get<ProviderCatalogResponse>('/providers/multi-gufo/catalog')
   expect(catalog.models.filter((model) => model.selected)).toEqual([
@@ -174,6 +181,7 @@ test('connected, its models are offered under the setting for what they make', a
       images: true,
       reasoning: true,
       reasoningLevels: ['off', 'low', 'high', 'xhigh'],
+      reasoningDefault: 'high',
       selected: true,
       suggested: false,
     },

@@ -197,7 +197,7 @@ test('multi-gufo’s models are offered on the page of what they make, and its o
     const reasoning = settings.getByRole('combobox', { name: 'Reasoning' })
     await reasoning.click()
     await pw(page.getByRole('option')).toHaveText([
-      'Model’s default',
+      'Model’s default (high)',
       'off',
       'low',
       'medium',
@@ -208,14 +208,14 @@ test('multi-gufo’s models are offered on the page of what they make, and its o
     await pw(settings).not.toContainText('it answers at')
     await reasoning.click()
     await pw(page.getByRole('option')).toHaveText([
-      'Model’s default',
+      'Model’s default (high)',
       'off',
       'low',
       'high',
       'xhigh',
     ])
-    await page.getByRole('option', { name: 'Model’s default' }).click()
-    await pw(settings).toContainText('multi-gufo decides how much it reasons.')
+    await page.getByRole('option', { name: 'Model’s default (high)' }).click()
+    await pw(reasoning).toHaveText('Model’s default (high)')
     await settings.getByRole('button', { name: 'Save' }).click()
     await pw(settings).toContainText('Saved.')
     expect(

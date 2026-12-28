@@ -570,8 +570,8 @@ test('multi-gufo is sent the reasoning level of the Agent, or the nearest one th
     for (const body of sent) expect(body.messages).toMatchObject([{ role: 'system' }, {}])
     return sent.map((body) => body.reasoning_effort)
   }
-  expect(await efforted('some')).toEqual(['none', 'low', 'low', 'high', 'high', 'xhigh'])
-  expect(await efforted('always')).toEqual(['low', 'low', 'low', 'high', 'high', 'high'])
+  expect(await efforted('some')).toEqual(['none', 'low', 'low', 'high', 'high', 'xhigh', 'xhigh'])
+  expect(await efforted('always')).toEqual(['low', 'low', 'low', 'high', 'high', 'max', 'max'])
   const nothing = MODEL_REASONING_LEVELS.map(() => undefined)
   expect(await efforted('never')).toEqual(nothing)
   expect(await efforted('unsaid')).toEqual(nothing)
@@ -595,9 +595,9 @@ test('multi-gufo is sent the reasoning level of the Agent, or the nearest one th
     MODEL_REASONING_LEVELS.map((level) =>
       reasoningLevelUsed(level, ['off', 'low', 'high', 'xhigh']),
     ),
-  ).toEqual(['off', 'low', 'low', 'high', 'high', 'xhigh'])
+  ).toEqual(['off', 'low', 'low', 'high', 'high', 'xhigh', 'xhigh'])
   expect(MODEL_REASONING_LEVELS.map((level) => reasoningLevelUsed(level, ['low', 'high']))).toEqual(
-    ['low', 'low', 'low', 'high', 'high', 'high'],
+    ['low', 'low', 'low', 'high', 'high', 'high', 'high'],
   )
 })
 

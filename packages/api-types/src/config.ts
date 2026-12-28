@@ -211,6 +211,8 @@ export interface CatalogModel {
   reasoning?: boolean
   /** The reasoning levels it has, when its server says them (multi-gufo). */
   reasoningLevels?: ModelReasoningLevel[]
+  /** The one it answers at when it is sent none, when its server says it. */
+  reasoningDefault?: ModelReasoningLevel
   /** List price in US dollars per million tokens; absent when the catalog has none. */
   price?: { input: number; output: number }
   /** A dated copy of another model in the same list. */
