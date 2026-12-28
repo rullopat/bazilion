@@ -76,8 +76,8 @@ jobs:
           # "Built and signed on GitHub Actions" badge on npmjs.com.
           NPM_CONFIG_PROVENANCE: 'true'
 
-      # GitHub starts no workflow for a pull request a workflow opened, so CI is asked for here: the
-      # whole of it, the browser tests on macOS included, on what is about to be published.
+      # GitHub starts no workflow for a pull request a workflow opened, so CI is asked for here, on what
+      # is about to be published: with macOS's unit tests and installer, which pull requests leave out.
       - name: Start CI on the version PR
         if: steps.changesets.outputs.hasChangesets == 'true'
         run: gh workflow run ci.yml --ref changeset-release/main
