@@ -1,5 +1,11 @@
 # bazilion
 
+## 0.99.5
+
+### Patch Changes
+
+- [#277](https://github.com/rullopat/bazilion/pull/277) [`f8efe73`](https://github.com/rullopat/bazilion/commit/f8efe73bb84de7a5af49a0c5f8b6518f396c0577) Thanks [@rullopat](https://github.com/rullopat)! - Local models see pictures. A model of multi-gufo, llama.cpp, LM Studio or Ollama was taken to read text only, so the pictures you attached and the screenshots its tools took never reached it. Bazilion now asks the server which models read pictures and sends them; Setup, the model menus and `bazilion provider models` say which do. When a model does read text only, the conversation says that it got the message without its pictures, in the web UI, the terminal and Telegram.
+
 ## 0.99.4
 
 ### Patch Changes
