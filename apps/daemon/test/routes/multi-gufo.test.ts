@@ -67,9 +67,10 @@ test('its chat models are the ones that chat, each with its other names, startin
       json('POST', { fields: { MULTI_GUFO_URL: gufo.url } }),
     )
   ).json()) as ProviderCatalogResponse
-  // Each with its window, loaded or not, so the two sizes of one model are told apart.
-  const half = { contextWindow: 524_288, selected: false }
-  const whole = { contextWindow: 1_048_576, selected: false }
+  // Each with its window, loaded or not, so the two sizes of one model are told apart, and with
+  // whether it reads pictures.
+  const half = { contextWindow: 524_288, images: true, selected: false }
+  const whole = { contextWindow: 1_048_576, images: true, selected: false }
   expect(catalog.models).toEqual([
     { id: 'qwen4-35b', ...half, suggested: false },
     { id: 'chat', aliasOf: 'qwen4-35b', ...half, suggested: true },
@@ -158,12 +159,14 @@ test('connected, its models are offered under the setting for what they make', a
   expect(models.chat.map((entry) => [entry.value, entry.aliasOf, entry.window.tokens])).toEqual([
     ['multi-gufo:chat', 'qwen4-35b', 524_288],
   ])
+  expect(models.chat[0]?.images).toBe(true)
   const catalog = await get<ProviderCatalogResponse>('/providers/multi-gufo/catalog')
   expect(catalog.models.filter((model) => model.selected)).toEqual([
     {
       id: 'chat',
       aliasOf: 'qwen4-35b',
       contextWindow: 524_288,
+      images: true,
       selected: true,
       suggested: false,
     },

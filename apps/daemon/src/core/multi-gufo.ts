@@ -64,6 +64,8 @@ export interface SortedModel {
   voices: string[]
   /** A chat model's context window, as the listing states it (loaded or not, from 0.4.1). */
   window?: number
+  /** Whether a chat model reads pictures; absent when the listing does not say what it reads. */
+  images?: boolean
 }
 
 /**
@@ -146,6 +148,9 @@ export function sortListing(body: unknown): SortedModel[] {
         also: strings(gufo?.also),
         voices: strings(gufo?.voices).filter(isNamedVoice),
         ...(window ? { window } : {}),
+        ...(kind === 'chat' && Array.isArray(raw.architecture?.input_modalities)
+          ? { images: strings(raw.architecture.input_modalities).includes('image') }
+          : {}),
       },
     ]
   })

@@ -90,7 +90,7 @@ import {
   listCatalogEntries,
   listLiveModels,
   loadOpenAICodexAccessToken,
-  serverContextWindow,
+  localServerModel,
   testProviderModel,
 } from '../runtime/index.ts'
 import { describeProviderFailure } from './provider-failure.ts'
@@ -226,7 +226,7 @@ export function providerEntry(ctx: SetupCtx, id: string): ProviderConfigEntry {
 // ─── What Agents think and draw with ─────────────────────────────────────
 
 /**
- * A chat model's window, and what says it: Pi's catalog, else the model's local server (its
+ * A chat model's window, and what says it (with whether it reads pictures, from its server): Pi's catalog, else the model's local server (its
  * answer is reused a few minutes; one that has not loaded the model says it once a turn has it
  * load it), else the value set by hand.
  */
@@ -234,18 +234,23 @@ async function modelWindow(
   value: string,
   env: NodeJS.ProcessEnv,
   set: number | null,
-): Promise<ModelWindow> {
+): Promise<{ window: ModelWindow; images?: boolean }> {
   const catalogued = catalogContextWindow(value)
-  if (catalogued) return { tokens: catalogued, source: 'catalog', set, settable: false }
+  if (catalogued) return { window: { tokens: catalogued, source: 'catalog', set, settable: false } }
   const { providerName, modelId } = parseModelString(value)
   const server = findProvider(providerName)?.local
-    ? await serverContextWindow(providerName, modelId, env)
-    : null
-  if (typeof server === 'number') return { tokens: server, source: 'server', set, settable: true }
+    ? await localServerModel(providerName, modelId, env)
+    : { window: null }
+  const images = server.images === undefined ? {} : { images: server.images }
+  const said = (tokens: number | null, source: ModelWindow['source']) => ({
+    window: { tokens, source, set, settable: true },
+    ...images,
+  })
+  if (typeof server.window === 'number') return said(server.window, 'server')
   // Its server has not loaded it: a turn has it load the model and reads the window then. Looking
   // at the page loads nothing.
-  if (server === 'not loaded') return { tokens: null, source: 'when loaded', set, settable: true }
-  return { tokens: set, source: set ? 'set' : null, set, settable: true }
+  if (server.window === 'not loaded') return said(null, 'when loaded')
+  return said(set, set ? 'set' : null)
 }
 
 export async function modelsOverview(ctx: SetupCtx): Promise<ModelsResponse> {
@@ -261,7 +266,7 @@ export async function modelsOverview(ctx: SetupCtx): Promise<ModelsResponse> {
     for (const id of entry.models) {
       const value = `${provider.id}:${id}`
       chat.push(
-        modelWindow(value, snap.env, windows[value] ?? null).then((window) => ({
+        modelWindow(value, snap.env, windows[value] ?? null).then((said) => ({
           ...catalogModel(id, facts.get(id)),
           selected: true,
           suggested: entry.suggested.includes(id),
@@ -272,7 +277,7 @@ export async function modelsOverview(ctx: SetupCtx): Promise<ModelsResponse> {
           providerState: entry.state,
           usedBy: usage.get(value) ?? UNUSED,
           fallbackFor: fallbacks.byModel.get(value) ?? [],
-          window,
+          ...said,
         })),
       )
     }
@@ -465,7 +470,8 @@ export async function setModelWindow(
     throw new DomainError(400, 'tokens must be a whole number of tokens above 0, or null')
   }
   writeModelWindow(ctx.db, value, tokens)
-  return { window: await modelWindow(value, effectiveEnv(ctx), tokens) }
+  const { window } = await modelWindow(value, effectiveEnv(ctx), tokens)
+  return { window }
 }
 
 function catalogModel(
@@ -524,10 +530,13 @@ export async function providerCatalog(
   // multi-gufo lists every kind of model: its chat models are the ones it says chat (BAZ-148),
   // each followed by the other names it gives that model (its aliases), which are chosen too.
   const sorted = id === MULTI_GUFO ? live?.sorted : undefined
-  const gufoChat = new Map<string, Pick<CatalogModel, 'contextWindow' | 'aliasOf'>>()
+  const gufoChat = new Map<string, Pick<CatalogModel, 'contextWindow' | 'images' | 'aliasOf'>>()
   for (const model of sorted ?? []) {
     if (model.kind !== 'chat') continue
-    const facts = model.window ? { contextWindow: model.window } : {}
+    const facts = {
+      ...(model.window ? { contextWindow: model.window } : {}),
+      ...(model.images === undefined ? {} : { images: model.images }),
+    }
     gufoChat.set(model.id, facts)
     for (const alias of model.aliases)
       if (!gufoChat.has(alias)) gufoChat.set(alias, { ...facts, aliasOf: model.id })

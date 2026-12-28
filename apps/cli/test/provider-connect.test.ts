@@ -180,12 +180,14 @@ test('multi-gufo connects with its `chat` model, and says which setting takes ea
     // Its chat models only, each with its other names; its window from the server's listing, before
     // the model is loaded.
     expect(shown.stdout).toMatch(
-      /## in use\n\s+chat\s+context: 524,288 tokens \(the server\)\s+now qwen4-35b; follows whichever model the server gives this name\n/,
+      /## in use\n\s+chat\s+context: 524,288 tokens \(the server\)\s+sees images\s+now qwen4-35b; follows whichever model the server gives this name\n/,
     )
     expect(shown.stdout).toMatch(
-      /## offered\n\s+qwen4-35b\s+524k\s*\n\s+chat\s+now qwen4-35b; follows whichever model the server gives this name\s+524k\s*\n/,
+      /## offered\n\s+qwen4-35b\s+524k\s+sees images\s*\n\s+chat\s+now qwen4-35b; follows whichever model the server gives this name\s+524k\s+sees images\s*\n/,
     )
-    expect(shown.stdout).toMatch(/\n\s+qwen4-35b-1m\s+1M\s*\n\s+chat-1m\s+now qwen4-35b-1m;/)
+    expect(shown.stdout).toMatch(
+      /\n\s+qwen4-35b-1m\s+1M\s+sees images\s*\n\s+chat-1m\s+now qwen4-35b-1m;/,
+    )
     expect(shown.stdout).toMatch(
       /## other models\n\s+qwen-image-2.1-turbo\s+images\s+bazilion config set BAZILION_IMAGE_MODEL multi-gufo:qwen-image-2.1-turbo\n/,
     )
@@ -223,7 +225,9 @@ test('a hosted provider connects with its suggested models; the key is never pri
   const models = await server.cli(['provider', 'models', 'anthropic'])
   expect(models.stdout).toContain('## in use')
   // A window in the unit every token count uses: 1M, 200k (never K).
-  expect(models.stdout).toMatch(/claude-fable-5-2\s+Claude Fable 5\.2\s+[\d.]+[kM]\s+\$[\d.]+ in/)
+  expect(models.stdout).toMatch(
+    /claude-fable-5-2\s+Claude Fable 5\.2\s+[\d.]+[kM]\s+sees images\s+\$[\d.]+ in/,
+  )
   expect(models.stdout).toContain('suggested')
 
   // A media account has no chat models: its key alone is saved.

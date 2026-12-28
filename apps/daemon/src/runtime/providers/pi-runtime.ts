@@ -49,8 +49,15 @@ const LOCAL_WINDOW_MISS_TTL_MS = 60_000
  */
 export type ServerWindow = number | 'not loaded' | null
 
+/** What a local server says of one of its models. */
+export interface ServerModel {
+  window: ServerWindow
+  /** Whether it reads pictures; absent when the server does not say. */
+  images?: boolean
+}
+
 /** What local servers last answered, by `provider:model`. */
-const serverWindows = new Map<string, { window: ServerWindow; at: number }>()
+const serverModels = new Map<string, ServerModel & { at: number }>()
 /** The window each local model's latest turn was given, as the worker reported it. */
 const turnWindows = new Map<string, number>()
 
@@ -64,16 +71,21 @@ function serverRoot(baseUrl: string): string {
   return baseUrl.replace(/\/+$/, '').replace(/\/v1$/, '')
 }
 
-/** A GET of a local server's JSON; null for an error. `loading` waits as long as a load takes. */
+/**
+ * A local server's JSON, by a GET, or a POST of `body`; null for an error. `loading` waits as long
+ * as a load takes.
+ */
 async function getJson(
   url: string,
   apiKey: string | undefined,
-  options: { loading?: boolean } = {},
+  options: { loading?: boolean; body?: object } = {},
 ): Promise<unknown> {
   const headers: Record<string, string> = { accept: 'application/json' }
   if (apiKey) headers.authorization = `Bearer ${apiKey}`
+  if (options.body) headers['content-type'] = 'application/json'
   const res = await undiciFetch(url, {
     headers,
+    ...(options.body ? { method: 'POST', body: JSON.stringify(options.body) } : {}),
     ...(options.loading ? {} : { signal: AbortSignal.timeout(LOCAL_WINDOW_TIMEOUT_MS) }),
   })
   return res.ok ? await res.json() : null
@@ -88,6 +100,13 @@ interface LlamaCppListingEntry {
   context_window?: unknown
   /** A server that serves several models (router mode) says whether each is loaded. */
   status?: { value?: unknown }
+  /** What it reads and writes: `input_modalities` names `image` when it reads pictures. */
+  architecture?: { input_modalities?: unknown }
+}
+
+/** What a server says of a model, with whether it reads pictures only when it says so. */
+function serverModel(window: ServerWindow, images: boolean | undefined): ServerModel {
+  return { window, ...(images === undefined ? {} : { images }) }
 }
 
 function llamaCppEntryWindow(entry: LlamaCppListingEntry | undefined): number | null {
@@ -101,25 +120,34 @@ function llamaCppEntryWindow(entry: LlamaCppListingEntry | undefined): number | 
 }
 
 /**
- * llama.cpp: the window one request gets, a slot's, in `/props`. `model` picks the model on a
+ * llama.cpp: the window one request gets, a slot's, and whether it reads pictures, in `/props`. `model` picks the model on a
  * server that serves several (router mode), which loads it for the asking unless told not to
  * (`autoload=false`), as Setup does; one that serves one model leaves both unread.
  * Failing that, its model listing: a model it lists as not loaded, or a window it states there.
  */
-async function llamaCppWindow(
+async function llamaCppModel(
   baseUrl: string,
   apiKey: string | undefined,
   modelId: string,
   load: boolean,
-): Promise<ServerWindow> {
+): Promise<ServerModel> {
   const query = `model=${encodeURIComponent(modelId)}${load ? '' : '&autoload=false'}`
   // A server that fails to answer here may still list the model: its listing is asked then.
   const props = (await getJson(`${serverRoot(baseUrl)}/props?${query}`, apiKey, {
     loading: load,
-  }).catch(() => null)) as { default_generation_settings?: { n_ctx?: unknown } } | null
+  }).catch(() => null)) as {
+    default_generation_settings?: { n_ctx?: unknown }
+    modalities?: { vision?: unknown }
+  } | null
   const window = positive(props?.default_generation_settings?.n_ctx)
-  if (window) return window
-  return llamaCppListed(await getJson(listingUrl(baseUrl), apiKey), modelId)
+  const vision = props?.modalities?.vision
+  const images = typeof vision === 'boolean' ? vision : undefined
+  if (window) return serverModel(window, images)
+  const listing = await getJson(listingUrl(baseUrl), apiKey)
+  return serverModel(
+    llamaCppListed(listing, modelId),
+    images ?? listedReadsImages(listedEntry(listing, modelId)),
+  )
 }
 
 function listingUrl(baseUrl: string): string {
@@ -127,20 +155,24 @@ function listingUrl(baseUrl: string): string {
 }
 
 /**
- * multi-gufo: the window its listing states for the model, loaded or not, which is the context
- * the model is started with; so a turn knows it without loading the model. A listing that states
+ * multi-gufo: what its listing states of the model, loaded or not: what it reads, and its window,
+ * which is the context the model is started with; so a turn knows it without loading the model. A listing that states
  * none (a model listed before multi-gufo 0.4.1, or one it does not describe) is asked as
  * llama.cpp's is.
  */
-async function gufoWindow(
+async function gufoModel(
   baseUrl: string,
   apiKey: string | undefined,
   modelId: string,
   load: boolean,
-): Promise<ServerWindow> {
+): Promise<ServerModel> {
   const listing = await getJson(listingUrl(baseUrl), apiKey).catch(() => null)
-  const stated = llamaCppEntryWindow(listedEntry(listing, modelId))
-  return stated ?? (await llamaCppWindow(baseUrl, apiKey, modelId, load))
+  const entry = listedEntry(listing, modelId)
+  const images = listedReadsImages(entry)
+  const stated = llamaCppEntryWindow(entry)
+  if (stated) return serverModel(stated, images)
+  const asked = await llamaCppModel(baseUrl, apiKey, modelId, load)
+  return serverModel(asked.window, images ?? asked.images)
 }
 
 /** A listed model by its id or one of its aliases (llama-swap takes either). */
@@ -152,6 +184,12 @@ function listedEntry(body: unknown, modelId: string): LlamaCppListingEntry | und
     return aliases.some((list) => Array.isArray(list) && list.includes(modelId))
   }
   return data.find((entry) => entry?.id === modelId) ?? data.find((entry) => entry && named(entry))
+}
+
+/** Whether a listed model reads pictures; undefined when its entry does not say what it reads. */
+function listedReadsImages(entry: LlamaCppListingEntry | undefined): boolean | undefined {
+  const reads = entry?.architecture?.input_modalities
+  return Array.isArray(reads) ? reads.includes('image') : undefined
 }
 
 /** What llama.cpp's model listing says of a model: not loaded yet, or a window stated there. */
@@ -170,6 +208,7 @@ function llamaCppListed(body: unknown, modelId: string): ServerWindow {
 
 interface LmStudioModel {
   key?: string
+  capabilities?: { vision?: unknown }
   loaded_instances?: Array<{ id?: string; config?: { context_length?: unknown } }>
 }
 
@@ -177,17 +216,22 @@ interface LmStudioModel {
  * LM Studio: the context length an instance of the model is loaded with; a model it lists with no
  * instance is not loaded yet (LM Studio loads it for the first request that names it).
  */
-function lmStudioWindow(body: unknown, modelId: string): ServerWindow {
+function lmStudioModel(body: unknown, modelId: string): ServerModel {
   const models = (body as { models?: LmStudioModel[] } | null)?.models
-  if (!Array.isArray(models)) return null
+  if (!Array.isArray(models)) return { window: null }
+  const said = (model: LmStudioModel, window: ServerWindow) => {
+    const vision = model.capabilities?.vision
+    return serverModel(window, typeof vision === 'boolean' ? vision : undefined)
+  }
   for (const model of models) {
     const instances = model?.loaded_instances ?? []
     const instance =
       instances.find((candidate) => candidate?.id === modelId) ??
       (model?.key === modelId ? instances[0] : undefined)
-    if (instance) return positive(instance.config?.context_length)
+    if (instance) return said(model, positive(instance.config?.context_length))
   }
-  return models.some((model) => model?.key === modelId) ? 'not loaded' : null
+  const listed = models.find((model) => model?.key === modelId)
+  return listed ? said(listed, 'not loaded') : { window: null }
 }
 
 /** An Ollama name with its tag: `qwen3` is `qwen3:latest`. */
@@ -211,6 +255,19 @@ function ollamaWindow(body: unknown, modelId: string): ServerWindow {
       (model?.model && ollamaTagged(model.model) === wanted),
   )
   return running ? positive(running.context_length) : 'not loaded'
+}
+
+/** Ollama: whether a model reads pictures, loaded or not; undefined when it does not say. */
+async function ollamaReadsImages(
+  baseUrl: string,
+  apiKey: string | undefined,
+  modelId: string,
+): Promise<boolean | undefined> {
+  const body = { model: modelId }
+  const said = (await getJson(`${serverRoot(baseUrl)}/api/show`, apiKey, { body }).catch(
+    () => null,
+  )) as { capabilities?: unknown } | null
+  return Array.isArray(said?.capabilities) ? said.capabilities.includes('vision') : undefined
 }
 
 /**
@@ -239,55 +296,60 @@ async function loadAsARequestWould(
 }
 
 /**
- * Ask a local server what window it loaded a model with. With `load` (a turn about to send the
- * model its first request), a model it has not loaded yet is loaded first, as that request would
- * have it, and the window it got is read then.
+ * Ask a local server what window it loaded a model with and whether the model reads pictures.
+ * With `load` (a turn about to send the model its first request), a model it has not loaded yet
+ * is loaded first, as that request would have it, and the window it got is read then.
  */
-async function askServerWindow(
+async function askServer(
   source: LocalWindowSource,
   baseUrl: string,
   apiKey: string | undefined,
   modelId: string,
   options: { load?: boolean } = {},
-): Promise<ServerWindow> {
+): Promise<ServerModel> {
   const load = options.load === true
   try {
-    if (source === 'llamacpp') return await llamaCppWindow(baseUrl, apiKey, modelId, load)
-    if (source === 'multi-gufo') return await gufoWindow(baseUrl, apiKey, modelId, load)
-    const read = async () =>
-      source === 'lmstudio'
-        ? lmStudioWindow(await getJson(`${serverRoot(baseUrl)}/api/v1/models`, apiKey), modelId)
-        : ollamaWindow(await getJson(`${serverRoot(baseUrl)}/api/ps`, apiKey), modelId)
+    if (source === 'llamacpp') return await llamaCppModel(baseUrl, apiKey, modelId, load)
+    if (source === 'multi-gufo') return await gufoModel(baseUrl, apiKey, modelId, load)
+    const read = async (): Promise<ServerModel> => {
+      if (source === 'lmstudio')
+        return lmStudioModel(await getJson(`${serverRoot(baseUrl)}/api/v1/models`, apiKey), modelId)
+      const [running, images] = await Promise.all([
+        getJson(`${serverRoot(baseUrl)}/api/ps`, apiKey),
+        ollamaReadsImages(baseUrl, apiKey, modelId),
+      ])
+      return serverModel(ollamaWindow(running, modelId), images)
+    }
     const said = await read()
-    if (said !== 'not loaded' || !load) return said
+    if (said.window !== 'not loaded' || !load) return said
     await loadAsARequestWould(baseUrl, apiKey, modelId)
     return await read()
   } catch {
-    return null
+    return { window: null }
   }
 }
 
 /**
- * The window a local server reports for a model. A turn asks every time (`fresh`); the daemon's
- * Accounts and apps page reuses an answer for a while, and a silence for less.
+ * What a local server says of a model. A turn asks every time (`fresh`); the daemon's Accounts and
+ * apps page reuses an answer for a while, and a silence for less.
  */
-export async function serverContextWindow(
+export async function localServerModel(
   providerName: string,
   modelId: string,
   env: Readonly<Record<string, string | undefined>>,
   options: { fresh?: boolean } = {},
-): Promise<ServerWindow> {
+): Promise<ServerModel> {
   const source = findProvider(providerName)?.local?.window
   const baseUrl =
     providerEndpoint(providerName, env) ?? findProvider(providerName)?.endpoint?.fallback
-  if (!source || !baseUrl) return null
+  if (!source || !baseUrl) return { window: null }
   const key = `${providerName}:${modelId}`
-  const hit = serverWindows.get(key)
+  const hit = serverModels.get(key)
   const ttl = typeof hit?.window === 'number' ? LOCAL_WINDOW_TTL_MS : LOCAL_WINDOW_MISS_TTL_MS
-  if (!options.fresh && hit && Date.now() - hit.at < ttl) return hit.window
-  const window = await askServerWindow(source, baseUrl, providerApiKey(providerName, env), modelId)
-  serverWindows.set(key, { window, at: Date.now() })
-  return window
+  if (!options.fresh && hit && Date.now() - hit.at < ttl) return hit
+  const said = await askServer(source, baseUrl, providerApiKey(providerName, env), modelId)
+  serverModels.set(key, { ...said, at: Date.now() })
+  return said
 }
 
 /**
@@ -318,7 +380,7 @@ export function turnContextWindow(model: string, setting: number | null): number
     return null
   }
   if (findProvider(providerName)?.local) {
-    const server = serverWindows.get(model)?.window
+    const server = serverModels.get(model)?.window
     return turnWindows.get(model) ?? (typeof server === 'number' ? server : null) ?? setting
   }
   return catalogContextWindow(model) ?? setting
@@ -354,13 +416,15 @@ function unknownWindowError(
 /**
  * A model Pi's catalog lacks, sent to an OpenAI-compatible endpoint. Its reply may use whatever
  * the window leaves (Pi fits each reply's limit into it). `window` is null only for the provider
- * test, whose one short request does not depend on it.
+ * test, whose one short request does not depend on it. `images`: it reads pictures; Pi leaves them
+ * out of what a model gets that is not known to.
  */
 function endpointModel(
   providerName: string,
   modelId: string,
   baseUrl: string,
   window: number | null,
+  images = false,
 ): Model<Api> {
   return {
     id: modelId,
@@ -369,7 +433,7 @@ function endpointModel(
     provider: piProviderName(providerName),
     baseUrl,
     reasoning: false,
-    input: ['text'],
+    input: images ? ['text', 'image'] : ['text'],
     cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
     // 0 is Pi's unknown: it then keeps the request's own reply limit.
     contextWindow: window ?? 0,
@@ -470,12 +534,12 @@ async function resolveModel(
   const provider = findProvider(providerName)
   const baseUrl = endpoint ?? provider?.endpoint?.fallback
   if (provider?.local) {
-    // A local server's model is not in Pi's catalog: the server says the window it loaded the
-    // model with, or the value set by hand does.
-    const said =
+    // A local server's model is not in Pi's catalog: the server says whether it reads pictures and
+    // the window it loaded the model with, or the value set by hand does.
+    const { window: said, images }: ServerModel =
       needsWindow && baseUrl
-        ? await askServerWindow(provider.local.window, baseUrl, apiKey, modelId, options)
-        : null
+        ? await askServer(provider.local.window, baseUrl, apiKey, modelId, options)
+        : { window: null }
     const window = (typeof said === 'number' ? said : null) ?? spec.contextWindow ?? null
     if (!window && needsWindow) {
       throw unknownWindowError(providerName, modelId, {
@@ -483,7 +547,7 @@ async function resolveModel(
         loadAsked: options.load === true,
       })
     }
-    const model = endpointModel(providerName, modelId, baseUrl ?? '', window)
+    const model = endpointModel(providerName, modelId, baseUrl ?? '', window, images)
     // Pi refuses a registered window of 0: the provider test's model, whose window is unknown,
     // goes to the provider's address unregistered.
     const models = [...(local.get(piName) ?? []), ...(window ? [model] : [])]

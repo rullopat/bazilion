@@ -8,8 +8,8 @@ import { compactionFor } from '../../src/runtime/pi/compaction.ts'
 import {
   createPiModel,
   createPiModels,
+  localServerModel,
   rememberLocalModelWindow,
-  serverContextWindow,
   testProviderModel,
   turnContextWindow,
 } from '../../src/runtime/providers/pi-runtime.ts'
@@ -251,7 +251,9 @@ test('llama.cpp says the window one request gets in /props, for the model asked'
   expect(model.contextWindow).toBe(1_048_576)
   expect(asked).toEqual(['/props?model=Big-Model'])
   // Setup asks a server of several models not to load one for the asking.
-  expect(await serverContextWindow('llamacpp', 'Big-Model', env, { fresh: true })).toBe(1_048_576)
+  expect((await localServerModel('llamacpp', 'Big-Model', env, { fresh: true })).window).toBe(
+    1_048_576,
+  )
   expect(asked.at(-1)).toBe('/props?model=Big-Model&autoload=false')
 })
 
@@ -274,7 +276,9 @@ test('a llama.cpp server of several models loads the one a turn needs; the page 
     return new Response('not found', { status: 404 })
   })
   const env = { LLAMACPP_URL: `${mock?.url}/v1` }
-  expect(await serverContextWindow('llamacpp', 'coder', env, { fresh: true })).toBe('not loaded')
+  expect((await localServerModel('llamacpp', 'coder', env, { fresh: true })).window).toBe(
+    'not loaded',
+  )
   expect(loaded).toBe(false)
   const { model } = await createPiModel({ providerName: 'llamacpp', modelId: 'coder', env })
   expect(loaded).toBe(true)
@@ -317,7 +321,9 @@ test('multi-gufo says each model’s window in its listing, loaded or not, by id
     ['qwen4-35b-1m', 1_048_576],
     ['chat-1m', 1_048_576],
   ] as const) {
-    expect(await serverContextWindow('multi-gufo', modelId, env, { fresh: true })).toBe(window)
+    expect((await localServerModel('multi-gufo', modelId, env, { fresh: true })).window).toBe(
+      window,
+    )
     // A turn knows it without loading the model.
     const { model } = await createPiModel({ providerName: 'multi-gufo', modelId, env })
     expect(model.contextWindow).toBe(window)
@@ -423,7 +429,9 @@ test.each([
     })
     const env = { [setting]: `${mock?.url}/v1` }
     // Setup loads nothing: it says the window comes once a turn loads the model.
-    expect(await serverContextWindow(provider, 'gemma', env, { fresh: true })).toBe('not loaded')
+    expect((await localServerModel(provider, 'gemma', env, { fresh: true })).window).toBe(
+      'not loaded',
+    )
     expect(requests).toEqual([])
     const { model } = await createPiModel({ providerName: provider, modelId: 'gemma', env })
     expect(model.contextWindow).toBe(8_192)
@@ -449,6 +457,91 @@ test('Ollama says the window of a running model, with or without its tag', async
   await expect(createPiModel({ providerName: 'ollama', modelId: 'llama4', env })).rejects.toThrow(
     /Ollama did not load llama4 when asked, so it did not say its context window/,
   )
+})
+
+/** A server of each kind that has loaded `m` and says of it what `images` says; or nothing. */
+const readers = {
+  'multi-gufo': (images?: boolean) => ({
+    '/v1/models': {
+      data: [
+        {
+          id: 'm',
+          context_window: 65_536,
+          ...(images === undefined
+            ? {}
+            : { architecture: { input_modalities: images ? ['text', 'image'] : ['text'] } }),
+        },
+      ],
+    },
+  }),
+  llamacpp: (images?: boolean) => ({
+    '/props': {
+      default_generation_settings: { n_ctx: 65_536 },
+      ...(images === undefined ? {} : { modalities: { vision: images } }),
+    },
+  }),
+  lmstudio: (images?: boolean) => ({
+    '/api/v1/models': {
+      models: [
+        {
+          key: 'm',
+          loaded_instances: [{ id: 'm', config: { context_length: 65_536 } }],
+          ...(images === undefined ? {} : { capabilities: { vision: images } }),
+        },
+      ],
+    },
+  }),
+  ollama: (images?: boolean) => ({
+    '/api/ps': { models: [{ name: 'm:latest', context_length: 65_536 }] },
+    ...(images === undefined
+      ? {}
+      : { '/api/show': { capabilities: images ? ['completion', 'vision'] : ['completion'] } }),
+  }),
+}
+
+test.each([
+  ['multi-gufo', 'MULTI_GUFO_URL'],
+  ['llamacpp', 'LLAMACPP_URL'],
+  ['lmstudio', 'LMSTUDIO_URL'],
+  ['ollama', 'OLLAMA_URL'],
+] as const)(
+  '%s says whether a model reads pictures; one it does not say reads text',
+  async (provider, setting) => {
+    let says: Record<string, unknown> = {}
+    mock = await startMockServer(async (request) => {
+      const path = new URL(request.url).pathname
+      if (path === '/api/show')
+        expect([request.method, await request.json()]).toEqual(['POST', { model: 'm' }])
+      return path in says ? Response.json(says[path]) : new Response('not found', { status: 404 })
+    })
+    const env = { [setting]: `${mock.url}/v1` }
+    for (const images of [true, false, undefined]) {
+      says = readers[provider](images)
+      const said = await localServerModel(provider, 'm', env, { fresh: true })
+      expect(said).toMatchObject({ window: 65_536 })
+      expect(said.images).toBe(images)
+      const { model } = await createPiModel({ providerName: provider, modelId: 'm', env })
+      expect(model.contextWindow).toBe(65_536)
+      expect(model.input).toEqual(images ? ['text', 'image'] : ['text'])
+    }
+  },
+)
+
+test('a llama.cpp listing says what a model not loaded yet reads', async () => {
+  await serverListing('/v1/models', {
+    data: [
+      {
+        id: 'm',
+        status: { value: 'unloaded' },
+        architecture: { input_modalities: ['text', 'image'], output_modalities: ['text'] },
+      },
+    ],
+  })
+  const env = { LLAMACPP_URL: `${mock?.url}/v1` }
+  expect(await localServerModel('llamacpp', 'm', env, { fresh: true })).toMatchObject({
+    window: 'not loaded',
+    images: true,
+  })
 })
 
 test('what the server says wins over the window set by hand', async () => {
@@ -492,7 +585,7 @@ test('the daemon shows the window a turn had, else the server’s or the one set
   expect(turnContextWindow('lmstudio:nothing-known', 20_000)).toBe(20_000)
 
   await serverListing('/v1/models', { data: [{ id: 'asked-model', meta: { n_ctx: 49_152 } }] })
-  await serverContextWindow('llamacpp', 'asked-model', { LLAMACPP_URL: `${mock?.url}/v1` })
+  await localServerModel('llamacpp', 'asked-model', { LLAMACPP_URL: `${mock?.url}/v1` })
   expect(turnContextWindow('llamacpp:asked-model', 8_192)).toBe(49_152)
 
   rememberLocalModelWindow('lmstudio:remembered-model', 131_072)

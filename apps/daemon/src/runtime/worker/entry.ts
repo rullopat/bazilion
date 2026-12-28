@@ -19,6 +19,7 @@ import {
 import { TAKE_OVER_MESSAGE, takeOverNote, tooFull } from '../pi/fallback.ts'
 import { conversationHistory, latestPart } from '../pi/history.ts'
 import { type BazilionSessionHandle, createBazilionSession } from '../pi/session.ts'
+import { readsNoPictures } from '../pi/unread-pictures.ts'
 import type { BashApprovalHost } from '../shell/approval.ts'
 import { workerFailureMessage } from './cancellation.ts'
 import { createProcessIpcClient, type WorkerIpcCall } from './ipc-client.ts'
@@ -379,6 +380,8 @@ async function main(): Promise<void> {
 
   try {
     const { text, images } = promptOf(input, handle.redactionSecrets)
+    const textOnly = images && readsNoPictures(session.model)
+    if (textOnly) events.send({ type: 'pictures_unread', model: textOnly })
     await session.prompt(text, images ? { images } : undefined)
     await session.agent.waitForIdle()
     // A reply refused for good is answered by the fallback model, once in a turn (BAZ-128).

@@ -199,16 +199,25 @@ jobs:
     timeout-minutes: 30
     steps: *installer-steps
 
-  # A run cannot start itself again, so another workflow does, once this one is over.
+  # A run cannot start itself again, so another workflow does, once this one is over. Here a job no
+  # Mac took does not read as `cancelled`, as it does once the run is over: any that did not succeed
+  # is handed on, and mac-again.yml sees why.
   mac-again:
     name: Ask again for a Mac
     needs: [unit-mac, browser-mac, installer-mac]
-    if: always() && contains(needs.*.result, 'cancelled')
+    if: >-
+      always() && github.event_name == 'workflow_dispatch' &&
+      (needs.unit-mac.result != 'success' || needs.installer-mac.result != 'success' ||
+      !contains(fromJSON('["success", "skipped"]'), needs.browser-mac.result))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       actions: write
     steps:
+      - name: Say how the Mac jobs ended
+        run: echo "$RESULTS"
+        env:
+          RESULTS: ${{ join(needs.*.result, ', ') }}
       - name: Start mac-again.yml for this run
         run: gh workflow run mac-again.yml --repo "$GITHUB_REPOSITORY" -f run="$GITHUB_RUN_ID"
         env:

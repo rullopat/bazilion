@@ -48,15 +48,17 @@ export const FIXTURE_WINDOW = 32_768
 /**
  * LM Studio's two model listings for a stand-in server: the OpenAI one (`/v1/models`) and its
  * own (`/api/v1/models`), which says the window each loaded model has (none when `window` is
- * null); and Ollama's running models (`/api/ps`), so that a stand-in can be Ollama too. Null for
- * any other request.
+ * null); and Ollama's running models (`/api/ps`) and what a model can do (`/api/show`), so that
+ * a stand-in can be Ollama too. Null for any other request.
  */
 export function lmStudioListing(
   request: IncomingMessage,
   models: ReadonlyArray<{ id: string; window: number | null }>,
 ): string | null {
-  if (request.method !== 'GET') return null
   const path = new URL(request.url ?? '/', 'http://localhost').pathname
+  // Ollama's word on what a model can do is asked for with a POST.
+  if (path === '/api/show') return JSON.stringify({ capabilities: ['completion', 'tools'] })
+  if (request.method !== 'GET') return null
   if (path === '/v1/models') {
     return JSON.stringify({
       object: 'list',

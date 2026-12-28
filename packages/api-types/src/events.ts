@@ -49,6 +49,12 @@ export function fallbackLine(failure: ReplyFailure, to: ReplyModel): string {
   return `${said}${/[.!?]$/.test(said) ? '' : '.'} ${who}${which} answers instead.`
 }
 
+/** That a model was not given the pictures of a message, on one line. */
+export function picturesUnreadLine(model: ReplyModel): string {
+  const who = [model.provider, model.model ? `(${model.model})` : ''].filter(Boolean).join(' ')
+  return `${who || 'The model'} reads text only, as far as Bazilion knows: it got this message without its pictures.`
+}
+
 export interface ToolCall {
   id: string
   name: string
@@ -94,6 +100,8 @@ export interface ProviderMessage {
   takenOverBy?: ReplyModel
   /** for role='assistant': written by the fallback model, not the Agent's own (BAZ-128). */
   writtenBy?: ReplyModel
+  /** for role='user': the model that was not given its pictures, since it reads text only. */
+  picturesUnread?: ReplyModel
   /** for role='user': the files the owner sent with it (BAZ-129). */
   files?: SentFile[]
   /** for role='assistant': the Agent's files its text names, by the words that name them (BAZ-129). */
@@ -244,6 +252,8 @@ export type SessionEvent =
    * (BAZ-128): what follows in the turn is the fallback's.
    */
   | { type: 'fallback'; failure: ReplyFailure; to: ReplyModel }
+  /** The message has pictures its model is not given, since it reads text only. */
+  | { type: 'pictures_unread'; model: ReplyModel }
   /**
    * The conversation neared the model's window, or a reply was cut short by it: older messages
    * are being summarized (`running`), then were (`done`), or could not be (`failed`).

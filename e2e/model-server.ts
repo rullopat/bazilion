@@ -137,6 +137,7 @@ export async function startModelServer(
               ? {
                   models: models.map((id) => ({
                     key: id,
+                    capabilities: { vision: false },
                     loaded_instances: [{ id, config: { context_length: WINDOW } }],
                   })),
                 }

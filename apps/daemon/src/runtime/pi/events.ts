@@ -47,6 +47,7 @@ import { providerNameFromPi } from '../../core/providers.ts'
 import { namedInText, sentFiles } from '../agent-files.ts'
 import { redactExactValues } from '../worker/runtime.ts'
 import { byFallback, replyModel } from './fallback.ts'
+import { picturesUnread } from './unread-pictures.ts'
 
 /** Live output is a bounded tail; the final tool result carries the complete (truncated) output. */
 const PROGRESS_TAIL_CHARS = 8 * 1024
@@ -385,11 +386,13 @@ export function piMessagesToProviderView(
           const found = files?.(file.path)
           return found ? { ...file, byteLength: found.byteLength } : file
         })
+        const unread = picturesUnread(m)
         out.push({
           role: 'user',
           content: sent.content,
           ...writtenAt(m),
           ...(images.length > 0 ? { images } : {}),
+          ...(unread ? { picturesUnread: unread } : {}),
           ...(attached.length > 0 ? { files: attached } : {}),
         })
         break

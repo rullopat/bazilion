@@ -53,6 +53,48 @@ test('a reply the provider refused says who did not reply, why and what to do, l
   }
 })
 
+test('a picture sent to a model that reads text only is said not to have reached it', async () => {
+  type Listed = { selectedId: string | null }
+  const before = (await instance.api<Listed>(`/api/agents/${ids.quill}/conversations`)).selectedId
+  if (!before) throw new Error('Quill has a conversation in the demo')
+  try {
+    await instance.api(`/api/agents/${ids.quill}/conversations`, { method: 'POST', body: {} })
+    for (const dark of [false, true]) {
+      const session = await open({ dark })
+      await session.go(`/?agent=${ids.quill}&panel=none`)
+      const page = session.page
+      const log = page.getByRole('log', { name: 'Conversation with Quill' })
+      // Sent in the light page and seen as it ends; the dark one opens the conversation saved.
+      if (!dark) {
+        await page.locator('input[type=file]').setInputFiles({
+          name: 'cover.png',
+          mimeType: 'image/png',
+          buffer: Buffer.from(
+            'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+            'base64',
+          ),
+        })
+        const composer = page.getByPlaceholder('Message Quill')
+        await composer.fill('What do you think of this cover?')
+        await composer.press('Enter')
+      }
+      const said = log.getByText(
+        `LM Studio (${DEMO_MODEL}) reads text only, as far as Bazilion knows: it got this message without its pictures.`,
+      )
+      await pw(said).toBeVisible({ timeout: 60_000 })
+      await pw(log).toHaveAttribute('aria-busy', 'false', { timeout: 60_000 })
+      await pw(said).toHaveCount(1)
+      const label = `${dark ? 'dark ' : ''}a picture its model was not given`
+      expect(await accessibilityProblems(page, label)).toEqual([])
+      expect(session.problems).toEqual([])
+    }
+  } finally {
+    await instance.api(`/api/agents/${ids.quill}/conversations/${before}/select`, {
+      method: 'POST',
+    })
+  }
+})
+
 test('a refused reply is answered by the fallback, and the conversation says so', async () => {
   const fallback = 'paper-writer-8b'
   type Listed = { selectedId: string | null }
