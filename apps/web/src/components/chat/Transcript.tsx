@@ -1,13 +1,14 @@
-import type {
-  CommandApproval,
-  CommandApprovalDecisionRequest,
-  CompactionMark,
-  EarlierPart,
-  Message,
-  ProviderMessage,
-  ReplyFailure,
-  ReplyModel,
-  ToolResultImage,
+import {
+  type CommandApproval,
+  type CommandApprovalDecisionRequest,
+  type CompactionMark,
+  type EarlierPart,
+  type Message,
+  type ProviderMessage,
+  picturesUnreadLine,
+  type ReplyFailure,
+  type ReplyModel,
+  type ToolResultImage,
 } from '@bazilion/api-types'
 import { Link, useRouter } from '@tanstack/react-router'
 import { RefreshCw } from 'lucide-react'
@@ -621,6 +622,10 @@ function MessageBubble({
       )
     case 'fallback':
       return <FallbackNote failure={entry.failure} to={entry.to} />
+    case 'pictures_unread':
+      return (
+        <p className="my-2 px-1 text-[0.85em] text-warning">{picturesUnreadLine(entry.model)}</p>
+      )
     case 'error':
       return (
         <div className="my-3 rounded-r-sm border-l-[3px] border-danger bg-danger/10 px-3 py-1 text-[0.92em] text-danger">

@@ -22,6 +22,7 @@ jobs:
     permissions:
       contents: write       # create the "Version Packages" PR commits + tags
       pull-requests: write  # open/update the version PR
+      actions: write        # start CI on the version PR
       id-token: write       # OIDC: npm's trusted publisher signs in with it, and provenance
     steps:
       - name: Checkout
@@ -74,6 +75,14 @@ jobs:
           # token granted above — every published version gets a verifiable
           # "Built and signed on GitHub Actions" badge on npmjs.com.
           NPM_CONFIG_PROVENANCE: 'true'
+
+      # GitHub starts no workflow for a pull request a workflow opened, so CI is asked for here, on what
+      # is about to be published: with macOS's unit tests and installer, which pull requests leave out.
+      - name: Start CI on the version PR
+        if: steps.changesets.outputs.hasChangesets == 'true'
+        run: gh workflow run ci.yml --ref changeset-release/main
+        env:
+          GH_TOKEN: ${{ github.token }}
 
       # `changeset publish` creates the `bazilion@x.y.z` tag locally. With GitHub Releases
       # disabled, changesets/action does not push it, so push it here; otherwise the tag only

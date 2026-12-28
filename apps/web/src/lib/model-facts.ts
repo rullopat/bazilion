@@ -36,16 +36,27 @@ export function aliasLine(model: string): string {
   return `Now ${model}. Follows whichever model the server gives this name.`
 }
 
+/** Whether a model reads pictures; null when nothing says it. */
+function seesLine(model: Pick<CatalogModel, 'images'>): string | null {
+  if (model.images === undefined) return null
+  return model.images ? 'sees images' : 'text only'
+}
+
 /** What a model can do, in one line. A model the catalog does not know has nothing to say. */
 export function factsLine(model: CatalogModel, connect: Connect): string {
   if (model.notListed) return 'No longer listed by the server'
   const context = formatContext(model.contextWindow)
   if (!model.name && !context) {
-    return connect === 'local' ? 'Loaded on the server' : 'Not in the bundled catalog'
+    return [
+      connect === 'local' ? 'Loaded on the server' : 'Not in the bundled catalog',
+      seesLine(model),
+    ]
+      .filter(Boolean)
+      .join(' · ')
   }
   return [
     context ? `${context} context` : null,
-    model.images ? 'sees images' : 'text only',
+    seesLine(model),
     model.reasoning ? 'reasoning' : null,
   ]
     .filter(Boolean)
@@ -92,8 +103,8 @@ export function menuFacts(
   },
 ): string {
   const context = formatContext(model.window?.tokens ?? model.contextWindow)
-  if (!context) return model.providerConnect === 'local' ? 'on this computer' : ''
-  return `${context} · ${model.images ? 'sees images' : 'text only'}`
+  const place = model.providerConnect === 'local' ? 'on this computer' : null
+  return [context ?? place, seesLine(model)].filter(Boolean).join(' · ')
 }
 
 export interface MenuGroup {

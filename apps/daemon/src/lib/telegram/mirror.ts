@@ -18,6 +18,7 @@
 import {
   type ChatFrame,
   fallbackLine,
+  picturesUnreadLine,
   type TelegramMirrorMode,
   type ToolResultImage,
 } from '@bazilion/api-types'
@@ -424,6 +425,8 @@ function renderFrame(frame: ChatFrame, mode: TelegramMirrorMode): string | null 
     case 'fallback':
       // The same note the conversation shows, on one line (BAZ-128).
       return `↪️ ${fallbackLine(ev.failure, ev.to)}`
+    case 'pictures_unread':
+      return `⚠️ ${picturesUnreadLine(ev.model)}`
     case 'tool_call':
       return mode === 'verbose' ? `🔧 ${ev.name}(${truncateArgs(ev.arguments)})` : null
     case 'tool_result':

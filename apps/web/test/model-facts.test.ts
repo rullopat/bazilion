@@ -94,9 +94,15 @@ test('sizes and prices are written the way people say them', () => {
 test('a model says what it can do and what it costs; one the catalog does not know says so', () => {
   expect(factsLine(fable, 'fields')).toBe('1M context · sees images · reasoning')
   expect(
-    factsLine(model('codestral', { name: 'Codestral', contextWindow: 256_000 }), 'fields'),
+    factsLine(
+      model('codestral', { name: 'Codestral', contextWindow: 256_000, images: false }),
+      'fields',
+    ),
   ).toBe('256k context · text only')
   expect(factsLine(model('qwen3:30b'), 'local')).toBe('Loaded on the server')
+  expect(factsLine(model('qwen4', { contextWindow: 524_288, images: true }), 'local')).toBe(
+    '524k context · sees images',
+  )
   expect(factsLine(model('brand-new'), 'fields')).toBe('Not in the bundled catalog')
 
   expect(priceLine(fable, 'fields')).toBe('$8 in · $40 out')
@@ -244,7 +250,10 @@ test('a model menu names models by provider, with the two facts that matter when
     contextWindow: 1_000_000,
     images: true,
   })
-  const textOnly = entry('anthropic:claude-text', 'Anthropic', { contextWindow: 272_000 })
+  const textOnly = entry('anthropic:claude-text', 'Anthropic', {
+    contextWindow: 272_000,
+    images: false,
+  })
   const local = entry('ollama:llama3.3', 'Ollama', {
     providerConnect: 'local',
     providerState: 'failing',
@@ -253,6 +262,8 @@ test('a model menu names models by provider, with the two facts that matter when
   expect(menuFacts(claude)).toBe('1M · sees images')
   expect(menuFacts(textOnly)).toBe('272k · text only')
   expect(menuFacts(local)).toBe('on this computer')
+  // A local server that says what it reads has it said, before its window is known too.
+  expect(menuFacts({ ...local, images: true })).toBe('on this computer · sees images')
   // Nothing is known about it: better no facts than made-up ones.
   expect(menuFacts(unknown)).toBe('')
 

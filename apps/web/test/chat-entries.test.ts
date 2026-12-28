@@ -255,6 +255,20 @@ test('the fallback that took a refused reply over, and what it wrote, the same s
   expect(next.at(-1)).not.toHaveProperty('by')
 })
 
+test('pictures a text-only model was not given are said under the message, live and saved', () => {
+  const model = { provider: 'Ollama', model: 'qwen3' }
+  const images = [{ data: 'AAAA', mimeType: 'image/png' }]
+  const saved = projectMessages([
+    { role: 'user', content: 'What is this?', images, picturesUnread: model },
+  ])
+  const live = applyEvent([{ type: 'user', content: 'What is this?', images }], {
+    type: 'pictures_unread',
+    model,
+  })
+  expect(live).toEqual(saved)
+  expect(saved.at(-1)).toEqual({ type: 'pictures_unread', model })
+})
+
 test('when the fallback fails at once, one block says both failures, saved and live', () => {
   const fallbackFailure = {
     provider: 'Fireworks AI',

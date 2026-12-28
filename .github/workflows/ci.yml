@@ -1,12 +1,22 @@
 name: CI
 
-# Runs on every pull request to main, which merges once it is green, and when asked for a branch
-# without one: `gh workflow run ci.yml --ref <branch>`. Each check is a job of its own, named for
-# what it checks and on which system, and all of them run side by side.
+# Runs on every pull request to main, which merges once it is green, and when asked for a branch:
+# `gh workflow run ci.yml --ref <branch>`. Each check is a job of its own, named for what it checks
+# and on which system, and all of them run side by side; the long ones are split into parts.
+#
+# macOS is left out of pull requests, because GitHub often has no Mac to give. Its unit tests and
+# its installer run when a run is asked for, which the Release workflow does for the version pull
+# request: once before each release. Its browser tests, the same web UI in the same Chrome as on
+# Linux, run only with `-f browser_mac=true`. mac-again.yml asks again for a Mac GitHub did not have.
 on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      browser_mac:
+        description: Run the browser tests on macOS too
+        type: boolean
+        default: false
 
 # A new push to the same pull request, or a new run of the same branch, cancels the older run.
 concurrency:
@@ -41,37 +51,48 @@ jobs:
   # Vitest across the tree: the daemon, the CLI, the web UI's server and the scripts. On Windows,
   # in beta from 0.95.0, GitHub's runner is the only Windows a change is tried on.
   unit:
-    name: Unit tests (${{ matrix.system }})
+    name: Unit tests (${{ matrix.system }}${{ matrix.part && format(', {0} of 2', matrix.part) }})
     strategy:
       fail-fast: false
       matrix:
         include:
           - { system: Linux, runner: ubuntu-latest }
-          - { system: macOS, runner: macos-latest }
-          - { system: Windows, runner: windows-latest }
+          - { system: Windows, runner: windows-latest, part: 1 }
+          - { system: Windows, runner: windows-latest, part: 2 }
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
-    steps:
+    steps: &unit-steps
       - name: Get the code
         uses: actions/checkout@v6
       - name: Set up Node.js, pnpm and the dependencies
         uses: ./.github/actions/setup
-      - name: Run the unit tests
-        run: pnpm test
+      - name: Run the unit tests that drive a real browser, one at a time
+        if: matrix.part != 2
+        run: pnpm test:live
+      - name: Run the other unit tests
+        run: pnpm test:rest ${{ matrix.part && format('--shard={0}/2', matrix.part) }}
+
+  # In one part: a second would need a second Mac.
+  unit-mac:
+    name: Unit tests (macOS)
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps: *unit-steps
 
   # The runner's Google Chrome drives the built web UI against a stand-in model server. On Linux
   # its pictures are also compared with the references in e2e/pictures/ (fonts render per system).
   browser:
-    name: Browser tests (${{ matrix.system }})
+    name: Browser tests (Linux, ${{ matrix.part }} of 4)
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { system: Linux, runner: ubuntu-latest }
-          - { system: macOS, runner: macos-latest }
-    runs-on: ${{ matrix.runner }}
+        part: [1, 2, 3, 4]
+    runs-on: ubuntu-latest
     timeout-minutes: 30
-    steps:
+    env:
+      PART: ${{ matrix.part }}/4
+    steps: &browser-steps
       - name: Get the code
         uses: actions/checkout@v6
       - name: Set up Node.js, pnpm and the dependencies
@@ -79,7 +100,7 @@ jobs:
       - name: Build the web UI and the CLI
         run: pnpm build
       - name: Run the browser tests
-        run: pnpm test:e2e
+        run: pnpm test:e2e --shard="$PART"
       # The pictures that differ, with their references and the difference marked in red;
       # `pnpm pictures:accept` takes them as the new references when the change is meant.
       - name: Keep the pictures that differ
@@ -89,6 +110,19 @@ jobs:
           name: pictures
           path: e2e/pictures-out/
           if-no-files-found: ignore
+
+  browser-mac:
+    name: Browser tests (macOS, ${{ matrix.part }} of 2)
+    if: github.event_name == 'workflow_dispatch' && inputs.browser_mac
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2]
+    runs-on: macos-latest
+    timeout-minutes: 30
+    env:
+      PART: ${{ matrix.part }}/2
+    steps: *browser-steps
 
   docker:
     name: Docker sandbox (Linux)
@@ -138,11 +172,10 @@ jobs:
       matrix:
         include:
           - { system: Linux, runner: ubuntu-latest }
-          - { system: macOS, runner: macos-latest }
           - { system: Windows, runner: windows-latest }
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
-    steps:
+    steps: &installer-steps
       - name: Get the code
         uses: actions/checkout@v6
       - name: Set up Node.js, pnpm and the dependencies
@@ -158,3 +191,34 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: ./scripts/install-check.ps1 (Get-Item "$env:RUNNER_TEMP/bazilion-*.tgz").FullName
+
+  installer-mac:
+    name: Installer (macOS)
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps: *installer-steps
+
+  # A run cannot start itself again, so another workflow does, once this one is over. Here a job no
+  # Mac took does not read as `cancelled`, as it does once the run is over: any that did not succeed
+  # is handed on, and mac-again.yml sees why.
+  mac-again:
+    name: Ask again for a Mac
+    needs: [unit-mac, browser-mac, installer-mac]
+    if: >-
+      always() && github.event_name == 'workflow_dispatch' &&
+      (needs.unit-mac.result != 'success' || needs.installer-mac.result != 'success' ||
+      !contains(fromJSON('["success", "skipped"]'), needs.browser-mac.result))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Say how the Mac jobs ended
+        run: echo "$RESULTS"
+        env:
+          RESULTS: ${{ join(needs.*.result, ', ') }}
+      - name: Start mac-again.yml for this run
+        run: gh workflow run mac-again.yml --repo "$GITHUB_REPOSITORY" -f run="$GITHUB_RUN_ID"
+        env:
+          GH_TOKEN: ${{ github.token }}

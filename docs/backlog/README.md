@@ -170,3 +170,4 @@ the Agent2Agent protocol (BAZ-150).
 | [BAZ-151](done/BAZ-151-requests-between-agents.md) | Requests between Agents: a state, a conversation of their own, files, a cancel | 0.99.0 | [messages](../schedules-and-messages.md#messages-between-agents), [conversations](../conversations.md) |
 | [BAZ-152](done/BAZ-152-role-and-agent-card.md) | An Agent's role in ROLE.md, and its card | 0.99.0 | [agent engine](../agent-engine.md), [upgrades](../upgrades.md) |
 | [BAZ-153](done/BAZ-153-setup-one-line-per-thing.md) | Setup with one line per thing, and models per ability | 0.99.4 | [models and providers](../models-and-providers.md), [apps](../mcp.md) |
+| [BAZ-154](done/BAZ-154-local-models-see-pictures.md) | Local models see pictures | 0.99.5 | [models and providers](../models-and-providers.md#pictures) |

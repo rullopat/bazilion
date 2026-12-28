@@ -266,15 +266,16 @@ const modelsCmd = defineCommand({
       console.log('  (none: `provider connect`, or `provider models <name> <list>`)')
     else {
       const { chat } = await client.get<ModelsResponse>('/api/config/models')
-      const windows = new Map(chat.map((entry) => [entry.value, entry.window]))
+      const entries = new Map(chat.map((entry) => [entry.value, entry]))
       const offered = new Map(catalog.models.map((model) => [model.id, model]))
       printRows(
         p.models.map((m) => {
-          const window = windows.get(`${p.id}:${m}`)
+          const entry = entries.get(`${p.id}:${m}`)
           const model = offered.get(m)
           return [
             `  ${m}`,
-            window ? `context: ${windowText(window)}` : '',
+            entry ? `context: ${windowText(entry.window)}` : '',
+            readsText(entry?.images),
             model?.notListed
               ? 'not listed by the server now'
               : model?.aliasOf
@@ -293,6 +294,7 @@ const modelsCmd = defineCommand({
         `  ${model.id}`,
         model.aliasOf ? aliasText(model.aliasOf) : (model.name ?? ''),
         model.contextWindow ? formatTokens(model.contextWindow) : '',
+        readsText(model.images),
         model.price ? `$${model.price.input} in, $${model.price.output} out per 1M` : '',
         model.suggested ? 'suggested' : '',
       ]),
@@ -343,6 +345,11 @@ async function saveModels(provider: string, list: string): Promise<void> {
 /** What another name the server gives a model means: chosen, it moves with the name. */
 function aliasText(model: string): string {
   return `now ${model}; follows whichever model the server gives this name`
+}
+
+/** Whether a model reads pictures; empty when nothing says it. */
+function readsText(images: boolean | undefined): string {
+  return images === undefined ? '' : images ? 'sees images' : 'text only'
 }
 
 /** A chat model's window and what says it. */

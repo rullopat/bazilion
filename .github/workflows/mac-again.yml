@@ -1,0 +1,44 @@
+name: Ask again for a Mac
+
+# GitHub cancels a job no Mac took within about a quarter of an hour. CI starts this workflow when
+# one of its Mac jobs was cancelled: it waits for that run to end and starts the cancelled jobs
+# again, as often as GitHub has no Mac. A run in which something failed, or that a person or a
+# newer run stopped, is left as it is.
+on:
+  workflow_dispatch:
+    inputs:
+      run:
+        description: The CI run to start again
+        required: true
+
+permissions: {}
+
+jobs:
+  again:
+    name: Start the jobs no Mac took again
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write # start the jobs again
+      checks: read # why each was cancelled
+    steps:
+      - name: Wait for the run to end, then start them again
+        run: |
+          gh run watch "$RUN" --interval 30 > /dev/null
+          jobs() { gh api --paginate "repos/$GH_REPO/actions/runs/$RUN/jobs" --jq ".jobs[] | select($1) | .id"; }
+          if [ -n "$(jobs '.conclusion == "failure" or .conclusion == "timed_out"')" ]; then
+            echo "A job failed: the run stays as it is."
+            exit 0
+          fi
+          cancelled=$(jobs '.conclusion == "cancelled"')
+          for job in $cancelled; do
+            if ! gh api "repos/$GH_REPO/check-runs/$job/annotations" --jq '.[].message' |
+              grep -q 'was not acquired by Runner'; then
+              echo "Job $job was stopped: the run stays as it is."
+              exit 0
+            fi
+          done
+          if [ -n "$cancelled" ]; then gh run rerun "$RUN" --failed; fi
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN: ${{ inputs.run }}

@@ -58,6 +58,8 @@ export type RenderEntry =
     }
   /** A reply its provider refused, and the fallback model that took the turn over (BAZ-128). */
   | { type: 'fallback'; failure: ReplyFailure; to: ReplyModel }
+  /** The pictures of the message above were not given to its model, which reads text only. */
+  | { type: 'pictures_unread'; model: ReplyModel }
   /** Where the messages above were summarized to make room in the model's window. */
   | { type: 'compacted'; mark: CompactionMark }
   /** A compaction during the turn on screen; the turn's end replaces it with its divider. */
@@ -185,6 +187,8 @@ export function projectMessages(
         ...(message.images?.length ? { images: message.images } : {}),
         ...(message.files?.length ? { files: message.files } : {}),
       })
+      if (message.picturesUnread)
+        entries.push({ type: 'pictures_unread', model: message.picturesUnread })
     } else if (message.role === 'assistant') {
       if (message.content) {
         openTool = null
@@ -516,6 +520,8 @@ export function applyEvent(entries: RenderEntry[], event: SessionEvent): RenderE
       return [...entries, { type: 'error', content: `[error] ${event.error}` }]
     case 'fallback':
       return [...entries, { type: 'fallback', failure: event.failure, to: event.to }]
+    case 'pictures_unread':
+      return [...entries, { type: 'pictures_unread', model: event.model }]
     default:
       return entries
   }

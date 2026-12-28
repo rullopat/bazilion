@@ -24,9 +24,7 @@ class FakeSocket {
   onopen: (() => void) | null = null
   onmessage: ((event: { data: string }) => void) | null = null
   onclose: ((event: { code: number }) => void) | null = null
-  constructor(readonly url: string) {
-    sockets.push(this)
-  }
+  constructor(readonly url: string) {}
   open() {
     this.readyState = 1
     this.onopen?.()
@@ -44,7 +42,6 @@ class FakeSocket {
     this.onclose?.({ code })
   }
 }
-let sockets: FakeSocket[] = []
 
 function event<Listener>() {
   const listeners: Listener[] = []
@@ -64,7 +61,14 @@ interface DebuggerTarget {
  * debugger is attached to as the extension's worker starts.
  */
 async function start({ targets = [] }: { targets?: DebuggerTarget[] } = {}) {
-  sockets = []
+  // This one's own: an extension of an earlier test goes on trying to connect again.
+  const sockets: FakeSocket[] = []
+  class Socket extends FakeSocket {
+    constructor(url: string) {
+      super(url)
+      sockets.push(this)
+    }
+  }
   const key = randomBytes(32).toString('base64url')
   let nextTab = 100
   let attach: () => Promise<void> = async () => {}
@@ -119,7 +123,7 @@ async function start({ targets = [] }: { targets?: DebuggerTarget[] } = {}) {
   }
   runInNewContext(SOURCE, {
     chrome,
-    WebSocket: FakeSocket,
+    WebSocket: Socket,
     fetch: async () => ({ json: async () => ({ host: '127.0.0.1', port: 1, key }) }),
     navigator: { userAgent: 'Chrome/158.0.0.0' },
     crypto: globalThis.crypto,

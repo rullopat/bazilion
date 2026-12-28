@@ -116,6 +116,7 @@ import {
   readShownAfter,
   readShownRange,
 } from './transcript-index.ts'
+import { markUnreadPictures, readsNoPictures } from './unread-pictures.ts'
 
 export interface CreateBazilionSessionOptions {
   agent: ResolvedAgent
@@ -308,6 +309,7 @@ function tellFolder(folder: string): ExtensionFactory {
 async function openPiSession(spec: PiSessionSpec): Promise<BazilionSessionHandle> {
   const built = await createPiModels(spec.model, spec.fallback)
   const { runtime: modelRuntime, model } = built
+  const textOnly = readsNoPictures(model)
   // Set once the fallback takes the turn over: each reply after it is marked as its.
   let tookOver = false
   const settingsManager = SettingsManager.inMemory({
@@ -348,6 +350,7 @@ async function openPiSession(spec: PiSessionSpec): Promise<BazilionSessionHandle
           ]
         : []),
       ...(spec.turnNote ? [noteTurnMessage(spec.turnNote)] : []),
+      ...(textOnly ? [markUnreadPictures(textOnly)] : []),
       cacheForAnHour(modelRuntime, spec.forOwner),
       ...(built.fallback ? [markFallbackReplies(() => tookOver)] : []),
     ],

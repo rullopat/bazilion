@@ -309,12 +309,17 @@ Daemon paths are again relative to `apps/daemon/`.
 ## Tests
 
 - A pull request merges once the CI workflow is green on it. It runs on every pull request to
-  main, each check a job of its own, all side by side: lint and typecheck; the unit tests on
-  Linux, macOS and Windows; the browser tests on Linux (with the picture comparison) and macOS;
-  the Docker sandbox on Linux; the packed CLI on Linux and Windows; and the installer on Linux,
-  macOS and Windows. GitHub's Windows runner is the only Windows a change is tried on.
-  `gh workflow run ci.yml --ref <branch>` runs it for a branch without a pull request. The
-  Release workflow runs typecheck and the unit suite on Linux at every push to main.
+  main, each check a job of its own, all side by side, the long ones in parts: lint and typecheck;
+  the unit tests on Linux and Windows; the browser tests on Linux (with the picture comparison);
+  the Docker sandbox on Linux; the packed CLI on Linux and Windows; and the installer on Linux and
+  Windows. GitHub's Windows runner is the only Windows a change is tried on. macOS runs before a
+  release: the Release workflow asks for a run on the version pull request, with the unit tests and
+  the installer on macOS too, and that pull request merges once it is green.
+  `gh workflow run ci.yml --ref <branch>` asks for the same on a branch, which a change to the Mac
+  app, the service, the installer, processes or paths deserves; `-f browser_mac=true` adds the
+  browser tests on macOS. A job that GitHub had no Mac for is started again by itself
+  (`mac-again.yml`). The Release workflow also runs typecheck and the unit suite on Linux at every
+  push to main.
 - `vitest.setup.ts` gives every test file a throwaway `BAZILION_HOME` under a temporary root that
   is removed after the run, and keeps the daemons tests boot from asking the npm registry for
   releases. Never point a test or a manual run at the real `~/.bazilion`; use a scratch home and
@@ -329,7 +334,7 @@ Daemon paths are again relative to `apps/daemon/`.
 - `scripts/install.sh` is the one-line installer that bazilion.com serves, `scripts/install.ps1`
   its Windows counterpart (copy either to the website when it changes).
   `bash scripts/install-check.sh <packed .tgz>` runs it in a scratch HOME and checks the result,
-  the Bazilion app on macOS included; CI runs it on Linux and macOS, and
+  the Bazilion app on macOS included; CI runs it on Linux, before a release on macOS too, and
   `scripts/install-check.ps1` on Windows. On a Mac you use, set `SKIP_OPENING_APP=1`: the app
   opens your browser, and its 127.0.0.1 session cookie would replace the one of your own
   Bazilion. It also updates the install as **Update now** does, against a stand-in registry
@@ -343,7 +348,10 @@ Daemon paths are again relative to `apps/daemon/`.
   (`model-server.ts`, scripted per conversation), with the Paperboat demo (`demo.ts`); the
   instance has a stand-in registry too (`instance.release` says which release is the latest). A test
   fails on any page error, console error or failed request. Every page also passes axe-core's
-  WCAG 2.1 A/AA rules, light and dark (`accessibility.ts`), and a keyboard walk.
+  WCAG 2.1 A/AA rules, light and dark (`accessibility.ts`), and a keyboard walk. The web UI's tests
+  are in files by subject (`web-*.e2e.test.ts`), each with a Bazilion of its own (`startWeb` in
+  `web.ts`): a test counts on no other file, and a file passes alone. CI shares the files out by
+  the seconds `vitest.e2e.config.ts` gives them: add a new one there.
   `scripts/site-pictures.ts` uses the same harness for the website's pictures.
 - `e2e/performance*.e2e.test.ts` grow a home large (`e2e/large.ts`) and check that what is done
   beside a long collection (a key typed, another Agent at work, a choice) does not draw the
@@ -408,8 +416,8 @@ Daemon paths are again relative to `apps/daemon/`.
   shims, feature flags for cutover or deprecation periods. Database migrations keep every
   home.
 - Every management feature ships in both the CLI and the web UI.
-- Linux first; macOS runs plain host execution, and CI runs the unit and browser suites and the
-  installer on macOS too. Windows is a beta from 0.95.0, native (not WSL), outside the
+- Linux first; macOS runs plain host execution, and CI runs the unit suite and the installer on
+  macOS before each release. Windows is a beta from 0.95.0, native (not WSL), outside the
   compatibility promise: Bazilion runs in a window there, with no background service and no
   update from Setup, and Agents' commands run in Git for Windows' bash, never in Docker (not
   offered there: `services.ts`, `resolveShellSecurityConfig`). A child process is

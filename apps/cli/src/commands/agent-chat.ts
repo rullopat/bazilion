@@ -9,6 +9,7 @@ import {
   type CommandApproval,
   type CommandApprovalDecisionRequest,
   fallbackLine,
+  picturesUnreadLine,
   type ResolvedAgent,
   type SessionEvent,
 } from '@bazilion/api-types'
@@ -207,6 +208,10 @@ export function printEvent(e: SessionEvent, state: PrintState): void {
     case 'fallback':
       closeDeltaLine(state)
       console.log(`  [fallback: ${terminalSafe(fallbackLine(e.failure, e.to), true)}]`)
+      break
+    case 'pictures_unread':
+      closeDeltaLine(state)
+      console.log(`  [${terminalSafe(picturesUnreadLine(e.model), true)}]`)
       break
     case 'compaction':
       closeDeltaLine(state)

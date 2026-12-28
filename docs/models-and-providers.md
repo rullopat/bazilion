@@ -122,6 +122,20 @@ Each row says who uses the model. Removing a model an Agent template defaults to
 moves the template to another model and says so; an Agent with its own model on a removed model
 is refused until it gets another one in its **Agent** tab.
 
+### Pictures
+
+A model that reads pictures gets the ones you attach and those its tools return, such as a browser
+screenshot. Pi's catalog says which models do; a local server says it for its own: multi-gufo and
+llama.cpp in what they say of a model, LM Studio and Ollama in its capabilities. A model reads text
+only when its server says so or does not say, and so does one the catalog does not know on a hosted
+provider's endpoint. The model's row says **Text and pictures**, **Text** or that it is not known,
+and `bazilion provider models <id>` the same.
+
+A model that reads text only gets the message without its pictures, and the conversation says so
+under the message, as the terminal and Telegram do. Chat models get no sound or video: audio you
+send is [turned into words](speech.md) when a Transcription model is chosen, and any other file is
+saved where the Agent's tools open it.
+
 ## The fallback model
 
 When a provider refuses a reply for good (a usage limit, an outage, an expired sign-in, once Pi
@@ -181,8 +195,8 @@ multi-gufo gen`.
 
 Its listing says what each model makes, and Bazilion goes by that, never by a model's name:
 
-- **Chat** offers its chat models only, each with its context window, and a new connection starts
-  with `chat`.
+- **Chat** offers its chat models only, each with its context window and whether it reads pictures,
+  and a new connection starts with `chat`.
 - **Images, Video, Music and sound, Speech, Transcription** each offer the models it lists for that
   ability, as `multi-gufo:<model>`, asked when the page opens. A speech model is offered when
   it names its voices; one that makes a voice from words or a recording is not used yet.

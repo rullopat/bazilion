@@ -9,10 +9,12 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { ResolvedAgent } from '@bazilion/api-types'
 import type { AgentMessage } from '@earendil-works/pi-agent-core'
+import type { ImageContent } from '@earendil-works/pi-ai'
 import { SessionManager } from '@earendil-works/pi-coding-agent'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import { resolvePaths } from '../../src/core/paths.ts'
 import type { MemoryBackend } from '../../src/runtime/memory/types.ts'
+import { piMessagesToProviderView } from '../../src/runtime/pi/events.ts'
 import { conversationHistory } from '../../src/runtime/pi/history.ts'
 import {
   type QuietMail,
@@ -28,6 +30,7 @@ import {
 } from '../../src/runtime/pi/session.ts'
 import { seedConversationTarget } from '../fixtures/conversation.ts'
 import { ownerHome } from '../fixtures/owner-home.ts'
+import { PNG } from '../lib/multi-gufo-server.ts'
 import { type MockServer, startMockServer } from './mock-server.ts'
 
 const cleanup: string[] = []
@@ -299,6 +302,31 @@ describe('what a turn is given', () => {
   })
 })
 
+test('pictures go to a model whose server says it reads them; one that reads text is marked', async () => {
+  const server = await modelServer()
+  const picture = { type: 'image' as const, data: PNG.toString('base64'), mimeType: 'image/png' }
+  for (const vision of [true, false]) {
+    server.vision = vision
+    const { options, agentDir, teamDir } = agentSetup({ LLAMACPP_URL: server.url })
+    const conversation = seedConversationTarget(join(agentDir, 'sessions'), teamDir)
+    await turn({ ...options, conversation }, 'What is this?', [picture])
+    const sent = JSON.stringify(server.bodies.at(-1)?.messages)
+    expect(sent.includes('data:image/')).toBe(vision)
+    expect(sent.includes('image omitted')).toBe(!vision)
+    // The conversation opened later says which model was not given the picture, and shows it.
+    const file = SessionManager.open(
+      join(agentDir, 'sessions', `${conversation.id}.jsonl`),
+      join(agentDir, 'sessions'),
+      teamDir,
+    )
+    const [asked] = piMessagesToProviderView(conversationHistory(file.getBranch()).messages)
+    expect(asked?.images).toHaveLength(1)
+    expect(asked?.picturesUnread).toEqual(
+      vision ? undefined : { provider: 'llama.cpp', model: 'test-model' },
+    )
+  }
+})
+
 interface Body {
   tools?: unknown[]
   messages: unknown[]
@@ -310,23 +338,37 @@ type Answer = 'text' | { call: string; args?: Record<string, unknown> }
  * A llama.cpp server that keeps each request and answers them in order; text when none is left.
  * Claude behind a gateway at the same address answers `Noted.` to each.
  */
-async function modelServer(): Promise<{ bodies: Body[]; answers: Answer[]; url: string }> {
+async function modelServer(): Promise<{
+  bodies: Body[]
+  answers: Answer[]
+  url: string
+  /** Whether it says that its model reads pictures. */
+  vision?: boolean
+}> {
   const bodies: Body[] = []
   const answers: Answer[] = []
+  const server: Awaited<ReturnType<typeof modelServer>> = { bodies, answers, url: '' }
   mock = await startMockServer(async (request) => {
+    if (request.url.includes('/props') && server.vision !== undefined)
+      return Response.json({ modalities: { vision: server.vision } })
     if (request.method === 'GET')
       return Response.json({ object: 'list', data: [{ id: 'test-model', object: 'model' }] })
     bodies.push((await request.json()) as Body)
     if (request.url.includes('/messages')) return claudeReply()
     return completion(answers.shift() ?? 'text')
   })
-  return { bodies, answers, url: `${mock.url}/v1` }
+  server.url = `${mock.url}/v1`
+  return server
 }
 
-async function turn(options: CreateBazilionSessionOptions, text: string): Promise<void> {
+async function turn(
+  options: CreateBazilionSessionOptions,
+  text: string,
+  images?: ImageContent[],
+): Promise<void> {
   const handle = await createBazilionSession(options)
   try {
-    await handle.session.prompt(text)
+    await handle.session.prompt(text, images ? { images } : undefined)
     await handle.session.agent.waitForIdle()
   } finally {
     handle.dispose()

@@ -1,6 +1,6 @@
 // The Requests sheet (BAZ-120) with the daemon's answers stubbed: the bars, the list, one request
 // in detail, the empty states, and the Developer tools card that turns recording on. How it looks
-// and works in a browser is in e2e/web.e2e.test.ts.
+// and works in a browser is in e2e/web-agents.e2e.test.ts.
 
 import type {
   ModelRequestListResponse,
