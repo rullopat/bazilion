@@ -4,7 +4,7 @@
 // the stand-in model's script for each conversation. Every name, key and file is invented.
 
 import { execFileSync } from 'node:child_process'
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import {
   appendFileSync,
   mkdirSync,
@@ -676,7 +676,7 @@ export async function seedCompaction(
     file,
     `${JSON.stringify({
       type: 'compaction',
-      id: `compaction-${Date.now().toString(36)}`,
+      id: `compaction-${randomUUID()}`,
       parentId: last.id,
       timestamp: new Date().toISOString(),
       summary,

@@ -5,6 +5,15 @@ description: >-
 runs:
   using: composite
   steps:
+    # A Windows runner's temporary folder is on its slow disk, where installing the package takes
+    # seven minutes in place of one; its other disk is the one the checkout is on.
+    - name: Use the fast disk for temporary files (Windows)
+      if: runner.os == 'Windows'
+      shell: pwsh
+      run: |
+        "TEMP=$env:RUNNER_TEMP" >> $env:GITHUB_ENV
+        "TMP=$env:RUNNER_TEMP" >> $env:GITHUB_ENV
+        "npm_config_cache=$env:RUNNER_TEMP\npm-cache" >> $env:GITHUB_ENV
     - name: Set up pnpm
       uses: pnpm/action-setup@v6
     - name: Set up Node.js

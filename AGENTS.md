@@ -309,12 +309,14 @@ Daemon paths are again relative to `apps/daemon/`.
 ## Tests
 
 - A pull request merges once the CI workflow is green on it. It runs on every pull request to
-  main, each check a job of its own, all side by side: lint and typecheck; the unit tests on
-  Linux, macOS and Windows; the browser tests on Linux (with the picture comparison) and macOS;
-  the Docker sandbox on Linux; the packed CLI on Linux and Windows; and the installer on Linux,
-  macOS and Windows. GitHub's Windows runner is the only Windows a change is tried on.
-  `gh workflow run ci.yml --ref <branch>` runs it for a branch without a pull request. The
-  Release workflow runs typecheck and the unit suite on Linux at every push to main.
+  main, each check a job of its own, all side by side, the long ones in parts: lint and typecheck;
+  the unit tests on Linux, macOS and Windows; the browser tests on Linux (with the picture
+  comparison); the Docker sandbox on Linux; the packed CLI on Linux and Windows; and the installer
+  on Linux, macOS and Windows. The browser tests on macOS run before a release only: the Release
+  workflow starts a whole run on the version pull request, which merges once that is green.
+  GitHub's Windows runner is the only Windows a change is tried on.
+  `gh workflow run ci.yml --ref <branch>` runs everything, macOS's browser tests included, on a
+  branch: ask for it when a change may behave differently there. The Release workflow runs typecheck and the unit suite on Linux at every push to main.
 - `vitest.setup.ts` gives every test file a throwaway `BAZILION_HOME` under a temporary root that
   is removed after the run, and keeps the daemons tests boot from asking the npm registry for
   releases. Never point a test or a manual run at the real `~/.bazilion`; use a scratch home and
@@ -343,7 +345,10 @@ Daemon paths are again relative to `apps/daemon/`.
   (`model-server.ts`, scripted per conversation), with the Paperboat demo (`demo.ts`); the
   instance has a stand-in registry too (`instance.release` says which release is the latest). A test
   fails on any page error, console error or failed request. Every page also passes axe-core's
-  WCAG 2.1 A/AA rules, light and dark (`accessibility.ts`), and a keyboard walk.
+  WCAG 2.1 A/AA rules, light and dark (`accessibility.ts`), and a keyboard walk. The web UI's tests
+  are in files by subject (`web-*.e2e.test.ts`), each with a Bazilion of its own (`startWeb` in
+  `web.ts`): a test counts on no other file, and a file passes alone. CI shares the files out by
+  the seconds `vitest.e2e.config.ts` gives them: add a new one there.
   `scripts/site-pictures.ts` uses the same harness for the website's pictures.
 - `e2e/performance*.e2e.test.ts` grow a home large (`e2e/large.ts`) and check that what is done
   beside a long collection (a key typed, another Agent at work, a choice) does not draw the

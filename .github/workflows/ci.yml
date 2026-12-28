@@ -2,7 +2,10 @@ name: CI
 
 # Runs on every pull request to main, which merges once it is green, and when asked for a branch
 # without one: `gh workflow run ci.yml --ref <branch>`. Each check is a job of its own, named for
-# what it checks and on which system, and all of them run side by side.
+# what it checks and on which system, and all of them run side by side; the long ones are split into
+# parts. The browser tests on macOS, for which GitHub has the fewest machines, run before a release
+# only: on the version pull request, for which the Release workflow asks for a run, and on any run
+# asked for by hand.
 on:
   pull_request:
     branches: [main]
@@ -41,14 +44,16 @@ jobs:
   # Vitest across the tree: the daemon, the CLI, the web UI's server and the scripts. On Windows,
   # in beta from 0.95.0, GitHub's runner is the only Windows a change is tried on.
   unit:
-    name: Unit tests (${{ matrix.system }})
+    name: Unit tests (${{ matrix.system }}${{ matrix.part && format(', {0} of 2', matrix.part) }})
     strategy:
       fail-fast: false
       matrix:
         include:
           - { system: Linux, runner: ubuntu-latest }
-          - { system: macOS, runner: macos-latest }
-          - { system: Windows, runner: windows-latest }
+          - { system: macOS, runner: macos-latest, part: 1 }
+          - { system: macOS, runner: macos-latest, part: 2 }
+          - { system: Windows, runner: windows-latest, part: 1 }
+          - { system: Windows, runner: windows-latest, part: 2 }
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     steps:
@@ -56,22 +61,25 @@ jobs:
         uses: actions/checkout@v6
       - name: Set up Node.js, pnpm and the dependencies
         uses: ./.github/actions/setup
-      - name: Run the unit tests
-        run: pnpm test
+      - name: Run the unit tests that drive a real browser, one at a time
+        if: matrix.part != 2
+        run: pnpm test:live
+      - name: Run the other unit tests
+        run: pnpm test:rest ${{ matrix.part && format('--shard={0}/2', matrix.part) }}
 
   # The runner's Google Chrome drives the built web UI against a stand-in model server. On Linux
   # its pictures are also compared with the references in e2e/pictures/ (fonts render per system).
   browser:
-    name: Browser tests (${{ matrix.system }})
+    name: Browser tests (Linux, ${{ matrix.part }} of 4)
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { system: Linux, runner: ubuntu-latest }
-          - { system: macOS, runner: macos-latest }
-    runs-on: ${{ matrix.runner }}
+        part: [1, 2, 3, 4]
+    runs-on: ubuntu-latest
     timeout-minutes: 30
-    steps:
+    env:
+      PART: ${{ matrix.part }}/4
+    steps: &browser-steps
       - name: Get the code
         uses: actions/checkout@v6
       - name: Set up Node.js, pnpm and the dependencies
@@ -79,7 +87,7 @@ jobs:
       - name: Build the web UI and the CLI
         run: pnpm build
       - name: Run the browser tests
-        run: pnpm test:e2e
+        run: pnpm test:e2e --shard="$PART"
       # The pictures that differ, with their references and the difference marked in red;
       # `pnpm pictures:accept` takes them as the new references when the change is meant.
       - name: Keep the pictures that differ
@@ -89,6 +97,19 @@ jobs:
           name: pictures
           path: e2e/pictures-out/
           if-no-files-found: ignore
+
+  browser-mac:
+    name: Browser tests (macOS, ${{ matrix.part }} of 2)
+    if: github.event_name == 'workflow_dispatch' || github.head_ref == 'changeset-release/main'
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2]
+    runs-on: macos-latest
+    timeout-minutes: 30
+    env:
+      PART: ${{ matrix.part }}/2
+    steps: *browser-steps
 
   docker:
     name: Docker sandbox (Linux)
