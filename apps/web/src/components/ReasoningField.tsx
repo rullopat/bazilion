@@ -9,9 +9,10 @@ import {
 import { modelName } from '../lib/model-facts'
 import { SelectField } from './ui/form'
 
-/** A level as the menu names it. */
-export function reasoningLabel(level: ReasoningLevel): string {
-  return level === 'default' ? 'Model’s default' : level
+/** A level as the menu names it, the model's default with the level it is where its server says. */
+export function reasoningLabel(level: ReasoningLevel, model?: ChatModelEntry): string {
+  if (level !== 'default') return level
+  return model?.reasoningDefault ? `Model’s default (${model.reasoningDefault})` : 'Model’s default'
 }
 
 /**
@@ -31,6 +32,7 @@ function offered(value: ReasoningLevel, model: ChatModelEntry | undefined): Reas
 /** What the chosen level comes to on the model, where that is not the level itself. */
 function levelHint(value: ReasoningLevel, model: ChatModelEntry | undefined): string | undefined {
   if (!model) return undefined
+  if (value === 'default' && model.reasoningDefault) return undefined
   if (value === 'default')
     return model.providerConnect === 'local'
       ? `${model.providerName} decides how much it reasons.`
@@ -59,7 +61,7 @@ export function ReasoningField({
       value={value}
       options={offered(value, model).map((level) => ({
         value: level,
-        label: reasoningLabel(level),
+        label: reasoningLabel(level, model),
       }))}
       hint={levelHint(value, model)}
       disabled={disabled}

@@ -5,6 +5,7 @@ import { imageRoute } from '../../src/core/image-generation-config.ts'
 import { audioRoute, speechRoute, videoRoute } from '../../src/core/media-routes.ts'
 import {
   firstChatModel,
+  listedReasoning,
   modelKind,
   offeredFor,
   settingFor,
@@ -304,4 +305,21 @@ test('a tool says the model is loading first only when llama-swap says it is not
   gufo.running = null
   expect(await loadingNote(value, env)).toBeNull()
   expect(await loadingNote('elevenlabs:eleven_v4', env)).toBeNull()
+})
+
+test('a default reasoning is one of the levels the model has, or it is not known', () => {
+  const said = (supported_efforts: unknown, reasoning_default?: unknown) =>
+    listedReasoning({
+      reasoning: { mandatory: false, supported_efforts },
+      meta: { llamaswap: { multi_gufo: { reasoning_default } } },
+    })
+  expect(said(['low', 'high', 'max'], 'high')).toEqual({
+    levels: ['low', 'high', 'max'],
+    standard: 'high',
+  })
+  expect(said(['none', 'low'], 'none')).toEqual({ levels: ['off', 'low'], standard: 'off' })
+  expect(said(['none', 'low'])).toEqual({ levels: ['off', 'low'] })
+  expect(said(['none', 'low'], 'high')).toEqual({ levels: ['off', 'low'] })
+  expect(said(undefined, 'high')).toBeUndefined()
+  expect(listedReasoning(undefined)).toBeUndefined()
 })

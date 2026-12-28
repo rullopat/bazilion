@@ -356,10 +356,14 @@ function readsText(images: boolean | undefined): string {
 }
 
 /** The reasoning levels a model has; empty when its server does not say them. */
-function reasoningText(model: Pick<CatalogModel, 'reasoningLevels'> | undefined): string {
+function reasoningText(
+  model: Pick<CatalogModel, 'reasoningLevels' | 'reasoningDefault'> | undefined,
+): string {
   const levels = model?.reasoningLevels
   if (!levels) return ''
-  return levels.length > 0 ? `reasoning: ${levels.join(', ')}` : 'no reasoning'
+  if (levels.length === 0) return 'no reasoning'
+  const standard = model.reasoningDefault ? ` (default ${model.reasoningDefault})` : ''
+  return `reasoning: ${levels.join(', ')}${standard}`
 }
 
 /** A chat model's window and what says it. */

@@ -167,7 +167,7 @@ export interface TeamTemplate {
 export type AgentStatus = 'idle' | 'archived'
 
 /** A level a model reasons at. */
-export type ModelReasoningLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh'
+export type ModelReasoningLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max'
 
 /**
  * What an Agent or a template is set to: a level, or `default`, which sends a local server no level
@@ -182,6 +182,7 @@ export const MODEL_REASONING_LEVELS: ModelReasoningLevel[] = [
   'medium',
   'high',
   'xhigh',
+  'max',
 ]
 
 export const REASONING_LEVELS: ReasoningLevel[] = ['default', ...MODEL_REASONING_LEVELS]

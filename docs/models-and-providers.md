@@ -142,11 +142,11 @@ An Agent's reasoning level (**Agent** tab, its template, `--reasoning`) is sent 
 reasons. multi-gufo says which levels each of its models has: the **Reasoning** menu then offers
 those only, and `bazilion provider models multi-gufo` lists them. An Agent set to a level its model
 lacks runs at the next one up the model has, else the next one down, and the menu says which.
-`off` is sent as the effort `none`; multi-gufo's `max` is not offered. For a model whose levels its
+`off` is sent as the effort `none`. The highest level is `max`, which few models have. For a model whose levels its
 server does not say, no level is sent, and the server reasons as it does by default.
 
 **Model's default** (`--reasoning default`), offered for local models, sends no level at all: the
-server decides, and does not say which level that is. An Agent left at it on a hosted model, or
+server decides. multi-gufo says which level that is from 0.5.0 on, and the menu then names it. An Agent left at it on a hosted model, or
 answered by a hosted fallback, reasons at `medium`.
 
 ## The fallback model

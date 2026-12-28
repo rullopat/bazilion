@@ -735,6 +735,7 @@ function toPiThinkingLevel(level: string): ThinkingLevel {
     case 'medium':
     case 'high':
     case 'xhigh':
+    case 'max':
       return level
     default:
       return 'medium'

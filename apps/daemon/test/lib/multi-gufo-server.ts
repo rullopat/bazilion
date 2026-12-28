@@ -19,7 +19,12 @@ export const MP4 = Buffer.concat([
   Buffer.alloc(16),
 ])
 
-const text = (aliases: string[], window: number, loaded: boolean) => ({
+const text = (
+  aliases: string[],
+  window: number,
+  loaded: boolean,
+  gufo: { reasoning_default?: string } = {},
+) => ({
   architecture: { input_modalities: ['text', 'image'], output_modalities: ['text'] },
   capabilities: { vision: true, function_calling: true },
   context_length: window,
@@ -29,7 +34,7 @@ const text = (aliases: string[], window: number, loaded: boolean) => ({
     n_ctx: window,
     llamaswap: {
       aliases,
-      multi_gufo: { modality: 'llm', kind: 'Chat', route: '/v1/chat/completions' },
+      multi_gufo: { modality: 'llm', kind: 'Chat', route: '/v1/chat/completions', ...gufo },
     },
   },
   status: { value: loaded ? 'loaded' : 'unloaded' },
@@ -49,13 +54,13 @@ const media = (
 /**
  * The listing of multi-gufo 0.4.1's example stack: models by their own names, what each is for an
  * alias, every chat model in two context sizes (the plain name and `-1m`), one model of every
- * other kind, and three speech models.
+ * other kind, and three speech models. The first says its default reasoning, as 0.5.0 does.
  */
 export function listing() {
   return {
     object: 'list',
     data: [
-      { id: 'qwen4-35b', ...text(['chat', 'qwen4'], 524_288, true) },
+      { id: 'qwen4-35b', ...text(['chat', 'qwen4'], 524_288, true, { reasoning_default: 'high' }) },
       { id: 'qwen4-35b-1m', ...text(['chat-1m'], 1_048_576, false) },
       {
         id: 'qwen-image-2.1-turbo',

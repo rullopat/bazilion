@@ -238,7 +238,7 @@ async function modelWindow(
   env: NodeJS.ProcessEnv,
   set: number | null,
 ): Promise<
-  { window: ModelWindow } & Pick<CatalogModel, 'images' | 'reasoning' | 'reasoningLevels'>
+  { window: ModelWindow } & ReturnType<typeof reasoningFacts> & Pick<CatalogModel, 'images'>
 > {
   const catalogued = catalogContextWindow(value)
   if (catalogued) return { window: { tokens: catalogued, source: 'catalog', set, settable: false } }
@@ -248,7 +248,7 @@ async function modelWindow(
     : { window: null }
   const facts = {
     ...(server.images === undefined ? {} : { images: server.images }),
-    ...reasoningFacts(server.reasoningLevels),
+    ...reasoningFacts(server.reasoning),
   }
   const said = (tokens: number | null, source: ModelWindow['source']) => ({
     window: { tokens, source, set, settable: true },
@@ -544,7 +544,7 @@ export async function providerCatalog(
     const facts = {
       ...(model.window ? { contextWindow: model.window } : {}),
       ...(model.images === undefined ? {} : { images: model.images }),
-      ...reasoningFacts(model.reasoningLevels),
+      ...reasoningFacts(model.reasoning),
     }
     gufoChat.set(model.id, facts)
     for (const alias of model.aliases)

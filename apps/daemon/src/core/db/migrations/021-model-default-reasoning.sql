@@ -1,6 +1,7 @@
 -- An Agent, an Agent template and a Team template's place can be left at the model's default
 -- reasoning (`default`): its server is sent no level. Until now multi-gufo's models were never sent
--- one, so what runs on them moves to `default` and goes on reasoning as it did.
+-- one, so what runs on them moves to `default` and goes on reasoning as it did. `max` is a level of
+-- its own above `xhigh`.
 CREATE TABLE team_template_slots_new (
   template_id TEXT NOT NULL REFERENCES team_templates(id) ON DELETE CASCADE,
   position INTEGER NOT NULL CHECK (position >= 0),
@@ -8,7 +9,7 @@ CREATE TABLE team_template_slots_new (
   agent_name TEXT NOT NULL,
   model_override TEXT,
   reasoning_level TEXT CHECK (reasoning_level IS NULL
-    OR reasoning_level IN ('default','off','minimal','low','medium','high','xhigh')),
+    OR reasoning_level IN ('default','off','minimal','low','medium','high','xhigh','max')),
   layout_x REAL,
   layout_y REAL,
   PRIMARY KEY (template_id, position)

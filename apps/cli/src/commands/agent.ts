@@ -28,7 +28,7 @@ const spawnCmd = defineCommand({
     reasoning: {
       type: 'string',
       description:
-        "Reasoning level: default (the model’s own)|off|minimal|low|medium|high|xhigh (default: the template's)",
+        "Reasoning level: default (the model’s own)|off|minimal|low|medium|high|xhigh|max (default: the template's)",
     },
   },
   async run({ args }) {
@@ -63,7 +63,8 @@ const editCmd = defineCommand({
     ...ABILITY_ARGS,
     reasoning: {
       type: 'string',
-      description: 'Reasoning level: default (the model’s own)|off|minimal|low|medium|high|xhigh',
+      description:
+        'Reasoning level: default (the model’s own)|off|minimal|low|medium|high|xhigh|max',
     },
     mirror: { type: 'string', description: 'Telegram mirror verbosity: minimal|verbose' },
     'topic-icon': {
