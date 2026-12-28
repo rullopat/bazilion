@@ -4,9 +4,13 @@ name: CI
 # `gh workflow run ci.yml --ref <branch>`. Each check is a job of its own, named for what it checks
 # and on which system, and all of them run side by side; the long ones are split into parts.
 #
+# Windows' installer and packed CLI run when something they are about has changed
+# (scripts/platform-checks.mjs says what); its unit tests run on every pull request.
+#
 # macOS is left out of pull requests, because GitHub often has no Mac to give. Its unit tests and
-# its installer run when a run is asked for, which the Release workflow does for the version pull
-# request: once before each release. Its browser tests, the same web UI in the same Chrome as on
+# its installer run once before a release, when something they are about has changed since the last
+# one: the Release workflow asks for that on the version pull request, with `changed_only`. Asked
+# for by hand, everything runs. The Mac's browser tests, the same web UI in the same Chrome as on
 # Linux, run only with `-f browser_mac=true`. mac-again.yml asks again for a Mac GitHub did not have.
 on:
   pull_request:
@@ -15,6 +19,10 @@ on:
     inputs:
       browser_mac:
         description: Run the browser tests on macOS too
+        type: boolean
+        default: false
+      changed_only:
+        description: Run the checks of macOS and Windows that what changed since the last release needs
         type: boolean
         default: false
 
@@ -34,6 +42,26 @@ defaults:
     shell: bash
 
 jobs:
+  # Which checks of macOS and Windows this change needs; its log says which files are why.
+  changes:
+    name: What changed
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      mac: ${{ steps.needed.outputs.mac }}
+      windows: ${{ steps.needed.outputs.windows }}
+    steps:
+      # A pull request is tried merged into main, its first parent; a release needs the last one's tag.
+      - name: Get the code
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: ${{ github.event_name == 'pull_request' && 2 || 0 }}
+      - name: Find the checks it needs
+        id: needed
+        run: node scripts/platform-checks.mjs "$SINCE"
+        env:
+          SINCE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || inputs.changed_only && '--release' || '--all' }}
+
   lint:
     name: Lint and typecheck
     runs-on: ubuntu-latest
@@ -75,7 +103,8 @@ jobs:
   # In one part: a second would need a second Mac.
   unit-mac:
     name: Unit tests (macOS)
-    if: github.event_name == 'workflow_dispatch'
+    needs: changes
+    if: github.event_name == 'workflow_dispatch' && needs.changes.outputs.mac == 'true'
     runs-on: macos-latest
     timeout-minutes: 45
     steps: *unit-steps
@@ -141,16 +170,10 @@ jobs:
 
   # The published package is a bundle with its shrinkwrap: installed as npm installs it, it runs.
   packed:
-    name: Packed CLI (${{ matrix.system }})
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { system: Linux, runner: ubuntu-latest }
-          - { system: Windows, runner: windows-latest }
-    runs-on: ${{ matrix.runner }}
+    name: Packed CLI (Linux)
+    runs-on: ubuntu-latest
     timeout-minutes: 30
-    steps:
+    steps: &packed-steps
       - name: Get the code
         uses: actions/checkout@v6
       - name: Set up Node.js, pnpm and the dependencies
@@ -162,18 +185,20 @@ jobs:
       - name: Install the package as npm does, and run it
         run: node scripts/pack-smoke.mjs "$RUNNER_TEMP"/bazilion-*.tgz
 
+  packed-windows:
+    name: Packed CLI (Windows)
+    needs: changes
+    if: needs.changes.outputs.windows == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps: *packed-steps
+
   # The one-line installer on the packed package, as a new user with no Node.js runs it. On the
   # Mac it also opens the Bazilion app, restarts it after a crash, updates and removes it; on
   # Windows it makes the Start menu entry, which starts Bazilion.
   installer:
-    name: Installer (${{ matrix.system }})
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { system: Linux, runner: ubuntu-latest }
-          - { system: Windows, runner: windows-latest }
-    runs-on: ${{ matrix.runner }}
+    name: Installer (Linux)
+    runs-on: ubuntu-latest
     timeout-minutes: 30
     steps: &installer-steps
       - name: Get the code
@@ -192,23 +217,33 @@ jobs:
         shell: pwsh
         run: ./scripts/install-check.ps1 (Get-Item "$env:RUNNER_TEMP/bazilion-*.tgz").FullName
 
+  installer-windows:
+    name: Installer (Windows)
+    needs: changes
+    if: needs.changes.outputs.windows == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps: *installer-steps
+
   installer-mac:
     name: Installer (macOS)
-    if: github.event_name == 'workflow_dispatch'
+    needs: changes
+    if: github.event_name == 'workflow_dispatch' && needs.changes.outputs.mac == 'true'
     runs-on: macos-latest
     timeout-minutes: 30
     steps: *installer-steps
 
-  # A run cannot start itself again, so another workflow does, once this one is over. Here a job no
-  # Mac took does not read as `cancelled`, as it does once the run is over: any that did not succeed
-  # is handed on, and mac-again.yml sees why.
+  # A run cannot start itself again, so another workflow does, once this one is over. A job no Mac
+  # took reads as `abandoned` here and as `cancelled` once the run is over: any that ran and did not
+  # succeed is handed on, and mac-again.yml sees why.
   mac-again:
     name: Ask again for a Mac
     needs: [unit-mac, browser-mac, installer-mac]
     if: >-
       always() && github.event_name == 'workflow_dispatch' &&
-      (needs.unit-mac.result != 'success' || needs.installer-mac.result != 'success' ||
-      !contains(fromJSON('["success", "skipped"]'), needs.browser-mac.result))
+      !(contains(fromJSON('["success", "skipped"]'), needs.unit-mac.result) &&
+      contains(fromJSON('["success", "skipped"]'), needs.installer-mac.result) &&
+      contains(fromJSON('["success", "skipped"]'), needs.browser-mac.result))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
