@@ -46,6 +46,11 @@ test('a signed-out app is said so, and signed in with its page and code', async 
   expect(signedIn.stdout).toContain('enter the code K7PQ4RTM')
   expect(signedIn.stdout).toContain('mail is signed in as you@example.com')
   expect((await server.cli(['attention', 'list'])).stdout).not.toContain('app_signed_out')
+
+  // Signed in to with another account: the one it has is not taken for the new one.
+  const again = await server.cli(['mcp', 'sign-in', 'mail'])
+  expect(again.stdout).toContain('enter the code K7PQ4RTM')
+  expect(again.stdout).not.toContain('is signed in as')
 })
 
 test('an app that asks for an address takes it, then the owner’s word', async () => {

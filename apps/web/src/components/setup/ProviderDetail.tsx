@@ -28,6 +28,7 @@ import { FailureBox } from './provider-parts'
 export function ProviderDetail({
   provider,
   models,
+  now,
   onGone,
   onChanged,
   onPickModels,
@@ -35,6 +36,8 @@ export function ProviderDetail({
 }: {
   provider: ProviderConfigEntry
   models: ModelsResponse
+  /** The clock "Tested two minutes ago" is counted from, on the server and in the browser. */
+  now: number
   /** It was disconnected: back to the list. */
   onGone: () => void
   onChanged: () => Promise<void>
@@ -42,7 +45,6 @@ export function ProviderDetail({
   /** Open the connect form for it: a new key or address is tested before it replaces the old. */
   onReconnect: () => void
 }) {
-  const now = useMemo(() => Date.now(), [])
   const [busy, setBusy] = useState<'test' | 'switch' | 'signin' | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [confirmDisconnect, setConfirmDisconnect] = useState(false)

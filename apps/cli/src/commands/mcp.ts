@@ -424,6 +424,9 @@ const signInCmd = defineCommand({
       const body: McpSignInRequest = email ? { email } : {}
       return client.post<McpSignInResponse>(apiPath('mcp-servers', args.id, 'sign-in'), body)
     }
+    // One that works already is signed in to again, with another account say: how it is says nothing
+    // about that until it is done.
+    const again = (await check()).server.status.state === 'working'
     let step = await begin(args.email)
     if (step.state === 'needs-email') {
       const email = await askLine('Address to sign in with: ')
@@ -434,7 +437,7 @@ const signInCmd = defineCommand({
     if (step.state !== 'waiting') throw new Error('it asks for an address again')
     console.log(`Open ${step.url}`)
     if (step.code) console.log(`and enter the code ${step.code}`)
-    if (step.way === 'email') {
+    if (step.way === 'email' || again) {
       if (!process.stdin.isTTY) {
         console.log(`Then: bazilion mcp sign-in ${args.id} --done`)
         return

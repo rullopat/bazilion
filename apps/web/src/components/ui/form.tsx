@@ -697,6 +697,12 @@ export interface SaveStatus {
   tone: Tone
 }
 
+/** What was saved changes nothing: the daemon's own environment gives the setting, and wins. */
+export const OVERRULED: SaveStatus = {
+  text: 'Saved, but another value is set in the daemon’s environment, which wins over it.',
+  tone: 'warning',
+}
+
 /**
  * Where a form stands, in the words every Setup form uses: what was refused, what is not saved
  * yet, what was just saved, or else what to know about saving it.

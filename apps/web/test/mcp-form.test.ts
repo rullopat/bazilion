@@ -99,6 +99,11 @@ test('a line of arguments is the list a command gets, and reads back as it was',
     '@scope/server',
     '/srv/my data',
   ])
+  expect(argsOf(String.raw`"C:\Users\Lena Doe\server.js" C:\tools --dir="/srv/my data"`)).toEqual([
+    String.raw`C:\Users\Lena Doe\server.js`,
+    String.raw`C:\tools`,
+    '--dir=/srv/my data',
+  ])
   for (const args of [
     ['-y', '@scope/server', '/srv/data'],
     ['--name', 'two words', ''],

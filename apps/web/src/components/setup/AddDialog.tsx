@@ -8,7 +8,7 @@ import {
   type ProviderConfigEntry,
 } from '@bazilion/api-types'
 import { ArrowLeft } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { presetOf } from '../../lib/mcp-status'
 import type { WebService } from '../../lib/web-services'
 import { Button } from '../Button'
@@ -55,9 +55,17 @@ export function AddDialog({
   const provider = providers.find((entry) => entry.id === chosen)
   const preset = MCP_PRESETS.find((entry) => entry.id === chosen)
   const service = services.find((entry) => entry.id === chosen)
+  // Closed while it was being added, it is added all the same, and nobody is taken to it.
+  const open = useRef(true)
+  useEffect(() => {
+    open.current = true
+    return () => {
+      open.current = false
+    }
+  }, [])
   const added = async (id: string) => {
     await onChanged()
-    onOpen(id)
+    if (open.current) onOpen(id)
   }
   const back = !start && (
     <button

@@ -58,6 +58,8 @@ export const Route = createFileRoute('/config/system')({
   validateSearch: (search: Record<string, unknown>): { open?: Part } =>
     isPart(search.open) ? { open: search.open } : {},
   loader: () => fetchSystem(),
+  // Opened, closed or gone back to: what was changed on a line's page is on its line.
+  shouldReload: true,
   component: SystemPage,
 })
 

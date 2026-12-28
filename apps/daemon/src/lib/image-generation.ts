@@ -13,7 +13,15 @@ import type {
   ImageGenerationOutput,
 } from '../runtime/worker/ipc-protocol.ts'
 import { makeInBackground } from './media/background.ts'
-import { CannotTake, insteadNote, inTurn, type Pair, refusal, routePair } from './media/fallback.ts'
+import {
+  CannotTake,
+  cannotTake,
+  insteadNote,
+  inTurn,
+  type Pair,
+  refusal,
+  routePair,
+} from './media/fallback.ts'
 import { requireOk } from './media/http.ts'
 import { gufoFetch, gufoModel, loadingNote, routeOf } from './multi-gufo.ts'
 import {
@@ -244,6 +252,14 @@ export async function requestImages(
   models.setProvider(openrouterProvider())
   const model = models.getModelOfType('image', 'openrouter', route.modelId)
   if (!model) throw new Error(`OpenRouter image model ${route.modelId} is not available`)
+  // Pi gives a failed request as words: the connection that was never made is kept here.
+  let lost: unknown
+  const send = cappedFetch((input, init) =>
+    fetchImpl(input, init).catch((error: unknown) => {
+      lost = error
+      throw error
+    }),
+  )
   const response = await models.generateImages(
     model,
     {
@@ -256,8 +272,9 @@ export async function requestImages(
         })),
       ],
     },
-    { apiKey: route.apiKey, signal, maxRetries: 0, fetch: cappedFetch(fetchImpl) },
+    { apiKey: route.apiKey, signal, maxRetries: 0, fetch: send },
   )
+  if (response.stopReason !== 'stop' && cannotTake(lost)) throw lost
   if (response.stopReason !== 'stop')
     throw refusal(
       response.errorMessage || `OpenRouter stopped: ${response.stopReason}`,

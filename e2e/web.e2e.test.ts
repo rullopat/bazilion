@@ -2940,9 +2940,7 @@ test('an ability has a default and a fallback, and a template and an Agent choos
     await who.getByRole('searchbox').fill('Easel')
     await who.getByRole('button', { name: 'Change the models of Easel' }).click()
     const dialog = page.getByRole('dialog', { name: 'Images: Easel' })
-    await pw(dialog.getByRole('combobox', { name: /^Model/ })).toContainText(
-      'GPT Image 2',
-    )
+    await pw(dialog.getByRole('combobox', { name: /^Model/ })).toContainText('GPT Image 2')
     await pick(dialog, 'Model', /^None/)
     await page.evaluate(ANIMATIONS_OVER)
     expect(await accessibilityProblems(page, 'an Agent’s image model')).toEqual([])
@@ -3035,6 +3033,11 @@ test('an app that is signed out says so, is signed in from its page, renamed and
     writeFileSync(signedIn, '')
     await pw(page.getByText('Signed in as you@example.com.')).toBeVisible({ timeout: 30_000 })
     await pw(card).toHaveCount(0)
+
+    // The list says so too.
+    await page.getByRole('link', { name: 'Accounts and apps', exact: true }).first().click()
+    await pw(page.getByText('calendar_and_mail is signed out.')).toHaveCount(0)
+    await page.getByRole('link', { name: /^calendar_and_mail/ }).click()
 
     // A shorter name gives back the tool the long one lost.
     await pw(page.getByText('Agents do not get 1 tool of it.')).toBeVisible()

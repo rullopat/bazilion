@@ -91,6 +91,8 @@ export const Route = createFileRoute('/config/you')({
   }),
   loaderDeps: ({ search }) => ({ all: search.all === 1 }),
   loader: ({ deps }) => fetchYou({ data: deps }),
+  // Opened, closed or gone back to: what was changed on a line's page is on its line.
+  shouldReload: true,
   component: YouPage,
 })
 

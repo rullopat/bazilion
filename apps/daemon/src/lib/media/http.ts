@@ -35,20 +35,31 @@ export function errorReason(body: unknown): string {
   return ''
 }
 
+/** The provider's own code for an error (`content_policy_violation`), where its body has one. */
+function errorCode(body: unknown): string {
+  const error = (body as { error?: unknown } | null)?.error
+  if (!error || typeof error !== 'object') return ''
+  const { code, type } = error as Record<string, unknown>
+  return [code, type].filter((each) => typeof each === 'string').join(' ')
+}
+
 /** Throw with the status and the provider's reason when `response` is not a success. */
 export async function requireOk(response: Response, what: string): Promise<void> {
   if (response.ok) return
   const text = await response.text().catch(() => '')
   let reason = ''
+  let code = ''
   try {
-    reason = errorReason(JSON.parse(text))
+    const body: unknown = JSON.parse(text)
+    reason = errorReason(body)
+    code = errorCode(body)
   } catch {
     reason = text.slice(0, 300)
   }
   throw refusal(
     `${what} answered ${response.status}${reason ? `: ${reason}` : ''}`,
     response.status,
-    reason,
+    `${reason} ${code}`,
   )
 }
 

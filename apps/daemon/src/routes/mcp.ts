@@ -17,7 +17,6 @@ import type {
 import type { BazilionDb } from '../core/db/client.ts'
 import { mcpServerRepo, openSecrets } from '../core/index.ts'
 import { getCtx } from '../lib/ctx.ts'
-import { closeMcpConnection } from '../lib/mcp/pool.ts'
 import { mcpConnectOptions, mcpTokenSecretKey } from '../lib/mcp/resolve.ts'
 import {
   askChoices,
@@ -29,7 +28,7 @@ import {
   toolAsks,
   validEnvName,
 } from '../lib/mcp/settings.ts'
-import { checkMcp, forgetMcpStatus, mcpStatus, signInMcp } from '../lib/mcp/status.ts'
+import { checkMcp, forgetMcp, mcpStatus, restartMcp, signInMcp } from '../lib/mcp/status.ts'
 import { jsonBody, newRouter } from './http.ts'
 
 export const mcpRouter = newRouter()
@@ -193,8 +192,7 @@ mcpRouter.patch('/:id', async (c) => {
   // Choosing which tools ask first changes nothing about how it runs.
   if (Object.keys(body).some((key) => key !== 'ask')) {
     // Config changed — drop the cached connection so the next turn reconnects.
-    await closeMcpConnection(id)
-    forgetMcpStatus(id)
+    await forgetMcp(id)
   }
   return c.json({ server: shown(server) })
 })
@@ -204,11 +202,11 @@ mcpRouter.delete('/:id', async (c) => {
   const found = serverByRef(db, c.req.param('id'))
   if (!found) return c.json({ error: 'MCP server not found' }, 404)
   const id = found.id
-  await closeMcpConnection(id)
-  forgetMcpStatus(id)
+  // Gone before it is closed: a call that ends with its connection does not start it again.
+  mcpServerRepo.remove(db, id)
   openSecrets(db, authToken).remove(mcpTokenSecretKey(id))
   removeServerSettings(db, authToken, id)
-  mcpServerRepo.remove(db, id)
+  await forgetMcp(id)
   return c.body(null, 204)
 })
 
@@ -244,7 +242,7 @@ mcpRouter.post('/:id/check', async (c) => {
 mcpRouter.post('/:id/test', async (c) => {
   const server = serverByRef(getCtx().db, c.req.param('id'))
   if (!server) return c.json({ error: 'MCP server not found' }, 404)
-  await closeMcpConnection(server.id)
+  await restartMcp(server.id)
   return c.json(await check(server))
 })
 

@@ -19,7 +19,7 @@ import { followed, MEDIA, mediaModelName, OFF, routeUse } from '../../lib/abilit
 import { api, apiFetch, errorMessage } from '../../lib/api'
 import { useResource } from '../../lib/use-resource'
 import { Button } from '../Button'
-import { SaveBar, SelectField, saveStatus } from '../ui/form'
+import { OVERRULED, SaveBar, SelectField, saveStatus } from '../ui/form'
 import {
   CardBody,
   CardForm,
@@ -55,6 +55,8 @@ export function MediaDetail({
   onChanged: () => Promise<void>
 }) {
   const entry = models[ability]
+  // Proposed once: what is saved after it is the owner's own choice.
+  const proposed = useRef(route)
   const [changing, setChanging] = useState<{ kind: Chooser['kind']; id: string } | null>(null)
   const change = useCallback((kind: Chooser['kind'], id: string) => setChanging({ kind, id }), [])
   const who = useMemo(() => whoChooses(entry, everyone), [entry, everyone])
@@ -65,11 +67,14 @@ export function MediaDetail({
       <DefaultCard
         // Saved, it starts again from what is stored; so it does once the account just connected
         // for a model is there, which the page may hear of a moment after it opens.
-        key={`${entry.selected}:${entry.fallback}:${route ?? ''}:${entry.routes.some((each) => each.id === route && each.ready)}`}
+        key={`${entry.selected}:${entry.fallback}:${proposed.current ?? ''}:${entry.routes.some((each) => each.id === proposed.current && each.ready)}`}
         ability={ability}
         entry={entry}
-        route={route}
-        onChanged={onChanged}
+        route={proposed.current}
+        onChanged={async () => {
+          proposed.current = undefined
+          await onChanged()
+        }}
       />
       {ability === 'speech' &&
         entry.routes.some((each) => each.id === entry.selected && each.ready) && (
@@ -185,6 +190,7 @@ function DefaultCard({
   })
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [overruled, setOverruled] = useState(false)
   const dirty = draft.model !== stored.model || draft.fallback !== stored.fallback
   const ready = entry.routes.some((each) => each.ready)
 
@@ -199,8 +205,11 @@ function DefaultCard({
         body: { values: { [info.field]: draft.model, [info.fallbackField]: draft.fallback } },
       })
       await onChanged()
+      // Saved, this form is replaced by one with the new choice, unless something overrules it.
+      setOverruled(true)
     } catch (cause) {
       setError(errorMessage(cause))
+    } finally {
       setBusy(false)
     }
   }
@@ -227,6 +236,7 @@ function DefaultCard({
               disabled={busy}
               onChange={(next) => {
                 setError(null)
+                setOverruled(false)
                 setDraft(next)
               }}
             />
@@ -236,13 +246,17 @@ function DefaultCard({
             <SaveBar
               busy={busy}
               disabled={!dirty}
-              status={saveStatus({
-                error,
-                dirty,
-                saved: false,
-                footnote:
-                  'The fallback steps in when the provider cannot take a request: a usage limit, an outage, a sign-in that ran out. Not when it refuses what was asked for.',
-              })}
+              status={
+                overruled
+                  ? OVERRULED
+                  : saveStatus({
+                      error,
+                      dirty,
+                      saved: false,
+                      footnote:
+                        'The fallback steps in when the provider cannot take a request: a usage limit, an outage, a sign-in that ran out. Not when it refuses what was asked for.',
+                    })
+              }
             />
           </>
         )}

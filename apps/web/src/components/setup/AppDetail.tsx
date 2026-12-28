@@ -297,6 +297,11 @@ function SignIn({
   const [asking, setAsking] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const latest = useRef(onLook)
+  // What was pressed is gone: the keyboard goes on at what took its place.
+  const next = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (step) next.current?.querySelector<HTMLElement>('a, input')?.focus()
+  }, [step])
   latest.current = onLook
   const waiting = step?.state === 'waiting' && step.way !== 'email'
   // It says itself when it is signed in: looked at while the page waits for that, and shown then.
@@ -352,7 +357,7 @@ function SignIn({
       }
     >
       {(step || error || !server.status?.signIn) && (
-        <CardBody>
+        <CardBody ref={next}>
           {error && (
             <Notice tone="warning" role="alert" title="The sign-in did not start.">
               {error}
@@ -416,6 +421,12 @@ function SignIn({
                   <span className="text-sm text-muted-foreground">It cannot say so itself.</span>
                 </div>
               )}
+              <p className="m-0 text-sm text-muted-foreground">
+                Did the page expire, or was it the wrong one?{' '}
+                <Button variant="ghost" disabled={asking} onClick={() => void begin()}>
+                  {asking ? 'Asking…' : 'Start again'}
+                </Button>
+              </p>
             </>
           )}
         </CardBody>
@@ -455,6 +466,8 @@ function SettingsCard({
     setError(null)
     try {
       await api(serverPath(server.id), { method: 'PATCH', body })
+      // A token is never read back: once saved, nothing is left to save of it.
+      edit({ token: '', removeToken: false })
       await onSaved()
     } catch (cause) {
       setError(errorMessage(cause))

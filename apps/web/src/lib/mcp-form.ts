@@ -86,10 +86,16 @@ export function mcpServerForm(draft: McpDraft): McpForm {
   }
 }
 
-/** A line of arguments as the list a command gets: a quoted one keeps its spaces. */
+/**
+ * A line of arguments as the list a command gets: what is in quotes keeps its spaces, wherever in
+ * an argument it is (`--dir="/srv/my data"`). A backslash is one, as in a Windows path, but before
+ * a quote or a backslash inside quotes.
+ */
 export function argsOf(line: string): string[] {
-  return [...line.matchAll(/"((?:[^"\\]|\\.)*)"|(\S+)/g)].map(([, quoted, plain]) =>
-    quoted === undefined ? (plain ?? '') : quoted.replace(/\\(.)/g, '$1'),
+  return [...line.matchAll(/(?:"(?:\\["\\]|[^"])*"|[^\s"]|")+/g)].map(([arg]) =>
+    arg.replace(/"((?:\\["\\]|[^"])*)"/g, (_, quoted: string) =>
+      quoted.replace(/\\(["\\])/g, '$1'),
+    ),
   )
 }
 

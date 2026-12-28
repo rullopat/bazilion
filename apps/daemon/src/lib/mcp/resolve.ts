@@ -6,6 +6,7 @@
 import { createHash } from 'node:crypto'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import type { McpServer } from '@bazilion/api-types'
 import type { McpOutputSaver } from '@earendil-works/pi-mcp'
 import {
   type BazilionDb,
@@ -51,6 +52,21 @@ export function mcpConnectOptions(
 }
 
 /**
+ * What a turn's use of a server says about it (`noteMcpUse`), unless the server was changed, turned
+ * off or deleted since the turn read it: looking then would start it again as it was.
+ */
+function noteUse(
+  db: BazilionDb,
+  authToken: string,
+  used: McpServer,
+  about: { tool?: string; error?: unknown },
+): void {
+  const now = mcpServerRepo.get(db, used.id)
+  if (!now?.enabled || now.updatedAt !== used.updatedAt) return
+  noteMcpUse(now, () => mcpConnectOptions(db, authToken, now), about)
+}
+
+/**
  * Asks the operator about one call of a tool that asks first; bound by the caller to the turn, its
  * Agent and whether anyone can answer.
  */
@@ -93,9 +109,11 @@ export async function resolveMcpForTurn(
   for (const [index, server] of servers.entries()) {
     const result = listed[index]
     // One that is not known to work is asked how it is, while the turn goes on.
-    const known = mcpStatus(server.id)?.state
-    if (result?.status === 'fulfilled' && (known === undefined || known === 'failing'))
-      void checkMcp(server, () => mcpConnectOptions(db, authToken, server)).catch(() => {})
+    if (result?.status === 'fulfilled' && mcpStatus(server.id)?.state !== 'working') {
+      const now = mcpServerRepo.get(db, server.id)
+      if (now?.enabled && now.updatedAt === server.updatedAt)
+        void checkMcp(now, () => mcpConnectOptions(db, authToken, now)).catch(() => {})
+    }
     if (result?.status !== 'fulfilled') {
       const error: unknown = result?.reason
       const reason =
@@ -105,7 +123,7 @@ export async function resolveMcpForTurn(
             ? error.message
             : String(error)
       console.warn(`mcp: server ${server.name} is unavailable: ${reason}`)
-      noteMcpUse(server, () => mcpConnectOptions(db, authToken, server), error)
+      noteUse(db, authToken, server, { error })
       continue
     }
     const chosen = askChoices(db, authToken, server.id)
@@ -162,11 +180,11 @@ export async function resolveMcpForTurn(
           ...(callSignal ? { signal: callSignal } : {}),
           ...(files ? { saveOutput: mcpFileSaver(files, server.name) } : {}),
         })
-        noteMcpUse(server, connect)
+        noteUse(db, authToken, server, { tool: toolName })
         return answer
       } catch (error) {
         // A stopped turn says nothing about the app.
-        if (!callSignal?.aborted) noteMcpUse(server, connect, error)
+        if (!callSignal?.aborted) noteUse(db, authToken, server, { tool: toolName, error })
         throw error
       }
     },

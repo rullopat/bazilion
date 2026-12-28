@@ -1,6 +1,6 @@
 // A stdio MCP server that signs in to a service, one way per first argument: `code` (login and
 // verify-login), `email` (start_google_auth) or `link` (it connects once its printed link is
-// followed). The second argument is a file that exists once the owner has signed in.
+// followed); `slow` has a tool that never answers. The second argument is a file that exists once the owner has signed in.
 import { existsSync } from 'node:fs'
 import { createInterface } from 'node:readline'
 
@@ -12,6 +12,7 @@ const TOOLS = {
   code: [tool('login'), tool('verify-login'), tool('list-mail'), tool(`list-${'x'.repeat(40)}`)],
   email: [tool('start_google_auth'), tool('list_events')],
   link: [tool('list_designs')],
+  slow: [tool('wait')],
 }
 // `login` waits inside this process, so a new one has no sign-in under way.
 let waiting = false
@@ -41,6 +42,7 @@ function call(name, args) {
 }
 
 async function answer({ method, params }) {
+  if (params?.name === 'wait') await new Promise(() => {})
   if (method === 'initialize') {
     if (way === 'link' && !isIn()) {
       process.stderr.write(

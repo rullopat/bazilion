@@ -112,6 +112,8 @@ export const Route = createFileRoute('/config/')({
     ...(typeof search.route === 'string' && search.route ? { route: search.route } : {}),
   }),
   loader: () => fetchAbilities(),
+  // Opened, closed or gone back to: what was changed on a line's page is on its line.
+  shouldReload: true,
   component: AbilitiesPage,
 })
 

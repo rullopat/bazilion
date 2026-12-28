@@ -15,7 +15,7 @@ export class CannotTake extends Error {}
 
 /** A provider's words about what was asked for, whatever status they come with. */
 const REFUSES_CONTENT =
-  /moderation|safety|content.?(policy|filter)|usage polic|policy violation|sensitive|prohibited|harmful/i
+  /moderation|safety|content.?(policy|filter)|usage polic|policy violation|sensitive|prohibited|harmful|terms of (service|use)|guidelines|violat/i
 
 /**
  * The error for a request a provider answered with `status` before starting anything: `CannotTake`
@@ -24,12 +24,17 @@ const REFUSES_CONTENT =
 export function refusal(message: string, status: number | undefined, reason: string): Error {
   if (REFUSES_CONTENT.test(reason)) return new Error(message)
   const kind = classifyProviderFailure(status === undefined ? reason : `${status} ${reason}`)
-  // A gateway that gave up waiting (504) had passed the request on: it may be made, and paid for.
-  const down = status !== undefined && status >= 500 && status !== 504
+  const down = status !== undefined && status >= 500 && !PASSED_ON.has(status)
   return down || kind === 'credentials' || kind === 'limit' || kind === 'model'
     ? new CannotTake(message)
     : new Error(message)
 }
+
+/**
+ * A gateway that passed the request on and then lost or gave up on the answer (504, and Cloudflare's
+ * 520 and 524): it may be made, and paid for.
+ */
+const PASSED_ON = new Set([504, 520, 524])
 
 /** The codes of a connection that was never made; a connection lost later may have started it. */
 const NOT_CONNECTED = new Set([

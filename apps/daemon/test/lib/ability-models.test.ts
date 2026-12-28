@@ -206,7 +206,9 @@ test('what counts as a request the provider could not take', () => {
   expect(stands(undefined, 'usage_limit_reached: rate limit')).toBe(true)
   expect(stands(400, 'prompt is too long')).toBe(false)
   expect(stands(403, 'Blocked by the content policy')).toBe(false)
+  expect(stands(403, 'Your prompt violates our Terms of Service')).toBe(false)
   // Passed on by the gateway, so it may be made and paid for.
+  expect(stands(524, 'a timeout occurred')).toBe(false)
   expect(stands(504, 'gateway timeout')).toBe(false)
   const refused = Object.assign(new Error('connect'), { code: 'ECONNREFUSED' })
   expect(cannotTake(new TypeError('fetch failed', { cause: refused }))).toBe(true)

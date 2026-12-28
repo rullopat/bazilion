@@ -82,6 +82,8 @@ export const Route = createFileRoute('/config/accounts')({
     }
   },
   loader: () => fetchAccounts(),
+  // Opened, closed or gone back to: what was changed on a line's page is on its line.
+  shouldReload: true,
   component: AccountsPage,
 })
 
@@ -122,6 +124,7 @@ function AccountsPage() {
           <ProviderDetail
             provider={provider}
             models={models}
+            now={now}
             onGone={() => go({})}
             onChanged={reload}
             onPickModels={() => go({ open: provider.id, pick: provider.id })}

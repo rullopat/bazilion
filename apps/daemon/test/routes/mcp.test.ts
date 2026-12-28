@@ -348,7 +348,7 @@ test('Always on an approval: the tool asks no more, from the same turn’s next 
 })
 
 /** A server that signs in its own way, and what makes it signed in. */
-async function signInServer(way: 'code' | 'email' | 'link', name = way as string) {
+async function signInServer(way: 'code' | 'email' | 'link' | 'slow', name = way as string) {
   const mark = join(home, `signed-in-${way}`)
   const created = await post({
     name,
@@ -415,6 +415,10 @@ test('an app that asks for an address is signed out when a call says so, and bac
     'ACTION REQUIRED',
   )
   expect(await app.check()).toMatchObject({ state: 'signed-out' })
+  // An Agent that asks for the page to sign in on has not signed in.
+  await patch(app.server.id, { ask: { start_google_auth: false } })
+  await (await turn())?.host.invoke(app.server.id, 'start_google_auth', {})
+  expect(await app.check()).toMatchObject({ state: 'signed-out' })
   expect(await app.signIn()).toEqual({ state: 'needs-email', way: 'email' })
   expect(await app.signIn({ email: 'you@example.com' })).toEqual({
     state: 'waiting',
@@ -442,6 +446,50 @@ test('an app that waits for its link gives it, and connects once it is followed'
   // Nothing left to sign in to: it says where its sign-in is.
   const again = await (await router()).request(`/${app.server.id}/sign-in`, { method: 'POST' })
   expect(again.status).toBe(409)
+})
+
+test('a link followed while nobody looks is noticed by the next turn', async () => {
+  const app = await signInServer('link')
+  expect(await app.check()).toMatchObject({ state: 'signed-out' })
+  app.follow()
+  await vi.waitFor(async () => expect((await turn())?.tools).toHaveLength(1))
+  await vi.waitFor(async () => expect(await attention()).toEqual([]))
+})
+
+test.each([
+  ['deleted', 'DELETE', undefined],
+  ['turned off', 'PATCH', { enabled: false }],
+  ['renamed', 'PATCH', { name: 'other' }],
+])('an app %s during a call is not started again as it was', async (_, method, body) => {
+  const app = await signInServer('slow')
+  const { resources } = await import('../../src/lib/resources.ts')
+  const calling = (await turn())?.host.invoke(app.server.id, 'wait', {})
+  const ended = expect(calling).rejects.toThrow()
+  await vi.waitFor(() => expect(resources().mcp.get(app.server.id)?.busy).toBe(1))
+  const changed = await (await router()).request(`/${app.server.id}`, {
+    method,
+    headers: { 'content-type': 'application/json' },
+    ...(body ? { body: JSON.stringify(body) } : {}),
+  })
+  expect(changed.ok).toBe(true)
+  await ended
+  await new Promise((resolve) => setTimeout(resolve, 100))
+  expect(resources().mcp.size).toBe(0)
+  const { mcpStatus } = await import('../../src/lib/mcp/status.ts')
+  expect(mcpStatus(app.server.id)).toBeUndefined()
+})
+
+test('a test does not take the outcome of the check it cut short', async () => {
+  const app = await signInServer('code')
+  app.follow()
+  const cut = app.check()
+  const tested = await (await router()).request(`/${app.server.id}/test`, { method: 'POST' })
+  expect(((await tested.json()) as McpCheckResponse).server.status).toMatchObject({
+    state: 'working',
+  })
+  await cut
+  const { mcpStatus } = await import('../../src/lib/mcp/status.ts')
+  expect(mcpStatus(app.server.id)).toMatchObject({ state: 'working' })
 })
 
 test('a turn that meets an app signed out leaves word of it', async () => {

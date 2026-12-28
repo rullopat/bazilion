@@ -36,10 +36,12 @@ interface Known {
   statuses: Map<string, McpStatus>
   /** Checks under way: a second one waits for the first. */
   checking: Map<string, Promise<McpCheck>>
+  /** Goes up when a server is closed, changed or deleted: a check begun before says nothing. */
+  rounds: Map<string, number>
 }
 function known(): Known {
   const holder = globalThis as unknown as Record<symbol, Known | undefined>
-  holder[KEY] ??= { statuses: new Map(), checking: new Map() }
+  holder[KEY] ??= { statuses: new Map(), checking: new Map(), rounds: new Map() }
   return holder[KEY]
 }
 
@@ -55,9 +57,23 @@ export function mcpStatus(serverId: string): McpStatus | undefined {
   return known().statuses.get(serverId)
 }
 
-/** Forget how a server was: it was deleted, or its command or address changed. */
-export function forgetMcpStatus(serverId: string): void {
+const roundOf = (serverId: string) => known().rounds.get(serverId) ?? 0
+
+/**
+ * Close a server's connection, and with it whatever check was under way on it: the next one
+ * starts afresh instead of waiting for it, and its outcome is not kept.
+ */
+export async function restartMcp(serverId: string): Promise<void> {
+  const { rounds, checking } = known()
+  rounds.set(serverId, roundOf(serverId) + 1)
+  checking.delete(serverId)
+  await closeMcpConnection(serverId)
+}
+
+/** Forget how a server was, and close it: it was deleted, or its command or address changed. */
+export async function forgetMcp(serverId: string): Promise<void> {
   if (known().statuses.delete(serverId)) signalLiveChange()
+  await restartMcp(serverId)
 }
 
 function remember(serverId: string, status: McpStatus): McpStatus {
@@ -155,6 +171,9 @@ async function toolsOrLink(
 
 async function look(server: McpServer, connect: Connect, signedIn: boolean): Promise<McpCheck> {
   const checkedAt = Date.now()
+  const round = roundOf(server.id)
+  const current = () => roundOf(server.id) === round
+  const keep = (status: McpStatus) => (current() ? remember(server.id, status) : status)
   let answer: Awaited<ReturnType<typeof toolsOrLink>>
   try {
     answer = await toolsOrLink(server, connect)
@@ -163,7 +182,7 @@ async function look(server: McpServer, connect: Connect, signedIn: boolean): Pro
     // An address that refuses the token kept for it: another token is its sign-in.
     const refused = server.transport === 'http' && /\b401\b|unauthorized/i.test(detail)
     return {
-      status: remember(server.id, {
+      status: keep({
         state: refused ? 'signed-out' : 'failing',
         checkedAt,
         detail,
@@ -172,10 +191,13 @@ async function look(server: McpServer, connect: Connect, signedIn: boolean): Pro
   }
   if ('link' in answer) {
     return {
-      status: remember(server.id, { state: 'signed-out', checkedAt, signIn: 'link' }),
+      status: keep({ state: 'signed-out', checkedAt, signIn: 'link' }),
     }
   }
   const { tools } = answer
+  // Closed meanwhile: asking it more would start it again as it was.
+  if (!current())
+    return { status: { state: 'failing', checkedAt, detail: 'It was closed meanwhile.' } }
   const signIn = wayOf(tools)
   const skipped: McpSkippedTool[] = skippedMcpTools(server.id)
   const about = {
@@ -193,7 +215,7 @@ async function look(server: McpServer, connect: Connect, signedIn: boolean): Pro
         const away = classifyProviderFailure(detail ?? '') === 'unreachable'
         return {
           tools,
-          status: remember(server.id, {
+          status: keep({
             ...about,
             state: away ? 'failing' : 'signed-out',
             ...(detail ? { detail } : {}),
@@ -204,7 +226,7 @@ async function look(server: McpServer, connect: Connect, signedIn: boolean): Pro
       const account = user?.userPrincipalName
       return {
         tools,
-        status: remember(server.id, {
+        status: keep({
           ...about,
           state: 'working',
           ...(typeof account === 'string' ? { account } : {}),
@@ -213,7 +235,7 @@ async function look(server: McpServer, connect: Connect, signedIn: boolean): Pro
     } catch (error) {
       return {
         tools,
-        status: remember(server.id, { ...about, state: 'failing', detail: messageOf(error) }),
+        status: keep({ ...about, state: 'failing', detail: messageOf(error) }),
       }
     }
   }
@@ -222,7 +244,7 @@ async function look(server: McpServer, connect: Connect, signedIn: boolean): Pro
   const out = signIn === 'email' && before?.state === 'signed-out' && !signedIn
   return {
     tools,
-    status: remember(server.id, {
+    status: keep({
       ...about,
       state: out ? 'signed-out' : 'working',
       ...(out && before.detail ? { detail: before.detail } : {}),
@@ -252,10 +274,15 @@ const ASKS_TO_SIGN_IN = /action required:[^\n]*(sign-?in|authenti)/i
  * What a turn's use of a server says about it: one that failed, or was not known to work, is asked
  * how it is, after the call and without holding it up.
  */
-export function noteMcpUse(server: McpServer, connect: Connect, error?: unknown): void {
+export function noteMcpUse(
+  server: McpServer,
+  connect: Connect,
+  { tool, error }: { tool?: string; error?: unknown },
+): void {
   const before = mcpStatus(server.id)
   if (error === undefined) {
-    if (before?.state === 'working') return
+    // Asking for the page to sign in on works without a sign-in.
+    if (before?.state === 'working' || tool === 'start_google_auth') return
     // Its own calls are what says that this one is signed in.
     void checkMcp(server, connect, before?.signIn === 'email').catch(() => {})
     return

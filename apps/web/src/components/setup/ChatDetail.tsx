@@ -17,7 +17,7 @@ import { menuGroups, modelName, usedByLine } from '../../lib/model-facts'
 import { fallbackHint } from '../agent/AgentModel'
 import { ModelMenu } from '../ModelMenu'
 import { NO_FALLBACK, setupFallbackLabel } from '../manage/AgentTemplateCards'
-import { SaveBar, saveStatus } from '../ui/form'
+import { OVERRULED, SaveBar, saveStatus } from '../ui/form'
 import { CardEmpty, CardForm, CardList, GroupHeader, ListRow, Notice, SetupCard } from '../ui/parts'
 import type { Everyone } from './MediaDetail'
 import { ChoiceDialog, type Chooser, WhoChoosesCard } from './WhoChooses'
@@ -163,6 +163,7 @@ function FallbackCard({
   const [picked, setPicked] = useState(saved)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [overruled, setOverruled] = useState(false)
   const takers = takingSetupFallback(fallback)
   const chosen = chat.find((model) => model.value === picked)
   const concerns = chosen ? fallbackConcerns(chosen, chat, takers) : null
@@ -179,8 +180,11 @@ function FallbackCard({
         ...(picked ? { body: { value: picked } } : {}),
       })
       await onChanged()
+      // Saved, this form is replaced by one with the new choice, unless something overrules it.
+      setOverruled(true)
     } catch (cause) {
       setError(errorMessage(cause))
+    } finally {
       setBusy(false)
     }
   }
@@ -203,6 +207,7 @@ function FallbackCard({
             disabled={busy}
             onChange={(value) => {
               setError(null)
+              setOverruled(false)
               setPicked(value)
             }}
           />
@@ -226,12 +231,16 @@ function FallbackCard({
         <SaveBar
           busy={busy}
           disabled={picked === saved}
-          status={saveStatus({
-            error,
-            dirty: picked !== saved,
-            saved: false,
-            footnote: 'For every Agent that did not choose its own.',
-          })}
+          status={
+            overruled
+              ? OVERRULED
+              : saveStatus({
+                  error,
+                  dirty: picked !== saved,
+                  saved: false,
+                  footnote: 'For every Agent that did not choose its own.',
+                })
+          }
         />
       </CardForm>
     </SetupCard>
