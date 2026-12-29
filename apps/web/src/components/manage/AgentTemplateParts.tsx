@@ -114,7 +114,7 @@ function SkillsChoiceView({
             No skills are installed yet. Import some under <a href="/skills">Skills</a>.
           </p>
         ) : (
-          <fieldset className="m-0 grid max-h-64 min-w-0 gap-2.5 overflow-y-auto rounded-xl border border-border bg-muted/30 p-3.5">
+          <fieldset className="m-0 grid max-h-64 min-w-0 gap-2.5 overflow-y-auto rounded-md border border-border bg-muted/30 p-3.5">
             <legend className="sr-only">Chosen skills</legend>
             {skills.map((skill) => (
               <CheckboxRow

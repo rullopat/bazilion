@@ -13,7 +13,7 @@ export function UpdatedNotice() {
     <div className="pointer-events-none fixed inset-x-0 bottom-4 z-50 flex justify-center px-3">
       <div
         role="status"
-        className="pointer-events-auto flex flex-wrap items-center gap-3 rounded-2xl border border-sapphire-light bg-snow px-4 py-2.5 text-sm text-chocolate shadow-baziu-lg"
+        className="pointer-events-auto flex flex-wrap items-center gap-3 rounded-lg border border-sapphire-light bg-snow px-4 py-2.5 text-sm text-chocolate shadow-baziu-lg"
       >
         <RefreshCw className="size-4 shrink-0 text-sapphire" aria-hidden="true" />
         <span>Bazilion was updated. Reload to use the new version.</span>

@@ -19,9 +19,14 @@ export function ManagePage({
 }) {
   return (
     <PageShell size={size}>
-      <PageHeader eyebrow="Manage" title={title} description={description} actions={actions} />
-      <SectionTabs label="Manage sections" base="" tabs={MANAGE_TABS} />
-      <div className="space-y-6">{children}</div>
+      <PageHeader
+        eyebrow="Manage"
+        title={title}
+        actions={actions}
+        tabs={<SectionTabs label="Manage sections" base="" tabs={MANAGE_TABS} />}
+      />
+      <p className="sr-only">{description}</p>
+      <div className="space-y-3">{children}</div>
     </PageShell>
   )
 }

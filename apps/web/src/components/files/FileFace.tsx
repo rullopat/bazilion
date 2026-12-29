@@ -86,7 +86,7 @@ function TextFace({ file }: { file: ViewedFile }) {
         {start}
       </pre>
       <span className="pointer-events-none absolute inset-x-0 bottom-0 h-10 bg-gradient-to-t from-card to-transparent" />
-      <span className="absolute bottom-1.5 right-2 rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] font-medium uppercase tracking-wide text-mocha">
+      <span className="absolute bottom-1.5 right-2 rounded-[4px] bg-muted px-1.5 py-0.5 font-mono text-[10px] font-medium uppercase tracking-wide text-mocha">
         {kindLabel(file.mimeType, file.name)}
       </span>
     </span>

@@ -16,7 +16,7 @@ export function ThemeToggle() {
     <button
       type="button"
       onClick={() => setThemeMode(next)}
-      className="unstyled inline-flex h-9 items-center justify-center gap-2 rounded-lg border border-frost bg-ivory px-2.5 text-mocha shadow-baziu-sm transition-all hover:border-sapphire-light hover:bg-sapphire-glow hover:text-sapphire active:translate-y-px"
+      className="unstyled inline-flex h-9 items-center justify-center gap-2 rounded-full border border-frost bg-ivory px-2.5 text-mocha shadow-baziu-sm transition-all hover:border-sapphire-light hover:bg-sapphire-glow hover:text-sapphire active:translate-y-px"
       title={label}
       aria-label={label}
     >

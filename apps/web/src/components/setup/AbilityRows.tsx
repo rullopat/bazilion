@@ -57,7 +57,7 @@ export function AbilityRows({
   const [open, setOpen] = useState<MediaAbility | null>(null)
   const id = useId()
   return (
-    <ul className="m-0 list-none overflow-hidden rounded-xl border border-border bg-card p-0">
+    <ul className="m-0 list-none overflow-hidden rounded-lg border border-border bg-card p-0">
       {MEDIA_ORDER.map((ability) => {
         const entry = abilities[ability]
         const draft = value[ability]

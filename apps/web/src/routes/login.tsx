@@ -56,12 +56,12 @@ function LoginPage() {
           </div>
         </section>
 
-        <section className="w-full rounded-[24px] border border-frost bg-snow/95 p-7 shadow-baziu-lg backdrop-blur sm:p-9">
+        <section className="w-full rounded-lg border border-frost bg-snow/95 p-7 shadow-baziu-lg backdrop-blur sm:p-9">
           <div className="mb-6 flex items-center gap-3 lg:hidden">
             <BaziuLogo className="h-10 w-10" />
             <span className="font-display text-2xl text-charcoal">bazilion</span>
           </div>
-          <div className="mb-6 flex h-10 w-10 items-center justify-center rounded-xl bg-sapphire-glow text-sapphire">
+          <div className="mb-6 flex h-10 w-10 items-center justify-center rounded-md bg-sapphire-glow text-sapphire">
             <KeyRound className="h-5 w-5" aria-hidden="true" />
           </div>
           <h2 className="font-display text-3xl text-charcoal">Open Bazilion</h2>
@@ -105,7 +105,7 @@ function LoginPage() {
               Open Bazilion
             </button>
           </form>
-          <p className="mt-5 rounded-xl bg-ivory px-3 py-2.5 text-[0.78em] leading-relaxed text-mocha-light">
+          <p className="mt-5 rounded-md bg-ivory px-3 py-2.5 text-[0.78em] leading-relaxed text-mocha-light">
             Print the bootstrap token with <code>bazilion token show-local</code>, or mint a device
             token with <code>bazilion token create &lt;label&gt;</code>. The browser keeps a session
             that ends after 30 days without use.
@@ -123,7 +123,7 @@ function LoginPage() {
 
 function LoginFeature({ icon, label }: { icon: React.ReactNode; label: string }) {
   return (
-    <div className="flex items-center gap-2 rounded-xl border border-frost bg-snow/70 px-3 py-2.5 text-sm font-semibold text-mocha shadow-baziu-sm">
+    <div className="flex items-center gap-2 rounded-lg border border-frost bg-snow/70 px-3 py-2.5 text-sm font-semibold text-mocha shadow-baziu-sm">
       <span className="text-sapphire">{icon}</span>
       {label}
     </div>

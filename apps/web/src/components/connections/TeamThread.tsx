@@ -44,7 +44,7 @@ export function TeamThread({
         const text = messageText(message.payload)
         return (
           <li key={message.id}>
-            <details className="group rounded-[10px] border border-border bg-card">
+            <details className="group rounded-md border border-border bg-card">
               <summary className="flex cursor-pointer list-none flex-col gap-0.5 px-2.5 py-2 [&::-webkit-details-marker]:hidden">
                 <span className="flex min-w-0 items-center gap-1.5 text-xs">
                   <AgentAvatar identity={agentById(message.fromAgentId)?.identity} size={18} />

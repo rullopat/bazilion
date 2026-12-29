@@ -118,7 +118,7 @@ export function CanvasFrame({ file }: { file: ViewedFile }) {
         onClick={() => setFull(true)}
         aria-label={`Show ${file.name} full size`}
         title="Full size"
-        className="unstyled absolute right-2 top-2 flex size-8 items-center justify-center rounded-[10px] border border-border bg-card text-foreground shadow-baziu-sm hover:border-sapphire-light hover:text-sapphire"
+        className="unstyled absolute right-2 top-2 flex size-8 items-center justify-center rounded-md border border-border bg-card text-foreground shadow-baziu-sm hover:border-sapphire-light hover:text-sapphire"
       >
         <Maximize2 className="size-[15px]" aria-hidden="true" />
       </button>

@@ -137,7 +137,7 @@ export function ChangesView({ team }: { team: Team }) {
           {list.data?.unavailable && (
             <p
               role="alert"
-              className="m-0 rounded-2xl border border-border bg-muted/50 px-3 py-3 text-sm"
+              className="m-0 rounded-md border border-border bg-muted/50 px-3 py-3 text-sm"
             >
               {unavailableMessage(list.data.unavailable.code, list.data.unavailable.message)}
             </p>

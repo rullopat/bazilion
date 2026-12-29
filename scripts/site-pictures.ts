@@ -174,7 +174,12 @@ async function demoPictures(browser: Browser): Promise<void> {
     await tilePictures(dark, ids, '-dark')
     await dark.close()
 
-    const phone = await session(browser, instance, { width: 390, height: 844, cookies })
+    const phone = await session(browser, instance, {
+      width: 390,
+      height: 844,
+      touch: true,
+      cookies,
+    })
     await phone.go('/', 4500)
     // The strip and the top of the list.
     await shoot(phone.page, 'phone-waiting', { x: 0, y: 0, width: 390, height: 600 })
@@ -583,7 +588,7 @@ async function setupPictures(browser: Browser): Promise<void> {
       await shootCard(access.page, 'access', 'access-other-devices')
       await access.close()
       // On the phone, the person menu turns them on: cut to the top bar and the open menu.
-      const phone = await session(browser, instance, { width: 390, height: 844 })
+      const phone = await session(browser, instance, { width: 390, height: 844, touch: true })
       await phone.go('/', 1200)
       await phone.page.getByRole('button', { name: 'Theme, notifications and log out' }).click()
       const menu = await phone.page.getByRole('menu').boundingBox()

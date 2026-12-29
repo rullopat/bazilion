@@ -33,7 +33,7 @@ export function NewMenu({
           ref={buttonRef}
           type="button"
           aria-label="Create a new Agent or Team"
-          className="unstyled group inline-flex h-8 items-center gap-1 rounded-lg border border-border bg-card px-2.5 text-xs font-semibold text-foreground shadow-baziu-sm transition-colors hover:border-primary/30 hover:bg-accent hover:text-accent-foreground"
+          className="unstyled group inline-flex h-8 items-center gap-1 rounded-full border border-border bg-card px-2.5 text-xs font-semibold text-foreground shadow-baziu-sm transition-colors hover:border-primary/30 hover:bg-accent hover:text-accent-foreground"
         >
           <Plus className="size-3.5" aria-hidden="true" />
           New
@@ -48,7 +48,7 @@ export function NewMenu({
           {...focus.content}
           align="end"
           sideOffset={6}
-          className="z-50 w-60 rounded-xl border border-border bg-popover p-1.5 text-popover-foreground shadow-baziu-lg outline-none"
+          className="z-50 w-60 rounded-lg border border-border bg-popover p-1.5 text-popover-foreground shadow-baziu-lg outline-none"
         >
           <DropdownMenu.Label className={MENU_LABEL}>
             <Bot className="size-3" aria-hidden="true" />

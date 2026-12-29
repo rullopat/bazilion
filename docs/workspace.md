@@ -21,13 +21,13 @@ Teams have no pages of their own: what used to be the Agent and Team pages is he
   Team without Agents says what a Team is for and offers **Add an Agent**; its views wait until
   it has Agents. The button at its top right shows or hides the side panel, as above a
   conversation.
-- **The list on the left** shows every Team with its Agents. Each Agent has one line that says
+- **The list on the left** shows every Team with its Agents. Under an Agent's name, one line says
   what it is doing: `Waiting for you: a question`, `Waiting for you: a command to approve`,
-  `Working: writing theme.js`, `Follow-ups paused`, `2 new files`, `New activity` or `Idle`. A
-  Team's header sums its Agents up (`1 waiting · 2 working`), or says how many there are
-  (`4 Agents`) while none waits, works or has news. **New** spawns an Agent or a Team
-  template, or registers a Team; the menu beside an Agent renames or archives it, and the menu
-  beside a Team opens its **Team settings** in the side panel.
+  `Working: writing theme.js`, `Follow-ups paused`, `2 new files` or `New activity`. An idle Agent
+  has its name alone. A Team's header sums its Agents up (`1 waiting · 2 working`), or says how
+  many there are (`4 Agents`) while none waits, works or has news. **New** spawns an Agent or a
+  Team template, or registers a Team; the menu beside an Agent renames or archives it, and the
+  menu beside a Team opens its **Team settings** in the side panel.
   Teams and their Agents are in your order: drag a Team by its name, or an Agent within its
   Team, or use **Move up** and **Move down** in the Team's and the Agent's menus. A new Team goes
   at the end, a new Agent at the end of its Team. The order is kept in Bazilion, so every browser,
@@ -61,9 +61,10 @@ Teams have no pages of their own: what used to be the Agent and Team pages is he
   shows what the Agent reads in place of the rest). What came before is one line for each time
   it happened: **Earlier messages**, from when to when, and how many. **Show them** reads them
   then and puts them under that line; **Hide them** takes them away again. The Agent can still
-  search and reread them ([conversations](conversations.md)). Under the message box, at the
-  right, a meter says how full the model's window is (`41k / 272k`, amber past 80%; just the
-  window until the first reply after a summary); its figures are never cut, on a phone too.
+  search and reread them ([conversations](conversations.md)). Beside the message box,
+  before **Send**, a meter says how full the model's window is (`41k / 272k`, amber past 80%;
+  just the window until the first reply after a summary); its figures are never cut: on a phone
+  the meter and **Send** go under the box.
 - **The bar above it** names the Agent, its Team and its model, and holds the conversation menu:
   read an earlier conversation, continue it, start a new one, rename one, and **Requests to the
   model** while Developer tools are on or the conversation has some recorded. It lists the newest

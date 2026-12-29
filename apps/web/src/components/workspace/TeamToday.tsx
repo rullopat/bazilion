@@ -71,7 +71,7 @@ export function TeamToday({ teamId }: { teamId: string }) {
   const shown = all ? events : events.slice(0, SHOWN)
   return (
     <div>
-      <ol className="m-0 list-none divide-y divide-border rounded-2xl border border-border bg-card p-0">
+      <ol className="m-0 list-none divide-y divide-border rounded-md border border-border bg-card p-0">
         {shown.map((event) => (
           <TodayRow
             key={`${event.kind}:${event.at}:${event.agentId}:${event.resultId ?? event.conversationId ?? event.text}`}

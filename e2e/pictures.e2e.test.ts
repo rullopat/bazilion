@@ -101,7 +101,7 @@ const SCENES: Scene[] = [
   { name: 'abilities', path: () => '/config' },
   { name: 'ability', path: () => '/config?open=images' },
   { name: 'accounts', path: () => '/config/accounts' },
-  { name: 'phone', path: () => '/', options: { width: 390, height: 844 } },
+  { name: 'phone', path: () => '/', options: { width: 390, height: 844, touch: true } },
 ]
 
 describe.skipIf(MODE === 'off')('pictures', () => {

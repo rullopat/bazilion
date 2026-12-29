@@ -280,7 +280,7 @@ function AccountsList({
         onTestAll={() => void testAll()}
       />
       {providers.length + servers.length + connected.length === 0 && (
-        <div className="overflow-hidden rounded-2xl border border-border bg-card shadow-baziu-sm [&>*]:border-t-0">
+        <div className="overflow-hidden rounded-lg border border-border bg-card shadow-baziu-sm [&>*]:border-t-0">
           <CardEmpty
             icon={<Cable className="size-5" />}
             title="Nothing connected yet"

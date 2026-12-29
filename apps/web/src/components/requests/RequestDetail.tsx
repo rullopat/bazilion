@@ -77,7 +77,7 @@ function CodeBox({
       // biome-ignore lint/a11y/noNoninteractiveTabindex: a box that scrolls is scrolled by keyboard once it has the focus.
       tabIndex={0}
       className={cn(
-        'relative overflow-auto rounded-lg border border-border bg-muted p-3 focus-visible:outline-offset-[-2px]',
+        'relative overflow-auto rounded-md border border-border bg-muted p-3 focus-visible:outline-offset-[-2px]',
         className,
       )}
     >

@@ -967,6 +967,9 @@ const SHIPPED_MIGRATIONS: Record<string, string> = {
     'a3bafff987aa53f0fef7dce4aa9bc7d4fdf80514720370cdec67441142f98627',
   // 0.99.4: a model and a fallback of each media ability, for templates and Agents.
   '020-models-per-ability.sql': '65b8257f28917332c1305bbc01b323c6d101e99ea7d0aef23802536a1081bad1',
+  // 0.99.6: reasoning left to the model's own default, and the `max` level.
+  '021-model-default-reasoning.sql':
+    '4b5b931a5d44ce95cea15732e5a90dad213f1a7021b7879e2ed525c52bcce1bf',
 }
 
 test('migrations that releases shipped are unchanged', () => {

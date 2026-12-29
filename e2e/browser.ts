@@ -20,6 +20,8 @@ export interface SessionOptions {
   timezoneId?: string
   /** Cookies to set before signing in, such as which Teams the list shows unfolded. */
   cookies?: { name: string; value: string }[]
+  /** A touch screen and no pointer, as a phone has: the page sizes what is pressed for a finger. */
+  touch?: boolean
   /**
    * The address to open instead of the instance's own on this computer: the one a gateway serves
    * (gateway.ts), as another device would. Its certificate is taken as it is.
@@ -67,6 +69,7 @@ export async function signIn(
     deviceScaleFactor: options.scale ?? 1,
     colorScheme: options.dark ? 'dark' : 'light',
     userAgent: LINUX_CHROME,
+    ...(options.touch ? { hasTouch: true, isMobile: true } : {}),
     ...(options.locale ? { locale: options.locale } : {}),
     ...(options.timezoneId ? { timezoneId: options.timezoneId } : {}),
     ...(options.at ? { ignoreHTTPSErrors: true } : {}),

@@ -334,7 +334,7 @@ export function TemplateFilesCard({
       <div id="template-file-panel" role="tabpanel" aria-labelledby={`template-file-${open}`}>
         <CardForm onSubmit={save}>
           {file && content === null ? (
-            <div className="flex flex-col items-center gap-2 rounded-xl border border-dashed border-border bg-muted/30 px-4 py-8 text-center">
+            <div className="flex flex-col items-center gap-2 rounded-md border border-dashed border-border bg-muted/30 px-4 py-8 text-center">
               <p className="m-0 text-base font-semibold text-foreground">
                 This template has no {file.name}
               </p>

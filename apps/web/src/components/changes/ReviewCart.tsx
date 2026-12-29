@@ -113,7 +113,7 @@ export function ReviewCart({
     return sent ? (
       <div
         role="status"
-        className="rounded-2xl border border-success/30 bg-success/[0.08] px-3 py-2.5 text-sm"
+        className="rounded-md border border-success/30 bg-success/[0.08] px-3 py-2.5 text-sm"
       >
         <p className="m-0 font-semibold text-foreground">
           Sent to {recipient?.name ?? 'the Agent'}. It runs the review as its next turn.
@@ -138,13 +138,13 @@ export function ReviewCart({
         </div>
         <details className="mt-2">
           <summary className="cursor-pointer text-xs text-mocha">The message it received</summary>
-          <pre className="m-0 mt-1.5 max-h-56 overflow-auto whitespace-pre-wrap break-words rounded-[10px] bg-card p-2.5 font-mono text-xs">
+          <pre className="m-0 mt-1.5 max-h-56 overflow-auto whitespace-pre-wrap break-words rounded-md bg-card p-2.5 font-mono text-xs">
             {sent.message}
           </pre>
         </details>
       </div>
     ) : (
-      <p className="m-0 rounded-2xl border border-dashed border-border bg-muted/40 px-3 py-3 text-sm text-muted-foreground">
+      <p className="m-0 rounded-md border border-dashed border-border bg-muted/40 px-3 py-3 text-sm text-muted-foreground">
         No comments yet. Click a line number in a diff, or comment on a whole file. The comments go
         to one Agent together.
       </p>
@@ -152,7 +152,7 @@ export function ReviewCart({
   }
 
   return (
-    <div className="rounded-2xl border border-primary/25 bg-accent/25 p-3">
+    <div className="rounded-md border border-primary/25 bg-accent/25 p-3">
       <p className="m-0 text-sm font-semibold text-foreground">
         Your review · {count} comment{count === 1 ? '' : 's'}
       </p>
@@ -162,7 +162,7 @@ export function ReviewCart({
           return (
             <li
               key={comment.id}
-              className="flex items-start gap-2 rounded-[10px] border border-border bg-card px-2.5 py-1.5"
+              className="flex items-start gap-2 rounded-md border border-border bg-card px-2.5 py-1.5"
             >
               <div className="min-w-0 flex-1">
                 <button

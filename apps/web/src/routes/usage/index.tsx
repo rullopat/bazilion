@@ -228,7 +228,7 @@ function Totals({ report }: { report: UsageReport }) {
   return (
     <section
       aria-labelledby="usage-totals"
-      className="grid gap-4 rounded-2xl border border-border bg-card p-5 shadow-baziu-sm sm:grid-cols-[minmax(0,1.4fr)_minmax(0,2fr)]"
+      className="grid gap-4 rounded-lg border border-border bg-card p-5 shadow-baziu-sm sm:grid-cols-[minmax(0,1.4fr)_minmax(0,2fr)]"
     >
       <div className="min-w-0">
         <h2 id="usage-totals" className="m-0 font-body text-sm font-medium text-muted-foreground">
@@ -259,7 +259,7 @@ function Totals({ report }: { report: UsageReport }) {
 
 function Stat({ label, value }: { label: string; value: string }) {
   return (
-    <div className="min-w-0 rounded-xl bg-muted px-3 py-2.5">
+    <div className="min-w-0 rounded-md bg-muted px-3 py-2.5">
       <dt className="text-xs text-muted-foreground">{label}</dt>
       <dd className="m-0 text-xl font-semibold text-foreground">{value}</dd>
     </div>

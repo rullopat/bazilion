@@ -29,7 +29,7 @@ export function PanelToggle({
       // A link, so no "pressed" state: its name says what it does next.
       aria-label={label}
       title={label}
-      className={`flex size-8 shrink-0 items-center justify-center rounded-[10px] border ${
+      className={`flex size-8 shrink-0 items-center justify-center rounded-md border ${
         panel === 'none'
           ? 'border-border bg-card text-mocha hover:text-sapphire'
           : 'border-primary/25 bg-accent text-accent-foreground'

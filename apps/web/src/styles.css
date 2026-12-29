@@ -67,13 +67,21 @@
   --color-chart-cache: var(--chart-cache);
   --color-chart-processed: var(--chart-processed);
 
+  /* Corners come in one family, and no other size has a name here. `rounded-lg` is a box's corner
+     where the box stands on the page's background: the workspace's frame, a card, a notice, a
+     dialog, a menu. `rounded-md` is the corner of what is inside one: a note, a field, a button, a
+     menu's item. `rounded-sm` is a small mark's. What names an Agent, a Team or a place to go to
+     (a line of the list, a tab, a chip, a round button) is a full pill, `rounded-full`. */
+  --radius-*: initial;
   --radius-sm: 6px;
   --radius-md: 10px;
-  --radius-lg: 16px;
-  --radius-xl: 22px;
-  --radius-2xl: 28px;
-  --radius-3xl: 36px;
-  --radius-4xl: 48px;
+  --radius-lg: 12px;
+}
+
+/* A box inside a box has the corner of what is inside one, wherever it was written for: so a card
+   or a notice that pages show on their background says `rounded-lg`, and is right in a sheet too. */
+.rounded-lg > * {
+  --radius-lg: var(--radius-md);
 }
 
 :root {
@@ -97,7 +105,6 @@
   --border: #ded7cd; /* frost */
   --input: #ded7cd;
   --ring: #356e8f; /* sapphire focus ring */
-  --radius: 16px;
   /* A chart's one series: sapphire with enough chroma to read as a hue (checked, not guessed). */
   --chart-bar: #2f6fa0;
   /* A prompt read from the provider's cache, and processed again (the Requests sheet): two hues
@@ -203,6 +210,11 @@
   body[data-layout="workspace"] {
     height: 100dvh;
     overflow: hidden;
+  }
+  /* Nothing scrolls the page there, so it keeps no strip for a scrollbar: the frame has the same
+   * rim on its left and on its right. */
+  html[data-layout="workspace"] {
+    scrollbar-gutter: auto;
   }
   /* Subtle paper grain — the single most distinctive Baziu signal. */
   body::before {
@@ -473,7 +485,7 @@
     margin: 1rem 0;
     background: color-mix(in srgb, var(--color-snow) 94%, transparent);
     border: 1px solid var(--color-frost);
-    border-radius: var(--radius-lg);
+    border-radius: var(--radius-md);
     overflow: hidden;
   }
   thead {
@@ -645,7 +657,7 @@
     min-width: 0;
     background: color-mix(in srgb, var(--color-snow) 94%, transparent);
     border: 1px solid var(--color-frost);
-    border-radius: var(--radius-xl);
+    border-radius: var(--radius-lg);
     padding: 1.5rem;
     margin: 1.25rem 0;
     box-shadow: var(--shadow-baziu-sm);
@@ -678,7 +690,7 @@
 
 /* The message a search opened the conversation on, marked for a moment. */
 [data-message] {
-  border-radius: 12px;
+  border-radius: var(--radius-md);
   transition: box-shadow 0.4s ease;
 }
 .found-message {

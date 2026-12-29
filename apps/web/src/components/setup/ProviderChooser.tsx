@@ -103,7 +103,7 @@ export function ProviderChooser({
         key={provider.id}
         type="button"
         onClick={() => onPick(provider)}
-        className="flex min-h-16 min-w-0 items-center gap-3 rounded-2xl border border-border bg-card px-3.5 py-2.5 text-left transition-colors hover:border-primary/40 hover:bg-accent/40"
+        className="flex min-h-16 min-w-0 items-center gap-3 rounded-md border border-border bg-card px-3.5 py-2.5 text-left transition-colors hover:border-primary/40 hover:bg-accent/40"
       >
         <ProviderAvatar
           name={provider.displayName}
@@ -144,7 +144,7 @@ export function ProviderChooser({
       key={choice.id}
       type="button"
       onClick={choice.onPick}
-      className="flex min-h-16 min-w-0 items-center gap-3 rounded-2xl border border-border bg-card px-3.5 py-2.5 text-left transition-colors hover:border-primary/40 hover:bg-accent/40"
+      className="flex min-h-16 min-w-0 items-center gap-3 rounded-md border border-border bg-card px-3.5 py-2.5 text-left transition-colors hover:border-primary/40 hover:bg-accent/40"
     >
       <ProviderAvatar name={choice.name} tone={choice.added ? 'success' : 'neutral'} />
       <span className="min-w-0 flex-1">

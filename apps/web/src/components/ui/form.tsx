@@ -119,7 +119,7 @@ export function FileDrop({
         if (!disabled) onChoose(event.dataTransfer.files[0])
       }}
       className={cn(
-        'relative m-0 block cursor-pointer rounded-xl border-2 border-dashed px-6 py-7 text-center text-sm transition-colors',
+        'relative m-0 block cursor-pointer rounded-md border-2 border-dashed px-6 py-7 text-center text-sm transition-colors',
         dragOver
           ? 'border-primary bg-accent text-accent-foreground'
           : file
@@ -238,7 +238,7 @@ export function ChoiceCards<Value extends string>({
             <label
               key={option.value}
               className={cn(
-                'm-0 flex items-start gap-3 rounded-xl border px-3.5 py-3 transition-colors',
+                'm-0 flex items-start gap-3 rounded-md border px-3.5 py-3 transition-colors',
                 disabled ? 'cursor-default opacity-70' : 'cursor-pointer',
                 selected
                   ? 'border-primary/50 bg-accent/40'
@@ -297,11 +297,11 @@ export interface SelectOption<Value extends string> {
 const EMPTY = ':none'
 
 const FIELD_TRIGGER =
-  'flex min-h-[2.65rem] w-full items-center justify-between gap-2 rounded-[var(--radius-md)] border border-frost bg-[color-mix(in_srgb,var(--color-snow)_82%,var(--color-ivory))] px-[0.8rem] py-[0.5rem] text-left text-[0.95em] text-chocolate transition-all focus-visible:border-sapphire focus-visible:bg-snow focus-visible:shadow-[0_0_0_3px_var(--color-sapphire-glow)] disabled:cursor-not-allowed disabled:opacity-60 data-[state=open]:border-sapphire'
+  'flex min-h-[2.65rem] w-full items-center justify-between gap-2 rounded-md border border-frost bg-[color-mix(in_srgb,var(--color-snow)_82%,var(--color-ivory))] px-[0.8rem] py-[0.5rem] text-left text-[0.95em] text-chocolate transition-all focus-visible:border-sapphire focus-visible:bg-snow focus-visible:shadow-[0_0_0_3px_var(--color-sapphire-glow)] disabled:cursor-not-allowed disabled:opacity-60 data-[state=open]:border-sapphire'
 const FILTER_TRIGGER =
-  'inline-flex min-h-9 w-auto max-w-full items-center gap-2 rounded-[12px] border border-border bg-card py-1 pl-2.5 pr-2 text-left text-xs font-semibold text-foreground transition-all hover:border-sapphire-light focus-visible:border-sapphire focus-visible:shadow-[0_0_0_3px_var(--color-sapphire-glow)] disabled:opacity-60 data-[state=open]:border-sapphire'
+  'inline-flex min-h-9 w-auto max-w-full items-center gap-2 rounded-md border border-border bg-card py-1 pl-2.5 pr-2 text-left text-xs font-semibold text-foreground transition-all hover:border-sapphire-light focus-visible:border-sapphire focus-visible:shadow-[0_0_0_3px_var(--color-sapphire-glow)] disabled:opacity-60 data-[state=open]:border-sapphire'
 const ITEM =
-  'relative flex cursor-pointer select-none items-baseline gap-x-3 rounded-lg py-2 pl-8 pr-3 text-sm outline-none data-[disabled]:cursor-not-allowed data-[disabled]:opacity-50 data-[highlighted]:bg-accent data-[highlighted]:text-accent-foreground'
+  'relative flex cursor-pointer select-none items-baseline gap-x-3 rounded-md py-2 pl-8 pr-3 text-sm outline-none data-[disabled]:cursor-not-allowed data-[disabled]:opacity-50 data-[highlighted]:bg-accent data-[highlighted]:text-accent-foreground'
 
 interface SelectMenuProps<Value extends string> {
   value: Value
@@ -430,7 +430,7 @@ function SelectMenuView<Value extends string>({
             event.preventDefault()
             restoreDialogFocus(trigger.current, document)
           }}
-          className="z-50 max-h-[min(24rem,var(--radix-select-content-available-height))] min-w-[max(var(--radix-select-trigger-width),12rem)] max-w-[calc(100vw-1.5rem)] overflow-hidden rounded-xl border border-border bg-popover text-popover-foreground shadow-baziu-lg"
+          className="z-50 max-h-[min(24rem,var(--radix-select-content-available-height))] min-w-[max(var(--radix-select-trigger-width),12rem)] max-w-[calc(100vw-1.5rem)] overflow-hidden rounded-lg border border-border bg-popover text-popover-foreground shadow-baziu-lg"
         >
           <Select.Viewport className="p-1.5">{items}</Select.Viewport>
         </Select.Content>
@@ -581,7 +581,7 @@ export function SecretField({
         <div
           role="group"
           aria-labelledby={`${id}-label`}
-          className="mt-1.5 flex min-h-[2.65rem] max-w-xl flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-border bg-muted/40 px-3.5 py-1.5 text-sm"
+          className="mt-1.5 flex min-h-[2.65rem] max-w-xl flex-wrap items-center gap-x-3 gap-y-2 rounded-md border border-border bg-muted/40 px-3.5 py-1.5 text-sm"
         >
           <span className="min-w-0 flex-1 basis-40 text-foreground">
             {removed ? (

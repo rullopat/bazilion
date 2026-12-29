@@ -415,7 +415,7 @@ const MailRow = memo(function MailRow({
         )
       }
     >
-      <p className="m-0 whitespace-pre-wrap break-words rounded-xl bg-muted/50 px-3 py-2 text-sm text-foreground">
+      <p className="m-0 whitespace-pre-wrap break-words rounded-md bg-muted/50 px-3 py-2 text-sm text-foreground">
         {text}
       </p>
       {message.files.length > 0 && (

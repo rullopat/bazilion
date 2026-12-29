@@ -22,7 +22,7 @@ import { WorkspaceLink } from '../workspace/WorkspaceLink'
 import { PanelGroup, PanelHeading } from './SidePanel'
 
 const SMALL_ACTION =
-  'inline-flex h-7 items-center gap-1 rounded-[10px] border border-border bg-card px-2 text-xs font-semibold text-foreground hover:border-sapphire-light hover:text-sapphire'
+  'inline-flex h-7 items-center gap-1 rounded-md border border-border bg-card px-2 text-xs font-semibold text-foreground hover:border-sapphire-light hover:text-sapphire'
 
 export function TeamPanel({ team }: { team: Team }) {
   const { agents, profiles, teams, teamTemplates, agent: open, to, search } = useWorkspace()
@@ -104,7 +104,7 @@ export function TeamPanel({ team }: { team: Team }) {
             </button>
           </div>
           {members.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-border bg-muted/40 px-3 py-4 text-sm text-muted-foreground">
+            <div className="rounded-md border border-dashed border-border bg-muted/40 px-3 py-4 text-sm text-muted-foreground">
               <p className="m-0">No Agents in this Team yet.</p>
               {eligible.length > 0 && (
                 <div className="mt-3">
@@ -143,14 +143,14 @@ export function TeamPanel({ team }: { team: Team }) {
         <Link
           to="/"
           search={to({ panel: 'team', section: 'user-md' })}
-          className="block rounded-2xl border border-border bg-muted/50 px-3 py-2.5 hover:border-sapphire-light"
+          className="block rounded-md border border-border bg-muted/50 px-3 py-2.5 hover:border-sapphire-light"
         >
           <span className="line-clamp-4 break-words text-sm leading-relaxed text-chocolate">
             {markdownPreview(userMd, 320) || userMd.trim()}
           </span>
         </Link>
       ) : (
-        <div className="rounded-2xl border border-dashed border-border bg-muted/40 px-3 py-3 text-sm text-muted-foreground">
+        <div className="rounded-md border border-dashed border-border bg-muted/40 px-3 py-3 text-sm text-muted-foreground">
           <p className="m-0">
             {readsAboutYou
               ? 'Its Agents are told About you, which every Team shares. Add what holds here only: your role in this Team and what it is for.'

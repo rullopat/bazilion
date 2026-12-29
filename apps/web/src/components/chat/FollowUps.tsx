@@ -108,7 +108,7 @@ const FollowUpItem = memo(function FollowUpItem({
 }) {
   const [text, setText] = useState(item.text)
   return (
-    <article className="flex min-w-0 flex-col gap-2 rounded-lg border border-frost bg-ivory p-3">
+    <article className="flex min-w-0 flex-col gap-2 rounded-md border border-frost bg-ivory p-3">
       <div className="flex flex-wrap items-center gap-2">
         <strong className="rounded-full bg-frost px-2 py-0.5 text-xs capitalize">
           {item.status}

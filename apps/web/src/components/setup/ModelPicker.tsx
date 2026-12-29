@@ -208,7 +208,7 @@ export function ModelPicker({
         <Segmented label="Show" value={filter} options={FILTERS} onChange={setFilter} />
       </div>
 
-      <div className="max-h-[min(58dvh,36rem)] min-h-40 overflow-y-auto rounded-xl border border-border">
+      <div className="max-h-[min(58dvh,36rem)] min-h-40 overflow-y-auto rounded-md border border-border">
         {catalogs.loading && !catalogs.data && (
           <div className="p-4 text-sm text-muted-foreground">Reading the model lists…</div>
         )}
@@ -320,14 +320,14 @@ export function ModelPicker({
       </div>
 
       {stranded.length > 0 && (
-        <p role="status" className="m-0 rounded-xl bg-warning/10 px-3 py-2 text-sm text-warning">
+        <p role="status" className="m-0 rounded-md bg-warning/10 px-3 py-2 text-sm text-warning">
           {stranded.map((model) => modelName(model)).join(', ')}{' '}
           {stranded.length === 1 ? 'is' : 'are'} in use by Agents. They are refused until you give
           them another model in their Agent tab.
         </p>
       )}
       {error && (
-        <p role="alert" className="m-0 rounded-xl bg-danger/10 px-3 py-2 text-sm text-danger">
+        <p role="alert" className="m-0 rounded-md bg-danger/10 px-3 py-2 text-sm text-danger">
           {error}
         </p>
       )}

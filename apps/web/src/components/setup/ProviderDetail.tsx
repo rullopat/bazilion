@@ -140,17 +140,17 @@ export function ProviderDetail({
   return (
     <>
       {busy === 'test' ? (
-        <div className="rounded-2xl border border-border bg-muted/40 p-4">
+        <div className="rounded-lg border border-border bg-muted/40 p-4">
           <Waiting>Asking for a short reply…</Waiting>
         </div>
       ) : busy === 'signin' ? (
-        <div className="rounded-2xl border border-border bg-muted/40 p-4">
+        <div className="rounded-lg border border-border bg-muted/40 p-4">
           <Waiting>Waiting for the ChatGPT sign-in in the browser…</Waiting>
         </div>
       ) : state === 'working' && check ? (
         <div
           role="status"
-          className="flex flex-wrap items-center gap-3 rounded-2xl border border-success/30 bg-success/10 p-4 text-sm"
+          className="flex flex-wrap items-center gap-3 rounded-lg border border-success/30 bg-success/10 p-4 text-sm"
         >
           <Check className="size-5 shrink-0 text-success" aria-hidden="true" />
           <div className="min-w-0 flex-1 basis-48">
@@ -176,7 +176,7 @@ export function ProviderDetail({
       ) : state === 'incomplete' ? (
         <div
           role="status"
-          className="flex flex-wrap items-center gap-3 rounded-2xl border border-warning/35 bg-warning/10 p-4 text-sm"
+          className="flex flex-wrap items-center gap-3 rounded-lg border border-warning/35 bg-warning/10 p-4 text-sm"
         >
           <div className="min-w-0 flex-1 basis-48">
             <div className="font-semibold text-foreground">
@@ -193,7 +193,7 @@ export function ProviderDetail({
       ) : state === 'off' ? (
         <div
           role="status"
-          className="flex flex-wrap items-center gap-3 rounded-2xl border border-border bg-muted/40 p-4 text-sm"
+          className="flex flex-wrap items-center gap-3 rounded-lg border border-border bg-muted/40 p-4 text-sm"
         >
           <div className="min-w-0 flex-1 basis-48">
             <div className="font-semibold text-foreground">
@@ -222,7 +222,7 @@ export function ProviderDetail({
       ) : (
         <div
           role="status"
-          className="flex flex-wrap items-center gap-3 rounded-2xl border border-border bg-muted/40 p-4 text-sm"
+          className="flex flex-wrap items-center gap-3 rounded-lg border border-border bg-muted/40 p-4 text-sm"
         >
           <div className="min-w-0 flex-1 basis-48">
             <div className="font-semibold text-foreground">Not tested yet</div>
@@ -237,7 +237,7 @@ export function ProviderDetail({
       )}
 
       {error && (
-        <p role="alert" className="m-0 rounded-xl bg-danger/10 px-3 py-2 text-sm text-danger">
+        <p role="alert" className="m-0 rounded-md bg-danger/10 px-3 py-2 text-sm text-danger">
           {error}
         </p>
       )}

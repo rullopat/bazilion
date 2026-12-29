@@ -54,7 +54,7 @@ const CHIP =
 // line: enough for the first words of a title.
 const MENU_LEAST = '10rem'
 const MENU_ITEM =
-  'flex min-h-10 w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm text-foreground outline-none data-[highlighted]:bg-accent data-[highlighted]:text-accent-foreground data-[disabled]:cursor-not-allowed data-[disabled]:opacity-50'
+  'flex min-h-10 w-full cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-sm text-foreground outline-none data-[highlighted]:bg-accent data-[highlighted]:text-accent-foreground data-[disabled]:cursor-not-allowed data-[disabled]:opacity-50'
 
 /** The model without its provider: `lmstudio:paper-coder-32b` reads as `paper-coder-32b`. */
 function shortModel(model: string): string {
@@ -79,7 +79,7 @@ export function ConversationHeader({
   const { to } = useWorkspace()
   return (
     <div
-      className="flex flex-wrap items-center gap-x-2.5 gap-y-2 border-b border-frost px-3 py-2.5 sm:px-4"
+      className="flex flex-wrap items-center gap-x-2.5 gap-y-2 border-b border-frost px-3 py-1.5"
       style={{ '--menu-least': MENU_LEAST } as CSSProperties}
     >
       {/* Who: never wider than it needs. On a line of its own that is too narrow for it, a long
@@ -89,11 +89,11 @@ export function ConversationHeader({
           to="/"
           search={{}}
           aria-label="Back to the list of Agents"
-          className="flex size-8 shrink-0 items-center justify-center rounded-[10px] border border-border text-mocha lg:hidden"
+          className="flex size-8 shrink-0 items-center justify-center rounded-md border border-border text-mocha lg:hidden"
         >
           <ArrowLeft className="size-4" aria-hidden="true" />
         </Link>
-        <AgentAvatar identity={agent.agent.identity} size={32} />
+        <AgentAvatar identity={agent.agent.identity} size={28} />
         <h1
           title={agent.agent.name}
           className="m-0 min-w-0 max-w-[14rem] shrink truncate font-display text-xl leading-tight text-charcoal"
@@ -232,7 +232,7 @@ function ConversationMenu({ agentId, chat }: { agentId: string; chat?: ChatContr
             type="button"
             // The title it shows comes first in its name (what is seen is what is said).
             aria-label={shown ? `${shown.title}: conversations` : 'Conversations'}
-            className="unstyled inline-flex h-8 min-w-0 max-w-[15rem] items-center gap-1.5 rounded-[10px] border border-border bg-card px-2.5 text-sm font-semibold text-foreground hover:border-sapphire-light"
+            className="unstyled inline-flex h-8 min-w-0 max-w-[15rem] items-center gap-1.5 rounded-md border border-border bg-card px-2.5 text-sm font-semibold text-foreground hover:border-sapphire-light"
           >
             <MessageSquare className="size-[15px] shrink-0 text-mocha" aria-hidden="true" />
             <span className="min-w-0 truncate">{shown?.title ?? 'Conversations'}</span>
@@ -245,7 +245,7 @@ function ConversationMenu({ agentId, chat }: { agentId: string; chat?: ChatContr
             align="end"
             sideOffset={6}
             collisionPadding={12}
-            className="z-50 max-h-[70vh] w-[min(22rem,calc(100vw-1.5rem))] overflow-y-auto rounded-xl border border-border bg-popover p-1.5 text-popover-foreground shadow-baziu-lg outline-none"
+            className="z-50 max-h-[70vh] w-[min(22rem,calc(100vw-1.5rem))] overflow-y-auto rounded-lg border border-border bg-popover p-1.5 text-popover-foreground shadow-baziu-lg outline-none"
           >
             <DropdownMenu.Label className="px-2.5 pb-1 pt-1.5 text-xs font-bold uppercase tracking-[0.08em] text-muted-foreground">
               Conversations

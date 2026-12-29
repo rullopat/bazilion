@@ -57,7 +57,7 @@ export function ChangesPanel({ team }: { team: Team }) {
       {list.data?.unavailable && (
         <p
           role="alert"
-          className="m-0 mt-3 rounded-2xl border border-border bg-muted/50 px-3 py-3 text-sm"
+          className="m-0 mt-3 rounded-md border border-border bg-muted/50 px-3 py-3 text-sm"
         >
           {unavailableMessage(list.data.unavailable.code, list.data.unavailable.message)}
         </p>
@@ -78,7 +78,7 @@ export function ChangesPanel({ team }: { team: Team }) {
               <Link
                 to="/"
                 search={to({ view: 'changes', file: selected ?? changes.changes[0]?.path })}
-                className="inline-flex h-7 items-center gap-1 rounded-[10px] border border-border bg-card px-2 text-xs font-semibold text-foreground hover:border-sapphire-light hover:text-sapphire"
+                className="inline-flex h-7 items-center gap-1 rounded-md border border-border bg-card px-2 text-xs font-semibold text-foreground hover:border-sapphire-light hover:text-sapphire"
               >
                 <Columns2 className="size-3.5" aria-hidden="true" />
                 Side by side
@@ -106,7 +106,7 @@ export function ChangesPanel({ team }: { team: Team }) {
             </h3>
             <FileComment onAdd={(note) => session.addComment({ path: selected, note })} />
           </div>
-          <div className="mt-2 max-h-[55vh] overflow-auto rounded-2xl border border-border bg-card">
+          <div className="mt-2 max-h-[55vh] overflow-auto rounded-md border border-border bg-card">
             {diff.error ? (
               <p role="alert" className="m-0 p-3 text-sm text-danger">
                 {diff.error}
@@ -161,7 +161,7 @@ export function FileComment({ onAdd }: { onAdd: (note: string) => void }) {
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="unstyled inline-flex h-7 shrink-0 items-center gap-1 rounded-[10px] border border-border bg-card px-2 text-xs font-semibold text-foreground hover:border-sapphire-light hover:text-sapphire"
+        className="unstyled inline-flex h-7 shrink-0 items-center gap-1 rounded-md border border-border bg-card px-2 text-xs font-semibold text-foreground hover:border-sapphire-light hover:text-sapphire"
       >
         <MessageSquarePlus className="size-3.5" aria-hidden="true" />
         Comment on the file
@@ -174,7 +174,7 @@ export function FileComment({ onAdd }: { onAdd: (note: string) => void }) {
     setOpen(false)
   }
   return (
-    <div className="basis-full rounded-[10px] border border-primary/30 bg-accent/40 p-2.5">
+    <div className="basis-full rounded-md border border-primary/30 bg-accent/40 p-2.5">
       <textarea
         // biome-ignore lint/a11y/noAutofocus: opened by the click on the button.
         autoFocus

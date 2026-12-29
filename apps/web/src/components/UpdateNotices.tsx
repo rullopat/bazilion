@@ -48,7 +48,7 @@ export function UpdateNotices() {
     <div className="pointer-events-none fixed inset-x-0 bottom-4 z-40 flex justify-center px-3">
       <div
         role="status"
-        className="pointer-events-auto flex max-w-2xl flex-wrap items-center gap-3 rounded-2xl border border-sapphire-light bg-snow px-4 py-2.5 text-sm text-chocolate shadow-baziu-lg"
+        className="pointer-events-auto flex max-w-2xl flex-wrap items-center gap-3 rounded-lg border border-sapphire-light bg-snow px-4 py-2.5 text-sm text-chocolate shadow-baziu-lg"
       >
         {waiting ? (
           <>

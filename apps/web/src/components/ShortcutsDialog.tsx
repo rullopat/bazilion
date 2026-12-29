@@ -11,7 +11,7 @@ export function ShortcutsDialog({ mac, onClose }: { mac: boolean; onClose: () =>
       onClose={onClose}
       className="max-w-lg"
     >
-      <dl className="m-0 divide-y divide-border rounded-xl border border-border text-sm">
+      <dl className="m-0 divide-y divide-border rounded-md border border-border text-sm">
         {SHORTCUTS.map((shortcut) => (
           <div key={shortcut.does} className="flex items-center gap-4 px-3.5 py-2.5">
             <dt className="flex shrink-0 gap-1">

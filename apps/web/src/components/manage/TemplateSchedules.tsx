@@ -197,7 +197,7 @@ const ScheduleRow = memo(function ScheduleRow({
         </>
       }
     >
-      <p className="m-0 whitespace-pre-wrap break-words rounded-xl bg-muted/50 px-3 py-2 text-sm text-foreground">
+      <p className="m-0 whitespace-pre-wrap break-words rounded-md bg-muted/50 px-3 py-2 text-sm text-foreground">
         {schedule.message}
       </p>
     </ListRow>

@@ -148,7 +148,7 @@ export function TeamPolicyEditor({
     <>
       <UnsavedChangesGuard when={dirty} subject="Team template draft" />
       <section
-        className="min-w-0 overflow-hidden rounded-2xl border border-border bg-card shadow-baziu-sm"
+        className="min-w-0 overflow-hidden rounded-lg border border-border bg-card shadow-baziu-sm"
         aria-label="Roster and connections"
       >
         <header className="flex flex-wrap items-end gap-x-3 gap-y-3 border-b border-border px-4 py-4 sm:px-5">

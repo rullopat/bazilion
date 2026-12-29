@@ -236,7 +236,7 @@ export function ProviderConnect({
       {provider.hint && <p className="m-0 text-sm text-muted-foreground">{provider.hint}</p>}
 
       {signin && (
-        <p className="m-0 rounded-xl border border-border bg-muted/40 p-3 text-sm text-muted-foreground">
+        <p className="m-0 rounded-md border border-border bg-muted/40 p-3 text-sm text-muted-foreground">
           {signedIn
             ? 'You are signed in with ChatGPT. Bazilion renews the sign-in by itself.'
             : 'A browser tab opens on the machine Bazilion runs on, and you sign in with your ChatGPT account there. On another machine, run bazilion provider chatgpt login --device-code on it instead.'}
@@ -270,7 +270,7 @@ export function ProviderConnect({
             More settings
           </button>
           {showMore && (
-            <div className="mt-2 grid gap-3 rounded-xl border border-border bg-muted/40 p-3">
+            <div className="mt-2 grid gap-3 rounded-md border border-border bg-muted/40 p-3">
               {advancedFields.map((field) => (
                 <FieldInput
                   key={field.envVar}
@@ -302,7 +302,7 @@ export function ProviderConnect({
           </legend>
 
           {local && catalog.data?.listError && (
-            <div className="mb-2 flex flex-wrap items-center gap-3 rounded-xl border border-warning/35 bg-warning/10 px-3 py-2 text-sm">
+            <div className="mb-2 flex flex-wrap items-center gap-3 rounded-md border border-warning/35 bg-warning/10 px-3 py-2 text-sm">
               <span className="min-w-0 flex-1">
                 Nothing answers at {values[mainFields[0]?.envVar ?? ''] || 'that address'}. Start{' '}
                 {provider.displayName} and switch its server on.
@@ -333,7 +333,7 @@ export function ProviderConnect({
             <Ticked chosen={chosen} busy={busy} onToggle={toggle} />
           )}
 
-          <div className="max-h-72 overflow-y-auto rounded-xl border border-border">
+          <div className="max-h-72 overflow-y-auto rounded-md border border-border">
             {catalog.loading && !catalog.data && (
               <div className="p-3 text-sm text-muted-foreground">Reading the model list…</div>
             )}
@@ -419,7 +419,7 @@ export function ProviderConnect({
       <div ref={outcome} className="grid gap-3 empty:hidden">
         {failure && <FailureBox failure={failure} />}
         {error && (
-          <p role="alert" className="m-0 rounded-xl bg-danger/10 px-3 py-2 text-sm text-danger">
+          <p role="alert" className="m-0 rounded-md bg-danger/10 px-3 py-2 text-sm text-danger">
             {error}
           </p>
         )}

@@ -23,14 +23,14 @@ export function SlimRail() {
   return (
     <nav
       aria-label="Agents"
-      className="flex h-full w-16 flex-col items-center gap-2 overflow-y-auto rounded-xl border border-border bg-card py-2.5 shadow-baziu-sm"
+      className="flex h-full w-16 flex-col items-center gap-2 overflow-y-auto bg-card py-2.5"
     >
       <Link
         to="/"
         search={{ ...search, view: undefined, file: undefined, result: undefined }}
         aria-label="Back to the conversation and the full list"
         title="Back to the conversation"
-        className="flex size-10 shrink-0 items-center justify-center rounded-xl text-mocha hover:bg-accent hover:text-accent-foreground"
+        className="flex size-10 shrink-0 items-center justify-center rounded-full text-mocha hover:bg-accent hover:text-accent-foreground"
       >
         <PanelLeft className="size-[18px]" aria-hidden="true" />
       </Link>

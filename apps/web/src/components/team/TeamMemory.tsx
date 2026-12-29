@@ -222,7 +222,7 @@ export function TeamMemory({ team, openKey }: { team: Team; openKey?: string }) 
 
       <section
         aria-label={heading || 'Note'}
-        className="min-w-0 overflow-hidden rounded-2xl border border-border bg-card shadow-baziu-sm"
+        className="min-w-0 overflow-hidden rounded-lg border border-border bg-card shadow-baziu-sm"
       >
         {error && (
           <div className="px-4 pt-4 sm:px-5">

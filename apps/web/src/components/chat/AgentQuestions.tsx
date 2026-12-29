@@ -108,7 +108,7 @@ function Answered({ prompt, answered }: { prompt: string; answered: string }) {
   return (
     <p
       role="status"
-      className="m-0 flex flex-wrap items-center gap-2 rounded-[10px] border border-border bg-muted px-3 py-2 text-sm"
+      className="m-0 flex flex-wrap items-center gap-2 rounded-md border border-border bg-muted px-3 py-2 text-sm"
     >
       <span className="text-mocha">{prompt}</span>
       <span className="font-semibold text-foreground">{answered}</span>
@@ -162,7 +162,7 @@ function ChoiceButton({
       type="button"
       onClick={onClick}
       {...(pressed === undefined ? {} : { 'aria-pressed': pressed })}
-      className={`unstyled min-h-[3.25rem] min-w-0 flex-1 basis-56 rounded-[10px] px-3 py-2 text-left transition-colors hover:bg-accent/60 disabled:opacity-60 ${
+      className={`unstyled min-h-[3.25rem] min-w-0 flex-1 basis-56 rounded-md px-3 py-2 text-left transition-colors hover:bg-accent/60 disabled:opacity-60 ${
         pressed ? 'bg-accent' : 'bg-card'
       } ${suggested || pressed ? 'border-[1.5px] border-primary' : 'border border-border'}`}
     >
@@ -197,7 +197,7 @@ function SingleQuestionCard({
   const { busy, answered, error, submit } = useAnswer(item)
   if (answered !== null) return <Answered prompt={question.prompt} answered={answered} />
   return (
-    <article className="min-w-0 rounded-2xl border border-warning/35 bg-warning/[0.07] px-4 py-3.5">
+    <article className="min-w-0 rounded-md border border-warning/35 bg-warning/[0.07] px-4 py-3.5">
       <Waiting agentName={agentName} />
       <p className="m-0 mt-1.5 break-words text-base font-semibold text-charcoal">
         {question.prompt}
@@ -362,7 +362,7 @@ function QuestionsCard({ item, agentName }: { item: AgentQuestion; agentName: st
     return <Answered prompt={questions[0]?.prompt ?? 'Questions'} answered={answered} />
   }
   return (
-    <article className="min-w-0 rounded-2xl border border-warning/35 bg-warning/[0.07] px-4 py-3.5">
+    <article className="min-w-0 rounded-md border border-warning/35 bg-warning/[0.07] px-4 py-3.5">
       <Waiting agentName={agentName} />
       <fieldset disabled={busy} className="m-0 mt-1.5 min-w-0 space-y-4 border-0 p-0">
         <legend className="sr-only">Answer these questions</legend>
@@ -422,7 +422,7 @@ export function SecretCard({ item, agentName }: { item: AgentQuestion; agentName
   if (answered !== null) return <Answered prompt={secret.name} answered={answered} />
   const hosts = secret.hosts ?? []
   return (
-    <article className="min-w-0 rounded-2xl border border-warning/35 bg-warning/[0.07] px-4 py-3.5">
+    <article className="min-w-0 rounded-md border border-warning/35 bg-warning/[0.07] px-4 py-3.5">
       <p className="m-0 flex items-center gap-2 text-xs font-bold uppercase tracking-[0.08em] text-warning">
         <span className="size-[7px] shrink-0 rounded-full bg-warning" aria-hidden="true" />
         {agentName} asks for a secret
@@ -510,7 +510,7 @@ function ActionCard({ item, agentName }: { item: AgentQuestion; agentName: strin
   if (answered !== null) return <Answered prompt={action.reason} answered={answered} />
   const withNote = note.trim() ? { note: note.trim() } : {}
   return (
-    <article className="min-w-0 rounded-2xl border border-warning/35 bg-warning/[0.07] px-4 py-3.5">
+    <article className="min-w-0 rounded-md border border-warning/35 bg-warning/[0.07] px-4 py-3.5">
       <p className="m-0 flex items-center gap-2 text-xs font-bold uppercase tracking-[0.08em] text-warning">
         <span className="size-[7px] shrink-0 rounded-full bg-warning" aria-hidden="true" />
         {agentName} needs you to do something

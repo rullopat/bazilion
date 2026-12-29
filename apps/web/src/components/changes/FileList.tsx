@@ -46,14 +46,14 @@ export function FileList({
   }, [comments])
   if (changes.changes.length === 0) {
     return (
-      <p className="m-0 rounded-2xl border border-dashed border-border bg-muted/40 px-3 py-4 text-sm text-muted-foreground">
+      <p className="m-0 rounded-md border border-dashed border-border bg-muted/40 px-3 py-4 text-sm text-muted-foreground">
         Nothing changed since this base.
       </p>
     )
   }
   return (
     <>
-      <ul className="m-0 list-none divide-y divide-frost/70 overflow-hidden rounded-2xl border border-border p-0">
+      <ul className="m-0 list-none divide-y divide-frost/70 overflow-hidden rounded-md border border-border p-0">
         {changes.changes.map((change) => (
           <ChangedFile
             key={`${change.status}:${change.path}`}

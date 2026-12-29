@@ -144,7 +144,7 @@ function StepList({ steps, working }: { steps: Step[]; working: boolean }) {
     [steps],
   )
   return (
-    <div className="my-3 overflow-hidden rounded-[10px] border border-border bg-muted text-sm">
+    <div className="my-3 overflow-hidden rounded-md border border-border bg-muted text-sm">
       <button
         type="button"
         aria-expanded={shown}
@@ -370,7 +370,7 @@ function Handoffs({ steps }: { steps: Step[] }) {
   // A refused call (its arguments cut off, say) handed nothing off: it is listed as not sent.
   const sent = steps.filter((step) => step.status !== 'failed').length
   return (
-    <div className="my-3 overflow-hidden rounded-[10px] border border-border bg-muted text-sm">
+    <div className="my-3 overflow-hidden rounded-md border border-border bg-muted text-sm">
       <div className="flex min-h-9 items-center gap-2 px-3 py-1.5 text-mocha">
         <ArrowLeftRight className="size-[15px] shrink-0" aria-hidden="true" />
         <span className="font-semibold text-foreground">
@@ -458,7 +458,7 @@ function Handoff({
         <WorkspaceLink
           search={{ agent: recipient.id }}
           keep={KEEP_PANEL}
-          className="absolute right-3 top-2 flex h-7 items-center rounded-[10px] border border-border bg-card px-2.5 text-xs font-semibold text-foreground hover:border-sapphire-light hover:text-sapphire"
+          className="absolute right-3 top-2 flex h-7 items-center rounded-md border border-border bg-card px-2.5 text-xs font-semibold text-foreground hover:border-sapphire-light hover:text-sapphire"
         >
           Open<span className="sr-only"> {recipient.name}</span>
         </WorkspaceLink>
@@ -480,7 +480,7 @@ function WrittenFiles({ paths }: { paths: string[] }) {
     </>
   )
   const frame =
-    'my-3 flex min-h-11 w-full items-center gap-2.5 rounded-[10px] border border-border bg-card px-3 py-2 text-sm'
+    'my-3 flex min-h-11 w-full items-center gap-2.5 rounded-md border border-border bg-card px-3 py-2 text-sm'
   if (!team) return <div className={frame}>{body}</div>
   return (
     <WorkspaceLink
