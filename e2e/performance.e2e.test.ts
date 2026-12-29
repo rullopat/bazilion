@@ -361,13 +361,15 @@ test('the overview, a Team and its day, and the strip beside a view draw only th
     await measure(page, atWork, [day]),
     { perUpdate: true },
   )
-  const members = await page.locator(`${home} > div > ul > li`).count()
+  const list = `${home} ul[aria-label="Members"]`
+  const members = await page.locator(`${list} > li`).count()
+  expect(members, "the Team's members").toBe(crew.agents.length)
   expectNotRedrawn(
     "A Team's members",
     'another Agent at work',
     members,
-    `${home} > div > ul`,
-    await measure(page, atWork, [`${home} > div > ul`]),
+    list,
+    await measure(page, atWork, [list]),
     { perUpdate: true },
   )
 

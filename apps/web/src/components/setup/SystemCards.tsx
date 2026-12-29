@@ -45,7 +45,7 @@ function Said({ text }: { text: string }) {
   return (
     <details className="mt-2">
       <summary className="cursor-pointer font-semibold">What it said</summary>
-      <pre className="m-0 mt-2 max-h-64 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-muted p-3 text-xs">
+      <pre className="m-0 mt-2 max-h-64 overflow-auto whitespace-pre-wrap break-words rounded-md bg-muted p-3 text-xs">
         {text}
       </pre>
     </details>

@@ -6,7 +6,7 @@ export type PageSize = 'narrow' | 'default' | 'wide'
 
 const PAGE_SIZE_CLASS: Record<PageSize, string> = {
   narrow: 'max-w-3xl',
-  default: 'max-w-5xl',
+  default: 'max-w-6xl',
   wide: 'max-w-[1500px]',
 }
 
@@ -17,7 +17,7 @@ interface PageShellProps extends HTMLAttributes<HTMLDivElement> {
 export function PageShell({ size = 'default', className, ...props }: PageShellProps) {
   return (
     <div
-      className={cn('mx-auto min-w-0 w-full space-y-6', PAGE_SIZE_CLASS[size], className)}
+      className={cn('mx-auto min-w-0 w-full space-y-3', PAGE_SIZE_CLASS[size], className)}
       {...props}
     />
   )
@@ -28,6 +28,16 @@ interface PageHeaderProps extends Omit<HTMLAttributes<HTMLElement>, 'title'> {
   title?: ReactNode
   description?: ReactNode
   actions?: ReactNode
+  /**
+   * The tabs of the page's family, on the line of the family's name (the eyebrow): the tab then
+   * says which page this is.
+   */
+  tabs?: ReactNode
+  /**
+   * With tabs: one thing of a tab's page, opened, which no tab names. Its own name and
+   * description stand under the tabs.
+   */
+  opened?: boolean
 }
 
 export function PageHeader({
@@ -35,6 +45,8 @@ export function PageHeader({
   title,
   description,
   actions,
+  tabs,
+  opened = false,
   className,
   ...props
 }: PageHeaderProps) {
@@ -44,30 +56,53 @@ export function PageHeader({
       ? [title, typeof eyebrow === 'string' ? eyebrow : null].filter(Boolean).join(' · ')
       : null,
   )
-  return (
+  if (tabs && !opened)
+    return (
+      <header className={cn('flex flex-wrap items-center gap-x-4 gap-y-2', className)} {...props}>
+        <h1 className="m-0 font-display text-[1.7rem] leading-10 text-foreground">
+          {eyebrow}
+          <span className="sr-only">: {title}</span>
+        </h1>
+        <div className="order-last min-w-0 basis-full sm:order-none sm:flex-1 sm:basis-0">
+          {tabs}
+        </div>
+        {actions && (
+          <div className="ml-auto flex shrink-0 flex-wrap items-center gap-2">{actions}</div>
+        )}
+      </header>
+    )
+  const own = (
     <header
-      className={cn('flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between', className)}
+      className={cn('flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between', className)}
       {...props}
     >
       <div className="min-w-0">
-        {eyebrow && (
+        {eyebrow && !tabs && (
           <div className="mb-1 text-xs font-semibold uppercase tracking-[0.12em] text-primary">
             {eyebrow}
           </div>
         )}
         {title && (
-          <h1 className="m-0 font-display text-3xl leading-tight text-foreground sm:text-[2.1rem]">
-            {title}
-          </h1>
+          <h1 className="m-0 font-display text-[1.7rem] leading-tight text-foreground">{title}</h1>
         )}
         {description && (
-          <div className="mt-2 max-w-3xl text-sm leading-6 text-muted-foreground">
+          <div className="mt-1 max-w-3xl text-sm leading-6 text-muted-foreground">
             {description}
           </div>
         )}
       </div>
       {actions && <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div>}
     </header>
+  )
+  if (!tabs) return own
+  return (
+    <>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <span className="font-display text-[1.7rem] leading-10 text-foreground">{eyebrow}</span>
+        <div className="min-w-0 basis-full sm:flex-1 sm:basis-0">{tabs}</div>
+      </div>
+      {own}
+    </>
   )
 }
 
@@ -90,7 +125,7 @@ export function SectionCard({
   return (
     <section
       className={cn(
-        'min-w-0 rounded-2xl border border-border bg-card p-5 text-card-foreground shadow-baziu-sm sm:p-6',
+        'min-w-0 rounded-lg border border-border bg-card px-4 py-3.5 text-card-foreground shadow-baziu-sm sm:px-5',
         className,
       )}
       {...props}
@@ -108,7 +143,7 @@ export function SectionCard({
           {actions && <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div>}
         </div>
       )}
-      {children && <div className={cn(hasHeader && 'mt-5')}>{children}</div>}
+      {children && <div className={cn(hasHeader && 'mt-3')}>{children}</div>}
     </section>
   )
 }
@@ -145,7 +180,7 @@ export function ItemList({ children, className }: { children: ReactNode; classNa
   return (
     <ul
       className={cn(
-        'm-0 list-none divide-y divide-border overflow-hidden rounded-xl border border-border bg-card p-0',
+        'm-0 list-none divide-y divide-border overflow-hidden rounded-lg border border-border bg-card p-0',
         className,
       )}
     >
@@ -171,7 +206,7 @@ export function ItemRow({
   return (
     <li
       className={cn(
-        'flex min-w-0 flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center sm:justify-between',
+        'flex min-w-0 flex-col gap-3 px-4 py-2 sm:flex-row sm:items-center sm:justify-between',
         className,
       )}
     >

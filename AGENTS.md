@@ -399,13 +399,17 @@ Daemon paths are again relative to `apps/daemon/`.
   writes.
 - TypeScript is strict, with `noUncheckedIndexedAccess` and `verbatimModuleSyntax`; relative
   imports end in `.ts` (`apps/web` uses extensionless Vite imports).
-- Web: use the shared `<Button>` (`apps/web/src/components/Button.tsx`). Setup, Manage and
-  Attention pages are built from the parts in `apps/web/src/components/ui/`: `parts.tsx` (the
-  card, its rows and lists, row menus, empty states, notices, facts, check lists, chips) and
-  `form.tsx` (fields, choice cards, a saved key, switch rows, the Save bar and its status words),
-  not from markup of their own. A Setup page is a list of lines that open (`OpenList`, `OpenRow`),
-  what a line opens is a `ConfigDetail` at `?open=<id>` with everything about that one thing, its
-  Delete included, and what can be added is behind the page's one Add button.
+- Web: use the shared `<Button>` (`apps/web/src/components/Button.tsx`). Corners come in one
+  family, which `apps/web/src/styles.css` names: `rounded-lg` for a box on the page's background
+  (a box inside another gets the smaller corner by itself), `rounded-md` for what is inside one,
+  `rounded-full` for what names an Agent, a Team or a place to go to;
+  `apps/web/test/corners.test.ts` refuses any other. Setup, Manage and Attention pages are built
+  from the parts in `apps/web/src/components/ui/`: `parts.tsx` (the card, its rows and lists, row
+  menus, empty states, notices, facts, check lists, chips) and `form.tsx` (fields, choice cards, a
+  saved key, switch rows, the Save bar and its status words), not from markup of their own. A
+  Setup page is a list of lines that open (`OpenList`, `OpenRow`), what a line opens is a
+  `ConfigDetail` at `?open=<id>` with everything about that one thing, its Delete included, and
+  what can be added is behind the page's one Add button.
 - Docs are short operator guides of current behaviour; update them with the code. Stories in
   `docs/backlog/` stay at 25–60 lines. Do not commit test evidence, release journals or build
   output.

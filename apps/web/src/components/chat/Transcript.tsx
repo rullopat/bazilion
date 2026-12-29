@@ -181,7 +181,7 @@ function TeammateMessage({ note, markdownReady }: { note: InboxNote; markdownRea
   return (
     <section
       aria-label={`Message from ${name}`}
-      className="rounded-xl border border-fawn bg-ivory px-3.5 py-2.5"
+      className="rounded-md border border-fawn bg-ivory px-3.5 py-2.5"
     >
       <header className="mb-1 flex items-center gap-2 text-sm">
         <AgentAvatar identity={sender?.identity} size={22} />
@@ -446,7 +446,7 @@ function MessageBubble({
         return (
           <details
             data-message=""
-            className={`my-3 rounded-lg border border-fawn bg-ivory px-3 py-2 text-sm text-mocha ${dropClass}`}
+            className={`my-3 rounded-md border border-fawn bg-ivory px-3 py-2 text-sm text-mocha ${dropClass}`}
             aria-label="Update"
           >
             <summary className="flex cursor-pointer items-baseline gap-2 font-medium">
@@ -488,7 +488,7 @@ function MessageBubble({
         return (
           <details
             data-message=""
-            className={`my-3 rounded-lg border border-fawn bg-ivory px-3 py-2 text-sm text-mocha ${dropClass}`}
+            className={`my-3 rounded-md border border-fawn bg-ivory px-3 py-2 text-sm text-mocha ${dropClass}`}
             aria-label="Teammate update"
           >
             <summary className="flex cursor-pointer items-baseline gap-2 font-medium">
@@ -508,7 +508,7 @@ function MessageBubble({
           // The timeline has a mark for each of the reader's own messages.
           data-mark="turn"
           data-mark-at={entry.at}
-          className={`group relative my-4 flex flex-col items-end ${dropClass}`}
+          className={`group relative my-3 flex flex-col items-end ${dropClass}`}
         >
           <span className="sr-only">you</span>
           {entry.images && entry.images.length > 0 && (
@@ -520,7 +520,7 @@ function MessageBubble({
                   src={imageSource(image)}
                   alt="attachment"
                   loading="lazy"
-                  className="max-h-48 rounded-lg border border-sapphire-light"
+                  className="max-h-48 rounded-md border border-sapphire-light"
                 />
               ))}
             </div>
@@ -557,7 +557,7 @@ function MessageBubble({
       return (
         <div
           data-message=""
-          className={`group/message my-4 flex flex-col items-start ${dropClass}`}
+          className={`group/message my-3 flex flex-col items-start ${dropClass}`}
         >
           <span className="sr-only">Agent</span>
           <Markdown
@@ -587,7 +587,7 @@ function MessageBubble({
               src={imageSource(image)}
               alt="screenshot"
               loading="lazy"
-              className="block max-w-full rounded-lg border border-fawn"
+              className="block max-w-full rounded-md border border-fawn"
             />
           ))}
         </div>
@@ -682,7 +682,7 @@ function CompactedDivider({
         </span>
         <span className="h-px flex-1 bg-fawn" aria-hidden="true" />
       </summary>
-      <div className="mt-2 rounded-[10px] border border-frost bg-muted px-3 py-2 text-chocolate">
+      <div className="mt-2 rounded-md border border-frost bg-muted px-3 py-2 text-chocolate">
         <p className="m-0 mb-1.5 text-[0.92em] text-mocha">
           The Agent reads this summary in place of the messages above; they stay here for you.
         </p>
@@ -709,7 +709,7 @@ function UserText({ content }: { content: string }) {
           .join('\n')
           .slice(0, LONG_CHARS / 2)
   return (
-    <div className="bubble-content max-w-[85%] rounded-[14px_14px_4px_14px] border border-sapphire-light bg-sapphire-glow px-3 py-2 text-chocolate">
+    <div className="bubble-content max-w-[85%] rounded-[10px_10px_4px_10px] border border-sapphire-light bg-sapphire-glow px-3 py-2 text-chocolate">
       <div data-mark-text="" className="whitespace-pre-wrap break-words">
         {shown}
         {long && !open ? '…' : ''}

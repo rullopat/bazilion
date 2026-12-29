@@ -52,8 +52,11 @@ const THEME_LABELS: Record<ThemeMode, { label: string; icon: typeof Sun }> = {
   dark: { label: 'Dark', icon: Moon },
 }
 
-/** `settled`: first run is over, so the daemon answers more than the Setup pages need. */
-export function TopBar({ settled }: { settled: boolean }) {
+/**
+ * `settled`: first run is over, so the daemon answers more than the Setup pages need. `line`: the
+ * line under the bar, which the workspace leaves out: its frame's edge is the line there.
+ */
+export function TopBar({ settled, line = true }: { settled: boolean; line?: boolean }) {
   const pathname = useRouterState({ select: (state) => state.location.pathname })
   const [paletteOpen, setPaletteOpen] = useState(false)
   const [shortcutsOpen, setShortcutsOpen] = useState(false)
@@ -104,12 +107,12 @@ export function TopBar({ settled }: { settled: boolean }) {
   return (
     <nav
       aria-label="Primary navigation"
-      className="relative mx-auto flex w-full max-w-[1800px] shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b border-frost py-2.5"
+      className={`relative mx-auto flex w-full max-w-[1800px] shrink-0 flex-wrap items-center gap-x-3 gap-y-2 py-1.5 ${line ? 'border-b border-frost' : ''}`}
     >
       <Link
         to="/"
         aria-label="Bazilion home"
-        className="group flex min-w-0 items-center gap-2 rounded-lg text-charcoal transition-opacity hover:text-charcoal hover:opacity-80"
+        className="group flex min-w-0 items-center gap-2 rounded-md text-charcoal transition-opacity hover:text-charcoal hover:opacity-80"
       >
         <BaziuLogo className="h-8 w-8 shrink-0 transition-transform duration-300 group-hover:rotate-[-8deg] group-hover:scale-[1.08]" />
         <span className="truncate font-display text-[1.35rem] tracking-[-0.02em]">bazilion</span>
@@ -121,7 +124,7 @@ export function TopBar({ settled }: { settled: boolean }) {
           onClick={() => setPaletteOpen(true)}
           aria-describedby="jump-to-description"
           aria-keyshortcuts={mac ? 'Meta+K' : 'Control+K'}
-          className="unstyled order-last flex h-9 min-w-0 basis-full items-center gap-2 rounded-[10px] border border-border bg-muted px-2.5 text-left text-sm text-mocha transition-colors hover:border-sapphire-light sm:order-none sm:ml-3 sm:max-w-sm sm:flex-1 sm:basis-60"
+          className="unstyled order-last flex h-9 min-w-0 basis-full items-center gap-2 rounded-md border border-border bg-muted px-2.5 text-left text-sm text-mocha transition-colors hover:border-sapphire-light sm:order-none sm:ml-3 sm:max-w-sm sm:flex-1 sm:basis-60"
         >
           <Search className="size-4 shrink-0" aria-hidden="true" />
           <span className="min-w-0 flex-1 truncate">Jump to or do anything</span>
@@ -144,7 +147,7 @@ export function TopBar({ settled }: { settled: boolean }) {
             search={{ open: 'version' }}
             aria-label={`Update: Bazilion ${newer} is out`}
             title={`Bazilion ${newer} is out`}
-            className="unstyled inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-warning/40 bg-warning/10 px-2 text-sm font-semibold text-foreground transition-colors hover:bg-warning/20 sm:px-2.5"
+            className="unstyled inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-full border border-warning/40 bg-warning/10 px-2 text-sm font-semibold text-foreground transition-colors hover:bg-warning/20 sm:px-2.5"
           >
             <ArrowUpCircle className="size-4 shrink-0 text-warning" aria-hidden="true" />
             <span className="hidden sm:inline">Update</span>
@@ -241,7 +244,7 @@ function SessionMenu() {
             type="button"
             aria-label="Theme, notifications and log out"
             title="Theme, notifications and log out"
-            className="unstyled inline-flex h-9 w-9 items-center justify-center rounded-lg border border-transparent text-mocha transition-colors hover:border-frost hover:bg-ivory hover:text-sapphire data-[state=open]:border-sapphire-light data-[state=open]:bg-sapphire-glow data-[state=open]:text-sapphire"
+            className="unstyled inline-flex h-9 w-9 items-center justify-center rounded-full border border-transparent text-mocha transition-colors hover:border-frost hover:bg-ivory hover:text-sapphire data-[state=open]:border-sapphire-light data-[state=open]:bg-sapphire-glow data-[state=open]:text-sapphire"
           >
             <UserRound className="size-4" aria-hidden="true" />
           </button>
@@ -252,7 +255,7 @@ function SessionMenu() {
             align="end"
             sideOffset={8}
             collisionPadding={12}
-            className="z-50 w-64 rounded-xl border border-border bg-popover p-1.5 text-popover-foreground shadow-baziu-lg outline-none data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95"
+            className="z-50 w-64 rounded-lg border border-border bg-popover p-1.5 text-popover-foreground shadow-baziu-lg outline-none data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95"
           >
             <DropdownMenuPrimitive.Label className="px-2.5 pt-1.5 pb-1 text-xs font-semibold text-muted-foreground">
               Theme
@@ -267,7 +270,7 @@ function SessionMenu() {
                   <DropdownMenuPrimitive.RadioItem
                     key={option}
                     value={option}
-                    className="flex cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm outline-none focus:bg-accent focus:text-accent-foreground"
+                    className="flex cursor-pointer items-center gap-2.5 rounded-md px-2.5 py-2 text-sm outline-none focus:bg-accent focus:text-accent-foreground"
                   >
                     <Icon className="size-4 text-muted-foreground" aria-hidden="true" />
                     <span className="flex-1">{label}</span>
@@ -283,7 +286,7 @@ function SessionMenu() {
             <DropdownMenuPrimitive.Separator className="my-1.5 h-px bg-border" />
             <DropdownMenuPrimitive.Item
               onSelect={() => void logout()}
-              className="flex cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm outline-none focus:bg-accent focus:text-accent-foreground"
+              className="flex cursor-pointer items-center gap-2.5 rounded-md px-2.5 py-2 text-sm outline-none focus:bg-accent focus:text-accent-foreground"
             >
               <LogOut className="size-4 text-muted-foreground" aria-hidden="true" />
               Log out
@@ -294,7 +297,7 @@ function SessionMenu() {
       {error && (
         <p
           role="alert"
-          className="absolute top-full right-0 z-40 m-0 mt-1 rounded-lg bg-danger/10 px-3 py-2 text-sm text-danger"
+          className="absolute top-full right-0 z-40 m-0 mt-1 rounded-md bg-danger/10 px-3 py-2 text-sm text-danger"
         >
           Could not log out: {error}
         </p>
@@ -311,7 +314,7 @@ function SessionMenu() {
 function NotificationsItem({ state }: { state: NotificationsState }) {
   const reach = useNotificationsReach()
   const itemClass =
-    'flex cursor-pointer items-start gap-2.5 rounded-lg px-2.5 py-2 text-sm outline-none focus:bg-accent focus:text-accent-foreground data-[disabled]:cursor-default data-[disabled]:opacity-70'
+    'flex cursor-pointer items-start gap-2.5 rounded-md px-2.5 py-2 text-sm outline-none focus:bg-accent focus:text-accent-foreground data-[disabled]:cursor-default data-[disabled]:opacity-70'
   const Icon = state === 'on' ? BellOff : Bell
   const label =
     state === 'on'
@@ -356,7 +359,7 @@ function NotificationsItem({ state }: { state: NotificationsState }) {
 }
 
 function navButtonClass(active: boolean): string {
-  return `unstyled inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg border px-2 text-sm font-semibold transition-colors sm:px-2.5 ${
+  return `unstyled inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-full border px-2 text-sm font-semibold transition-colors sm:px-2.5 ${
     active
       ? 'border-sapphire-light bg-sapphire-glow text-sapphire shadow-baziu-sm'
       : 'border-transparent text-mocha hover:border-frost hover:bg-ivory hover:text-sapphire'

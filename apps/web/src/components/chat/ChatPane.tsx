@@ -97,7 +97,7 @@ const drafts = {
 }
 
 export const CHAT_FRAME =
-  'relative flex h-full flex-col overflow-hidden rounded-[16px] border border-frost bg-snow shadow-baziu-sm'
+  'relative flex h-full flex-col overflow-hidden rounded-lg border border-frost bg-snow shadow-baziu-sm lg:rounded-none lg:border-0 lg:shadow-none'
 
 /** One pane per Agent: switching Agents starts a fresh one. */
 export function ChatPane(props: ChatPaneProps) {
@@ -356,7 +356,7 @@ function AgentChat({
       }}
     >
       {dragging && (
-        <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center rounded-[16px] border-2 border-dashed border-sapphire bg-sapphire-glow/80 text-[0.95em] font-medium text-sapphire-deep">
+        <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center rounded-md border-2 border-dashed border-sapphire bg-sapphire-glow/80 text-[0.95em] font-medium text-sapphire-deep">
           drop images or files to attach
         </div>
       )}
@@ -389,7 +389,7 @@ function AgentChat({
           // inside it (a message's hidden "Agent") stays inside it: placed by the frame around it,
           // it would hang below the frame, which would then scroll when anything is brought into
           // view, and stay so.
-          className={`relative min-h-0 min-w-0 flex-1 overflow-y-auto px-5 py-4 ${timeline ? 'sm:scrollbar-none sm:pr-2' : ''}`}
+          className={`relative min-h-0 min-w-0 flex-1 overflow-y-auto px-5 py-3 ${timeline ? 'sm:scrollbar-none sm:pr-2' : ''}`}
         >
           <div className="mx-auto max-w-[50rem]">
             {empty && (

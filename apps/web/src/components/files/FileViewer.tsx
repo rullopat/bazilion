@@ -195,7 +195,7 @@ export function FileViewerDialog({
             event.preventDefault()
             restoreDialogFocus(returnTo?.() ?? opener.current, document)
           }}
-          className="fixed inset-0 z-50 flex flex-col gap-2 bg-snow p-2 text-chocolate shadow-baziu-lg outline-none data-[state=open]:animate-in data-[state=open]:fade-in-0 sm:inset-3 sm:gap-3 sm:rounded-[16px] sm:border sm:border-frost sm:p-4 [&:fullscreen]:rounded-none"
+          className="fixed inset-0 z-50 flex flex-col gap-2 bg-snow p-2 text-chocolate shadow-baziu-lg outline-none data-[state=open]:animate-in data-[state=open]:fade-in-0 sm:inset-3 sm:gap-3 sm:rounded-lg sm:border sm:border-frost sm:p-4 [&:fullscreen]:rounded-none"
         >
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
             <div className="min-w-0 flex-1 basis-48">
@@ -264,7 +264,7 @@ export function FileViewerDialog({
             )}
             <DialogPrimitive.Close
               aria-label="Close"
-              className="inline-flex size-9 items-center justify-center rounded-lg text-mocha hover:bg-ivory hover:text-sapphire"
+              className="inline-flex size-9 items-center justify-center rounded-full text-mocha hover:bg-ivory hover:text-sapphire"
             >
               <X className="size-4" aria-hidden="true" />
             </DialogPrimitive.Close>

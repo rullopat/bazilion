@@ -30,7 +30,7 @@ export const SentFileTile = memo(function SentFileTile({
     download: '',
   }
   return (
-    <figure className="m-0 w-40 min-w-0 overflow-hidden rounded-[10px] border border-sapphire-light bg-sapphire-glow text-left">
+    <figure className="m-0 w-40 min-w-0 overflow-hidden rounded-md border border-sapphire-light bg-sapphire-glow text-left">
       {there && file.path ? (
         <WorkspaceLink
           search={{ path: file.path, shown: undefined }}

@@ -473,7 +473,7 @@ export function JumpPalette({
               event.preventDefault()
               restoreDialogFocus(opener.current, document)
             }}
-            className="fixed left-1/2 top-[12vh] z-50 flex max-h-[70vh] w-[calc(100%-2rem)] max-w-xl -translate-x-1/2 flex-col overflow-hidden rounded-xl border border-border bg-popover text-popover-foreground shadow-baziu-lg outline-none"
+            className="fixed left-1/2 top-[12vh] z-50 flex max-h-[70vh] w-[calc(100%-2rem)] max-w-xl -translate-x-1/2 flex-col overflow-hidden rounded-lg border border-border bg-popover text-popover-foreground shadow-baziu-lg outline-none"
           >
             <DialogPrimitive.Title className="sr-only">
               Jump to or do anything
@@ -597,7 +597,7 @@ const PaletteOption = memo(function PaletteOption({
         aria-selected={selected}
         onMouseMove={() => onActive(destination.key)}
         onClick={() => onChoose(destination)}
-        className={`unstyled flex min-h-10 w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left text-sm ${
+        className={`unstyled flex min-h-10 w-full items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left text-sm ${
           selected ? 'bg-accent text-accent-foreground' : 'text-foreground'
         }`}
       >

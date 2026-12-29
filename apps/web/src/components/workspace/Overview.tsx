@@ -25,9 +25,13 @@ import { STATE_DOT, STATE_TEXT } from './state-style'
 import { WorkspaceLink } from './WorkspaceLink'
 
 const HEADING =
-  'm-0 mb-2 mt-7 font-body text-xs font-bold uppercase tracking-[0.08em] text-muted-foreground'
-const ROW =
-  'flex min-h-14 items-center gap-3 rounded-2xl border border-border bg-card px-3.5 py-2 text-foreground shadow-baziu-sm hover:border-sapphire-light hover:bg-accent/30'
+  'm-0 mb-1.5 mt-4 font-body text-xs font-bold uppercase tracking-[0.08em] text-muted-foreground'
+/** An Agent's line on the Overview and on its Team's page: who, how it is doing, and the way in. */
+export const AGENT_ROW =
+  'flex min-h-11 items-center gap-3 rounded-full border border-border bg-card px-3 py-1 text-foreground shadow-baziu-sm hover:border-sapphire-light hover:bg-accent/30'
+/** A two-line card to pick, beside others like it: a Team there, a view of the Team's here. */
+export const PICK_CARD =
+  'flex h-full min-h-12 items-center gap-3 rounded-full border border-border bg-muted/40 px-3.5 py-1.5 text-foreground hover:border-sapphire-light hover:bg-accent/30'
 /** How many Agents "Recently active" lists. */
 const RECENT = 5
 
@@ -118,83 +122,93 @@ export function Overview() {
   return (
     <section
       aria-label="Overview"
-      className="flex h-full flex-col overflow-y-auto rounded-[16px] border border-border bg-card px-4 py-5 shadow-baziu-sm sm:px-8 sm:py-8"
+      className="flex h-full flex-col overflow-y-auto rounded-lg border border-border bg-card px-4 py-3 shadow-baziu-sm sm:px-6 sm:py-4 lg:rounded-none lg:border-0 lg:shadow-none"
     >
-      <div className="mx-auto w-full max-w-2xl">
-        <h1 className="m-0 font-display text-[1.9rem] leading-tight text-charcoal">Overview</h1>
-        <p className="m-0 mt-1 text-sm text-mocha">
-          {plural(agents.length, 'Agent')} in {plural(teams.length, 'Team')}
-          {summary ? ` · ${summary}` : ''}
-        </p>
-
-        <h2 className={HEADING}>Waiting for you</h2>
-        {waiting.length > 0 ? (
-          <ul className="m-0 list-none space-y-2 p-0">{waiting.map((agent) => agentRow(agent))}</ul>
-        ) : (
-          <p className="m-0 rounded-2xl border border-dashed border-border bg-muted/40 px-4 py-3 text-sm text-muted-foreground">
-            No Agent is waiting for you.
+      <div className="@container mx-auto w-full max-w-6xl">
+        <div className="flex flex-wrap items-baseline gap-x-3">
+          <h1 className="m-0 font-display text-[1.7rem] leading-tight text-charcoal">Overview</h1>
+          <p className="m-0 text-sm text-mocha">
+            {plural(agents.length, 'Agent')} in {plural(teams.length, 'Team')}
+            {summary ? ` · ${summary}` : ''}
           </p>
-        )}
-        {elsewhere > 0 && (
-          <Link
-            to="/attention"
-            className="mt-2 inline-flex items-center gap-1.5 text-sm font-semibold"
-          >
-            <BellRing className="size-3.5" aria-hidden="true" />
-            {plural(elsewhere, 'more item')} in Attention
-          </Link>
-        )}
+        </div>
+        <div className="grid gap-x-6 @3xl:grid-cols-2">
+          <div className="min-w-0">
+            <h2 className={HEADING}>Waiting for you</h2>
+            {waiting.length > 0 ? (
+              <ul className="m-0 list-none space-y-1 p-0">
+                {waiting.map((agent) => agentRow(agent))}
+              </ul>
+            ) : (
+              <p className="m-0 rounded-md border border-dashed border-border bg-muted/40 px-4 py-3 text-sm text-muted-foreground">
+                No Agent is waiting for you.
+              </p>
+            )}
+            {elsewhere > 0 && (
+              <Link
+                to="/attention"
+                className="mt-2 inline-flex items-center gap-1.5 text-sm font-semibold"
+              >
+                <BellRing className="size-3.5" aria-hidden="true" />
+                {plural(elsewhere, 'more item')} in Attention
+              </Link>
+            )}
 
-        {working.length > 0 && (
-          <>
-            <h2 className={HEADING}>Working now</h2>
-            <ul className="m-0 list-none space-y-2 p-0">
-              {working.map((agent) => agentRow(agent))}
-            </ul>
-          </>
-        )}
+            {working.length > 0 && (
+              <>
+                <h2 className={HEADING}>Working now</h2>
+                <ul className="m-0 list-none space-y-1 p-0">
+                  {working.map((agent) => agentRow(agent))}
+                </ul>
+              </>
+            )}
 
-        <h2 className={HEADING}>Teams</h2>
-        <ul className="m-0 grid list-none grid-cols-1 gap-2 p-0 sm:grid-cols-2">
-          {view.cards.map(({ team, members, summary: line }) => (
-            <TeamCard key={team.id} team={team} members={members} summary={line} />
-          ))}
-        </ul>
-        {agents.length === 0 && (
-          <div className="mt-4">
-            <Button variant="primary" onClick={() => setSpawning(true)}>
-              <Plus className="size-4" aria-hidden="true" />
-              Add your first Agent
-            </Button>
+            {recent.length > 0 && (
+              <>
+                <h2 className={HEADING}>Recently active</h2>
+                <ul className="m-0 list-none space-y-1 p-0">
+                  {recent.map(({ agent, at }) =>
+                    agentRow(agent, hydrated ? shortTime(at) : undefined),
+                  )}
+                </ul>
+              </>
+            )}
           </div>
-        )}
-
-        {files.results.length > 0 && (
-          <>
-            <h2 className={HEADING}>Latest files</h2>
-            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-              {files.results.map((result) => (
-                <ResultTile
-                  key={result.id}
-                  resultId={result.id}
-                  result={result}
-                  compact
-                  detail={agents.find((agent) => agent.id === result.agentId)?.name}
-                  open={{ team: result.teamId, view: 'files', result: result.id }}
-                />
+          <div className="min-w-0">
+            <h2 className={HEADING}>Teams</h2>
+            <ul className="m-0 grid list-none grid-cols-1 gap-2 p-0 sm:grid-cols-2">
+              {view.cards.map(({ team, members, summary: line }) => (
+                <TeamCard key={team.id} team={team} members={members} summary={line} />
               ))}
-            </div>
-          </>
-        )}
-
-        {recent.length > 0 && (
-          <>
-            <h2 className={HEADING}>Recently active</h2>
-            <ul className="m-0 list-none space-y-2 p-0">
-              {recent.map(({ agent, at }) => agentRow(agent, hydrated ? shortTime(at) : undefined))}
             </ul>
-          </>
-        )}
+            {agents.length === 0 && (
+              <div className="mt-4">
+                <Button variant="primary" onClick={() => setSpawning(true)}>
+                  <Plus className="size-4" aria-hidden="true" />
+                  Add your first Agent
+                </Button>
+              </div>
+            )}
+
+            {files.results.length > 0 && (
+              <>
+                <h2 className={HEADING}>Latest files</h2>
+                <div className="grid grid-cols-2 gap-2.5 @md:grid-cols-4 @3xl:grid-cols-3 @3xl:[&>*:nth-child(n+4)]:hidden">
+                  {files.results.map((result) => (
+                    <ResultTile
+                      key={result.id}
+                      resultId={result.id}
+                      result={result}
+                      compact
+                      detail={agents.find((agent) => agent.id === result.agentId)?.name}
+                      open={{ team: result.teamId, view: 'files', result: result.id }}
+                    />
+                  ))}
+                </div>
+              </>
+            )}
+          </div>
+        </div>
       </div>
       {spawning && (
         <SpawnDialog
@@ -227,14 +241,14 @@ const OverviewRow = memo(function OverviewRow({
 }) {
   return (
     <li>
-      <WorkspaceLink search={{ agent: agent.id }} keep={KEEP_PANEL} className={ROW}>
-        <AgentAvatar identity={agent.identity} size={36} />
-        <span className="min-w-0 flex-1">
-          <span className="block truncate text-base font-semibold">
+      <WorkspaceLink search={{ agent: agent.id }} keep={KEEP_PANEL} className={AGENT_ROW}>
+        <AgentAvatar identity={agent.identity} size={28} />
+        <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3">
+          <span className="block truncate text-[0.95rem] font-semibold">
             {agent.name}
             <span className="font-normal text-mocha"> · {team}</span>
           </span>
-          <span className={`mt-0.5 flex min-w-0 items-center gap-1.5 text-xs ${STATE_TEXT[kind]}`}>
+          <span className={`flex min-w-0 items-center gap-1.5 text-xs ${STATE_TEXT[kind]}`}>
             <span
               className={`size-[7px] shrink-0 rounded-full ${STATE_DOT[kind]}`}
               aria-hidden="true"
@@ -261,12 +275,11 @@ const TeamCard = memo(function TeamCard({
 }) {
   return (
     <li>
-      <WorkspaceLink
-        search={{ team: team.id }}
-        className="flex h-full min-h-16 items-center gap-3 rounded-2xl border border-border bg-muted/40 px-3.5 py-2.5 text-foreground hover:border-sapphire-light hover:bg-accent/30"
-      >
+      <WorkspaceLink search={{ team: team.id }} className={PICK_CARD}>
         <span className="min-w-0 flex-1">
-          <span className="block truncate text-base font-semibold">{team.name}</span>
+          <span className="block truncate text-[0.95rem] font-semibold leading-snug">
+            {team.name}
+          </span>
           <span className="block truncate text-xs text-mocha">
             {plural(members.length, 'member')}
             {summary ? ` · ${summary}` : ''}

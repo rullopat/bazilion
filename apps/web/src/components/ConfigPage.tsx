@@ -22,9 +22,9 @@ export function ConfigPage({
 }) {
   return (
     <PageShell>
-      <PageHeader eyebrow="Setup" title={title} description={description} actions={actions} />
-      <Tabs />
-      <div className="space-y-6">{children}</div>
+      <PageHeader eyebrow="Setup" title={title} actions={actions} tabs={<Tabs />} />
+      <div className="sr-only">{description}</div>
+      <div className="space-y-3">{children}</div>
     </PageShell>
   )
 }
@@ -51,6 +51,10 @@ export function ConfigDetail({
   useEffect(() => heading.current?.focus({ preventScroll: true }), [])
   return (
     <PageShell>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <span className="font-display text-[1.7rem] leading-10 text-foreground">Setup</span>
+        <Tabs />
+      </div>
       <header className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div className="min-w-0">
           <Link
@@ -64,24 +68,23 @@ export function ConfigDetail({
           <h1
             ref={heading}
             tabIndex={-1}
-            className="m-0 break-words font-display text-3xl leading-tight text-foreground sm:text-[2.1rem]"
+            className="m-0 break-words font-display text-[1.7rem] leading-tight text-foreground"
           >
             {title}
           </h1>
           {description && (
-            <div className="mt-2 max-w-3xl text-sm leading-6 text-muted-foreground">
+            <div className="mt-1 max-w-3xl text-sm leading-6 text-muted-foreground">
               {description}
             </div>
           )}
         </div>
         {status && (
-          <div className="shrink-0 sm:pt-9">
+          <div className="shrink-0 sm:pt-8">
             <Chip tone={status.tone}>{status.label}</Chip>
           </div>
         )}
       </header>
-      <Tabs />
-      <div className="space-y-6">{children}</div>
+      <div className="space-y-3">{children}</div>
     </PageShell>
   )
 }

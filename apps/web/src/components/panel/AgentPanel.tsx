@@ -220,7 +220,7 @@ export function AgentPanel({ agent: resolved }: { agent: ResolvedAgent }) {
         </p>
       )}
       {archived && (
-        <div className="mt-3 rounded-[10px] border border-warning/30 bg-warning/[0.07] px-3 py-2 text-sm text-chocolate">
+        <div className="mt-3 rounded-md border border-warning/30 bg-warning/[0.07] px-3 py-2 text-sm text-chocolate">
           This Agent is archived: it is hidden from the list and receives no work.
           <div className="mt-2">
             <Button variant="ghost" onClick={() => void restore()}>

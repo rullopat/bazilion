@@ -418,11 +418,11 @@ function WorkspacePage() {
       <WorkspaceProvider value={workspace}>
         <ReviewProvider>
           {view && team ? (
-            <div className="grid h-full min-h-0 grid-cols-1 gap-3 py-3 sm:grid-cols-[4rem_minmax(0,1fr)]">
+            <div className="grid h-full min-h-0 grid-cols-1 sm:grid-cols-[4rem_minmax(0,1fr)] sm:overflow-hidden sm:rounded-lg sm:border sm:border-border sm:bg-card sm:shadow-baziu-sm">
               <div className="hidden min-h-0 sm:block">
                 <SlimRail />
               </div>
-              <div className="min-h-0 min-w-0">
+              <div className="min-h-0 min-w-0 sm:border-l sm:border-border">
                 {view === 'connections' ? (
                   <Suspense
                     fallback={
@@ -443,19 +443,10 @@ function WorkspacePage() {
               </div>
             </div>
           ) : (
-            <div
-              // The list keeps at most a third of the window, whatever width it was given.
-              {...{ [RAIL_GRID]: '' }}
-              style={{ '--rail-width': railWidthStyle(railWidth) } as CSSProperties}
-              className={`grid h-full min-h-0 grid-cols-1 gap-3 py-3 lg:grid-cols-[var(--rail-width)_minmax(0,1fr)] ${
-                panel === 'none'
-                  ? ''
-                  : 'xl:grid-cols-[var(--rail-width)_minmax(0,1fr)_minmax(22rem,27rem)]'
-              } ${goneAgent ? 'grid-rows-[auto_minmax(0,1fr)]' : ''}`}
-            >
-              {/* Across the columns, above the list and what is open. */}
+            <div className="flex h-full min-h-0 flex-col">
+              {/* Above the list and what is open. */}
               <LiveNotice
-                className="col-span-full"
+                className="mb-1.5"
                 notice={
                   goneAgent && {
                     title: 'That Agent no longer exists.',
@@ -470,74 +461,87 @@ function WorkspacePage() {
                 }
               />
               <div
-                inert={overlay || undefined}
-                className={`relative flex min-h-0 flex-col gap-3 ${open || team ? 'hidden lg:flex' : ''}`}
+                // The list keeps at most a third of the window, whatever width it was given.
+                {...{ [RAIL_GRID]: '' }}
+                style={{ '--rail-width': railWidthStyle(railWidth) } as CSSProperties}
+                // Where the panels stand side by side, one frame holds them, with a line between
+                // them; below that width the one that shows is its own frame.
+                className={`grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[var(--rail-width)_minmax(0,1fr)] lg:overflow-hidden lg:rounded-lg lg:border lg:border-border lg:bg-card lg:shadow-baziu-sm ${
+                  panel === 'none'
+                    ? ''
+                    : 'xl:grid-cols-[var(--rail-width)_minmax(0,1fr)_minmax(22rem,27rem)]'
+                }`}
               >
-                <WaitingStrip className="lg:hidden" />
-                <div className="min-h-0 flex-1">
-                  <Rail initialOpenGroups={data.openGroups} />
+                <div
+                  inert={overlay || undefined}
+                  className={`relative flex min-h-0 flex-col gap-3 ${open || team ? 'hidden lg:flex' : ''}`}
+                >
+                  <WaitingStrip className="lg:hidden" />
+                  <div className="min-h-0 flex-1">
+                    <Rail initialOpenGroups={data.openGroups} />
+                  </div>
+                  <RailResizer width={railWidth} onWidth={setRailWidth} />
                 </div>
-                <RailResizer width={railWidth} onWidth={setRailWidth} />
-              </div>
-              <div
-                inert={overlay || undefined}
-                className={`min-h-0 min-w-0 ${open || team ? '' : 'hidden lg:block'}`}
-              >
-                {open && selected ? (
-                  reading ? (
-                    <EarlierConversation
-                      key={`${open.agent.id}:${reading}`}
-                      agentId={open.agent.id}
-                      agentName={open.agent.name}
-                      conversationId={reading}
-                      header={header()}
-                    />
+                <div
+                  inert={overlay || undefined}
+                  className={`min-h-0 min-w-0 lg:border-l lg:border-border ${open || team ? '' : 'hidden lg:block'}`}
+                >
+                  {open && selected ? (
+                    reading ? (
+                      <EarlierConversation
+                        key={`${open.agent.id}:${reading}`}
+                        agentId={open.agent.id}
+                        agentName={open.agent.name}
+                        conversationId={reading}
+                        header={header()}
+                      />
+                    ) : (
+                      <ChatPane
+                        agentId={open.agent.id}
+                        agentName={open.agent.name}
+                        initialMessages={selected.messages}
+                        initialEarlier={selected.earlier}
+                        initialCompactions={selected.compactions}
+                        initialContext={selected.context}
+                        initialSessionHead={selected.head}
+                        header={header}
+                        onViewConversation={(id) =>
+                          void router.navigate({ to: '/', search: { ...search, conversation: id } })
+                        }
+                        onConversationChange={(id) =>
+                          setReported({ agentId: open.agent.id, loaded: loadedConversation, id })
+                        }
+                      />
+                    )
+                  ) : team ? (
+                    <TeamHome team={team} panel={shownPanel} lastPanel={memory.tab} />
                   ) : (
-                    <ChatPane
-                      agentId={open.agent.id}
-                      agentName={open.agent.name}
-                      initialMessages={selected.messages}
-                      initialEarlier={selected.earlier}
-                      initialCompactions={selected.compactions}
-                      initialContext={selected.context}
-                      initialSessionHead={selected.head}
-                      header={header}
-                      onViewConversation={(id) =>
-                        void router.navigate({ to: '/', search: { ...search, conversation: id } })
+                    <Overview />
+                  )}
+                </div>
+                {panel !== 'none' && (
+                  <>
+                    {asked && (
+                      <Link
+                        to="/"
+                        search={{ ...search, panel: 'none', section: undefined }}
+                        aria-label="Close the side panel"
+                        className="fixed inset-0 z-30 bg-chocolate/30 xl:hidden"
+                      />
+                    )}
+                    <div
+                      ref={overlayBox}
+                      className={
+                        asked
+                          ? 'fixed inset-y-0 right-0 z-40 w-[min(27rem,100vw)] p-2 xl:static xl:z-auto xl:min-h-0 xl:w-auto xl:min-w-0 xl:border-l xl:border-border xl:p-0'
+                          : 'hidden min-h-0 min-w-0 xl:block xl:border-l xl:border-border'
                       }
-                      onConversationChange={(id) =>
-                        setReported({ agentId: open.agent.id, loaded: loadedConversation, id })
-                      }
-                    />
-                  )
-                ) : team ? (
-                  <TeamHome team={team} panel={shownPanel} lastPanel={memory.tab} />
-                ) : (
-                  <Overview />
+                    >
+                      <SidePanel tab={panel} />
+                    </div>
+                  </>
                 )}
               </div>
-              {panel !== 'none' && (
-                <>
-                  {asked && (
-                    <Link
-                      to="/"
-                      search={{ ...search, panel: 'none', section: undefined }}
-                      aria-label="Close the side panel"
-                      className="fixed inset-0 z-30 bg-chocolate/30 xl:hidden"
-                    />
-                  )}
-                  <div
-                    ref={overlayBox}
-                    className={
-                      asked
-                        ? 'fixed inset-y-0 right-0 z-40 w-[min(27rem,100vw)] p-2 xl:static xl:z-auto xl:min-h-0 xl:w-auto xl:min-w-0 xl:p-0'
-                        : 'hidden min-h-0 min-w-0 xl:block'
-                    }
-                  >
-                    <SidePanel tab={panel} />
-                  </div>
-                </>
-              )}
             </div>
           )}
           <Sheets />

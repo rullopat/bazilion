@@ -86,8 +86,8 @@ messages for …** or **Reread older messages**. The same tool searches the Agen
 conversations, every message of them, and reads one, when you refer to something said or found
 there; it never sees another Agent's conversations. `/compact` does the same at once, and what
 you type after it (`/compact keep the budget figures`) tells the summary what to keep, as
-`bazilion agent chat-compact --instructions` does. The meter under the message box, at the
-right, says how full the window is (`41k / 272k`), and
+`bazilion agent chat-compact --instructions` does. The meter beside the message box, before
+**Send**, says how full the window is (`41k / 272k`), and
 `bazilion agent chat-context <agent>` prints the same figure. A reply the full window would have
 cut short is redone after the summary.
 

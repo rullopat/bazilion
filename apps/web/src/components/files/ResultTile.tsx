@@ -77,7 +77,7 @@ export const ResultTile = memo(function ResultTile({
     return (
       <div
         data-viewer-entry={entry}
-        className="rounded-[10px] border border-border bg-muted p-3 text-sm text-muted-foreground"
+        className="rounded-md border border-border bg-muted p-3 text-sm text-muted-foreground"
       >
         {error ? <span role="alert">{error}</span> : <span role="status">Loading saved file…</span>}
       </div>
@@ -99,12 +99,12 @@ export const ResultTile = memo(function ResultTile({
       download={result.name}
       aria-label={`Download ${result.name}`}
       title="Download"
-      className="flex size-8 shrink-0 items-center justify-center rounded-[10px] border border-border bg-card text-foreground hover:border-sapphire-light hover:text-sapphire"
+      className="flex size-8 shrink-0 items-center justify-center rounded-md border border-border bg-card text-foreground hover:border-sapphire-light hover:text-sapphire"
     >
       <Download className="size-[15px]" aria-hidden="true" />
     </a>
   )
-  const frame = `min-w-0 overflow-hidden rounded-[10px] border bg-muted ${
+  const frame = `min-w-0 overflow-hidden rounded-md border bg-muted ${
     selected ? 'border-primary ring-1 ring-primary' : 'border-border'
   }`
 

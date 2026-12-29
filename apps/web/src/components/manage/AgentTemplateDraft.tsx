@@ -385,7 +385,7 @@ export function agentDraftSections({
           {draft.schedules.map((choice, index) => {
             const inSentence = lowerFirst(choice.label)
             return (
-              <div key={choice.key} className="grid gap-3 rounded-xl border border-border p-3.5">
+              <div key={choice.key} className="grid gap-3 rounded-md border border-border p-3.5">
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
                   <CheckboxRow
                     checked={choice.taken}
@@ -432,7 +432,7 @@ export function agentDraftSections({
                     <figcaption className="text-xs font-semibold text-muted-foreground">
                       Its message
                     </figcaption>
-                    <p className="m-0 whitespace-pre-wrap break-words rounded-xl bg-muted/50 px-3 py-2 text-sm text-foreground">
+                    <p className="m-0 whitespace-pre-wrap break-words rounded-md bg-muted/50 px-3 py-2 text-sm text-foreground">
                       {choice.message}
                     </p>
                   </figure>

@@ -13,7 +13,7 @@ export function Segmented<T extends string>({
   return (
     <fieldset
       aria-label={label}
-      className="m-0 flex min-w-0 rounded-[12px] border border-border bg-card p-0.5"
+      className="m-0 flex min-w-0 rounded-md border border-border bg-card p-0.5"
     >
       {options.map((option) => (
         <button
@@ -21,7 +21,7 @@ export function Segmented<T extends string>({
           type="button"
           aria-pressed={value === option.id}
           onClick={() => onChange(option.id)}
-          className={`unstyled h-7 whitespace-nowrap rounded-[9px] px-2.5 text-xs font-semibold ${
+          className={`unstyled h-7 whitespace-nowrap rounded-[8px] px-2.5 text-xs font-semibold ${
             value === option.id
               ? 'bg-accent text-accent-foreground'
               : 'text-mocha hover:text-foreground'

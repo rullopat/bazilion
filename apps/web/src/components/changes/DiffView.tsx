@@ -111,7 +111,7 @@ function CommentCards({
       {comments.map((comment) => (
         <div
           key={comment.id}
-          className="flex items-start gap-2 rounded-[10px] border border-border bg-card px-2.5 py-1.5 text-sm"
+          className="flex items-start gap-2 rounded-md border border-border bg-card px-2.5 py-1.5 text-sm"
         >
           <p className="m-0 min-w-0 flex-1 whitespace-pre-wrap break-words text-chocolate">
             {comment.note}

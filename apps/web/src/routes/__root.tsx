@@ -130,7 +130,7 @@ function RootComponent() {
         {!isLogin && (
           <a
             href="#main-content"
-            className="sr-only z-[100] rounded-lg bg-primary px-4 py-2 font-semibold text-primary-foreground focus:not-sr-only focus:fixed focus:left-3 focus:top-3"
+            className="sr-only z-[100] rounded-md bg-primary px-4 py-2 font-semibold text-primary-foreground focus:not-sr-only focus:fixed focus:left-3 focus:top-3"
           >
             Skip to main content
           </a>
@@ -149,26 +149,32 @@ function RootComponent() {
                 <Outlet />
               ) : isWorkspace ? (
                 <div className="flex h-dvh flex-col">
-                  <div className="px-3 sm:px-5">
-                    <TopBar settled={setupComplete} />
+                  <div className="flex px-3 sm:px-4">
+                    <div className="min-w-0 flex-1">
+                      <TopBar settled={setupComplete} line={false} />
+                    </div>
+                    {/* As wide as the scroll bar that a page keeps a strip for and the workspace
+                        does not (nothing, where scroll bars lie over the page): the bar's links
+                        stay where they are from the one to the other. */}
+                    <div aria-hidden="true" className="invisible shrink-0 overflow-y-scroll" />
                   </div>
                   <main
                     id="main-content"
                     tabIndex={-1}
-                    className="mx-auto min-h-0 w-full max-w-[1600px] flex-1 overflow-clip px-3 pb-3 sm:px-5 sm:pb-5"
+                    className="mx-auto min-h-0 w-full max-w-[1800px] flex-1 overflow-clip p-1.5"
                   >
                     <Outlet />
                   </main>
                 </div>
               ) : (
                 <div className="flex min-h-dvh flex-col">
-                  <div className="px-3 sm:px-5">
+                  <div className="px-3 sm:px-4">
                     <TopBar settled={setupComplete} />
                   </div>
                   <main
                     id="main-content"
                     tabIndex={-1}
-                    className="mx-auto w-full max-w-[1500px] flex-1 px-4 py-9 sm:px-6 sm:py-12"
+                    className="mx-auto w-full max-w-[1500px] flex-1 px-3 py-3 sm:px-4 sm:py-4"
                   >
                     <Outlet />
                   </main>

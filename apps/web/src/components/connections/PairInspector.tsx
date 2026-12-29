@@ -50,7 +50,7 @@ export function Direction({
         role="switch"
         aria-checked={allowed}
         onClick={() => onToggle(from, to, !allowed)}
-        className={`unstyled flex min-h-10 w-full items-center gap-2 rounded-[10px] border px-2.5 py-1.5 text-left text-sm ${
+        className={`unstyled flex min-h-10 w-full items-center gap-2 rounded-md border px-2.5 py-1.5 text-left text-sm ${
           allowed ? 'border-primary/30 bg-accent/60' : 'border-border bg-card hover:bg-muted'
         }`}
       >

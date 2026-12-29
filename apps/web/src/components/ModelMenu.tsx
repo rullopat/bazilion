@@ -16,7 +16,7 @@ export const MODELS_PATH = '/api/config/models'
 const INHERITED = ':inherited'
 
 const ITEM =
-  'relative flex cursor-pointer select-none items-baseline gap-x-3 rounded-lg py-2 pl-8 pr-3 text-sm outline-none data-[highlighted]:bg-accent data-[highlighted]:text-accent-foreground'
+  'relative flex cursor-pointer select-none items-baseline gap-x-3 rounded-md py-2 pl-8 pr-3 text-sm outline-none data-[highlighted]:bg-accent data-[highlighted]:text-accent-foreground'
 
 type ModelMenuProps = Parameters<typeof ModelMenuView>[0]
 
@@ -120,7 +120,7 @@ function ModelMenuView({
         <Select.Trigger
           ref={trigger}
           aria-labelledby={`${id}-label ${id}-value`}
-          className="flex min-h-[2.65rem] w-full items-center justify-between gap-2 rounded-[var(--radius-md)] border border-frost bg-[color-mix(in_srgb,var(--color-snow)_82%,var(--color-ivory))] px-[0.8rem] py-[0.5rem] text-left text-[0.95em] text-chocolate transition-all focus-visible:border-sapphire focus-visible:bg-snow focus-visible:shadow-[0_0_0_3px_var(--color-sapphire-glow)] disabled:opacity-60 data-[state=open]:border-sapphire"
+          className="flex min-h-[2.65rem] w-full items-center justify-between gap-2 rounded-md border border-frost bg-[color-mix(in_srgb,var(--color-snow)_82%,var(--color-ivory))] px-[0.8rem] py-[0.5rem] text-left text-[0.95em] text-chocolate transition-all focus-visible:border-sapphire focus-visible:bg-snow focus-visible:shadow-[0_0_0_3px_var(--color-sapphire-glow)] disabled:opacity-60 data-[state=open]:border-sapphire"
           // The border and glow are the focus ring, as on the other fields.
           style={{ outline: 'none' }}
         >
@@ -164,7 +164,7 @@ function ModelMenuView({
               event.preventDefault()
               restoreDialogFocus(trigger.current, document)
             }}
-            className="z-50 max-h-[min(26rem,var(--radix-select-content-available-height))] w-[max(var(--radix-select-trigger-width),18rem)] max-w-[calc(100vw-1.5rem)] overflow-hidden rounded-xl border border-border bg-popover text-popover-foreground shadow-baziu-lg"
+            className="z-50 max-h-[min(26rem,var(--radix-select-content-available-height))] w-[max(var(--radix-select-trigger-width),18rem)] max-w-[calc(100vw-1.5rem)] overflow-hidden rounded-lg border border-border bg-popover text-popover-foreground shadow-baziu-lg"
           >
             <Select.Viewport className="p-1.5">
               {inherited && (

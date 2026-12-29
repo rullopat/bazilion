@@ -83,7 +83,7 @@ function MemberNodeView({ data, selected }: NodeProps<MemberNode>) {
   const { member } = data
   return (
     <div
-      className={`w-[210px] rounded-2xl border bg-snow px-3 py-2.5 shadow-baziu-sm transition-shadow ${
+      className={`w-[210px] rounded-full border bg-snow px-3 py-2.5 shadow-baziu-sm transition-shadow ${
         selected ? 'border-sapphire shadow-baziu-md' : 'border-frost'
       }`}
     >
@@ -114,7 +114,7 @@ function MemberNodeView({ data, selected }: NodeProps<MemberNode>) {
 function OutsideNodeView({ selected }: NodeProps<OutsideNode>) {
   return (
     <div
-      className={`w-[160px] rounded-2xl border border-dashed bg-ivory px-3 py-2.5 ${
+      className={`w-[160px] rounded-full border border-dashed bg-ivory px-3 py-2.5 ${
         selected ? 'border-sapphire' : 'border-fawn'
       }`}
     >

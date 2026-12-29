@@ -4,7 +4,7 @@ import { memo, type RefObject, useLayoutEffect, useRef, useState } from 'react'
 import { Button } from '../Button'
 import { DictationButton } from './Dictation'
 import { isImageMime } from './entries'
-import { WindowMeter, windowLabel } from './WindowMeter'
+import { WindowMeter } from './WindowMeter'
 
 const MAX_INPUT_HEIGHT = 200
 export const MAX_ATTACHMENTS = 16
@@ -156,7 +156,7 @@ export function Composer({
       )}
 
       <form
-        className="grid shrink-0 grid-cols-[auto_minmax(0,1fr)] items-end gap-2 border-t border-frost bg-ivory px-3 py-3 sm:grid-cols-[auto_minmax(0,1fr)_auto] sm:px-5"
+        className="grid shrink-0 grid-cols-[auto_minmax(0,1fr)] items-end gap-2 border-t border-frost bg-ivory px-2.5 py-2 sm:grid-cols-[auto_minmax(0,1fr)_auto]"
         onSubmit={(event) => {
           event.preventDefault()
           onSubmit()
@@ -178,7 +178,7 @@ export function Composer({
             onClick={() => fileInput.current?.click()}
             title="attach images or files"
             aria-label="attach files"
-            className="flex h-11 items-center justify-center rounded-md border-[1.5px] border-frost bg-snow px-3 py-2 text-[1em] text-mocha transition-colors hover:border-sapphire hover:text-sapphire"
+            className="flex h-10 items-center justify-center [@media(hover:none)]:h-11 rounded-md border-[1.5px] border-frost bg-snow px-3 py-2 text-[1em] text-mocha transition-colors hover:border-sapphire hover:text-sapphire"
           >
             <Paperclip className="size-[18px]" aria-hidden="true" />
           </button>
@@ -217,16 +217,17 @@ export function Composer({
             }
           }}
           placeholder={`Message ${agentName}`}
-          title="Shift+Enter for a new line. Paste or attach files with the paperclip."
+          title="Enter sends, Shift+Enter adds a line, /help lists commands. Paste or attach files with the paperclip."
           autoComplete="off"
           aria-label={`Message ${agentName}`}
-          className="max-h-[200px] min-h-11 min-w-0 flex-1 resize-none overflow-y-auto rounded-md border-[1.5px] border-frost bg-snow px-3 py-2 text-[0.93em] leading-[1.45] text-chocolate outline-none transition-colors focus:border-sapphire focus:shadow-[0_0_0_3px_var(--color-sapphire-glow)]"
+          className="max-h-[200px] min-h-10 [@media(hover:none)]:min-h-11 min-w-0 flex-1 resize-none overflow-y-auto rounded-md border-[1.5px] border-frost bg-snow px-3 py-2 text-[0.93em] leading-[1.45] text-chocolate outline-none transition-colors focus:border-sapphire focus:shadow-[0_0_0_3px_var(--color-sapphire-glow)]"
         />
-        <div className="col-span-2 flex flex-wrap justify-end gap-2 sm:col-span-1">
+        <div className="col-span-2 flex flex-wrap items-center justify-end gap-2 sm:col-span-1 sm:flex-nowrap">
+          <WindowMeter context={context} className="mx-1 text-xs text-mocha-light" />
           <Button
             variant="primary"
             type="submit"
-            className="min-h-11 whitespace-normal text-center"
+            className="min-h-10 whitespace-normal text-center [@media(hover:none)]:min-h-11"
             disabled={!value.trim() && attachments.length === 0}
           >
             {agentBusy ? 'Queue follow-up' : 'Send'}
@@ -234,7 +235,7 @@ export function Composer({
           {agentBusy && (
             <Button
               variant="danger"
-              className="min-h-11"
+              className="min-h-10 [@media(hover:none)]:min-h-11"
               onClick={onStop}
               aria-label="Stop response"
             >
@@ -247,18 +248,6 @@ export function Composer({
             {dictationError}
           </p>
         )}
-        {/* The keys on the left, the window meter on the right; the meter moves to a line of its
-            own rather than being cut. On a phone, only the meter. */}
-        <div
-          className={`col-span-full flex-wrap items-center gap-x-4 gap-y-1 text-xs text-mocha-light ${
-            windowLabel(context) ? 'flex' : 'hidden sm:flex'
-          }`}
-        >
-          <p className="m-0 hidden min-w-0 sm:block">
-            Enter sends · Shift+Enter adds a line · /help lists commands
-          </p>
-          <WindowMeter context={context} className="ml-auto" />
-        </div>
       </form>
     </>
   )

@@ -28,13 +28,13 @@ export function FocusFrame({
   return (
     <section
       aria-label={`${VIEW[view].label} of ${team?.name ?? 'the Team'}`}
-      className="flex h-full min-w-0 flex-col overflow-hidden rounded-[16px] border border-border bg-card shadow-baziu-sm"
+      className="flex h-full min-w-0 flex-col overflow-hidden rounded-lg border border-border bg-card shadow-baziu-sm sm:rounded-none sm:border-0 sm:shadow-none"
     >
       <header className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-border bg-muted/60 px-3 py-2">
         <Link
           to="/"
           search={to({ view: undefined, result: undefined, panel: view })}
-          className="inline-flex h-8 min-w-0 max-w-[14rem] items-center gap-1.5 rounded-[10px] border border-border bg-card px-2.5 text-sm font-semibold text-foreground hover:border-sapphire-light hover:text-sapphire"
+          className="inline-flex h-8 min-w-0 max-w-[14rem] items-center gap-1.5 rounded-md border border-border bg-card px-2.5 text-sm font-semibold text-foreground hover:border-sapphire-light hover:text-sapphire"
         >
           <ArrowLeft className="size-3.5 shrink-0" aria-hidden="true" />
           <span className="min-w-0 truncate">{agent ? agent.agent.name : 'Back'}</span>
@@ -42,10 +42,7 @@ export function FocusFrame({
         <h1 className="m-0 min-w-0 truncate font-display text-xl leading-tight text-charcoal">
           {team?.name}
         </h1>
-        <nav
-          aria-label="Team views"
-          className="flex rounded-[12px] border border-border bg-card p-0.5"
-        >
+        <nav aria-label="Team views" className="flex rounded-md border border-border bg-card p-0.5">
           {FOCUS_VIEWS.filter(
             // Changes only for a Team whose folder is a Git repository.
             (id) => id !== 'changes' || id === view || counts.repository !== false,
@@ -58,7 +55,7 @@ export function FocusFrame({
                 to="/"
                 search={to({ view: id })}
                 aria-current={current ? 'page' : undefined}
-                className={`inline-flex h-7 items-center gap-1.5 rounded-[9px] px-2.5 text-sm font-semibold ${
+                className={`inline-flex h-7 items-center gap-1.5 rounded-[8px] px-2.5 text-sm font-semibold ${
                   current
                     ? 'bg-accent text-accent-foreground'
                     : 'text-mocha hover:bg-muted hover:text-foreground'

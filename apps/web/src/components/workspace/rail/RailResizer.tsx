@@ -51,7 +51,7 @@ export function RailResizer({ width, onWidth }: { width: number; onWidth: (rem: 
       aria-valuetext={`${shown} rem`}
       tabIndex={0}
       title="Drag to resize; double-click for the usual width"
-      className="group/resize absolute inset-y-0 -right-[0.6rem] z-10 hidden w-3 cursor-col-resize touch-none justify-center outline-none lg:flex"
+      className="group/resize absolute inset-y-0 -right-1.5 z-10 hidden w-3 cursor-col-resize touch-none justify-center outline-none lg:flex"
       onPointerDown={(event) => {
         if (event.button !== 0) return
         event.preventDefault()
@@ -93,14 +93,15 @@ export function RailResizer({ width, onWidth }: { width: number; onWidth: (rem: 
         if (moving !== null && !start.current) set(moving)
       }}
     >
-      {/* Always there, faint: a line along the edge and a grip at its middle, stronger on hover. */}
+      {/* On the line between the two panels: its own line and the grip at its middle show under the
+          pointer and at the keyboard's focus. */}
       <span
         aria-hidden="true"
-        className="my-3 w-px rounded-full bg-border transition-colors group-hover/resize:w-0.5 group-hover/resize:bg-ring group-focus-visible/resize:w-0.5 group-focus-visible/resize:bg-ring"
+        className="my-3 w-0.5 rounded-full bg-transparent transition-colors group-hover/resize:bg-ring group-focus-visible/resize:bg-ring"
       />
       <span
         aria-hidden="true"
-        className="absolute top-1/2 h-8 w-1.5 -translate-y-1/2 rounded-full border border-border bg-card transition-colors group-hover/resize:border-ring group-focus-visible/resize:border-ring"
+        className="absolute top-1/2 h-8 w-1.5 -translate-y-1/2 rounded-full border border-ring bg-card opacity-0 transition-opacity group-hover/resize:opacity-100 group-focus-visible/resize:opacity-100"
       />
     </div>
   )

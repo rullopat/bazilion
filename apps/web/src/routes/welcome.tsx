@@ -60,7 +60,7 @@ const COMMANDS_SETTING = 'BAZILION_BASH_SANDBOX'
 const SECURITY_GUIDE = 'https://bazilion.com/docs/security/'
 const STEPS = ['Choose a provider', 'Connect', 'Where commands run', 'Start chatting']
 
-const CARD = 'rounded-2xl border border-border bg-card shadow-baziu-sm'
+const CARD = 'rounded-lg border border-border bg-card shadow-baziu-sm'
 
 /**
  * First run: choose a provider, connect it, say where commands run, start chatting. One screen,
@@ -446,7 +446,7 @@ function Glyph({ icon }: { icon: ReactNode }) {
   return (
     <span
       aria-hidden="true"
-      className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-muted text-muted-foreground"
+      className="flex size-10 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground"
     >
       {icon}
     </span>

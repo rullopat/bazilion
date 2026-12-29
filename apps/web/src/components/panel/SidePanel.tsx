@@ -34,10 +34,10 @@ export function SidePanel({ tab: asked }: { tab: PanelTab }) {
   return (
     <aside
       aria-label="About the work"
-      className="flex h-full flex-col overflow-hidden rounded-[16px] border border-border bg-card shadow-baziu-sm"
+      className="flex h-full flex-col overflow-hidden rounded-lg border border-border bg-card shadow-baziu-sm xl:rounded-none xl:border-0 xl:shadow-none"
     >
       {/* The tabs scroll sideways on a narrow screen rather than wrap; Close stays in view. */}
-      <div className="flex items-center gap-1 border-b border-border bg-muted/60 p-2">
+      <div className="flex items-center gap-1 border-b border-border bg-muted/60 px-2 py-1.5">
         <div
           ref={strip}
           role="tablist"
@@ -54,7 +54,7 @@ export function SidePanel({ tab: asked }: { tab: PanelTab }) {
                 search={to({ panel: id, section: undefined })}
                 role="tab"
                 aria-selected={selected}
-                className={`inline-flex h-8 shrink-0 items-center gap-1.5 rounded-[10px] border px-2 text-sm font-semibold ${
+                className={`inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md border px-2 text-sm font-semibold ${
                   selected
                     ? 'border-border bg-card text-foreground shadow-baziu-sm'
                     : 'border-transparent text-mocha hover:bg-card/70 hover:text-foreground'
@@ -74,7 +74,7 @@ export function SidePanel({ tab: asked }: { tab: PanelTab }) {
           to="/"
           search={to({ panel: 'none', section: undefined })}
           aria-label="Close the side panel"
-          className="flex size-8 shrink-0 items-center justify-center rounded-[10px] text-mocha hover:bg-card hover:text-foreground xl:hidden"
+          className="flex size-8 shrink-0 items-center justify-center rounded-md text-mocha hover:bg-card hover:text-foreground xl:hidden"
         >
           <X className="size-4" aria-hidden="true" />
         </Link>
@@ -114,7 +114,7 @@ export function PanelHeading({ children }: { children: React.ReactNode }) {
 /** A bordered group of rows. */
 export function PanelGroup({ children }: { children: React.ReactNode }) {
   return (
-    <div className="divide-y divide-frost/70 overflow-hidden rounded-2xl border border-border">
+    <div className="divide-y divide-frost/70 overflow-hidden rounded-md border border-border">
       {children}
     </div>
   )

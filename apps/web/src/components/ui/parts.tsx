@@ -28,7 +28,7 @@ export function Chip({ tone, children }: { tone: Tone; children: ReactNode }) {
   return (
     <span
       className={cn(
-        'inline-flex min-h-7 items-center gap-1.5 rounded-full px-3 text-xs font-semibold',
+        'inline-flex min-h-6 items-center gap-1.5 rounded-full px-2.5 text-xs font-semibold',
         CHIP[tone],
       )}
     >
@@ -55,7 +55,7 @@ export function SearchField({
   return (
     <label
       className={cn(
-        'm-0 flex min-w-0 items-center gap-2 rounded-xl border border-border bg-muted/40 px-3 transition-shadow focus-within:border-primary focus-within:bg-card focus-within:shadow-[0_0_0_3px_var(--color-sapphire-glow)]',
+        'm-0 flex min-w-0 items-center gap-2 rounded-md border border-border bg-muted/40 px-3 transition-shadow focus-within:border-primary focus-within:bg-card focus-within:shadow-[0_0_0_3px_var(--color-sapphire-glow)]',
         className,
       )}
     >
@@ -66,7 +66,7 @@ export function SearchField({
         placeholder={placeholder}
         value={value}
         onChange={(event) => onChange(event.target.value)}
-        className="min-h-10 border-0 bg-transparent px-0 shadow-none focus:bg-transparent focus:shadow-none"
+        className="min-h-9 border-0 bg-transparent px-0 shadow-none focus:bg-transparent focus:shadow-none [@media(hover:none)]:min-h-10"
         // The label carries the focus ring; the app's own input outline is not layered CSS.
         style={{ outline: 'none' }}
       />
@@ -145,18 +145,21 @@ export function SetupCard({
   return (
     <section
       aria-labelledby={labelledBy}
-      className="min-w-0 overflow-hidden rounded-2xl border border-border bg-card shadow-baziu-sm"
+      className="min-w-0 overflow-hidden rounded-lg border border-border bg-card shadow-baziu-sm"
     >
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-3 px-4 py-4 sm:px-5">
-        <div className="flex min-w-0 flex-1 basis-64 items-center gap-4">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2.5">
+        <div className="flex min-w-0 flex-1 basis-64 items-center gap-3">
           <span
             aria-hidden="true"
-            className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-accent text-accent-foreground"
+            className="flex size-8 shrink-0 items-center justify-center rounded-md [&_svg]:size-4 bg-accent text-accent-foreground"
           >
             {icon}
           </span>
           <div className="min-w-0">
-            <h2 id={labelledBy} className="m-0 font-body text-lg font-semibold text-foreground">
+            <h2
+              id={labelledBy}
+              className="m-0 font-body text-base font-semibold leading-snug text-foreground"
+            >
               {title}
             </h2>
             <div className="text-sm text-muted-foreground">{description}</div>
@@ -170,8 +173,7 @@ export function SetupCard({
 }
 
 /** A row that spans a card under its heading: the unit of every list. */
-export const CARD_ROW =
-  'flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-border px-4 sm:px-5'
+export const CARD_ROW = 'flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-border px-4'
 
 export function CardRow({ className, ...props }: ComponentProps<'div'>) {
   return <div className={cn(CARD_ROW, className)} {...props} />
@@ -210,7 +212,7 @@ export function ListRow({
   // The name, its facts and its actions share one line (which an inline row never wraps); what the
   // thing last reported goes on a line of its own under them, at the row's full width.
   return (
-    <li className={cn(CARD_ROW, 'min-h-14 py-2.5')}>
+    <li className={cn(CARD_ROW, 'min-h-11 py-1.5')}>
       <div
         className={cn(
           'flex min-w-0 flex-1 basis-full items-center gap-x-4 gap-y-1',
@@ -218,16 +220,21 @@ export function ListRow({
         )}
       >
         {leading && <span className="flex shrink-0 self-start pt-0.5">{leading}</span>}
-        <div className={cn('min-w-0 flex-1', inline ? 'basis-0' : 'basis-64')}>
-          <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
-            <span className="min-w-0 break-words text-base font-semibold text-foreground">
+        <div
+          className={cn(
+            'min-w-0 flex-1 lg:flex lg:items-center lg:gap-x-4',
+            inline ? 'basis-0' : 'basis-64',
+          )}
+        >
+          <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1 lg:min-w-44 lg:max-w-[55%] lg:shrink-0">
+            <span className="min-w-0 break-words text-[0.95rem] font-semibold text-foreground">
               {title}
             </span>
             {chip}
           </div>
           {meta && (
             // A link among the facts is underlined: its colour alone would not set it apart.
-            <div className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5 text-sm text-muted-foreground [&_a]:underline [&_a]:underline-offset-2">
+            <div className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5 text-sm lg:mt-0 text-muted-foreground [&_a]:underline [&_a]:underline-offset-2">
               {meta}
             </div>
           )}
@@ -267,15 +274,17 @@ export function OpenRow({
         search={{ open } as never}
         className={cn(
           CARD_ROW,
-          'min-h-16 flex-nowrap py-2.5 text-foreground no-underline hover:bg-accent/40',
+          'min-h-11 flex-nowrap py-1.5 text-foreground no-underline hover:bg-accent/40',
         )}
       >
         <span className="flex shrink-0" aria-hidden="true">
           {icon}
         </span>
         <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-4 gap-y-1">
-          <span className="min-w-0 flex-1 basis-56">
-            <span className="block break-words text-base font-semibold">{title}</span>
+          <span className="min-w-0 flex-1 basis-56 sm:flex sm:items-baseline sm:gap-4">
+            <span className="block break-words text-[0.95rem] font-semibold sm:w-44 sm:shrink-0">
+              {title}
+            </span>
             <span className="block break-words text-sm text-muted-foreground">{text}</span>
           </span>
           {status && <Chip tone={status.tone}>{status.label}</Chip>}
@@ -300,11 +309,11 @@ export function OpenList({
     <section aria-labelledby={id} className="min-w-0">
       <h2
         id={id}
-        className="m-0 mb-2 px-1 font-body text-xs font-bold uppercase tracking-[0.08em] text-muted-foreground"
+        className="m-0 mb-1 px-1 font-body text-xs font-bold uppercase tracking-[0.08em] text-muted-foreground"
       >
         {title}
       </h2>
-      <ul className="m-0 list-none overflow-hidden rounded-2xl border border-border bg-card p-0 shadow-baziu-sm [&>li:first-child>*]:border-t-0">
+      <ul className="m-0 list-none overflow-hidden rounded-lg border border-border bg-card p-0 shadow-baziu-sm [&>li:first-child>*]:border-t-0">
         {children}
       </ul>
     </section>
@@ -317,7 +326,7 @@ export function IconTile({ on = true, children }: { on?: boolean; children: Reac
     <span
       aria-hidden="true"
       className={cn(
-        'flex size-10 shrink-0 items-center justify-center rounded-xl',
+        'flex size-8 shrink-0 items-center justify-center rounded-md [&_svg]:size-4',
         on ? 'bg-accent text-accent-foreground' : 'bg-muted text-muted-foreground',
       )}
     >
@@ -380,7 +389,7 @@ function NoticeBox({
     <div
       role={role}
       className={cn(
-        'flex items-start gap-2.5 rounded-xl border px-3.5 py-3 text-sm text-foreground',
+        'flex items-start gap-2.5 rounded-lg border px-3.5 py-3 text-sm text-foreground',
         box,
         className,
       )}
@@ -448,7 +457,7 @@ export function Banner({
     <div
       role={role}
       className={cn(
-        'flex flex-wrap items-center gap-3 rounded-2xl border px-4 py-3 text-sm',
+        'flex flex-wrap items-center gap-3 rounded-lg border px-4 py-3 text-sm',
         BANNER[tone],
       )}
     >
@@ -558,7 +567,7 @@ export function CheckItem({
 
 /** A card's line of controls above its list: a search box, a filter, an action. */
 export function CardToolbar({ className, ...props }: ComponentProps<'div'>) {
-  return <div className={cn(CARD_ROW, 'gap-y-2 py-3', className)} {...props} />
+  return <div className={cn(CARD_ROW, 'gap-y-2 py-2', className)} {...props} />
 }
 
 /** The heading of a group of rows inside a card's list. */
@@ -572,7 +581,7 @@ export function GroupHeader({
   action?: ReactNode
 }) {
   return (
-    <div className={cn(CARD_ROW, 'min-h-10 bg-muted/50 py-2')}>
+    <div className={cn(CARD_ROW, 'min-h-8 bg-muted/50 py-1')}>
       <h3 className="m-0 min-w-0 font-body text-xs font-bold uppercase tracking-[0.08em] text-muted-foreground">
         {title}
       </h3>
@@ -621,7 +630,7 @@ export interface RowMenuItem {
 }
 
 const MENU_ITEM =
-  'flex w-full cursor-pointer flex-col items-start gap-0.5 rounded-lg px-2.5 py-2 text-left text-sm outline-none transition-colors data-[highlighted]:bg-accent data-[disabled]:cursor-not-allowed'
+  'flex w-full cursor-pointer flex-col items-start gap-0.5 rounded-md px-2.5 py-2 text-left text-sm outline-none transition-colors data-[highlighted]:bg-accent data-[disabled]:cursor-not-allowed'
 
 /**
  * The rarer and the destructive actions on one row, behind a "More" button: the row itself keeps
@@ -645,7 +654,7 @@ export function RowMenu({
         ref={focus.trigger}
         aria-label={label}
         disabled={disabled}
-        className="inline-flex size-9 shrink-0 items-center justify-center rounded-lg border border-transparent text-muted-foreground transition-colors hover:border-border hover:bg-card hover:text-foreground disabled:opacity-50 data-[state=open]:border-border data-[state=open]:bg-card data-[state=open]:text-foreground"
+        className="inline-flex size-9 shrink-0 items-center justify-center rounded-full border border-transparent text-muted-foreground transition-colors hover:border-border hover:bg-card hover:text-foreground disabled:opacity-50 data-[state=open]:border-border data-[state=open]:bg-card data-[state=open]:text-foreground"
       >
         <MoreHorizontal className="size-[18px]" aria-hidden="true" />
       </DropdownMenu.Trigger>
@@ -654,7 +663,7 @@ export function RowMenu({
           {...focus.content}
           align="end"
           sideOffset={6}
-          className="z-50 min-w-[13rem] max-w-[calc(100vw-1.5rem)] rounded-xl border border-border bg-popover p-1.5 text-popover-foreground shadow-baziu-lg"
+          className="z-50 min-w-[13rem] max-w-[calc(100vw-1.5rem)] rounded-lg border border-border bg-popover p-1.5 text-popover-foreground shadow-baziu-lg"
         >
           {shown.map((item) => (
             <DropdownMenu.Item

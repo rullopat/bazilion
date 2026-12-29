@@ -7,7 +7,7 @@ export function Footer() {
     <footer className="mx-auto mt-14 flex w-full max-w-[1500px] shrink-0 flex-col items-center justify-between gap-3 border-t border-frost py-5 text-xs text-mocha-light sm:flex-row">
       <Link
         to="/"
-        className="group inline-flex items-center gap-2 rounded-lg text-charcoal transition-opacity hover:text-charcoal hover:opacity-80"
+        className="group inline-flex items-center gap-2 rounded-md text-charcoal transition-opacity hover:text-charcoal hover:opacity-80"
       >
         <BaziuLogo className="h-6 w-6 transition-transform duration-300 group-hover:rotate-[-8deg]" />
         <span className="font-display text-sm tracking-[-0.01em]">bazilion</span>

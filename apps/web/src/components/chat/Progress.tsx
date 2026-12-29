@@ -104,7 +104,7 @@ const ProgressCard = memo(function ProgressCard({ card }: { card: ProgressCardSt
   return (
     <section
       aria-label={`Progress: ${card.task}`}
-      className="my-3 rounded-[10px] border border-border bg-card px-3 py-2.5 text-sm"
+      className="my-3 rounded-md border border-border bg-card px-3 py-2.5 text-sm"
     >
       <header className="mb-1.5 flex items-center gap-2">
         <ListTodo className="size-[15px] shrink-0 text-mocha" aria-hidden="true" />

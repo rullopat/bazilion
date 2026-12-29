@@ -57,7 +57,7 @@ export const AgentRow = memo(function AgentRow({
   const lastActivityAt = useAgentActivity(agent.id)?.lastActivityAt ?? null
   return (
     <div
-      className={`group/row relative rounded-2xl ${mark ? DROP_MARK_CLASS[mark] : ''}`}
+      className={`group/row relative rounded-full ${mark ? DROP_MARK_CLASS[mark] : ''}`}
       {...actions.dropTarget(agent.id, agent.teamId)}
     >
       {/* Dragging the row moves the Agent in its Team; the grip says so when pointed at. */}
@@ -70,11 +70,11 @@ export const AgentRow = memo(function AgentRow({
         search={{ agent: agent.id }}
         keep={KEEP_PANEL}
         aria-current={selected ? 'page' : undefined}
-        className={`flex min-h-[3.1rem] items-center gap-2.5 rounded-2xl border py-1.5 pl-2 pr-9 transition-colors hover:bg-accent/60 ${
+        className={`flex min-h-9 items-center gap-2.5 rounded-full border py-1 pl-2 pr-3 transition-colors group-hover/row:pr-9 group-has-[button:focus-visible]/row:pr-9 group-has-[[data-state=open]]/row:pr-9 [@media(hover:none)]:min-h-11 [@media(hover:none)]:pr-9 hover:bg-accent/60 ${
           selected ? 'border-primary/20 bg-accent shadow-baziu-sm' : 'border-transparent'
         }`}
       >
-        <AgentAvatar identity={agent.identity} size={30} />
+        <AgentAvatar identity={agent.identity} size={26} />
         <span className="block min-w-0 flex-1">
           <span className="flex items-center gap-1.5">
             <span
@@ -107,7 +107,7 @@ export const AgentRow = memo(function AgentRow({
             )}
           </span>
           <span
-            className={`mt-0.5 flex items-center gap-1.5 text-xs leading-snug ${STATE_TEXT[state.kind]}`}
+            className={`${state.kind === 'idle' ? 'sr-only' : 'flex'} items-center gap-1.5 text-xs leading-snug ${STATE_TEXT[state.kind]}`}
           >
             <span
               className={`size-[7px] shrink-0 rounded-full ${STATE_DOT[state.kind]}`}
@@ -122,7 +122,7 @@ export const AgentRow = memo(function AgentRow({
           <button
             type="button"
             aria-label={`More for ${agent.name}`}
-            className="unstyled absolute right-1 top-1/2 flex size-7 -translate-y-1/2 items-center justify-center rounded-lg text-muted-foreground opacity-0 transition-opacity hover:bg-card hover:text-primary focus-visible:opacity-100 group-hover/row:opacity-100 data-[state=open]:opacity-100 [@media(hover:none)]:opacity-100"
+            className="unstyled absolute right-1 top-1/2 flex size-7 -translate-y-1/2 items-center justify-center rounded-full text-muted-foreground opacity-0 transition-opacity hover:bg-card hover:text-primary focus-visible:opacity-100 group-hover/row:opacity-100 data-[state=open]:opacity-100 [@media(hover:none)]:opacity-100"
           >
             <Ellipsis className="size-4" aria-hidden="true" />
           </button>
@@ -132,7 +132,7 @@ export const AgentRow = memo(function AgentRow({
             {...focus.content}
             align="start"
             sideOffset={4}
-            className="z-50 w-48 rounded-xl border border-border bg-popover p-1.5 text-popover-foreground shadow-baziu-lg outline-none"
+            className="z-50 w-48 rounded-lg border border-border bg-popover p-1.5 text-popover-foreground shadow-baziu-lg outline-none"
           >
             <DropdownMenu.Item asChild className={MENU_ITEM}>
               <Link to="/" search={{ agent: agent.id, panel: 'agent' }}>

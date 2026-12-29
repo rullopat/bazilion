@@ -46,7 +46,7 @@ function ViewOf({ file, fill }: { file: ViewedFile; fill: boolean }) {
         <img
           src={file.url}
           alt={file.name}
-          className={`mx-auto block ${PANE_HEIGHT} w-full rounded-[10px] border border-border bg-muted object-contain`}
+          className={`mx-auto block ${PANE_HEIGHT} w-full rounded-md border border-border bg-muted object-contain`}
         />
       )
     case 'video':
@@ -155,7 +155,7 @@ function PictureView({ file }: { file: ViewedFile }) {
         // biome-ignore lint/a11y/noNoninteractiveTabindex: it scrolls, and only by keyboard otherwise.
         tabIndex={0}
         aria-label={file.name}
-        className={`${FILLED} flex overflow-auto rounded-[10px] border border-border bg-muted`}
+        className={`${FILLED} flex overflow-auto rounded-md border border-border bg-muted`}
       >
         <img
           src={file.url}
@@ -204,17 +204,11 @@ export function MediaPlayer({
       aria-label={file.name}
       onError={() => setFailed(file.url)}
       className={`block w-full bg-chocolate ${
-        inline
-          ? 'max-h-96'
-          : fill
-            ? 'h-full max-h-full rounded-[10px]'
-            : 'max-h-[70vh] rounded-[10px]'
+        inline ? 'max-h-96' : fill ? 'h-full max-h-full rounded-md' : 'max-h-[70vh] rounded-md'
       }`}
     />
   ) : (
-    <div
-      className={inline ? 'bg-card px-2.5 py-2' : 'rounded-[10px] border border-border bg-card p-3'}
-    >
+    <div className={inline ? 'bg-card px-2.5 py-2' : 'rounded-md border border-border bg-card p-3'}>
       {/* biome-ignore lint/a11y/useMediaCaption: generated sound and speech come without captions. */}
       <audio
         controls
@@ -243,7 +237,7 @@ function CannotPlay({ file }: { file: ViewedFile }) {
 /** A file shown by its kind and size, to download. */
 function KindView({ file }: { file: ViewedFile }) {
   return (
-    <p className="m-0 rounded-[10px] border border-dashed border-border bg-muted/50 px-3 py-8 text-center text-sm text-muted-foreground">
+    <p className="m-0 rounded-md border border-dashed border-border bg-muted/50 px-3 py-8 text-center text-sm text-muted-foreground">
       {kindLabel(file.mimeType, file.name)}
       {file.byteLength === undefined ? '' : ` · ${formatBytes(file.byteLength)}`}. This kind of file
       is not shown here:{' '}
@@ -271,7 +265,7 @@ function PageView({ file, fill }: { file: ViewedFile; fill: boolean }) {
       </p>
     )
   return (
-    <div className={`overflow-hidden rounded-[10px] border border-border ${fill ? 'h-full' : ''}`}>
+    <div className={`overflow-hidden rounded-md border border-border ${fill ? 'h-full' : ''}`}>
       <Frame doc={canvasDocument(text)} title={file.name} fill={fill} fillHeight="h-full" />
     </div>
   )
@@ -354,7 +348,7 @@ function TextView({
         </div>
       )}
       <section
-        className={`${fill ? FILLED : PANE_HEIGHT} overflow-auto rounded-[10px] border border-border bg-muted`}
+        className={`${fill ? FILLED : PANE_HEIGHT} overflow-auto rounded-md border border-border bg-muted`}
         // A box that scrolls is reached by keyboard too.
         // biome-ignore lint/a11y/noNoninteractiveTabindex: it scrolls, and only by keyboard otherwise.
         tabIndex={0}
@@ -489,7 +483,7 @@ function PdfView({ file, fill }: { file: ViewedFile; fill: boolean }) {
         aria-label={`${file.name}, ${pages || 'its'} pages`}
         // The scroll bar's room is kept, so that its coming does not narrow every page and draw
         // them again.
-        className={`${fill ? FILLED : `${PANE_HEIGHT} min-h-64`} overflow-auto rounded-[10px] border border-border bg-muted p-3 [scrollbar-gutter:stable]`}
+        className={`${fill ? FILLED : `${PANE_HEIGHT} min-h-64`} overflow-auto rounded-md border border-border bg-muted p-3 [scrollbar-gutter:stable]`}
       >
         {error ? (
           <p role="alert" className="m-0 text-sm text-danger">

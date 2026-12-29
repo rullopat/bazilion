@@ -33,7 +33,7 @@ export function WaitingStrip({ className = '' }: { className?: string }) {
   return (
     <section
       aria-label="Waiting for you"
-      className={`rounded-2xl border border-warning/40 bg-warning/10 px-3 py-2.5 shadow-baziu-sm ${className}`}
+      className={`rounded-lg border border-warning/40 bg-warning/10 px-3 py-2.5 shadow-baziu-sm ${className}`}
     >
       <h2 className="m-0 mb-1.5 flex items-center gap-1.5 font-body text-xs font-bold uppercase tracking-[0.08em] text-warning">
         <BellRing className="size-3.5" aria-hidden="true" />
@@ -67,7 +67,7 @@ function WaitingRow({ agent, team, text }: { agent: Agent; team?: string; text: 
     <Link
       to="/"
       search={{ agent: agent.id }}
-      className="flex min-h-11 items-center gap-2.5 rounded-xl px-1.5 py-1 text-foreground hover:bg-card/70"
+      className="flex min-h-11 items-center gap-2.5 rounded-full px-1.5 py-1 text-foreground hover:bg-card/70"
     >
       <AgentAvatar identity={agent.identity} size={28} />
       <span className="min-w-0 flex-1">

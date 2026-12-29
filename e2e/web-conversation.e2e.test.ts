@@ -238,8 +238,9 @@ test('going to another Agent and back keeps where you were in the conversation',
 })
 
 test('a reader who scrolled up is offered the way down: to the end, or to the first message that came in below', async () => {
-  // A window as people have it, where a view is tall: Mira's conversation is longer than it.
-  const roomy = await open({ width: 1440, height: 900 })
+  // A laptop's window, where a view is tall and Mira's conversation still longer than it by more
+  // than a turn of the wheel.
+  const roomy = await open({ width: 1280, height: 720 })
   await roomy.go(`/?agent=${ids.mira}`)
   const roomyLog = roomy.page.getByRole('log', { name: 'Conversation with Mira' })
   expect(await roomyLog.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeGreaterThan(200)

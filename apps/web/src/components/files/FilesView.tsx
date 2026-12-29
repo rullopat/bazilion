@@ -137,7 +137,7 @@ export function FilesView({ team }: { team: Team }) {
             {comparing && (
               <p
                 role="status"
-                className="mb-3 flex flex-wrap items-center gap-2 rounded-[10px] border border-primary/30 bg-accent/40 px-3 py-2 text-sm text-foreground"
+                className="mb-3 flex flex-wrap items-center gap-2 rounded-md border border-primary/30 bg-accent/40 px-3 py-2 text-sm text-foreground"
               >
                 <Columns2 className="size-4 shrink-0 text-accent-foreground" aria-hidden="true" />
                 <span className="min-w-0 flex-1">
@@ -158,7 +158,7 @@ export function FilesView({ team }: { team: Team }) {
               </p>
             )}
             {!files.loading && !files.error && shown.length === 0 && (
-              <p className="m-0 rounded-2xl border border-dashed border-border bg-muted/40 px-4 py-10 text-center text-sm text-muted-foreground">
+              <p className="m-0 rounded-md border border-dashed border-border bg-muted/40 px-4 py-10 text-center text-sm text-muted-foreground">
                 {files.total === 0
                   ? 'Nothing saved yet. Files an Agent delivers and pictures it generates are kept here with their original contents.'
                   : 'No file of this kind among the ones loaded.'}
@@ -210,7 +210,7 @@ export function FilesView({ team }: { team: Team }) {
                 type="button"
                 aria-label="Close the details"
                 onClick={() => select(undefined)}
-                className="unstyled flex size-8 shrink-0 items-center justify-center rounded-[10px] text-mocha hover:bg-muted hover:text-foreground"
+                className="unstyled flex size-8 shrink-0 items-center justify-center rounded-md text-mocha hover:bg-muted hover:text-foreground"
               >
                 <X className="size-4" aria-hidden="true" />
               </button>

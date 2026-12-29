@@ -59,7 +59,7 @@ export function ConnectionsPanel({ team }: { team: Team }) {
 
   return (
     <div>
-      <div className="rounded-2xl border border-border bg-muted/50 px-3 py-2.5">
+      <div className="rounded-md border border-border bg-muted/50 px-3 py-2.5">
         <p className="m-0 text-sm font-semibold text-foreground">{MODE_SENTENCE[mode]}</p>
         <p className="m-0 mt-0.5 text-xs leading-relaxed text-mocha">
           {mode === 'open'

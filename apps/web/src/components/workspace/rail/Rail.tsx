@@ -50,15 +50,15 @@ export function Rail({ initialOpenGroups }: { initialOpenGroups: Record<string, 
   }, [])
 
   return (
-    <aside className="flex h-full flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-baziu-sm">
-      <header className="flex items-center justify-between gap-3 border-b border-border bg-muted/60 px-3 py-2.5">
+    <aside className="flex h-full flex-col overflow-hidden rounded-lg border border-border bg-card shadow-baziu-sm lg:rounded-none lg:border-0 lg:shadow-none">
+      <header className="flex items-center justify-between gap-3 border-b border-border bg-muted/60 px-3 py-1.5">
         <div className="flex min-w-0 items-center gap-2">
-          <span className="flex size-7 shrink-0 items-center justify-center rounded-[10px] bg-accent text-accent-foreground">
+          <span className="flex size-7 shrink-0 items-center justify-center rounded-md bg-accent text-accent-foreground">
             <UsersRound className="size-4" aria-hidden="true" />
           </span>
-          <div className="min-w-0">
+          <div className="flex min-w-0 items-baseline gap-2">
             <div className="text-sm font-semibold leading-tight text-foreground">Teams</div>
-            <p className="m-0 truncate text-xs leading-snug text-muted-foreground">
+            <p className="sr-only">
               {agents.length} Agent{agents.length === 1 ? '' : 's'} in {teams.length} Team
               {teams.length === 1 ? '' : 's'}
             </p>
@@ -81,7 +81,7 @@ export function Rail({ initialOpenGroups }: { initialOpenGroups: Record<string, 
         {order.error && (
           <p
             role="alert"
-            className="m-1 mb-2 flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/10 px-2.5 py-1.5 text-xs text-destructive"
+            className="m-1 mb-2 flex items-start gap-2 rounded-md border border-destructive/30 bg-destructive/10 px-2.5 py-1.5 text-xs text-destructive"
           >
             <span className="flex-1">{order.error}</span>
             <button
@@ -96,7 +96,7 @@ export function Rail({ initialOpenGroups }: { initialOpenGroups: Record<string, 
         )}
         {/* Where the Overview shows beside the list, its own button is the way to the first Agent. */}
         {agents.length === 0 && (
-          <div className="m-1 mb-2 flex flex-col items-center rounded-xl border border-dashed border-border bg-muted/30 px-4 py-6 text-center lg:hidden">
+          <div className="m-1 mb-2 flex flex-col items-center rounded-md border border-dashed border-border bg-muted/30 px-4 py-6 text-center lg:hidden">
             <p className="m-0 text-sm font-semibold text-foreground">No Agents yet</p>
             <p className="mt-1 text-xs leading-5 text-muted-foreground">
               Your default Team is ready. Add the first Agent to start a conversation.

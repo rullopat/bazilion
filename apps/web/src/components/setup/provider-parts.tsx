@@ -28,7 +28,7 @@ export function ProviderAvatar({
     <span
       aria-hidden="true"
       className={cn(
-        'flex size-9 shrink-0 items-center justify-center rounded-xl text-base font-bold',
+        'flex size-9 shrink-0 items-center justify-center rounded-md text-base font-bold',
         tone === 'success' && 'bg-success/10 text-success',
         tone === 'warning' && 'bg-warning/10 text-warning',
         tone === 'accent' && 'bg-accent text-accent-foreground',
@@ -56,7 +56,7 @@ export function FailureBox({
   children?: ReactNode
 }) {
   return (
-    <div role="alert" className="rounded-2xl border border-warning/35 bg-warning/10 p-4 text-sm">
+    <div role="alert" className="rounded-lg border border-warning/35 bg-warning/10 p-4 text-sm">
       <div className="flex items-start gap-3">
         <AlertTriangle className="mt-0.5 size-5 shrink-0 text-warning" aria-hidden="true" />
         <div className="min-w-0 flex-1">

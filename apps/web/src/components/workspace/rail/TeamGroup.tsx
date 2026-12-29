@@ -60,7 +60,7 @@ export const TeamGroup = memo(function TeamGroup({
   const fold = `rail-team-${team.id}`
   return (
     <div
-      className={`group/team relative mb-1 rounded-lg last:mb-0 ${mark ? DROP_MARK_CLASS[mark] : ''}`}
+      className={`group/team relative mb-0.5 rounded-full last:mb-0 ${mark ? DROP_MARK_CLASS[mark] : ''}`}
       {...actions.dropTarget(team.id)}
     >
       {/* Dragging the Team's line moves the Team; the grip says so when pointed at. */}
@@ -69,7 +69,7 @@ export const TeamGroup = memo(function TeamGroup({
         className="pointer-events-none absolute -left-1.5 top-2.5 size-3.5 text-muted-foreground opacity-0 transition-opacity group-hover/team:opacity-100"
       />
       <div
-        className={`flex min-h-9 items-center rounded-lg text-sm transition-colors hover:bg-accent/60 ${
+        className={`flex min-h-8 items-center rounded-full text-sm transition-colors hover:bg-accent/60 [@media(hover:none)]:min-h-9 ${
           current ? 'bg-muted' : ''
         }`}
       >
@@ -82,7 +82,7 @@ export const TeamGroup = memo(function TeamGroup({
           aria-label={`Agents of ${team.name}`}
           title={isOpen ? 'Hide its Agents' : 'Show its Agents'}
           onClick={() => onOpenChange(team.id, !isOpen)}
-          className="unstyled ml-0.5 flex size-7 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-card hover:text-primary"
+          className="unstyled ml-0.5 flex size-7 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:bg-card hover:text-primary"
         >
           <ChevronRight
             className={`size-3.5 transition-transform ${isOpen ? 'rotate-90' : ''}`}
@@ -94,7 +94,7 @@ export const TeamGroup = memo(function TeamGroup({
           search={{ team: team.id }}
           keep={KEEP_PANEL}
           aria-current={current && openAgentId === null ? 'page' : undefined}
-          className={`flex min-h-9 min-w-0 flex-1 items-center gap-1.5 py-1 pr-9 ${
+          className={`flex min-h-8 min-w-0 flex-1 items-center gap-1.5 py-0.5 pr-3 group-hover/team:pr-9 group-has-[button:focus-visible]/team:pr-9 group-has-[[data-state=open]]/team:pr-9 [@media(hover:none)]:min-h-9 [@media(hover:none)]:pr-9 ${
             current ? 'text-foreground' : 'text-mocha hover:text-foreground'
           }`}
         >
@@ -109,7 +109,7 @@ export const TeamGroup = memo(function TeamGroup({
         {members.length === 0 ? (
           <div className="py-2 pl-7 pr-2 text-xs text-muted-foreground">No Agents in this Team</div>
         ) : (
-          <div className="space-y-0.5 py-1 pl-1.5">
+          <div className="space-y-px py-0.5 pl-1">
             {members.map((agent, index) => (
               <AgentRow
                 key={agent.id}
@@ -131,7 +131,7 @@ export const TeamGroup = memo(function TeamGroup({
           <button
             type="button"
             aria-label={`More for ${team.name}`}
-            className="unstyled absolute right-1 top-1 flex size-7 items-center justify-center rounded-lg text-muted-foreground opacity-0 transition-opacity hover:bg-card hover:text-primary focus-visible:opacity-100 group-hover/team:opacity-100 data-[state=open]:opacity-100 [@media(hover:none)]:opacity-100"
+            className="unstyled absolute right-1 top-0.5 flex size-7 items-center justify-center rounded-full text-muted-foreground opacity-0 transition-opacity hover:bg-card hover:text-primary focus-visible:opacity-100 group-hover/team:opacity-100 data-[state=open]:opacity-100 [@media(hover:none)]:opacity-100"
           >
             <Ellipsis className="size-4" aria-hidden="true" />
           </button>
@@ -141,7 +141,7 @@ export const TeamGroup = memo(function TeamGroup({
             {...focus.content}
             align="start"
             sideOffset={4}
-            className="z-50 w-44 rounded-xl border border-border bg-popover p-1.5 text-popover-foreground shadow-baziu-lg outline-none"
+            className="z-50 w-44 rounded-lg border border-border bg-popover p-1.5 text-popover-foreground shadow-baziu-lg outline-none"
           >
             {/* As an Agent's menu has its settings: the Team's tab of the side panel. */}
             <DropdownMenu.Item asChild className={MENU_ITEM}>

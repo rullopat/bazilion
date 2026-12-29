@@ -15,7 +15,7 @@ import { useResults } from '../files/use-results'
 import { useWorkspace } from '../workspace/context'
 
 const SMALL_ACTION =
-  'inline-flex h-7 items-center gap-1 rounded-[10px] border border-border bg-card px-2 text-xs font-semibold text-foreground hover:border-sapphire-light hover:text-sapphire'
+  'inline-flex h-7 items-center gap-1 rounded-md border border-border bg-card px-2 text-xs font-semibold text-foreground hover:border-sapphire-light hover:text-sapphire'
 
 export function FilesPanel({ team }: { team: Team }) {
   const { agentById, to } = useWorkspace()
@@ -65,13 +65,13 @@ export function FilesPanel({ team }: { team: Team }) {
         </p>
       )}
       {!files.loading && !files.error && files.total === 0 && (
-        <p className="m-0 rounded-2xl border border-dashed border-border bg-muted/40 px-3 py-4 text-sm text-muted-foreground">
+        <p className="m-0 rounded-md border border-dashed border-border bg-muted/40 px-3 py-4 text-sm text-muted-foreground">
           Nothing saved {filters.narrowed ? 'here' : 'in this Team'} yet. Files an Agent delivers or
           pictures it generates are kept here with their original contents.
         </p>
       )}
       {!files.loading && files.total > 0 && shown.length === 0 && (
-        <p className="m-0 rounded-2xl border border-dashed border-border bg-muted/40 px-3 py-4 text-sm text-muted-foreground">
+        <p className="m-0 rounded-md border border-dashed border-border bg-muted/40 px-3 py-4 text-sm text-muted-foreground">
           No {filters.kind === 'all' ? 'files' : KIND_WORDS[filters.kind]} among the files loaded
           {files.hasMore ? '; Show more loads older ones.' : '.'}
         </p>

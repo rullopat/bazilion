@@ -439,7 +439,7 @@ function ActorInspector({
           <Link
             to="/"
             search={{ agent: agent.id, ...(panel ? { panel } : { panel: 'connections' }) }}
-            className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-[10px] border border-border bg-card px-2.5 text-xs font-semibold text-foreground hover:border-sapphire-light hover:text-sapphire"
+            className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md border border-border bg-card px-2.5 text-xs font-semibold text-foreground hover:border-sapphire-light hover:text-sapphire"
           >
             <MessageSquare className="size-3.5" aria-hidden="true" />
             Open

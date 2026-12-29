@@ -68,7 +68,7 @@ export function CommandApprovalCard({
   const yourBrowser = approval.risks.some((risk) => risk.code === 'your-browser')
   return (
     <section
-      className="my-3 rounded-lg border border-danger/50 bg-danger/5 p-4 text-chocolate"
+      className="my-3 rounded-md border border-danger/50 bg-danger/5 p-4 text-chocolate"
       aria-label={
         yourBrowser
           ? 'Approval to use your Chrome'

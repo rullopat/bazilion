@@ -258,7 +258,7 @@ export function MarkdownEditor({
         <div
           data-markdown-editor=""
           className={cn(
-            'mt-1.5 rounded-[var(--radius-md)] border border-frost transition-[border-color,box-shadow]',
+            'mt-1.5 rounded-md border border-frost transition-[border-color,box-shadow]',
             'focus-within:border-sapphire focus-within:shadow-[0_0_0_3px_var(--color-sapphire-glow)]',
             problem && 'border-warning',
           )}
@@ -392,7 +392,7 @@ const Toolbar = memo(function Toolbar({
             onFocus={() => setCurrent(index)}
             onMouseDown={(event) => event.preventDefault()}
             onClick={() => onAction(tool.action)}
-            className="unstyled inline-flex size-8 items-center justify-center rounded-lg text-mocha transition-colors hover:bg-ivory hover:text-foreground disabled:opacity-50"
+            className="unstyled inline-flex size-8 items-center justify-center rounded-full text-mocha transition-colors hover:bg-ivory hover:text-foreground disabled:opacity-50"
           >
             <Icon className="size-4" aria-hidden="true" />
           </button>
@@ -428,7 +428,7 @@ const Outline = memo(function Outline({
         disabled={!view}
         aria-label="Outline: jump to a heading"
         title="Outline"
-        className="inline-flex size-8 items-center justify-center rounded-lg text-mocha transition-colors hover:bg-ivory hover:text-foreground disabled:opacity-50 data-[state=open]:bg-ivory data-[state=open]:text-foreground"
+        className="inline-flex size-8 items-center justify-center rounded-full text-mocha transition-colors hover:bg-ivory hover:text-foreground disabled:opacity-50 data-[state=open]:bg-ivory data-[state=open]:text-foreground"
       >
         <ListTree className="size-4" aria-hidden="true" />
       </DropdownMenu.Trigger>
@@ -442,7 +442,7 @@ const Outline = memo(function Outline({
             if (!picked.current) trigger.current?.focus()
             picked.current = false
           }}
-          className="z-50 max-h-[min(24rem,70dvh)] min-w-[14rem] max-w-[min(28rem,calc(100vw-1.5rem))] overflow-y-auto rounded-xl border border-border bg-popover p-1.5 text-popover-foreground shadow-baziu-lg"
+          className="z-50 max-h-[min(24rem,70dvh)] min-w-[14rem] max-w-[min(28rem,calc(100vw-1.5rem))] overflow-y-auto rounded-lg border border-border bg-popover p-1.5 text-popover-foreground shadow-baziu-lg"
         >
           {headings.length === 0 ? (
             <p className="m-0 px-2.5 py-2 text-sm text-muted-foreground">
@@ -457,7 +457,7 @@ const Outline = memo(function Outline({
                   // After the menu has let go of the focus.
                   requestAnimationFrame(() => onPick(headings, index))
                 }}
-                className="block w-full cursor-pointer truncate rounded-lg px-2.5 py-1.5 text-left text-sm text-foreground outline-none data-[highlighted]:bg-accent"
+                className="block w-full cursor-pointer truncate rounded-md px-2.5 py-1.5 text-left text-sm text-foreground outline-none data-[highlighted]:bg-accent"
                 style={{ paddingLeft: `${0.625 + (heading.level - shallowest) * 0.875}rem` }}
               >
                 <span className={heading.level === shallowest ? 'font-semibold' : undefined}>

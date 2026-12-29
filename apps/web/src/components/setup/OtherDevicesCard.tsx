@@ -78,7 +78,7 @@ export function OtherDevicesCard({
             ? 'Tailscale Serve puts Bazilion on your tailnet with this command:'
             : 'Bazilion answers this computer only. To open it elsewhere, put Tailscale Serve in front of it with this command:'}
         </p>
-        <pre className="m-0 overflow-x-auto rounded-lg border border-border bg-muted px-3 py-2 text-xs">
+        <pre className="m-0 overflow-x-auto rounded-md border border-border bg-muted px-3 py-2 text-xs">
           {tailscaleCommand(macApp)} serve --bg --https=443 {localAddress}
         </pre>
         <p className="m-0 text-sm text-muted-foreground">

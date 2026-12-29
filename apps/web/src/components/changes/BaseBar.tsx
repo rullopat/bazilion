@@ -88,7 +88,7 @@ export function BaseBar({
         onClick={onRefresh}
         aria-label="Refresh the changes"
         title="Refresh"
-        className="unstyled ml-auto flex size-7 shrink-0 items-center justify-center rounded-lg text-mocha hover:bg-muted hover:text-sapphire"
+        className="unstyled ml-auto flex size-7 shrink-0 items-center justify-center rounded-full text-mocha hover:bg-muted hover:text-sapphire"
       >
         <RefreshCw className={`size-3.5 ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
       </button>

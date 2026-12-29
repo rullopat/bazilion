@@ -29,7 +29,7 @@ export function SectionTabs({
     <nav
       ref={strip}
       aria-label={label}
-      className="mb-6 flex max-w-full gap-1 overflow-x-auto rounded-xl border border-border bg-muted/50 p-1"
+      className="flex w-fit max-w-full gap-0.5 overflow-x-auto scrollbar-none rounded-full border border-border bg-muted/50 p-1"
     >
       {tabs.map(([suffix, text]) => {
         const href = `${base}${suffix}`
@@ -38,7 +38,7 @@ export function SectionTabs({
             key={href}
             to={href}
             activeOptions={{ exact: !suffix, includeSearch: false }}
-            className="inline-flex items-center whitespace-nowrap rounded-lg border px-2 py-1.5 text-xs font-semibold transition-colors sm:px-3 sm:text-sm"
+            className="inline-flex items-center whitespace-nowrap rounded-full border px-2 py-1 text-xs font-semibold transition-colors sm:px-3 sm:text-sm [@media(hover:none)]:py-1.5"
             activeProps={{ className: 'border-border bg-card text-foreground shadow-baziu-sm' }}
             inactiveProps={{
               className:

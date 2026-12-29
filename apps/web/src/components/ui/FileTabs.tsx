@@ -57,7 +57,7 @@ export function FileTabs<Key extends string>({
     <div
       role="tablist"
       aria-label={label}
-      className="flex max-w-full gap-1 overflow-x-auto rounded-xl border border-border bg-muted/50 p-1"
+      className="flex max-w-full gap-1 overflow-x-auto rounded-full border border-border bg-muted/50 p-1"
     >
       {files.map((entry, index) => {
         const selected = entry.key === open
@@ -76,7 +76,7 @@ export function FileTabs<Key extends string>({
             onClick={() => onOpen(entry.key)}
             onKeyDown={(event) => onTabKey(event, index)}
             className={cn(
-              'unstyled inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border px-2.5 py-1.5 font-mono text-xs font-semibold transition-colors sm:px-3',
+              'unstyled inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-1.5 font-mono text-xs font-semibold transition-colors sm:px-3',
               selected
                 ? 'border-border bg-card text-foreground shadow-baziu-sm'
                 : 'border-transparent hover:bg-card/70 hover:text-foreground',
