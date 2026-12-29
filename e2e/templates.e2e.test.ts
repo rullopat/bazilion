@@ -98,7 +98,12 @@ test('an Agent is saved as a template from its panel, its parts chosen and edite
   await session.go(`/?agent=${ravi.id}&panel=agent`)
   await page.getByRole('link', { name: 'Save as a template' }).click()
   await pw(page).toHaveURL(new RegExp(`/templates/agents/from/${ravi.id}$`))
-  await pw(page.getByRole('heading', { name: 'Save Ravi as a template' })).toBeVisible()
+  // The page says what it does and what it never copies, where it is read: no tab names it.
+  await pw(
+    page.getByRole('heading', { name: 'Save Ravi as a template', exact: true, level: 1 }),
+  ).toBeVisible()
+  const neverCopied = page.getByText(/secrets, browser logins and Telegram are never copied/)
+  expect((await neverCopied.boundingBox())?.height).toBeGreaterThan(10)
 
   // What it starts from is Ravi's own.
   const name = page.getByRole('textbox', { name: 'Name' })
@@ -190,6 +195,8 @@ test("a template's schedules, fallback and reasoning are changed on its page", a
   const session = await open()
   const { page } = session
   await session.go('/templates/agents/default')
+  // Its own name, under the tabs of Manage.
+  await pw(page.getByRole('heading', { name: 'Default', exact: true, level: 1 })).toBeVisible()
   const schedules = page.locator('section[aria-labelledby="template-schedules"]')
   await pw(schedules).toContainText('No schedules')
 
@@ -248,7 +255,9 @@ test('a Team saved as a template makes a new Agent template only for an Agent as
     .getByRole('link', { name: 'Save as a template…' })
     .click()
   await pw(page).toHaveURL(new RegExp(`/templates/teams/from/${TEAM}$`))
-  await pw(page.getByRole('heading', { name: 'Save Boats as a template' })).toBeVisible()
+  await pw(
+    page.getByRole('heading', { name: 'Save Boats as a template', exact: true, level: 1 }),
+  ).toBeVisible()
 
   // Each Agent stays on the template it was spawned from unless asked otherwise.
   const ravis = page.getByRole('region', { name: 'Ravi', exact: true })

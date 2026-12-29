@@ -28,8 +28,16 @@ interface PageHeaderProps extends Omit<HTMLAttributes<HTMLElement>, 'title'> {
   title?: ReactNode
   description?: ReactNode
   actions?: ReactNode
-  /** The tabs of the page's family, on the title's line: the title is then the family's name. */
+  /**
+   * The tabs of the page's family, on the line of the family's name (the eyebrow): the tab then
+   * says which page this is.
+   */
   tabs?: ReactNode
+  /**
+   * With tabs: one thing of a tab's page, opened, which no tab names. Its own name and
+   * description stand under the tabs.
+   */
+  opened?: boolean
 }
 
 export function PageHeader({
@@ -38,6 +46,7 @@ export function PageHeader({
   description,
   actions,
   tabs,
+  opened = false,
   className,
   ...props
 }: PageHeaderProps) {
@@ -47,7 +56,7 @@ export function PageHeader({
       ? [title, typeof eyebrow === 'string' ? eyebrow : null].filter(Boolean).join(' · ')
       : null,
   )
-  if (tabs)
+  if (tabs && !opened)
     return (
       <header className={cn('flex flex-wrap items-center gap-x-4 gap-y-2', className)} {...props}>
         <h1 className="m-0 font-display text-[1.7rem] leading-10 text-foreground">
@@ -62,13 +71,13 @@ export function PageHeader({
         )}
       </header>
     )
-  return (
+  const own = (
     <header
       className={cn('flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between', className)}
       {...props}
     >
       <div className="min-w-0">
-        {eyebrow && (
+        {eyebrow && !tabs && (
           <div className="mb-1 text-xs font-semibold uppercase tracking-[0.12em] text-primary">
             {eyebrow}
           </div>
@@ -84,6 +93,16 @@ export function PageHeader({
       </div>
       {actions && <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div>}
     </header>
+  )
+  if (!tabs) return own
+  return (
+    <>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <span className="font-display text-[1.7rem] leading-10 text-foreground">{eyebrow}</span>
+        <div className="min-w-0 basis-full sm:flex-1 sm:basis-0">{tabs}</div>
+      </div>
+      {own}
+    </>
   )
 }
 

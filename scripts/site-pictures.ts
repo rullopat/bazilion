@@ -11,7 +11,7 @@ import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import type { Browser, Page } from 'playwright'
+import type { Browser, Locator, Page } from 'playwright'
 import {
   openDb,
   providerStateRepo,
@@ -60,6 +60,10 @@ const shots = mkdtempSync(join(tmpdir(), 'site-pictures-'))
 mkdirSync(out, { recursive: true })
 const wanted = (name: string) => only.length === 0 || only.includes(name)
 
+/** The page's background that a cut picture keeps around what it is cut to. */
+const MARGIN = 24
+
+/** A picture of what the window shows, or of a part of the page (`clip`), also below the window. */
 async function shoot(
   page: Page,
   name: string,
@@ -73,6 +77,42 @@ async function shoot(
     ...(clip ? { clip, fullPage: clip.y + clip.height > (page.viewportSize()?.height ?? 0) } : {}),
   })
   console.log('shot', name)
+}
+
+/**
+ * Room beside a part of a page, twice the margin a cut picture keeps: what stands above and
+ * below it on the page is nearer than that margin, and the cut would hold some of it.
+ */
+async function makeRoom(part: Locator, side: 'marginBlock' | 'marginBlockEnd'): Promise<void> {
+  await part.evaluate(
+    (element, [where, room]) => {
+      element.style[where] = `${room}px`
+    },
+    [side, 2 * MARGIN] as const,
+  )
+}
+
+/** A picture of the page from its top down to the end of one of its parts. */
+async function shootDownTo(page: Page, name: string, part: Locator): Promise<void> {
+  if (!wanted(name)) return
+  await makeRoom(part, 'marginBlockEnd')
+  const box = await part.boundingBox()
+  if (!box) throw new Error(`${name}: nothing to cut the picture at`)
+  const width = page.viewportSize()?.width ?? 0
+  await shoot(page, name, { x: 0, y: 0, width, height: Math.ceil(box.y + box.height) + MARGIN })
+}
+
+/** A picture of a page of Manage, Setup or Attention, down to the end of what it holds. */
+async function shootPage(page: Page, name: string): Promise<void> {
+  await shootDownTo(page, name, page.locator('#main-content > *').first())
+}
+
+/** A picture cut to one thing on the page, a dialog or a menu, and nothing around it. */
+async function shootOnly(page: Page, name: string, thing: Locator): Promise<void> {
+  if (!wanted(name)) return
+  const box = await thing.boundingBox()
+  if (!box) throw new Error(`${name}: nothing to cut the picture to`)
+  await shoot(page, name, box)
 }
 
 /** The PNG's width, from its header. */
@@ -101,30 +141,38 @@ async function session(browser: Browser, instance: Instance, options: SessionOpt
   return signIn(browser, instance, { scale: 2, ...options })
 }
 
-/** Where a home usually is, on the page, instead of the scratch home the pictures use. */
-async function showUsualHome(page: Page, home: string): Promise<void> {
-  // The longer first: on a Mac the real path is the given one under /private.
-  const scratch = JSON.stringify(
-    [...new Set([home, realpathSync(home)])].sort((a, b) => b.length - a.length),
-  )
+/** Where a home usually is on the system the pictures are taken on. */
+const USUAL_HOME = process.platform === 'darwin' ? '/Users/you/.bazilion' : '/home/you/.bazilion'
+
+/** On the page, what something usually reads in place of what the scratch instance has. */
+async function showUsual(page: Page, scratch: string[], usual: string): Promise<void> {
   await page.evaluate(`{
     const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT)
     for (let node = walker.nextNode(); node; node = walker.nextNode())
-      for (const path of ${scratch})
-        node.textContent = node.textContent.replaceAll(path, '/Users/you/.bazilion')
+      for (const text of ${JSON.stringify(scratch)})
+        node.textContent = node.textContent.replaceAll(text, ${JSON.stringify(usual)})
   }`)
+}
+
+/** Where a home usually is, on the page, instead of the scratch home the pictures use. */
+async function showUsualHome(page: Page, home: string): Promise<void> {
+  // The longer first: on a Mac the real path is the given one under /private.
+  const paths = [...new Set([home, realpathSync(home)])].sort((a, b) => b.length - a.length)
+  await showUsual(page, paths, USUAL_HOME)
 }
 
 /** Cut a picture to one Setup card, with some of the page around it. */
 async function shootCard(page: Page, name: string, labelledBy: string): Promise<void> {
-  const card = await page.locator(`section[aria-labelledby=${labelledBy}]`).boundingBox()
-  if (!card) throw new Error(`${name}: no ${labelledBy} card`)
-  const pad = 24
+  if (!wanted(name)) return
+  const card = page.locator(`section[aria-labelledby=${labelledBy}]`)
+  await makeRoom(card, 'marginBlock')
+  const box = await card.boundingBox()
+  if (!box) throw new Error(`${name}: no ${labelledBy} card`)
   await shoot(page, name, {
-    x: card.x - pad,
-    y: card.y - pad,
-    width: card.width + 2 * pad,
-    height: card.height + 2 * pad,
+    x: box.x - MARGIN,
+    y: box.y - MARGIN,
+    width: box.width + 2 * MARGIN,
+    height: box.height + 2 * MARGIN,
   })
 }
 
@@ -323,26 +371,31 @@ async function workspacePictures(main: Session, ids: DemoIds): Promise<void> {
     let pane = heading?.parentElement
     while (pane && !(pane.scrollHeight > pane.clientHeight && getComputedStyle(pane).overflowY !== 'visible'))
       pane = pane.parentElement
+    // With the room the heading keeps above itself, so that what is before it is out of view.
     if (heading && pane)
-      pane.scrollTop += heading.getBoundingClientRect().top - pane.getBoundingClientRect().top - 24
+      pane.scrollTop +=
+        heading.getBoundingClientRect().top -
+        pane.getBoundingClientRect().top -
+        parseFloat(getComputedStyle(heading).marginTop)
     window.scrollTo(0, 0)
   })()`)
   await page.waitForTimeout(400)
   await shoot(page, 'team-today')
   await main.go('/attention', 1500)
-  await shoot(page, 'attention', { x: 0, y: 0, width: 1440, height: 640 })
+  await shootPage(page, 'attention')
   await main.go(`/?agent=${ids.mira}`, 1500)
   await page.keyboard.press('Control+k')
   await page.waitForTimeout(1500)
-  await shoot(page, 'palette', { x: 432, y: 104, width: 576, height: 620 })
+  await shootOnly(page, 'palette', page.getByRole('dialog'))
   // Words typed also find messages in the conversations.
   await page.keyboard.type('dark mode')
   await page.waitForTimeout(1500)
-  await shoot(page, 'search', { x: 432, y: 104, width: 576, height: 620 })
+  await shootOnly(page, 'search', page.getByRole('dialog'))
   await page.keyboard.press('Escape')
   await main.go('/usage', 2000)
   await page.locator('body').click({ position: { x: 1, y: 1 } })
-  await shoot(page, 'usage', { x: 0, y: 0, width: 1440, height: 1300 })
+  // The totals, the days, and what each Team and each Agent used.
+  await shootDownTo(page, 'usage', page.locator('section[aria-labelledby=usage-agents]'))
   await main.go(`/?agent=${ids.mira}&panel=agent&section=schedules`, 1500)
   const sheet = await page.getByRole('dialog').first().boundingBox()
   await shoot(
@@ -370,12 +423,17 @@ async function workspacePictures(main: Session, ids: DemoIds): Promise<void> {
   }
   await main.go('/agents', 1200)
   await settle()
-  await shoot(page, 'manage-agents', { x: 0, y: 0, width: 1440, height: 1140 })
+  await shootPage(page, 'manage-agents')
   await main.go('/templates/agents/writer', 1200)
   await settle()
-  await shoot(page, 'agent-template', { x: 0, y: 0, width: 1440, height: 1440 })
+  // Its name, and what its Agents start with: the files and schedules are further down.
+  await shootDownTo(
+    page,
+    'agent-template',
+    page.locator('section[aria-labelledby=template-settings]'),
+  )
   await main.go('/config/accounts?add=new', 1200)
-  await shoot(page, 'common-connections', { x: 0, y: 0, width: 1440, height: 900 })
+  await shoot(page, 'common-connections')
 }
 
 /**
@@ -430,7 +488,7 @@ async function setupPictures(browser: Browser): Promise<void> {
   })
   const home = mkdtempSync(join(tmpdir(), 'site-pictures-setup-'))
   // LM Studio is found on its usual address only when the stand-in is there; any address works
-  // for the pictures, which do not show it.
+  // for the pictures, which show the usual one where they show it.
   let instance = await startInstance({ modelUrl: model.url, home })
   try {
     const first = await session(browser, instance)
@@ -546,15 +604,17 @@ async function setupPictures(browser: Browser): Promise<void> {
       },
     })
 
-    const tall = async (path: string, name: string, height: number) => {
-      const page = await session(browser, instance, { height })
+    const setupPage = async (path: string, name: string) => {
+      const page = await session(browser, instance)
       await page.go(path, 1200)
-      await shoot(page.page, name)
+      // LM Studio's usual address, not the stand-in's free port.
+      await showUsual(page.page, [new URL(model.url).host], '127.0.0.1:1234')
+      await shootPage(page.page, name)
       await page.close()
     }
-    await tall('/config', 'abilities', 1260)
-    await tall('/config?open=images', 'ability', 1620)
-    await tall('/config/accounts', 'accounts', 960)
+    await setupPage('/config', 'abilities')
+    await setupPage('/config?open=images', 'ability')
+    await setupPage('/config/accounts', 'accounts')
     // Bazilion's extension for Chrome, on Browser's page: not connected yet, with its steps.
     if (wanted('chrome-extension')) {
       const tools = await session(browser, instance, { height: 3600 })
@@ -579,12 +639,7 @@ async function setupPictures(browser: Browser): Promise<void> {
       const access = await session(browser, instance, { height: 2400 })
       await access.go('/config/you?open=other-devices', 1200)
       // The web UI's usual address, not the scratch instance's free port.
-      const scratch = JSON.stringify(new URL(instance.web).host)
-      await access.page.evaluate(`{
-        const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT)
-        for (let node = walker.nextNode(); node; node = walker.nextNode())
-          node.textContent = node.textContent.replaceAll(${scratch}, '127.0.0.1:22945')
-      }`)
+      await showUsual(access.page, [new URL(instance.web).host], '127.0.0.1:22945')
       await shootCard(access.page, 'access', 'access-other-devices')
       await access.close()
       // On the phone, the person menu turns them on: cut to the top bar and the open menu.
