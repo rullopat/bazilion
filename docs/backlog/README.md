@@ -26,13 +26,13 @@ reviewed learning, and About you shared by every Team (BAZ-104 and BAZ-108, ship
 phone part of BAZ-110, backups on a schedule and an Agent's browser without an open debugging port
 (BAZ-116 to BAZ-118, shipped in 0.71.0), and items that get a story when picked. On 2026-12-03 the
 rest of BAZ-110 left 1.0, and your Chrome allowed once (BAZ-119) joined it and shipped in 0.75.0. On
-2026-12-08 three more joined it, one release each before the candidate: Setup → Models by what
+2026-12-08 three more joined it, one release each: Setup → Models by what
 Agents can do, with a fallback model (BAZ-127, BAZ-128, shipped in 0.85.0), files shown as what they
 are (BAZ-129, shipped in 0.86.0) and a Markdown editor (BAZ-130, shipped in 0.87.0), then on
 2026-12-09 a viewer that fills the screen and goes from one file to the next (BAZ-139, shipped in
-0.88.0) and Agents and Teams saved as templates as they have become (BAZ-140, in 0.89.0). The first
-candidate for 1.0 is 0.90.0 (2026-12-09), with updates that install the packages a release was
-checked with (BAZ-141); the second is 0.91.0 (2026-12-10), with what came up while using the first.
+0.88.0) and Agents and Teams saved as templates as they have become (BAZ-140, in 0.89.0). 0.90.0
+(2026-12-09) brought updates that install the packages a release was checked with (BAZ-141), and
+0.91.0 (2026-12-10) what came up while using it.
 Team memory searched by meaning with qmd's whole pipeline joined 1.0 on 2026-12-14 (BAZ-142,
 0.94.0), and Windows in beta on 2026-12-15 (BAZ-143, 0.95.0). 0.96.0 (2026-12-17) trims what every
 request carries to what its Agent needs (BAZ-144), and 0.97.0 keeps a conversation cached for longer
