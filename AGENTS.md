@@ -19,6 +19,7 @@ pnpm test:docker               # the Docker sandbox suite (needs Docker and debi
 pnpm test:e2e                  # browser tests of the built package (pnpm build first; needs Chrome)
 pnpm test:perf                 # the performance suite alone (BAZILION_PERF_REPORT=<file> for times)
 pnpm check:real [--list]       # each provider and paid tool once, with the real keys in your env
+pnpm eval:memory [--models <dir>]  # how well each way of searching memory finds the right note
 pnpm after-publish <from> <to> # the releases npm serves: one updates itself to the other
 pnpm shrinkwrap [--fresh]      # the package tree the published package installs, written again
 pnpm site-pictures <dir>       # the website's product pictures (pnpm build first; needs cwebp)
@@ -378,6 +379,14 @@ Daemon paths are again relative to `apps/daemon/`.
   whose environment holds the keys, so none is saved; each paid tool is called through its
   adapter; music and video only with `--only`. ChatGPT is never checked (its sign-in is in a
   home's database). Every line goes through `redact`; `scripts/real-check/plan.test.ts` tests it.
+- `pnpm eval:memory` (`scripts/memory-eval.ts`) measures memory search: a made-up home
+  (`scripts/memory-eval/notes/` and generated reports, minutes and logs) is searched with
+  questions whose right notes are known, each way of searching there is, and it prints how often
+  the right note is first, among the first three and among the ten shown, and how long a search
+  takes. By words runs anywhere; the ways that need models run when `--models` (or
+  `BAZILION_TEST_MODELS`) names a folder that holds them, named as in a home's `models/`. It
+  fails nothing: run it before and after a change to how memory is searched, and compare. A
+  change to the notes or the questions changes every number, so say so with it.
 - `pnpm after-publish <from> <to> [checks.mjs]` (`scripts/after-publish.mjs`) is run once a
   release is on npm, on the packages npm serves; the registry is all it reaches outside this
   computer. npm says the new release has a shrinkwrap, and it passes the pack smoke test. The

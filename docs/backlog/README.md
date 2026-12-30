@@ -48,7 +48,10 @@ packages, a public API, events, an MCP server and many Bazilions run from one pl
 BAZ-135 to BAZ-138). Working with other agents both ways through ACP, the Agent Client Protocol, was
 drafted on 2026-12-18 (BAZ-146), and on 2026-12-23 its client side built on acpx, a ready-made
 ACP client (BAZ-149), and Agents of several Bazilions on one server working together through A2A,
-the Agent2Agent protocol (BAZ-150).
+the Agent2Agent protocol (BAZ-150). Memory search on an index of Bazilion's own, with models from
+your providers in place of qmd's, was drafted on 2026-12-30 (BAZ-155), and with it what a
+conversation said earlier in the same search (BAZ-156). `pnpm eval:memory` measures any way of
+searching on a made-up home, and is what a new index has to match.
 
 | ID | Story | Release |
 | --- | --- | --- |
@@ -64,6 +67,8 @@ the Agent2Agent protocol (BAZ-150).
 | [BAZ-146](draft/BAZ-146-other-agents-through-acp.md) | Other agents through ACP, both ways | later |
 | [BAZ-149](draft/BAZ-149-other-agents-through-acpx.md) | Other agents through acpx, a ready-made ACP client | later |
 | [BAZ-150](draft/BAZ-150-agents-across-bazilions-through-a2a.md) | Agents across Bazilions through A2A | later |
+| [BAZ-155](draft/BAZ-155-memory-on-an-index-of-our-own.md) | Memory search on an index of Bazilion's own | later |
+| [BAZ-156](draft/BAZ-156-conversations-in-the-memory-search.md) | What a conversation said earlier, in the memory search | later |
 | [BAZ-109](draft/BAZ-109-more-than-one-person.md) | More than one person | later |
 | [BAZ-110](draft/BAZ-110-machines-phone-tablet.md) | Other machines; its phone and tablet part is BAZ-116 | later |
 | [BAZ-111](draft/BAZ-111-agents-own-apps.md) | Databases and apps Agents make | later |
