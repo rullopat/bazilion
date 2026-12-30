@@ -1,5 +1,5 @@
-// What each folder of a Team's memory holds (0.94.0). qmd keeps the descriptions in its index too,
-// which is made again from the notes: this is where they are kept.
+// What each folder of a Team's memory holds (0.94.0). The search index is made again from the
+// notes whenever it is gone: this is where the descriptions are kept.
 
 import type { MemoryFolder } from '@bazilion/api-types'
 import type { BazilionDb } from '../db/client.ts'

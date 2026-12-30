@@ -80,7 +80,7 @@ import {
   providersUsingField,
   suggestedModels,
 } from '../core/providers.ts'
-import { listedModelFields } from '../core/services.ts'
+import { listedModelFields, memoryModelFields } from '../core/services.ts'
 import { TRANSCRIPTION_ROUTES } from '../core/transcription-config.ts'
 import {
   type CatalogEntry,
@@ -933,8 +933,9 @@ export function setProviderEnabled(ctx: SetupCtx, id: string, enabled: boolean):
 
 /**
  * Forget a provider: its stored fields (unless another provider that is switched on reads the
- * same one), its ChatGPT sign-in, its chat models and its test. Agent templates on one of its
- * models move to another available model.
+ * same one), its ChatGPT sign-in, its chat models, its models chosen for an ability or for
+ * memory search, and its test. Agent templates on one of its models move to another available
+ * model.
  */
 export function disconnectProvider(ctx: SetupCtx, id: string): SetProviderModelsResponse {
   const { db, authToken } = ctx
@@ -950,9 +951,11 @@ export function disconnectProvider(ctx: SetupCtx, id: string): SetProviderModels
       if (!shared) writeSetting(db, authToken, field, '')
     }
     if (provider.id === 'openai-codex') clearOpenAICodexCredentials(db, authToken)
-    // Its models chosen under Images, Video, Music and sound, Speech and Transcription go too.
+    // Its models chosen under Images, Video, Music and sound, Speech and Transcription go too,
+    // and those memory search was given: a local server would be asked at its usual address
+    // still. Setup then says what the search misses.
     const stored = readStoredSettings(db, authToken)
-    for (const field of listedModelFields(id))
+    for (const field of [...listedModelFields(id), ...memoryModelFields()])
       if (stored.config[field.envVar]?.startsWith(`${id}:`)) writeSetting(db, authToken, field, '')
     result = replaceCuratedModels(db, id, [])
     writeProviderCheck(db, id, null)

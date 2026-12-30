@@ -75,7 +75,7 @@ test('each model goes to what its listing says it makes, never by its name', () 
     'BAZILION_VIDEO_MODEL',
     'BAZILION_AUDIO_MODEL',
     'BAZILION_MEMORY_EMBEDDINGS',
-    null,
+    'BAZILION_MEMORY_RERANKER',
     null,
   ])
   // The chat model a new connection starts with: `chat`, which follows the model the stack gives

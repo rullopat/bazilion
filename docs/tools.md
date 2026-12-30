@@ -11,10 +11,10 @@ Telegram, follow-ups, schedules, inbox wakes), from the next turn on.
 | Web pages | The optional Firecrawl fallback of the page reader | [web research](web-research.md) |
 | Browser | Whether Agents get a browser, and whose | [managed browser](browser-research.md) |
 | Commands | Where shell commands run, and whether dangerous ones ask you, a review model, or nobody; the review model, and the commands allowed without asking | [coding](coding-environments.md) |
-| Memory search | How Agents find their Team's notes: by their words, by meaning, or reranked; the models' downloads under it | [memory](schedules-and-messages.md#how-notes-are-found) |
+| Memory search | How Agents find their Team's notes: by their words, by meaning, or reranked; your providers' models it runs on, and what it still needs | [memory](schedules-and-messages.md#how-notes-are-found) |
 
 Each line says what is in effect now (`Using Brave`, `On: a browser per Agent`,
-`Runs in Docker, asks first`, `By meaning for now` while the reranker downloads) and what a choice would meet on this machine before you save it:
+`Runs in Docker, asks first`, `By their words for now` until an embedding model is named) and what a choice would meet on this machine before you save it:
 a key that is missing, or whether Docker has the image. A setting that only matters with another
 choice shows up when that choice is made: the Docker image under **More settings** once
 commands run in Docker, the address of a running browser once Agents use yours.

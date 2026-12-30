@@ -71,8 +71,7 @@ test('five tools on a new home, each with what it is doing', async () => {
     ['browser', 'Browser', { label: 'On: a browser per Agent', tone: 'on' }],
     // A new home is asked where commands run; until then the card names no place.
     ['commands', 'Commands', { label: 'Not chosen yet', tone: 'warning' }],
-    // The tests' homes find notes by their words (vitest.setup.ts).
-    // By meaning, as a new home is, found by their words until its model is downloaded.
+    // By meaning, as a new home is: found by their words until an embedding model is chosen.
     ['memory-search', 'Memory search', { label: 'By their words for now', tone: 'on' }],
   ])
   expect(functions.map((card) => card.id)).toEqual([
@@ -401,26 +400,33 @@ test('every tool setting has a label people can read and a default that passes i
   }
 })
 
-test("memory search's embedding model names a provider that has one", () => {
-  const field = SERVICES.flatMap((service) => service.fields).find(
-    (setting) => setting.envVar === 'BAZILION_MEMORY_EMBEDDINGS',
-  )
-  if (!field) throw new Error('no BAZILION_MEMORY_EMBEDDINGS field')
+test("memory search's models name a provider that has such a model", () => {
+  const fields = SERVICES.flatMap((service) => service.fields)
+  const embeddings = fields.find((setting) => setting.envVar === 'BAZILION_MEMORY_EMBEDDINGS')
+  const reranker = fields.find((setting) => setting.envVar === 'BAZILION_MEMORY_RERANKER')
+  if (!embeddings || !reranker) throw new Error('a memory search field is missing')
   for (const value of [
     'openai:text-embedding-3-small',
     'mistral:mistral-embed',
+    'google:gemini-embedding-2',
     'ollama:nomic-embed-text',
+    'multi-gufo:embed',
   ]) {
-    expect(normalizeSetting(field, value), value).toEqual({ value })
+    expect(normalizeSetting(embeddings, value), value).toEqual({ value })
   }
-  // Gemini's replies lack what qmd requires; Anthropic has no embeddings.
-  for (const value of [
-    'google:gemini-embedding-001',
-    'anthropic:anything',
-    'text-embedding-3-small',
-  ]) {
-    expect(normalizeSetting(field, value), value).toMatchObject({
+  // Anthropic has no embeddings, and a model needs its provider's name before it.
+  for (const value of ['anthropic:anything', 'text-embedding-3-small', 'openai:']) {
+    expect(normalizeSetting(embeddings, value), value).toMatchObject({
       error: expect.stringContaining('openai'),
+    })
+  }
+  for (const value of ['multi-gufo:qwen3-reranker-0.6b', 'llamacpp:bge-reranker-v2-m3']) {
+    expect(normalizeSetting(reranker, value), value).toEqual({ value })
+  }
+  // A provider that embeds does not rerank for that.
+  for (const value of ['openai:text-embedding-3-small', 'ollama:anything', 'qwen3-reranker']) {
+    expect(normalizeSetting(reranker, value), value).toMatchObject({
+      error: expect.stringContaining('multi-gufo'),
     })
   }
 })

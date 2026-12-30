@@ -4,11 +4,6 @@
 /** One more character than the daemon buffers for a single stdout line. */
 const OVERSIZED_FRAME_CHARS = 40 * 1024 * 1024 + 1
 
-const NATIVE_ABI_MISMATCH =
-  "The module '/private/checkout/node_modules/better_sqlite3.node' was compiled " +
-  'against a different Node.js version using NODE_MODULE_VERSION 141. ' +
-  'This version of Node.js requires NODE_MODULE_VERSION 147.'
-
 async function readMessage(): Promise<string> {
   const chunks: Buffer[] = []
   for await (const chunk of process.stdin) chunks.push(chunk as Buffer)
@@ -19,17 +14,12 @@ const hang = () => new Promise<void>(() => setInterval(() => undefined, 1_000))
 
 async function main(): Promise<void> {
   const message = await readMessage()
-  if (message === 'native-abi-mismatch') {
+  if (message === 'fail-with-words') {
     await new Promise<void>((resolve, reject) => {
-      process.stderr.write(`${NATIVE_ABI_MISMATCH} Please try re-compiling.\n`, (error) =>
+      process.stderr.write('the stand-in could not start\n', (error) =>
         error ? reject(error) : resolve(),
       )
     })
-    process.exitCode = 1
-    return
-  }
-  if (message === 'native-abi-frame') {
-    process.stdout.write(`${JSON.stringify({ kind: 'fatal', error: NATIVE_ABI_MISMATCH })}\n`)
     process.exitCode = 1
     return
   }

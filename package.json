@@ -21,6 +21,7 @@
     "test:e2e": "vitest run --config vitest.e2e.config.ts",
     "test:perf": "vitest run --config vitest.e2e.config.ts e2e/performance",
     "check:real": "tsx scripts/real-check.ts",
+    "eval:memory": "tsx scripts/memory-eval.ts",
     "after-publish": "node scripts/after-publish.mjs",
     "shrinkwrap": "node scripts/shrinkwrap.mjs",
     "pictures:accept": "tsx scripts/accept-pictures.ts",

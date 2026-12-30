@@ -9,7 +9,7 @@ const SEARCH: Record<MemorySearchMethod, string> = {
   meaning:
     'Search the team-shared memory by meaning: ask in plain words, as a question or a description of what you need, and it also finds notes that say it in other words. Notes that hold the exact words are found too; "quotes" match a phrase exactly, and a word after - leaves out the notes that have it.',
   reranked:
-    'Search the team-shared memory by meaning: ask in plain words, as a question or a description of what you need. The question is widened with related wordings and what is found is put in order of how well it answers, so it also finds notes that say it in other words. "quotes" match a phrase exactly, and a word after - leaves out the notes that have it.',
+    'Search the team-shared memory by meaning: ask in plain words, as a question or a description of what you need. What is found is read again and put in order of how well it answers, so it also finds notes that say it in other words, and the first is the likeliest. "quotes" match a phrase exactly, and a word after - leaves out the notes that have it.',
 }
 
 const WHERE_DESCRIPTION =

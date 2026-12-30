@@ -3,11 +3,10 @@ import type {
   MemoryEntry,
   MemoryFolder,
   MemoryHit,
-  MemoryModel,
+  MemoryModelNeed,
   MemorySearchMethod,
   MemorySearchStatus,
 } from '@bazilion/api-types'
-import { graphicsProcessorName, modelSize } from '@bazilion/api-types'
 import { defineCommand } from 'citty'
 import { createClient } from '../client.ts'
 import { apiPath, askFirst, positional, teamArg, yesFlag } from '../command-helpers.ts'
@@ -119,112 +118,82 @@ const SEARCH_NAMES: Record<MemorySearchMethod, string> = {
   reranked: 'by meaning, reranked',
 }
 
-function modelLine(model: MemoryModel): string {
-  switch (model.state) {
-    case 'ready':
-      return model.needed
-        ? `${model.label}: here (${modelSize(model.bytes)})`
-        : `${model.label}: here (${modelSize(model.bytes)}) but not in use; \`bazilion memory remove-models\` removes it`
-    case 'downloading':
-      return model.total
-        ? `${model.label}: downloading, ${modelSize(model.bytes)} of ${modelSize(model.total)} (${Math.floor((model.bytes / model.total) * 100)}%)`
-        : `${model.label}: downloading, ${modelSize(model.bytes)}`
-    case 'waiting':
-      return `${model.label}: waiting to download`
-    case 'failed':
-      return `${model.label}: the download failed: ${model.error ?? 'no reason given'}`
-    case 'absent':
-      return `${model.label}: not needed`
+/** The setting that names each kind of model, and the models offered for it. */
+const NEEDS: Record<
+  MemoryModelNeed['kind'],
+  {
+    setting: string
+    offered: (status: MemorySearchStatus) => string[]
+    providers: (status: MemorySearchStatus) => string[]
   }
+> = {
+  embeddings: {
+    setting: 'BAZILION_MEMORY_EMBEDDINGS',
+    offered: (status) => status.offered.embeddings,
+    providers: (status) => status.providers.embeddings,
+  },
+  reranking: {
+    setting: 'BAZILION_MEMORY_RERANKER',
+    offered: (status) => status.offered.rerankers,
+    providers: (status) => status.providers.rerankers,
+  },
 }
 
 function printStatus(status: MemorySearchStatus): void {
   console.log(`Notes are found ${SEARCH_NAMES[status.inUse]}.`)
-  if (status.chosen !== status.inUse) {
-    console.log(`Chosen: ${SEARCH_NAMES[status.chosen]}, once its models are here.`)
-  }
+  if (status.chosen !== status.inUse) console.log(`Chosen: ${SEARCH_NAMES[status.chosen]}.`)
   if (status.embeddings) console.log(`Embedding model: ${status.embeddings}`)
-  for (const model of status.models) console.log(modelLine(model))
-  for (const line of computerLines(status)) console.log(line)
-  const waiting = status.waiting > 0 ? `, ${status.waiting} waiting to be embedded` : ''
-  console.log(`${status.notes} note${status.notes === 1 ? '' : 's'}${waiting}`)
-  if (status.error) console.log(`Embedding failed: ${status.error}`)
-}
-
-/** Whether the reranker's two models are here already, kept from when reranking was on. */
-function rerankerHere(status: MemorySearchStatus): boolean {
-  return status.models
-    .filter((model) => model.role === 'rerank' || model.role === 'generate')
-    .every((model) => model.state === 'ready')
-}
-
-/** What this computer has for the models, and what that means for reranking. */
-function computerLines(status: MemorySearchStatus): string[] {
-  const { graphicsProcessor, chosen } = status
-  if (graphicsProcessor === undefined) return []
-  if (graphicsProcessor) {
-    const has = `This computer has a graphics processor the models can use (${graphicsProcessorName(graphicsProcessor)}).`
-    const cost = rerankerHere(status)
-      ? '; its models are already here.'
-      : ', with about 1.9 GB more to download.'
-    return chosen === 'meaning'
-      ? [
-          has,
-          `Reranking fits it: the note that best answers comes first, in a second or two a search${cost}`,
-          'Turn it on with `bazilion config set BAZILION_MEMORY_SEARCH reranked`.',
-        ]
-      : [has]
+  if (status.reranker) console.log(`Reranker: ${status.reranker}`)
+  for (const need of status.missing) {
+    const { setting, offered, providers } = NEEDS[need.kind]
+    console.log(`Missing: ${need.why}.`)
+    const models = offered(status)
+    console.log(
+      models.length > 0
+        ? `  Your providers have: ${models.join(', ')}`
+        : `  Providers that have one: ${providers(status).join(', ')}`,
+    )
+    console.log(`  Choose one with \`bazilion config set ${setting} <provider:model>\`.`)
   }
-  const none = 'This computer has no graphics processor the models can use.'
-  return chosen === 'reranked'
-    ? [
-        none,
-        'Reranking takes tens of seconds a search here; `bazilion config set BAZILION_MEMORY_SEARCH meaning` turns it off.',
-      ]
-    : [none, 'Reranking would take tens of seconds a search here, so it is best left off.']
+  const waiting =
+    status.inUse !== 'keywords' && status.waiting > 0
+      ? `, ${status.waiting} waiting to be embedded`
+      : ''
+  console.log(`${status.notes} note${status.notes === 1 ? '' : 's'}${waiting}`)
+  if (status.error) {
+    console.log(`Embedding failed: ${status.error}`)
+    console.log('  Try again with `bazilion memory embed` once that is put right.')
+  }
 }
 
 const statusCmd = defineCommand({
   meta: {
     name: 'status',
     description:
-      'How memory is searched and the models it waits for (change it with `bazilion config set BAZILION_MEMORY_SEARCH`)',
+      'How memory is searched and what the search waits for (change it with `bazilion config set BAZILION_MEMORY_SEARCH`)',
   },
   async run() {
     printStatus(await createClient().get<MemorySearchStatus>('/api/config/memory-search'))
   },
 })
 
-const downloadCmd = defineCommand({
+const embedCmd = defineCommand({
   meta: {
-    name: 'download',
-    description: 'Start the downloads the chosen search waits for again, after one failed',
+    name: 'embed',
+    description:
+      'Embed the notes that wait, now (Bazilion does it by itself after a change: this is for after a failure)',
   },
   async run() {
-    printStatus(
-      await createClient().post<MemorySearchStatus>('/api/config/memory-search/models', {}),
-    )
-  },
-})
-
-const removeModelsCmd = defineCommand({
-  meta: {
-    name: 'remove-models',
-    description:
-      "Remove the model files memory search does not use now (the reranker's, once reranking is off)",
-  },
-  args: { yes: yesFlag },
-  async run({ args }) {
-    const client = createClient()
-    const status = await client.get<MemorySearchStatus>('/api/config/memory-search')
-    const unused = status.models.filter((model) => model.state === 'ready' && !model.needed)
-    if (unused.length === 0) return console.log('every model here is in use')
-    const bytes = unused.reduce((sum, model) => sum + model.bytes, 0)
-    const names = unused.map((model) => model.label).join(', ')
-    if (!(await askFirst(args.yes, `Remove ${names} (${modelSize(bytes)})?`))) {
-      return console.log('nothing was changed')
+    const status = await createClient().post<MemorySearchStatus>('/api/config/memory-search/embed')
+    if (status.inUse === 'keywords') {
+      printStatus(status)
+      return
     }
-    printStatus(await client.del<MemorySearchStatus>('/api/config/memory-search/models'))
+    console.log(
+      status.waiting > 0
+        ? `Embedding ${status.waiting} note${status.waiting === 1 ? '' : 's'} with ${status.embeddings}: \`bazilion memory status\` says how far it is.`
+        : 'Every note is embedded.',
+    )
   },
 })
 
@@ -267,7 +236,6 @@ export const memoryCommand = defineCommand({
     rm: rmCmd,
     folder: folderCmd,
     status: statusCmd,
-    'remove-models': removeModelsCmd,
-    download: downloadCmd,
+    embed: embedCmd,
   },
 })

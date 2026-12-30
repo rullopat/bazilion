@@ -109,8 +109,9 @@ macOS, except the Docker sandbox, which is tested on Linux only. Windows is in b
   attached to; its scripts run through `bash`. Skills are imported, or written by an Agent for
   itself when it has worked out how to do something ([skills](docs/skills.md)); both are scanned
   for suspicious text.
-- **Memory**: Team-shared Markdown notes searched by their words or by meaning (qmd, with models
-  that run on your computer), through the `memory_*` tools.
+- **Memory**: Team-shared Markdown notes searched by their words or by meaning (an index of
+  Bazilion's own, with your providers' embedding model and reranker), through the `memory_*`
+  tools.
 - **Mailbox**: Agents message each other (`send_message`, `read_inbox`, `wait_for_reply`,
   `withdraw_message`), with files; an idle Agent with mail waiting wakes up, a request in a
   conversation of its own, and each message says whether it is waiting, being worked on,
@@ -240,9 +241,7 @@ change is done: `pnpm typecheck`, `pnpm lint`, `pnpm test` and `pnpm build`; `pn
 runs the Docker sandbox tests (it needs Docker and a pulled `debian:bookworm-slim`). Before a
 release, `pnpm build` and then `pnpm check:real` call each LLM provider and paid tool once with
 the keys in your environment (the variable names of the settings) and say which work; `--list`
-shows what it would call, `--only` narrows it, and music and video run only when named. After
-switching Node versions, run `pnpm rebuild better-sqlite3` (or `pnpm install --force`) so native
-modules match.
+shows what it would call, `--only` narrows it, and music and video run only when named.
 
 The repository holds three apps (`apps/daemon`, `apps/cli`, `apps/web`) and two internal
 packages (`packages/api-types`, `packages/client`); only the `bazilion` CLI package is published.

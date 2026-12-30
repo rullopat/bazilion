@@ -368,10 +368,12 @@ test('Attention says how much is open and of what kind', () => {
 test('each kind of Attention item has one name, which Setup → You and your devices lists for the kinds it sends', () => {
   const names = Object.values(ATTENTION_KINDS)
   expect(new Set(names).size).toBe(names.length)
-  // Telegram can tell about every kind the daemon keeps, and only those: not what an Agent waits on, nor an app to sign in to.
+  // Telegram can tell about every kind the daemon keeps, and only those: not what an Agent waits
+  // on, nor what is read from how things are now (an app to sign in to, a search to choose).
+  const readNow = ['agent_question', 'command_approval', 'app_signed_out', 'memory_search_changed']
   expect([...RECORDED_ATTENTION_KINDS].sort()).toEqual(
     Object.keys(ATTENTION_KINDS)
-      .filter((kind) => !['agent_question', 'command_approval', 'app_signed_out'].includes(kind))
+      .filter((kind) => !readNow.includes(kind))
       .sort(),
   )
   expect(RECORDED_ATTENTION_KINDS.map((kind) => ATTENTION_KINDS[kind])).toEqual([

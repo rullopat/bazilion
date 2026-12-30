@@ -3,10 +3,12 @@ export type AttentionRecordedKind =
   'schedule_failure' | 'exchange_stopped' | 'queue_interrupted' | 'turn_failure'
 
 /**
- * Waiting on the operator right now: an Agent, while its turn waits, or an app that is signed out,
- * until it is signed in again.
+ * Waiting on the operator right now: an Agent, while its turn waits; an app that is signed out,
+ * until it is signed in again; memory search, after an update took the models it ran on, until a
+ * provider's is chosen or a search without one.
  */
-export type AttentionWaitingKind = 'agent_question' | 'command_approval' | 'app_signed_out'
+export type AttentionWaitingKind =
+  'agent_question' | 'command_approval' | 'app_signed_out' | 'memory_search_changed'
 
 export type AttentionKind = AttentionWaitingKind | AttentionRecordedKind
 

@@ -9,7 +9,8 @@ import type {
   ProviderConfigResponse,
 } from '@bazilion/api-types'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { openConfig } from '../../src/core/index.ts'
+import { openConfig, teamRepo } from '../../src/core/index.ts'
+import { closeMemory, memorySearchStatus, teamMemory } from '../../src/lib/memory/service.ts'
 import { configRouter } from '../../src/routes/config.ts'
 import { makeTestEnv, type TestEnv } from '../core/helpers.ts'
 import { type GufoStandIn, startGufo } from '../lib/multi-gufo-server.ts'
@@ -31,6 +32,8 @@ const SETTINGS = [
   'BAZILION_AUDIO_MODEL',
   'BAZILION_SPEECH_MODEL',
   'BAZILION_TRANSCRIPTION_MODEL',
+  'BAZILION_MEMORY_EMBEDDINGS',
+  'BAZILION_MEMORY_RERANKER',
 ]
 
 beforeEach(async () => {
@@ -39,6 +42,7 @@ beforeEach(async () => {
   gufo = await startGufo()
 })
 afterEach(async () => {
+  await closeMemory(env.db)
   await gufo.stop()
   env.cleanup()
   vi.unstubAllEnvs()
@@ -93,7 +97,7 @@ test('its chat models are the ones that chat, each with its other names, startin
     { id: 'minimax-h3', kind: 'video', setting: 'BAZILION_VIDEO_MODEL' },
     { id: 'yue2-3b', kind: 'audio', setting: 'BAZILION_AUDIO_MODEL' },
     { id: 'embeddinggemma-2', kind: 'embeddings', setting: 'BAZILION_MEMORY_EMBEDDINGS' },
-    { id: 'qwen3-reranker-0.6b', kind: 'reranking' },
+    { id: 'qwen3-reranker-0.6b', kind: 'reranking', setting: 'BAZILION_MEMORY_RERANKER' },
   ])
   const { providers } = await get<ProviderConfigResponse>('/providers')
   expect(providers.find((entry) => entry.id === 'multi-gufo')?.gives).toEqual([
@@ -233,11 +237,81 @@ test('the media settings take a model multi-gufo lists, and lose it when multi-g
     /, or multi-gufo:<model> for a model it lists$/,
   )
   expect((await setField('BAZILION_VIDEO_MODEL', 'multi-gufo:')).status).toBe(400)
-  // Memory search by meaning can use its embedding model.
+  // Memory search can use its embedding model and its reranker, by a name it gives them too.
   expect((await setField('BAZILION_MEMORY_EMBEDDINGS', 'multi-gufo:embed')).status).toBe(200)
+  expect((await setField('BAZILION_MEMORY_RERANKER', 'multi-gufo:rerank')).status).toBe(200)
 
   const removed = await configRouter.request('/providers/multi-gufo', { method: 'DELETE' })
   expect(removed.status).toBe(200)
   const config = openConfig(env.db).getAll()
   for (const name of SETTINGS.slice(5)) expect(config[name] ?? '').toBe('')
+})
+
+test("another server's model that memory search was given stays when multi-gufo goes", async () => {
+  await connect()
+  expect((await setField('BAZILION_MEMORY_EMBEDDINGS', 'ollama:nomic-embed-text')).status).toBe(200)
+  expect((await setField('BAZILION_MEMORY_RERANKER', 'multi-gufo:rerank')).status).toBe(200)
+  expect((await configRouter.request('/providers/multi-gufo', { method: 'DELETE' })).status).toBe(
+    200,
+  )
+  const config = openConfig(env.db).getAll()
+  expect(config.BAZILION_MEMORY_EMBEDDINGS).toBe('ollama:nomic-embed-text')
+  expect(config.BAZILION_MEMORY_RERANKER ?? '').toBe('')
+})
+
+test('memory search runs on its embedding model and its reranker, each asked as it answers', async () => {
+  await connect()
+  expect((await setField('BAZILION_MEMORY_SEARCH', 'reranked')).status).toBe(200)
+  // Nothing is named yet: Setup offers what its listing says embeds and reranks.
+  expect(await memorySearchStatus(env.db, env.paths)).toMatchObject({
+    chosen: 'reranked',
+    inUse: 'keywords',
+    offered: {
+      embeddings: ['multi-gufo:embeddinggemma-2'],
+      rerankers: ['multi-gufo:qwen3-reranker-0.6b'],
+    },
+  })
+  // Named as the stack names them, whichever model that is.
+  expect((await setField('BAZILION_MEMORY_EMBEDDINGS', 'multi-gufo:embed')).status).toBe(200)
+  expect((await setField('BAZILION_MEMORY_RERANKER', 'multi-gufo:rerank')).status).toBe(200)
+  const [team] = teamRepo.list(env.db, env.paths)
+  if (!team) throw new Error('the test home has no Team')
+  const memory = teamMemory(env.db, env.paths, team)
+  await memory.write('trip.md', '# Trip\n\nWe take the night train to the coast.')
+  await memory.write('car.md', '# Car\n\nThe car needs new tyres before winter.')
+  await vi.waitFor(async () =>
+    expect(await memorySearchStatus(env.db, env.paths)).toMatchObject({
+      inUse: 'reranked',
+      embeddings: 'multi-gufo:embed',
+      reranker: 'multi-gufo:rerank',
+      missing: [],
+      notes: 2,
+      waiting: 0,
+    }),
+  )
+  expect((await memory.search('the night train')).map((hit) => hit.key)).toEqual([
+    'trip.md',
+    'car.md',
+  ])
+
+  const sent = (path: string) =>
+    gufo.received.filter((request) => request.path === path).map((request) => request.json)
+  // The server adds the model's own words for a note and for a question: it is told which.
+  const embedded = sent('/v1/embeddings')
+  expect(embedded.filter((body) => body?.prompt_name === 'document')).toEqual([
+    expect.objectContaining({ model: 'embed', encoding_format: 'float' }),
+  ])
+  expect(embedded.at(-1)).toEqual({
+    model: 'embed',
+    input: ['the night train'],
+    encoding_format: 'float',
+    prompt_name: 'query',
+  })
+  expect(sent('/v1/rerank')).toEqual([
+    {
+      model: 'rerank',
+      query: 'the night train',
+      documents: expect.arrayContaining(['# Trip\n\nWe take the night train to the coast.']),
+    },
+  ])
 })

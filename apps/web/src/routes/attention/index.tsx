@@ -50,6 +50,8 @@ function actionLabel(item: AttentionItem): string {
       return 'Decide'
     case 'app_signed_out':
       return 'Sign in'
+    case 'memory_search_changed':
+      return 'Choose'
     default:
       return 'Open'
   }

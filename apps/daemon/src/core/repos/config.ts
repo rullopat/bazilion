@@ -35,12 +35,20 @@ export const TEAM_MEMORY_TO_MOVE_KEY = 'TEAM_MEMORY_TO_MOVE'
 /** When Bazilion's extension for Chrome last proved itself to this home (extension-files.ts). */
 export const CHROME_EXTENSION_CONNECTED_KEY = 'CHROME_EXTENSION_CONNECTED_AT'
 
+/**
+ * When an update took away the models of its own that this home's memory search ran on
+ * (0.94.0 to 0.100.0), until the owner has chosen a provider's or a search without them
+ * (lib/memory/service.ts): Attention says so meanwhile.
+ */
+export const MEMORY_MODELS_GONE_KEY = 'MEMORY_SEARCH_MODELS_GONE_AT'
+
 const INTERNAL_CONFIG_KEYS: readonly string[] = [
   PROVIDER_CHECKS_KEY,
   MODEL_WINDOWS_KEY,
   HOME_CLOSED_KEY,
   TEAM_MEMORY_TO_MOVE_KEY,
   CHROME_EXTENSION_CONNECTED_KEY,
+  MEMORY_MODELS_GONE_KEY,
   // Telegram: polling watermark + derived topic/message ids.
   'TELEGRAM_LAST_UPDATE_ID',
   'TELEGRAM_SERVICE_TOPIC_ID',

@@ -235,7 +235,8 @@ function ToolDetail({
       description={card.hint ?? ''}
       status={toolStatus(card)}
     >
-      <ToolCard key={saves} card={card} justSaved={saves > 0} onSaved={saved} />
+      {/* Each card has a key of its own: two alike would leave the first one on the page. */}
+      <ToolCard key={`settings-${saves}`} card={card} justSaved={saves > 0} onSaved={saved} />
       {/* The model that looks first, and the commands it need not look at. */}
       {id === 'commands' && (
         <>
@@ -249,8 +250,10 @@ function ToolDetail({
       )}
       {/* How Agents reach the owner's Chrome, unless a browser's own address is given. */}
       {id === 'browser' && usesChromeExtension(card) && <ChromeExtensionCard />}
-      {/* The models the chosen search downloads, and how far they are. */}
-      {id === 'memory-search' && <MemorySearchCard key={saves} onSettingChanged={saved} />}
+      {/* The provider's models the search runs on, and what it still needs. */}
+      {id === 'memory-search' && (
+        <MemorySearchCard key={`found-${saves}`} onSettingChanged={saved} />
+      )}
     </ConfigDetail>
   )
 }

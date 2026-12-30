@@ -38,6 +38,7 @@ export type FieldInput =
         | 'docker-image'
         | 'model'
         | 'embedding-model'
+        | 'reranker'
         | 'age-recipient'
         | 'https-origin'
     }
@@ -128,6 +129,14 @@ const searchesWith = (service: string) => [
   { envVar: 'BAZILION_WEB_SEARCH', is: [service] },
   { envVar: 'BAZILION_WEB_SEARCH_FALLBACK', is: [service] },
 ]
+
+/** The providers that have a model memory search can ask, as a sentence names them. */
+function providersWith(kind: 'embeddings' | 'reranking'): string {
+  const names = PROVIDERS.filter((provider) => provider[kind]).map(
+    (provider) => provider.displayName,
+  )
+  return names.length > 1 ? `${names.slice(0, -1).join(', ')} or ${names.at(-1)}` : `${names[0]}`
+}
 
 const BROWSER_ON = { envVar: 'BAZILION_BROWSER_ENABLED', is: ['true'] } as const
 const BACKUP_ON = { envVar: 'BAZILION_BACKUP_SCHEDULE', is: ['daily', 'weekly'] } as const
@@ -676,14 +685,14 @@ export const SERVICES: ServiceDef[] = [
     category: 'tool',
     hint: 'How Agents find what their Team wrote down: by its words, or by what it means.',
     footnote:
-      "The models are downloaded once into Bazilion's home and run on this computer; until they are there, notes are found by their words.",
+      "The models are your providers': Bazilion runs none itself. A note's text is sent to the embedding model once, and what a search finds to the reranker; until an embedding model is chosen, notes are found by their words.",
     fields: [
       {
         envVar: 'BAZILION_MEMORY_SEARCH',
         kind: 'config',
         label: 'Find notes',
         description:
-          'By meaning unless you choose otherwise. Reranking is worth it on a computer with a graphics processor the models can use: what this one has is said below.',
+          'By meaning unless you choose otherwise. A reranker reads what was found and puts first what answers the question best.',
         input: {
           type: 'choice',
           default: 'meaning',
@@ -691,17 +700,17 @@ export const SERVICES: ServiceDef[] = [
             {
               value: 'keywords',
               label: 'By their words',
-              hint: 'Nothing to download: a note is found by the words it holds.',
+              hint: 'No model: a note is found by the words it holds.',
             },
             {
               value: 'meaning',
               label: 'By meaning',
-              hint: 'An embedding model (about 330 MB) also finds a note that says it in other words.',
+              hint: 'An embedding model also finds a note that says it in other words.',
             },
             {
               value: 'reranked',
               label: 'By meaning, reranked',
-              hint: 'Two more models (about 1.9 GB) widen the question and order what is found. Slow without a graphics processor.',
+              hint: 'A reranker then puts first the note that answers best. One more model to ask at every search.',
             },
           ],
         },
@@ -711,11 +720,18 @@ export const SERVICES: ServiceDef[] = [
         kind: 'config',
         label: 'Embedding model',
         placeholder: 'openai:text-embedding-3-small',
-        description:
-          "A provider's embedding model, as provider:model, instead of the one on this computer: OpenAI, Mistral, Ollama, LM Studio, llama.cpp or multi-gufo. The notes are then sent to it.",
+        description: `As provider:model, of ${providersWith('embeddings')}. Another model embeds every note again.`,
         input: { type: 'text', format: 'embedding-model' },
-        advanced: true,
         when: [{ envVar: 'BAZILION_MEMORY_SEARCH', is: ['meaning', 'reranked'] }],
+      },
+      {
+        envVar: 'BAZILION_MEMORY_RERANKER',
+        kind: 'config',
+        label: 'Reranker',
+        placeholder: 'multi-gufo:qwen3-reranker-0.6b',
+        description: `As provider:model, of ${providersWith('reranking')}. llama.cpp reranks when llama-server was started with --reranking.`,
+        input: { type: 'text', format: 'reranker' },
+        when: [{ envVar: 'BAZILION_MEMORY_SEARCH', is: ['reranked'] }],
       },
     ],
   },
@@ -878,6 +894,15 @@ const FIELD_INDEX: Map<string, ServiceField> = (() => {
 export function listedModelFields(provider: string): ServiceField[] {
   return SERVICES.flatMap((service) => service.fields).filter(
     (field) => field.input?.type === 'choice' && field.input.listed === provider,
+  )
+}
+
+/** The settings that name a provider's model for memory search, as `provider:model`. */
+export function memoryModelFields(): ServiceField[] {
+  return SERVICES.flatMap((service) => service.fields).filter(
+    (field) =>
+      field.input?.type === 'text' &&
+      (field.input.format === 'embedding-model' || field.input.format === 'reranker'),
   )
 }
 

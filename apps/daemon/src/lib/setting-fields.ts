@@ -135,12 +135,17 @@ export function normalizeSetting(
         return { error: `${name} is not a Docker image name, such as debian:bookworm-slim` }
       } else if (input.format === 'model' && !/^[a-z0-9-]+:\S+$/.test(value)) {
         return { error: `${name} must be a model as provider:model, such as openai:gpt-5-mini` }
-      } else if (input.format === 'embedding-model') {
+      } else if (input.format === 'embedding-model' || input.format === 'reranker') {
+        // A model of a provider that has such models, which the search can ask.
+        const kind = input.format === 'reranker' ? 'reranking' : 'embeddings'
         const provider = /^([a-z0-9-]+):\S+$/.exec(value)?.[1]
-        if (!provider || !findProvider(provider)?.embeddings) {
-          const names = PROVIDERS.filter((known) => known.embeddings).map((known) => known.id)
+        if (!provider || !findProvider(provider)?.[kind]) {
+          const names = PROVIDERS.filter((known) => known[kind]).map((known) => known.id)
+          const what = kind === 'reranking' ? 'a reranker' : 'an embedding model'
+          const example =
+            kind === 'reranking' ? 'llamacpp:bge-reranker-v2-m3' : 'openai:text-embedding-3-small'
           return {
-            error: `${name} must be an embedding model as provider:model, such as openai:text-embedding-3-small, of ${names.join(', ')}`,
+            error: `${name} must be ${what} as provider:model, such as ${example}, of ${names.join(', ')}`,
           }
         }
       }

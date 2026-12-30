@@ -43,8 +43,8 @@ export interface Paths {
    */
   memoryDir: string
   /**
-   * The model files memory search by meaning runs on (BAZ-142), downloaded once. They can be
-   * downloaded again, so no backup takes them.
+   * Where 0.94.0 to 0.100.0 kept the model files memory search ran on in Bazilion's own
+   * process. Nothing is put there now: a start removes those files, and the folder with them.
    */
   modelsDir: string
   /**

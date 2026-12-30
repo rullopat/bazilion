@@ -1,5 +1,5 @@
 // A Team's memory notes on disk: Markdown files under one root, read and written without following a
-// link out of it. The search index over them is `qmd.ts`.
+// link out of it. The search index over them is `memory-index.ts`.
 import type { Stats } from 'node:fs'
 import {
   closeSync,
@@ -223,7 +223,7 @@ export function walkMd(root: string, dir: string, prefix: string, out: MemoryEnt
     if (info.isSymbolicLink()) {
       throw unsafeMemoryPath(full, 'symbolic links are not allowed in memory storage')
     }
-    if (entry.name.startsWith('.')) continue // skip .qmd-index.sqlite and friends
+    if (entry.name.startsWith('.')) continue // nothing hidden is a note
 
     const key = prefix ? `${prefix}/${entry.name}` : entry.name
     if (info.isDirectory()) {

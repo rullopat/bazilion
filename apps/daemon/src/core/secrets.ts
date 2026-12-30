@@ -23,6 +23,7 @@ import type { BazilionDb } from './db/client.ts'
 import {
   CHROME_EXTENSION_CONNECTED_KEY,
   HOME_CLOSED_KEY,
+  MEMORY_MODELS_GONE_KEY,
   MODEL_WINDOWS_KEY,
   openConfig,
   PROVIDER_CHECKS_KEY,
@@ -128,6 +129,7 @@ export function mergeSecretsIntoEnv(
     [MODEL_WINDOWS_KEY]: _windows,
     [HOME_CLOSED_KEY]: _closed,
     [CHROME_EXTENSION_CONNECTED_KEY]: _extension,
+    [MEMORY_MODELS_GONE_KEY]: _models,
     ...config
   } = openConfig(db).getAll()
   // An Agent's own secrets reach only that Agent's turns (`agent-secrets.ts`).

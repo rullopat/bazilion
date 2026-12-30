@@ -64,7 +64,7 @@ helpers (pidfile, schema), and CLI tests reach into the daemon for setup.
 | About you | `about_you` | You (Setup → You and your devices, `bazilion about-you`); Agents through `user_md_get` / `user_md_write` with an etag ([About you](about-you.md)) |
 | A Team's notes about you | `teams.user_md` | You (the Team's sheet, `bazilion team about-you`); its Agents through the same tools, part `team` |
 | Skills | `skills/<name>/`; who wrote one in `skill_meta` | Imports; an Agent's `skill_write` for a skill of its own; your edits under Manage → Skills ([skills](skills.md)) |
-| Team memory | `memory/<team>/`, in the home, never in the Team's folder | `memory_*` tools, the Team's memory sheet in the web workspace, `bazilion memory`; the home's qmd index (`memory/.index.sqlite`) is rebuilt from them, folder descriptions are in `memory_folders` |
+| Team memory | `memory/<team>/`, in the home, never in the Team's folder | `memory_*` tools, the Team's memory sheet in the web workspace, `bazilion memory`; the home's search index (`memory/.search.sqlite`) is made again from them, folder descriptions are in `memory_folders` |
 | Conversations | `agents/<id>/sessions/<id>.jsonl` | Pi; the database keeps titles and which one is active |
 | Uploaded files | `agents/<id>/uploads/` | The daemon, for non-image attachments |
 | Requests to the model | `agents/<id>/requests/<conversation-id>/` | The worker, while [Developer tools](developer-tools.md) record them; left out of backups |

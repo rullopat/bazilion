@@ -1,6 +1,7 @@
 // A stand-in multi-gufo server (BAZ-148): llama-swap's listing as multi-gufo writes it (every model's
-// kind and routes, loaded or not), `/running`, and Gufo's media routes, each answering as Gufo's
-// documentation says. It records what it was sent.
+// kind and routes, loaded or not), `/running`, Gufo's media routes, each answering as Gufo's
+// documentation says, and the embeddings and reranking memory search asks for. It records what it
+// was sent.
 import { type MockServer, startMockServer } from '../runtime/mock-server.ts'
 
 export const PNG = Buffer.from(
@@ -18,6 +19,19 @@ export const MP4 = Buffer.concat([
   Buffer.from('ftypisom'),
   Buffer.alloc(16),
 ])
+
+const wordsOf = (text: string): string[] => text.toLowerCase().match(/[a-z0-9]+/g) ?? []
+
+/** A text's place among others: texts that share words are near each other. */
+function vectorOf(text: string): number[] {
+  const vector = new Array<number>(48).fill(0)
+  for (const word of wordsOf(text)) {
+    let place = 0
+    for (const char of word) place = (place * 31 + char.charCodeAt(0)) % vector.length
+    vector[place] = (vector[place] ?? 0) + 1
+  }
+  return vector
+}
 
 const text = (
   aliases: string[],
@@ -242,6 +256,34 @@ export async function startGufo(): Promise<GufoStandIn> {
           { start: 1.2, end: 2.5, text: 'See you soon.' },
         ],
       })
+    if (request.method === 'POST' && (path === '/v1/embeddings' || path === '/v1/rerank')) {
+      // The answer names the model itself, whatever name it was asked under.
+      const asked = String(received.json?.model ?? '')
+      const model = state.listed.data.find(
+        (entry) => entry.id === asked || entry.meta.llamaswap.aliases.includes(asked),
+      )
+      if (!model) return Response.json({ error: { message: `no model ${asked}` } }, { status: 404 })
+      if (path === '/v1/embeddings') {
+        // A model's own words for what a text is, added when the request names them.
+        const prompt = received.json?.prompt_name
+        const worded = (text: string) => (typeof prompt === 'string' ? `${prompt}: ${text}` : text)
+        const input = received.json?.input as string[]
+        return Response.json({
+          model: model.id,
+          data: input.map((text, index) => ({ index, embedding: vectorOf(worded(text)) })),
+        })
+      }
+      const query = wordsOf(String(received.json?.query ?? ''))
+      const documents = received.json?.documents as string[]
+      return Response.json({
+        model: model.id,
+        results: documents.map((text, index) => {
+          const held = new Set(wordsOf(text))
+          const shared = query.filter((word) => held.has(word)).length
+          return { index, relevance_score: query.length > 0 ? shared / query.length : 0 }
+        }),
+      })
+    }
     if (request.method === 'POST' && path === '/v1/videos') return job(path, MP4)
     if (request.method === 'POST' && path.startsWith('/upstream/yue2-3b/v1/audio/'))
       return job(path, WAV)

@@ -327,7 +327,7 @@ const OTHER_KIND: Record<OtherModel['kind'], string> = {
   speech: 'speech',
   transcription: 'transcription',
   embeddings: 'memory search by meaning',
-  reranking: 'reranking',
+  reranking: 'memory search, reranked',
 }
 
 async function saveModels(provider: string, list: string): Promise<void> {

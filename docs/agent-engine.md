@@ -56,8 +56,8 @@ creates an IPC client and opens the session with `createBazilionSession`
 (`apps/daemon/src/runtime/pi/session.ts`). The worker has no handle on Bazilion's database: every
 daemon-backed tool (Team memory, messages, USER.md, results, questions, web search, image
 generation, browser, MCP, shell approval, ChatGPT token refresh) is a proxy over IPC. Team memory
-is the daemon's: one qmd index for the home (`memory/.index.sqlite`), with the models it runs on,
-which load once there instead of in every turn (`lib/memory/service.ts`).
+is the daemon's: one index for the home (`memory/.search.sqlite`), open while the daemon runs,
+which asks the providers' models the settings name (`lib/memory/service.ts`).
 
 `createBazilionSession` opens the conversation file the daemon chose (a missing or unreadable one
 is an error, never a silent fresh start) and builds a Pi `AgentSession` with:
@@ -226,17 +226,20 @@ can reconcile its view. The JSONL file is the only record of the conversation.
 `runtime/pi/tools.ts:createBazilionCustomTools` builds Bazilion's tools and adapts each to Pi:
 
 - `memory_write|read|search|list|folder`: the Team's shared notes in `memory/<team>/` in the
-  home, a collection of the home's qmd index; keys are Markdown paths such as `notes/topic.md`
-  (`runtime/memory/qmd.ts`, `runtime/tools/memory.ts`). `memory_search` finds notes as Setup →
-  Memory search says, and its description says the same: by keywords (every word first,
-  then some of them by the sum of each word's BM25); by meaning, keywords and the embedding
-  model's vectors fused; or reranked, qmd's whole pipeline with the question widened and what is
-  found reranked. The notes that hold the words follow those found by meaning, so a note written a
-  moment ago, not yet embedded, is found. Each hit has its line, where `memory_read` reads on
-  (`from_line`, `lines`), an excerpt cut from the text under the note's front matter, and what
-  its folder holds (`memory_folder`, kept in `memory_folders` and given to qmd as its
-  contexts). `where` keeps to notes whose front matter has the fields
-  given: plain front matter is handed to qmd as its metadata, the note's lines kept in place
+  home; keys are Markdown paths such as `notes/topic.md` (`runtime/tools/memory.ts`). They are
+  found in the home's index (`runtime/memory/memory-index.ts`): SQLite with its own full-text
+  search, the notes cut into pieces at headings and paragraphs (`pieces.ts`), and each piece's
+  vector from the provider's embedding model, kept by the hash of its text so that a text is
+  embedded once (`store.ts`, `models.ts`). `memory_search` finds notes as Setup → Memory search
+  says, and its description says the same: by keywords (every word first, then some of them,
+  each word by its BM25); by meaning, where the notes nearest the question and those found by
+  words are made one list, a note counting by how near it is among those listed and by how
+  much of the question's words it holds; or reranked, where a provider's reranker then reads
+  the best pieces of the first notes and its order stands. A note written a moment ago, not
+  yet embedded, is found by its words. Each hit has its line, where `memory_read` reads on
+  (`from_line`, `lines`), the lines of the piece that matched, cut from the text under the
+  note's front matter, and what its folder holds (`memory_folder`, kept in `memory_folders`).
+  `where` keeps to notes whose front matter has the fields given
   (`runtime/memory/front-matter.ts`).
 - `recall`: the messages of the conversation that its latest compaction summarized, read from
   the session file as it stands, so a compaction made during the turn counts at once

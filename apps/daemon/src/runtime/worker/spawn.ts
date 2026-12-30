@@ -16,7 +16,6 @@ import { isAbsolute } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { ChatFrame, CommandApproval } from '@bazilion/api-types'
 import { parseModelString } from '../../core/providers.ts'
-import { formatNativeModuleAbiMismatch } from '../../lib/native-module-error.ts'
 import { askToStop, OWN_TREE, signalTree, WINDOWS } from '../../lib/process-tree.ts'
 import { refreshApiKeyForTurn } from './api-key-refresh.ts'
 import type {
@@ -192,16 +191,13 @@ async function* runWorker(run: WorkerRun): AsyncGenerator<WorkerFrame, void, voi
     if (code !== 0 && code !== null) {
       yield {
         kind: 'fatal',
-        error: formatWorkerExitFailure(
+        error: exitFailure(
           `worker exited with code ${code}${signal ? ` (${signal})` : ''}`,
           diagnostic,
         ),
       }
     } else if (signal && code === null) {
-      yield {
-        kind: 'fatal',
-        error: formatWorkerExitFailure(`worker killed by ${signal}`, diagnostic),
-      }
+      yield { kind: 'fatal', error: exitFailure(`worker killed by ${signal}`, diagnostic) }
     }
   } finally {
     ipcLifetime.abort()
@@ -476,15 +472,7 @@ async function pumpWorkerFrames(
 
 function parseFrame(line: string, secrets: readonly string[]): WorkerFrame {
   try {
-    const frame = redactJsonValue(JSON.parse(line) as WorkerFrame, secrets)
-    if (frame.kind === 'fatal') return { ...frame, error: formatWorkerDiagnostic(frame.error) }
-    if (frame.kind === 'event' && frame.event.type === 'error') {
-      return {
-        ...frame,
-        event: { ...frame.event, error: formatWorkerDiagnostic(frame.event.error) },
-      }
-    }
-    return frame
+    return redactJsonValue(JSON.parse(line) as WorkerFrame, secrets)
   } catch {
     return { kind: 'fatal', error: 'worker emitted malformed frame' }
   }
@@ -515,18 +503,7 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
-/**
- * Native addons can fail either during module loading (stderr-only) or later
- * initialization (a structured worker frame). Keep bounded stderr in the
- * daemon diagnostic sink, but turn every user-facing failure into a stable
- * recovery instruction instead of exposing a checkout-specific binary path.
- */
-export function formatWorkerExitFailure(message: string, diagnostic: string): string {
-  const formatted = formatWorkerDiagnostic(diagnostic)
-  if (formatted !== diagnostic) return formatted
+/** How a worker ended, with what it wrote to stderr before it did. */
+function exitFailure(message: string, diagnostic: string): string {
   return diagnostic ? `${message}: ${diagnostic}` : message
-}
-
-function formatWorkerDiagnostic(diagnostic: string): string {
-  return formatNativeModuleAbiMismatch(diagnostic, { subject: 'worker' }) ?? diagnostic
 }

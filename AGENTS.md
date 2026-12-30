@@ -19,6 +19,7 @@ pnpm test:docker               # the Docker sandbox suite (needs Docker and debi
 pnpm test:e2e                  # browser tests of the built package (pnpm build first; needs Chrome)
 pnpm test:perf                 # the performance suite alone (BAZILION_PERF_REPORT=<file> for times)
 pnpm check:real [--list]       # each provider and paid tool once, with the real keys in your env
+pnpm eval:memory [--embed <provider:model>]  # how well memory search finds the right note
 pnpm after-publish <from> <to> # the releases npm serves: one updates itself to the other
 pnpm shrinkwrap [--fresh]      # the package tree the published package installs, written again
 pnpm site-pictures <dir>       # the website's product pictures (pnpm build first; needs cwebp)
@@ -44,7 +45,8 @@ There is no build step for development: `tsx` runs the TypeScript directly.
     `scheduler.ts`, auth, and one module or directory per feature (browser, MCP, Telegram, …).
   - `src/runtime/`: `pi/` (Pi session, event translation, tool adapter), `session/` (the system
     prompt), `providers/` (Pi model runtime), `auth/` (ChatGPT OAuth), `tools/`, `shell/` (host
-    and Docker bash, approval), `memory/` (qmd), `worker/` (the per-turn process and its IPC).
+    and Docker bash, approval), `memory/` (the search index of Team notes), `worker/` (the
+    per-turn process and its IPC).
 - `apps/cli`: the citty CLI (`src/index.ts`, `src/commands/`); its tsup build bundles the daemon,
   the worker and the web UI into the published `bazilion` package. The package carries
   `npm-shrinkwrap.json`, which npm installs it from (installs and updates alike): change a
@@ -158,6 +160,17 @@ Paths in this section are relative to `apps/daemon/`.
   `user_md_get` and `user_md_write` take a `part`, and a call without one means the shared
   part (the Team's notes where the shared one is left out), because the files of Agents in
   existing homes name none. A turn's host answers for the Agent's own Team only.
+- Team memory is searched in an index of Bazilion's own (`src/runtime/memory/`,
+  `src/lib/memory/service.ts`, `docs/schedules-and-messages.md`): one SQLite file in the home
+  (`node:sqlite`, FTS5), made from the notes, which stay the only truth, so nothing in it is
+  migrated: a file of another form is made again. The models are the providers' (`embeddings`
+  and `reranking` in `src/core/providers.ts`): Bazilion runs none in its own process, and
+  searching brings no model runtime and no native addon into the package, so keep both out of
+  it. A note's text goes to the provider whose model the owner named, and to no other: a
+  search without a usable model is by words, never by a model nobody chose. A vector is kept
+  by the hash of the text it is of and belongs to the model that made it: another model, or
+  the same name answered by another model, drops them all. What changes how notes are found
+  is measured with `pnpm eval:memory` before and after.
 - An Agent writes skills for itself (`skill_write`, `src/core/skills/write.ts`,
   `docs/skills.md`): one `SKILL.md` in the library all Agents share, scanned, recorded in
   `skill_meta` as its author's and attached to it alone, with nobody asked first. Only its
@@ -273,8 +286,7 @@ agents/<id>/        SOUL.md ROLE.md IDENTITY.md [BOOTSTRAP.md] sessions/ uploads
 chrome-extension/   Bazilion's extension for Chrome, and its connection.json
 teams/<slug>/       the Team workspace (or a symlink to a project)
 memory/<team>/      the Team's memory notes: never in its workspace, a project
-memory/.index.sqlite  the daemon's search index of every Team's notes (one qmd collection each)
-models/             the models memory search by meaning runs on, downloaded once (not in backups)
+memory/.search.sqlite  the daemon's search index of every Team's notes, made again from them
 results/<id>        saved results (`agent_results` records them); incoming/ holds deliveries
                     being copied, which a start removes
 profiles/<id>/  skills/<name>/  browsers/<agent-id>/
@@ -378,6 +390,16 @@ Daemon paths are again relative to `apps/daemon/`.
   whose environment holds the keys, so none is saved; each paid tool is called through its
   adapter; music and video only with `--only`. ChatGPT is never checked (its sign-in is in a
   home's database). Every line goes through `redact`; `scripts/real-check/plan.test.ts` tests it.
+- `pnpm eval:memory` (`scripts/memory-eval.ts`) measures memory search: a made-up home
+  (`scripts/memory-eval/notes/` and generated reports, minutes and logs) is searched with
+  questions whose right notes are known, each way of searching there is, and it prints how often
+  the right note is first, among the first three and among the ten shown, and how long a search
+  takes. By words runs anywhere; by meaning runs when `--embed` names a provider's embedding
+  model and reranked when `--rerank` names a reranker too, as the settings name them
+  (`provider:model`), reached as the environment says, and the made-up notes and questions are
+  sent to them. It fails nothing: run it before and after a change to how memory is searched,
+  and compare. A change to the notes, the questions or the models changes every number, so say
+  so with it.
 - `pnpm after-publish <from> <to> [checks.mjs]` (`scripts/after-publish.mjs`) is run once a
   release is on npm, on the packages npm serves; the registry is all it reaches outside this
   computer. npm says the new release has a shrinkwrap, and it passes the pack smoke test. The
@@ -387,10 +409,10 @@ Daemon paths are again relative to `apps/daemon/`.
   that stops, and the previous release opens the home again when the schema is the same.
   `checks.mjs` is what that one release says it does: written for it, and not kept here; its
   `before` export runs on the previous release before the update, for what the update carries over,
-  and its `prepare` export on the scratch home before the previous release first starts. From
-  0.94.0 on a home downloads its embedding model at its first start: `prepare` can put the model
-  in `models/` first, and without it the releases search memory by words, so that the registry
-  stays all the run reaches.
+  and its `prepare` export on the scratch home before the previous release first starts. 0.94.0
+  to 0.100.0 download an embedding model at a home's first start: `prepare` can put the model in
+  `models/` first, and without it a run from one of them searches memory by words, so that the
+  registry stays all the run reaches.
 
 ## Conventions
 
