@@ -28,7 +28,7 @@ found. Here memory is searched by meaning too, as qmd is made to.
 - **Folder descriptions** (qmd contexts): a line for a folder of notes (`decisions/`: what the
   Team decided), returned with each hit in it; set by Agents, in the web UI and the CLI.
 - **Part of a long note** (`memory_read` takes lines) and **front matter filters** (`status: open`).
-- **Its own release,** 0.94.0, a candidate before 1.0.
+- **Its own release,** 0.94.0, before 1.0.
 
 ## How it was settled
 
