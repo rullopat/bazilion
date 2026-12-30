@@ -120,36 +120,44 @@ with any editor too; search finds a change at its next look.
 
 ### How notes are found
 
-Setup → What Agents can do, **Memory search** says how (`BAZILION_MEMORY_SEARCH`):
+Bazilion keeps an index of every Team's notes in the home (`memory/.search.sqlite`), made from
+the notes and made again whenever it is gone. Setup → What Agents can do, **Memory search** says
+how it is searched (`BAZILION_MEMORY_SEARCH`):
 
 - **By their words** (`keywords`): the notes that hold every word of the search first, then those
   that hold some of them, the rarer words counting more. A word also finds longer words that
   start with it.
 - **By meaning** (`meaning`): also the notes that say it in other words ("the train leaves on
-  Friday" for "when do we travel"), found by an embedding model of about 330 MB.
-- **By meaning, reranked** (`reranked`): two more models (about 1.9 GB) widen the question with
-  other wordings and put what is found in order of how well it answers. Quick with a graphics
-  processor; on a computer without one a search can take many seconds.
+  Friday" for "when do we travel"), found by an embedding model.
+- **By meaning, reranked** (`reranked`): a reranker then reads what was found and puts first the
+  note that answers best. One more model to ask at every search.
 
-A home searches by meaning until you choose otherwise. Its model downloads by itself into
-`models/` in the home, once; **How notes are found now**, under the card, shows how far, and
-offers **Try again** when a download failed. Until it is there, notes are found by their words.
-The card also says whether this computer has a graphics processor the models can use (Apple's
-Metal, CUDA or Vulkan): with one it offers **Turn on reranking**; without one, reranking would
-take tens of seconds a search, and the card says so. Models a search no longer uses (the
-reranker's, once reranking is off) stay until you **Remove them**; choosing **By their words**
-removes every model. Whatever the search, "quotes" match a phrase and a word after `-` leaves out
-the notes that have it, and a note written a moment ago is found by its words before its meaning
-is embedded.
+The models are your providers': Bazilion runs none itself. Name them on the same page, as
+`provider:model`:
 
-The models run on this computer, and the notes never leave it. Under **Advanced**, the card can
-name a provider's embedding model instead (`BAZILION_MEMORY_EMBEDDINGS`, as `provider:model`):
-OpenAI or Mistral with the key saved for them, or Ollama, LM Studio or llama.cpp
-at their addresses (llama-server started with `--embeddings`), or multi-gufo's embedding model
-(`multi-gufo:embed`, as its settings say). The notes are then sent to it to
-be embedded, and the reranker and query expansion still run here. Another embedding model embeds
-every note again. Until it has, and while a provider does not answer, notes are found by their
-words: the card says why embedding failed, and the daemon's log why a search by meaning did.
+- **Embedding model** (`BAZILION_MEMORY_EMBEDDINGS`): of OpenAI, Google Gemini or Mistral with
+  the key saved for them (`openai:text-embedding-3-small`), or of LM Studio, Ollama, llama.cpp
+  (llama-server started with `--embeddings`) or multi-gufo at their addresses
+  (`ollama:embeddinggemma`, `multi-gufo:embed`).
+- **Reranker** (`BAZILION_MEMORY_RERANKER`): of multi-gufo (`multi-gufo:rerank`) or llama.cpp
+  (llama-server started with `--reranking`).
+
+A home searches by meaning until you choose otherwise, and by words until an embedding model
+is named: **How notes are found now**, under the settings, says what the chosen search still
+needs and offers the models your connected providers have for it. A note's text is sent to the
+embedding model's provider once, and what a search finds to the reranker's; with a local server
+both stay on this computer. Another embedding model embeds every note again. A note written a
+moment ago is found by its words until it is embedded, and so is every note while a provider
+does not answer: the card says why embedding failed and offers **Try again**
+(`bazilion memory embed`), the next search tries again by itself, and the daemon's log says why
+a search by meaning did. Whatever the search, "quotes" match a phrase and a word after `-`
+leaves out the notes that have it.
+
+Until 0.100.0 the models ran in Bazilion's own process, from files it downloaded into `models/`
+in the home. The first start of a later release removes them and the index they were for
+([upgrades](upgrades.md#the-database)). A home that searched by meaning with them finds notes
+by their words from then on, and **Attention** says so until you name a provider's embedding
+model or choose **By their words**.
 
 Each search hit says the line it was found on, with the lines around it from the note's text
 (never its front matter); an Agent reads on from there (`memory_read` with `from_line` and
@@ -171,9 +179,8 @@ bazilion memory search <team> "gate" --where status=open [--where tags=tools]
 bazilion memory folder set <team> recipes/ "Dishes we cooked and liked"
 bazilion memory folder list <team>
 bazilion memory folder remove <team> recipes/
-bazilion memory status         # how notes are found now, the models, and what this computer has
-bazilion memory download       # downloads again what failed
-bazilion memory remove-models  # removes the models not in use (asks first; --yes)
+bazilion memory status         # how notes are found now, the models, and what is still needed
+bazilion memory embed          # embeds the notes that wait, after a failure was put right
 ```
 
 `--where` with a field named twice matches either value; a list field (`tags`) matches when it

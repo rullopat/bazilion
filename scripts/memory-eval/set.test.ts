@@ -2,10 +2,10 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, describe, expect, test } from 'vitest'
-import { open, partAround } from './engines.ts'
+import { open } from './engines.ts'
 import { generatedNotes, HAPPENED, LOGGED, logOf, reportOf } from './generated.ts'
 import { KINDS, QUESTIONS, type Question } from './questions.ts'
-import { fuse, median, place, report, summarize, whereOf } from './score.ts'
+import { median, place, report, summarize, whereOf } from './score.ts'
 import { evalTeams, writeTeams } from './set.ts'
 
 const question = (notes: string[], kind: Question['kind'] = 'same words'): Question => ({
@@ -71,6 +71,17 @@ describe('the evaluation set', () => {
     const where = (which: string) => QUESTIONS.filter((each) => whereOf(each) === which).length
     expect(where('one of many alike')).toBeGreaterThanOrEqual(20)
     expect(where('a line of a long note')).toBeGreaterThanOrEqual(10)
+    // A question that one line answers names it, and its note holds it.
+    for (const each of QUESTIONS.filter((asked) => whereOf(asked) === 'a line of a long note')) {
+      const [key] = each.notes
+      const note = teams.find((team) => team.id === each.team)?.notes.find((one) => one.key === key)
+      const line = each.line
+      if (!line) throw new Error(`"${each.ask}" names no line`)
+      expect(
+        note?.text.split('\n').filter((one) => one.includes(line)),
+        each.ask,
+      ).toHaveLength(1)
+    }
   })
 })
 
@@ -108,32 +119,16 @@ describe('scoring', () => {
       },
     ])
     expect(judged).toContain('reranker: 1 of 1, and wrongly for 1 of the 2 others')
-  })
-
-  test('the part of a note around a line: a short note whole, of a long one a piece', () => {
-    expect(partAround('a\nb\nc', 2)).toBe('a\nb\nc')
-    const long = Array.from({ length: 2000 }, (_, at) => `line ${at + 1}`).join('\n')
-    const part = partAround(long, 1000)
-    expect(part).toHaveLength(3600)
-    expect(part).toContain('line 1000\n')
-    expect(partAround(long, 1).startsWith('line 1\n')).toBe(true)
-    expect(partAround(long, 2000).endsWith('line 2000')).toBe(true)
-  })
-
-  test('lists become one by the places a note has in them', () => {
-    // b is second in both lists, which beats being first in one of them alone.
-    expect(
-      fuse(
-        [
-          ['a', 'b', 'c'],
-          ['d', 'b'],
-        ],
-        [1, 1],
-      ),
-    ).toEqual(['b', 'a', 'd', 'c'])
-    // A list that counts double has the last word.
-    expect(fuse([['a'], ['d']], [2, 1])).toEqual(['a', 'd'])
-    expect(fuse([['a', 'b', 'c']], [1], 2)).toEqual(['a', 'b'])
+    // The line that answers, of the times its note was shown.
+    const lined = [{ ...question(['a.md']), line: 'the line' }, question(['b.md'])]
+    const other = { keys: ['b.md'], ms: 1 }
+    const shown = report(lined, [
+      { label: 'by words', found: [{ keys: ['a.md'], line: true, ms: 1 }, other] },
+      { label: 'by meaning', found: [{ keys: ['x.md'], ms: 1 }, other] },
+    ])
+    expect(shown).toContain('shown by the hit of its note (1 questions;')
+    expect(shown).toMatch(/by words +1 of 1\n/)
+    expect(shown).toMatch(/by meaning +0 of 0\n/)
   })
 })
 
@@ -156,7 +151,7 @@ describe('by words', () => {
       ]) {
         const asked = QUESTIONS.find((each) => each.ask === ask)
         if (!asked) throw new Error(`no question "${ask}"`)
-        expect(place(asked, (await index.search('words', asked)).keys), ask).toBe(1)
+        expect(place(asked, (await index.search(asked)).keys), ask).toBe(1)
       }
     } finally {
       await index.close()

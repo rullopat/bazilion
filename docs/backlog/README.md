@@ -49,9 +49,9 @@ BAZ-135 to BAZ-138). Working with other agents both ways through ACP, the Agent 
 drafted on 2026-12-18 (BAZ-146), and on 2026-12-23 its client side built on acpx, a ready-made
 ACP client (BAZ-149), and Agents of several Bazilions on one server working together through A2A,
 the Agent2Agent protocol (BAZ-150). Memory search on an index of Bazilion's own, with models from
-your providers in place of qmd's, was drafted on 2026-12-30 (BAZ-155), and with it what a
-conversation said earlier in the same search (BAZ-156). `pnpm eval:memory` measures any way of
-searching on a made-up home, and is what a new index has to match.
+your providers in place of qmd's, was drafted and built on 2026-12-30 (BAZ-155, 0.101.0), measured
+against qmd with `pnpm eval:memory`, which searches a made-up home every way there is. What a
+conversation said earlier, in the same search, is drafted with it (BAZ-156).
 
 | ID | Story | Release |
 | --- | --- | --- |
@@ -67,7 +67,6 @@ searching on a made-up home, and is what a new index has to match.
 | [BAZ-146](draft/BAZ-146-other-agents-through-acp.md) | Other agents through ACP, both ways | later |
 | [BAZ-149](draft/BAZ-149-other-agents-through-acpx.md) | Other agents through acpx, a ready-made ACP client | later |
 | [BAZ-150](draft/BAZ-150-agents-across-bazilions-through-a2a.md) | Agents across Bazilions through A2A | later |
-| [BAZ-155](draft/BAZ-155-memory-on-an-index-of-our-own.md) | Memory search on an index of Bazilion's own | later |
 | [BAZ-156](draft/BAZ-156-conversations-in-the-memory-search.md) | What a conversation said earlier, in the memory search | later |
 | [BAZ-109](draft/BAZ-109-more-than-one-person.md) | More than one person | later |
 | [BAZ-110](draft/BAZ-110-machines-phone-tablet.md) | Other machines; its phone and tablet part is BAZ-116 | later |
@@ -176,3 +175,4 @@ searching on a made-up home, and is what a new index has to match.
 | [BAZ-152](done/BAZ-152-role-and-agent-card.md) | An Agent's role in ROLE.md, and its card | 0.99.0 | [agent engine](../agent-engine.md), [upgrades](../upgrades.md) |
 | [BAZ-153](done/BAZ-153-setup-one-line-per-thing.md) | Setup with one line per thing, and models per ability | 0.99.4 | [models and providers](../models-and-providers.md), [apps](../mcp.md) |
 | [BAZ-154](done/BAZ-154-local-models-see-pictures.md) | Local models see pictures | 0.99.5 | [models and providers](../models-and-providers.md#pictures) |
+| [BAZ-155](done/BAZ-155-memory-on-an-index-of-our-own.md) | Memory search on an index of Bazilion's own | 0.101.0 | [memory](../schedules-and-messages.md#how-notes-are-found), [upgrades](../upgrades.md#the-database) |

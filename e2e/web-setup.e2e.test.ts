@@ -182,7 +182,7 @@ test('multi-gufo’s models are offered on the page of what they make, and its o
       'The server also lists 1 model that is not in Chat: qwen4-35b-1m. Choose models to add it.',
     )
     await pw(sheet).toContainText(
-      'Its other models are chosen elsewhere: qwen-image-2.1-turbo under Images; qwen3-tts-customvoice under Speech; qwen3-asr under Transcription; minimax-h3 under Video; yue2-3b under Music and sound; embeddinggemma-2 under Memory search. Bazilion does not use qwen3-tts-voicedesign, qwen3-reranker-0.6b.',
+      'Its other models are chosen elsewhere: qwen-image-2.1-turbo under Images; qwen3-tts-customvoice under Speech; qwen3-asr under Transcription; minimax-h3 under Video; yue2-3b under Music and sound; embeddinggemma-2 and qwen3-reranker-0.6b under Memory search. Bazilion does not use qwen3-tts-voicedesign.',
     )
 
     // Its chat model's own reasoning levels are the ones offered; the level a template already has
@@ -226,6 +226,89 @@ test('multi-gufo’s models are offered on the page of what they make, and its o
   } finally {
     // Removing it takes its models out of the settings that chose them.
     await instance.api('/api/config/providers/multi-gufo', { method: 'DELETE' })
+    await gufo.stop()
+  }
+})
+
+test('memory search says what it needs, and takes the models a connected provider has for it', async () => {
+  const gufo = await startGufo()
+  const session = await open()
+  const { page } = session
+  const shot = (name: string) =>
+    process.env.BAZILION_E2E_SHOTS
+      ? page.screenshot({
+          path: join(process.env.BAZILION_E2E_SHOTS, `${name}.png`),
+          fullPage: true,
+        })
+      : Promise.resolve()
+  try {
+    // A new home: by meaning is chosen, and nothing embeds yet.
+    await session.go('/config')
+    const line = page.getByRole('link', { name: /Memory search/ })
+    await pw(line).toContainText('By their words for now')
+    await line.click()
+    const found = page.getByRole('region', { name: 'How notes are found now' })
+    await pw(found).toContainText('Searching by meaning needs an embedding model')
+    await pw(found).toContainText(
+      'OpenAI, Google Gemini, Mistral, LM Studio, Ollama, llama.cpp and multi-gufo have one',
+    )
+    await pw(found.getByRole('button', { name: /^Use / })).toHaveCount(0)
+    await page.evaluate(ANIMATIONS_OVER)
+    expect(await accessibilityProblems(page, 'memory search without a model')).toEqual([])
+    await shot('memory-search-nothing')
+
+    // A provider whose listing says which of its models embed and rerank: they are offered.
+    await instance.api('/api/config/providers/multi-gufo/connect', {
+      method: 'POST',
+      body: { fields: { MULTI_GUFO_URL: gufo.url }, models: ['chat'], test: false },
+    })
+    await instance.api('/api/teams/launch/memory/trips/coast.md', {
+      method: 'PUT',
+      body: { content: '# The coast\n\nWe take the night train on Friday.' },
+    })
+    await session.go('/config?open=memory-search')
+    await found.getByRole('button', { name: 'Use multi-gufo:embeddinggemma-2' }).click()
+    await pw(found.getByText('By meaning', { exact: true }).first()).toBeVisible()
+    await pw(found).toContainText('multi-gufo:embeddinggemma-2')
+    await pw(found).not.toContainText('needs an embedding model')
+    await pw(found).not.toContainText('still to embed')
+    // The settings above show what the card stored, once.
+    const settings = page.getByRole('region', { name: 'Settings' })
+    await pw(settings).toHaveCount(1)
+    await pw(settings.getByLabel('Embedding model')).toHaveValue('multi-gufo:embeddinggemma-2')
+    await page.evaluate(ANIMATIONS_OVER)
+    await shot('memory-search-meaning')
+
+    // Reranking asks for one more model.
+    await settings.getByRole('radio', { name: /By meaning, reranked/ }).check()
+    await settings.getByRole('button', { name: 'Save' }).click()
+    await pw(found).toContainText('Reranking needs a reranker')
+    await pw(found).toContainText('By meaning for now')
+    await page.evaluate(ANIMATIONS_OVER)
+    expect(await accessibilityProblems(page, 'memory search without a reranker')).toEqual([])
+    await shot('memory-search-needs-reranker')
+    await found.getByRole('button', { name: 'Use multi-gufo:qwen3-reranker-0.6b' }).click()
+    await pw(found).toContainText('By meaning, reranked')
+    await pw(found).not.toContainText('Reranking needs a reranker')
+    await page.evaluate(ANIMATIONS_OVER)
+    expect(await accessibilityProblems(page, 'memory search reranked')).toEqual([])
+    await shot('memory-search-reranked')
+
+    // An Agent's search is the one the page says.
+    const hits = await instance.api<Array<{ key: string }>>(
+      '/api/teams/launch/memory/search?q=when%20do%20we%20travel',
+    )
+    expect(hits[0]?.key).toBe('trips/coast.md')
+    expect(gufo.received.some((request) => request.path === '/v1/rerank')).toBe(true)
+    expect(session.problems).toEqual([])
+  } finally {
+    // Removing it takes its models out of the settings that chose them.
+    await instance.api('/api/config/providers/multi-gufo', { method: 'DELETE' })
+    await instance.api('/api/config/fields', {
+      method: 'PUT',
+      body: { values: { BAZILION_MEMORY_SEARCH: '' } },
+    })
+    await instance.api('/api/teams/launch/memory/trips/coast.md', { method: 'DELETE' })
     await gufo.stop()
   }
 })

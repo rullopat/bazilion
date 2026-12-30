@@ -253,9 +253,10 @@ const SETTING: Partial<Record<ModelKind, string>> = {
   speech: 'BAZILION_SPEECH_MODEL',
   transcription: 'BAZILION_TRANSCRIPTION_MODEL',
   embeddings: 'BAZILION_MEMORY_EMBEDDINGS',
+  reranking: 'BAZILION_MEMORY_RERANKER',
 }
 
-/** The setting that takes a model: none for reranking, nor for a speech model without a named voice. */
+/** The setting that takes a model: none for a speech model without a named voice. */
 export function settingFor(model: SortedModel): string | undefined {
   if (!model.kind || (model.kind === 'speech' && !offeredFor(model, 'speech'))) return undefined
   return SETTING[model.kind]

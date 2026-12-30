@@ -3,33 +3,33 @@
 // written in `scripts/memory-eval/notes/` or made by `generated.ts`) with questions whose right
 // notes are known, in a scratch folder that is removed at the end.
 //
-// Three of the ways are the ones Setup offers; the others try what an index of Bazilion's own
-// could do with the same models (`engines.ts`), and such an index is measured here before it
-// replaces anything.
-//
-// By words runs anywhere. The ways that need models run when `--models <folder>` (or
-// BAZILION_TEST_MODELS) names a folder that holds them under the names a home's `models/` gives
-// them; nothing is downloaded.
+// By words runs anywhere. By meaning runs when `--embed` names a provider's embedding model, and
+// reranked when `--rerank` names a reranker too, each as the settings name it (`provider:model`).
+// The provider is reached as the environment says: its address and its key under their
+// settings' names (a local server at its usual address without any). The notes and the
+// questions are sent to it.
 
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import type { Paths } from '../apps/daemon/src/core/paths.ts'
-import { MODEL_ROLES, modelFile } from '../apps/daemon/src/lib/memory/models.ts'
+import { MEMORY_EMBEDDINGS, MEMORY_RERANKER } from '../apps/daemon/src/lib/memory/settings.ts'
 import { type Models, open, WAYS, type Way } from './memory-eval/engines.ts'
 import { QUESTIONS } from './memory-eval/questions.ts'
 import { type Found, type Run, report } from './memory-eval/score.ts'
 import { evalTeams, writeTeams } from './memory-eval/set.ts'
 
-const USAGE = `pnpm eval:memory [--models <folder>] [--only <way>[,<way>]] [--json <file>]
+const USAGE = `pnpm eval:memory [--embed <provider:model>] [--rerank <provider:model>]
+                 [--only <way>[,<way>]] [--json <file>]
 
-  --models <folder>  where the model files are, named as in a home's models/ folder
-                     (BAZILION_TEST_MODELS is read when this is not given)
-  --only <ways>      ${Object.keys(WAYS).join(', ')}
-  --json <file>      also write what every search showed for every question`
+  --embed <provider:model>   the embedding model to search by meaning with
+                             (${MEMORY_EMBEDDINGS} is read when this is not given)
+  --rerank <provider:model>  the reranker (${MEMORY_RERANKER} likewise)
+  --only <ways>              ${Object.keys(WAYS).join(', ')}
+  --json <file>              also write what every search showed for every question`
 
 interface Options {
-  models?: string
+  embed?: string
+  rerank?: string
   only?: Way[]
   json?: string
 }
@@ -43,11 +43,12 @@ function parse(argv: readonly string[]): Options {
       console.log(USAGE)
       process.exit(0)
     }
-    if (!value || !['--models', '--only', '--json'].includes(flag ?? '')) {
+    if (!value || !['--embed', '--rerank', '--only', '--json'].includes(flag ?? '')) {
       throw new Error(`${flag ?? ''}: not an option, or its value is missing\n\n${USAGE}`)
     }
     at += 1
-    if (flag === '--models') options.models = resolve(value)
+    if (flag === '--embed') options.embed = value
+    else if (flag === '--rerank') options.rerank = value
     else if (flag === '--json') options.json = resolve(value)
     else {
       const ways = value.split(',').map((each) => each.trim())
@@ -59,20 +60,14 @@ function parse(argv: readonly string[]): Options {
   return options
 }
 
-/** The model files that are in the folder. */
-function modelsIn(folder: string | undefined): Models {
-  if (!folder) return {}
-  const models: Models = {}
-  for (const role of MODEL_ROLES) {
-    const file = modelFile({ modelsDir: folder } as Paths, role)
-    if (existsSync(file)) models[role] = file
-  }
-  return models
-}
-
 async function main(): Promise<void> {
   const options = parse(process.argv.slice(2))
-  const models = modelsIn(options.models ?? process.env.BAZILION_TEST_MODELS)
+  const embeddings = options.embed ?? process.env[MEMORY_EMBEDDINGS]?.trim()
+  const reranking = options.rerank ?? process.env[MEMORY_RERANKER]?.trim()
+  const models: Models = {
+    ...(embeddings ? { embeddings } : {}),
+    ...(reranking ? { reranking } : {}),
+  }
   const teams = evalTeams()
   const notes = teams.reduce((sum, team) => sum + team.notes.length, 0)
   console.log(
@@ -86,9 +81,10 @@ async function main(): Promise<void> {
   try {
     const folders = writeTeams(join(root, 'notes'), teams)
     const ready = wanted.filter((way) => {
-      const missing = WAYS[way].needs.filter((role) => !models[role])
+      const missing = WAYS[way].needs.filter((kind) => !models[kind])
       if (missing.length > 0) {
-        console.log(`${WAYS[way].label}: left out, no model file for ${missing.join(', ')}.`)
+        const flags = missing.map((kind) => (kind === 'embeddings' ? '--embed' : '--rerank'))
+        console.log(`${WAYS[way].label}: left out, no model named with ${flags.join(' and ')}.`)
       }
       return missing.length === 0
     })
@@ -98,6 +94,7 @@ async function main(): Promise<void> {
     const embeds = ready.find((way) => WAYS[way].method !== 'keywords')
     if (embeds) {
       let pieces = 0
+      const started = performance.now()
       const index = await open({
         dbPath: dbPath(embeds),
         method: 'meaning',
@@ -108,11 +105,11 @@ async function main(): Promise<void> {
         },
       })
       await index.close()
-      console.log(`${pieces} pieces of notes embedded.`)
+      const seconds = ((performance.now() - started) / 1000).toFixed(1)
+      console.log(`${pieces} pieces of notes embedded by ${models.embeddings} in ${seconds} s.`)
     }
     for (const way of ready) {
-      // Each way opens the index anew, so that its first search loads its models, as a search
-      // does in a daemon that was idle.
+      // Each way opens the index anew: its first search is the first thing it asks its models.
       const index = await open({
         dbPath: dbPath(way),
         method: WAYS[way].method,
@@ -121,7 +118,7 @@ async function main(): Promise<void> {
       })
       try {
         const found: Found[] = []
-        for (const question of QUESTIONS) found.push(await index.search(way, question))
+        for (const question of QUESTIONS) found.push(await index.search(question))
         runs.push({ way, label: WAYS[way].label, found })
         console.log(`${WAYS[way].label}: ${found.length} questions searched.`)
       } finally {
@@ -146,6 +143,7 @@ async function main(): Promise<void> {
             notes: question.notes,
             shown: run.found[at]?.keys ?? [],
             ...(run.found[at]?.scores ? { scores: run.found[at]?.scores } : {}),
+            ...(run.found[at]?.line === undefined ? {} : { line: run.found[at]?.line }),
             ms: run.found[at]?.ms ?? 0,
           })),
         })),

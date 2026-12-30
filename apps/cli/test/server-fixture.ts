@@ -172,7 +172,7 @@ function resetHome(home: string): void {
   // Linux and macOS the daemon went on with the file it had open): it stays, the rest goes.
   mkdirSync(paths.memoryDir, { recursive: true })
   for (const entry of readdirSync(paths.memoryDir)) {
-    if (!entry.startsWith('.index.sqlite')) removeUnderTheDaemon(join(paths.memoryDir, entry))
+    if (!entry.startsWith('.search.sqlite')) removeUnderTheDaemon(join(paths.memoryDir, entry))
   }
   registerTeam(db, { id: 'default', name: 'Default' }, paths)
   db.close()

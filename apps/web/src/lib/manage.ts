@@ -333,6 +333,7 @@ export const ATTENTION_KINDS: Record<AttentionItem['kind'], string> = {
   agent_question: 'Questions',
   command_approval: 'Commands to approve',
   app_signed_out: 'Apps signed out',
+  memory_search_changed: 'Memory search',
   schedule_failure: 'Schedule failures',
   exchange_stopped: 'Exchanges stopped',
   queue_interrupted: 'Queues paused by a restart',

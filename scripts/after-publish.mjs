@@ -13,10 +13,10 @@
 // kept out of the repository: its default export is called with the running release, and its
 // `before` export, if it has one, with the previous release before it updates, for what the update
 // is to carry over (see `checks` below). Its `prepare` export, if it has one, is called with the
-// scratch home before the previous release first starts: from 0.94.0 on, a home downloads its
-// embedding model from Hugging Face at its first start, and `prepare` can put the model in the
-// home's `models/` first. Without it the releases search memory by words, as the browser tests'
-// do, so that the registry stays all this reaches outside this computer.
+// scratch home before the previous release first starts: 0.94.0 to 0.100.0 download an embedding
+// model from Hugging Face at a home's first start, and `prepare` can put the model in the home's
+// `models/` first. Without it a run from one of those releases searches memory by words, so that
+// the registry stays all this reaches outside this computer.
 //
 // Nothing here uses your Bazilion's ports or home: every call names its server and its home.
 
@@ -208,8 +208,18 @@ const webUrl = `http://127.0.0.1:${webPort}`
 /** Every dashboard started here, each the leader of its own process group. */
 const dashboards = []
 
-/** A dashboard of the release installed under `root`, and everything it has printed. */
-function startDashboard(root) {
+/** 0.94.0 to 0.100.0 download a model for memory search at a home's first start. */
+function downloadsAModel(version) {
+  const [major, minor] = version.split('.').map(Number)
+  return major === 0 && minor >= 94 && minor <= 100
+}
+
+/**
+ * A dashboard of the release installed under `root`, and everything it has printed. `byWords`
+ * has it search memory by words, whatever the home's setting: for a release that would download
+ * a model otherwise.
+ */
+function startDashboard(root, { byWords = false } = {}) {
   const child = spawn(
     binOf(root),
     ['dashboard', '--no-open', '--port', String(webPort), '--daemon-port', String(daemonPort)],
@@ -219,8 +229,7 @@ function startDashboard(root) {
         BAZILION_HOME: home,
         LMSTUDIO_URL: `http://127.0.0.1:${model.address().port}/v1`,
         BAZILION_SCHEDULER: 'off',
-        // No model to download unless the checks put one in the home (see the top).
-        ...(checks?.prepare ? {} : { BAZILION_MEMORY_SEARCH: 'keywords' }),
+        ...(byWords ? { BAZILION_MEMORY_SEARCH: 'keywords' } : {}),
       },
       stdio: ['ignore', 'pipe', 'pipe'],
       detached: true,
@@ -410,7 +419,8 @@ try {
   }
 
   step(`${from} as a dashboard on ports ${daemonPort} and ${webPort}, with a scratch home`)
-  running = startDashboard(prefix)
+  // No model to download unless the checks put one in the home (see the top).
+  running = startDashboard(prefix, { byWords: downloadsAModel(from) && !checks?.prepare })
   await until(`${from} answers`, answers, 90)
   await cli(prefix, 'provider', 'enable', 'lmstudio')
   await cli(prefix, 'provider', 'models', 'lmstudio', 'stand-in')
@@ -575,7 +585,9 @@ try {
   if (schemaAfter !== schemaBefore) {
     note(`not tried: ${from} refuses a home whose schema is ${schemaAfter}, as it should`)
   } else {
-    running = startDashboard(previous)
+    // A model the checks put in the home is gone by now: the releases after 0.100.0 remove
+    // the model files of the ones before them, and the previous one would download it again.
+    running = startDashboard(previous, { byWords: downloadsAModel(from) })
     await until(`${from} answers again`, answers, 90)
     const back = await turn(previous, 'back on the previous release')
     check(`${from} opens the home and the Agent answers a turn`, back.includes(REPLY), back)

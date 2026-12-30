@@ -149,6 +149,15 @@ gives every message the state its record shows: one unread is waiting, one read 
 a reply to it was sent, stopped when you stopped its exchange, and read otherwise. Every
 conversation from before stays one with you; the next request an Agent gets opens one of its own.
 
+0.101.0 searches memory in an index of its own, with models of your providers ([how notes are
+found](schedules-and-messages.md#how-notes-are-found)). When the daemon starts it removes from
+`memory/` the index of the releases before it, and from `models/` the model files they
+downloaded; the folder goes too, unless you keep something else in it. The notes stay as they
+are and are indexed again, and embedded again where the home names a provider's embedding
+model. A home that searched by meaning with the downloaded model finds notes by their words
+until you name a provider's embedding model: Attention says so, and Setup → What Agents can
+do, **Memory search**, says which providers have one.
+
 Copies in `upgrades/` stay until you delete them. Backups leave them out, and
 `bazilion uninstall` deletes them with the rest of the home.
 
@@ -173,5 +182,7 @@ memory, Team workspaces) are not touched. Going back before 0.67.0, the Agents k
 their `SOUL.md` alone; to have their old `AGENTS.md` and `TOOLS.md` again, copy them back from
 `upgrades/agent-files-<time>/`, with the `SOUL.md` kept there. Going back before 0.99.0, the
 Agents no longer read their `ROLE.md`: copy each `SOUL.md` back from `upgrades/role-files-<time>/`
-to have their roles and rules again. Going back before 0.70.0, the
+to have their roles and rules again. Going back before 0.101.0, the earlier release makes its
+memory index again, and downloads its model again (about 330 MB) when it searches by meaning.
+Going back before 0.70.0, the
 skills Agents wrote since stay in `skills/` as files the earlier release treats as imported.

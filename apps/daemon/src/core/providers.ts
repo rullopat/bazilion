@@ -48,10 +48,17 @@ export interface ProviderDef {
    */
   media?: boolean
   /**
-   * An OpenAI-compatible `POST /embeddings` that memory search by meaning can use instead of the
-   * model on this computer (BAZ-142): at `url`, or at a local server's own address.
+   * An OpenAI-compatible `POST /embeddings`, which memory search by meaning runs on (BAZ-155): at
+   * `url`, or at a local server's own address. `models` are the ones Setup offers, where the
+   * provider has no listing that says which of its models embed. `promptNames`: the server adds
+   * a model's own words for a question and for a note when a request names them.
    */
-  embeddings?: { url?: string }
+  embeddings?: { url?: string; models?: readonly string[]; promptNames?: boolean }
+  /**
+   * A `POST /rerank` (a question and texts in, a score for each out), which puts what memory
+   * search found in order: at a local server's own address.
+   */
+  reranking?: { url?: string }
   /**
    * The models that keep a conversation's start cached for an hour when a request asks, instead of
    * five minutes (`prompt-cache.ts`), by Pi's ids: `request` is the field that asks, where Pi has
@@ -119,6 +126,8 @@ function localServer(
     keyEnv: string
     local: { key: string; authHeader: boolean; window: LocalWindowSource }
     keyField: Omit<ServiceField, 'envVar' | 'kind'>
+    embeddings?: ProviderDef['embeddings']
+    reranking?: ProviderDef['reranking']
   },
 ): ProviderDef {
   return {
@@ -129,7 +138,8 @@ function localServer(
     endpoint: { env: provider.urlEnv, fallback: provider.url },
     local: provider.local,
     // Each serves an OpenAI-compatible /embeddings beside its chat (llama-server with --embeddings).
-    embeddings: {},
+    embeddings: provider.embeddings ?? {},
+    ...(provider.reranking ? { reranking: provider.reranking } : {}),
     fields: [
       { envVar: provider.urlEnv, kind: 'config', label: 'Address', placeholder: provider.url },
       { envVar: provider.keyEnv, kind: 'secret', advanced: true, ...provider.keyField },
@@ -154,7 +164,10 @@ export const PROVIDERS: readonly ProviderDef[] = [
       placeholder: 'sk-...',
     }),
     popular: true,
-    embeddings: { url: 'https://api.openai.com/v1' },
+    embeddings: {
+      url: 'https://api.openai.com/v1',
+      models: ['text-embedding-3-small', 'text-embedding-3-large'],
+    },
   },
   {
     id: 'anthropic',
@@ -181,8 +194,12 @@ export const PROVIDERS: readonly ProviderDef[] = [
       placeholder: 'AIza...',
     }),
     popular: true,
-    // No `embeddings`: the first vector of a reply of Gemini's OpenAI compatibility has no `index`
-    // (protobuf leaves out a zero), which qmd refuses.
+    // Gemini's OpenAI compatibility. The first vector of its reply has no `index` (protobuf
+    // leaves out a zero): vectors without one are taken in the order they come.
+    embeddings: {
+      url: 'https://generativelanguage.googleapis.com/v1beta/openai',
+      models: ['gemini-embedding-2', 'gemini-embedding-001'],
+    },
   },
   {
     id: 'google-vertex',
@@ -257,7 +274,7 @@ export const PROVIDERS: readonly ProviderDef[] = [
       hint: 'mistral.ai',
       modelsUrl: 'https://api.mistral.ai/v1',
     }),
-    embeddings: { url: 'https://api.mistral.ai/v1' },
+    embeddings: { url: 'https://api.mistral.ai/v1', models: ['mistral-embed'] },
   },
   apiKey('xai', 'xAI', 'XAI_API_KEY', { hint: 'Grok · x.ai', modelsUrl: 'https://api.x.ai/v1' }),
   apiKey('groq', 'Groq', 'GROQ_API_KEY', {
@@ -478,6 +495,8 @@ export const PROVIDERS: readonly ProviderDef[] = [
       description:
         'llama-server runs without auth by default. Set this only if you launched the server with the `--api-key KEY` flag.',
     },
+    // llama-server started with --reranking answers /v1/rerank.
+    reranking: {},
   }),
   // Many local models behind one llama-swap address (multi-gufo): its listing says what each
   // model makes, and each goes to the setting for it (`core/multi-gufo.ts`).
@@ -496,6 +515,10 @@ export const PROVIDERS: readonly ProviderDef[] = [
       description:
         'multi-gufo runs without a key by default. Set this only if its llama-swap configuration lists apiKeys.',
     },
+    // Its listing says which models embed and which rerank; an embedding model's own prompts
+    // are its server's to add (`prompt_name`).
+    embeddings: { promptNames: true },
+    reranking: {},
   }),
 ]
 

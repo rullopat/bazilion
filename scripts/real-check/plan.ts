@@ -40,11 +40,16 @@ export type CheckKind =
   | 'music'
   | 'video'
 
-/** An embedding model of each provider that has one for memory search, with its key. */
-export const EMBEDDING_MODELS: readonly (readonly [string, string])[] = [
-  ['openai', 'text-embedding-3-small'],
-  ['mistral', 'mistral-embed'],
-]
+/**
+ * An embedding model of each provider that has one for memory search and is reached with a key:
+ * the first the provider table offers for it.
+ */
+export const EMBEDDING_MODELS: readonly (readonly [string, string])[] = PROVIDERS.flatMap(
+  (provider) => {
+    const [model] = provider.embeddings?.models ?? []
+    return model && !provider.local ? [[provider.id, model] as const] : []
+  },
+)
 
 /** These cost far more per call: they run only when `--only` names their kind or id. */
 const COSTLY: ReadonlySet<CheckKind> = new Set(['music', 'video'])
@@ -345,7 +350,7 @@ function toolChecks(env: Env, options: Options): Check[] {
     Boolean(providerKey('xai', env)),
     noKey('xai'),
   )
-  // Memory search by meaning with a provider's embedding model (BAZ-142), as qmd calls it.
+  // Memory search by meaning with a provider's embedding model, as the memory index asks it.
   for (const [provider, model] of EMBEDDING_MODELS) {
     tool(
       {

@@ -1,39 +1,58 @@
-// The daemon's memory: the home's index (runtime/memory/qmd.ts), open while the daemon runs, with
-// the search method and models the settings and the downloaded files give. A change to either
-// opens it again. What a turn's tools, the web UI and the CLI read and write of a Team's memory
-// comes through here, and the notes written are embedded in the background.
+// The daemon's memory: the home's index (runtime/memory/memory-index.ts), open while the daemon
+// runs, with the search the settings choose and the provider's models they name. A change to
+// either opens it again. What a turn's tools, the web UI and the CLI read and write of a Team's
+// memory comes through here, and the notes written are embedded in the background.
 
-import { existsSync, rmSync } from 'node:fs'
+import { existsSync, readdirSync, rmdirSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import type {
   MemoryFolder,
+  MemoryModelNeed,
   MemorySearchMethod,
   MemorySearchStatus,
   Team,
 } from '@bazilion/api-types'
 import type { BazilionDb } from '../../core/db/client.ts'
 import { DomainError } from '../../core/errors.ts'
+import { gufoServer, MULTI_GUFO } from '../../core/multi-gufo.ts'
 import type { Paths } from '../../core/paths.ts'
+import { isProviderConfigured, PROVIDERS } from '../../core/providers.ts'
+import { MEMORY_MODELS_GONE_KEY, openConfig } from '../../core/repos/config.ts'
 import * as memoryFolderRepo from '../../core/repos/memoryFolders.ts'
+import * as providerStateRepo from '../../core/repos/providerState.ts'
 import * as teamRepo from '../../core/repos/teams.ts'
 import {
+  EARLIER_INDEX_FILES,
+  EARLIER_TEAM_INDEX,
   folderPath,
   HOME_INDEX_FILENAME,
-  INDEX_FILENAME,
   type MemoryIndex,
   MemoryIndexClosedError,
   type MemoryTeam,
   openMemoryIndex,
-} from '../../runtime/memory/qmd.ts'
+} from '../../runtime/memory/memory-index.ts'
+import { providerEmbedder, providerReranker } from '../../runtime/memory/models.ts'
 import type { MemoryBackend } from '../../runtime/memory/types.ts'
-import { modelStates, neededModels, removeUnusedModels, syncModels } from './models.ts'
+import { gufoListing } from '../multi-gufo.ts'
 import {
-  chosenMethod,
-  type IndexSettings,
-  indexSettings,
-  namedEmbeddings,
+  mergedEnv,
+  modelHeaders,
+  type NamedModel,
+  type SearchSettings,
+  searchSettings,
   settingsKey,
 } from './settings.ts'
+
+/**
+ * The model files 0.94.0 to 0.100.0 downloaded into `models/` in the home and ran in Bazilion's
+ * own process, with what each gave the search; the third widened a question before a reranked
+ * search. A file on its way had `.part` after its name.
+ */
+const EARLIER_MODELS: Readonly<Record<string, MemoryModelNeed['kind'] | undefined>> = {
+  'embeddinggemma-300M-Q8_0.gguf': 'embeddings',
+  'qwen3-reranker-0.6b-q8_0.gguf': 'reranking',
+  'qmd-query-expansion-1.7B-q4_k_m.gguf': undefined,
+}
 
 interface Open {
   index: MemoryIndex
@@ -60,11 +79,19 @@ function memoryTeam(db: BazilionDb, team: Pick<Team, 'id' | 'memoryPath'>): Memo
   }
 }
 
+/** A provider's model as the index asks it: with the key the provider has at that moment. */
+const endpoint = (db: BazilionDb, model: NamedModel) => ({
+  name: model.name,
+  url: model.url,
+  model: model.model,
+  headers: () => modelHeaders(db, model),
+})
+
 /** The index as the settings want it now, opened again when they changed. */
 function index(db: BazilionDb, paths: Paths): Promise<MemoryIndex> {
   const next = turn.then(async () => {
     if (closedHomes.has(db)) throw new DomainError(409, 'Bazilion is stopping')
-    const settings: IndexSettings = indexSettings(db, paths)
+    const settings: SearchSettings = searchSettings(db)
     const dbPath = join(paths.memoryDir, HOME_INDEX_FILENAME)
     const key = `${dbPath}\n${settingsKey(settings)}`
     if (open?.key === key) return open.index
@@ -74,17 +101,29 @@ function index(db: BazilionDb, paths: Paths): Promise<MemoryIndex> {
     await previous?.index.close().catch((error: Error) => {
       console.warn(`memory: closing the index failed: ${error.message}`)
     })
+    const { embeddings, reranker } = settings
+    // The owner has chosen what the search runs on: an update's notice has been answered.
+    if (settings.missing.length === 0) openConfig(db).remove(MEMORY_MODELS_GONE_KEY)
     open = {
       key,
       index: openMemoryIndex({
         dbPath,
         teams: teamRepo.list(db, paths).map((team) => memoryTeam(db, team)),
         method: settings.method,
-        ...(settings.models ? { models: settings.models } : {}),
+        ...(embeddings
+          ? {
+              embedder: providerEmbedder({
+                ...endpoint(db, embeddings),
+                promptNames: embeddings.provider.embeddings?.promptNames ?? false,
+              }),
+            }
+          : {}),
+        ...(reranker ? { reranker: providerReranker(endpoint(db, reranker)) } : {}),
         onMeaningFailed: (error) =>
           console.warn(
-            `memory: a search by meaning failed; notes were found by their words: ${error.message}`,
+            `memory: a search by meaning failed; notes were found by their words, or left in the order they had: ${error.message}`,
           ),
+        onWaiting: () => embedLater(db, paths),
       }),
     }
     return open.index
@@ -117,8 +156,8 @@ let embedAgain = false
 let embedError: string | undefined
 
 /**
- * Embeds what was written, in the background and one run at a time: a write during a run asks for
- * one more after it.
+ * Embeds what waits for it, in the background and one run at a time: asked during a run, one
+ * more follows it. The index asks whenever it finds notes changed or vectors gone.
  */
 export function embedLater(db: BazilionDb, paths: Paths): void {
   if (embedding) {
@@ -143,9 +182,9 @@ export function embedLater(db: BazilionDb, paths: Paths): void {
   })
 }
 
-/** The search notes get now: by keywords until the chosen one's models are here. */
-export function memorySearchInUse(db: BazilionDb, paths: Paths): MemorySearchMethod {
-  return indexSettings(db, paths).method
+/** The search notes get now: the chosen one once the models it needs are named. */
+export function memorySearchInUse(db: BazilionDb): MemorySearchMethod {
+  return searchSettings(db).method
 }
 
 /** One Team's memory, for its Agents' tools, the web UI and the CLI. */
@@ -158,21 +197,20 @@ export function teamMemory(
     withIndex(db, paths, (current) => work(current.team(memoryTeam(db, team))))
   return {
     get method() {
-      return memorySearchInUse(db, paths)
+      return memorySearchInUse(db)
     },
     init: () => backend((memory) => memory.init()),
     read: (key) => backend((memory) => memory.read(key)),
-    async write(key, content) {
-      const entry = await backend((memory) => memory.write(key, content))
-      embedLater(db, paths)
-      return entry
+    write: (key, content) => backend((memory) => memory.write(key, content)),
+    async search(query, opts) {
+      const hits = await backend((memory) => memory.search(query, opts))
+      // An embedding run that failed is tried again when the notes are next searched: no clock
+      // asks a provider that may still be away.
+      if (embedError) embedLater(db, paths)
+      return hits
     },
-    search: (query, opts) => backend((memory) => memory.search(query, opts)),
     list: () => backend((memory) => memory.list()),
-    async remove(key) {
-      await backend((memory) => memory.remove(key))
-      embedLater(db, paths)
-    },
+    remove: (key) => backend((memory) => memory.remove(key)),
     folders: async (): Promise<MemoryFolder[]> => memoryFolderRepo.list(db, team.id),
     async describeFolder(folder, description) {
       const path = folderPath(folder)
@@ -194,80 +232,152 @@ export async function forgetTeamMemory(
 }
 
 /**
- * After the search settings changed, or a model came: the models the chosen search needs are
- * downloaded, and the notes embedded with what is there now (the index opens again on its next
- * use). The others stay until the owner removes them, or chooses By their words.
+ * After the search settings changed: the index opens again for them, and the notes are embedded
+ * with the model named now.
  */
 export function memorySettingsChanged(db: BazilionDb, paths: Paths): void {
-  const chosen = chosenMethod(db)
-  const remote = namedEmbeddings(db)?.remote
-  syncModels(paths, neededModels(chosen, Boolean(remote)), () => embedLater(db, paths), {
-    removeOthers: chosen === 'keywords',
-  })
   embedLater(db, paths)
 }
 
-/** The model files the search does not use now go (Setup's Remove them). */
-export async function removeUnusedMemoryModels(
+/**
+ * The owner asks for the notes that wait to be embedded now (after a run failed and what made
+ * it fail was put right): the run starts, and what the search is like at that moment is said.
+ */
+export async function embedWaitingNotes(
   db: BazilionDb,
   paths: Paths,
+  signal?: AbortSignal,
 ): Promise<MemorySearchStatus> {
-  removeUnusedModels(paths)
-  return memorySearchStatus(db, paths)
+  // What the last run said is of that run: this one says its own when it ends.
+  embedError = undefined
+  embedLater(db, paths)
+  return memorySearchStatus(db, paths, signal)
+}
+
+/**
+ * What an update took from this home's search and the owner has not replaced yet: the models
+ * the chosen search still misses, and when they went. Nothing for a home that never ran them.
+ */
+export function modelsGone(db: BazilionDb): { at: number; missing: MemoryModelNeed[] } | undefined {
+  const at = Number(openConfig(db).get(MEMORY_MODELS_GONE_KEY))
+  if (!Number.isFinite(at) || at <= 0) return undefined
+  const { missing } = searchSettings(db)
+  return missing.length > 0 ? { at, missing } : undefined
+}
+
+/**
+ * The models the connected providers have for the search, as the settings name them: those the
+ * provider table gives a provider with a key, and those multi-gufo's listing marks. A local
+ * server that does not say which of its models embed offers none here: its model is named by
+ * hand.
+ */
+async function offeredModels(
+  db: BazilionDb,
+  signal: AbortSignal | undefined,
+): Promise<MemorySearchStatus['offered']> {
+  const env = mergedEnv(db)
+  const connected = providerStateRepo.listEnabled(db)
+  const embeddings: string[] = []
+  const rerankers: string[] = []
+  for (const provider of PROVIDERS) {
+    if (!connected.has(provider.id) || !isProviderConfigured(provider.id, env)) continue
+    for (const model of provider.embeddings?.models ?? []) {
+      embeddings.push(`${provider.id}:${model}`)
+    }
+  }
+  if (connected.has(MULTI_GUFO)) {
+    try {
+      for (const model of await gufoListing(gufoServer(env), signal ? { signal } : {})) {
+        if (model.kind === 'embeddings') embeddings.push(`${MULTI_GUFO}:${model.id}`)
+        if (model.kind === 'reranking') rerankers.push(`${MULTI_GUFO}:${model.id}`)
+      }
+    } catch {
+      // The server does not answer now: nothing of it is offered.
+    }
+  }
+  return { embeddings, rerankers }
 }
 
 /** Setup's view of memory search: what is chosen, what is in use, and what that waits for. */
 export async function memorySearchStatus(
   db: BazilionDb,
   paths: Paths,
+  signal?: AbortSignal,
 ): Promise<MemorySearchStatus> {
   const { method, notes, waiting } = await withIndex(db, paths, async (current) => ({
     method: current.method,
     ...(await current.status()),
   }))
-  const remote = namedEmbeddings(db)?.remote
-  const chosen = chosenMethod(db)
+  const settings = searchSettings(db)
   return {
-    chosen,
+    chosen: settings.chosen,
     inUse: method,
-    // What decides whether reranking fits: asked only of a search by meaning.
-    ...(chosen === 'keywords' ? {} : { graphicsProcessor: await graphicsProcessor(db, paths) }),
-    ...(remote ? { embeddings: remote.name } : {}),
-    models: modelStates(paths),
+    ...(settings.embeddings ? { embeddings: settings.embeddings.name } : {}),
+    ...(settings.reranker ? { reranker: settings.reranker.name } : {}),
+    missing: settings.missing,
+    // Asked of the providers only while a model is still to choose.
+    offered:
+      settings.missing.length > 0
+        ? await offeredModels(db, signal)
+        : { embeddings: [], rerankers: [] },
+    providers: {
+      embeddings: PROVIDERS.filter((provider) => provider.embeddings).map(
+        (provider) => provider.displayName,
+      ),
+      rerankers: PROVIDERS.filter((provider) => provider.reranking).map(
+        (provider) => provider.displayName,
+      ),
+    },
     notes,
     waiting,
     ...(embedError ? { error: embedError } : {}),
   }
 }
 
-/** What qmd found on this computer, asked once: a graphics processor makes reranking quick. */
-let found: Promise<string | false> | undefined
-
 /**
- * The graphics processor qmd can run the models on (`metal`, `cuda`, `vulkan`), or none. Asked
- * when Setup or the CLI first wants it, not at the daemon's start: the asking loads qmd's native
- * runtime.
+ * What earlier releases kept for the search and this one has no use for goes: each Team's own
+ * index from before 0.94.0, the index of the home with its lock (0.94.0 to 0.100.0), and the
+ * model files that ran in Bazilion's own process. A home whose search loses something by that
+ * (a model it had whole, which the chosen search needs and no setting names) is told so in
+ * Attention until its owner has chosen a provider's model, or a search without one.
  */
-function graphicsProcessor(db: BazilionDb, paths: Paths): Promise<string | false> {
-  found ??= withIndex(db, paths, (current) => current.gpu()).catch((error: Error) => {
-    console.log(`memory: no graphics processor found for the models: ${error.message}`)
-    return false as const
-  })
-  return found
+function leaveEarlierSearch(db: BazilionDb, paths: Paths): void {
+  for (const team of teamRepo.list(db, paths)) {
+    for (const suffix of ['', '-shm', '-wal', '-journal']) {
+      rmSync(join(team.memoryPath, `${EARLIER_TEAM_INDEX}${suffix}`), { force: true })
+    }
+  }
+  if (existsSync(paths.memoryDir)) {
+    for (const name of readdirSync(paths.memoryDir)) {
+      if (EARLIER_INDEX_FILES.test(name)) {
+        rmSync(join(paths.memoryDir, name), { recursive: true, force: true })
+      }
+    }
+  }
+  if (!existsSync(paths.modelsDir)) return
+  const had = new Set<MemoryModelNeed['kind']>()
+  for (const name of readdirSync(paths.modelsDir)) {
+    const whole = Object.hasOwn(EARLIER_MODELS, name)
+    const onItsWay =
+      name.endsWith('.part') && Object.hasOwn(EARLIER_MODELS, name.slice(0, -'.part'.length))
+    if (!whole && !onItsWay) continue
+    const gave = whole ? EARLIER_MODELS[name] : undefined
+    if (gave) had.add(gave)
+    rmSync(join(paths.modelsDir, name), { force: true })
+  }
+  // The folder goes with them, unless something else was put in it.
+  if (readdirSync(paths.modelsDir).length === 0) rmdirSync(paths.modelsDir)
+  if (searchSettings(db).missing.some((need) => had.has(need.kind))) {
+    openConfig(db).set(MEMORY_MODELS_GONE_KEY, String(Date.now()))
+  }
 }
 
 /**
- * At the daemon's start: each Team's own index from before 0.94.0 is removed (the home's one
- * replaces it), every Team is indexed, the models the chosen search needs start downloading, and
- * what waits to be embedded is.
+ * At the daemon's start: what earlier releases kept for the search goes, every Team is indexed,
+ * and what waits to be embedded is.
  */
 export async function startMemory(db: BazilionDb, paths: Paths): Promise<void> {
-  for (const team of teamRepo.list(db, paths)) {
-    for (const suffix of ['', '-shm', '-wal', '-journal']) {
-      const file = join(team.memoryPath, `${INDEX_FILENAME}${suffix}`)
-      if (existsSync(file)) rmSync(file, { force: true })
-    }
-  }
+  leaveEarlierSearch(db, paths)
   for (const team of teamRepo.list(db, paths)) {
     try {
       await teamMemory(db, paths, team).init()
@@ -275,7 +385,7 @@ export async function startMemory(db: BazilionDb, paths: Paths): Promise<void> {
       console.log(`memory: Team ${team.id} could not be indexed: ${(error as Error).message}`)
     }
   }
-  memorySettingsChanged(db, paths)
+  embedLater(db, paths)
 }
 
 /** At the daemon's stop: the home's index closes, and nothing opens it again. */

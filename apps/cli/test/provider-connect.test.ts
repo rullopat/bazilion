@@ -191,7 +191,14 @@ test('multi-gufo connects with its `chat` model, and says which setting takes ea
     expect(shown.stdout).toMatch(
       /## other models\n\s+qwen-image-2.1-turbo\s+images\s+bazilion config set BAZILION_IMAGE_MODEL multi-gufo:qwen-image-2.1-turbo\n/,
     )
-    expect(shown.stdout).toMatch(/\s+qwen3-reranker-0.6b\s+reranking\s+\(not used by Bazilion\)/)
+    // The models memory search runs on have their settings too; one Bazilion has no use for says so.
+    expect(shown.stdout).toMatch(
+      /\n\s+embeddinggemma-2\s+memory search by meaning\s+bazilion config set BAZILION_MEMORY_EMBEDDINGS multi-gufo:embeddinggemma-2\n/,
+    )
+    expect(shown.stdout).toMatch(
+      /\n\s+qwen3-reranker-0.6b\s+memory search, reranked\s+bazilion config set BAZILION_MEMORY_RERANKER multi-gufo:qwen3-reranker-0.6b\n/,
+    )
+    expect(shown.stdout).toMatch(/\n\s+qwen3-tts-voicedesign\s+speech\s+\(not used by Bazilion\)/)
     const chosen = await server.cli(['config', 'set', 'BAZILION_SPEECH_MODEL', 'multi-gufo:speech'])
     expect(chosen.exitCode).toBe(0)
     const fields = await server.cli(['config', 'list'])

@@ -200,7 +200,8 @@ its page says what it serves.
 ## A multi-gufo server
 
 [multi-gufo](https://github.com/rullopat/multi-gufo) runs Gufo's models behind llama-swap, at one
-address: chat, pictures, speech, transcription, video, music and sound, and embeddings. Connect it
+address: chat, pictures, speech, transcription, video, music and sound, embeddings and
+reranking. Connect it
 under **Accounts and apps** (or **On this computer**), at `http://127.0.0.1:9931/v1` unless you
 moved it (`MULTI_GUFO_URL`); it needs a key only when its llama-swap configuration asks for one
 (`MULTI_GUFO_API_KEY`). To have a model of every kind, set it up with `multi-gufo pull extended &&
@@ -213,7 +214,9 @@ Its listing says what each model makes, and Bazilion goes by that, never by a mo
 - **Images, Video, Music and sound, Speech, Transcription** each offer the models it lists for that
   ability, as `multi-gufo:<model>`, asked when the page opens. A speech model is offered when
   it names its voices; one that makes a voice from words or a recording is not used yet.
-- **Memory search by meaning** can use its embedding model (`multi-gufo:embed`).
+- **Memory search** can run on its embedding model and its reranker (`multi-gufo:embed`,
+  `multi-gufo:rerank`): its page offers them, and the server adds the embedding model's own
+  words for a question and for a note.
 
 From multi-gufo 0.4.1 each model has its own name (`qwen4-35b`), and what it is for is another
 name the server gives it (`chat`, `image`, `video`). Both can be chosen, and the pages say
@@ -229,9 +232,8 @@ conversation you expect to be very long; the plain one is compacted near its win
 other. A turn reads the window from the listing, so it knows it before the model is loaded.
 
 Its page, after **Refresh**, and `bazilion provider models multi-gufo` say where each
-of its other models is chosen, and which ones Bazilion does not use (reranking, a speech model
-without named voices). Its safety checks and frame upscalers are
-not listed.
+of its other models is chosen, and which ones Bazilion does not use (a speech model without
+named voices). Its safety checks and frame upscalers are not listed.
 
 ```sh
 bazilion provider connect multi-gufo

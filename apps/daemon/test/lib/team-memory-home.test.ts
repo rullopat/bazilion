@@ -11,28 +11,43 @@ import {
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, beforeEach, expect, test } from 'vitest'
-import { openConfig } from '../../src/core/repos/config.ts'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { MEMORY_MODELS_GONE_KEY, openConfig } from '../../src/core/repos/config.ts'
 import { SERVICES } from '../../src/core/services.ts'
 import { registerTeam } from '../../src/core/team/register.ts'
+import { waitingAttention } from '../../src/lib/attention-waiting.ts'
 import {
   closeMemory,
   memorySearchStatus,
   startMemory,
   teamMemory,
 } from '../../src/lib/memory/service.ts'
-import { chosenMethod, MEMORY_SEARCH } from '../../src/lib/memory/settings.ts'
+import {
+  chosenMethod,
+  MEMORY_EMBEDDINGS,
+  MEMORY_RERANKER,
+  MEMORY_SEARCH,
+} from '../../src/lib/memory/settings.ts'
 import { moveTeamMemoriesHome, moveTeamMemory } from '../../src/lib/team-memory-home.ts'
 import { makeTestEnv, type TestEnv } from '../core/helpers.ts'
 
 let env: TestEnv
+vi.mock('../../src/lib/ctx.ts', () => ({
+  getCtx: () => ({ db: env.db, paths: env.paths, authToken: 'test-only' }),
+}))
+
 const projects: string[] = []
 beforeEach(() => {
   env = makeTestEnv()
+  // Whatever this computer's environment says of memory search, a test's home is a new one.
+  for (const name of [MEMORY_SEARCH, MEMORY_EMBEDDINGS, MEMORY_RERANKER, 'OPENAI_API_KEY']) {
+    vi.stubEnv(name, undefined)
+  }
 })
 afterEach(async () => {
   await closeMemory(env.db)
   env.cleanup()
+  vi.unstubAllEnvs()
   for (const project of projects.splice(0)) rmSync(project, { recursive: true, force: true })
 })
 
@@ -207,9 +222,154 @@ test("a start indexes every Team's memory in the home's index, and removes the i
   for (const file of old) writeFileSync(file, 'an index')
   await startMemory(env.db, env.paths)
   for (const file of old) expect(existsSync(file)).toBe(false)
-  expect(existsSync(join(env.paths.memoryDir, '.index.sqlite'))).toBe(true)
+  expect(existsSync(join(env.paths.memoryDir, '.search.sqlite'))).toBe(true)
   const memory = teamMemory(env.db, env.paths, team)
   expect((await memory.search('plans')).map((hit) => hit.key)).toEqual(['decisions/pricing.md'])
+})
+
+/** What 0.94.0 to 0.100.0 kept for the search: an index of the home, its lock, and the models. */
+function searchOfBefore(models: string[]) {
+  mkdirSync(env.paths.memoryDir, { recursive: true })
+  for (const name of ['.index.sqlite', '.index.sqlite-shm', '.index.sqlite-wal'])
+    writeFileSync(join(env.paths.memoryDir, name), 'an index')
+  mkdirSync(join(env.paths.memoryDir, '.qmd-embed.lock.sqlite'))
+  mkdirSync(env.paths.modelsDir, { recursive: true })
+  for (const name of models) writeFileSync(join(env.paths.modelsDir, name), 'a model')
+}
+
+const memoryNotices = () =>
+  waitingAttention(env.db).filter((item) => item.kind === 'memory_search_changed')
+
+test('an update takes the index and the models of the releases before, and nothing else', async () => {
+  const { team } = teamOfBefore('updated')
+  moveTeamMemoriesHome(env.db, env.paths)
+  searchOfBefore([
+    'embeddinggemma-300M-Q8_0.gguf',
+    'qwen3-reranker-0.6b-q8_0.gguf',
+    // A download a stop cut short.
+    'qmd-query-expansion-1.7B-q4_k_m.gguf.part',
+  ])
+  writeFileSync(join(env.paths.home, 'marker.txt'), "the owner's own\n")
+  const before = files(team.memoryPath)
+  await startMemory(env.db, env.paths)
+  // The new index (with what SQLite keeps beside it) and the Teams' notes: nothing of before.
+  expect(
+    readdirSync(env.paths.memoryDir)
+      .filter((name) => !name.startsWith('.search.sqlite'))
+      .sort(),
+  ).toEqual(['test-team', 'updated'])
+  expect(existsSync(join(env.paths.memoryDir, '.search.sqlite'))).toBe(true)
+  expect(existsSync(env.paths.modelsDir)).toBe(false)
+  expect(files(team.memoryPath)).toEqual(before)
+  expect(readFileSync(join(env.paths.home, 'marker.txt'), 'utf8')).toBe("the owner's own\n")
+  // The notes are found again.
+  const memory = teamMemory(env.db, env.paths, team)
+  expect((await memory.search('Friday')).map((hit) => hit.key)).toEqual(['dashboard.md'])
+})
+
+test('a file the owner put beside the models stays, with its folder', async () => {
+  searchOfBefore(['embeddinggemma-300M-Q8_0.gguf', 'my-own.gguf', 'toString'])
+  await startMemory(env.db, env.paths)
+  expect(readdirSync(env.paths.modelsDir).sort()).toEqual(['my-own.gguf', 'toString'])
+})
+
+test('a home that searched by meaning is told its search changed, until a model is chosen', async () => {
+  searchOfBefore(['embeddinggemma-300M-Q8_0.gguf'])
+  await startMemory(env.db, env.paths)
+  const status = await memorySearchStatus(env.db, env.paths)
+  expect(status).toMatchObject({
+    chosen: 'meaning',
+    inUse: 'keywords',
+    missing: [{ kind: 'embeddings', why: 'an embedding model is not chosen' }],
+  })
+  expect(memoryNotices()).toMatchObject([
+    {
+      key: 'memory_search_changed',
+      severity: 'warning',
+      title: 'Agents find notes by their words now',
+      href: '/config?open=memory-search',
+      acknowledgeable: false,
+    },
+  ])
+  // It is kept with the home's settings, so a later start says it still.
+  await closeMemory(env.db)
+  expect(Number(openConfig(env.db).get(MEMORY_MODELS_GONE_KEY))).toBeGreaterThan(0)
+  expect(memoryNotices()).toHaveLength(1)
+})
+
+test('the notice ends when the owner names a model, and does not come back without one', async () => {
+  searchOfBefore(['embeddinggemma-300M-Q8_0.gguf'])
+  await startMemory(env.db, env.paths)
+  expect(memoryNotices()).toHaveLength(1)
+  // A local server needs no key: its model is one the search can use.
+  openConfig(env.db).set(MEMORY_EMBEDDINGS, 'ollama:nomic-embed-text')
+  expect(memoryNotices()).toEqual([])
+  expect((await memorySearchStatus(env.db, env.paths)).missing).toEqual([])
+  // The setting cleared again is a choice of this release, not what the update did.
+  openConfig(env.db).remove(MEMORY_EMBEDDINGS)
+  expect((await memorySearchStatus(env.db, env.paths)).missing).toHaveLength(1)
+  expect(memoryNotices()).toEqual([])
+})
+
+test('the notice ends when the owner chooses to find notes by their words', async () => {
+  searchOfBefore(['embeddinggemma-300M-Q8_0.gguf'])
+  await startMemory(env.db, env.paths)
+  openConfig(env.db).set(MEMORY_SEARCH, 'keywords')
+  expect(memoryNotices()).toEqual([])
+  expect(await memorySearchStatus(env.db, env.paths)).toMatchObject({
+    chosen: 'keywords',
+    inUse: 'keywords',
+    missing: [],
+  })
+})
+
+test("a home that reranked with a provider's embedding model is told it is not reranked now", async () => {
+  searchOfBefore(['qwen3-reranker-0.6b-q8_0.gguf', 'qmd-query-expansion-1.7B-q4_k_m.gguf'])
+  openConfig(env.db).set(MEMORY_SEARCH, 'reranked')
+  openConfig(env.db).set(MEMORY_EMBEDDINGS, 'ollama:nomic-embed-text')
+  await startMemory(env.db, env.paths)
+  expect(memoryNotices()).toMatchObject([{ title: 'Memory search is not reranked now' }])
+  expect(await memorySearchStatus(env.db, env.paths)).toMatchObject({
+    chosen: 'reranked',
+    inUse: 'meaning',
+    embeddings: 'ollama:nomic-embed-text',
+    missing: [{ kind: 'reranking', why: 'a reranker is not chosen' }],
+  })
+})
+
+test('a home whose model never arrived is told nothing: the update took nothing from it', async () => {
+  // By meaning was chosen, and the download was cut short each time: notes were found by words.
+  searchOfBefore(['embeddinggemma-300M-Q8_0.gguf.part'])
+  await startMemory(env.db, env.paths)
+  expect(existsSync(env.paths.modelsDir)).toBe(false)
+  expect(memoryNotices()).toEqual([])
+  // Setup says what the chosen search needs, as it does in a new home.
+  expect((await memorySearchStatus(env.db, env.paths)).missing).toMatchObject([
+    { kind: 'embeddings' },
+  ])
+})
+
+test('a home that chose to rerank and never had the reranker is told nothing', async () => {
+  // With a provider's embedding model, and the reranker never arrived: nothing was taken.
+  searchOfBefore(['qmd-query-expansion-1.7B-q4_k_m.gguf'])
+  openConfig(env.db).set(MEMORY_SEARCH, 'reranked')
+  openConfig(env.db).set(MEMORY_EMBEDDINGS, 'ollama:nomic-embed-text')
+  await startMemory(env.db, env.paths)
+  expect(memoryNotices()).toEqual([])
+})
+
+test('a home that found notes by their words, or a new one, is told nothing', async () => {
+  searchOfBefore(['embeddinggemma-300M-Q8_0.gguf'])
+  openConfig(env.db).set(MEMORY_SEARCH, 'keywords')
+  await startMemory(env.db, env.paths)
+  expect(memoryNotices()).toEqual([])
+  await closeMemory(env.db)
+  env.cleanup()
+  // A new home: by meaning is chosen and no model is, with nothing of an earlier release.
+  env = makeTestEnv()
+  await startMemory(env.db, env.paths)
+  expect((await memorySearchStatus(env.db, env.paths)).missing).toHaveLength(1)
+  expect(memoryNotices()).toEqual([])
 })
 
 test("at the daemon's stop the home's memory closes, and nothing opens it again", async () => {
@@ -233,28 +393,39 @@ test('a home searches by meaning until the owner chooses otherwise, and stores n
   const field = SERVICES.flatMap((service) => service.fields).find(
     (setting) => setting.envVar === MEMORY_SEARCH,
   )
-  const before = process.env[MEMORY_SEARCH]
-  delete process.env[MEMORY_SEARCH]
-  try {
-    expect(chosenMethod(env.db)).toBe('meaning')
-    expect(field?.input).toMatchObject({ type: 'choice', default: chosenMethod(env.db) })
-    expect(openConfig(env.db).get(MEMORY_SEARCH)).toBeUndefined()
-  } finally {
-    if (before === undefined) delete process.env[MEMORY_SEARCH]
-    else process.env[MEMORY_SEARCH] = before
-  }
+  expect(chosenMethod(env.db)).toBe('meaning')
+  expect(field?.input).toMatchObject({ type: 'choice', default: chosenMethod(env.db) })
+  expect(openConfig(env.db).get(MEMORY_SEARCH)).toBeUndefined()
 })
 
-test('what this computer has for the models is said for a search by meaning only', async () => {
-  // By their words, as the tests run: nothing to ask of the computer.
-  expect(await memorySearchStatus(env.db, env.paths)).not.toHaveProperty('graphicsProcessor')
-  const before = process.env[MEMORY_SEARCH]
-  process.env[MEMORY_SEARCH] = 'meaning'
-  try {
-    const { graphicsProcessor } = await memorySearchStatus(env.db, env.paths)
-    expect(graphicsProcessor === false || typeof graphicsProcessor === 'string').toBe(true)
-  } finally {
-    if (before === undefined) delete process.env[MEMORY_SEARCH]
-    else process.env[MEMORY_SEARCH] = before
-  }
+test('what the chosen search still needs is said, with the reason a named model cannot be used', async () => {
+  const missing = async () => (await memorySearchStatus(env.db, env.paths)).missing
+  expect(await missing()).toEqual([{ kind: 'embeddings', why: 'an embedding model is not chosen' }])
+  // A provider that is reached with a key, and has none.
+  openConfig(env.db).set(MEMORY_EMBEDDINGS, 'openai:text-embedding-3-small')
+  expect(await missing()).toEqual([
+    {
+      kind: 'embeddings',
+      named: 'openai:text-embedding-3-small',
+      why: 'OpenAI is not connected: it has no key',
+    },
+  ])
+  vi.stubEnv('OPENAI_API_KEY', 'sk-test')
+  expect(await missing()).toEqual([])
+  // A reranker is asked for only by the search that uses one.
+  openConfig(env.db).set(MEMORY_SEARCH, 'reranked')
+  expect(await missing()).toEqual([{ kind: 'reranking', why: 'a reranker is not chosen' }])
+  openConfig(env.db).set(MEMORY_RERANKER, 'openai:anything')
+  expect(await missing()).toMatchObject([
+    { kind: 'reranking', named: 'openai:anything', why: expect.stringContaining('multi-gufo') },
+  ])
+  openConfig(env.db).set(MEMORY_RERANKER, 'llamacpp:bge-reranker-v2-m3')
+  expect(await memorySearchStatus(env.db, env.paths)).toMatchObject({
+    chosen: 'reranked',
+    inUse: 'reranked',
+    embeddings: 'openai:text-embedding-3-small',
+    reranker: 'llamacpp:bge-reranker-v2-m3',
+    missing: [],
+    offered: { embeddings: [], rerankers: [] },
+  })
 })

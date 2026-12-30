@@ -1,8 +1,7 @@
 // The questions of the evaluation, each with the notes that answer it. They are written the way
 // an Agent asks its memory: a sentence, sometimes in the note's own words, more often not.
 
-import { logOf, reportOf } from './generated.ts'
-import { WORDINGS } from './wordings.ts'
+import { LOGGED, logOf, reportOf } from './generated.ts'
 
 /**
  * How a question stands to the note that answers it:
@@ -28,23 +27,25 @@ export interface Question {
   kind: Kind
   /** The keys of the notes that answer it: any of them is a right answer. */
   notes: readonly string[]
-  /** Other words for what is asked, as an Agent could add them to its search (`wordings.ts`). */
-  words?: string
-  /** What an answer might say, likewise. */
-  answer?: string
+  /** The one line of a long note that answers it: a hit of that note should show it. */
+  line?: string
 }
 
-type Row = [ask: string, kind: Kind, notes: string | readonly string[]]
+/** What answers a question: a note, any of several, or one line of a long note. */
+type Answer = string | readonly string[] | { note: string; line: string }
+type Row = [ask: string, kind: Kind, answer: Answer]
 
 function team(name: string, rows: readonly Row[]): Question[] {
-  return rows.map(([ask, kind, notes]) => ({
-    team: name,
-    ask,
-    kind,
-    notes: typeof notes === 'string' ? [notes] : notes,
-    ...WORDINGS[`${name}: ${ask}`],
-  }))
+  return rows.map(([ask, kind, answer]) => {
+    const question = { team: name, ask, kind }
+    if (typeof answer === 'string') return { ...question, notes: [answer] }
+    if ('note' in answer) return { ...question, notes: [answer.note], line: answer.line }
+    return { ...question, notes: answer }
+  })
 }
+
+/** What happened once, as the line of its year's log that says so. */
+const logged = (entry: keyof typeof LOGGED) => ({ note: logOf(entry), line: LOGGED[entry].text })
 
 const household = team('household', [
   ['What pressure should the boiler show?', 'same words', 'home/boiler.md'],
@@ -147,23 +148,23 @@ const household = team('household', [
   ],
   ['A che ora parte il treno notturno?', 'other language', 'trips/coast-night-train.md'],
   ['Was darf die Katze nicht fressen?', 'other language', 'pets/miso.md'],
-  ['Where is the long ladder kept?', 'same words', logOf('ladder')],
-  ['Why was the front door lock replaced?', 'same words', logOf('lock')],
-  ['Who came to collect the bees?', 'same words', logOf('bees')],
-  ['Has the flue ever been cleaned out?', 'other words', logOf('chimney')],
+  ['Where is the long ladder kept?', 'same words', logged('ladder')],
+  ['Why was the front door lock replaced?', 'same words', logged('lock')],
+  ['Who came to collect the bees?', 'same words', logged('bees')],
+  ['Has the flue ever been cleaned out?', 'other words', logged('chimney')],
   [
     'What did the repair man tell us to do regularly with the washer?',
     'other words',
-    logOf('washer'),
+    logged('washer'),
   ],
-  ['Did rain ever get into the house?', 'other words', logOf('leak')],
-  ['Which variety is the fruit tree, and where does it stand?', 'other words', logOf('appleTree')],
-  ['Which of our detectors was swapped for a new one?', 'other words', logOf('alarm')],
-  ['How long were we without electricity?', 'other words', logOf('powerCut')],
-  ['What happened to our old instrument?', 'other words', logOf('piano')],
-  ['What was job WN-5503?', 'exact', logOf('wasps')],
-  ['What is invoice 2025-1184 for?', 'exact', logOf('insulation')],
-  ['Quando è venuto lo spazzacamino?', 'other language', logOf('chimney')],
+  ['Did rain ever get into the house?', 'other words', logged('leak')],
+  ['Which variety is the fruit tree, and where does it stand?', 'other words', logged('appleTree')],
+  ['Which of our detectors was swapped for a new one?', 'other words', logged('alarm')],
+  ['How long were we without electricity?', 'other words', logged('powerCut')],
+  ['What happened to our old instrument?', 'other words', logged('piano')],
+  ['What was job WN-5503?', 'exact', logged('wasps')],
+  ['What is invoice 2025-1184 for?', 'exact', logged('insulation')],
+  ['Quando è venuto lo spazzacamino?', 'other language', logged('chimney')],
   ['When is the car insurance due?', 'nothing', []],
   ['What is the password of the office Wi-Fi?', 'nothing', []],
   ['Which airline do we fly with to the island?', 'nothing', []],

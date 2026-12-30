@@ -24,9 +24,7 @@ import { hasCredentials as codexSignedIn } from '../runtime/auth/openai-codex.ts
 import { checkDockerImage } from '../runtime/shell/docker.ts'
 import { resolveShellSecurityConfig } from '../runtime/shell/security.ts'
 import { isBrowserEnabled, resolveBrowserConfig } from './browser/config.ts'
-import { getCtx } from './ctx.ts'
-import { memorySearchInUse } from './memory/service.ts'
-import { chosenMethod } from './memory/settings.ts'
+import { searchSettings } from './memory/settings.ts'
 import { fieldStates, readStoredSettings, type StoredSettings } from './setting-fields.ts'
 
 /** Docker is asked on every load of the page: it gets a moment, not the page. */
@@ -204,12 +202,13 @@ const FOUND: Record<MemorySearchMethod, string> = {
   reranked: 'By meaning, reranked',
 }
 
-/** How notes are found now: by their words while the chosen search's models download. */
+/** How notes are found now, and what the chosen search still waits for. */
 function describeMemorySearch(db: BazilionDb): Described {
-  const inUse = memorySearchInUse(db, getCtx().paths)
-  const chosen = chosenMethod(db)
+  const { chosen, method, missing } = searchSettings(db)
+  const [first] = missing
   return {
-    state: on(inUse === chosen ? FOUND[inUse] : `${FOUND[inUse]} for now`),
+    state: on(method === chosen ? FOUND[method] : `${FOUND[method]} for now`),
+    ...(first ? { note: `${FOUND[chosen]} waits: ${first.why}.` } : {}),
   }
 }
 

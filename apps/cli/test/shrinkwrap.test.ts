@@ -90,7 +90,8 @@ test('every package any package needs is in it, those for other systems too', ()
       if (!found(path, name)) missing.push(`${path || 'bazilion'} → ${name}`)
   }
   expect(missing).toEqual([])
-  // Made on one system, it still names the native packages of the others.
+  // Made on one system, it still names the packages built for the others, when it has any
+  // (none since qmd and its llama.cpp builds went, in 0.101.0).
   const systems = new Set(Object.values(lock.packages).flatMap((entry) => entry.os ?? []))
-  expect([...systems]).toEqual(expect.arrayContaining(['linux', 'darwin']))
+  if (systems.size > 0) expect([...systems]).toEqual(expect.arrayContaining(['linux', 'darwin']))
 })

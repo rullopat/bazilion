@@ -1,17 +1,58 @@
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
-import { afterAll, beforeAll, beforeEach, expect, test } from 'vitest'
+import { createServer, type Server } from 'node:http'
+import type { AddressInfo } from 'node:net'
+import { afterAll, beforeAll, beforeEach, expect, test, vi } from 'vitest'
 import { startTestServer, type TestServer } from './server-fixture.ts'
 
 // The fixture seeds a `default` team on every reset — that's our scope.
 const GROUP = 'default'
 
+/** Words that say the same thing: the stand-in embedding model gives them one place. */
+const MEANS: Record<string, string> = { automobile: 'car', railway: 'train' }
+const SIZE = 64
+
+/** A local model server's embeddings, as memory search asks for them; `down` makes it refuse. */
+const embeddings = { asked: 0, down: false }
+let models: Server
 let server: TestServer
 beforeAll(async () => {
-  server = await startTestServer()
+  models = createServer((request, response) => {
+    let body = ''
+    request.on('data', (chunk) => {
+      body += chunk
+    })
+    request.on('end', () => {
+      if (request.url !== '/v1/embeddings' || embeddings.down) {
+        response.writeHead(embeddings.down ? 503 : 404).end('{"error":"not now"}')
+        return
+      }
+      embeddings.asked += 1
+      const asked = JSON.parse(body) as { model: string; input: string[] }
+      const data = asked.input.map((text, index) => {
+        const embedding = new Array<number>(SIZE).fill(0)
+        for (const word of text.toLowerCase().match(/[a-z]+/g) ?? []) {
+          let place = 0
+          for (const char of MEANS[word] ?? word) place = (place * 31 + char.charCodeAt(0)) % SIZE
+          embedding[place] = (embedding[place] ?? 0) + 1
+        }
+        return { index, embedding }
+      })
+      response.writeHead(200, { 'content-type': 'application/json' })
+      response.end(JSON.stringify({ model: asked.model, data }))
+    })
+  })
+  await new Promise<void>((done) => models.listen(0, '127.0.0.1', done))
+  const { port } = models.address() as AddressInfo
+  server = await startTestServer({ LMSTUDIO_URL: `http://127.0.0.1:${port}/v1` })
 })
-afterAll(() => server.stop())
-beforeEach(() => server.reset())
+afterAll(async () => {
+  await server.stop()
+  await new Promise((done) => models.close(done))
+})
+beforeEach(() => {
+  server.reset()
+  embeddings.asked = 0
+  embeddings.down = false
+})
 
 test('memory write + read round-trip', async () => {
   let r = await server.cli(['memory', 'write', GROUP, 'colors.md', 'My favorite color is blue.'])
@@ -124,32 +165,88 @@ test('memory folder describes a folder, and its search hits say what it holds', 
   expect(r.stdout).not.toContain('folder:')
 })
 
-test('memory status says how notes are found and what the search waits for', async () => {
+test('memory status says how notes are found and what the chosen search still needs', async () => {
   await server.cli(['memory', 'write', GROUP, 'one.md', 'one'])
   const r = await server.cli(['memory', 'status'])
   expect(r.exitCode, r.stderr).toBe(0)
-  // The tests' daemons search by keywords and download nothing.
+  // A new home: by meaning is chosen, and no provider's embedding model is.
   expect(r.stdout).toContain('Notes are found by their words.')
-  expect(r.stdout).toContain('Embedding model (EmbeddingGemma 300M): not needed')
-  expect(r.stdout).toMatch(/\d+ notes?/)
+  expect(r.stdout).toContain('Chosen: by meaning.')
+  expect(r.stdout).toContain('Missing: an embedding model is not chosen.')
+  // No connected provider says it has one: the providers that do are named.
+  expect(r.stdout).toMatch(/^ {2}Providers that have one: OpenAI, .*multi-gufo$/m)
+  expect(r.stdout).toContain(
+    'Choose one with `bazilion config set BAZILION_MEMORY_EMBEDDINGS <provider:model>`.',
+  )
+  expect(r.stdout).toMatch(/^1 note$/m)
+  expect(embeddings.asked).toBe(0)
 })
 
-test('memory remove-models removes, when asked, the models the search does not use', async () => {
-  let r = await server.cli(['memory', 'remove-models', '--yes'])
-  expect(r.exitCode, r.stderr).toBe(0)
-  expect(r.stdout).toContain('every model here is in use')
+/** Waits until the daemon has embedded every note, and gives what `memory status` then says. */
+async function embedded(): Promise<string> {
+  let said = ''
+  await vi.waitFor(
+    async () => {
+      said = (await server.cli(['memory', 'status'])).stdout
+      expect(said).toMatch(/^\d+ notes?$/m)
+    },
+    { timeout: 20_000, interval: 250 },
+  )
+  return said
+}
 
-  // A model kept from a search chosen before (by meaning, then by their words from the CLI's
-  // environment): here, and not in use.
-  const models = join(server.home, 'models')
-  mkdirSync(models, { recursive: true })
-  const file = join(models, 'embeddinggemma-300M-Q8_0.gguf')
-  writeFileSync(file, Buffer.concat([Buffer.from('GGUF'), Buffer.alloc(1024)]))
-  r = await server.cli(['memory', 'status'])
-  expect(r.stdout).toContain('Embedding model (EmbeddingGemma 300M): here (1 KB) but not in use')
+test('with an embedding model chosen, notes are embedded and found by what they mean', async () => {
+  await server.cli(['memory', 'write', GROUP, 'car.md', 'The car needs new tyres before winter.'])
+  await server.cli(['memory', 'write', GROUP, 'trip.md', 'We take the night train to the coast.'])
+  let r = await server.cli(['memory', 'search', GROUP, 'automobile'])
+  expect(r.stdout).not.toContain('car.md')
 
-  r = await server.cli(['memory', 'remove-models', '--yes'])
+  r = await server.cli(['config', 'set', 'BAZILION_MEMORY_EMBEDDINGS', 'lmstudio:stand-in'])
   expect(r.exitCode, r.stderr).toBe(0)
-  expect(existsSync(file)).toBe(false)
-  expect(r.stdout).toContain('Embedding model (EmbeddingGemma 300M): not needed')
+  const said = await embedded()
+  expect(said).toContain('Notes are found by meaning.')
+  expect(said).toContain('Embedding model: lmstudio:stand-in')
+  expect(said).not.toContain('Missing')
+  r = await server.cli(['memory', 'search', GROUP, 'automobile'])
+  expect(r.stdout.indexOf('car.md')).toBeGreaterThanOrEqual(0)
+  expect(r.stdout.indexOf('car.md')).toBeLessThan(
+    r.stdout.includes('trip.md') ? r.stdout.indexOf('trip.md') : Number.POSITIVE_INFINITY,
+  )
+  // A model no provider of that kind has is refused where it is set.
+  r = await server.cli(['config', 'set', 'BAZILION_MEMORY_EMBEDDINGS', 'anthropic:anything'])
+  expect(r.exitCode).not.toBe(0)
+  expect(r.stderr).toContain('must be an embedding model as provider:model')
+})
+
+test('an embedding run that failed is said, and memory embed tries it again', async () => {
+  embeddings.down = true
+  await server.cli(['config', 'set', 'BAZILION_MEMORY_EMBEDDINGS', 'lmstudio:stand-in'])
+  // A text no test before embedded: the same text keeps the vector it has.
+  await server.cli([
+    'memory',
+    'write',
+    GROUP,
+    'car.md',
+    'The old car failed its inspection in June.',
+  ])
+  let said = ''
+  await vi.waitFor(
+    async () => {
+      said = (await server.cli(['memory', 'status'])).stdout
+      expect(said).toContain('Embedding failed: ')
+    },
+    { timeout: 20_000, interval: 250 },
+  )
+  expect(said).toContain('the embedding model lmstudio:stand-in answered 503')
+  expect(said).toContain('1 note, 1 waiting to be embedded')
+  expect(said).toContain('Try again with `bazilion memory embed`')
+  // Meanwhile the note is found by its words.
+  expect((await server.cli(['memory', 'search', GROUP, 'inspection'])).stdout).toContain('car.md')
+
+  embeddings.down = false
+  const r = await server.cli(['memory', 'embed'])
+  expect(r.exitCode, r.stderr).toBe(0)
+  said = await embedded()
+  expect(said).not.toContain('Embedding failed')
+  expect((await server.cli(['memory', 'search', GROUP, 'automobile'])).stdout).toContain('car.md')
 })

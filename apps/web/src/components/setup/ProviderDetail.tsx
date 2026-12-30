@@ -515,7 +515,7 @@ const OTHER_PLACE: Record<OtherModel['kind'], string | null> = {
   speech: 'Speech',
   transcription: 'Transcription',
   embeddings: 'Memory search',
-  reranking: null,
+  reranking: 'Memory search',
 }
 
 function othersLine(others: readonly OtherModel[]): string {

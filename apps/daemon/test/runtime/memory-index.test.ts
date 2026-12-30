@@ -2,6 +2,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   symlinkSync,
@@ -15,9 +16,9 @@ import {
   type MemoryIndex,
   type MemoryIndexOptions,
   openMemoryIndex,
-  queryParts,
-} from '../../src/runtime/memory/qmd.ts'
+} from '../../src/runtime/memory/memory-index.ts'
 import type { MemoryBackend } from '../../src/runtime/memory/types.ts'
+import { queryParts } from '../../src/runtime/memory/words.ts'
 
 let home: string
 let root: string
@@ -30,7 +31,7 @@ function indexOf(
   options: Partial<MemoryIndexOptions> = {},
 ): MemoryIndex {
   const index = openMemoryIndex({
-    dbPath: join(home, '.index.sqlite'),
+    dbPath: join(home, '.search.sqlite'),
     teams,
     method: 'keywords',
     ...options,
@@ -48,7 +49,7 @@ async function backendAt(dir: string, options: Partial<MemoryIndexOptions> = {})
 }
 
 beforeEach(async () => {
-  home = mkdtempSync(join(tmpdir(), 'bazilion-mem-qmd-'))
+  home = mkdtempSync(join(tmpdir(), 'bazilion-mem-index-'))
   root = join(home, 'team')
   mkdirSync(root)
   mem = await backendAt(root)
@@ -89,8 +90,8 @@ test('list returns all entries sorted by key', async () => {
 
 test("the index is the home's, outside the Team's memory folder", async () => {
   await mem.write('a.md', 'one')
-  expect(existsSync(join(home, '.index.sqlite'))).toBe(true)
-  expect(existsSync(join(root, '.qmd-index.sqlite'))).toBe(false)
+  expect(existsSync(join(home, '.search.sqlite'))).toBe(true)
+  expect(readdirSync(root)).toEqual(['a.md'])
   const all = await mem.list()
   expect(all.map((e) => e.key)).toEqual(['a.md'])
 })
@@ -139,7 +140,7 @@ test('a question finds the notes that hold some of its words, those with every w
   expect(await mem.search('the plan we ship', { limit: 2 })).toHaveLength(2)
 })
 
-test('a query is read in parts as qmd reads it: words, phrases, and what to leave out', () => {
+test('a query is read in parts: words, phrases, and what to leave out', () => {
   expect(queryParts('launch "release date" -draft -"old plan" go-live')).toEqual({
     positive: ['launch', '"release date"', 'go-live'],
     negative: ['-draft', '-"old plan"'],
@@ -152,7 +153,6 @@ test('a query is read in parts as qmd reads it: words, phrases, and what to leav
 })
 
 test('search finds a note whose name holds spaces or #, and a dotted number in it', async () => {
-  // Before qmd 2.6.3 the index kept such a name slugged, so the hit named no note and was dropped.
   await mem.write('release notes.md', 'We shipped version 2026.4.10 of the widget.')
   await mem.write('# Meeting - 12 June.md', 'The lighthouse budget was approved.')
   await mem.write('other.md', 'unrelated content')
@@ -246,33 +246,6 @@ test('persistence: a new backend instance sees previously written entries', asyn
   expect(hits.length).toBeGreaterThanOrEqual(1)
 })
 
-test('sanitizes a direct qmd native ABI mismatch without retaining its checkout path', async () => {
-  const brokenRoot = mkdtempSync(join(tmpdir(), 'bazilion-mem-qmd-abi-'))
-  const raw = new Error(
-    "The module '/private/checkout/node_modules/better_sqlite3.node' was compiled against " +
-      'a different Node.js version using NODE_MODULE_VERSION 141. This version of Node.js ' +
-      'requires NODE_MODULE_VERSION 147.',
-  )
-  try {
-    const error = await backendAt(brokenRoot, {
-      createStore: async () => {
-        throw raw
-      },
-    }).catch((caught: unknown) => caught)
-    expect(error).toMatchObject({
-      name: 'NativeModuleAbiMismatchError',
-      code: 'native_module_abi_mismatch',
-    })
-    expect((error as Error).message).toMatch(
-      /Bazilion memory could not load.*ABI 141.*requires ABI 147.*pnpm rebuild better-sqlite3/s,
-    )
-    expect((error as Error).message).not.toContain('/private/checkout')
-    expect((error as Error).stack).not.toContain('/private/checkout')
-  } finally {
-    rmSync(brokenRoot, { recursive: true, force: true })
-  }
-})
-
 test('each Team searches its own notes, one added after the index opened too', async () => {
   const other = join(home, 'other')
   mkdirSync(other)
@@ -332,27 +305,27 @@ test('front matter filters a search, and the note keeps its lines', async () => 
   // The line is the note's own, front matter counted.
   expect((await mem.search('latch', { where: { status: 'open' } }))[0]?.line).toBe(7)
 
-  // A field qmd would not keep leaves the others searchable: qmd's limits, at their edges.
+  // A field a search cannot filter by (a mapping, nothing, a list of them) is left out alone,
+  // and neither a long value nor many fields take the others away.
   const fields = (extra: string[]) =>
     ['---', 'status: open', ...extra, '---', 'Mend the fence.'].join('\n')
-  const longest = 'a'.repeat(1024)
-  await mem.write('kept.md', fields([`summary: ${longest}`, `${'k'.repeat(128)}: yes`]))
-  await mem.write('long.md', fields([`summary: ${longest}a`, `${'k'.repeat(129)}: yes`]))
+  const long = 'a'.repeat(5000)
+  await mem.write('kept.md', fields([`summary: ${long}`, `${'k'.repeat(200)}: yes`]))
+  await mem.write('odd.md', fields(['owner: { name: Ada }', 'due:', 'steps: [{ a: 1 }]']))
   await mem.write(
-    'list.md',
+    'many.md',
     fields([
-      `tags: [${Array.from({ length: 129 }, (_, i) => `t${i}`).join(', ')}]`,
-      ...Array.from({ length: 70 }, (_, i) => `field${i}: ${i}`),
+      `tags: [${Array.from({ length: 200 }, (_, i) => `t${i}`).join(', ')}]`,
+      ...Array.from({ length: 100 }, (_, i) => `field${i}: ${i}`),
     ]),
   )
   const fence = async (where: MemoryWhere) =>
     (await mem.search('fence', { where })).map((hit) => hit.key).sort()
-  expect(await fence({ status: 'open' })).toEqual(['kept.md', 'list.md', 'long.md'])
-  expect(await fence({ summary: longest })).toEqual(['kept.md'])
-  expect(await fence({ ['k'.repeat(128)]: 'yes' })).toEqual(['kept.md'])
-  // Of more fields than qmd keeps, the first ones are.
-  expect(await fence({ field62: 62 })).toEqual(['list.md'])
-  expect(await fence({ field63: 63 })).toEqual([])
+  expect(await fence({ status: 'open' })).toEqual(['kept.md', 'many.md', 'odd.md'])
+  expect(await fence({ summary: long })).toEqual(['kept.md'])
+  expect(await fence({ ['k'.repeat(200)]: 'yes' })).toEqual(['kept.md'])
+  expect(await fence({ owner: 'Ada' })).toEqual([])
+  expect(await fence({ tags: 't199', field99: 99 })).toEqual(['many.md'])
   // What is read is the note as written.
   expect((await mem.read('open.md')).content).toBe(note('open', 'garden, tools'))
 })

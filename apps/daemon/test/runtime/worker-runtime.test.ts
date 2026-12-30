@@ -23,7 +23,7 @@ import {
   ExactValueStreamRedactor,
   parseWorkerInput,
 } from '../../src/runtime/worker/runtime.ts'
-import { formatWorkerExitFailure, spawnWorkerTurn } from '../../src/runtime/worker/spawn.ts'
+import { spawnWorkerTurn } from '../../src/runtime/worker/spawn.ts'
 import { seedConversationTarget } from '../fixtures/conversation.ts'
 
 const cleanup: string[] = []
@@ -411,45 +411,14 @@ describe('minimal worker runtime', () => {
       })
     })
 
-    linuxSpawnTest(
-      'turns a native module ABI mismatch into an actionable fatal frame',
-      async () => {
-        const diagnostics: string[] = []
-        const fatal = (await framesOf('native-abi-mismatch', diagnostics)).find(
-          (frame) => frame.kind === 'fatal',
-        )
-        expect(fatal?.kind === 'fatal' && fatal.error).toMatch(
-          /built for Node module ABI 141.*requires ABI 147.*pnpm rebuild better-sqlite3/s,
-        )
-        expect(JSON.stringify(fatal)).not.toContain('/private/checkout')
-        expect(diagnostics).toHaveLength(1)
-        expect(diagnostics[0]).toContain('/private/checkout/node_modules/better_sqlite3.node')
-      },
-    )
-
-    linuxSpawnTest(
-      'normalizes a native ABI mismatch already emitted as a worker frame',
-      async () => {
-        const fatal = (await framesOf('native-abi-frame')).find((frame) => frame.kind === 'fatal')
-        expect(fatal?.kind === 'fatal' && fatal.error).toMatch(
-          /built for Node module ABI 141.*requires ABI 147.*pnpm rebuild better-sqlite3/s,
-        )
-        expect(JSON.stringify(fatal)).not.toContain('/private/checkout')
-      },
-    )
-  })
-
-  test('uses generic rebuild guidance for a different native addon', () => {
-    const error = formatWorkerExitFailure(
-      'worker exited with code 1',
-      "The module '/private/checkout/tree_sitter.node' was compiled against a different " +
-        'Node.js version using NODE_MODULE_VERSION 141. This version of Node.js requires ' +
-        'NODE_MODULE_VERSION 147.',
-    )
-
-    expect(error).toContain('run `pnpm rebuild`')
-    expect(error).not.toContain('pnpm rebuild better-sqlite3')
-    expect(error).not.toContain('/private/checkout')
+    linuxSpawnTest('a worker that ends with an error says what it wrote last', async () => {
+      const diagnostics: string[] = []
+      expect(await framesOf('fail-with-words', diagnostics)).toContainEqual({
+        kind: 'fatal',
+        error: 'worker exited with code 1: the stand-in could not start',
+      })
+      expect(diagnostics).toEqual(['the stand-in could not start'])
+    })
   })
 })
 

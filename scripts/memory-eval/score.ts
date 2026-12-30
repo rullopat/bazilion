@@ -12,6 +12,11 @@ export interface Found {
   keys: readonly string[]
   /** The reranker's score of each note shown (how sure it is that the note answers), when it ran. */
   scores?: readonly number[]
+  /**
+   * For a question that one line of a long note answers, when that note is among those shown:
+   * whether what is shown of it holds the line.
+   */
+  line?: boolean
   ms: number
 }
 
@@ -56,30 +61,6 @@ export function summarize(
     summary.ten += 1
   })
   return summary
-}
-
-/**
- * Several lists of notes as one, by the places each note has in them (reciprocal rank fusion): a
- * note high in several lists comes before one that tops a single list. `weights` says how much
- * each list counts.
- */
-export function fuse(
-  lists: readonly (readonly string[])[],
-  weights: readonly number[],
-  limit = SHOWN,
-): string[] {
-  // The usual constant of reciprocal rank fusion, which qmd uses too.
-  const constant = 60
-  const scores = new Map<string, number>()
-  lists.forEach((list, which) => {
-    list.forEach((key, rank) => {
-      scores.set(key, (scores.get(key) ?? 0) + (weights[which] ?? 1) / (constant + rank + 1))
-    })
-  })
-  return [...scores]
-    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
-    .slice(0, limit)
-    .map(([key]) => key)
 }
 
 /** The middle one of the times. */
@@ -191,6 +172,12 @@ export function report(questions: readonly Question[], runs: readonly Run[]): st
       )
       return `${run.label}: ${none.length} of ${nothing.length}, and wrongly for ${wrongly.length} of the ${answered.length} others`
     })
+  // A hit says where in its note it was found. For a long note that is what an Agent reads.
+  const lines = questions.filter((question) => question.line !== undefined).length
+  const shown = runs.map((run) => {
+    const hits = run.found.filter((each) => each.line !== undefined)
+    return [run.label, `${hits.filter((each) => each.line).length} of ${hits.length}`]
+  })
   return [
     `The right note, over the ${answered.length} questions that a note answers:`,
     table(overall),
@@ -201,6 +188,13 @@ export function report(questions: readonly Question[], runs: readonly Run[]): st
     'By where the answer is (first / among the ten):',
     table(byWhere),
     '',
+    ...(lines > 0
+      ? [
+          `The line that answers, shown by the hit of its note (${lines} questions; of the times the note was among the ten):`,
+          table(shown),
+          '',
+        ]
+      : []),
     `For the ${nothing.length} questions that nothing answers every search shows notes all the same.`,
     ...(judged.length > 0
       ? ['Where the reranker says that none of the notes shown answers:', ...judged]

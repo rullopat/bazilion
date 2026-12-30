@@ -9,18 +9,9 @@ import type {
 import type { Context } from 'hono'
 import { getCtx } from '../lib/ctx.ts'
 import { teamMemory } from '../lib/memory/service.ts'
-import { sanitizeNativeModuleError } from '../lib/native-module-error.ts'
-import { jsonBody, newRouter, onRouteError, routeTeam } from './http.ts'
+import { jsonBody, newRouter, routeTeam } from './http.ts'
 
 export const teamMemoryRouter = newRouter()
-
-// qmd's native SQLite diagnostics can contain absolute checkout paths. The memory index already
-// sanitizes them; repeat it here so no route error can expose one.
-teamMemoryRouter.onError((error, c) => {
-  const safe = sanitizeNativeModuleError(error, { subject: 'Bazilion memory' })
-  if (!(safe instanceof Error)) return c.json({ error: String(safe) }, 500)
-  return onRouteError(safe, c)
-})
 
 async function openMemory(c: Context) {
   const { db, paths } = getCtx()

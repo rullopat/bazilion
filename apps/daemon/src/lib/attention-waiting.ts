@@ -1,7 +1,9 @@
 // What waits on the operator right now: the Agents' questions, the dangerous commands they want to
-// run, and the apps that are signed out. All live only in this daemon process, so Attention asks
-// here instead of the database. A question or a command lasts until it is answered, expires, or its
-// turn ends; an app until it is signed in again, turned off or deleted.
+// run, the apps that are signed out, and a memory search an update left without its models. The
+// first three live only in this daemon process, so Attention asks here instead of the database. A
+// question or a command lasts until it is answered, expires, or its turn ends; an app until it is
+// signed in again, turned off or deleted; the search until a provider's model is chosen for it,
+// or a search that needs none.
 
 import type { AttentionItem } from '@bazilion/api-types'
 import { questionTitle } from '@bazilion/api-types'
@@ -11,6 +13,7 @@ import * as agentRepo from '../core/repos/agents.ts'
 import * as mcpServerRepo from '../core/repos/mcpServers.ts'
 import { commandApprovalRegistry } from './bash-approval.ts'
 import { mcpStatus } from './mcp/status.ts'
+import { modelsGone } from './memory/service.ts'
 import { questionRegistry } from './questions.ts'
 
 interface Who {
@@ -23,6 +26,33 @@ interface Who {
 function teamNames(db: BazilionDb): Map<string, string> {
   const rows = db.raw.query<{ id: string; name: string }, []>('SELECT id, name FROM teams').all()
   return new Map(rows.map((row) => [row.id, row.name]))
+}
+
+/**
+ * Memory search after an update from a release that ran its models in Bazilion's own process
+ * (0.94.0 to 0.100.0): notes are found by their words, or not reranked, until the owner chooses.
+ */
+function memorySearchChanged(db: BazilionDb): AttentionItem[] {
+  const gone = modelsGone(db)
+  if (!gone) return []
+  const byWords = gone.missing.some((need) => need.kind === 'embeddings')
+  return [
+    {
+      key: 'memory_search_changed',
+      kind: 'memory_search_changed',
+      severity: 'warning',
+      sourceId: 'memory-search',
+      occurredAt: gone.at,
+      updatedAt: gone.at,
+      title: byWords ? 'Agents find notes by their words now' : 'Memory search is not reranked now',
+      diagnostic: byWords
+        ? 'Bazilion no longer runs models of its own. Choose an embedding model of one of your providers to search by meaning again, or By their words to leave it so.'
+        : 'Bazilion no longer runs models of its own. Choose a reranker of one of your providers, or By meaning to leave it so.',
+      href: '/config?open=memory-search',
+      acknowledgeable: false,
+      acknowledgedAt: null,
+    },
+  ]
 }
 
 export function waitingAttention(db: BazilionDb): AttentionItem[] {
@@ -47,7 +77,9 @@ export function waitingAttention(db: BazilionDb): AttentionItem[] {
       },
     ]
   })
-  if (questions.length === 0 && approvals.length === 0) return signedOut
+  // What waits on a choice in Setup.
+  const setup = [...signedOut, ...memorySearchChanged(db)]
+  if (questions.length === 0 && approvals.length === 0) return setup
   const agents = new Map(agentRepo.list(db).map((agent) => [agent.id, agent]))
   const teams = teamNames(db)
   const who = (agentId: string): Who => {
@@ -110,6 +142,6 @@ export function waitingAttention(db: BazilionDb): AttentionItem[] {
         acknowledgedAt: null,
       }
     }),
-    ...signedOut,
+    ...setup,
   ]
 }

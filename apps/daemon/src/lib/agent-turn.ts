@@ -169,7 +169,7 @@ export async function* runAgentTurn(turn: PreparedAgentTurn): AsyncGenerator<Cha
         ...(fallback ? { fallback } : {}),
         ...(turn.docker ? { docker: turn.docker } : {}),
         repositoryInstructions: turn.repositoryInstructions,
-        memorySearch: memorySearchInUse(db, paths),
+        memorySearch: memorySearchInUse(db),
         mcpTools: mcp?.tools,
         turnId: turn.request.attemptId,
         bashApprovalMode: turn.bashApprovalMode,

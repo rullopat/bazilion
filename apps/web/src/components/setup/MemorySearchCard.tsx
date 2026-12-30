@@ -1,23 +1,23 @@
-// What memory search waits for, under the Memory search card: how notes are found now, the
-// models the chosen search runs on and their downloads, and the notes still to embed. It says
-// whether reranking fits this computer and offers to turn it on or off, and asks before models
-// no longer in use are removed. `bazilion memory status` says the same.
+// What memory search runs on, under the Memory search card: how notes are found now, the
+// provider's models the search asks, the notes still to embed, and what the chosen search still
+// needs, with the models the connected providers have for it. `bazilion memory status` says the
+// same.
 
 import type {
-  MemoryModel,
+  MemoryModelNeed,
   MemorySearchMethod,
   MemorySearchStatus,
   SetFieldsResponse,
 } from '@bazilion/api-types'
-import { graphicsProcessorName, modelSize } from '@bazilion/api-types'
 import { BrainCircuit } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { api, errorMessage } from '../../lib/api'
+import { listed } from '../../lib/manage'
 import { useResource } from '../../lib/use-resource'
 import { Button } from '../Button'
 import { CardBody, Chip, Fact, Facts, Notice, SetupCard } from '../ui/parts'
 
-/** How often an open page looks again while a model downloads or notes are embedded. */
+/** How often an open page looks again while notes are embedded. */
 const LOOK_AGAIN_MS = 2_000
 
 const FOUND: Record<MemorySearchMethod, string> = {
@@ -26,58 +26,43 @@ const FOUND: Record<MemorySearchMethod, string> = {
   reranked: 'By meaning, reranked',
 }
 
-function ModelState({ model }: { model: MemoryModel }) {
-  switch (model.state) {
-    case 'ready':
-      return model.needed ? (
-        <>Downloaded ({modelSize(model.bytes)})</>
-      ) : (
-        <>Here ({modelSize(model.bytes)}), not in use</>
-      )
-    case 'waiting':
-      return <>Waiting to download</>
-    case 'failed':
-      return <>The download failed: {model.error ?? 'no reason was given'}</>
-    case 'absent':
-      return <>Not needed</>
-    case 'downloading':
-      return (
-        <span className="grid gap-1.5">
-          <span>
-            Downloading, {modelSize(model.bytes)}
-            {model.total ? ` of ${modelSize(model.total)}` : ''}
-          </span>
-          {model.total ? (
-            <progress
-              className="h-1.5 w-full max-w-80 accent-primary"
-              value={model.bytes}
-              max={model.total}
-              aria-label={`${model.label}, downloaded`}
-            />
-          ) : null}
-        </span>
-      )
+/** What each kind of model is for, the setting that names it, and who has one. */
+const NEEDS: Record<
+  MemoryModelNeed['kind'],
+  {
+    setting: string
+    title: string
+    until: string
+    offered: (status: MemorySearchStatus) => string[]
+    providers: (status: MemorySearchStatus) => string[]
   }
+> = {
+  embeddings: {
+    setting: 'BAZILION_MEMORY_EMBEDDINGS',
+    title: 'Searching by meaning needs an embedding model',
+    until: 'Until one is chosen, Agents find notes by their words.',
+    offered: (status) => status.offered.embeddings,
+    providers: (status) => status.providers.embeddings,
+  },
+  reranking: {
+    setting: 'BAZILION_MEMORY_RERANKER',
+    title: 'Reranking needs a reranker',
+    until: 'Until one is chosen, notes come in the order their words and meaning give.',
+    offered: (status) => status.offered.rerankers,
+    providers: (status) => status.providers.rerankers,
+  },
 }
 
-/** What this computer has for the models, as the card says it. */
-function ThisComputer({ status }: { status: MemorySearchStatus }) {
-  const { graphicsProcessor } = status
-  if (graphicsProcessor) {
-    return <>A graphics processor the models can use ({graphicsProcessorName(graphicsProcessor)})</>
-  }
-  return (
-    <>
-      No graphics processor the models can use
-      {status.chosen === 'meaning' ? ': reranking would take tens of seconds a search here' : ''}
-    </>
-  )
+/** Where a model comes from, when no connected provider says it has one. */
+function whoHasOne(names: readonly string[]): string {
+  const [have, which] = names.length === 1 ? ['has', 'it'] : ['have', 'one of them']
+  return `${listed(names)} ${have} one: connect ${which} under Accounts and apps, then name its model above as provider:model.`
 }
 
 export function MemorySearchCard({
   onSettingChanged,
 }: {
-  /** After the card changed the search: Setup shows what is stored now. */
+  /** After the card changed a setting: Setup shows what is stored now. */
   onSettingChanged: () => Promise<void>
 }) {
   const data = useResource(
@@ -88,34 +73,28 @@ export function MemorySearchCard({
   const [working, setWorking] = useState(false)
   const status = data.data
   const { reload } = data
-  const busy =
-    status !== undefined &&
-    (status.models.some((model) => model.state === 'downloading' || model.state === 'waiting') ||
-      (status.waiting > 0 && status.inUse !== 'keywords' && !status.error))
+  const embedding =
+    status !== undefined && status.inUse !== 'keywords' && status.waiting > 0 && !status.error
   useEffect(() => {
-    if (!busy) return
+    if (!embedding) return
     const timer = setInterval(() => {
       if (document.visibilityState === 'visible') void reload()
     }, LOOK_AGAIN_MS)
     return () => clearInterval(timer)
-  }, [busy, reload])
+  }, [embedding, reload])
 
-  const shown = status?.models.filter((model) => model.needed || model.state !== 'absent') ?? []
-  const failed = shown.some((model) => model.state === 'failed')
   const ready = status !== undefined && status.inUse === status.chosen
-  const unused = shown.filter((model) => model.state === 'ready' && !model.needed)
-  // Kept from when reranking was on: turning it on again downloads nothing.
-  const rerankerHere =
-    status?.models
-      .filter((model) => model.role === 'rerank' || model.role === 'generate')
-      .every((model) => model.state === 'ready') ?? false
 
-  /** Does `work`, then shows what is so now; what fails is said on the card. */
-  async function act(work: () => Promise<unknown>) {
+  /** Names a model in its setting, then shows what is so now; what fails is said on the card. */
+  async function choose(setting: string, model: string) {
     setProblem(null)
     setWorking(true)
     try {
-      await work()
+      await api<SetFieldsResponse>('/api/config/fields', {
+        method: 'PUT',
+        body: { values: { [setting]: model } },
+      })
+      await onSettingChanged()
       await reload()
     } catch (error) {
       setProblem(errorMessage(error))
@@ -123,29 +102,35 @@ export function MemorySearchCard({
       setWorking(false)
     }
   }
-  const choose = (method: MemorySearchMethod) =>
-    act(async () => {
-      await api<SetFieldsResponse>('/api/config/fields', {
-        method: 'PUT',
-        body: { values: { BAZILION_MEMORY_SEARCH: method } },
-      })
-      await onSettingChanged()
-    })
+
+  /** Embeds the notes that wait, after a run failed and its cause was put right. */
+  async function embedAgain() {
+    setProblem(null)
+    setWorking(true)
+    try {
+      await api<MemorySearchStatus>('/api/config/memory-search/embed', { method: 'POST' })
+      await reload()
+    } catch (error) {
+      setProblem(errorMessage(error))
+    } finally {
+      setWorking(false)
+    }
+  }
 
   return (
     <SetupCard
       labelledBy="memory-search-status"
       icon={<BrainCircuit className="size-5" />}
       title="How notes are found now"
-      description="Until the chosen search’s models are downloaded, Agents find notes by their words."
+      description="The models are your providers’: Bazilion runs none itself."
       action={
         status &&
-        (failed ? (
-          <Chip tone="warning">Download failed</Chip>
+        (status.error ? (
+          <Chip tone="warning">Embedding failed</Chip>
         ) : ready ? (
           <Chip tone="success">{FOUND[status.inUse]}</Chip>
         ) : (
-          <Chip tone="neutral">Getting ready</Chip>
+          <Chip tone="neutral">{FOUND[status.inUse]} for now</Chip>
         ))
       }
     >
@@ -160,114 +145,62 @@ export function MemorySearchCard({
         <Facts>
           <Fact label="Notes are found" tone={ready ? 'success' : undefined}>
             {FOUND[status.inUse]}
-            {status.chosen !== status.inUse ? `, then ${FOUND[status.chosen].toLowerCase()}` : ''}
           </Fact>
           {status.embeddings && <Fact label="Embedding model">{status.embeddings}</Fact>}
-          {shown.map((model) => (
-            <Fact
-              key={model.role}
-              label={model.label}
-              tone={model.state === 'failed' ? 'warning' : undefined}
-            >
-              <ModelState model={model} />
-            </Fact>
-          ))}
+          {status.reranker && <Fact label="Reranker">{status.reranker}</Fact>}
           <Fact label="Notes">
             {status.notes} in every Team’s memory
             {status.inUse !== 'keywords' && status.waiting > 0
               ? `, ${status.waiting} still to embed`
               : ''}
           </Fact>
-          {status.error && (
-            <Fact label="Embedding" tone="warning">
-              {status.error}
-            </Fact>
-          )}
-          {status.graphicsProcessor !== undefined && (
-            <Fact label="This computer">
-              <ThisComputer status={status} />
-            </Fact>
-          )}
         </Facts>
       )}
-      {status?.chosen === 'meaning' && status.graphicsProcessor && (
+      {status?.error && (
         <CardBody>
           <Notice
-            tone="neutral"
-            title="Reranking fits this computer"
+            title="The notes could not be embedded"
             actions={
-              <Button variant="primary" disabled={working} onClick={() => choose('reranked')}>
-                Turn on reranking
+              <Button variant="primary" disabled={working} onClick={embedAgain}>
+                Try again
               </Button>
             }
           >
-            With its graphics processor, reranking puts the note that best answers first, in a
-            second or two a search.{' '}
-            {rerankerHere
-              ? 'Its models are already on this computer.'
-              : 'It downloads about 1.9 GB more.'}
+            {status.error}. Until they are, a note that waits is found by its words. Bazilion tries
+            again by itself when an Agent next searches.
           </Notice>
         </CardBody>
       )}
-      {status?.chosen === 'reranked' && status.graphicsProcessor === false && (
-        <CardBody>
-          <Notice
-            title="Reranking is slow on this computer"
-            actions={
-              <Button variant="primary" disabled={working} onClick={() => choose('meaning')}>
-                Turn off reranking
-              </Button>
-            }
-          >
-            Without a graphics processor the models can use, a search takes tens of seconds.
-          </Notice>
-        </CardBody>
-      )}
-      {unused.length > 0 && (
-        <CardBody>
-          <Notice
-            tone="neutral"
-            title="Models not in use"
-            actions={
-              <Button
-                variant="danger"
-                disabled={working}
-                onClick={() =>
-                  act(() =>
-                    api<MemorySearchStatus>('/api/config/memory-search/models', {
-                      method: 'DELETE',
-                    }),
-                  )
-                }
-              >
-                Remove them
-              </Button>
-            }
-          >
-            The models marked not in use (
-            {modelSize(unused.reduce((sum, model) => sum + model.bytes, 0))}) stay on this computer
-            from a search chosen before. Removing them frees the space; choosing that search again
-            downloads them again.
-          </Notice>
-        </CardBody>
-      )}
-      {failed && (
-        <CardBody>
-          <Button
-            variant="primary"
-            disabled={working}
-            onClick={() =>
-              act(() =>
-                api<MemorySearchStatus>('/api/config/memory-search/models', {
-                  method: 'POST',
-                }),
-              )
-            }
-          >
-            Try again
-          </Button>
-        </CardBody>
-      )}
+      {status?.missing.map((need) => {
+        const { setting, title, until, offered, providers } = NEEDS[need.kind]
+        const models = offered(status)
+        return (
+          <CardBody key={need.kind}>
+            <Notice
+              tone="neutral"
+              title={title}
+              actions={
+                models.length > 0
+                  ? models.map((model, place) => (
+                      <Button
+                        key={model}
+                        variant={place === 0 ? 'primary' : 'ghost'}
+                        disabled={working}
+                        onClick={() => choose(setting, model)}
+                      >
+                        Use {model}
+                      </Button>
+                    ))
+                  : undefined
+              }
+            >
+              {need.named ? `${need.why}. ` : ''}
+              {until}{' '}
+              {models.length > 0 ? 'Your providers have these:' : whoHasOne(providers(status))}
+            </Notice>
+          </CardBody>
+        )
+      })}
     </SetupCard>
   )
 }

@@ -11,18 +11,18 @@ import {
   speechRoute,
   videoRoute,
 } from '../../apps/daemon/src/core/media-routes.ts'
-import { findProvider } from '../../apps/daemon/src/core/providers.ts'
 import { transcriptionRoute } from '../../apps/daemon/src/core/transcription-config.ts'
 import { requestImages } from '../../apps/daemon/src/lib/image-generation.ts'
 import { AUDIO_LENGTHS, generateAudio } from '../../apps/daemon/src/lib/media/audio.ts'
 import { wavFromPcm } from '../../apps/daemon/src/lib/media/http.ts'
 import { synthesize } from '../../apps/daemon/src/lib/media/speech.ts'
 import { generateVideo, VIDEO_CHOICES } from '../../apps/daemon/src/lib/media/video.ts'
-import { MEMORY_EMBEDDINGS_KEY } from '../../apps/daemon/src/lib/memory/settings.ts'
+import { modelNamed } from '../../apps/daemon/src/lib/memory/settings.ts'
 import { transcribeAudio } from '../../apps/daemon/src/lib/transcription.ts'
 import { createWebSearchHost, type SearchBackend } from '../../apps/daemon/src/lib/web-search.ts'
 import { createXSearchHost, X_SEARCH_DEFAULT_MODEL } from '../../apps/daemon/src/lib/x-search.ts'
-import { openMemoryIndex } from '../../apps/daemon/src/runtime/memory/qmd.ts'
+import { openMemoryIndex } from '../../apps/daemon/src/runtime/memory/memory-index.ts'
+import { providerEmbedder } from '../../apps/daemon/src/runtime/memory/models.ts'
 import { pictureType } from '../../apps/daemon/src/runtime/tools/pictures.ts'
 import { firecrawlScrape } from '../../apps/daemon/src/runtime/tools/web.ts'
 import { type Check, FETCH_URL, oneLine, SEARCH_QUERY, SPOKEN_WORD } from './plan.ts'
@@ -32,19 +32,28 @@ import { type Check, FETCH_URL, oneLine, SEARCH_QUERY, SPOKEN_WORD } from './pla
  * setting names it: three notes embedded, and a question that shares no word with its answer.
  */
 async function embeddingsCheck(check: Check, env: NodeJS.ProcessEnv): Promise<string> {
-  const provider = findProvider(check.provider ?? '')
-  const url = provider?.embeddings?.url
-  const key = providerKey(check.provider ?? '', env)
-  if (!url || !key) throw new Error(`${check.provider} has no embeddings address or key`)
+  const name = `${check.provider}:${check.model}`
+  const named = modelNamed('embeddings', name, env)
+  if ('missing' in named) throw new Error(named.missing.why)
+  const { provider, model, url } = named.model
+  const key = providerKey(provider.id, env)
   const dir = mkdtempSync(join(tmpdir(), 'bazilion-real-embeddings-'))
   const root = join(dir, 'team')
   mkdirSync(root)
-  process.env[MEMORY_EMBEDDINGS_KEY] = key
+  const failures: string[] = []
   const index = openMemoryIndex({
-    dbPath: join(dir, '.index.sqlite'),
+    dbPath: join(dir, '.search.sqlite'),
     teams: [{ id: 'team', root }],
     method: 'meaning',
-    models: { embed: `${url}#${check.model}`, embedOptions: { apiKeyEnv: MEMORY_EMBEDDINGS_KEY } },
+    embedder: providerEmbedder({
+      name,
+      url,
+      model,
+      promptNames: provider.embeddings?.promptNames ?? false,
+      ...(key ? { headers: { authorization: `Bearer ${key}` } } : {}),
+    }),
+    // A search that fell back to the notes' words would pass for what it is not.
+    onMeaningFailed: (error) => failures.push(error.message),
   })
   try {
     const memory = index.team({ id: 'team', root })
@@ -55,11 +64,12 @@ async function embeddingsCheck(check: Check, env: NodeJS.ProcessEnv): Promise<st
     const { waiting } = await index.status()
     if (waiting > 0) throw new Error(`${waiting} notes were not embedded`)
     const [first] = await memory.search('when do we travel')
+    const [failure] = failures
+    if (failure) throw new Error(failure)
     if (first?.key !== 'trip.md') throw new Error(`the question found ${first?.key ?? 'nothing'}`)
     return 'found the note by meaning'
   } finally {
     await index.close()
-    delete process.env[MEMORY_EMBEDDINGS_KEY]
     rmSync(dir, { recursive: true, force: true })
   }
 }
