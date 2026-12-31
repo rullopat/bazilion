@@ -14,7 +14,7 @@ import { SessionManager } from '@earendil-works/pi-coding-agent'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import { resolvePaths } from '../../src/core/paths.ts'
 import type { MemoryBackend } from '../../src/runtime/memory/types.ts'
-import { piMessagesToProviderView } from '../../src/runtime/pi/events.ts'
+import { piMessagesToProviderView, translatePiEvent } from '../../src/runtime/pi/events.ts'
 import { conversationHistory } from '../../src/runtime/pi/history.ts'
 import {
   type QuietMail,
@@ -32,7 +32,7 @@ import {
 } from '../../src/runtime/pi/session.ts'
 import { seedConversationTarget } from '../fixtures/conversation.ts'
 import { ownerHome } from '../fixtures/owner-home.ts'
-import { PNG } from '../lib/multi-gufo-server.ts'
+import { PNG } from '../lib/llama-swap-server.ts'
 import { type MockServer, startMockServer } from './mock-server.ts'
 
 const cleanup: string[] = []
@@ -289,16 +289,16 @@ describe('what a turn is given', () => {
     expect(JSON.stringify(reopened.getBranch())).not.toContain('This summary stands for')
   })
 
-  test('a multi-gufo model is asked for the reasoning the Agent is set to, or for none at its default', async () => {
+  test('a llama-swap model is asked for the reasoning the Agent is set to, or for none at its default', async () => {
     const { bodies, url } = await modelServer({
       context_window: 65_536,
       reasoning: { mandatory: false, supported_efforts: ['none', 'low', 'high', 'xhigh'] },
     })
-    const { options, agentDir, teamDir } = agentSetup({ MULTI_GUFO_URL: url })
+    const { options, agentDir, teamDir } = agentSetup({ LLAMA_SWAP_URL: url })
     const conversation = seedConversationTarget(join(agentDir, 'sessions'), teamDir)
     // One conversation, its level changed between turns.
     for (const reasoningLevel of ['default', 'off', 'medium', 'default'] as const) {
-      const agent = { ...options.agent, model: 'multi-gufo:test-model', reasoningLevel }
+      const agent = { ...options.agent, model: 'llama-swap:test-model', reasoningLevel }
       await turn({ ...options, agent, conversation }, 'Hello.')
     }
     expect(bodies.map((body) => body.reasoning_effort)).toEqual([
@@ -306,6 +306,60 @@ describe('what a turn is given', () => {
       'none',
       'high',
       undefined,
+    ])
+  })
+
+  test('a reply says which model answered where llama-swap answers a name with another model', async () => {
+    const server = await modelServer({ context_window: 65_536 })
+    const { options, agentDir, teamDir } = agentSetup({
+      LLAMA_SWAP_URL: server.url,
+      LLAMACPP_URL: server.url,
+    })
+    const sessions = join(agentDir, 'sessions')
+    const conversation = seedConversationTarget(sessions, teamDir)
+    const said: unknown[] = []
+    const ask = async (model: string, answersAs: string | undefined) => {
+      server.answersAs = answersAs
+      const agent = { ...options.agent, model }
+      const handle = await createBazilionSession({ ...options, agent, conversation })
+      const stop = handle.session.subscribe((event) => {
+        said.push(
+          ...translatePiEvent(event).filter(
+            (translated) => translated.type === 'assistant_message',
+          ),
+        )
+      })
+      try {
+        await handle.session.prompt('Hello.')
+        await handle.session.agent.waitForIdle()
+      } finally {
+        stop()
+        handle.dispose()
+      }
+    }
+    // As llama-swap answers a selector: with the name of the model it chose.
+    await ask('llama-swap:test-model', 'large-one')
+    // The name asked, or none, tells nothing.
+    await ask('llama-swap:test-model', 'test-model')
+    await ask('llama-swap:test-model', undefined)
+    // Another server's own name for what was asked (a file, a dated copy) is not said.
+    await ask('llamacpp:test-model', 'test-model.gguf')
+    expect(said).toEqual([
+      { type: 'assistant_message', text: 'Noted.', answeredBy: 'large-one' },
+      { type: 'assistant_message', text: 'Noted.' },
+      { type: 'assistant_message', text: 'Noted.' },
+      { type: 'assistant_message', text: 'Noted.' },
+    ])
+    // The conversation opened later says it too.
+    const file = SessionManager.open(join(sessions, `${conversation.id}.jsonl`), sessions, teamDir)
+    const replies = piMessagesToProviderView(conversationHistory(file.getBranch()).messages).filter(
+      (message) => message.role === 'assistant',
+    )
+    expect(replies.map((reply) => [reply.content, reply.answeredBy])).toEqual([
+      ['Noted.', 'large-one'],
+      ['Noted.', undefined],
+      ['Noted.', undefined],
+      ['Noted.', undefined],
     ])
   })
 
@@ -444,6 +498,8 @@ async function modelServer(listed: Record<string, unknown> = {}): Promise<{
   url: string
   /** Whether it says that its model reads pictures. */
   vision?: boolean
+  /** The model its replies name; none unless a test says one, as most servers name the one asked. */
+  answersAs?: string
 }> {
   const bodies: Body[] = []
   const answers: Answer[] = []
@@ -458,7 +514,7 @@ async function modelServer(listed: Record<string, unknown> = {}): Promise<{
       })
     bodies.push((await request.json()) as Body)
     if (request.url.includes('/messages')) return claudeReply()
-    return completion(answers.shift() ?? 'text')
+    return completion(answers.shift() ?? 'text', server.answersAs)
   })
   server.url = `${mock.url}/v1`
   return server
@@ -625,11 +681,12 @@ function textOf(message: Extract<AgentMessage, { role: 'user' }>): string {
 }
 
 /** A streamed chat completion, as llama-server sends one: a reply, or a call to a tool. */
-function completion(answer: Answer): Response {
+function completion(answer: Answer, model?: string): Response {
   const chunk = (delta: unknown, finish: string | null) =>
     `data: ${JSON.stringify({
       id: 'chatcmpl-fixture',
       object: 'chat.completion.chunk',
+      ...(model ? { model } : {}),
       choices: [{ index: 0, delta, finish_reason: finish }],
     })}\n\n`
   const body =

@@ -19,13 +19,13 @@ import type {
   VideoHost,
   WorkerHosts,
 } from '../runtime/worker/ipc-protocol.ts'
+import { loadingNote } from './llama-swap.ts'
 import { checkAudioRequest, generateAudio } from './media/audio.ts'
 import { makeInBackground } from './media/background.ts'
 import { abilityReady, CannotTake, insteadNote, inTurn, routePair } from './media/fallback.ts'
 import { type Fetch, mediaType } from './media/http.ts'
 import { synthesize } from './media/speech.ts'
 import { checkVideoRequest, generateVideo } from './media/video.ts'
-import { loadingNote } from './multi-gufo.ts'
 import { timedText, transcribeAudio } from './transcription.ts'
 
 const SAFE_NAME = /^[A-Za-z0-9][A-Za-z0-9 _.-]{0,119}$/
@@ -138,7 +138,7 @@ const noted = (instead: string | undefined) => {
   return note ? { note } : {}
 }
 
-/** What a tool says while the chosen model loads first (multi-gufo's, BAZ-148); else null. */
+/** What a tool says while the chosen model loads first (llama-swap's, BAZ-148); else null. */
 function loading(opts: MediaHostOptions, ability: MediaAbility, signal?: AbortSignal) {
   const env = opts.env()
   return loadingNote(modelsFor(opts, ability, env).model, env, {

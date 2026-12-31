@@ -167,6 +167,19 @@ every note once more, and then every message of the conversations where the embe
 is on a server of yours, which keeps that server busy for a while in a home with long
 conversations: until a message is embedded it is found by its words.
 
+0.103.0 calls the local server that was `multi-gufo` by its own name, `llama-swap`
+([a llama-swap server](models-and-providers.md#a-llama-swap-server)). Upgrading a home moves
+what it holds under the old name: the saved address and key (`MULTI_GUFO_URL` and
+`MULTI_GUFO_API_KEY`, now `LLAMA_SWAP_URL` and `LLAMA_SWAP_API_KEY`), the provider's chat models
+and its last test, and every model chosen as `multi-gufo:<model>` for a template, an Agent or an
+ability, which is `llama-swap:<model>` from then on. Conversations stay as they were written,
+and their replies count as this provider's in Usage as before. What is not in the home is yours
+to change: an address or a key given in the daemon's environment under the old names is no
+longer read, and a command or script that names a model as `multi-gufo:<model>` names a
+provider that is not there. A home that searches memory by meaning on this server embeds its
+notes and messages once more, since a vector is kept by the model that made it, as the settings
+name it.
+
 Copies in `upgrades/` stay until you delete them. Backups leave them out, and
 `bazilion uninstall` deletes them with the rest of the home.
 
@@ -191,7 +204,9 @@ memory, Team workspaces) are not touched. Going back before 0.67.0, the Agents k
 their `SOUL.md` alone; to have their old `AGENTS.md` and `TOOLS.md` again, copy them back from
 `upgrades/agent-files-<time>/`, with the `SOUL.md` kept there. Going back before 0.99.0, the
 Agents no longer read their `ROLE.md`: copy each `SOUL.md` back from `upgrades/role-files-<time>/`
-to have their roles and rules again. Going back before 0.102.0, the earlier release makes its memory index again and embeds the
+to have their roles and rules again. Going back before 0.103.0, the database from before names
+the local server as that release does; replies written since count in its Usage as a provider it
+does not know. Going back before 0.102.0, the earlier release makes its memory index again and embeds the
 notes again. Going back before 0.101.0, the earlier release makes its
 memory index again, and downloads its model again (about 330 MB) when it searches by meaning.
 Going back before 0.70.0, the

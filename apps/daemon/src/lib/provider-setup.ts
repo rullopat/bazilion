@@ -49,6 +49,18 @@ import {
   writeModelWindow,
 } from '../core/index.ts'
 import {
+  findListed,
+  firstChatModel,
+  LLAMA_SWAP,
+  type MediaKind,
+  offeredFor,
+  reasoningFacts,
+  type SortedModel,
+  settingFor,
+  swapModelOf,
+  swapRoute,
+} from '../core/llama-swap.ts'
+import {
   AUDIO_ROUTES,
   isMediaModel,
   type MediaRouteDef,
@@ -57,18 +69,6 @@ import {
   VIDEO_ROUTES,
 } from '../core/media-routes.ts'
 import { fallbackUsage, modelUsage, UNUSED } from '../core/model-usage.ts'
-import {
-  findListed,
-  firstChatModel,
-  gufoModelOf,
-  gufoRoute,
-  type MediaKind,
-  MULTI_GUFO,
-  offeredFor,
-  reasoningFacts,
-  type SortedModel,
-  settingFor,
-} from '../core/multi-gufo.ts'
 import { readProviderChecks, writeProviderCheck } from '../core/provider-checks.ts'
 import {
   findProvider,
@@ -291,7 +291,7 @@ export async function modelsOverview(ctx: SetupCtx): Promise<ModelsResponse> {
     }
   }
   const approval = snap.env.BAZILION_BASH_APPROVAL?.trim()
-  const gufo = snap.enabled.has(MULTI_GUFO) ? await gufoMedia(snap.env) : undefined
+  const swap = snap.enabled.has(LLAMA_SWAP) ? await swapMedia(snap.env) : undefined
   const choosers = abilityChoosers(ctx.db)
   const ability = (kind: MediaKind, routes: readonly MediaRouteEntry[]): AbilityEntry => {
     const setup = setupAbility(kind, snap.env)
@@ -300,19 +300,22 @@ export async function modelsOverview(ctx: SetupCtx): Promise<ModelsResponse> {
     return {
       selected: setup.model,
       fallback: setup.fallback,
-      routes: [...routes, ...(gufo ? gufoEntries(gufo, kind, chosen) : [])],
+      routes: [...routes, ...(swap ? swapEntries(swap, kind, chosen) : [])],
       chosenBy,
     }
   }
-  // A chat model chosen by another name multi-gufo gives a model says which model that is now.
-  const gufoModels = gufo && 'models' in gufo ? gufo.models : []
-  const aliasOf = (entry: ChatModelEntry): ChatModelEntry => {
-    if (entry.provider !== MULTI_GUFO) return entry
-    const named = findListed(gufoModels, entry.id)
-    return named && named.id !== entry.id ? { ...entry, aliasOf: named.id } : entry
+  // A chat model chosen by another name llama-swap gives a model says which model that is now,
+  // and one chosen by a name that stands for several (a selector) says which.
+  const swapModels = swap && 'models' in swap ? swap.models : []
+  const named = (entry: ChatModelEntry): ChatModelEntry => {
+    if (entry.provider !== LLAMA_SWAP) return entry
+    const listed = findListed(swapModels, entry.id)
+    if (!listed) return entry
+    if (listed.oneOf) return { ...entry, ...selectorFacts(listed) }
+    return listed.id !== entry.id ? { ...entry, aliasOf: listed.id } : entry
   }
   return {
-    chat: (await Promise.all(chat)).map(aliasOf),
+    chat: (await Promise.all(chat)).map(named),
     fallback: { selected: setupFallback(snap.env), spread: fallbacks.spread },
     commandReview: {
       selected: snap.env.BAZILION_COMMAND_REVIEW_MODEL?.trim() || null,
@@ -362,31 +365,40 @@ function abilityChoosers(db: BazilionDb): (ability: MediaKind) => AbilityChooser
   ]
 }
 
-/** What the connected multi-gufo server lists, asked as the chat list is; or why it could not say. */
-async function gufoMedia(
+/** What a selector is called and stands for, as the lists and menus say it (BAZ-158). */
+function selectorFacts(model: SortedModel): Pick<CatalogModel, 'name' | 'description' | 'oneOf'> {
+  return {
+    ...(model.name ? { name: model.name } : {}),
+    ...(model.description ? { description: model.description } : {}),
+    ...(model.oneOf ? { oneOf: model.oneOf } : {}),
+  }
+}
+
+/** What the connected llama-swap server lists, asked as the chat list is; or why it could not say. */
+async function swapMedia(
   env: NodeJS.ProcessEnv,
 ): Promise<{ models: SortedModel[] } | { error: string }> {
-  const live = await listLiveModels(MULTI_GUFO, env, AbortSignal.timeout(LIST_TIMEOUT_MS))
+  const live = await listLiveModels(LLAMA_SWAP, env, AbortSignal.timeout(LIST_TIMEOUT_MS))
   if (!live || live.error) return { error: live?.error ?? 'no answer' }
   return { models: live.sorted ?? [] }
 }
 
 /**
- * The models multi-gufo lists for one setting, as its card lists them. The ones chosen
+ * The models llama-swap lists for one setting, as its card lists them. The ones chosen
  * anywhere stay, with what is wrong, when the server does not list them now.
  */
-function gufoEntries(
-  gufo: { models: SortedModel[] } | { error: string },
+function swapEntries(
+  listed: { models: SortedModel[] } | { error: string },
   kind: MediaKind,
   selected: readonly (string | null)[],
 ): MediaRouteEntry[] {
   const entry = (model: string, billing: string): MediaRouteEntry => {
-    const route = gufoRoute(model)
+    const route = swapRoute(model)
     return {
       id: route.id,
       model: route.model,
-      provider: MULTI_GUFO,
-      providerName: findProvider(MULTI_GUFO)?.displayName ?? MULTI_GUFO,
+      provider: LLAMA_SWAP,
+      providerName: findProvider(LLAMA_SWAP)?.displayName ?? LLAMA_SWAP,
       billing,
       ready: true,
     }
@@ -394,35 +406,35 @@ function gufoEntries(
   // Each model, then the other names the server gives it (an alias such as `image`), which follow
   // whichever model the server gives that name.
   const offered =
-    'models' in gufo
-      ? gufo.models
+    'models' in listed
+      ? listed.models
           .filter((model) => offeredFor(model, kind))
           .flatMap((model) => [
-            entry(model.id, gufoRoute(model.id).billing),
-            ...model.aliases.map((alias) => entry(alias, gufoAliasBilling(model.id))),
+            entry(model.id, swapRoute(model.id).billing),
+            ...model.aliases.map((alias) => entry(alias, swapAliasBilling(model.id))),
           ])
       : []
   for (const value of new Set(selected)) {
-    const chosen = gufoModelOf(value ?? undefined)
+    const chosen = swapModelOf(value ?? undefined)
     if (!chosen || offered.some((route) => route.model === chosen)) continue
-    const named = 'models' in gufo ? findListed(gufo.models, chosen) : undefined
+    const named = 'models' in listed ? findListed(listed.models, chosen) : undefined
     offered.push(
       entry(
         chosen,
-        'error' in gufo
-          ? `multi-gufo does not answer: ${gufo.error}`
+        'error' in listed
+          ? `llama-swap does not answer: ${listed.error}`
           : named
-            ? 'multi-gufo lists it, but not for this'
-            : 'multi-gufo does not list it now',
+            ? 'llama-swap lists it, but not for this'
+            : 'llama-swap does not list it now',
       ),
     )
   }
   return offered
 }
 
-/** What another name multi-gufo gives a model means, where a media card says who runs it. */
-function gufoAliasBilling(model: string): string {
-  return `Now ${model} · follows whichever model your multi-gufo server gives this name`
+/** What another name llama-swap gives a model means, where a media card says who runs it. */
+function swapAliasBilling(model: string): string {
+  return `Now ${model} · follows whichever model your llama-swap server gives this name`
 }
 
 function imageEntry(route: ImageRouteDef, snap: Snapshot): MediaRouteEntry {
@@ -536,22 +548,24 @@ export async function providerCatalog(
   const live = ask
     ? await listLiveModels(id, env, signal ? AbortSignal.any([signal, limit]) : limit)
     : undefined
-  // multi-gufo lists every kind of model: its chat models are the ones it says chat (BAZ-148),
-  // each followed by the other names it gives that model (its aliases), which are chosen too.
-  const sorted = id === MULTI_GUFO ? live?.sorted : undefined
-  const gufoChat = new Map<string, Omit<CatalogModel, 'id' | 'selected' | 'suggested'>>()
+  // llama-swap lists every kind of model: its chat models are the ones it says chat (BAZ-148),
+  // each followed by the other names it gives that model (its aliases), which are chosen too;
+  // then its selectors, each a name for several of them (BAZ-158).
+  const sorted = id === LLAMA_SWAP ? live?.sorted : undefined
+  const swapChat = new Map<string, Omit<CatalogModel, 'id' | 'selected' | 'suggested'>>()
   for (const model of sorted ?? []) {
     if (model.kind !== 'chat') continue
     const facts = {
       ...(model.window ? { contextWindow: model.window } : {}),
       ...(model.images === undefined ? {} : { images: model.images }),
       ...reasoningFacts(model.reasoning),
+      ...selectorFacts(model),
     }
-    gufoChat.set(model.id, facts)
+    swapChat.set(model.id, facts)
     for (const alias of model.aliases)
-      if (!gufoChat.has(alias)) gufoChat.set(alias, { ...facts, aliasOf: model.id })
+      if (!swapChat.has(alias)) swapChat.set(alias, { ...facts, aliasOf: model.id })
   }
-  const listed = (sorted ? [...gufoChat.keys()] : (live?.models ?? [])).filter(
+  const listed = (sorted ? [...swapChat.keys()] : (live?.models ?? [])).filter(
     (model) => !isImageModel(id, model) && !isMediaModel(id, model),
   )
   const selected = providerModelRepo.list(ctx.db, id)
@@ -561,19 +575,19 @@ export async function providerCatalog(
   const ids = [...new Set([...facts.keys(), ...listed, ...selected])]
   const dated = datedCopies(ids)
   const suggested = new Set<string>(suggestedModels(provider))
-  // A local server suggests nothing by name: offer what it lists first, or multi-gufo's `chat`.
+  // A local server suggests nothing by name: offer what it lists first, or llama-swap's `chat`.
   const first = sorted ? firstChatModel(sorted) : listed[0]
   if (provider.local && selected.length === 0 && first) suggested.add(first)
   // What a local server has is its own list: a chosen model it no longer lists is said, once the
   // list could be read (a server that does not answer says nothing about its models).
   const serverHas =
     provider.local && live && !live.error
-      ? new Set([...live.models, ...gufoChat.keys()])
+      ? new Set([...live.models, ...swapChat.keys()])
       : undefined
   return {
     models: ids.map((model) => ({
       ...catalogModel(model, facts.get(model)),
-      ...gufoChat.get(model),
+      ...swapChat.get(model),
       ...(dated.has(model) ? { dated: true } : {}),
       selected: selected.includes(model),
       suggested: suggested.has(model),
@@ -618,14 +632,14 @@ export async function discoverLocalProviders(ctx: SetupCtx): Promise<LocalProvid
   const servers = await Promise.all(
     PROVIDERS.filter((provider) => provider.local).map(async (provider) => {
       const live = await listLiveModels(provider.id, env, AbortSignal.timeout(DISCOVERY_TIMEOUT_MS))
-      // multi-gufo and llama.cpp may answer at the same address: its listing says which it is.
-      const gufo = provider.id === MULTI_GUFO
+      // llama-swap and llama.cpp may answer at the same address: its listing says which it is.
+      const swap = provider.id === LLAMA_SWAP
       return {
         id: provider.id,
         displayName: provider.displayName,
         address: localAddress(provider, env) ?? '',
-        found: Boolean(live) && !live?.error && Boolean(live?.gufo) === gufo,
-        models: gufo
+        found: Boolean(live) && !live?.error && Boolean(live?.swap) === swap,
+        models: swap
           ? (live?.sorted ?? []).filter((model) => model.kind === 'chat').map((model) => model.id)
           : (live?.models ?? []),
       }

@@ -91,7 +91,7 @@ const endpoint = (db: BazilionDb, model: NamedModel) => ({
 
 /**
  * The models of the search that run on the owner's own servers (LM Studio, Ollama, llama.cpp,
- * multi-gufo), by the names the settings give them. What was said in a conversation is sent to
+ * llama-swap), by the names the settings give them. What was said in a conversation is sent to
  * these alone: a hosted provider is named to read the notes, and nobody chose it for the rest.
  */
 export function ownModels(settings: SearchSettings): string[] {
@@ -340,12 +340,18 @@ async function offeredBy(
   const live = await listLiveModels(provider.id, env, signal).catch(() => undefined)
   if (!live || live.error) return offered
   if (live.sorted) {
-    // Its listing says what each model is for (multi-gufo's): each model, then the other names
-    // the server gives it, which follow whichever model it gives that name.
+    // Its listing says what each entry is (llama-swap's): each model, then the other names the
+    // server gives it, which follow whichever model it gives that name. Where it says what the
+    // models are for, the ones that embed and the ones that rerank; where it does not, every
+    // model, and one that cannot do it says so when it is asked. Never a name that stands for
+    // several models: they would answer it by turns, and two models' vectors are not compared.
     for (const model of live.sorted) {
-      if (model.kind !== 'embeddings' && model.kind !== 'reranking') continue
-      offer(model.kind, model.id)
-      for (const alias of model.aliases) offer(model.kind, alias, `now ${model.id}`)
+      if (model.selector) continue
+      for (const kind of ['embeddings', 'reranking'] as const) {
+        if (live.described && model.kind !== kind) continue
+        offer(kind, model.id)
+        for (const alias of model.aliases) offer(kind, alias, `now ${model.id}`)
+      }
     }
     return offered
   }

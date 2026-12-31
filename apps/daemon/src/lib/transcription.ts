@@ -4,9 +4,9 @@
 import type { Attachment } from '@bazilion/api-types'
 import type { AbilityModels } from '../core/ability-models.ts'
 import { type TranscriptionRoute, transcriptionRoute } from '../core/transcription-config.ts'
+import { routeOf, swapFetch, swapModel } from './llama-swap.ts'
 import { CannotTake, insteadNote, inTurn, refusal, routePair } from './media/fallback.ts'
 import { errorReason } from './media/http.ts'
-import { gufoFetch, gufoModel, routeOf } from './multi-gufo.ts'
 
 /** What a speech-to-text endpoint takes, as OpenAI lists it: the file's ending decides. */
 const EXTENSIONS: Record<string, string> = {
@@ -130,19 +130,19 @@ export async function transcribeAudio(
       : {}),
   })
   switch (route.provider) {
-    case 'multi-gufo': {
+    case 'llama-swap': {
       // OpenAI's fields, at the route the server's listing gives; a long recording takes as long
       // as it takes, after the model is loaded.
       const { server } = route
-      if (!server) throw new Error('multi-gufo has no address')
-      const gufo = options.fetchImpl ?? gufoFetch
-      const model = await gufoModel(server, route.modelId, 'transcription', {
-        fetch: gufo,
+      if (!server) throw new Error('llama-swap has no address')
+      const ask = options.fetchImpl ?? swapFetch
+      const model = await swapModel(server, route.modelId, 'transcription', {
+        fetch: ask,
         ...signal,
       })
       return fromSegments(
         await answer<Segments>(
-          await gufo(routeOf(server, model.route ?? '/v1/audio/transcriptions'), {
+          await ask(routeOf(server, model.route ?? '/v1/audio/transcriptions'), {
             method: 'POST',
             headers: server.headers,
             body: form(

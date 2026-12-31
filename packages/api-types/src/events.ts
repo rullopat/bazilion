@@ -100,6 +100,11 @@ export interface ProviderMessage {
   takenOverBy?: ReplyModel
   /** for role='assistant': written by the fallback model, not the Agent's own (BAZ-128). */
   writtenBy?: ReplyModel
+  /**
+   * for role='assistant': the model that answered, where its server names another than the one
+   * asked: the Agent's model is a name for several (llama-swap's selectors, BAZ-158).
+   */
+  answeredBy?: string
   /** for role='user': the model that was not given its pictures, since it reads text only. */
   picturesUnread?: ReplyModel
   /** for role='user': the files the owner sent with it (BAZ-129). */
@@ -210,7 +215,12 @@ export type SessionEvent =
   | { type: 'agent_question'; question: AgentQuestion }
   | { type: 'user_message'; text: string }
   | { type: 'assistant_delta'; delta: string }
-  | { type: 'assistant_message'; text: string }
+  | {
+      type: 'assistant_message'
+      text: string
+      /** The model that answered, where the server named another than the one asked (BAZ-158). */
+      answeredBy?: string
+    }
   | { type: 'tool_call'; id: string; name: string; arguments: string }
   | {
       type: 'tool_result'

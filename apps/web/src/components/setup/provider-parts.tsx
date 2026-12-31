@@ -9,6 +9,7 @@ import {
   modelName,
   priceLine,
   providerStatus,
+  selectorLine,
   type Tone,
 } from '../../lib/model-facts'
 import { cn } from '../../lib/utils'
@@ -130,6 +131,12 @@ export const ModelRow = memo(function ModelRow({
         )}
         {model.aliasOf && (
           <span className="block text-xs text-muted-foreground">{aliasLine(model.aliasOf)}</span>
+        )}
+        {model.description && (
+          <span className="block text-xs text-muted-foreground">{model.description}</span>
+        )}
+        {model.oneOf && (
+          <span className="block text-xs text-muted-foreground">{selectorLine(model.oneOf)}</span>
         )}
       </span>
       <span className="col-start-2 text-xs text-muted-foreground sm:col-start-auto">

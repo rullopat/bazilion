@@ -2,8 +2,8 @@
 // sound effect, through the chosen route. ElevenLabs makes both; Lyria makes music. Endpoints and
 // fields as each provider documented them on 2026-11-27.
 
-import type { AudioRouteDef, ChosenRoute, GufoRouteDef } from '../../core/media-routes.ts'
-import { gufoFetch, gufoJob, gufoModel, routeOf } from '../multi-gufo.ts'
+import type { AudioRouteDef, ChosenRoute, SwapRouteDef } from '../../core/media-routes.ts'
+import { gufoJob, routeOf, swapFetch, swapModel } from '../llama-swap.ts'
 import { type Fetch, mediaType, okBytes, okJson, type Pause } from './http.ts'
 
 export type AudioKind = 'music' | 'sound'
@@ -42,14 +42,14 @@ export interface MadeAudio {
 }
 
 /**
- * Check a request against what the route makes and the lengths it takes. A multi-gufo server says
+ * Check a request against what the route makes and the lengths it takes. A llama-swap server says
  * what its model makes when it is asked.
  */
 export function checkAudioRequest(
-  route: AudioRouteDef | GufoRouteDef,
+  route: AudioRouteDef | SwapRouteDef,
   request: AudioRequest,
 ): void {
-  if (route.provider === 'multi-gufo') return
+  if (route.provider === 'llama-swap') return
   if (!(route.makes as readonly AudioKind[]).includes(request.kind))
     throw new Error(`${route.model} makes ${route.makes.join(' and ')}, not ${request.kind}`)
   const range = AUDIO_LENGTHS[route.id][request.kind]
@@ -89,23 +89,23 @@ export async function generateAudio(
   const { signal } = options
   const model = chosen.route.model
   switch (chosen.route.provider) {
-    case 'multi-gufo': {
+    case 'llama-swap': {
       // Gufo's music server makes a song, and sounds where its listing names a route for them;
       // each is a job of minutes. No lyrics is an instrumental; `duration` is the longest it
       // may be.
       const { server } = chosen
-      if (!server) throw new Error('multi-gufo has no address')
-      const gufo = options.fetch ?? gufoFetch
-      const listed = await gufoModel(server, chosen.modelId, 'audio', {
-        fetch: gufo,
+      if (!server) throw new Error('llama-swap has no address')
+      const ask = options.fetch ?? swapFetch
+      const listed = await swapModel(server, chosen.modelId, 'audio', {
+        fetch: ask,
         ...(signal ? { signal } : {}),
       })
       const music = request.kind === 'music'
       const route = music
         ? (listed.route ?? `/upstream/${listed.id}/v1/audio/music`)
         : listed.also.find((path) => /\/audio\/sound-effects$/.test(path))
-      if (!route) throw new Error(`multi-gufo's ${listed.id} makes music, not sounds`)
-      if (request.loop) throw new Error(`multi-gufo's ${listed.id} makes no sounds that loop`)
+      if (!route) throw new Error(`llama-swap's ${listed.id} makes music, not sounds`)
+      if (request.loop) throw new Error(`llama-swap's ${listed.id} makes no sounds that loop`)
       const body = {
         model: listed.id,
         prompt: request.prompt,
@@ -114,8 +114,8 @@ export async function generateAudio(
         response_format: 'wav',
       }
       return asAudio(
-        await gufoJob(server, routeOf(server, route), body, `multi-gufo's ${listed.id}`, {
-          fetch: gufo,
+        await gufoJob(server, routeOf(server, route), body, `llama-swap's ${listed.id}`, {
+          fetch: ask,
           ...(signal ? { signal } : {}),
           ...(options.pause ? { wait: options.pause } : {}),
         }),

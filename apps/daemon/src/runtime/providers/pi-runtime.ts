@@ -6,7 +6,13 @@ import type { Api, Model } from '@earendil-works/pi-ai'
 import { InMemoryCredentialStore } from '@earendil-works/pi-ai'
 import { ModelRuntime } from '@earendil-works/pi-coding-agent'
 import { fetch as undiciFetch } from 'undici'
-import { effortOf, type ListedReasoning, listedReasoning, reasons } from '../../core/multi-gufo.ts'
+import {
+  effortOf,
+  type ListedReasoning,
+  listedReasoning,
+  listedSelector,
+  reasons,
+} from '../../core/llama-swap.ts'
 import {
   findProvider,
   type LocalWindowSource,
@@ -57,8 +63,13 @@ export interface ServerModel {
   window: ServerWindow
   /** Whether it reads pictures; absent when the server does not say. */
   images?: boolean
-  /** Its reasoning; absent when the server does not say (all but multi-gufo). */
+  /** Its reasoning; absent when the server does not say (all but llama-swap). */
   reasoning?: ListedReasoning
+  /**
+   * The name stands for several models (llama-swap's selector): what they share is said.
+   * `unknown` when they are not all chat models its server lists: nothing is known of them then.
+   */
+  selector?: 'chat' | 'unknown'
 }
 
 /** What local servers last answered, by `provider:model`. */
@@ -107,7 +118,7 @@ interface LlamaCppListingEntry {
   status?: { value?: unknown }
   /** What it reads and writes: `input_modalities` names `image` when it reads pictures. */
   architecture?: { input_modalities?: unknown }
-  /** multi-gufo: the efforts it takes, as `supported_efforts`. */
+  /** llama-swap: the efforts it takes, as `supported_efforts`. */
   reasoning?: unknown
 }
 
@@ -162,18 +173,21 @@ function listingUrl(baseUrl: string): string {
 }
 
 /**
- * multi-gufo: what its listing states of the model, loaded or not: what it reads, its reasoning
+ * llama-swap: what its listing states of the model, loaded or not: what it reads, its reasoning
  * levels, and its window, which is the context the model is started with; so a turn knows it
- * without loading the model. A listing that states no window (a model listed before multi-gufo 0.4.1, or one it does not describe) is asked as
- * llama.cpp's is.
+ * without loading the model. A model whose window the listing does not state (one listed before
+ * multi-gufo 0.4.1, or one its configuration does not describe) is asked as llama.cpp's is.
  */
-async function gufoModel(
+async function swapModel(
   baseUrl: string,
   apiKey: string | undefined,
   modelId: string,
   load: boolean,
 ): Promise<ServerModel> {
-  const listing = await getJson(listingUrl(baseUrl), apiKey).catch(() => null)
+  const read = () => getJson(listingUrl(baseUrl), apiKey).catch(() => null)
+  const listing = await read()
+  const selector = swapSelector(listing, modelId)
+  if (selector) return selector
   const entry = listedEntry(listing, modelId)
   const images = listedReadsImages(entry)
   const said = listedReasoning(entry)
@@ -181,7 +195,26 @@ async function gufoModel(
   const stated = llamaCppEntryWindow(entry)
   if (stated) return { ...serverModel(stated, images), ...reasoning }
   const asked = await llamaCppModel(baseUrl, apiKey, modelId, load)
-  return { ...serverModel(asked.window, images ?? asked.images), ...reasoning }
+  // Without its list, nothing said whether the name stands for several models, and the window
+  // just read would be that of the one the server picked. It has answered since: its list is
+  // asked once more, and a selector goes by that.
+  const late = listing ? undefined : swapSelector(await read(), modelId)
+  return late ?? { ...serverModel(asked.window, images ?? asked.images), ...reasoning }
+}
+
+/**
+ * A selector of a llama-swap listing (BAZ-158), undefined for any other name: any of its models
+ * may answer, so the window is the smallest of theirs and the rest what they share. Nothing is
+ * loaded for it: which one answers is the server's to choose.
+ */
+function swapSelector(listing: unknown, modelId: string): ServerModel | undefined {
+  const selector = listedSelector(listing, modelId)
+  if (!selector) return undefined
+  return {
+    ...serverModel(selector.window ?? null, selector.images),
+    ...(selector.reasoning ? { reasoning: selector.reasoning } : {}),
+    selector: selector.oneOf ? 'chat' : 'unknown',
+  }
 }
 
 /** A listed model by its id or one of its aliases (llama-swap takes either). */
@@ -319,7 +352,7 @@ async function askServer(
   const load = options.load === true
   try {
     if (source === 'llamacpp') return await llamaCppModel(baseUrl, apiKey, modelId, load)
-    if (source === 'multi-gufo') return await gufoModel(baseUrl, apiKey, modelId, load)
+    if (source === 'llama-swap') return await swapModel(baseUrl, apiKey, modelId, load)
     const read = async (): Promise<ServerModel> => {
       if (source === 'lmstudio')
         return lmStudioModel(await getJson(`${serverRoot(baseUrl)}/api/v1/models`, apiKey), modelId)
@@ -395,7 +428,6 @@ export function turnContextWindow(model: string, setting: number | null): number
   return catalogContextWindow(model) ?? setting
 }
 
-/** Why a turn cannot run on a model: nothing says its context window. */
 /**
  * A turn refused for want of a window. `server` is what a local server said, and whether it was
  * asked to load the model; absent for a model of a hosted provider's endpoint.
@@ -403,20 +435,24 @@ export function turnContextWindow(model: string, setting: number | null): number
 function unknownWindowError(
   providerName: string,
   modelId: string,
-  server?: { said: ServerWindow; loadAsked: boolean },
+  server?: { said: ServerWindow; loadAsked: boolean; selector?: ServerModel['selector'] },
 ): Error {
   const provider = findProvider(providerName)
   const name = provider?.displayName ?? providerName
   const model = `${providerName}:${modelId}`
   const why = !server
     ? `${modelId} is not in ${name}'s catalog, so its context window is unknown`
-    : server.said === 'not loaded'
-      ? server.loadAsked
-        ? `${name} did not load ${modelId} when asked, so it did not say its context window`
-        : `${name} has not loaded ${modelId}, so it does not say its context window yet`
-      : provider?.local?.window === 'llamacpp' || provider?.local?.window === 'multi-gufo'
-        ? `${name} did not say the context window it was started with`
-        : `${name} did not say the context window of ${modelId}`
+    : server.selector === 'unknown'
+      ? `${name} does not list every model ${modelId} stands for as a chat model, so its context window is unknown`
+      : server.selector
+        ? `${name} does not say the context window of every model ${modelId} stands for`
+        : server.said === 'not loaded'
+          ? server.loadAsked
+            ? `${name} did not load ${modelId} when asked, so it did not say its context window`
+            : `${name} has not loaded ${modelId}, so it does not say its context window yet`
+          : provider?.local?.window === 'llamacpp' || provider?.local?.window === 'llama-swap'
+            ? `${name} did not say the context window it was started with`
+            : `${name} did not say the context window of ${modelId}`
   return new Error(
     `${why}, and none is set for it. Set it in Setup → Accounts and apps, or run \`bazilion provider window ${model} <tokens>\`.`,
   )
@@ -563,6 +599,7 @@ async function resolveModel(
       window: said,
       images,
       reasoning,
+      selector,
     }: ServerModel = needsWindow && baseUrl
       ? await askServer(provider.local.window, baseUrl, apiKey, modelId, options)
       : { window: null }
@@ -571,6 +608,7 @@ async function resolveModel(
       throw unknownWindowError(providerName, modelId, {
         said,
         loadAsked: options.load === true,
+        ...(selector ? { selector } : {}),
       })
     }
     const model = endpointModel(

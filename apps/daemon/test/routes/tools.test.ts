@@ -451,7 +451,7 @@ test("memory search's models name a provider that has such a model", () => {
     'mistral:mistral-embed',
     'google:gemini-embedding-2',
     'ollama:nomic-embed-text',
-    'multi-gufo:embed',
+    'llama-swap:embed',
   ]) {
     expect(normalizeSetting(embeddings, value), value).toEqual({ value })
   }
@@ -461,13 +461,13 @@ test("memory search's models name a provider that has such a model", () => {
       error: expect.stringContaining('openai'),
     })
   }
-  for (const value of ['multi-gufo:qwen3-reranker-0.6b', 'llamacpp:bge-reranker-v2-m3']) {
+  for (const value of ['llama-swap:qwen3-reranker-0.6b', 'llamacpp:bge-reranker-v2-m3']) {
     expect(normalizeSetting(reranker, value), value).toEqual({ value })
   }
   // A provider that embeds does not rerank for that.
   for (const value of ['openai:text-embedding-3-small', 'ollama:anything', 'qwen3-reranker']) {
     expect(normalizeSetting(reranker, value), value).toMatchObject({
-      error: expect.stringContaining('multi-gufo'),
+      error: expect.stringContaining('llama-swap'),
     })
   }
 })

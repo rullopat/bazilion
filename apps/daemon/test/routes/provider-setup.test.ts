@@ -473,13 +473,13 @@ test('local servers are found at their addresses', async () => {
   vi.stubEnv('LMSTUDIO_URL', url)
   vi.stubEnv('OLLAMA_URL', 'http://127.0.0.1:1/v1')
   vi.stubEnv('LLAMACPP_URL', 'http://127.0.0.1:1/v1')
-  vi.stubEnv('MULTI_GUFO_URL', 'http://127.0.0.1:1/v1')
+  vi.stubEnv('LLAMA_SWAP_URL', 'http://127.0.0.1:1/v1')
   const { servers } = await get<LocalProvidersResponse>('/providers/local')
   expect(servers.map((server) => [server.id, server.found, server.models])).toEqual([
     ['lmstudio', true, ['qwen3-coder-30b']],
     ['ollama', false, []],
     ['llamacpp', false, []],
-    ['multi-gufo', false, []],
+    ['llama-swap', false, []],
   ])
   expect(servers[0]?.address).toBe(url)
 })
@@ -710,7 +710,7 @@ test('every provider has a group; suggested models exist in the bundled catalog'
     'lmstudio',
     'ollama',
     'llamacpp',
-    'multi-gufo',
+    'llama-swap',
   ])
   expect(providers.every((entry) => !entry.listed && entry.state === 'off')).toBe(true)
   expect(providers.find((entry) => entry.id === 'openai-codex')?.connect).toBe('signin')

@@ -3,7 +3,7 @@ import { openrouterProvider } from '@earendil-works/pi-ai/providers/openrouter'
 import { agentAbility } from '../core/ability-models.ts'
 import type { BazilionDb } from '../core/db/client.ts'
 import { type ImageRoute, imageRoute } from '../core/image-generation-config.ts'
-import { MULTI_GUFO } from '../core/multi-gufo.ts'
+import { LLAMA_SWAP } from '../core/llama-swap.ts'
 import type { Paths } from '../core/paths.ts'
 import * as results from '../core/repos/results.ts'
 import { MAX_PICTURE_BYTES, pictureType } from '../runtime/tools/pictures.ts'
@@ -12,6 +12,7 @@ import type {
   ImageGenerationInput,
   ImageGenerationOutput,
 } from '../runtime/worker/ipc-protocol.ts'
+import { loadingNote, routeOf, swapFetch, swapModel } from './llama-swap.ts'
 import { makeInBackground } from './media/background.ts'
 import {
   CannotTake,
@@ -23,7 +24,6 @@ import {
   routePair,
 } from './media/fallback.ts'
 import { requireOk } from './media/http.ts'
-import { gufoFetch, gufoModel, loadingNote, routeOf } from './multi-gufo.ts'
 import {
   assertOk,
   CODEX_RESPONSES_URL,
@@ -96,10 +96,10 @@ interface Reference {
 type Ready = Extract<ImageRoute, { ready: true }>
 
 /**
- * A picture from a model of the multi-gufo server (BAZ-148), at the route its listing gives: from
+ * A picture from a model of the llama-swap server (BAZ-148), at the route its listing gives: from
  * the prompt, or from the pictures to start from at its edits route, as OpenAI's API takes them.
  */
-async function gufoImages(
+async function swapImages(
   route: Ready,
   prompt: string,
   references: readonly Reference[],
@@ -107,13 +107,13 @@ async function gufoImages(
   opts: { fetch?: typeof fetch },
 ): Promise<string[]> {
   const { server } = route
-  if (!server) throw new Error('multi-gufo has no address')
-  const fetchImpl = opts.fetch ?? gufoFetch
-  const model = await gufoModel(server, route.modelId, 'images', { fetch: fetchImpl, signal })
+  if (!server) throw new Error('llama-swap has no address')
+  const fetchImpl = opts.fetch ?? swapFetch
+  const model = await swapModel(server, route.modelId, 'images', { fetch: fetchImpl, signal })
   let response: Response
   if (references.length > 0) {
     const edits = model.also.find((path) => /\/images\/edits$/.test(path))
-    if (!edits) throw new Error(`multi-gufo's ${model.id} does not start from pictures`)
+    if (!edits) throw new Error(`llama-swap's ${model.id} does not start from pictures`)
     const form = new FormData()
     form.append('model', model.id)
     form.append('prompt', prompt)
@@ -138,7 +138,7 @@ async function gufoImages(
       signal,
     })
   }
-  await requireOk(response, `multi-gufo's ${model.id}`)
+  await requireOk(response, `llama-swap's ${model.id}`)
   const body = JSON.parse(await readCapped(response)) as { data?: Array<{ b64_json?: unknown }> }
   return (body.data ?? []).flatMap((entry) =>
     typeof entry.b64_json === 'string' ? [entry.b64_json] : [],
@@ -153,7 +153,7 @@ export async function requestImages(
   signal: AbortSignal,
   opts: Pick<ImageHostOptions, 'codex' | 'fetch'>,
 ): Promise<string[]> {
-  if (route.provider === MULTI_GUFO) return gufoImages(route, prompt, references, signal, opts)
+  if (route.provider === LLAMA_SWAP) return swapImages(route, prompt, references, signal, opts)
   const fetchImpl = opts.fetch ?? fetch
   if (route.provider === 'openai-codex') {
     // The ChatGPT backend generates images as a tool of a chat model.
@@ -363,10 +363,10 @@ async function drawn(
   signal: AbortSignal,
   opts: ImageHostOptions,
 ) {
-  // A multi-gufo model may have to be loaded first, which takes as long as it takes: only the
+  // A llama-swap model may have to be loaded first, which takes as long as it takes: only the
   // turn's stop ends the wait for it (BAZ-148). Each model has the whole of the deadline.
   const wait =
-    route.provider === MULTI_GUFO
+    route.provider === LLAMA_SWAP
       ? signal
       : AbortSignal.any([signal, AbortSignal.timeout(DEADLINE_MS)])
   const images = (await requestImages(route, prompt, references, wait, opts)).slice(0, 4)

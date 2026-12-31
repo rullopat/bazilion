@@ -19,6 +19,7 @@ import {
   menuGroups,
   priceLine,
   providerStatus,
+  selectorLine,
   usedByLine,
   windowLine,
 } from '../src/lib/model-facts.ts'
@@ -266,6 +267,18 @@ test('a model menu names models by provider, with the two facts that matter when
   expect(menuFacts({ ...local, images: true })).toBe('on this computer · sees images')
   // Nothing is known about it: better no facts than made-up ones.
   expect(menuFacts(unknown)).toBe('')
+  // A name for several models (a selector) says how many, with what all of them have.
+  const several = { ...local, contextWindow: 262_144, images: true, oneOf: ['small', 'large'] }
+  expect(menuFacts(several)).toBe('262k · sees images · one of 2 models')
+  expect(menuFacts({ ...local, oneOf: ['small', 'middle', 'large'] })).toBe(
+    'on this computer · one of 3 models',
+  )
+  // A name with one model behind it is that model.
+  expect(selectorLine(['small'])).toBe('Stands for small alone.')
+  expect(menuFacts({ ...several, oneOf: ['small'] })).toBe('262k · sees images · small alone')
+  expect(selectorLine(['small', 'middle', 'large'])).toBe(
+    'One of small, middle, large: the server picks at each request.',
+  )
 
   expect(
     menuGroups([claude, local, textOnly, unknown]).map((group) => [

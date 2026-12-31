@@ -6,7 +6,14 @@ import type {
 import { memo, useCallback, useRef, useState } from 'react'
 import { agentCount, readsLine } from '../../lib/abilities'
 import { api, errorMessage } from '../../lib/api'
-import { aliasLine, formatContext, modelName, usedByLine, windowLine } from '../../lib/model-facts'
+import {
+  aliasLine,
+  formatContext,
+  modelName,
+  selectorLine,
+  usedByLine,
+  windowLine,
+} from '../../lib/model-facts'
 import { cn } from '../../lib/utils'
 import { Button } from '../Button'
 import { ConfirmDialog } from '../ConfirmDialog'
@@ -162,6 +169,12 @@ const ModelLine = memo(function ModelLine({
         )}
         {model.aliasOf && (
           <div className="text-xs text-muted-foreground">{aliasLine(model.aliasOf)}</div>
+        )}
+        {model.description && (
+          <div className="text-xs text-muted-foreground">{model.description}</div>
+        )}
+        {model.oneOf && (
+          <div className="text-xs text-muted-foreground">{selectorLine(model.oneOf)}</div>
         )}
       </div>
       <div className="w-36 shrink-0 text-sm text-muted-foreground">

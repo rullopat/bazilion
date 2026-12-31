@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { PI_DEFAULT_MODELS } from '../../daemon/src/core/providers.ts'
-import { startGufo } from '../../daemon/test/lib/multi-gufo-server.ts'
+import { selector, startSwap } from '../../daemon/test/lib/llama-swap-server.ts'
 import { type MockLlm, reply, startLmStudioMock } from './fixtures/mock-lmstudio.ts'
 import { startTestServer, type TestServer } from './server-fixture.ts'
 
@@ -163,20 +163,20 @@ test('a local server that is off is not saved as connected', async () => {
   expect((await server.cli(['provider', 'disconnect', 'ollama', '--yes'])).exitCode).toBe(0)
 })
 
-test('multi-gufo connects with its `chat` model, and says which setting takes each of its other models', async () => {
-  const gufo = await startGufo()
+test('llama-swap connects with its `chat` model, and says which setting takes each of its other models', async () => {
+  const swap = await startSwap()
   try {
     const connected = await server.cli([
       'provider',
       'connect',
-      'multi-gufo',
+      'llama-swap',
       '--url',
-      gufo.url,
+      swap.url,
       '--no-test',
     ])
     expect(connected.exitCode).toBe(0)
     expect(connected.stdout).toContain('models: chat')
-    const shown = await server.cli(['provider', 'models', 'multi-gufo'])
+    const shown = await server.cli(['provider', 'models', 'llama-swap'])
     // Its chat models only, each with its other names; its window from the server's listing, before
     // the model is loaded.
     expect(shown.stdout).toMatch(
@@ -189,23 +189,73 @@ test('multi-gufo connects with its `chat` model, and says which setting takes ea
       /\n\s+qwen4-35b-1m\s+1M\s+sees images\s+reasoning: off, low, high, xhigh\s*\n\s+chat-1m\s+now qwen4-35b-1m;/,
     )
     expect(shown.stdout).toMatch(
-      /## other models\n\s+qwen-image-2.1-turbo\s+images\s+bazilion config set BAZILION_IMAGE_MODEL multi-gufo:qwen-image-2.1-turbo\n/,
+      /## other models\n\s+qwen-image-2.1-turbo\s+images\s+bazilion config set BAZILION_IMAGE_MODEL llama-swap:qwen-image-2.1-turbo\n/,
     )
     // The models memory search runs on have their settings too; one Bazilion has no use for says so.
     expect(shown.stdout).toMatch(
-      /\n\s+embeddinggemma-2\s+memory search by meaning\s+bazilion config set BAZILION_MEMORY_EMBEDDINGS multi-gufo:embeddinggemma-2\n/,
+      /\n\s+embeddinggemma-2\s+memory search by meaning\s+bazilion config set BAZILION_MEMORY_EMBEDDINGS llama-swap:embeddinggemma-2\n/,
     )
     expect(shown.stdout).toMatch(
-      /\n\s+qwen3-reranker-0.6b\s+memory search, reranked\s+bazilion config set BAZILION_MEMORY_RERANKER multi-gufo:qwen3-reranker-0.6b\n/,
+      /\n\s+qwen3-reranker-0.6b\s+memory search, reranked\s+bazilion config set BAZILION_MEMORY_RERANKER llama-swap:qwen3-reranker-0.6b\n/,
     )
     expect(shown.stdout).toMatch(/\n\s+qwen3-tts-voicedesign\s+speech\s+\(not used by Bazilion\)/)
-    const chosen = await server.cli(['config', 'set', 'BAZILION_SPEECH_MODEL', 'multi-gufo:speech'])
+
+    // A selector (BAZ-158) is a chat model that says which models it stands for, with what all of
+    // them have: the smaller window, and the reasoning levels they share.
+    const models: unknown[] = swap.listed.data
+    models.push({
+      id: 'thinker',
+      architecture: { input_modalities: ['text'], output_modalities: ['text'] },
+      context_window: 65_536,
+      reasoning: { mandatory: true, supported_efforts: ['medium'] },
+      meta: { llamaswap: { type: 'model', aliases: [] } },
+      status: { value: 'unloaded' },
+    })
+    swap.selectors = [
+      selector('either-size', ['chat', 'qwen4-35b-1m'], {
+        name: 'Either size',
+        description: 'Whichever of the two is loaded.',
+      }),
+      selector('either-kind', ['thinker', 'chat']),
+      selector('one-name', ['thinker']),
+    ]
+    const several = await server.cli(['provider', 'models', 'llama-swap'])
+    expect(several.stdout).toMatch(
+      /\n\s+either-size\s+Either size: one of 2 models, picked by the server at each request\s+524k\s+sees images\s+reasoning: off, low, high, xhigh\s*\n/,
+    )
+    // Models that reason and share no level are sent none.
+    expect(several.stdout).toMatch(
+      /\n\s+either-kind\s+one of 2 models, picked by the server at each request\s+66k\s+text only\s+reasoning: each model’s own\s*\n/,
+    )
+    // A name with one model behind it is that model.
+    expect(several.stdout).toMatch(
+      /\n\s+one-name\s+stands for thinker alone\s+66k\s+text only\s+reasoning: medium\s*\n/,
+    )
+    // Which models each stands for, in the server's order, below the list.
+    expect(several.stdout).toContain(
+      [
+        '## names for several models',
+        '  either-size: qwen4-35b, qwen4-35b-1m',
+        '    Whichever of the two is loaded.',
+        '  either-kind: thinker, qwen4-35b',
+        '  one-name: thinker',
+        '',
+        '## other models',
+      ].join('\n'),
+    )
+    const saved = await server.cli(['provider', 'models', 'llama-swap', 'chat,either-size'])
+    expect(saved.exitCode).toBe(0)
+    const used = await server.cli(['provider', 'models', 'llama-swap'])
+    expect(used.stdout).toMatch(
+      /\n\s+either-size\s+context: 524,288 tokens \(the server\)\s+sees images\s+reasoning: off, low, high, xhigh\s+Either size: one of 2 models, picked by the server at each request\n/,
+    )
+    const chosen = await server.cli(['config', 'set', 'BAZILION_SPEECH_MODEL', 'llama-swap:speech'])
     expect(chosen.exitCode).toBe(0)
     const fields = await server.cli(['config', 'list'])
-    expect(fields.stdout).toContain('multi-gufo:<model> (a model multi-gufo lists)')
+    expect(fields.stdout).toContain('llama-swap:<model> (a model llama-swap lists)')
   } finally {
-    await server.cli(['provider', 'disconnect', 'multi-gufo', '--yes'])
-    await gufo.stop()
+    await server.cli(['provider', 'disconnect', 'llama-swap', '--yes'])
+    await swap.stop()
   }
 })
 

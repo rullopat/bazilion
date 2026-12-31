@@ -66,13 +66,13 @@ test('an Agent follows its template, which follows Setup, part by part', () => {
     fallback: 'openrouter:openai/gpt-image-2',
   })
   // The template's choice reaches the Agents it made already, and leaves the other part alone.
-  updateProfile(env.db, 'designer', { abilityModels: { images: { model: 'multi-gufo:qwen' } } })
-  expect(now()).toEqual({ model: 'multi-gufo:qwen', fallback: 'openrouter:openai/gpt-image-2' })
+  updateProfile(env.db, 'designer', { abilityModels: { images: { model: 'llama-swap:qwen' } } })
+  expect(now()).toEqual({ model: 'llama-swap:qwen', fallback: 'openrouter:openai/gpt-image-2' })
   abilityModelRepo.set(env.db, 'agent', agentId, { images: { fallback: 'off' } })
-  expect(now()).toEqual({ model: 'multi-gufo:qwen', fallback: 'off' })
+  expect(now()).toEqual({ model: 'llama-swap:qwen', fallback: 'off' })
   // Saved as a template, the Agent keeps what it works with; Setup's stay Setup's.
   expect(agentAsTemplate(env.db, env.paths, agentId).abilityModels).toEqual({
-    images: { model: 'multi-gufo:qwen', fallback: 'off' },
+    images: { model: 'llama-swap:qwen', fallback: 'off' },
   })
   // None, and nothing stands in for none.
   abilityModelRepo.set(env.db, 'agent', agentId, {
@@ -89,8 +89,8 @@ test('an Agent follows its template, which follows Setup, part by part', () => {
 })
 
 test('a choice is checked against the models of its ability', () => {
-  expect(abilityChoices({ video: { model: ' multi-gufo:h3 ', fallback: '' } })).toEqual({
-    video: { model: 'multi-gufo:h3', fallback: null },
+  expect(abilityChoices({ video: { model: ' llama-swap:h3 ', fallback: '' } })).toEqual({
+    video: { model: 'llama-swap:h3', fallback: null },
   })
   expect(() => abilityChoices({ video: { model: 'openai:gpt-image-2' } })).toThrow('for video')
   expect(() => abilityChoices({ dance: { model: 'off' } })).toThrow('unknown ability')
@@ -107,7 +107,7 @@ test('a turn has the tools of the models its own Agent works with', () => {
 test('a picture the first cannot take is drawn by the fallback, which is said', async () => {
   config = {
     BAZILION_IMAGE_MODEL: 'openai:gpt-image-2',
-    BAZILION_IMAGE_FALLBACK_MODEL: 'multi-gufo:qwen-image',
+    BAZILION_IMAGE_FALLBACK_MODEL: 'llama-swap:qwen-image',
     BAZILION_WEB_SEARCH: 'off',
     OPENAI_API_KEY: 'sk',
   }
@@ -130,10 +130,10 @@ test('a picture the first cannot take is drawn by the fallback, which is said', 
     return Response.json({ data: [{ b64_json: PNG.toString('base64') }] })
   })
   const drawn = await images().generate({ toolCallId: 'one', prompt: 'A boat' })
-  expect(drawn.model).toBe('multi-gufo:qwen-image')
+  expect(drawn.model).toBe('llama-swap:qwen-image')
   expect(drawn.note).toMatch(/could not take it \(HTTP 429.*its fallback did/)
   expect(results.list(env.db, { teamId: env.teamId }).results[0]?.model).toBe(
-    'multi-gufo:qwen-image',
+    'llama-swap:qwen-image',
   )
   // What was asked for is refused: another model is not asked to get around it.
   status = 400

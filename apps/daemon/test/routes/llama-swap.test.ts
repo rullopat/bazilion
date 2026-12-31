@@ -1,6 +1,6 @@
-// BAZ-148: multi-gufo in Setup. Its chat models are the ones its listing says chat, its other
+// BAZ-148: llama-swap in Setup. Its chat models are the ones its listing says chat, its other
 // models are offered under the setting for what they make, and its address is told apart from
-// llama.cpp's.
+// llama.cpp's. BAZ-158: its selectors are chat models that say which models they stand for.
 import type {
   ConnectProviderResponse,
   LocalProvidersResponse,
@@ -14,17 +14,17 @@ import { openConfig, teamRepo } from '../../src/core/index.ts'
 import { closeMemory, memorySearchStatus, teamMemory } from '../../src/lib/memory/service.ts'
 import { configRouter } from '../../src/routes/config.ts'
 import { makeTestEnv, type TestEnv } from '../core/helpers.ts'
-import { type GufoStandIn, startGufo } from '../lib/multi-gufo-server.ts'
+import { type SwapStandIn, selector, startSwap } from '../lib/llama-swap-server.ts'
 
 let env: TestEnv
-let gufo: GufoStandIn
+let swap: SwapStandIn
 vi.mock('../../src/lib/ctx.ts', () => ({
   getCtx: () => ({ db: env.db, paths: env.paths, authToken: 'test-only' }),
 }))
 
 const SETTINGS = [
-  'MULTI_GUFO_URL',
-  'MULTI_GUFO_API_KEY',
+  'LLAMA_SWAP_URL',
+  'LLAMA_SWAP_API_KEY',
   'LMSTUDIO_URL',
   'OLLAMA_URL',
   'LLAMACPP_URL',
@@ -42,11 +42,11 @@ const SETTINGS = [
 beforeEach(async () => {
   env = makeTestEnv()
   for (const name of SETTINGS) vi.stubEnv(name, undefined)
-  gufo = await startGufo()
+  swap = await startSwap()
 })
 afterEach(async () => {
   await closeMemory(env.db)
-  await gufo.stop()
+  await swap.stop()
   env.cleanup()
   vi.unstubAllEnvs()
 })
@@ -62,16 +62,16 @@ const setField = (name: string, value: string) =>
 const connect = async () =>
   (await (
     await configRouter.request(
-      '/providers/multi-gufo/connect',
-      json('POST', { fields: { MULTI_GUFO_URL: gufo.url }, models: ['chat'], test: false }),
+      '/providers/llama-swap/connect',
+      json('POST', { fields: { LLAMA_SWAP_URL: swap.url }, models: ['chat'], test: false }),
     )
   ).json()) as ConnectProviderResponse
 
 test('its chat models are the ones that chat, each with its other names, starting with `chat`; the others say where they go', async () => {
   const catalog = (await (
     await configRouter.request(
-      '/providers/multi-gufo/catalog',
-      json('POST', { fields: { MULTI_GUFO_URL: gufo.url } }),
+      '/providers/llama-swap/catalog',
+      json('POST', { fields: { LLAMA_SWAP_URL: swap.url } }),
     )
   ).json()) as ProviderCatalogResponse
   // Each with its window, loaded or not, so the two sizes of one model are told apart, and with
@@ -103,7 +103,7 @@ test('its chat models are the ones that chat, each with its other names, startin
     { id: 'qwen3-reranker-0.6b', kind: 'reranking', setting: 'BAZILION_MEMORY_RERANKER' },
   ])
   const { providers } = await get<ProviderConfigResponse>('/providers')
-  expect(providers.find((entry) => entry.id === 'multi-gufo')?.gives).toEqual([
+  expect(providers.find((entry) => entry.id === 'llama-swap')?.gives).toEqual([
     'chat',
     'images',
     'video',
@@ -113,17 +113,119 @@ test('its chat models are the ones that chat, each with its other names, startin
   ])
 })
 
-test('on this computer, a multi-gufo address is multi-gufo, not llama.cpp', async () => {
+test('on this computer, a llama-swap address is llama-swap, not llama.cpp', async () => {
   vi.stubEnv('LMSTUDIO_URL', 'http://127.0.0.1:1/v1')
   vi.stubEnv('OLLAMA_URL', 'http://127.0.0.1:1/v1')
-  vi.stubEnv('LLAMACPP_URL', gufo.url)
-  vi.stubEnv('MULTI_GUFO_URL', gufo.url)
+  vi.stubEnv('LLAMACPP_URL', swap.url)
+  vi.stubEnv('LLAMA_SWAP_URL', swap.url)
   const { servers } = await get<LocalProvidersResponse>('/providers/local')
   expect(servers.map((server) => [server.id, server.found, server.models])).toEqual([
     ['lmstudio', false, []],
     ['ollama', false, []],
     ['llamacpp', false, expect.any(Array)],
-    ['multi-gufo', true, ['qwen4-35b', 'qwen4-35b-1m']],
+    ['llama-swap', true, ['qwen4-35b', 'qwen4-35b-1m']],
+  ])
+})
+
+test('a selector is a chat model like the others, and says which models it stands for', async () => {
+  swap.selectors = [
+    selector('either-size', ['chat', 'qwen4-35b-1m'], {
+      name: 'Either size',
+      description: 'Whichever of the two is loaded.',
+    }),
+    // One that stands for a model that does not chat is not offered.
+    selector('anything', ['chat', 'image']),
+  ]
+  const catalog = (await (
+    await configRouter.request(
+      '/providers/llama-swap/catalog',
+      json('POST', { fields: { LLAMA_SWAP_URL: swap.url } }),
+    )
+  ).json()) as ProviderCatalogResponse
+  // After the models, and never the one a new connection starts with.
+  expect(catalog.models.map((model) => [model.id, model.suggested])).toEqual([
+    ['qwen4-35b', false],
+    ['chat', true],
+    ['qwen4', false],
+    ['qwen4-35b-1m', false],
+    ['chat-1m', false],
+    ['either-size', false],
+  ])
+  // The smaller window of the two, and what both have: their default only if it is the same.
+  const either = {
+    id: 'either-size',
+    name: 'Either size',
+    description: 'Whichever of the two is loaded.',
+    oneOf: ['qwen4-35b', 'qwen4-35b-1m'],
+    contextWindow: 524_288,
+    images: true,
+    reasoning: true,
+    reasoningLevels: ['off', 'low', 'high', 'xhigh'],
+  }
+  expect(catalog.models.at(-1)).toEqual({ ...either, selected: false, suggested: false })
+  expect(catalog.others?.map((model) => model.id)).not.toContain('anything')
+
+  // Chosen, it is in the menus with the same, and nothing is asked of a model to know it.
+  const connected = (await (
+    await configRouter.request(
+      '/providers/llama-swap/connect',
+      json('POST', {
+        fields: { LLAMA_SWAP_URL: swap.url },
+        models: ['either-size', 'chat'],
+        test: false,
+      }),
+    )
+  ).json()) as ConnectProviderResponse
+  expect(connected.connected).toBe(true)
+  const models = await get<ModelsResponse>('/models')
+  expect(
+    models.chat.map((entry) => [entry.value, entry.oneOf, entry.aliasOf, entry.window.tokens]),
+  ).toEqual([
+    ['llama-swap:either-size', ['qwen4-35b', 'qwen4-35b-1m'], undefined, 524_288],
+    ['llama-swap:chat', undefined, 'qwen4-35b', 524_288],
+  ])
+  expect(models.chat[0]).toMatchObject({
+    name: 'Either size',
+    description: 'Whichever of the two is loaded.',
+    images: true,
+    reasoning: true,
+    reasoningLevels: ['off', 'low', 'high', 'xhigh'],
+  })
+  expect(models.chat[0]).not.toHaveProperty('reasoningDefault')
+  expect(swap.received.every((request) => request.path === '/v1/models')).toBe(true)
+  const saved = await get<ProviderCatalogResponse>('/providers/llama-swap/catalog')
+  expect(saved.models.find((model) => model.id === 'either-size')).toEqual({
+    ...either,
+    selected: true,
+    suggested: false,
+  })
+
+  // The server no longer has it: it stays chosen, and is said not to be listed.
+  swap.selectors = []
+  const gone = await get<ProviderCatalogResponse>('/providers/llama-swap/catalog')
+  expect(gone.models.find((model) => model.id === 'either-size')).toMatchObject({
+    selected: true,
+    notListed: true,
+  })
+})
+
+test('on this computer, a llama-swap that describes none of its models is llama-swap all the same', async () => {
+  swap.selectors = [selector('either', ['one', 'two'])]
+  const bare: { data: unknown[] } = swap.listed
+  bare.data = ['one', 'two'].map((id) => ({
+    id,
+    object: 'model',
+    owned_by: 'llama-swap',
+    meta: { llamaswap: { type: 'model' } },
+  }))
+  vi.stubEnv('LMSTUDIO_URL', 'http://127.0.0.1:1/v1')
+  vi.stubEnv('OLLAMA_URL', 'http://127.0.0.1:1/v1')
+  vi.stubEnv('LLAMACPP_URL', swap.url)
+  vi.stubEnv('LLAMA_SWAP_URL', swap.url)
+  const { servers } = await get<LocalProvidersResponse>('/providers/local')
+  expect(servers.slice(2).map((server) => [server.id, server.found, server.models])).toEqual([
+    ['llamacpp', false, expect.any(Array)],
+    ['llama-swap', true, ['one', 'two', 'either']],
   ])
 })
 
@@ -131,47 +233,47 @@ test('connected, its models are offered under the setting for what they make', a
   expect((await connect()).connected).toBe(true)
   const models = await get<ModelsResponse>('/models')
   const offered = (routes: { id: string }[]) =>
-    routes.filter((route) => route.id.startsWith('multi-gufo:')).map((route) => route.id)
+    routes.filter((route) => route.id.startsWith('llama-swap:')).map((route) => route.id)
   // Each model by its own name, then the other names the server gives it.
   expect(offered(models.images.routes)).toEqual([
-    'multi-gufo:qwen-image-2.1-turbo',
-    'multi-gufo:image',
+    'llama-swap:qwen-image-2.1-turbo',
+    'llama-swap:image',
   ])
-  expect(offered(models.video.routes)).toEqual(['multi-gufo:minimax-h3', 'multi-gufo:video'])
-  expect(offered(models.audio.routes)).toEqual(['multi-gufo:yue2-3b', 'multi-gufo:music'])
+  expect(offered(models.video.routes)).toEqual(['llama-swap:minimax-h3', 'llama-swap:video'])
+  expect(offered(models.audio.routes)).toEqual(['llama-swap:yue2-3b', 'llama-swap:music'])
   expect(offered(models.speech.routes)).toEqual([
-    'multi-gufo:qwen3-tts-customvoice',
-    'multi-gufo:speech',
-    'multi-gufo:tts-1',
+    'llama-swap:qwen3-tts-customvoice',
+    'llama-swap:speech',
+    'llama-swap:tts-1',
   ])
   expect(offered(models.transcription.routes)).toEqual([
-    'multi-gufo:qwen3-asr',
-    'multi-gufo:transcribe',
-    'multi-gufo:whisper-1',
+    'llama-swap:qwen3-asr',
+    'llama-swap:transcribe',
+    'llama-swap:whisper-1',
   ])
   expect(models.images.routes.slice(-2)).toEqual([
     {
-      id: 'multi-gufo:qwen-image-2.1-turbo',
+      id: 'llama-swap:qwen-image-2.1-turbo',
       model: 'qwen-image-2.1-turbo',
-      provider: 'multi-gufo',
-      providerName: 'multi-gufo',
-      billing: 'Runs on your multi-gufo server',
+      provider: 'llama-swap',
+      providerName: 'llama-swap',
+      billing: 'Runs on your llama-swap server',
       ready: true,
     },
     {
-      id: 'multi-gufo:image',
+      id: 'llama-swap:image',
       model: 'image',
-      provider: 'multi-gufo',
-      providerName: 'multi-gufo',
+      provider: 'llama-swap',
+      providerName: 'llama-swap',
       billing:
-        'Now qwen-image-2.1-turbo · follows whichever model your multi-gufo server gives this name',
+        'Now qwen-image-2.1-turbo · follows whichever model your llama-swap server gives this name',
       ready: true,
     },
   ])
   // Saved as `chat`, the chat model is the one the server gives that name, listed and offered
   // once, with its window before it is loaded.
   expect(models.chat.map((entry) => [entry.value, entry.aliasOf, entry.window.tokens])).toEqual([
-    ['multi-gufo:chat', 'qwen4-35b', 524_288],
+    ['llama-swap:chat', 'qwen4-35b', 524_288],
   ])
   expect(models.chat[0]).toMatchObject({
     images: true,
@@ -179,7 +281,7 @@ test('connected, its models are offered under the setting for what they make', a
     reasoningLevels: ['off', 'low', 'high', 'xhigh'],
     reasoningDefault: 'high',
   })
-  const catalog = await get<ProviderCatalogResponse>('/providers/multi-gufo/catalog')
+  const catalog = await get<ProviderCatalogResponse>('/providers/llama-swap/catalog')
   expect(catalog.models.filter((model) => model.selected)).toEqual([
     {
       id: 'chat',
@@ -196,68 +298,68 @@ test('connected, its models are offered under the setting for what they make', a
   expect(catalog.models.filter((model) => model.notListed)).toEqual([])
 
   // Chosen by an alias, it is offered under the name chosen.
-  expect((await setField('BAZILION_SPEECH_MODEL', 'multi-gufo:tts-1')).status).toBe(200)
+  expect((await setField('BAZILION_SPEECH_MODEL', 'llama-swap:tts-1')).status).toBe(200)
   const aliased = await get<ModelsResponse>('/models')
-  expect(aliased.speech.selected).toBe('multi-gufo:tts-1')
-  expect(offered(aliased.speech.routes)).toContain('multi-gufo:tts-1')
+  expect(aliased.speech.selected).toBe('llama-swap:tts-1')
+  expect(offered(aliased.speech.routes)).toContain('llama-swap:tts-1')
   // A model it lists for something else is said to be that.
-  expect((await setField('BAZILION_VIDEO_MODEL', 'multi-gufo:chat')).status).toBe(200)
+  expect((await setField('BAZILION_VIDEO_MODEL', 'llama-swap:chat')).status).toBe(200)
   const other = (await get<ModelsResponse>('/models')).video.routes.at(-1)
   expect(other).toMatchObject({
-    id: 'multi-gufo:chat',
-    billing: 'multi-gufo lists it, but not for this',
+    id: 'llama-swap:chat',
+    billing: 'llama-swap lists it, but not for this',
   })
 
   // Chosen, and then no longer listed (or the server is away): it stays chosen, and says so.
-  expect((await setField('BAZILION_IMAGE_MODEL', 'multi-gufo:sketch')).status).toBe(200)
+  expect((await setField('BAZILION_IMAGE_MODEL', 'llama-swap:sketch')).status).toBe(200)
   const unlisted = await get<ModelsResponse>('/models')
-  expect(unlisted.images.selected).toBe('multi-gufo:sketch')
+  expect(unlisted.images.selected).toBe('llama-swap:sketch')
   expect(unlisted.images.routes.at(-1)).toMatchObject({
-    id: 'multi-gufo:sketch',
-    billing: 'multi-gufo does not list it now',
+    id: 'llama-swap:sketch',
+    billing: 'llama-swap does not list it now',
     ready: true,
   })
-  await gufo.stop()
+  await swap.stop()
   const away = await get<ModelsResponse>('/models')
-  expect(offered(away.images.routes)).toEqual(['multi-gufo:sketch'])
-  expect(away.images.routes.at(-1)?.billing).toMatch(/^multi-gufo does not answer: /)
-  gufo = await startGufo()
+  expect(offered(away.images.routes)).toEqual(['llama-swap:sketch'])
+  expect(away.images.routes.at(-1)?.billing).toMatch(/^llama-swap does not answer: /)
+  swap = await startSwap()
 })
 
-test('the media settings take a model multi-gufo lists, and lose it when multi-gufo goes', async () => {
+test('the media settings take a model llama-swap lists, and lose it when llama-swap goes', async () => {
   await connect()
   for (const [name, value] of [
-    ['BAZILION_IMAGE_MODEL', 'multi-gufo:image'],
-    ['BAZILION_VIDEO_MODEL', 'multi-gufo:minimax-h3'],
-    ['BAZILION_AUDIO_MODEL', 'multi-gufo:music'],
-    ['BAZILION_SPEECH_MODEL', 'multi-gufo:qwen3-tts-customvoice'],
-    ['BAZILION_TRANSCRIPTION_MODEL', 'multi-gufo:transcribe'],
+    ['BAZILION_IMAGE_MODEL', 'llama-swap:image'],
+    ['BAZILION_VIDEO_MODEL', 'llama-swap:minimax-h3'],
+    ['BAZILION_AUDIO_MODEL', 'llama-swap:music'],
+    ['BAZILION_SPEECH_MODEL', 'llama-swap:qwen3-tts-customvoice'],
+    ['BAZILION_TRANSCRIPTION_MODEL', 'llama-swap:transcribe'],
   ] as const)
     expect((await setField(name, value)).status).toBe(200)
   const refused = await setField('BAZILION_VIDEO_MODEL', 'llamacpp:minimax-h3')
   expect(refused.status).toBe(400)
   expect(((await refused.json()) as { error: string }).error).toMatch(
-    /, or multi-gufo:<model> for a model it lists$/,
+    /, or llama-swap:<model> for a model it lists$/,
   )
-  expect((await setField('BAZILION_VIDEO_MODEL', 'multi-gufo:')).status).toBe(400)
+  expect((await setField('BAZILION_VIDEO_MODEL', 'llama-swap:')).status).toBe(400)
   // Memory search can use its embedding model and its reranker, by a name it gives them too,
   // and as the ones behind another's.
-  expect((await setField('BAZILION_MEMORY_EMBEDDINGS', 'multi-gufo:embed')).status).toBe(200)
-  expect((await setField('BAZILION_MEMORY_RERANKER', 'multi-gufo:rerank')).status).toBe(200)
+  expect((await setField('BAZILION_MEMORY_EMBEDDINGS', 'llama-swap:embed')).status).toBe(200)
+  expect((await setField('BAZILION_MEMORY_RERANKER', 'llama-swap:rerank')).status).toBe(200)
   for (const name of ['BAZILION_MEMORY_EMBEDDINGS_FALLBACK', 'BAZILION_MEMORY_RERANKER_FALLBACK'])
-    expect((await setField(name, 'multi-gufo:another')).status).toBe(200)
+    expect((await setField(name, 'llama-swap:another')).status).toBe(200)
 
-  const removed = await configRouter.request('/providers/multi-gufo', { method: 'DELETE' })
+  const removed = await configRouter.request('/providers/llama-swap', { method: 'DELETE' })
   expect(removed.status).toBe(200)
   const config = openConfig(env.db).getAll()
   for (const name of SETTINGS.slice(5)) expect(config[name] ?? '').toBe('')
 })
 
-test("another server's model that memory search was given stays when multi-gufo goes", async () => {
+test("another server's model that memory search was given stays when llama-swap goes", async () => {
   await connect()
   expect((await setField('BAZILION_MEMORY_EMBEDDINGS', 'ollama:nomic-embed-text')).status).toBe(200)
-  expect((await setField('BAZILION_MEMORY_RERANKER', 'multi-gufo:rerank')).status).toBe(200)
-  expect((await configRouter.request('/providers/multi-gufo', { method: 'DELETE' })).status).toBe(
+  expect((await setField('BAZILION_MEMORY_RERANKER', 'llama-swap:rerank')).status).toBe(200)
+  expect((await configRouter.request('/providers/llama-swap', { method: 'DELETE' })).status).toBe(
     200,
   )
   const config = openConfig(env.db).getAll()
@@ -274,13 +376,13 @@ test('memory search runs on its embedding model and its reranker, each asked as 
     inUse: 'keywords',
     // Each model, then the other name the stack gives it.
     offered: {
-      embeddings: ['multi-gufo:embeddinggemma-2', 'multi-gufo:embed'],
-      rerankers: ['multi-gufo:qwen3-reranker-0.6b', 'multi-gufo:rerank'],
+      embeddings: ['llama-swap:embeddinggemma-2', 'llama-swap:embed'],
+      rerankers: ['llama-swap:qwen3-reranker-0.6b', 'llama-swap:rerank'],
     },
   })
   // Named as the stack names them, whichever model that is.
-  expect((await setField('BAZILION_MEMORY_EMBEDDINGS', 'multi-gufo:embed')).status).toBe(200)
-  expect((await setField('BAZILION_MEMORY_RERANKER', 'multi-gufo:rerank')).status).toBe(200)
+  expect((await setField('BAZILION_MEMORY_EMBEDDINGS', 'llama-swap:embed')).status).toBe(200)
+  expect((await setField('BAZILION_MEMORY_RERANKER', 'llama-swap:rerank')).status).toBe(200)
   const [team] = teamRepo.list(env.db, env.paths)
   if (!team) throw new Error('the test home has no Team')
   const memory = teamMemory(env.db, env.paths, team)
@@ -289,8 +391,8 @@ test('memory search runs on its embedding model and its reranker, each asked as 
   await vi.waitFor(async () =>
     expect(await memorySearchStatus(env.db, env.paths)).toMatchObject({
       inUse: 'reranked',
-      embeddings: 'multi-gufo:embed',
-      reranker: 'multi-gufo:rerank',
+      embeddings: 'llama-swap:embed',
+      reranker: 'llama-swap:rerank',
       missing: [],
       notes: 2,
       waiting: 0,
@@ -302,7 +404,7 @@ test('memory search runs on its embedding model and its reranker, each asked as 
   ])
 
   const sent = (path: string) =>
-    gufo.received.filter((request) => request.path === path).map((request) => request.json)
+    swap.received.filter((request) => request.path === path).map((request) => request.json)
   // The server adds the model's own words for a note and for a question: it is told which.
   const embedded = sent('/v1/embeddings')
   expect(embedded.filter((body) => body?.prompt_name === 'document')).toEqual([
@@ -329,12 +431,12 @@ test('the Memory search settings offer its models in a menu, each fallback besid
   const fields = tools.find((tool) => tool.id === 'memory-search')?.fields ?? []
   const field = (name: string) => fields.find((each) => each.envVar === name)
   const embedding = [
-    { value: 'multi-gufo:embeddinggemma-2', label: 'embeddinggemma-2', hint: 'multi-gufo' },
-    { value: 'multi-gufo:embed', label: 'embed', hint: 'multi-gufo · now embeddinggemma-2' },
+    { value: 'llama-swap:embeddinggemma-2', label: 'embeddinggemma-2', hint: 'llama-swap' },
+    { value: 'llama-swap:embed', label: 'embed', hint: 'llama-swap · now embeddinggemma-2' },
   ]
   const reranking = [
-    { value: 'multi-gufo:qwen3-reranker-0.6b', label: 'qwen3-reranker-0.6b', hint: 'multi-gufo' },
-    { value: 'multi-gufo:rerank', label: 'rerank', hint: 'multi-gufo · now qwen3-reranker-0.6b' },
+    { value: 'llama-swap:qwen3-reranker-0.6b', label: 'qwen3-reranker-0.6b', hint: 'llama-swap' },
+    { value: 'llama-swap:rerank', label: 'rerank', hint: 'llama-swap · now qwen3-reranker-0.6b' },
   ]
   expect(field('BAZILION_MEMORY_EMBEDDINGS')?.input).toMatchObject({
     type: 'model',
@@ -355,7 +457,7 @@ test('the Memory search settings offer its models in a menu, each fallback besid
   })
   // Who has such models is said for a home whose accounts have none.
   const input = field('BAZILION_MEMORY_RERANKER')?.input
-  expect(input?.type === 'model' && input.providers).toEqual(['llama.cpp', 'multi-gufo'])
+  expect(input?.type === 'model' && input.providers).toEqual(['llama.cpp', 'llama-swap'])
 
   // A model of a provider that has no such models is refused, also as a fallback.
   const refused = await setField('BAZILION_MEMORY_RERANKER_FALLBACK', 'openai:gpt-5-mini')
@@ -366,15 +468,15 @@ test('the Memory search settings offer its models in a menu, each fallback besid
 })
 
 test('a fallback embedding model and a fallback reranker on another server answer when its own are away', async () => {
-  const other = await startGufo()
+  const other = await startSwap()
   try {
     await connect()
     vi.stubEnv('LLAMACPP_URL', other.url)
     for (const [name, value] of [
       ['BAZILION_MEMORY_SEARCH', 'reranked'],
-      ['BAZILION_MEMORY_EMBEDDINGS', 'multi-gufo:embed'],
+      ['BAZILION_MEMORY_EMBEDDINGS', 'llama-swap:embed'],
       ['BAZILION_MEMORY_EMBEDDINGS_FALLBACK', 'llamacpp:embeddinggemma-2'],
-      ['BAZILION_MEMORY_RERANKER', 'multi-gufo:rerank'],
+      ['BAZILION_MEMORY_RERANKER', 'llama-swap:rerank'],
       ['BAZILION_MEMORY_RERANKER_FALLBACK', 'llamacpp:qwen3-reranker-0.6b'],
     ] as const)
       expect((await setField(name, value)).status).toBe(200)
@@ -387,8 +489,8 @@ test('a fallback embedding model and a fallback reranker on another server answe
     await vi.waitFor(async () =>
       expect(await memorySearchStatus(env.db, env.paths)).toMatchObject({
         inUse: 'reranked',
-        embeddings: 'multi-gufo:embed',
-        reranker: 'multi-gufo:rerank',
+        embeddings: 'llama-swap:embed',
+        reranker: 'llama-swap:rerank',
         fallbacks: {
           embeddings: 'llamacpp:embeddinggemma-2',
           reranker: 'llamacpp:qwen3-reranker-0.6b',
@@ -398,7 +500,7 @@ test('a fallback embedding model and a fallback reranker on another server answe
         fallbackWaiting: 0,
       }),
     )
-    const asked = (server: typeof gufo, path: string) =>
+    const asked = (server: typeof swap, path: string) =>
       server.received.filter((request) => request.path === path).length
     // While its own models answer, a search asks the other server nothing.
     const before = {
@@ -411,7 +513,7 @@ test('a fallback embedding model and a fallback reranker on another server answe
 
     // Its own two are gone: the other server's embed the next question and put the notes in
     // order. (A question asked again is not embedded again.)
-    gufo.listed.data = gufo.listed.data.filter(
+    swap.listed.data = swap.listed.data.filter(
       (model) => model.id !== 'embeddinggemma-2' && model.id !== 'qwen3-reranker-0.6b',
     )
     expect((await memory.search('a night train to the coast')).map((hit) => hit.key)).toEqual([
@@ -428,7 +530,7 @@ test('a fallback embedding model and a fallback reranker on another server answe
 test('a fallback that cannot be used is said, and the search goes on without it', async () => {
   await connect()
   for (const [name, value] of [
-    ['BAZILION_MEMORY_EMBEDDINGS', 'multi-gufo:embed'],
+    ['BAZILION_MEMORY_EMBEDDINGS', 'llama-swap:embed'],
     // OpenAI has embedding models, and no key here.
     ['BAZILION_MEMORY_EMBEDDINGS_FALLBACK', 'openai:text-embedding-3-small'],
   ] as const)
@@ -437,7 +539,7 @@ test('a fallback that cannot be used is said, and the search goes on without it'
   const status = await memorySearchStatus(env.db, env.paths)
   expect(status).toMatchObject({
     inUse: 'meaning',
-    embeddings: 'multi-gufo:embed',
+    embeddings: 'llama-swap:embed',
     fallbacks: {},
     missing: [],
     unusable: [

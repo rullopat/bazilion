@@ -17,14 +17,14 @@ and, for a bound Agent, in its Telegram topic. Image generation is off until you
 | `openai:gpt-image-2` | `OPENAI_API_KEY` (the OpenAI provider); billed per image by OpenAI. |
 | `openrouter:google/gemini-3.1-flash-image` | `OPENROUTER_API_KEY`; billed by OpenRouter. |
 | `openrouter:openai/gpt-image-2` | `OPENROUTER_API_KEY`; billed by OpenRouter. |
-| `multi-gufo:<model>` | A model your [multi-gufo](models-and-providers.md#a-multi-gufo-server) server lists for pictures; runs on your own hardware. Pictures to start from go to its edits route. |
+| `llama-swap:<model>` | A model your [llama-swap](models-and-providers.md#a-llama-swap-server) server lists for pictures; runs on your own hardware. Pictures to start from go to its edits route. |
 
 In the web UI, choose them on **Setup → What Agents can do**, **Images** (`/config?open=images`),
 which lists the models your accounts give, and those another account would. From the CLI:
 
 ```sh
 bazilion config set BAZILION_IMAGE_MODEL openai-codex:gpt-image-2
-bazilion config set BAZILION_IMAGE_FALLBACK_MODEL multi-gufo:image
+bazilion config set BAZILION_IMAGE_FALLBACK_MODEL llama-swap:image
 bazilion config set BAZILION_IMAGE_MODEL off
 ```
 
@@ -57,7 +57,7 @@ exists; it then prints the result id for `bazilion result download <id> --output
 ## Limits
 
 - At most four `image_generate` calls per turn; each call waits up to 180 seconds, except on a
-  multi-gufo model, which may have to be loaded first and is waited for. References are
+  llama-swap model, which may have to be loaded first and is waited for. References are
   read up to 25 MiB each.
 - The OpenAI and ChatGPT routes ask for one 1024×1024 PNG; OpenRouter uses the model's defaults
   and may return up to four images, each saved as its own result.

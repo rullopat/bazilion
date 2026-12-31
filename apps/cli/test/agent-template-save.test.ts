@@ -184,7 +184,7 @@ test('a Team saved as a template makes a new Agent template only for the Agents 
 test('abilities are chosen for a template and an Agent, followed, and taken into a template', async () => {
   await ok([
     ...['agent-template', 'create', 'maker', '--model', 'lmstudio:test-model'],
-    ...['--ability', 'images=openai:gpt-image-2', '--ability-fallback', 'images=multi-gufo:sketch'],
+    ...['--ability', 'images=openai:gpt-image-2', '--ability-fallback', 'images=llama-swap:sketch'],
   ])
   const vera = extractAgentId(await ok(['agent', 'spawn', '--template', 'maker', '--name', 'Vera']))
   await ok(['agent', 'edit', vera, '--ability-fallback', 'images=off', '--ability', 'speech=off'])

@@ -32,6 +32,9 @@ function offered(value: ReasoningLevel, model: ChatModelEntry | undefined): Reas
 /** What the chosen level comes to on the model, where that is not the level itself. */
 function levelHint(value: ReasoningLevel, model: ChatModelEntry | undefined): string | undefined {
   if (!model) return undefined
+  // A name for several models that share no level: none is sent, whatever is chosen.
+  if (model.oneOf && model.reasoningLevels?.length === 0)
+    return `The models behind ${modelName(model)} share no reasoning level: each answers at its own default.`
   if (value === 'default' && model.reasoningDefault) return undefined
   if (value === 'default')
     return model.providerConnect === 'local'

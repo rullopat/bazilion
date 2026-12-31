@@ -5,8 +5,8 @@
 // itself when the video is made. Endpoints and fields as each provider documented them on
 // 2026-11-27.
 
-import type { ChosenRoute, GufoRouteDef, VideoRouteDef } from '../../core/media-routes.ts'
-import { gufoFetch, gufoJob, gufoModel, routeOf } from '../multi-gufo.ts'
+import type { ChosenRoute, SwapRouteDef, VideoRouteDef } from '../../core/media-routes.ts'
+import { gufoJob, routeOf, swapFetch, swapModel } from '../llama-swap.ts'
 import {
   type Fetch,
   look,
@@ -76,14 +76,14 @@ export interface MadeVideo {
 }
 
 /**
- * Check a request against what the route takes; throws with what it does take. A multi-gufo
+ * Check a request against what the route takes; throws with what it does take. A llama-swap
  * server says what its model takes when it is asked.
  */
 export function checkVideoRequest(
-  route: VideoRouteDef | GufoRouteDef,
+  route: VideoRouteDef | SwapRouteDef,
   request: VideoRequest,
 ): void {
-  if (route.provider === 'multi-gufo') return
+  if (route.provider === 'llama-swap') return
   const choices = VIDEO_CHOICES[route.id]
   const { least, most } = choices.seconds
   if (!Number.isInteger(request.seconds) || request.seconds < least || request.seconds > most)
@@ -119,12 +119,12 @@ export async function generateVideo(
   const { signal } = options
   const model = chosen.route.model
   switch (chosen.route.provider) {
-    case 'multi-gufo': {
+    case 'llama-swap': {
       const { server } = chosen
-      if (!server) throw new Error('multi-gufo has no address')
-      const gufo = options.fetch ?? gufoFetch
-      const listed = await gufoModel(server, chosen.modelId, 'video', {
-        fetch: gufo,
+      if (!server) throw new Error('llama-swap has no address')
+      const ask = options.fetch ?? swapFetch
+      const listed = await swapModel(server, chosen.modelId, 'video', {
+        fetch: ask,
         ...(signal ? { signal } : {}),
       })
       const body = {
@@ -141,8 +141,8 @@ export async function generateVideo(
       // request could unload the model and lose the video. Whatever an older listing names.
       const jobs = routeOf(server, '/v1/videos')
       return asVideo(
-        await gufoJob(server, jobs, body, `multi-gufo's ${listed.id}`, {
-          fetch: gufo,
+        await gufoJob(server, jobs, body, `llama-swap's ${listed.id}`, {
+          fetch: ask,
           wait,
           ...(signal ? { signal } : {}),
         }),

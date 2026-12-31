@@ -1,7 +1,8 @@
-// A stand-in multi-gufo server (BAZ-148): llama-swap's listing as multi-gufo writes it (every model's
-// kind and routes, loaded or not), `/running`, Gufo's media routes, each answering as Gufo's
-// documentation says, and the embeddings and reranking memory search asks for. It records what it
-// was sent.
+// A stand-in llama-swap server (BAZ-148, BAZ-158): its listing as llama-swap writes it for a
+// multi-gufo stack (every model's kind and routes, loaded or not, and the selectors a test gives
+// it), `/running`, a chat that says which model answers, Gufo's media routes, each answering as
+// Gufo's documentation says, and the embeddings and reranking memory search asks for. It records
+// what it was sent.
 import { type MockServer, startMockServer } from '../runtime/mock-server.ts'
 
 export const PNG = Buffer.from(
@@ -47,6 +48,7 @@ const text = (
   meta: {
     n_ctx: window,
     llamaswap: {
+      type: 'model',
       aliases,
       multi_gufo: { modality: 'llm', kind: 'Chat', route: '/v1/chat/completions', ...gufo },
     },
@@ -61,7 +63,24 @@ const media = (
   gufo: Record<string, unknown>,
 ) => ({
   ...entry,
-  meta: { llamaswap: { aliases, multi_gufo: gufo } },
+  meta: { llamaswap: { type: 'model', aliases, multi_gufo: gufo } },
+  status: { value: 'unloaded' },
+})
+
+/**
+ * A selector as llama-swap lists it: a name of its own for several models, with what its
+ * configuration calls it, and nothing of what the models read or how much.
+ */
+export const selector = (
+  id: string,
+  targets: string[],
+  said: { name?: string; description?: string } = {},
+) => ({
+  id,
+  object: 'model',
+  owned_by: 'llama-swap',
+  ...said,
+  meta: { llamaswap: { type: 'selector', strategy: 'fit', targets, no_evict: false } },
   status: { value: 'unloaded' },
 })
 
@@ -194,10 +213,12 @@ export interface Received {
   form?: FormData
 }
 
-export interface GufoStandIn {
+export interface SwapStandIn {
   url: string
   /** What `GET /v1/models` answers; a test may change it. */
   listed: ReturnType<typeof listing>
+  /** The selectors it lists beside its models: none, until a test names some. */
+  selectors: ReturnType<typeof selector>[]
   received: Received[]
   /** The models llama-swap has loaded and ready (`GET /running`); null: it does not answer. */
   running: string[] | null
@@ -206,9 +227,10 @@ export interface GufoStandIn {
   stop(): Promise<void>
 }
 
-export async function startGufo(): Promise<GufoStandIn> {
-  const state: Omit<GufoStandIn, 'url' | 'stop'> = {
+export async function startSwap(): Promise<SwapStandIn> {
+  const state: Omit<SwapStandIn, 'url' | 'stop'> = {
     listed: listing(),
+    selectors: [],
     received: [],
     running: [],
     looks: 1,
@@ -233,11 +255,40 @@ export async function startGufo(): Promise<GufoStandIn> {
     if (type.startsWith('multipart/form-data')) received.form = await request.formData()
     state.received.push(received)
     const path = url.pathname
-    if (path === '/v1/models') return Response.json(state.listed)
+    if (path === '/v1/models')
+      return Response.json({ ...state.listed, data: [...state.listed.data, ...state.selectors] })
     if (path === '/running') {
       if (!state.running) return new Response('not found', { status: 404 })
       return Response.json({
         running: state.running.map((model) => ({ model, state: 'ready' })),
+      })
+    }
+    if (request.method === 'POST' && path === '/v1/chat/completions') {
+      // A selector is answered by one of its models, a loaded one before the first, under that
+      // model's own name; any other name is answered under the name asked.
+      const asked = String(received.json?.model ?? '')
+      const own = (name: string) =>
+        state.listed.data.find(
+          (entry) => entry.id === name || entry.meta.llamaswap.aliases.includes(name),
+        )?.id ?? name
+      const models = state.selectors
+        .find((entry) => entry.id === asked)
+        ?.meta.llamaswap.targets.map(own)
+      const model = models?.find((id) => state.running?.includes(id)) ?? models?.[0] ?? asked
+      const chunk = (delta: unknown, finish: string | null) =>
+        `data: ${JSON.stringify({
+          id: 'chatcmpl-stand-in',
+          object: 'chat.completion.chunk',
+          model,
+          choices: [{ index: 0, delta, finish_reason: finish }],
+        })}\n\n`
+      const chunks = [
+        chunk({ role: 'assistant' }, null),
+        chunk({ content: `Here, ${model}.` }, null),
+        chunk({}, 'stop'),
+      ]
+      return new Response(`${chunks.join('')}data: [DONE]\n\n`, {
+        headers: { 'content-type': 'text/event-stream' },
       })
     }
     if (path === '/v1/images/generations' || path === '/v1/images/edits')

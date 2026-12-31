@@ -1,7 +1,7 @@
 // The models memory search asks: an embedding model, which turns a text into a vector, and a
 // reranker, which says how well a text answers a question. Both are a provider's, reached over
 // HTTP: `POST <url>/embeddings` as OpenAI defines it, and `POST <url>/rerank` as llama.cpp's
-// server and multi-gufo answer it. Bazilion loads no model itself.
+// server and llama-swap answer it. Bazilion loads no model itself.
 
 /** What a text given to an embedding model is: a model words the two differently. */
 export type TextKind = 'question' | 'note'
@@ -66,7 +66,7 @@ export interface ModelEndpoint {
 export interface EmbeddingEndpoint extends ModelEndpoint {
   /**
    * The server adds a model's own words for a question and for what answers one when a request
-   * names them (`prompt_name`, as sentence-transformers calls it): multi-gufo does.
+   * names them (`prompt_name`, as sentence-transformers calls it): Gufo's, behind llama-swap, do.
    */
   promptNames?: boolean
 }

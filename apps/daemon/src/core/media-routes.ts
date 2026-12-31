@@ -7,7 +7,7 @@
 // Veo on the Gemini API (shut down 2026-10-22; Gemini Omni Flash took its place) and MiniMax
 // music (closed to new users since 2026-08-20).
 
-import { type GufoServer, gufoModelOf, gufoRoute, gufoServer } from './multi-gufo.ts'
+import { type SwapServer, swapModelOf, swapRoute, swapServer } from './llama-swap.ts'
 import { findProvider } from './providers.ts'
 
 type Env = Readonly<Record<string, string | undefined>>
@@ -119,22 +119,22 @@ export function mediaRouteNeeds(route: MediaRouteDef, env: Env): string | null {
   return `a ${findProvider(route.provider)?.displayName ?? route.provider} API key`
 }
 
-/** A model of the multi-gufo server, which its listing offers under the setting (BAZ-148). */
-export type GufoRouteDef = ReturnType<typeof gufoRoute>
+/** A model of the llama-swap server, which its listing offers under the setting (BAZ-148). */
+export type SwapRouteDef = ReturnType<typeof swapRoute>
 
 export type ChosenRoute<R extends MediaRouteDef> =
   | {
       ready: true
-      route: R | GufoRouteDef
+      route: R | SwapRouteDef
       modelId: string
       apiKey: string
-      /** A multi-gufo model's server. */
-      server?: GufoServer
+      /** A llama-swap model's server. */
+      server?: SwapServer
     }
   | { ready: false; reason: string }
 
 /**
- * The route a setting chooses, with its key; `off` and a missing key say why not. A multi-gufo
+ * The route a setting chooses, with its key; `off` and a missing key say why not. A llama-swap
  * model needs no key, and whether its server lists it is known when it is called.
  */
 export function chosenRoute<R extends MediaRouteDef>(
@@ -145,14 +145,14 @@ export function chosenRoute<R extends MediaRouteDef>(
 ): ChosenRoute<R> {
   const chosen = value?.trim() || 'off'
   if (chosen === 'off') return { ready: false, reason: off }
-  const gufo = gufoModelOf(chosen)
-  if (gufo)
+  const named = swapModelOf(chosen)
+  if (named)
     return {
       ready: true,
-      route: gufoRoute(gufo),
-      modelId: gufo,
+      route: swapRoute(named),
+      modelId: named,
       apiKey: '',
-      server: gufoServer(env),
+      server: swapServer(env),
     }
   const route = routes.find(({ id }) => id === chosen)
   if (!route) return { ready: false, reason: `Unknown model "${chosen}".` }

@@ -12,8 +12,8 @@ import {
 import type { BazilionDb } from './db/client.ts'
 import { DomainError } from './errors.ts'
 import { IMAGE_ROUTES } from './image-generation-config.ts'
+import { swapModelOf } from './llama-swap.ts'
 import { AUDIO_ROUTES, SPEECH_ROUTES, VIDEO_ROUTES } from './media-routes.ts'
-import { gufoModelOf } from './multi-gufo.ts'
 import * as abilityModelRepo from './repos/abilityModels.ts'
 import * as agentRepo from './repos/agents.ts'
 import { TRANSCRIPTION_ROUTES } from './transcription-config.ts'
@@ -99,7 +99,7 @@ export function voiceFor(model: string, env: Env): string | undefined {
 
 /** Whether `value` names a model that does `ability`. */
 export function isAbilityModel(ability: MediaAbility, value: string): boolean {
-  return ROUTES[ability].some((route) => route.id === value) || gufoModelOf(value) !== undefined
+  return ROUTES[ability].some((route) => route.id === value) || swapModelOf(value) !== undefined
 }
 
 /** Choices from a request body, every one checked; a 400 says what is wrong. */
@@ -124,7 +124,7 @@ export function abilityChoices(raw: unknown): AbilityChoicesPatch {
       else
         throw new DomainError(
           400,
-          `${String(value)} is not a model for ${name}: one of ${ROUTES[ability].map(({ id }) => id).join(', ')}, multi-gufo:<model>, or "${NO_MODEL}" for none`,
+          `${String(value)} is not a model for ${name}: one of ${ROUTES[ability].map(({ id }) => id).join(', ')}, llama-swap:<model>, or "${NO_MODEL}" for none`,
         )
     }
     patch[ability] = choice

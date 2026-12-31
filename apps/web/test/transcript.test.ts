@@ -201,6 +201,24 @@ test('the fallback’s note says who did not reply, who answered, and who answer
   expect(html).not.toContain('choose another model')
 })
 
+test('a reply names the model that answered it, where its server chose one of several', () => {
+  const html = inTheWorkspace(
+    createElement(TranscriptBlocks, {
+      entries: projectMessages([
+        { role: 'user', content: 'Draft the post' },
+        { role: 'assistant', content: 'Here is a draft.', answeredBy: 'large-one' },
+        { role: 'user', content: 'Shorter' },
+        { role: 'assistant', content: 'Here.' },
+      ]),
+      markdownReady: false,
+    }),
+  )
+  // Once, on the reply it answered, and read out as what it is.
+  expect(html.split('large-one')).toHaveLength(2)
+  expect(html).toMatch(/<span class="sr-only">Answered by <\/span>large-one/)
+  expect(html).toContain('title="The model that answered"')
+})
+
 test('when the fallback fails too, the failure names both', () => {
   const html = inTheWorkspace(
     createElement(TranscriptBlocks, {

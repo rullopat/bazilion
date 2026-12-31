@@ -20,7 +20,7 @@ const SETTINGS = [
   'LMSTUDIO_URL',
   'OLLAMA_URL',
   'LLAMACPP_URL',
-  'MULTI_GUFO_URL',
+  'LLAMA_SWAP_URL',
 ]
 
 beforeEach(() => {
@@ -79,6 +79,48 @@ test('a local server that does not say what its models are for offers every mode
   ])
   // LM Studio serves no reranking; llama.cpp does.
   expect(values(offered.reranking)).toEqual(['llamacpp:bge-reranker-v2-m3'])
+})
+
+test('a llama-swap server that says nothing of its models offers every one of them too, and never a name for several', async () => {
+  // llama-swap's own list (BAZ-158), of a stack whose configuration describes no model: its
+  // models, another name it lists beside one of them, and a selector of two of them.
+  const entry = (id: string, llamaswap: object) => ({
+    id,
+    object: 'model',
+    owned_by: 'llama-swap',
+    meta: { llamaswap },
+  })
+  const server = await startMockServer(() =>
+    Response.json({
+      object: 'list',
+      data: [
+        entry('bge-m3', { type: 'model', aliases: ['embed'] }),
+        entry('bge-small', { type: 'model' }),
+        entry('embed', { type: 'alias', modelID: 'bge-m3' }),
+        entry('embed-any', {
+          type: 'selector',
+          strategy: 'warm',
+          targets: ['bge-small', 'bge-m3'],
+        }),
+        entry('qwen3-30b', { type: 'model' }),
+      ],
+    }),
+  )
+  servers.push(server)
+  providerStateRepo.setEnabled(env.db, 'llama-swap', true)
+  vi.stubEnv('LLAMA_SWAP_URL', `${server.url}/v1`)
+  const offered = await offeredModels(env.db)
+  // Two models answer the selector by turns, and their vectors are not compared: it is left out.
+  const models = [
+    'llama-swap:bge-m3',
+    'llama-swap:embed',
+    'llama-swap:bge-small',
+    'llama-swap:qwen3-30b',
+  ]
+  expect(values(offered.embeddings)).toEqual(models)
+  expect(values(offered.reranking)).toEqual(models)
+  // The other name says which model it is now.
+  expect(offered.embeddings.find((model) => model.model === 'embed')?.note).toBe('now bge-m3')
 })
 
 test('an account that is not connected, or a server that does not answer, offers nothing', async () => {

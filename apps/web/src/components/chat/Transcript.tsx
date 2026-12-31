@@ -418,6 +418,22 @@ function WrittenBy({ by }: { by: ReplyModel }) {
   )
 }
 
+/**
+ * The model that answered a reply, where the Agent's model is a name its server answers with one
+ * of several (BAZ-158), as a small chip.
+ */
+function AnsweredBy({ model }: { model: string }) {
+  return (
+    <span
+      title="The model that answered"
+      className="rounded-full border border-frost bg-card px-2 py-px text-[0.72rem] text-mocha"
+    >
+      <span className="sr-only">Answered by </span>
+      {model}
+    </span>
+  )
+}
+
 function MessageBubble({
   entry,
   markdownReady,
@@ -566,9 +582,13 @@ function MessageBubble({
             className="md-content bubble-content w-full leading-[1.55] text-chocolate"
             {...(entry.named ? { named: entry.named } : {})}
           />
-          {((entry.at && markdownReady) || entry.by || (readAloud && entry.content.trim())) && (
+          {((entry.at && markdownReady) ||
+            entry.by ||
+            entry.answered ||
+            (readAloud && entry.content.trim())) && (
             <div className="mt-1 flex items-center gap-2">
               {entry.by && <WrittenBy by={entry.by} />}
+              {entry.answered && <AnsweredBy model={entry.answered} />}
               <MessageTime at={entry.at} ready={markdownReady} />
               {readAloud && entry.content.trim() && (
                 <ReadAloud text={entry.content} agentId={agentId} />

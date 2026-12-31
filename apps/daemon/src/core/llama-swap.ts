@@ -1,7 +1,8 @@
-// multi-gufo (BAZ-148): many local models behind one llama-swap address. Its `GET /v1/models` says
-// what each model reads and makes (`architecture`, `capabilities`) and, under
-// `meta.llamaswap.multi_gufo`, its kind and routes, loaded or not. Each model goes to the setting
-// for what it makes, never by its name: every stack names its own models, and serves any subset.
+// llama-swap (BAZ-148, BAZ-158): many local models behind one address. Its `GET /v1/models` says
+// what each model reads and makes (`architecture`, `capabilities`), loaded or not, and where
+// multi-gufo wrote its configuration, under `meta.llamaswap.multi_gufo`, each model's kind and
+// routes. Each model goes to the setting for what it makes, never by its name: every stack names
+// its own models, and serves any subset.
 
 import {
   type CatalogModel,
@@ -11,12 +12,12 @@ import {
 import type { MediaRouteDef } from './media-routes.ts'
 import { findProvider, providerApiKey, providerEndpoint } from './providers.ts'
 
-export const MULTI_GUFO = 'multi-gufo'
+export const LLAMA_SWAP = 'llama-swap'
 
 type Env = Readonly<Record<string, string | undefined>>
 
 /** Where the server is and how to call it, from the provider's settings. */
-export interface GufoServer {
+export interface SwapServer {
   /** The OpenAI-compatible base, ending in /v1 as the setting has it. */
   url: string
   /** The host's root, which the listing's routes are paths under. */
@@ -24,13 +25,13 @@ export interface GufoServer {
   headers: Record<string, string>
 }
 
-export function gufoServer(env: Env): GufoServer {
+export function swapServer(env: Env): SwapServer {
   const url = (
-    providerEndpoint(MULTI_GUFO, env) ??
-    findProvider(MULTI_GUFO)?.endpoint?.fallback ??
+    providerEndpoint(LLAMA_SWAP, env) ??
+    findProvider(LLAMA_SWAP)?.endpoint?.fallback ??
     ''
   ).replace(/\/+$/, '')
-  const key = providerApiKey(MULTI_GUFO, env)
+  const key = providerApiKey(LLAMA_SWAP, env)
   return {
     url,
     root: url.replace(/\/v1$/, ''),
@@ -73,6 +74,17 @@ export interface SortedModel {
   images?: boolean
   /** A chat model's reasoning; absent when the listing does not say. */
   reasoning?: ListedReasoning
+  /** A selector (BAZ-158): a name that stands for several models, whatever they are. */
+  selector?: true
+  /**
+   * A selector of chat models: the models it stands for, by their ids, in its order. llama-swap
+   * chooses one of them at each request, so one that is loaded answers where another would be
+   * loaded first. What it reads and how much is what every one of them does.
+   */
+  oneOf?: string[]
+  /** What a selector is called and says of itself, as its configuration has them. */
+  name?: string
+  description?: string
 }
 
 /**
@@ -88,6 +100,8 @@ export function isNamedVoice(voice: string): boolean {
 
 interface ListedEntry {
   id?: unknown
+  name?: unknown
+  description?: unknown
   architecture?: { input_modalities?: unknown; output_modalities?: unknown }
   capabilities?: Record<string, unknown>
   context_window?: unknown
@@ -95,7 +109,11 @@ interface ListedEntry {
   meta?: {
     n_ctx?: unknown
     llamaswap?: {
+      /** What the entry is: a `model`, another name of one (`alias`), a `selector`, … */
+      type?: unknown
       aliases?: unknown
+      /** A selector's models, by id or alias, in the order it prefers them. */
+      targets?: unknown
       multi_gufo?: { modality?: unknown; route?: unknown; also?: unknown; voices?: unknown }
     }
   }
@@ -128,7 +146,7 @@ export function modelKind(entry: ListedEntry): ModelKind | undefined {
     // modality tells them apart, and music reads no text.
     return modality === 'audio-generation' || !reads.includes('text') ? 'audio' : 'speech'
   }
-  // A listing that says nothing of a model (one from before multi-gufo described them) lists
+  // A listing that says nothing of a model (its configuration states nothing of it) lists
   // chat models, as any local server's does.
   return entry.architecture || entry.capabilities ? undefined : 'chat'
 }
@@ -144,6 +162,11 @@ export interface ListedReasoning {
   levels: ModelReasoningLevel[]
   /** The one it answers at when it is sent none; absent when the listing does not say. */
   standard?: ModelReasoningLevel
+  /**
+   * A selector whose models reason, each at levels of its own: `levels` are the ones all of them
+   * have, which may be none, and then no level is sent and each answers at its own default.
+   */
+  each?: boolean
 }
 
 /**
@@ -176,23 +199,110 @@ export function reasoningFacts(
 ): Pick<CatalogModel, 'reasoning' | 'reasoningLevels' | 'reasoningDefault'> {
   if (!said) return {}
   return {
-    reasoning: reasons(said),
+    reasoning: reasons(said) || said.each === true,
     reasoningLevels: said.levels,
     ...(said.standard ? { reasoningDefault: said.standard } : {}),
   }
 }
 
-/** Whether a model reasons at all. */
+/** Whether a model has a reasoning level to be sent: one that is not `off`. */
 export function reasons(said: ListedReasoning): boolean {
   return said.levels.some((level) => level !== 'off')
 }
 
-/** Every model of a listing's body (`{ data: [...] }`), with what it is for and its routes. */
+/** Whether a listed entry is a selector: a name that stands for several models. */
+function isSelector(entry: ListedEntry | undefined): boolean {
+  return entry?.meta?.llamaswap?.type === 'selector'
+}
+
+/** A piece of text the listing gives, or nothing. */
+function words(value: unknown): string | undefined {
+  return typeof value === 'string' && value.trim() ? value.trim() : undefined
+}
+
+/**
+ * What the models a selector stands for share, since any of them may answer: the levels all of
+ * them have, and a default only where it is the same for all. Sharing `off` alone is sharing
+ * none: a level an Agent is set to would come to `off` on every one of them. One that does not
+ * say its levels shares none with the others, which is known of. Undefined when none of them
+ * says: then nothing is known, as of a model that does not say.
+ */
+function sharedReasoning(models: readonly SortedModel[]): ListedReasoning | undefined {
+  const said = models.flatMap((model) => (model.reasoning ? [model.reasoning] : []))
+  const [first] = said
+  if (!first) return undefined
+  const all = said.length === models.length
+  const common = all
+    ? first.levels.filter((level) => said.every((own) => own.levels.includes(level)))
+    : []
+  const levels = common.some((level) => level !== 'off') ? common : []
+  const standard =
+    all && said.every((own) => own.standard === first.standard) ? first.standard : undefined
+  return {
+    levels,
+    ...(standard && levels.includes(standard) ? { standard } : {}),
+    ...(said.some(reasons) ? { each: true } : {}),
+  }
+}
+
+/**
+ * A selector as a model: a chat model when everything it stands for is a chat model of the same
+ * listing. Its window is the smallest of theirs, since the next request may go to that one; it
+ * reads pictures only when all of them do. One that names a model the listing does not have, or
+ * one that is not for chat, is none of Bazilion's kinds.
+ */
+function selectorModel(raw: ListedEntry, id: string, models: readonly SortedModel[]): SortedModel {
+  const named = strings(raw.meta?.llamaswap?.targets).map((target) => findListed(models, target))
+  const targets = [...new Set(named.flatMap((model) => (model ? [model] : [])))]
+  const name = words(raw.name)
+  const description = words(raw.description)
+  const base: SortedModel = {
+    id,
+    selector: true,
+    aliases: [],
+    also: [],
+    voices: [],
+    ...(name ? { name } : {}),
+    ...(description ? { description } : {}),
+  }
+  const chat =
+    targets.length > 0 &&
+    named.every((model) => model !== undefined) &&
+    targets.every((model) => model.kind === 'chat' && !model.oneOf)
+  if (!chat) return base
+  // Each of the two only when every model says it.
+  const windows = targets.flatMap((model) => (model.window ? [model.window] : []))
+  const reads = targets.flatMap((model) => (model.images === undefined ? [] : [model.images]))
+  const reasoning = sharedReasoning(targets)
+  return {
+    ...base,
+    kind: 'chat',
+    oneOf: targets.map((model) => model.id),
+    ...(windows.length === targets.length ? { window: Math.min(...windows) } : {}),
+    ...(reads.length === targets.length ? { images: reads.every(Boolean) } : {}),
+    ...(reasoning ? { reasoning } : {}),
+  }
+}
+
+/**
+ * Every model of a listing's body (`{ data: [...] }`), with what it is for and its routes: the
+ * models first, then the selectors, which are told from the models they stand for.
+ */
 export function sortListing(body: unknown): SortedModel[] {
   const data = (body as { data?: unknown } | null)?.data
   if (!Array.isArray(data)) return []
-  return data.flatMap((raw: ListedEntry) => {
-    if (typeof raw?.id !== 'string' || !raw.id) return []
+  const listed = data.filter(
+    (raw: ListedEntry): raw is ListedEntry & { id: string } =>
+      typeof raw?.id === 'string' && raw.id !== '',
+  )
+  // llama-swap can list a model's other names as entries of their own: one a listed model already
+  // gives as its alias is that model, not one more.
+  const aliases = new Set(
+    listed.flatMap((raw) => (isSelector(raw) ? [] : strings(raw.meta?.llamaswap?.aliases))),
+  )
+  const models = listed.flatMap((raw): SortedModel[] => {
+    if (isSelector(raw)) return []
+    if (raw.meta?.llamaswap?.type === 'alias' && aliases.has(raw.id)) return []
     const gufo = raw.meta?.llamaswap?.multi_gufo
     const kind = modelKind(raw)
     const reasoning = kind === 'chat' ? listedReasoning(raw) : undefined
@@ -213,6 +323,21 @@ export function sortListing(body: unknown): SortedModel[] {
       },
     ]
   })
+  const selectors = listed.flatMap((raw) =>
+    isSelector(raw) ? [selectorModel(raw, raw.id, models)] : [],
+  )
+  return [...models, ...selectors]
+}
+
+/**
+ * The selector a name is in a listing, with what the models behind it share; undefined when the
+ * listing has no selector of that name. One that is not for chat comes without `oneOf`.
+ */
+export function listedSelector(body: unknown, name: string): SortedModel | undefined {
+  const data = (body as { data?: unknown } | null)?.data
+  if (!Array.isArray(data)) return undefined
+  if (!data.some((raw: ListedEntry) => raw?.id === name && isSelector(raw))) return undefined
+  return sortListing(body).find((model) => model.id === name)
 }
 
 /** Whether a listing says, of some model, what it reads or makes: then it is sorted by kind. */
@@ -226,26 +351,32 @@ export function describesModels(body: unknown): boolean {
   )
 }
 
-/** Whether a listing is multi-gufo's: it says, for some model, multi-gufo's kind and route. */
-export function isGufoListing(body: unknown): boolean {
+/**
+ * Whether a listing is llama-swap's: llama-swap gives the entries of its list details of its own
+ * (`meta.llamaswap`), and a llama.cpp server at the same address gives none.
+ */
+export function isSwapListing(body: unknown): boolean {
   const data = (body as { data?: unknown } | null)?.data
   return (
     Array.isArray(data) &&
-    data.some((raw: ListedEntry) => Boolean(raw?.meta?.llamaswap?.multi_gufo))
+    data.some((raw: ListedEntry) => {
+      const own = raw?.meta?.llamaswap
+      return typeof own === 'object' && own !== null
+    })
   )
 }
 
-/** Whether a model goes under a media setting: a speech model needs a voice to be named. */
 /** The model a name means, by its id or one of its aliases (llama-swap takes either). */
 export function findListed(models: readonly SortedModel[], name: string): SortedModel | undefined {
   return models.find((model) => model.id === name || model.aliases.includes(name))
 }
 
+/** Whether a model goes under a media setting: a speech model needs a voice to be named. */
 export function offeredFor(model: SortedModel, kind: MediaKind): boolean {
   return model.kind === kind && (kind !== 'speech' || model.voices.length > 0)
 }
 
-/** The setting each kind of model is chosen under, as `multi-gufo:<id>`. */
+/** The setting each kind of model is chosen under, as `llama-swap:<id>`. */
 const SETTING: Partial<Record<ModelKind, string>> = {
   images: 'BAZILION_IMAGE_MODEL',
   video: 'BAZILION_VIDEO_MODEL',
@@ -267,26 +398,27 @@ export function settingFor(model: SortedModel): string | undefined {
  * model, which follows that model when the stack changes it; else the first chat model.
  */
 export function firstChatModel(models: readonly SortedModel[]): string | undefined {
-  const chat = models.filter((model) => model.kind === 'chat')
+  // A model, not a selector: what a selector stands for is the owner's to choose.
+  const chat = models.filter((model) => model.kind === 'chat' && !model.oneOf)
   return chat.some((model) => model.id === 'chat' || model.aliases.includes('chat'))
     ? 'chat'
     : chat[0]?.id
 }
 
-/** A multi-gufo model as a media route: what a setting's value `multi-gufo:<id>` chooses. */
-export function gufoRoute(modelId: string): MediaRouteDef & { provider: typeof MULTI_GUFO } {
+/** A llama-swap model as a media route: what a setting's value `llama-swap:<id>` chooses. */
+export function swapRoute(modelId: string): MediaRouteDef & { provider: typeof LLAMA_SWAP } {
   return {
-    id: `${MULTI_GUFO}:${modelId}`,
+    id: `${LLAMA_SWAP}:${modelId}`,
     model: modelId,
-    provider: MULTI_GUFO,
-    label: `${modelId} · multi-gufo`,
-    billing: 'Runs on your multi-gufo server',
+    provider: LLAMA_SWAP,
+    label: `${modelId} · llama-swap`,
+    billing: 'Runs on your llama-swap server',
   }
 }
 
-/** The model a setting's value names, when it is one of multi-gufo's; undefined otherwise. */
-export function gufoModelOf(value: string | undefined): string | undefined {
+/** The model a setting's value names, when it is one of llama-swap's; undefined otherwise. */
+export function swapModelOf(value: string | undefined): string | undefined {
   const chosen = value?.trim() ?? ''
-  if (!chosen.startsWith(`${MULTI_GUFO}:`)) return undefined
-  return chosen.slice(MULTI_GUFO.length + 1) || undefined
+  if (!chosen.startsWith(`${LLAMA_SWAP}:`)) return undefined
+  return chosen.slice(LLAMA_SWAP.length + 1) || undefined
 }
