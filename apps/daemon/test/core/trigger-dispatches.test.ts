@@ -94,7 +94,7 @@ test('the boot sweep fails running occurrences and leaves pending ones', () => {
     scheduledAt: 2_000,
   })
   triggerDispatchRepo.start(env.db, running.id)
-  triggerDispatchRepo.failInterrupted(env.db, 5_000)
+  triggerDispatchRepo.failInterrupted(env.db, [], 5_000)
   expect(triggerDispatchRepo.get(env.db, running.id)).toMatchObject({
     status: 'failed',
     finishedAt: 5_000,

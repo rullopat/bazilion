@@ -30,6 +30,7 @@ import {
   DefaultResourceLoader,
   type ExtensionFactory,
   estimateTokens,
+  type FileEntry,
   type SessionEntry,
   SessionManager,
   SettingsManager,
@@ -123,6 +124,12 @@ export interface CreateBazilionSessionOptions {
   paths: Paths
   /** The explicit conversation file; there is no "latest session" fallback. */
   conversation: ConversationTarget
+  /**
+   * The conversation as these entries, held in memory: what the session adds is written nowhere,
+   * no folder is made for it, and a model its server has not loaded is not loaded for it. For a
+   * summary made ahead of time (BAZ-163), which joins the file only once it is whole.
+   */
+  copy?: FileEntry[]
   /** Merged env (process.env + secrets), from `mergeSecretsIntoEnv`. */
   env: NodeJS.ProcessEnv
   memory: MemoryBackend
@@ -261,6 +268,8 @@ interface PiSessionSpec {
   recordRequests?: string
   /** Kept with the turn's message and told the model with it (message-notes.ts). */
   turnNote?: string
+  /** The model as its server has it now: a local one is not loaded for this session. */
+  asLoaded?: boolean
 }
 
 /**
@@ -311,6 +320,7 @@ async function openPiSession(spec: PiSessionSpec): Promise<BazilionSessionHandle
   const built = await createPiModels(
     { ...spec.model, defaultReasoning },
     spec.fallback && { ...spec.fallback, defaultReasoning },
+    spec.asLoaded ? { load: false } : {},
   )
   const { runtime: modelRuntime, model } = built
   const textOnly = readsNoPictures(model)
@@ -578,8 +588,10 @@ export async function createBazilionSession(
   // The Team directory is the workspace: Pi's host coding tools work there; in Docker mode it is
   // bash's only read/write mount. Private identity files are reached through `home_*` tools.
   if (!existsSync(agent.team.path)) mkdirSync(agent.team.path, { recursive: true })
-  mkdirSync(join(paths.agentDir(agent.agent.id), 'sessions'), { recursive: true })
-  const sessionManager = openConversation(agent, paths, opts.conversation)
+  if (!opts.copy) mkdirSync(join(paths.agentDir(agent.agent.id), 'sessions'), { recursive: true })
+  const sessionManager = opts.copy
+    ? SessionManager.inMemory(agent.team.path, undefined, opts.copy)
+    : openConversation(agent, paths, opts.conversation)
   // One list: a ChatGPT token refreshed during the turn joins it, and recall leaves it out too.
   // The Agent's own secrets are taken out whatever their names.
   const redactionSecrets = [
@@ -623,6 +635,7 @@ export async function createBazilionSession(
     docker: turn.docker,
     forOwner: opts.withOperator ?? true,
     piAgentDir: join(paths.home, 'pi'),
+    ...(opts.copy ? { asLoaded: true } : {}),
     sessionManager,
     systemPrompt: buildSystemPrompt(agent, turn.promptOptions),
     agentsFiles: (opts.repositoryInstructions ?? []).map((file) => ({

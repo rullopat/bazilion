@@ -57,6 +57,8 @@ export function Composer({
   editing,
   onCancelEdit,
   agentBusy,
+  tellable = false,
+  onQueue,
   onStop,
   inputRef,
   dictation = false,
@@ -72,8 +74,15 @@ export function Composer({
   onRemoveAttachment: (index: number) => void
   editing: boolean
   onCancelEdit: () => void
-  /** The Agent runs a turn: Send queues a follow-up and Stop is offered. */
+  /** The Agent runs a turn: Stop is offered, and what is sent is told to it or waits for it. */
   agentBusy: boolean
+  /**
+   * The turn is the conversation on screen's: Send tells the Agent at once (BAZ-159), and a
+   * second button queues the message for after the turn. Otherwise Send queues it.
+   */
+  tellable?: boolean
+  /** Queue what is typed as a follow-up. */
+  onQueue?: () => void
   onStop: () => void
   inputRef: RefObject<HTMLTextAreaElement | null>
   /** A transcription model is ready: the microphone is offered (BAZ-096). */
@@ -217,7 +226,11 @@ export function Composer({
             }
           }}
           placeholder={`Message ${agentName}`}
-          title="Enter sends, Shift+Enter adds a line, /help lists commands. Paste or attach files with the paperclip."
+          title={
+            agentBusy && tellable
+              ? 'Enter tells the Agent now: it reads it after the step it is at. Shift+Enter adds a line.'
+              : 'Enter sends, Shift+Enter adds a line, /help lists commands. Paste or attach files with the paperclip.'
+          }
           autoComplete="off"
           aria-label={`Message ${agentName}`}
           className="max-h-[200px] min-h-10 [@media(hover:none)]:min-h-11 min-w-0 flex-1 resize-none overflow-y-auto rounded-md border-[1.5px] border-frost bg-snow px-3 py-2 text-[0.93em] leading-[1.45] text-chocolate outline-none transition-colors focus:border-sapphire focus:shadow-[0_0_0_3px_var(--color-sapphire-glow)]"
@@ -230,8 +243,19 @@ export function Composer({
             className="min-h-10 whitespace-normal text-center [@media(hover:none)]:min-h-11"
             disabled={!value.trim() && attachments.length === 0}
           >
-            {agentBusy ? 'Queue follow-up' : 'Send'}
+            {agentBusy ? (tellable ? 'Tell now' : 'Queue follow-up') : 'Send'}
           </Button>
+          {agentBusy && tellable && onQueue && (
+            <Button
+              variant="ghost"
+              className="min-h-10 whitespace-normal text-center [@media(hover:none)]:min-h-11"
+              onClick={onQueue}
+              disabled={!value.trim() && attachments.length === 0}
+              title="Send it once this turn is over"
+            >
+              Queue follow-up
+            </Button>
+          )}
           {agentBusy && (
             <Button
               variant="danger"

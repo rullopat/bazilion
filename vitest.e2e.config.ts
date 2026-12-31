@@ -16,12 +16,13 @@ const SECONDS: Record<string, number> = {
   'web-agents.e2e.test.ts': 105,
   'web-conversation.e2e.test.ts': 65,
   'web-following.e2e.test.ts': 70,
-  'web-long-conversation.e2e.test.ts': 75,
+  'web-long-conversation.e2e.test.ts': 100,
   'web-pages.e2e.test.ts': 125,
   'web-setup.e2e.test.ts': 80,
   'web-shell.e2e.test.ts': 60,
   'web-sign-in.e2e.test.ts': 35,
   'web-teams.e2e.test.ts': 95,
+  'web-turns.e2e.test.ts': 90,
   'web-upgrades.e2e.test.ts': 65,
 }
 const LONGEST = Math.max(...Object.values(SECONDS))

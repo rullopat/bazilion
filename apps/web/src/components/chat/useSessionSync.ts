@@ -68,6 +68,9 @@ export function useSessionSync({
   const [queue, setQueue] = useState<UserQueueListResponse | null>(null)
 
   const knownHeadRef = useRef(initialSessionHead ?? EMPTY_HEAD)
+  // The conversation on screen, also as something to draw again for: what depends on which
+  // one it is (a running turn to join, a message to tell it) looks again when it changes.
+  const [conversationId, setConversationId] = useState(knownHeadRef.current.conversationId)
   /** How many times the conversation was asked for: the answer to the last one is taken. */
   const askedRef = useRef(0)
   const queueRef = useRef<UserQueueListResponse | null>(null)
@@ -84,6 +87,7 @@ export function useSessionSync({
   function know(head: SessionHeadResponse) {
     if (head.conversationId !== knownHeadRef.current.conversationId) {
       onConversation?.(head.conversationId)
+      setConversationId(head.conversationId)
     }
     knownHeadRef.current = head
   }
@@ -268,6 +272,7 @@ export function useSessionSync({
     queue,
     /** The conversation this tab last knew of; null before the Agent's first turn. */
     knownConversationId: () => knownHeadRef.current.conversationId,
+    conversationId,
     refreshHistory,
     refreshKnownHead,
     refreshQueue,

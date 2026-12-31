@@ -3,7 +3,9 @@
 // the message with their own answer (for a question with several choices: their numbers). The card
 // is answered once each question is. An action comes with Done and Can't. A secret request comes
 // with a link to its masked field on the web, never asking for the value here, and Decline. Once a
-// card settles (here, on web or CLI, or by timing out) the buttons are replaced by the outcome.
+// card settles (here, on web or CLI) the buttons are replaced by the outcome. All of them wait as
+// long as it takes: what waited when the daemon stopped is asked again here once the bot runs
+// (waiting.ts).
 
 import type {
   AgentQuestion,
@@ -15,7 +17,7 @@ import type {
 import type { InlineKeyboardMarkup, Message } from 'grammy/types'
 import { linkOrigin } from '../notification-message.ts'
 import { questionRegistry } from '../questions.ts'
-import { type TelegramLive, telegramLive } from './live.ts'
+import { type TelegramLive, telegramLive, unansweredLine } from './live.ts'
 import { clip, TELEGRAM_SAFE_BUDGET } from './markdown.ts'
 import { enqueueOutbound } from './outbound-queue.ts'
 
@@ -60,6 +62,9 @@ function actionBody(question: AgentQuestion): string {
  * A secret request: what it is for and where to type it. A Telegram message is not masked, so the
  * value is never asked for here.
  */
+/** How a request for a secret starts: what a reply to one posted before a restart is told by. */
+const SECRET_PROMPT = '🔑 The Agent asks for a secret: '
+
 function secretBody(question: AgentQuestion): string {
   const secret = question.question.secret
   if (!secret) return ''
@@ -69,7 +74,7 @@ function secretBody(question: AgentQuestion): string {
     : 'Type it in Bazilion on your computer (the chat with this Agent), never here.'
   const hosts = secret.hosts ?? []
   return [
-    `🔑 ${clip(`The Agent asks for a secret: ${secret.name}`, 300)}`,
+    clip(`${SECRET_PROMPT}${secret.name}`, 300),
     clip(secret.reason, 500),
     hosts.length > 0
       ? clip(`It asks that web_fetch may send it to ${hosts.join(', ')}.`, 500)
@@ -94,8 +99,7 @@ function outcomeLine(
 ): string {
   if (result.kind === 'answer') return answerLine(item, result.answers[index])
   if (result.kind !== 'no_answer') return ''
-  if (result.reason === 'skipped') return 'Skipped.'
-  return result.reason === 'expired' ? 'No answer in time.' : 'The turn ended before an answer.'
+  return result.reason === 'skipped' ? 'Skipped.' : unansweredLine()
 }
 
 async function post(
@@ -154,6 +158,8 @@ export async function sendQuestionPrompt(
   const bodies = items.map((item, index) => itemBody(item, index, items.length))
   // Every question is queued at once, so the card's messages stay together and in order.
   const posted = items.map((item, index) => {
+    // Answered before a stop of the daemon: a start asks the rest again (waiting.ts).
+    if (question.answered?.[index]) return null
     const keyboard: InlineKeyboardMarkup = {
       inline_keyboard: [
         // Several choices are given by reply; one by a tap.
@@ -173,7 +179,7 @@ export async function sendQuestionPrompt(
   })
   const outcomes = await Promise.allSettled(posted)
   const sent = outcomes.map((outcome, index) => {
-    if (outcome.status === 'rejected') return null
+    if (outcome.status === 'rejected' || !outcome.value) return null
     const messageId = outcome.value.message_id
     prompts.set(messageId, { questionId: question.id, index })
     return { messageId, body: bodies[index] ?? '' }
@@ -203,10 +209,18 @@ const actionPrompts = new Map<string, { live: TelegramLive; messageId: number; b
 /** The messages that asked for a secret: a reply to one is never passed on. */
 const secretPrompts = new Set<number>()
 
-/** A reply to a secret request's message: it may hold the secret, so it goes nowhere. */
+/**
+ * A reply to a secret request's message: it may hold the secret, so it goes nowhere. A request
+ * waits through a restart (BAZ-161) while the list of the messages that asked does not, so one
+ * posted before the daemon last started is told by its words: a message of the bot's own that
+ * starts as a request does.
+ */
 export function isSecretPromptReply(message: Message): boolean {
-  const replyTo = message.reply_to_message?.message_id
-  return replyTo !== undefined && secretPrompts.has(replyTo)
+  const asked = message.reply_to_message
+  if (!asked) return false
+  if (secretPrompts.has(asked.message_id)) return true
+  const words = (asked as { text?: unknown }).text
+  return asked.from?.is_bot === true && typeof words === 'string' && words.startsWith(SECRET_PROMPT)
 }
 
 /** A button tap on a question or action prompt; null for any other callback. */

@@ -4,9 +4,9 @@ During a turn you started and are watching (a web chat, `bazilion agent chat` in
 Telegram message), an Agent can stop and ask you through its `ask_user` tool, in one of two ways:
 
 - **Questions:** one or more, in one card, each with two to four choices. A question can let you
-  pick several. The Agent waits up to five minutes. For each question you pick, write your own
-  answer, or skip it, and send the card; the first answer from any surface wins and the turn
-  continues. Without an answer the Agent carries on knowing it got none.
+  pick several. The Agent waits for your answer as long as it takes. For each question you pick,
+  write your own answer, or skip it, and send the card; the first answer from any surface wins
+  and the turn continues. Skipped, the Agent carries on knowing it got no answer.
 - **Something only you can do:** a sign-in, a confirmation in your bank's app, a cable to plug in.
   The card says why, what to do, and may carry a link. It does not hold the turn: the Agent ends it,
   saying what it waits for. You answer **Done** or **Can't**, with a note if you like, when it suits
@@ -15,15 +15,16 @@ Telegram message), an Agent can stop and ask you through its `ask_user` tool, in
   ([browser research](browser-research.md)).
 
 The card and its outcome stay in the conversation transcript. An open conversation in the web
-shows a card the moment it is asked, wherever the turn started, and drops it once it is answered,
-skipped, timed out or cancelled anywhere.
+shows a card the moment it is asked, wherever the turn started, and drops it once it is answered
+or skipped anywhere, or its turn is stopped.
 
 An answer is information only: it grants no shell or communication permission. Do not answer a
 question with credentials: an Agent asks for those with `secret_request`
 ([below](#secrets-an-agent-asks-for)), and Bazilion's own keys go in the configuration.
 
 In turns nobody is watching (scheduled triggers, inbox wake-ups, queued web messages, piped CLI
-chats, reviews) `ask_user` and `secret_request` ask nothing: they tell the Agent that nobody can
+chats, reviews) `ask_user` and
+`secret_request` ask nothing: they tell the Agent that nobody can
 answer, so it goes on with what it knows and says in its reply what it needs. The tools are there
 all the same, so that a turn is given the same tools whoever started it and the model provider's
 cache of the conversation holds. A helper has neither. `secret_list`, which shows an Agent its
@@ -32,19 +33,20 @@ secrets' names, is in every turn.
 ## Answering
 
 - **Web:** the card appears under the chat the moment it is asked, the Agent's line in the list
-  says `Waiting for you: a question` (or `needs you to do something`), and it is the first item of
-  **Attention**, with the time a question stops waiting. With notifications on, your
+  says `Waiting for you: a question` (or `needs you to do something`), and it is among the first
+  items of **Attention**, the one that has waited longest at the top. With notifications on, your
   devices show one when no Bazilion page has the focus ([phone and tablet](phone.md#notifications)). A
   card of one question answers with one click on a choice; in a card of several you pick for
   each, then **Send answers**, or **Skip all**. Your own words go in each question's field. An
   action has **Done** and **Can't** and a field for a note.
 - **Terminal chat:** `bazilion agent chat` asks the card's questions one by one: a number (several,
   separated by spaces, where the question allows it), `o` for your own text or `s` to skip it.
-  Blank input picks nothing. An action is printed with the command that answers it.
+  Blank input picks nothing. The prompt ends, and says so, when the card is answered elsewhere
+  or its turn ends. An action is printed with the command that answers it.
 - **CLI, from another terminal:**
 
   ```sh
-  bazilion question list <agent>
+  bazilion question list <agent>                 # each card or action, and since when it waits
   bazilion question answer <agent> <question-id> --choice 2
   bazilion question answer <agent> <question-id> --text 'Use CSV'
   bazilion question answer <agent> <question-id> --answer 2 --answer 1,3 --answer 'Calm'  # one per question
@@ -58,9 +60,31 @@ secrets' names, is in every turn.
   to it with the numbers (`1 3`). Reply to a question's message with your own answer. The card is answered once
   every question is. An action is posted with **Done** and **Can't**.
 
-Waiting questions and actions live only in the daemon's memory: restarting the daemon or
-cancelling the turn ends a question without an answer, and an action the Agent waits on is
-forgotten on a restart (it has no time limit otherwise), as is a waiting secret request.
+## Through a restart
+
+What an Agent asked you is kept in the home from the moment it asks until you answer, so it is
+still there after Bazilion restarts or updates:
+
+- **A card of questions** is there again when Bazilion has started: in the conversation, in
+  Attention and for `bazilion question`. Its turn was cut short by the stop, so the Agent is held
+  for it, as it was before, until you answer or press **Stop**. Your answer goes on with the turn:
+  the Agent is told what it asked and what you answered, and carries on
+  ([agent engine](agent-engine.md#what-a-start-goes-on-with)). A message you send meanwhile
+  waits as a follow-up behind that turn.
+- **An action and a secret request** hold no turn: they wait as before, the Agent is free
+  meanwhile, and your answer starts its next turn.
+
+Stopping the turn ends a card without an answer, and nothing of it waits any more. A turn that
+waits for you is kept through any number of restarts, and a chat's turn that goes on can put
+another card to you, as it could before the stop. An answer sent while Bazilion is stopping is
+not taken, since no turn is left to go on with it: the card is there again after the start, and
+you answer it then.
+
+In the Agent's Telegram topic, the stop replaces a card's buttons with a line that says
+Bazilion was stopped before an answer, and the questions still open are posted again once
+Bazilion has started; an action and a secret request keep the message they have, and its
+buttons still answer. A backup holds none of this: what waited when it was taken is not asked
+again in a home restored from it ([backup](backup.md)).
 
 ## Secrets an Agent asks for
 

@@ -73,20 +73,27 @@ export type AgentQuestionAnswer =
 /** What `ask_user` returns to the model. */
 export type AgentQuestionToolResult = { questionId: string; question: AgentQuestionInput } & (
   | { kind: 'answer'; answers: AgentQuestionItemAnswer[] }
+  /**
+   * `expired` is in conversations from before 0.104.0, when a card stopped waiting after five
+   * minutes: one waits now until it is answered or its turn is stopped.
+   */
   | { kind: 'no_answer'; reason: 'skipped' | 'expired' | 'cancelled' }
   /** An action, handed to the owner: the turn ends, and their answer starts the next. */
   | { kind: 'action_asked' }
 )
 
-/** A question card or an action waiting for the owner. Answered ones live on in the transcript. */
+/**
+ * A question card, an action or a secret request waiting for the owner, as long as it takes.
+ * Answered ones live on in the transcript.
+ */
 export interface AgentQuestion {
   id: string
   agentId: string
   conversationId: string
+  /** The turn that waits for a card's answer. An action or a secret request holds no turn. */
+  turnId?: string
   question: AgentQuestionInput
   createdAt: number
-  /** When a card stops waiting; null for an action, which waits until it is answered. */
-  expiresAt: number | null
   /** Answers given question by question (Telegram) before the card is complete; null: not yet. */
   answered?: Array<AgentQuestionItemAnswer | null>
 }

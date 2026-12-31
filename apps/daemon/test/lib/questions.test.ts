@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto'
-import { expect, test } from 'vitest'
+import type { AgentQuestion } from '@bazilion/api-types'
+import { expect, test, vi } from 'vitest'
+import { _resetAgentTurnsForTest, stopAgentTurns } from '../../src/lib/agent-cancel.ts'
 import {
   parseQuestionAnswer,
   parseQuestionInput,
@@ -14,6 +16,7 @@ const item = {
 }
 const input = { questions: [item] }
 const context = () => ({ agentId: randomUUID(), conversationId: randomUUID() })
+const pick = (index: number) => ({ kind: 'answers', answers: [{ kind: 'choice', index }] })
 
 test('a question keeps its content, ignores unknown keys and rejects ambiguous or oversized input', () => {
   expect(parseQuestionInput({ ...input, recipient: 'someone-else' })).toEqual(input)
@@ -95,7 +98,6 @@ test('the first answer wins and settles the waiting tool call once', async () =>
   const { question, result } = registry.ask(where, input)
   expect(registry.list(where.agentId)).toEqual([question])
   expect(registry.list(randomUUID())).toEqual([])
-  const pick = (index: number) => ({ kind: 'answers', answers: [{ kind: 'choice', index }] })
   expect(() => registry.answer(where.agentId, question.id, pick(9))).toThrow()
   expect(registry.answer(randomUUID(), question.id, { kind: 'skip' })).toBe(false)
   expect(registry.answer(where.agentId, question.id, pick(1))).toBe(true)
@@ -110,21 +112,221 @@ test('the first answer wins and settles the waiting tool call once', async () =>
   expect(registry.settled(question.id)).toBeUndefined()
 })
 
-test('Skip, the timeout and the end of the turn settle without an answer', async () => {
-  const registry = new QuestionRegistry(20)
+test('Skip and the end of the turn settle without an answer', async () => {
+  const registry = new QuestionRegistry()
   const skipped = registry.ask(context(), input)
   registry.answer(skipped.question.agentId, skipped.question.id, { kind: 'skip' })
   expect(await skipped.result).toMatchObject({ kind: 'no_answer', reason: 'skipped' })
-
-  const expired = registry.ask(context(), input)
-  expect(await expired.result).toMatchObject({ kind: 'no_answer', reason: 'expired' })
-  expect(registry.get(expired.question.id)).toBeUndefined()
 
   const turn = new AbortController()
   const cancelled = registry.ask(context(), input, turn.signal)
   turn.abort()
   expect(await cancelled.result).toMatchObject({ kind: 'no_answer', reason: 'cancelled' })
   expect(() => registry.ask(context(), input, turn.signal)).toThrow('turn has ended')
+})
+
+test('a card waits for its answer however long that takes', async () => {
+  vi.useFakeTimers()
+  try {
+    const registry = new QuestionRegistry()
+    const where = context()
+    const { question, result } = registry.ask(where, input)
+    // Longer than a card used to wait before the turn went on without an answer.
+    await vi.advanceTimersByTimeAsync(6 * 60 * 60_000)
+    expect(registry.get(question.id)).toBeDefined()
+    expect(vi.getTimerCount()).toBe(0)
+    expect(registry.answer(where.agentId, question.id, pick(0))).toBe(true)
+    expect(await result).toMatchObject({ kind: 'answer' })
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+/** A store as the home's, in memory. */
+function memoryStore() {
+  const kept = new Map<string, AgentQuestion>()
+  return {
+    kept,
+    store: {
+      // As the home keeps it: what it was when it was saved.
+      save: (question: AgentQuestion) => kept.set(question.id, structuredClone(question)),
+      remove: (id: string) => kept.delete(id),
+    },
+  }
+}
+
+test('what waits is kept: a card with the turn that waits for it, an action, a secret request', () => {
+  const { kept, store } = memoryStore()
+  const registry = new QuestionRegistry(() => {}, store)
+  const where = context()
+  const card = registry.ask({ ...where, turnId: 'turn-1' }, input).question
+  expect(kept.get(card.id)).toMatchObject({ turnId: 'turn-1', question: input })
+  registry.answer(where.agentId, card.id, pick(0))
+  expect(kept.size).toBe(0)
+
+  const action = registry.ask(where, { action: { reason: 'Sign in', instructions: 'Log in.' } })
+  const secret = registry.askSecret(where, { name: 'API_KEY', reason: 'To call it' })
+  expect([...kept.keys()].sort()).toEqual([action.question.id, secret.id].sort())
+  registry.answer(where.agentId, action.question.id, { kind: 'cannot' })
+  registry.answer(where.agentId, secret.id, { kind: 'decline' })
+  expect(kept.size).toBe(0)
+})
+
+test('a card answered question by question is kept with what is answered so far', () => {
+  const { kept, store } = memoryStore()
+  const registry = new QuestionRegistry(() => {}, store)
+  const where = context()
+  const card = registry.ask(where, {
+    questions: [item, { prompt: 'Tone?', choices: [{ label: 'Calm' }, { label: 'Bold' }] }],
+  }).question
+  registry.answerOne(where.agentId, card.id, 1, { kind: 'choice', index: 1 })
+  expect(kept.get(card.id)?.answered).toEqual([null, { kind: 'choice', index: 1 }])
+})
+
+test("a card whose turn the daemon's stop cuts short stays kept, and one the owner stops does not", async () => {
+  const { kept, store } = memoryStore()
+  const registry = new QuestionRegistry(() => {}, store)
+  const stopped = new AbortController()
+  registry.ask(context(), input, stopped.signal)
+  stopped.abort()
+  expect(kept.size).toBe(0)
+
+  const cut = new AbortController()
+  const { question, result } = registry.ask(context(), input, cut.signal)
+  try {
+    void stopAgentTurns()
+    cut.abort()
+    expect(await result).toMatchObject({ kind: 'no_answer', reason: 'cancelled' })
+    expect([...kept.keys()]).toEqual([question.id])
+  } finally {
+    _resetAgentTurnsForTest()
+  }
+})
+
+test('after a restart a card is answered as before, and whoever goes on with its turn is told', () => {
+  const { kept, store } = memoryStore()
+  const where = context()
+  const before = new QuestionRegistry(() => {}, store)
+  const card = before.ask({ ...where, turnId: 'turn-1' }, input).question
+
+  const after = new QuestionRegistry(() => {}, store)
+  const told: unknown[] = []
+  after.restore(kept.get(card.id) as AgentQuestion, (outcome) => told.push(outcome))
+  expect(after.list(where.agentId)).toMatchObject([{ id: card.id, turnId: 'turn-1' }])
+  // One card at a time still, the one put back included.
+  expect(() => after.ask(where, input)).toThrow('still waiting')
+  expect(after.answer(where.agentId, card.id, pick(1))).toBe(true)
+  expect(told).toEqual([{ kind: 'answer', answers: [{ kind: 'choice', index: 1 }] }])
+  expect(kept.size).toBe(0)
+  expect(after.list()).toEqual([])
+})
+
+test('a card put back is dropped with nobody told when its turn is stopped', () => {
+  const { kept, store } = memoryStore()
+  const before = new QuestionRegistry(() => {}, store)
+  const card = before.ask(context(), input).question
+  const after = new QuestionRegistry(() => {}, store)
+  const told = vi.fn()
+  after.restore(kept.get(card.id) as AgentQuestion, told)
+  after.drop(card.id)
+  expect(after.list()).toEqual([])
+  expect(kept.size).toBe(0)
+  expect(told).not.toHaveBeenCalled()
+})
+
+test('a card put back is left in the home when the daemon stops, and whoever follows it is told it was not answered', async () => {
+  const { kept, store } = memoryStore()
+  const where = context()
+  const card = new QuestionRegistry(() => {}, store).ask({ ...where, turnId: 'turn-1' }, input)
+  const registry = new QuestionRegistry(() => {}, store)
+  const told = vi.fn()
+  registry.restore(kept.get(card.question.id) as AgentQuestion, told)
+  const followed = registry.settled(card.question.id)
+
+  registry.leave(card.question.id)
+  expect(await followed).toMatchObject({ kind: 'no_answer', reason: 'cancelled' })
+  expect(registry.list()).toEqual([])
+  // The turn it is for is told nothing, and the next start still finds the card.
+  expect(told).not.toHaveBeenCalled()
+  expect([...kept.keys()]).toEqual([card.question.id])
+
+  // An action and a secret request hold no turn: there is nothing to leave, and they wait on.
+  const action = registry.ask(where, { action: { reason: 'Sign in', instructions: 'Log in.' } })
+  registry.leave(action.question.id)
+  registry.leave('never-asked')
+  expect(registry.list().map((question) => question.id)).toEqual([action.question.id])
+})
+
+test('nothing is answered while the daemon stops, whatever was asked: it waits for the next start', async () => {
+  const { _resetWakesForTest, takeWakes } = await import('../../src/lib/wakes.ts')
+  _resetWakesForTest()
+  const { kept, store } = memoryStore()
+  const stored: string[] = []
+  const registry = new QuestionRegistry((_agentId, _secret, value) => stored.push(value), store)
+  const first = context()
+  const second = context()
+  const card = registry.ask(first, input)
+  const two = registry.ask(second, { questions: [item, { ...item, prompt: 'And when?' }] })
+  const action = registry.ask(first, { action: { reason: 'Sign in', instructions: 'Log in.' } })
+  const secret = registry.askSecret(first, { name: 'API_KEY', reason: 'To call it' })
+  const answered = vi.fn()
+  void card.result.then(answered)
+  try {
+    void stopAgentTurns()
+    // An answer now would wake nobody: it is refused, as one for a card that waits no more.
+    expect(registry.answer(first.agentId, card.question.id, pick(1))).toBe(false)
+    expect(
+      registry.answerOne(second.agentId, two.question.id, 0, { kind: 'choice', index: 0 }),
+    ).toBe(false)
+    expect(registry.answer(first.agentId, action.question.id, { kind: 'done' })).toBe(false)
+    expect(registry.answer(first.agentId, secret.id, { kind: 'secret', value: 's3cret' })).toBe(
+      false,
+    )
+    await Promise.resolve()
+    expect(answered).not.toHaveBeenCalled()
+    // Nothing was stored, nobody is woken, and all of it still waits, in the home too.
+    expect(stored).toEqual([])
+    expect(takeWakes(first.agentId)).toEqual([])
+    expect(registry.list()).toHaveLength(4)
+    expect(kept.size).toBe(4)
+    expect(kept.get(two.question.id)?.answered).toBeUndefined()
+  } finally {
+    _resetAgentTurnsForTest()
+  }
+  // A daemon that runs takes the answers as ever.
+  expect(registry.answer(first.agentId, card.question.id, pick(1))).toBe(true)
+  expect(answered).not.toHaveBeenCalled()
+  expect(await card.result).toMatchObject({ kind: 'answer' })
+})
+
+test('after a restart an action and a secret request wait as they did, and their answer wakes the Agent', async () => {
+  const { _resetWakesForTest, takeWakes } = await import('../../src/lib/wakes.ts')
+  _resetWakesForTest()
+  const { kept, store } = memoryStore()
+  const where = context()
+  const stored: string[] = []
+  const before = new QuestionRegistry(() => {}, store)
+  const action = before.ask(where, { action: { reason: 'Sign in', instructions: 'Log in.' } })
+  const secret = before.askSecret(where, { name: 'API_KEY', reason: 'To call it' })
+
+  const after = new QuestionRegistry((_agentId, _secret, value) => stored.push(value), store)
+  for (const question of kept.values()) after.restore(question)
+  expect(
+    after
+      .list(where.agentId)
+      .map((question) => question.id)
+      .sort(),
+  ).toEqual([action.question.id, secret.id].sort())
+  // The same request asked again is the one that waits.
+  expect(after.askSecret(where, { name: 'API_KEY', reason: 'To call it' }).id).toBe(secret.id)
+  expect(after.answer(where.agentId, action.question.id, { kind: 'done' })).toBe(true)
+  expect(after.answer(where.agentId, secret.id, { kind: 'secret', value: 's3cret' })).toBe(true)
+  expect(stored).toEqual(['s3cret'])
+  expect(kept.size).toBe(0)
+  expect(takeWakes(where.agentId).map((wake) => wake.summary)).toEqual([
+    'The user did it: Sign in',
+    'The user stored API_KEY',
+  ])
 })
 
 test('an Agent waits on one question at a time', () => {
@@ -159,7 +361,7 @@ test('a card answered question by question settles once each question has an ans
 test('an action does not hold the turn, waits until answered, and the answer wakes the Agent', async () => {
   const { _resetWakesForTest, takeWakes } = await import('../../src/lib/wakes.ts')
   _resetWakesForTest()
-  const registry = new QuestionRegistry(20)
+  const registry = new QuestionRegistry()
   const where = context()
   const turn = new AbortController()
   const asked = registry.ask(
@@ -174,10 +376,8 @@ test('an action does not hold the turn, waits until answered, and the answer wak
     turn.signal,
   )
   expect(await asked.result).toMatchObject({ kind: 'action_asked' })
-  expect(asked.question.expiresAt).toBeNull()
-  // Neither the turn's end nor time ends it, and a question may still be asked beside it.
+  // The turn's end does not end it, and a question may still be asked beside it.
   turn.abort()
-  await new Promise((resolve) => setTimeout(resolve, 40))
   expect(registry.get(asked.question.id)).toBeDefined()
   expect(() => registry.ask(where, input)).not.toThrow()
   expect(() =>
@@ -204,7 +404,7 @@ test('a secret request outlives the turn; the value is stored, and the Agent hea
   const { _resetWakesForTest, takeWakes } = await import('../../src/lib/wakes.ts')
   _resetWakesForTest()
   const stored: Array<{ agentId: string; name: string; value: string }> = []
-  const registry = new QuestionRegistry(60_000, (agentId, secret, value) => {
+  const registry = new QuestionRegistry((agentId, secret, value) => {
     if (value === 'refuse me') throw new Error('not stored')
     stored.push({ agentId, name: secret.name, value })
   })
@@ -215,7 +415,7 @@ test('a secret request outlives the turn; the value is stored, and the Agent hea
     hosts: ['api.github.com'],
   }
   const asked = registry.askSecret(where, secret)
-  expect(asked).toMatchObject({ question: { secret }, expiresAt: null })
+  expect(asked).toMatchObject({ question: { secret } })
   // Asking again for the same name is the same card.
   expect(registry.askSecret(where, secret).id).toBe(asked.id)
   expect(() => registry.answer(where.agentId, asked.id, { kind: 'done' })).toThrow(

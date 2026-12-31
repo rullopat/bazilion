@@ -11,6 +11,7 @@ import { agentChatRouter } from './routes/agent-chat.ts'
 import { agentFilesRouter } from './routes/agent-files.ts'
 import { agentHomeRouter } from './routes/agent-home.ts'
 import { agentSecretsRouter } from './routes/agent-secrets.ts'
+import { agentTurnRouter } from './routes/agent-turn.ts'
 import { agentsRouter } from './routes/agents.ts'
 import { attentionRouter } from './routes/attention.ts'
 import { authRouter } from './routes/auth-login.ts'
@@ -76,6 +77,7 @@ export function createApp(): Hono {
 
   app.route('/api/agents', agentsRouter)
   app.route('/api/agents', agentChatRouter)
+  app.route('/api/agents', agentTurnRouter)
   app.route('/api/agents', agentFilesRouter)
   app.route('/api/agents', agentHomeRouter)
   app.route('/api/agents', agentBrowserRouter)

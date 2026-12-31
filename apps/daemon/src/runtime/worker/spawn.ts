@@ -11,6 +11,7 @@
 // also stops when its IPC channel disconnects.
 
 import { type ChildProcess, spawn } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { isAbsolute } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -18,19 +19,23 @@ import type { ChatFrame, CommandApproval } from '@bazilion/api-types'
 import { parseModelString } from '../../core/providers.ts'
 import { askToStop, OWN_TREE, signalTree, WINDOWS } from '../../lib/process-tree.ts'
 import { refreshApiKeyForTurn } from './api-key-refresh.ts'
-import type {
-  IpcReply,
-  IpcRequest,
-  RpcMethod,
-  RpcMethods,
-  WorkerHostName,
-  WorkerHosts,
+import {
+  type AskWorker,
+  type IpcReply,
+  type IpcRequest,
+  isWorkerAnswer,
+  type RpcMethod,
+  type RpcMethods,
+  type WorkerAsk,
+  type WorkerHostName,
+  type WorkerHosts,
 } from './ipc-protocol.ts'
 import {
   type AgentTurnWorkerSpec,
   ExactValueStreamRedactor,
   redactExactValues,
   redactJsonValue,
+  type SnapshotFrame,
   type WorkerFrame,
   type WorkerInput,
 } from './runtime.ts'
@@ -55,6 +60,16 @@ interface SpawnOptions {
   diagnosticSink?: (message: string) => void
   /** Told once the worker is gone, with the PID it had: for what it could not clear up itself. */
   onGone?: (pid: number) => void
+  /**
+   * Handed the way to ask the turn's worker (a message told to it, a reader that joins it) once
+   * it runs. What is asked after it has gone is refused.
+   */
+  onWorker?: (ask: AskWorker) => void
+  /**
+   * The turn so far, which a reader asked the worker for (`snapshot`): handed over at its place
+   * among the turn's frames, after the ones before it were taken and before the next is given.
+   */
+  onSnapshot?: (frame: SnapshotFrame) => void
   /** Tests: the absolute path of a fixture entry that replaces `entry.ts`. */
   workerEntryPath?: string
 }
@@ -69,15 +84,16 @@ export function spawnWorkerTurn(
   spec: AgentTurnWorkerSpec,
   opts: AgentTurnSpawnOptions,
 ): AsyncGenerator<ChatFrame, void, void> {
-  const { env, signal, diagnosticSink, onGone, workerEntryPath, ...hosts } = opts
+  const { env, signal, diagnosticSink, onGone, onWorker, onSnapshot, workerEntryPath, ...hosts } =
+    opts
   return runWorker({
     input: { ...spec, hosts: servedHosts(hosts) },
     env,
     hosts,
     providerName: parseModelString(spec.agent.model).providerName,
     secrets: spec.apiKey ? [spec.apiKey] : [],
-    opts: { signal, diagnosticSink, onGone, workerEntryPath },
-  }) as AsyncGenerator<ChatFrame, void, void>
+    opts: { signal, diagnosticSink, onGone, onWorker, onSnapshot, workerEntryPath },
+  })
 }
 
 function servedHosts(hosts: WorkerHosts): WorkerHostName[] {
@@ -95,7 +111,7 @@ interface WorkerRun {
   opts: SpawnOptions
 }
 
-async function* runWorker(run: WorkerRun): AsyncGenerator<WorkerFrame, void, void> {
+async function* runWorker(run: WorkerRun): AsyncGenerator<ChatFrame, void, void> {
   const { opts, secrets } = run
   const workerEntry = opts.workerEntryPath ?? entryPath
   if (!isAbsolute(workerEntry)) throw new Error('worker entry path must be absolute')
@@ -127,6 +143,7 @@ async function* runWorker(run: WorkerRun): AsyncGenerator<WorkerFrame, void, voi
     },
   })
   child.once('disconnect', () => ipcLifetime.abort())
+  opts.onWorker?.(askWorker(child, secrets, ipcLifetime.signal))
   child.once('error', (error) => {
     frames.push({ kind: 'fatal', error: `worker process failed: ${redact(error.message)}` })
   })
@@ -180,6 +197,11 @@ async function* runWorker(run: WorkerRun): AsyncGenerator<WorkerFrame, void, voi
     const stdoutDone = pumpWorkerFrames(child.stdout, frames, secrets, stopWorker)
     let fatal = false
     for await (const frame of frames) {
+      // A reader's, not the turn's: whoever reads the turn has taken every frame before it.
+      if (frame.kind === 'snapshot') {
+        opts.onSnapshot?.(frame)
+        continue
+      }
       if (frame.kind === 'fatal') fatal = true
       yield frame
     }
@@ -370,6 +392,47 @@ const RPC_HANDLERS: RpcHandlers = {
 
 function approvalFrame(approval: CommandApproval): ChatFrame {
   return { kind: 'event', event: { type: 'command_approval', approval } }
+}
+
+/**
+ * The way to ask the turn's worker (`WorkerAsks`). An asking fails when the worker has gone, or
+ * goes before it answers.
+ */
+function askWorker(child: ChildProcess, secrets: readonly string[], gone: AbortSignal): AskWorker {
+  const asked = new Map<string, { resolve: (value: unknown) => void; reject: (e: Error) => void }>()
+  child.on('message', (message: unknown) => {
+    if (!isWorkerAnswer(message)) return
+    const waiting = asked.get(message.id)
+    if (!waiting) return
+    asked.delete(message.id)
+    if (message.ok) waiting.resolve(redactJsonValue(message.result, secrets))
+    else waiting.reject(new Error(redactExactValues(message.error, secrets)))
+  })
+  gone.addEventListener(
+    'abort',
+    () => {
+      for (const waiting of asked.values()) waiting.reject(new Error('the turn has ended'))
+      asked.clear()
+    },
+    { once: true },
+  )
+  return ((method, args) =>
+    new Promise<unknown>((resolve, reject) => {
+      if (gone.aborted || !child.connected) return reject(new Error('the turn has ended'))
+      const id = randomUUID()
+      asked.set(id, { resolve, reject })
+      const ask = { type: 'ask', id, method, args } as WorkerAsk
+      try {
+        child.send(ask, (error) => {
+          if (!error) return
+          asked.delete(id)
+          reject(error)
+        })
+      } catch (error) {
+        asked.delete(id)
+        reject(error instanceof Error ? error : new Error(String(error)))
+      }
+    })) as AskWorker
 }
 
 function serveIpc(child: ChildProcess, secrets: readonly string[], ctx: RpcContext): void {

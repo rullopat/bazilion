@@ -288,6 +288,43 @@ test('a llama.cpp server of several models loads the one a turn needs; the page 
   expect(model.contextWindow).toBe(65_536)
 })
 
+test('work nobody waits for loads no model: it is read as its server has it, or not at all', async () => {
+  let loaded = false
+  const asked: string[] = []
+  mock = await startMockServer((request) => {
+    const url = new URL(request.url)
+    asked.push(`${url.pathname}${url.search}`)
+    if (url.pathname === '/props') {
+      if (url.searchParams.get('autoload') !== 'false') loaded = true
+      return loaded
+        ? Response.json({ default_generation_settings: { n_ctx: 65_536 } })
+        : Response.json({ error: { message: 'model is not loaded' } }, { status: 400 })
+    }
+    if (url.pathname === '/v1/models')
+      return Response.json({
+        data: [{ id: 'coder', status: { value: loaded ? 'loaded' : 'unloaded' } }],
+      })
+    return new Response('not found', { status: 404 })
+  })
+  const spec = {
+    providerName: 'llamacpp',
+    modelId: 'coder',
+    env: { LLAMACPP_URL: `${mock?.url}/v1` },
+  }
+  // A summary made ahead of time: its model was put away since its turn ended, and stays so.
+  await expect(createPiModels(spec, undefined, { load: false })).rejects.toThrow(/coder/)
+  expect(loaded).toBe(false)
+  expect(asked.filter((path) => path.startsWith('/props'))).toEqual([
+    '/props?model=coder&autoload=false',
+  ])
+
+  // A turn loads it, as its first request would; then the same work reads it as it is.
+  await createPiModels(spec)
+  expect(loaded).toBe(true)
+  const { model } = await createPiModels(spec, undefined, { load: false })
+  expect(model.contextWindow).toBe(65_536)
+})
+
 test('llama-swap says each model’s window in its listing, loaded or not, by id or alias', async () => {
   const asked: string[] = []
   mock = await startMockServer((request) => {

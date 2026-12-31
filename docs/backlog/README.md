@@ -56,7 +56,12 @@ the media models have: a menu of what the connected accounts offer, and a fallba
 and the same search finds what an Agent's own conversations said, every message of them
 (BAZ-156, drafted with BAZ-155). 0.103.0 calls the local server of BAZ-148 llama-swap, which it
 is, and lists llama-swap's selectors as chat models: a name for several models, answered by
-whichever of them is loaded (BAZ-158).
+whichever of them is loaded (BAZ-158). 0.104.0 makes a turn last, five stories drafted and built
+on 2026-12-31: a message told to a working Agent, which reads it after the step it is at
+(BAZ-159); a reply in progress on every page that shows its conversation, wherever the turn
+started (BAZ-160); approvals and questions that wait as long as it takes, a restart included
+(BAZ-161); a turn that a stop of Bazilion cut short and the next start goes on with (BAZ-162);
+and a long conversation's summary made ahead of time, between two turns (BAZ-163).
 
 | ID | Story | Release |
 | --- | --- | --- |
@@ -183,3 +188,8 @@ whichever of them is loaded (BAZ-158).
 | [BAZ-157](done/BAZ-157-a-menu-and-a-fallback-for-every-model.md) | A menu and a fallback for every model Agents' tools use | 0.102.0 | [memory](../schedules-and-messages.md#how-notes-are-found), [coding](../coding-environments.md), [web research](../web-research.md) |
 | [BAZ-156](done/BAZ-156-conversations-in-the-memory-search.md) | What was said in conversations, in the memory search | 0.102.0 | [memory](../schedules-and-messages.md#what-was-said-in-conversations), [conversations](../conversations.md) |
 | [BAZ-158](done/BAZ-158-llama-swap-and-whichever-model-is-loaded.md) | llama-swap by its name, and a model that is whichever one is loaded | 0.103.0 | [models and providers](../models-and-providers.md#a-llama-swap-server), [upgrades](../upgrades.md) |
+| [BAZ-159](done/BAZ-159-tell-a-working-agent-now.md) | Tell a working Agent something now | 0.104.0 | [follow-up queue](../follow-up-queue.md#tell-a-working-agent-now) |
+| [BAZ-160](done/BAZ-160-a-reply-in-progress-on-every-device.md) | A reply in progress, on every device | 0.104.0 | [conversations](../conversations.md#a-reply-in-progress-on-every-device) |
+| [BAZ-161](done/BAZ-161-what-waits-for-you-waits.md) | What waits for you waits as long as it takes | 0.104.0 | [questions](../questions.md#through-a-restart), [coding](../coding-environments.md#dangerous-command-approval), [attention](../attention-notifications.md) |
+| [BAZ-162](done/BAZ-162-a-cut-off-turn-goes-on-by-itself.md) | A cut-off turn goes on by itself | 0.104.0 | [upgrades](../upgrades.md#what-a-stop-does-to-running-work), [agent engine](../agent-engine.md#what-a-start-goes-on-with) |
+| [BAZ-163](done/BAZ-163-summaries-made-ahead-of-time.md) | Summaries made ahead of time | 0.104.0 | [conversations](../conversations.md#summaries-ahead-of-time) |

@@ -119,11 +119,7 @@ export function CommandApprovalCard({
       {pending ? (
         <>
           <p className="mt-3 text-[0.78em] text-mocha-light">
-            This approval expires{' '}
-            <time dateTime={new Date(approval.expiresAt).toISOString()}>
-              {new Date(approval.expiresAt).toLocaleString()}
-            </time>
-            .{' '}
+            It waits for your answer as long as it takes.{' '}
             {yourBrowser
               ? 'Deny keeps it in its own browser; Stop ends the whole turn.'
               : `Deny blocks only this ${approval.tool ? 'call' : 'command'}; Stop ends the whole turn.`}

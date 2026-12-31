@@ -2,8 +2,9 @@
 
 **Attention** lists what needs you. First what an Agent is waiting on right now: a
 [question](questions.md) it asked (`agent_question`) and a command or an [MCP tool
-call](mcp.md#tools-that-ask-first) it wants approved (`command_approval`), soonest to expire first,
-each with the time it stops waiting; and an [app](mcp.md#when-an-app-is-signed-out) that is signed
+call](mcp.md#tools-that-ask-first) it wants approved (`command_approval`), the one that has
+waited longest first, since each waits until you answer; and an
+[app](mcp.md#when-an-app-is-signed-out) that is signed
 out (`app_signed_out`), until it is signed in again. Then schedule failures, exchanges between
 Agents that stopped, queues paused by a daemon restart, and failed background turns
 (`turn_failure`): the page and Telegram's in Setup call each kind by these names.
@@ -15,7 +16,7 @@ bar's **Attention** shows how many items are open and stays current on every pag
 browser tab counts the ones waiting for you. Failures and stopped exchanges can be acknowledged
 (`bazilion attention acknowledge <key>`, or `acknowledge-all`, which asks first); questions,
 commands and interrupted follow-ups leave the list when you act on them, and a question or a
-command also leaves it when it stops waiting.
+command also leaves it when its turn is stopped.
 
 What failed can be tried again from its item, once what failed is set right (another model, a key,
 a server back up): **Try again** (**Try all 3 again** for an item of several) gives a failed
@@ -34,8 +35,10 @@ The kinds, as `bazilion attention list --kind` and `telegram notices set --kinds
 `schedule_failure`, `exchange_stopped` (an exchange between Agents stopped, because one repeated a
 message or because you stopped it) and `queue_interrupted`.
 
-Questions and commands live in the daemon's memory while their turn waits, so a daemon restart
-ends them; they are never acknowledged and never sent as Attention notifications. They reach you
+Questions and commands wait as long as it takes, and are kept in the home meanwhile: a restart
+or an update loses none, and they are listed again once Bazilion has started
+([questions](questions.md#through-a-restart)). They are never acknowledged and never sent as
+Attention notifications. They reach you
 in other ways: every question is posted in the Agent's Telegram topic, and so is a command or
 tool call waiting for approval, at once when the turn answers a message there and after half a
 minute otherwise (see [questions](questions.md) and [coding environments](coding-environments.md)), and your devices are notified while no Bazilion
@@ -52,8 +55,10 @@ for anything else, the same message.
 
 A turn you stopped, or an Agent archived meanwhile, is cancelled, not failed. **Acknowledge** sets
 it aside; a later failure of the same cause opens it again, counting only what came after (a
-wake-up that cannot start and is tried again is the same failure). Retrying or removing the failed follow-ups takes them off. A follow-up a daemon
-restart interrupted is the paused queue's item instead. Turns for new mail are kept in the
+wake-up that cannot start and is tried again is the same failure). Retrying or removing the failed follow-ups takes them off.
+A follow-up whose turn a restart cut short goes on by itself
+([follow-up queue](follow-up-queue.md#restarts-and-limits)); one that is not taken up again is
+the paused queue's item instead. Turns for new mail are kept in the
 daemon's memory: a restart forgets them, and one that could not start at all leaves once it
 starts. One for a request that failed leads to the Agent's Mailbox, where **Try again** gives the
 request to it once more ([messages](schedules-and-messages.md#messages-between-agents)), and

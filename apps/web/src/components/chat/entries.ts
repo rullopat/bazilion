@@ -13,6 +13,7 @@ import type {
   SentFile,
   SessionEvent,
   ToolResultImage,
+  TurnFrame,
 } from '@bazilion/api-types'
 import { scriptCallsText } from '../../lib/tool-steps'
 
@@ -33,6 +34,11 @@ export type RenderEntry =
       files?: SentFileEntry[]
       /** When it was sent, in milliseconds since the epoch (BAZ-101). */
       at?: number
+      /**
+       * Told to the working Agent, which has not read it yet (BAZ-159): the id it was told
+       * under. It waits at the end of the turn on screen until the Agent has it.
+       */
+      told?: string
     }
   /**
    * `by`: written by the fallback model, which took the turn over (BAZ-128). `named`: the paths
@@ -188,13 +194,7 @@ export function projectMessages(
     dividersAt(start + index)
     if (message.role === 'user') {
       openTool = null
-      entries.push({
-        type: 'user',
-        content: message.content,
-        ...(message.at ? { at: message.at } : {}),
-        ...(message.images?.length ? { images: message.images } : {}),
-        ...(message.files?.length ? { files: message.files } : {}),
-      })
+      entries.push(userEntry(message))
       if (message.picturesUnread)
         entries.push({ type: 'pictures_unread', model: message.picturesUnread })
     } else if (message.role === 'assistant') {
@@ -248,6 +248,17 @@ export function projectMessages(
   // A compaction that kept nothing verbatim stands after everything.
   dividersAt(start + messages.length)
   return entries
+}
+
+/** A message of the user's as the transcript draws it. */
+function userEntry(message: ProviderMessage): Extract<RenderEntry, { type: 'user' }> {
+  return {
+    type: 'user',
+    content: message.content,
+    ...(message.at ? { at: message.at } : {}),
+    ...(message.images?.length ? { images: message.images } : {}),
+    ...(message.files?.length ? { files: message.files } : {}),
+  }
 }
 
 /** One tool call with what came of it. */
@@ -454,6 +465,23 @@ function appendToolItem(entries: RenderEntry[], item: ToolItem): RenderEntry[] {
   return [...entries, { type: 'tool', items: [item] }]
 }
 
+/**
+ * A step's result or error joins its call, wherever that is by now: a card of something it asked
+ * the owner, or a note, may have come to stand under its steps since, and a result put after
+ * those would leave the step running above them for the rest of the turn.
+ */
+function endToolItem(entries: RenderEntry[], item: ToolItem): RenderEntry[] {
+  for (let at = entries.length - 1; at >= 0; at--) {
+    const entry = entries[at]
+    if (entry?.type !== 'tool') continue
+    if (!entry.items.some((known) => known.kind === 'call' && known.id === item.id)) continue
+    const next = [...entries]
+    next[at] = { ...entry, items: [...entry.items, item] }
+    return next
+  }
+  return appendToolItem(entries, item)
+}
+
 function setAssistantText(entries: RenderEntry[], text: (previous: string) => string) {
   const last = entries[entries.length - 1]
   if (last?.type === 'assistant') {
@@ -479,8 +507,48 @@ function answeredBy(entries: RenderEntry[], model: string | undefined): RenderEn
   return [...entries.slice(0, -1), model ? { ...reply, answered: model } : reply]
 }
 
-/** Fold one live event into the turn's entries. Events without a visible entry change nothing. */
+/** Where the messages told to the turn, and not read yet, start: they wait at its end. */
+function waitingFrom(entries: readonly RenderEntry[]): number {
+  let from = entries.length
+  while (from > 0) {
+    const entry = entries[from - 1]
+    if (entry?.type !== 'user' || entry.told === undefined) break
+    from--
+  }
+  return from
+}
+
+/**
+ * Fold one live event into the turn's entries. Events without a visible entry change nothing.
+ * What was told to the working Agent and is not read yet stays last: the reply being written
+ * and the steps go on above it, and it takes its place among them when the Agent has it.
+ */
 export function applyEvent(entries: RenderEntry[], event: SessionEvent): RenderEntry[] {
+  const from = waitingFrom(entries)
+  if (event.type === 'told') {
+    // Told once: a page that joins the turn is given it again with what is on its way.
+    if (entries.some((entry) => entry.type === 'user' && entry.told === event.id)) return entries
+    return [...entries, { ...userEntry(event.message), told: event.id }]
+  }
+  if (event.type === 'user_message') {
+    // The bubble that waited is the message now, wherever it is: a card of the approvals'
+    // list may have come after it.
+    const rest =
+      event.told === undefined
+        ? entries
+        : entries.filter((entry) => !(entry.type === 'user' && entry.told === event.told))
+    const at = waitingFrom(rest)
+    // Without the message as the conversation shows it, its words as the Agent reads them.
+    const read = userEntry(event.message ?? { role: 'user', content: event.text })
+    return [...rest.slice(0, at), read, ...rest.slice(at)]
+  }
+  if (from === entries.length) return applyToTurn(entries, event)
+  const turn = entries.slice(0, from)
+  const next = applyToTurn(turn, event)
+  return next === turn ? entries : [...next, ...entries.slice(from)]
+}
+
+function applyToTurn(entries: RenderEntry[], event: SessionEvent): RenderEntry[] {
   switch (event.type) {
     case 'assistant_delta':
       return setAssistantText(entries, (previous) => previous + event.delta)
@@ -517,7 +585,7 @@ export function applyEvent(entries: RenderEntry[], event: SessionEvent): RenderE
         event.type === 'tool_result'
           ? { kind: 'result', id: event.id, name: event.name, body }
           : { kind: 'error', id: event.id, name: event.name, body }
-      const next = appendToolItem(cleared, item)
+      const next = endToolItem(cleared, item)
       return event.type === 'tool_result' && event.images?.length
         ? [...next, { type: 'images', images: event.images }]
         : next
@@ -559,8 +627,13 @@ export function cancelPendingApprovals(entries: RenderEntry[]): RenderEntry[] {
   )
 }
 
-/** Parse an NDJSON response body into frames; malformed lines are skipped. */
-export async function* readFrames(body: ReadableStream<Uint8Array>): AsyncGenerator<ChatFrame> {
+/**
+ * Parse an NDJSON response body into frames; malformed lines are skipped. A turn the page joins
+ * (BAZ-160) starts with a `joined` frame, which a turn it started has not.
+ */
+export async function* readFrames<Frame extends TurnFrame = ChatFrame>(
+  body: ReadableStream<Uint8Array>,
+): AsyncGenerator<Frame> {
   const reader = body.getReader()
   const decoder = new TextDecoder()
   // The end of a line is looked for in what arrived, not in all that was kept: the last frame of
@@ -574,22 +647,22 @@ export async function* readFrames(body: ReadableStream<Uint8Array>): AsyncGenera
       const lines = pending.join('') + text.slice(0, end)
       pending.length = 0
       if (end + 1 < text.length) pending.push(text.slice(end + 1))
-      yield* framesOf(lines)
+      yield* framesOf<Frame>(lines)
     } else if (text) {
       pending.push(text)
     }
     if (done) {
-      yield* framesOf(pending.join(''))
+      yield* framesOf<Frame>(pending.join(''))
       return
     }
   }
 }
 
-function* framesOf(text: string): Generator<ChatFrame> {
+function* framesOf<Frame>(text: string): Generator<Frame> {
   for (const line of text.split('\n')) {
     if (!line.trim()) continue
     try {
-      yield JSON.parse(line) as ChatFrame
+      yield JSON.parse(line) as Frame
     } catch {
       // A partial or foreign line; the next frames still count.
     }

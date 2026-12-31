@@ -3,6 +3,8 @@ import { bodyLimit } from 'hono/body-limit'
 import * as queue from '../core/repos/user-queue.ts'
 import { isActiveAgent } from '../lib/agent-cancel.ts'
 import { getCtx } from '../lib/ctx.ts'
+import { runningTurn } from '../lib/running-turns.ts'
+import { summarizing } from '../lib/summaries-ahead.ts'
 import { notifyTelegramQueueOutcome } from '../lib/telegram/queue-notice.ts'
 import { enqueueUserInput } from '../lib/user-queue.ts'
 import { jsonBody, newRouter, routeAgent } from './http.ts'
@@ -17,12 +19,15 @@ userQueueRouter.use('/:agentId/queue/*', async (c, next) => {
   await next()
 })
 
-userQueueRouter.get('/:agentId/queue', (c) =>
-  c.json({
+userQueueRouter.get('/:agentId/queue', (c) => {
+  const turn = runningTurn(c.get('agentId'))
+  return c.json({
     ...queue.list(getCtx().db, c.get('agentId')),
     turnActive: isActiveAgent(c.get('agentId')),
-  } satisfies UserQueueListResponse),
-)
+    ...(turn ? { turn } : {}),
+    ...(summarizing(c.get('agentId')) ? { summarizing: true as const } : {}),
+  } satisfies UserQueueListResponse)
+})
 userQueueRouter.post('/:agentId/queue', async (c) => {
   const input = await jsonBody<EnqueueUserInput>(c)
   return c.json(

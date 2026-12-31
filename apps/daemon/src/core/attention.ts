@@ -422,14 +422,11 @@ export function projectAttention(
     }
   })
   const state = options.state ?? 'open'
-  // A waiting item is never acknowledged: it is answered, or it stops waiting.
+  // A waiting item is never acknowledged: it waits until it is answered. The one that has waited
+  // longest is first.
   const now = (state === 'acknowledged' ? [] : waiting)
     .filter((item) => !options.kind || item.kind === options.kind)
-    .toSorted(
-      (a, b) =>
-        (a.expiresAt ?? Number.POSITIVE_INFINITY) - (b.expiresAt ?? Number.POSITIVE_INFINITY) ||
-        a.key.localeCompare(b.key),
-    )
+    .toSorted((a, b) => a.occurredAt - b.occurredAt || a.key.localeCompare(b.key))
   const rest = recorded
     .filter(
       (item) =>

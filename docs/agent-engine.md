@@ -8,7 +8,8 @@ Agents and Teams, credentials, the tool list, the worker processes and the long-
 ## 1. From request to worker
 
 A turn starts from web or CLI chat (`POST /api/agents/:id/chat`), a queued follow-up, a Telegram
-message, a scheduled trigger or an inbox wake. Each origin builds a `TurnRequest` and calls the
+message, a scheduled trigger or an inbox wake, or goes on, at a start of the daemon, with one the
+last stop cut short (section 8). Each origin builds a `TurnRequest` and calls the
 same two functions:
 
 1. `prepareAgentTurn` (`apps/daemon/src/lib/turn-preparation.ts`) admits the turn before
@@ -40,10 +41,14 @@ install runs `dist/worker.js`), detached into its own process group, with stdio
   listing the daemon hosts that serve it. The worker offers a tool only when its host is listed.
 - **stdout**: NDJSON `ChatFrame`s (`packages/api-types/src/events.ts`): `{kind:'event', event}`
   per `SessionEvent`, then exactly one `{kind:'done', messages}` or `{kind:'fatal', error}`.
+  Among them the worker writes a `snapshot` for each reader that joins the turn (section 4),
+  which the daemon takes out of the turn's own frames and hands to that reader.
 - **stderr**: read into a bounded, redacted diagnostic.
 - **IPC**: the worker calls `{type:'rpc', id, method, args}` and the daemon answers
   `{type:'rpc-reply', id, ok, result|error}`. `RpcMethods` in `ipc-protocol.ts` is the whole
-  protocol; `RPC_HANDLERS` in `spawn.ts` answers each method from its host.
+  protocol; `RPC_HANDLERS` in `spawn.ts` answers each method from its host. The daemon asks a
+  running turn's worker the other way round: `{type:'ask', id, method, args}`, answered
+  `{type:'answer', id, ok, result|error}` (`WorkerAsks`: `tell` and `snapshot`, section 4).
 
 Frames, replies and stderr are redacted for the turn's access tokens, refreshed ones included.
 While it serves an `askUser` or `bashApproval` call, the daemon adds its own `agent_question` or
@@ -65,7 +70,9 @@ is an error, never a silent fresh start) and builds a Pi `AgentSession` with:
 - the model from `createPiModel` (credentials in memory, see section 7);
 - Pi settings held in memory: cache warming off, two provider retries, and Pi's compaction: a turn
   summarizes older messages when the conversation comes within 16,384 tokens of the model's window,
-  keeping about the last 20,000 verbatim, and redoes a reply the full window cut short. A window
+  keeping about the last 20,000 verbatim, and redoes a reply the full window cut short. The
+  daemon has that summary made ahead of time, between two turns, where it can (section 6), so
+  that a turn seldom waits for one in its middle. A window
   under 80,000 tokens keeps at most a quarter of it each way (`compactionFor`), so a summary leaves
   room to grow and to reply. The window is Pi's catalog's. For a local server's model it is the one
   the server says it loaded the model with, asked each turn: llama.cpp's
@@ -200,7 +207,10 @@ compaction.
 A `session.subscribe` listener passes each Pi event through `runtime/pi/events.ts:translatePiEvent`,
 which redacts known credential values and yields `SessionEvent`s:
 
-- `user_message`, `assistant_delta` (streamed text), `assistant_message` (the full text);
+- `user_message` (with `message`, the message as the conversation shows it, for a reader that
+  did not send it), `assistant_delta` (streamed text), `assistant_message` (the full text);
+- `told`, a message of the owner's for the work in progress, and then a `user_message` that
+  carries its id (`told`) once the Agent has it (below);
 - `tool_call`, then `tool_progress` (a cumulative tail of a running tool's output, at most every
   250 ms and 8 KiB), then `tool_result` (with optional images) or `tool_error`;
 - `error` (`'cancelled'` after a cancel). For a reply the provider refused it carries `failure`:
@@ -225,6 +235,43 @@ The worker also emits `file` when a tool saves a result, and the daemon adds `ag
 
 On a clean end the worker emits `done` with the conversation as `ProviderMessage[]`, so a client
 can reconcile its view. The JSONL file is the only record of the conversation.
+
+### While a turn runs
+
+`lib/running-turns.ts` knows each Agent's running turn, from before its worker starts to after
+its last frame (`turnStarts` in `runAgentTurn`; a helper's run is not one), for the two things
+that reach a turn while it runs.
+
+- **Readers** (BAZ-160). `GET /api/agents/:id/turn` adds one (`joinTurn`). The daemon asks the
+  worker for a `snapshot`, and the worker writes it among its frames, so the reader knows which
+  frames it already holds: the conversation as it is saved, cut to what follows the messages
+  the reader said it shows (`afterKnown` in `runtime/pi/shown.ts`), and what is on its way and
+  in no saved message yet (`runtime/pi/live-tail.ts`: the reply being written, the latest output
+  of each step that runs, the result of each step that ended and is not saved yet, since Pi
+  saves the results of calls made side by side together, a compaction in progress, what was
+  told and not read). The daemon adds what the turn asked its owner and still waits for
+  (`waits` in `lib/running-turns.ts`), which the worker never saw. The reader is sent that as a
+  `joined` frame, then every frame of the turn to its last, cut for it as for the turn's own
+  client. The web chat joins a turn it did not start that way (`follow` in
+  `useChatSession.ts`), on the word of `GET …/queue`, which names the running turn (`turn`);
+  `bazilion agent watch` asks with `live=only`, which leaves the saved messages out and brings
+  the call of each step that runs instead. A reader that leaves ends nothing, and the turn
+  waits for none. Both streams of a turn, its own client's and a reader's, are kept from going
+  silent (`routes/turn-stream.ts`): a blank line every 20 seconds, and the credential checked
+  again each time, so a revoked session ends its stream and never the turn.
+- **A message told to the turn** (BAZ-159). `POST /api/agents/:id/tell` (`tellTurn`) makes the
+  message ready as the turn's own was (`messageForTurn`: files saved for the Agent's tools,
+  pictures apart, audio with its words) and asks the worker to `tell` it. The worker hands it
+  to Pi's `session.steer`, which gives it to the model once the reply in progress and its tool
+  calls have ended, before the next request. It says `told` at once, so every reader shows the
+  message waiting, and `user_message` with the same id when Pi has saved it. A turn that takes
+  no more (its run is over, or it was stopped) answers `taken: false`, and the route queues a
+  follow-up instead (202). What was told and never reached the Agent is given back when the
+  turn ends (`TurnHandle.ends`) and queued as follow-ups in the turn's conversation, whatever
+  the queue's limits (`taken`: its sender was told it was taken); **Stop** pauses the queue for
+  it (`toldWaiting`). A message no turn took is a follow-up of the conversation it names, not
+  of the selected one. Only a turn of the conversation the message names is told
+  ([follow-up queue](follow-up-queue.md#tell-a-working-agent-now)).
 
 ## 5. Tools
 
@@ -379,9 +426,9 @@ The coding tools depend on `BAZILION_BASH_SANDBOX` and `BAZILION_BASH_APPROVAL`
   classifies the command (`runtime/shell/security.ts`). A flagged command asks the daemon
   (`lib/bash-approval.ts:createTurnApprovalHost`): an Agent's rule allows it at once; with
   `review`, the review model answers next (`lib/command-review.ts`); otherwise the daemon streams a
-  `command_approval` event and waits up to five minutes for `POST /api/shell-approvals/:id` (or a
-  tap in Telegram, see [coding environments](coding-environments.md)), or denies at once when
-  nobody can answer.
+  `command_approval` event and waits for `POST /api/shell-approvals/:id` (or a tap in Telegram,
+  see [coding environments](coding-environments.md)) as long as it takes, the approval kept in
+  the home meanwhile (section 8), or denies at once when nobody can answer.
 
 ### Tool search and Code Mode
 
@@ -442,8 +489,9 @@ tabs of its own, beside the Agent and the other helpers, and they close when it 
 ([managed browser](browser-research.md#how-it-works)). A helper's background jobs and pictures
 wake the conversation that started it. The Agent's **Helpers** sheet and `bazilion agent helpers <agent> [--stop
 <id>|all]` list them (`GET /api/agents/:id/helpers`, `POST …/helpers/:helperId/stop`), and the
-panel counts the ones working. Helpers live in memory: a restart stops them, and their
-conversations stay. Usage counts each helper's conversation under its Agent.
+panel counts the ones working. Helpers live in memory: a restart stops them, nothing goes on
+with one (section 8), and their conversations stay. Usage counts each helper's conversation
+under its Agent.
 
 ## 6. Conversation commands
 
@@ -454,6 +502,30 @@ These run in the daemon, not in a worker.
   `compact()`: older messages become one summary and the recent part stays verbatim. This is a
   model call; the Agent counts as busy until it ends. Turns also compact on their own near the
   window (section 4); a compaction during a turn streams as a `compaction` event.
+- **Summaries ahead of time** (`lib/summaries-ahead.ts`, BAZ-163; the `BAZILION_SUMMARIES_AHEAD`
+  setting, on unless switched off). When a turn of the Agent's own has run to its end and
+  released the Agent, the daemon reads how the conversation's turns filled the window since its
+  latest compaction (`turnGrowth`, kept entry by entry with the conversation's index,
+  `readTurnGrowth`): where the latest reply left it, and how much the longest turn added. When
+  one more such turn would pass the point where Pi compacts (`nearsCompaction`: Pi's own
+  `shouldCompact` with `compactionFor`), and nothing is about to start a turn of the Agent (a
+  follow-up, a schedule's run, mail, a wake), it makes the summary at once. The module holds the
+  Agent for it as a turn would (`registerAgent`), as work that gives way (`YieldingHold`): a
+  turn finds the Agent busy and waits, as behind another turn; Stop ends it without pausing the
+  queue; a change to the Agent (`runAgentLifecycleMutation`) takes the hold and ends it; an
+  update does not wait for it. The summary is Pi's `compact()` on a copy of the conversation
+  held in memory (`createBazilionSession` with `copy`, the file as `readSessionFile` gives it,
+  its pictures' bytes left out), which writes nothing, makes no folder and loads no model. The
+  result joins the real file as the compaction it is (`appendCompaction`) in one synchronous
+  step, only while the module still holds the Agent, and only while the file's latest
+  compaction is the one it was made after and the entry it keeps from is still in the branch.
+  Which providers' models are at work is kept by `lib/model-work.ts` (a turn's own model, its
+  fallback once that takes over, a helper's, a compaction's): a provider with `local` starts a
+  summary only while nothing else is at work on it and its server has the model loaded, and
+  work that starts there ends it. A summary that was ended is not started again: the
+  conversation's next turn asks. Nothing of it is stored. Never after a turn that failed, was
+  stopped or ended on its fallback model, for a model that reports no token counts, nor for a
+  helper's conversation.
 - **History** (`GET /api/agents/:id/sessions/messages`, the `done` frame of a turn, an earlier
   conversation's `GET …/conversations/:id`): every message of the conversation's branch, those a
   compaction summarized included, with `compactions` (where each summary starts and what it says)
@@ -553,6 +625,78 @@ one more second at most. A command that detached into another process group is n
 containers carry a per-home, per-turn name prefix; they are removed when the turn ends and, by the
 home prefix, when the daemon starts. On SIGINT or SIGTERM the daemon stops accepting turns, aborts
 the running ones and waits for them before closing browsers, MCP connections and the database.
+What it cut short stays written down, for the next start.
+
+### What a start goes on with
+
+A turn is written down while it runs (`running_turns`, from `runAgentTurn`): its id, its Agent
+and conversation, and what a turn that goes on with it needs to know (`KeptTurn`: a chat or a
+follow-up of one with how it asks for approval, a Telegram follow-up, a schedule's run, a wake).
+The row goes when the turn ends, unless the daemon's stop is what ended it. So what a start
+finds there was cut short: by a restart, an update, a crash, the computer going off (BAZ-162).
+
+- **Which are kept** (`keepCutTurns` in `core/cut-turns.ts`, at bootstrap, before follow-ups
+  and schedule runs left `running` are failed as interrupted): every turn found, and the
+  follow-up or the run it is stays `running`. Not a turn that already went on with a cut one
+  (`resumed`) and was cut again before a step of its own ended (`progressed`, set when one of
+  its tool calls ends, and never for a step the stop itself ended): whatever stops the daemon
+  may be that turn's doing, so its row is removed, what it asked the owner goes with it, and
+  its follow-up or run fails as interrupted. Nor a turn cut at a step it was at when it was cut
+  before: the row keeps a digest of each tool call in flight (`steps_json`, `stepDigest`: the
+  tool and its arguments), a cut remembers them (`cut_json`), and a second cut at one of them
+  ends the turn, whatever it did in between. A call that only waited to be allowed had not
+  run, and is not remembered.
+- **Written down when its message is saved**: the row is made at the turn's first own
+  `user_message` frame, which the worker sends once Pi has the message on disk (a turn that
+  goes on has it at once). A turn cut before that left nothing in its conversation to go on
+  from, so no row says it ran, and its follow-up or run fails as interrupted.
+- **Held, then gone on with** (`holdCutTurns` in `lib/cut-turns.ts`, before the scheduler and
+  the queue start): each kept turn's Agent is registered at once, as a running turn's is, so
+  that nothing starts before it. The turn that goes on has the same id and conversation and is
+  prepared and run like any other (`TurnRequest.resumes`). Its message is Bazilion's
+  (`goingOnMessage`), shown in the conversation as an update: Bazilion was stopped while the
+  Agent worked and has started again; nothing the conversation holds was lost, but the step it
+  was at did not finish, so what it had done may be there and its result is not; look at where
+  you were, check what the unfinished step left before doing it again, and carry on; and
+  whether the user still waits for what they asked, or nobody asked for anything new. Its end
+  is the end of the follow-up or of the run, and a Telegram voice note it answered is answered
+  by voice too, as the turn that was cut would have.
+- **A turn that waited for the owner** (a command or a tool to allow, a card of questions) is
+  not gone on with at once. What it asked is put back (`restore` on the two registries), it
+  holds its Agent as before the stop, and it goes on when the last of it is answered, told what
+  it had asked and what the owner decided. **Stop** ends it and drops what it asked. What the
+  owner allowed is given a pass (`allowOnce`): the turn is told to do it again exactly as it
+  was, and that one call of that turn asks nobody a second time; a pass it does not use goes
+  with the turn.
+- **It asks as the first could:** for approval as `KeptTurn.approvals` says, and with a card
+  when it answers a Telegram message or was a chat that could (`KeptTurn.questions`): a card
+  waits for the owner on any page, in Attention and in Telegram, whoever streams the turn.
+  Pages and `bazilion agent watch` join it like any running turn.
+- **Asked again in Telegram** (`lib/telegram/waiting.ts`): the stop took the buttons off what
+  was posted in the Agent's topic, which then says that Bazilion was stopped
+  (`unansweredLine`), so what a held turn had asked is posted there again once the bot runs,
+  a command without the credentials it may have spelled out, a card without the questions
+  answered before the stop. An action and a secret request keep the message they have.
+- **Nothing goes on with** a helper's run, which lives in the daemon's memory and ends with
+  it, or with a turn on a teammate's message, whose mail a start makes `waiting` again
+  (section 5). A turn whose Agent is gone is given up, and its follow-up or run fails.
+
+What waits for the owner has no time limit (BAZ-161). `CommandApprovalRegistry`
+(`lib/bash-approval.ts`) and `QuestionRegistry` (`lib/questions.ts`) keep each ask in
+`waiting_asks` from the moment it is asked until it is answered or its turn is stopped
+(`asksInHome`); one that cannot be written there waits in the daemon's memory, and ends with
+it. A stop of the daemon ends the turn's side of an ask and leaves the row, which is what a
+start puts back; while it stops, neither registry takes an answer (`respond`, `answer`), since
+one would find no turn to go on with and would not be asked again. An action and a secret
+request hold no turn and are put back as they were. How a turn was ended from outside is said
+of the turn (`wasCutByStop`, `haltOf`), not of the moment: a stop that comes while a turn the
+owner stopped still unwinds, or after its last word, changes nothing of how it ended.
+An update does not wait for a turn that only waits for the owner (`turnsWaitingForOwner`,
+`lib/update.ts`): its answer goes on with the turn afterwards. Such a turn is kept at every
+start, also one that had gone on before and made no step since (`turnsAsking` in
+`core/cut-turns.ts`): it does nothing until the owner answers, so no stop is its doing. A
+backup's snapshot holds neither table's rows (`leaveRunningWorkOut` in `lib/backup.ts`): a
+restored home goes on with no turn of the day it was taken and asks nothing of it again.
 
 ## 9. Scheduler
 
@@ -567,7 +711,8 @@ the running ones and waits for them before closing browsers, MCP connections and
   pending, then it ends succeeded, failed or cancelled, and nothing is retried. While one is open,
   later interval occurrences coalesce, and a minute missed while the daemon was down is not caught
   up. An interval or a one-time schedule whose time passed while the daemon was down runs once at
-  the next start. A run cut short by a daemon stop is marked failed at the next start. Failures show
+  the next start. A run cut short by a daemon stop goes on at the next start (section 8), and is
+  marked failed there only when its turn is not taken up again. Failures show
   in Attention and in `bazilion schedule history <id>`. A run's turn is the owner's work unless the
   schedule is quiet (`notify`, on by default): its end, and the end of what it starts in the
   background, is told to their devices ([phone and tablet](phone.md)). A run whose request the
@@ -607,8 +752,8 @@ the running ones and waits for them before closing browsers, MCP connections and
   turn of its own when the Agent is free, in the conversation it came from, several of one
   conversation in one turn (`lib/wakes.ts`). The turn's message starts with `[[bazilion:wake]]`
   and the transcript shows it as an update. Wakes are kept in memory; a job's record queues its
-  wake again at the next start. One that cannot start waits and backs off like an inbox wake, and
-  shows in Attention.
+  wake again at the next start, and a wake's turn that a stop cut short goes on (section 8). One
+  that cannot start waits and backs off like an inbox wake, and shows in Attention.
 
 Scheduled turns are ordinary turns: their transcript is the same JSONL, and
 `trigger_dispatches` keeps only delivery state.

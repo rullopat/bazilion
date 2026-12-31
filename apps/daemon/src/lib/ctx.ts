@@ -10,6 +10,7 @@ import {
 } from 'node:fs'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { keepCutTurns } from '../core/cut-turns.ts'
 import {
   type BazilionDb,
   initSchema,
@@ -256,10 +257,12 @@ function bootstrap(paths: Paths): { db: BazilionDb; authToken: string } {
       )
     }
 
-    // Work a daemon stop cut short fails and is not run again: a trigger run, a follow-up (whose
-    // queue is paused).
-    triggerDispatchRepo.failInterrupted(db)
-    recoverInterruptedQueue(db)
+    // A turn a daemon stop cut short is gone on with (lib/cut-turns.ts), and its follow-up or its
+    // schedule's run stays open until that ends. Other work cut short fails and is not run again:
+    // a trigger run, a follow-up (whose queue is paused).
+    const goingOn = keepCutTurns(db)
+    triggerDispatchRepo.failInterrupted(db, goingOn.dispatches)
+    recoverInterruptedQueue(db, goingOn.followUps)
 
     if (existingAuthToken === null) {
       const created = webTokenRepo.create(db, 'bootstrap', { kind: 'bootstrap' })

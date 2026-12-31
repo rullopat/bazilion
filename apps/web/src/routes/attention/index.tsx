@@ -32,7 +32,6 @@ import { useKeptList } from '../../lib/kept'
 import { useLive } from '../../lib/live'
 import { ATTENTION_KINDS, attentionSource, attentionSummary, severityLabel } from '../../lib/manage'
 import { ago } from '../../lib/model-facts'
-import { useHydrated } from '../../lib/use-resource'
 
 const LIST_PATH = '/api/attention?state=all&limit=200'
 const SUMMARY_PATH = '/api/attention/summary'
@@ -62,9 +61,6 @@ function retryLabel(item: AttentionItem): string {
   if (item.kind === 'queue_interrupted') return 'Resume queue'
   return item.retry && item.retry > 1 ? `Try all ${item.retry} again` : 'Try again'
 }
-
-const clock = (at: number) =>
-  new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
 
 const loadAttention = createServerFn({ method: 'GET' }).handler(async () => {
   const client = daemonClient()
@@ -96,8 +92,6 @@ function AttentionCenter() {
   const counts = useAttentionCount()
   const live = useLive()
   const revision = useRef<string | null>(null)
-  // A clock time is written in the browser's own format, which the server cannot know.
-  const hydrated = useHydrated()
   // What a reload brings again unchanged keeps its object: its row is not drawn again.
   const items = useKeptList(list.items, (item) => item.key)
   const visible = items.filter(
@@ -306,7 +300,6 @@ function AttentionCenter() {
                 key={item.key}
                 item={item}
                 ago={ago(item.occurredAt, now)}
-                hydrated={hydrated}
                 // The item being acknowledged, or all of them while all are: acknowledging one
                 // leaves the other rows as they were.
                 locked={busy === item.key || busy === 'all'}
@@ -325,14 +318,12 @@ function AttentionCenter() {
 const AttentionRow = memo(function AttentionRow({
   item,
   ago: age,
-  hydrated,
   locked,
   onAcknowledge,
   onRetry,
 }: {
   item: AttentionItem
   ago: string
-  hydrated: boolean
   /** An action is running: the others wait. */
   locked: boolean
   onAcknowledge: (item: AttentionItem, value: boolean) => void
@@ -354,9 +345,6 @@ const AttentionRow = memo(function AttentionRow({
         <>
           <span>{ATTENTION_KINDS[item.kind]}</span>
           <span>{attentionSource(item)}</span>
-          {item.expiresAt !== undefined && hydrated && (
-            <span className="text-warning">Waits until {clock(item.expiresAt)}</span>
-          )}
           <time
             dateTime={new Date(item.occurredAt).toISOString()}
             title={new Date(item.occurredAt).toISOString().slice(0, 16).replace('T', ' ')}

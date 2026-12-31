@@ -7,7 +7,8 @@ import * as providerModels from '../../src/core/repos/providerModels.ts'
 import * as providerState from '../../src/core/repos/providerState.ts'
 import * as queue from '../../src/core/repos/user-queue.ts'
 import * as webTokens from '../../src/core/repos/webTokens.ts'
-import { registerAgent, unregisterAgent } from '../../src/lib/agent-cancel.ts'
+import { registerAgent, releaseAgent, unregisterAgent } from '../../src/lib/agent-cancel.ts'
+import { _resetRunningTurnsForTest, turnStarts } from '../../src/lib/running-turns.ts'
 import { makeTestEnv, type TestEnv } from '../core/helpers.ts'
 
 let env: TestEnv
@@ -26,6 +27,7 @@ beforeEach(() => {
 })
 afterEach(() => {
   unregisterAgent(agentId)
+  _resetRunningTurnsForTest()
   env.cleanup()
 })
 function request(path = '', method = 'GET', body?: unknown, agent = agentId) {
@@ -107,6 +109,58 @@ test('the list reports a running turn, and Stop cancels a running follow-up', as
   expect(controller.signal.aborted).toBe(true)
   unregisterAgent(agentId)
   expect(await (await request('/queue')).json()).toMatchObject({ paused: true, turnActive: false })
+})
+
+test('the list names the turn that runs for whoever would join it; a summary or a change holds the Agent without one', async () => {
+  const list = async () => (await (await request('/queue')).json()) as Record<string, unknown>
+  // A turn of the Agent's own: a page that shows its conversation joins it.
+  const turn = turnStarts(
+    agentId,
+    { id: 'turn-1', conversationId: 'conversation-1' },
+    async () => ({
+      text: '',
+    }),
+  )
+  registerAgent(agentId, new AbortController())
+  expect(await list()).toMatchObject({
+    turnActive: true,
+    turn: { id: 'turn-1', conversationId: 'conversation-1', startedAt: expect.any(Number) },
+  })
+  expect(await list()).not.toHaveProperty('summarizing')
+  turn.ends()
+  unregisterAgent(agentId)
+
+  // Its conversation summarized ahead of time: at work, with no turn to join or to tell. What
+  // is given up frees its Agent at once (lib/summaries-ahead.ts).
+  const summary = new AbortController()
+  summary.signal.addEventListener('abort', () => releaseAgent(agentId, summary))
+  registerAgent(agentId, summary, { hold: { busy: 'summarizing its conversation' } })
+  const summarized = await list()
+  expect(summarized).toMatchObject({ turnActive: true, summarizing: true })
+  expect(summarized).not.toHaveProperty('turn')
+  // What is sent meanwhile waits behind it, and a turn of its own is refused with why.
+  expect((await request('/queue', 'POST', input)).status).toBe(202)
+  const refused = await request('/chat', 'POST', { message: 'now' })
+  expect(refused.status).toBe(409)
+  expect(await refused.json()).toMatchObject({
+    error: 'The Agent is busy summarizing its conversation.',
+  })
+  // Stop ends it, and the follow-up behind it is not held back.
+  expect(await (await request('/cancel', 'POST')).json()).toEqual({
+    cancelled: true,
+    queuePaused: false,
+  })
+  expect(await list()).toMatchObject({ turnActive: false, paused: false })
+  expect(await list()).not.toHaveProperty('summarizing')
+
+  // A change the owner makes (a compaction by hand, an archive): busy, and nothing to join.
+  const { runAgentLifecycleMutation } = await import('../../src/lib/agent-cancel.ts')
+  await runAgentLifecycleMutation(agentId, async () => {
+    const changing = await list()
+    expect(changing).toMatchObject({ turnActive: true })
+    expect(changing).not.toHaveProperty('turn')
+    expect(changing).not.toHaveProperty('summarizing')
+  })
 })
 
 test('invalid input gets its own message', async () => {

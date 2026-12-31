@@ -74,9 +74,7 @@ export const questionCommand = defineCommand({
           console.log(
             item.question.secret
               ? `${item.id} · a secret request: bazilion agent secret set ${args.agent} ${item.question.secret.name}`
-              : item.expiresAt === null
-                ? `${item.id} · an action, waiting until you answer it`
-                : `${item.id} · expires ${new Date(item.expiresAt).toLocaleTimeString()}`,
+              : `${item.id} · ${item.question.action ? 'an action' : 'a question'}, waiting since ${new Date(item.createdAt).toLocaleString()}`,
           )
           for (const line of questionLines(item)) console.log(`  ${line}`)
         }

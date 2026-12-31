@@ -54,6 +54,7 @@ test('an idle Agent with nothing produced reads as such; archived Agents are lef
       teamId: env.teamId,
       working: false,
       step: null,
+      summarizing: false,
       questions: 0,
       approvals: 0,
       queuePaused: false,

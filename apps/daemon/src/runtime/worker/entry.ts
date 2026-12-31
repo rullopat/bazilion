@@ -4,6 +4,7 @@
 
 import { randomUUID } from 'node:crypto'
 import type { AgentFile, ChatFrame, SessionEvent } from '@bazilion/api-types'
+import type { AgentMessage } from '@earendil-works/pi-agent-core'
 import type { AssistantMessage } from '@earendil-works/pi-ai'
 import type { AgentSession } from '@earendil-works/pi-coding-agent'
 import { resolvePaths } from '../../core/index.ts'
@@ -18,12 +19,21 @@ import {
 } from '../pi/events.ts'
 import { TAKE_OVER_MESSAGE, takeOverNote, tooFull } from '../pi/fallback.ts'
 import { conversationHistory, latestPart } from '../pi/history.ts'
+import { liveTail } from '../pi/live-tail.ts'
 import { type BazilionSessionHandle, createBazilionSession } from '../pi/session.ts'
+import { afterKnown, userMessageShown } from '../pi/shown.ts'
 import { readsNoPictures } from '../pi/unread-pictures.ts'
 import type { BashApprovalHost } from '../shell/approval.ts'
 import { workerFailureMessage } from './cancellation.ts'
 import { createProcessIpcClient, type WorkerIpcCall } from './ipc-client.ts'
-import type { MediaOutput } from './ipc-protocol.ts'
+import {
+  isWorkerAsk,
+  type MediaOutput,
+  type Shown,
+  type WorkerAnswer,
+  type WorkerAsk,
+  type WorkerAsks,
+} from './ipc-protocol.ts'
 import { WorkerOutput } from './output.ts'
 import {
   parseWorkerInput,
@@ -310,8 +320,13 @@ async function main(): Promise<void> {
     // Asked more than one way (a signal, the channel's end, the daemon's request): once.
     if (aborted) return
     aborted = true
-    if (session) void session.abort()
-    else {
+    if (session) {
+      // What was told to the turn and it has not read stays unread. Pi would hand it over as
+      // the run ends, and it would be in the conversation with nobody answering it: the daemon
+      // makes a follow-up of it instead (lib/running-turns.ts).
+      session.clearQueue()
+      void session.abort()
+    } else {
       emit({ kind: 'event', event: { type: 'error', error: 'cancelled' } })
       void exitWorker(0)
     }
@@ -321,9 +336,16 @@ async function main(): Promise<void> {
   // The daemon closed the IPC channel (it exited, or ended this turn): stop working, also when
   // that happened while this module was still loading.
   process.on('disconnect', onSignal)
-  // On Windows the daemon asks over the channel (lib/process-tree.ts).
+  // What the daemon asks of the turn (`WorkerAsks`) waits until the session is there to answer.
+  const asked: WorkerAsk[] = []
+  let answer: ((ask: WorkerAsk) => void) | null = null
   process.on('message', (message) => {
+    // On Windows the daemon asks the worker to stop over the channel (lib/process-tree.ts).
     if (isStopRequest(message)) onSignal()
+    else if (isWorkerAsk(message)) {
+      if (answer) answer(message)
+      else asked.push(message)
+    }
   })
   if (process.connected === false) onSignal()
 
@@ -337,12 +359,45 @@ async function main(): Promise<void> {
   }
   session = handle.session
 
-  const events = paceToolProgress((event) =>
-    emit({
-      kind: 'event',
-      event: event.type === 'error' ? stoppedOrFailed(event, aborted) : event,
-    }),
-  )
+  // What is on its way and in no saved message yet, for a reader that joins the turn (BAZ-160).
+  const tail = liveTail()
+  const events = paceToolProgress((sent) => {
+    const event = sent.type === 'error' ? stoppedOrFailed(sent, aborted) : sent
+    tail.see(event)
+    emit({ kind: 'event', event })
+  })
+  // Messages told to the turn while it works (BAZ-159), until the Agent has each: Pi gives it
+  // the oldest first.
+  const told: Array<{ id: string; pictures: boolean }> = []
+  let takesMore = true
+  // The turn's own message comes first: every one of the user's after it was told to the turn.
+  let prompted = false
+  const shownAs = (message: AgentMessage, entryId?: string) =>
+    userMessageShown(message, {
+      ...(entryId ? { entryId } : {}),
+      secrets: handle.redactionSecrets,
+      imageUrl: conversationImageUrl(input.agent.agent.id, input.conversation.id),
+      files: namedFileFinder(agentFilePlaces(input.agent, input.docker?.cwd)),
+    })
+  /** A user's message is saved: its readers are told of it, with where its pictures are. */
+  const userMessageSaved = (
+    message: AgentMessage,
+    event: Extract<SessionEvent, { type: 'user_message' }>,
+  ): void => {
+    const given = prompted ? told.shift() : undefined
+    prompted = true
+    const leaf = handle.session.sessionManager.getLeafEntry()
+    const entryId = leaf?.type === 'message' && leaf.message === message ? leaf.id : undefined
+    events.send({
+      ...event,
+      ...(given ? { told: given.id } : {}),
+      message: shownAs(message, entryId),
+    })
+    const textOnly = given?.pictures ? readsNoPictures(handle.session.model) : undefined
+    if (textOnly) events.send({ type: 'pictures_unread', model: textOnly })
+  }
+  // The user's message that started, told at its end.
+  let started: Extract<SessionEvent, { type: 'user_message' }> | null = null
   // A reply the provider refused is told once Pi will not make it again: it tries a passing
   // failure again, and redoes a reply the window cut short once it has summarized. A failure it
   // recovers from is none, and is not said anywhere. A summary that fails leaves the refusal the
@@ -372,13 +427,113 @@ async function main(): Promise<void> {
     ) {
       refused = null
     }
+    // A reply that starts is written from its first word: what an attempt before it wrote, and
+    // was not saved, is not on its way any more.
+    if (piEvent.type === 'message_start' && piEvent.message.role === 'assistant') tail.replyStarts()
+    // A step's result is saved with its message, which for calls made side by side comes when
+    // the last of them has ended: until then it is on its way.
+    if (piEvent.type === 'message_end' && piEvent.message.role === 'toolResult')
+      tail.resultSaved(piEvent.message.toolCallId)
     for (const event of translatePiEvent(piEvent, handle.redactionSecrets)) {
       if (event.type === 'error' && event.failure) {
         refused = event
         refusedReply = piEvent.type === 'message_end' ? (piEvent.message as AssistantMessage) : null
-      } else events.send(event)
+      } else if (event.type === 'user_message') started = event
+      else events.send(event)
+    }
+    if (piEvent.type === 'message_end' && piEvent.message.role === 'user' && started) {
+      const event = started
+      const message = piEvent.message
+      started = null
+      // Pi saves a message once its listeners have heard of its end, before anything else is
+      // done: what is queued here finds it saved.
+      queueMicrotask(() => userMessageSaved(message, event))
     }
   })
+
+  const sayToDaemon = (ask: WorkerAsk, outcome: { result: unknown } | { error: string }): void => {
+    const said: WorkerAnswer =
+      'error' in outcome
+        ? { type: 'answer', id: ask.id, ok: false, error: outcome.error }
+        : { type: 'answer', id: ask.id, ok: true, result: outcome.result }
+    try {
+      process.send?.(said)
+    } catch {}
+  }
+  /** A message of the owner's for the work in progress: the Agent has it after the step it is at. */
+  const tell = async (args: WorkerAsks['tell']['args']): Promise<WorkerAsks['tell']['result']> => {
+    if (!takesMore || aborted) return { taken: false }
+    const text = redactExactValues(args.text, [
+      ...handle.redactionSecrets,
+      ...(input.apiKey ? [input.apiKey] : []),
+    ])
+    const images = (args.images ?? []).map((image) => ({
+      type: 'image' as const,
+      data: image.data,
+      mimeType: image.mimeType,
+    }))
+    const entry = { id: args.id, pictures: images.length > 0 }
+    told.push(entry)
+    try {
+      await handle.session.steer(text, images.length > 0 ? images : undefined)
+    } catch (error) {
+      const at = told.indexOf(entry)
+      if (at >= 0) told.splice(at, 1)
+      throw error
+    }
+    // Every reader of the turn sees it wait, the one that sent it too.
+    events.send({
+      type: 'told',
+      id: args.id,
+      message: shownAs({
+        role: 'user',
+        content: [{ type: 'text', text }, ...images],
+        timestamp: Date.now(),
+      }),
+    })
+    return { taken: true }
+  }
+  /** The turn so far, for a reader that joins it: among the turn's frames, at this point of them. */
+  const snapshot = ({ id, known }: WorkerAsks['snapshot']['args']): void => {
+    const whole = conversationFrame(
+      handle.session,
+      handle.redactionSecrets,
+      conversationImageUrl(input.agent.agent.id, input.conversation.id),
+      handle.session.getContextUsage()?.contextWindow,
+      namedFileFinder(agentFilePlaces(input.agent, input.docker?.cwd)),
+    )
+    // A reply its provider refused is asked for again, or said at the turn's end: until then
+    // the turn's own client is not told of it, and neither is one that joins.
+    const last = whole.messages.at(-1)
+    const waits = takesMore && last?.role === 'assistant' && last.stopped === 'failed'
+    const saved = waits ? { ...whole, messages: whole.messages.slice(0, -1) } : whole
+    const count = saved.messages.length
+    // What the reader shows once it has taken this: every message saved so far.
+    const shown: Shown | null =
+      count > 0 ? { count, at: saved.messages[count - 1]?.at ?? null } : null
+    const { earlier: _parts, ...unparted } = saved
+    const cut =
+      known === 'saved' ? { ...unparted, messages: [], from: count } : afterKnown(saved, known)
+    if (cut.kind !== 'done') return
+    const { kind: _done, ...conversation } = cut
+    // One that holds no saved message has the calls of the steps that run from here alone.
+    const live = tail.events({ calls: known === 'saved' })
+    emit({ kind: 'snapshot', id, ...conversation, shown, live })
+  }
+  answer = (ask) => {
+    void (async () => {
+      try {
+        if (ask.method === 'tell') sayToDaemon(ask, { result: await tell(ask.args) })
+        else if (ask.method === 'snapshot') {
+          snapshot(ask.args)
+          sayToDaemon(ask, { result: null })
+        } else throw new Error('the worker does not know what it was asked')
+      } catch (error) {
+        sayToDaemon(ask, { error: error instanceof Error ? error.message : String(error) })
+      }
+    })()
+  }
+  for (const ask of asked.splice(0)) answer(ask)
 
   try {
     const { text, images } = promptOf(input, handle.redactionSecrets)
@@ -413,17 +568,22 @@ async function main(): Promise<void> {
         await session.agent.waitForIdle()
       }
     }
+    // What is told from here on is a follow-up: the run that would have taken it is over.
+    takesMore = false
     tellRefused()
-    emit(
-      finishedFrame(
+    emit({
+      ...conversationFrame(
         session,
         handle.redactionSecrets,
         conversationImageUrl(input.agent.agent.id, input.conversation.id),
         ownWindow,
         namedFileFinder(agentFilePlaces(input.agent, input.docker?.cwd)),
       ),
-    )
+      // Only this process knows whether the stop came before its last word or after it.
+      ...(aborted ? { stopped: true as const } : {}),
+    })
   } catch (error) {
+    takesMore = false
     tellRefused()
     const message = workerFailureMessage(
       error instanceof Error ? error.message : String(error),
@@ -455,17 +615,18 @@ main().catch(async (error) => {
 })
 
 /**
- * The end of a turn: the whole conversation as people read it (a compaction during the turn
- * leaves its earlier messages there, with a mark), where its earlier parts are, and how full the
- * window now is. The daemon cuts it to what the client asked for (`afterKnown`).
+ * The conversation as it is saved, in the form of a turn's last frame: whole, as people read it
+ * (a compaction during the turn leaves its earlier messages there, with a mark), where its
+ * earlier parts are, and how full the window now is. The daemon cuts a turn's last frame to what
+ * the client asked for (`afterKnown`); the worker does it for a reader that joins the turn.
  */
-function finishedFrame(
+function conversationFrame(
   session: AgentSession,
   secrets: readonly string[],
   imageUrl: (ref: string) => string,
   ownWindow: number | undefined,
   files: (named: string) => AgentFile | null,
-): ChatFrame {
+): Extract<ChatFrame, { kind: 'done' }> {
   // Pictures by where they are: a conversation's would not fit one frame.
   const history = conversationHistory(session.sessionManager.getBranch())
   const { messages, compactions } = history

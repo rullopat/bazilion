@@ -4,7 +4,15 @@
 // the whole conversation again. The time travels with each message instead, from the message's
 // own timestamp, so what a turn sends starts with what the turn before sent.
 
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { ResolvedAgent } from '@bazilion/api-types'
@@ -30,6 +38,7 @@ import {
   createBazilionSession,
   describeTurn,
 } from '../../src/runtime/pi/session.ts'
+import { readSessionFile } from '../../src/runtime/pi/session-file.ts'
 import { seedConversationTarget } from '../fixtures/conversation.ts'
 import { ownerHome } from '../fixtures/owner-home.ts'
 import { PNG } from '../lib/llama-swap-server.ts'
@@ -477,6 +486,41 @@ test('pictures go to a model whose server says it reads them; one that reads tex
       vision ? undefined : { provider: 'llama.cpp', model: 'test-model' },
     )
   }
+})
+
+test('a session on a copy of a conversation writes it nowhere: the file stays as it was, and no folder is made for it', async () => {
+  const server = await modelServer()
+  const { options, agentDir, teamDir } = agentSetup({ LLAMACPP_URL: server.url })
+  const sessions = join(agentDir, 'sessions')
+  const conversation = seedConversationTarget(sessions, teamDir)
+  await turn({ ...options, conversation }, 'The harbour is old.')
+  const file = join(sessions, `${conversation.id}.jsonl`)
+  const before = readFileSync(file, 'utf8')
+  const copy = readSessionFile(sessions, conversation.id)
+
+  // What a summary made ahead of time works on (lib/summaries-ahead.ts): the model is sent the
+  // conversation, and what the session adds is in its memory alone.
+  const ask = async (text: string) => {
+    const handle = await createBazilionSession({ ...options, conversation, copy })
+    try {
+      const held = handle.session.sessionManager.getBranch().length
+      await handle.session.prompt(text)
+      await handle.session.agent.waitForIdle()
+      return handle.session.sessionManager.getBranch().length - held
+    } finally {
+      handle.dispose()
+    }
+  }
+  // Its message and the reply to it.
+  expect(await ask('And the ferry?')).toBe(2)
+  expect(JSON.stringify(server.bodies.at(-1)?.messages)).toContain('The harbour is old.')
+  expect(readFileSync(file, 'utf8')).toBe(before)
+  expect(readdirSync(sessions)).toEqual([`${conversation.id}.jsonl`])
+
+  // An Agent removed meanwhile leaves nothing to write to, and nothing is put back for it.
+  rmSync(sessions, { recursive: true })
+  await ask('And the fares?')
+  expect(existsSync(sessions)).toBe(false)
 })
 
 interface Body {

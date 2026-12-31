@@ -16,8 +16,10 @@ import {
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { createProfile, openConfig, spawnAgent } from '../../src/core/index.ts'
 import { registerAgent, unregisterAgent } from '../../src/lib/agent-cancel.ts'
+import { commandApprovalRegistry } from '../../src/lib/bash-approval.ts'
 import { signalLiveChange } from '../../src/lib/live-signal.ts'
 import { makeInBackground } from '../../src/lib/media/background.ts'
+import { questionRegistry } from '../../src/lib/questions.ts'
 import { _resetSchedulerForTest, startScheduler } from '../../src/lib/scheduler.ts'
 import { _resetUpdatesForTest, startUpdates } from '../../src/lib/update.ts'
 import { BAZILION_VERSION } from '../../src/lib/version.ts'
@@ -244,6 +246,130 @@ test('an update waits for the running turns, then leaves its request and ends th
   expect(await status()).toMatchObject({ phase: 'restarting', target: NEWER })
   // It cannot be given up any more.
   expect((await updateRouter.request('/', { method: 'DELETE' })).status).toBe(409)
+})
+
+test('an update does not wait for a turn that only waits for the owner, and waits for it again once they have answered', async () => {
+  vi.stubEnv('BAZILION_UPDATER', IN_PLACE)
+  createProfile(env.db, env.paths, { id: 'base', defaultModel: 'anthropic:claude-opus-4-6' })
+  const agent = () => spawnAgent(env.db, env.paths, { profileId: 'base', teamId: env.teamId }).id
+  const [allowing, answering, working] = [agent(), agent(), agent()]
+  // Each decision about a command is logged: not this test's subject.
+  const logged = vi.spyOn(console, 'info').mockImplementation(() => {})
+  startUpdates(restart)
+  await check()
+  try {
+    for (const id of [allowing, answering, working]) registerAgent(id, new AbortController())
+    // One turn asked the owner to allow a command, another put a card to them: both wait, and
+    // what they asked is kept through a restart (lib/cut-turns.ts).
+    const { approval } = commandApprovalRegistry.begin({
+      id: 'approval-1',
+      turnId: 'turn-1',
+      toolCallId: 'call-1',
+      agentId: allowing,
+      teamId: env.teamId,
+      command: 'git push origin main',
+      risks: [],
+      mode: 'interactive',
+    })
+    questionRegistry.ask(
+      { agentId: answering, conversationId: 'conversation-2', turnId: 'turn-2' },
+      { questions: [{ prompt: 'Which colour?', choices: [{ label: 'Red' }, { label: 'Blue' }] }] },
+    )
+    // The third asked for something to be done, which holds no turn: it works on.
+    questionRegistry.ask(
+      { agentId: working, conversationId: 'conversation-3' },
+      { action: { reason: 'Sign in to the calendar', instructions: 'Open the page and sign in.' } },
+    )
+
+    expect(await (await start(NEWER)).json()).toMatchObject({
+      phase: 'waiting',
+      running: { turns: 1 },
+    })
+    await answered()
+    expect(restart).not.toHaveBeenCalled()
+
+    // The owner allows the command: its turn works again, and the update waits for it too.
+    commandApprovalRegistry.respond(approval.id, 'allow')
+    expect((await status()).running.turns).toBe(2)
+    unregisterAgent(working)
+    expect(restart).not.toHaveBeenCalled()
+    expect((await status()).running.turns).toBe(1)
+
+    // It ends. The card is still open, and its turn still waits: the update goes on without it.
+    unregisterAgent(allowing)
+    expect(restart).toHaveBeenCalledTimes(1)
+    expect(written()).toMatchObject({ from: BAZILION_VERSION, to: NEWER, state: 'requested' })
+    expect(questionRegistry.list(answering)).toHaveLength(1)
+    expect(await status()).toMatchObject({ phase: 'restarting', running: { turns: 0 } })
+  } finally {
+    for (const id of [allowing, answering, working]) unregisterAgent(id)
+    for (const waiting of commandApprovalRegistry.list()) commandApprovalRegistry.drop(waiting.id)
+    for (const waiting of questionRegistry.list()) questionRegistry.drop(waiting.id)
+    logged.mockRestore()
+  }
+})
+
+test('with only turns that wait for the owner, an update goes on at once', async () => {
+  vi.stubEnv('BAZILION_UPDATER', IN_PLACE)
+  createProfile(env.db, env.paths, { id: 'base', defaultModel: 'anthropic:claude-opus-4-6' })
+  const agent = spawnAgent(env.db, env.paths, { profileId: 'base', teamId: env.teamId }).id
+  startUpdates(restart)
+  await check()
+  try {
+    registerAgent(agent, new AbortController())
+    commandApprovalRegistry.begin({
+      id: 'approval-1',
+      turnId: 'turn-1',
+      toolCallId: 'call-1',
+      agentId: agent,
+      teamId: env.teamId,
+      command: 'git push origin main',
+      risks: [],
+      mode: 'interactive',
+    })
+
+    expect(await (await start(NEWER)).json()).toMatchObject({
+      phase: 'waiting',
+      running: { turns: 0 },
+    })
+    await answered()
+    // The owner need not answer first: the command waits for them after the update too.
+    expect(restart).toHaveBeenCalledTimes(1)
+    expect(written().state).toBe('requested')
+    expect(commandApprovalRegistry.list(agent)).toHaveLength(1)
+  } finally {
+    unregisterAgent(agent)
+    for (const waiting of commandApprovalRegistry.list()) commandApprovalRegistry.drop(waiting.id)
+  }
+})
+
+test('an update does not wait for a summary made ahead of time, which nobody asked for', async () => {
+  vi.stubEnv('BAZILION_UPDATER', IN_PLACE)
+  startUpdates(restart)
+  await check()
+  // A summary holds its Agent as a turn does, and gives way; another Agent's turn does not.
+  const summary = new AbortController()
+  registerAgent('summarized-agent', summary, { hold: { busy: 'summarizing its conversation' } })
+  registerAgent('busy-agent', new AbortController())
+  try {
+    expect(await (await start(NEWER)).json()).toMatchObject({
+      phase: 'waiting',
+      running: { turns: 1 },
+    })
+    await answered()
+    expect(restart).not.toHaveBeenCalled()
+
+    // The turn ends: the update goes on while the summary is still being made. The stop that
+    // follows ends it, and it is made again when its conversation next asks.
+    unregisterAgent('busy-agent')
+    expect(restart).toHaveBeenCalledTimes(1)
+    expect(written()).toMatchObject({ to: NEWER, state: 'requested' })
+    expect(summary.signal.aborted).toBe(false)
+    expect(await status()).toMatchObject({ phase: 'restarting', running: { turns: 0 } })
+  } finally {
+    unregisterAgent('busy-agent')
+    unregisterAgent('summarized-agent')
+  }
 })
 
 test('an update waits for a video being made, which the provider bills whether or not it is saved', async () => {

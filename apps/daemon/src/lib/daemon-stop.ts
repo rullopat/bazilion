@@ -10,13 +10,14 @@ import { stopAllJobs } from './jobs.ts'
 import { stopAllMedia } from './media/background.ts'
 import { shutdownResources } from './resources.ts'
 import { stopScheduler } from './scheduler.ts'
+import { stopSummariesAhead } from './summaries-ahead.ts'
 
 const failed = (what: string) => (error: unknown) =>
   console.error(`${what}: stop on shutdown failed:`, error instanceof Error ? error.message : error)
 
 /**
- * Stop the turns, helpers, background jobs and media, the scheduler and `pumps` (the follow-up
- * queue, scheduled backups), then the resources. Never throws.
+ * Stop the turns, helpers, background jobs and media, summaries being made ahead, the scheduler
+ * and `pumps` (the follow-up queue, scheduled backups), then the resources. Never throws.
  */
 export function stopDaemonWork(
   paths: Paths,
@@ -30,6 +31,9 @@ export function stopDaemonWork(
   const jobsStop = stopAllJobs(paths).catch(failed('jobs'))
   // Videos and sounds being made are given up; the next start tells their Agents.
   stopAllMedia()
+  // A summary being made ahead of time is given up, and nothing of it is waited for: a later
+  // turn's end asks for it again.
+  stopSummariesAhead()
   // The follow-up queue, and a scheduled backup being written, which leaves no unfinished file.
   const pumpsStop = pumps.map((pump) => pump?.stop() ?? Promise.resolve())
   // Settle all of it while IPC hosts and the database remain available.

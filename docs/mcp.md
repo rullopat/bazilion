@@ -66,10 +66,14 @@ does: the conversation shows what it is about to do, with **Allow once**, **Deny
 allow this tool**; it is posted in the Agent's [Telegram](telegram.md) topic too (at once when the
 turn answers a message from that topic, after 30 seconds otherwise), and it is listed in Attention;
 a terminal chat asks on stdin, and `bazilion approval list` and `allow` or `deny` answer it from
-any terminal. A follow-up you queued waits for you the same way. In a turn nobody
+any terminal. A follow-up you queued waits for you the same way. It waits as long as it takes,
+and through a restart or an update of Bazilion too
+([coding environments](coding-environments.md#dangerous-command-approval)). In a turn nobody
 can answer (a schedule, a teammate's message) it is refused, so nothing goes out unseen, and the
 Agent is told to ask you in a conversation. The daemon holds the call, so the Agent's MCP tool cannot
-skip it; an approval given after the turn or its worker has ended sends nothing. This is separate
+skip it; an approval given after the turn or its worker has ended sends nothing by itself: a
+call allowed after a restart is made again by the turn that goes on, which is not asked a
+second time. This is separate
 from `BAZILION_BASH_APPROVAL`, which only concerns shell commands.
 
 **Always allow this tool** (on the card; `a` in a terminal chat; `bazilion approval allow <id>

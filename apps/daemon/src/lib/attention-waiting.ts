@@ -107,8 +107,6 @@ export function waitingAttention(db: BazilionDb): AttentionItem[] {
         sourceId: question.id,
         occurredAt: question.createdAt,
         updatedAt: question.createdAt,
-        // An action waits until it is answered.
-        ...(question.expiresAt !== null ? { expiresAt: question.expiresAt } : {}),
         title: question.question.secret
           ? `${name(entry)} asks for a secret`
           : question.question.action
@@ -132,7 +130,6 @@ export function waitingAttention(db: BazilionDb): AttentionItem[] {
         sourceId: approval.id,
         occurredAt: approval.createdAt,
         updatedAt: approval.createdAt,
-        expiresAt: approval.expiresAt,
         title: approval.tool
           ? `${name(entry)} wants to use ${approval.tool}, which needs your approval`
           : `${name(entry)} wants to run a command that needs your approval`,

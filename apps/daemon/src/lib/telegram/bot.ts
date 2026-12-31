@@ -35,6 +35,7 @@ import {
   routeUpdate,
   settleTelegramIngress,
 } from './routing.ts'
+import { postWaitingAsks } from './waiting.ts'
 
 const GETUPDATES_RETRY_MS = 5_000
 
@@ -137,6 +138,8 @@ async function startInternal(db: BazilionDb, botToken: string, chatId: number): 
   _handle = handle
   state.running = true
   setTelegramLive({ api: bot.api, chatId, db, paths: handle.paths })
+  // What a start put back for the turns it goes on with is asked in their topics again.
+  postWaitingAsks()
 
   // Activation runs in the background: if it fails (forum mode turned off,
   // a network blip) incoming messages are still observed.

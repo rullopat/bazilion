@@ -7,13 +7,14 @@ export {
   loginOpenAICodex,
   saveLoginCredentials as saveOpenAICodexLoginCredentials,
 } from './auth/openai-codex.ts'
+export { nearsCompaction, type TurnGrowth } from './pi/compaction.ts'
 export {
   conversationImageUrl,
   isShownMessage,
   piMessagesToProviderView,
   writtenTime,
 } from './pi/events.ts'
-export { earlierParts, latestPart } from './pi/history.ts'
+export { contextUse, earlierParts, latestPart } from './pi/history.ts'
 export {
   conversationUsage,
   conversationWindow,
@@ -27,7 +28,8 @@ export {
   loadShownConversation,
   openConversation,
 } from './pi/session.ts'
-export { readSessionImage } from './pi/session-file.ts'
+export { readSessionFile, readSessionImage } from './pi/session-file.ts'
+export { readTurnGrowth } from './pi/transcript-index.ts'
 export type { CatalogEntry } from './providers/catalog.ts'
 export {
   catalogContextWindow,
@@ -38,7 +40,12 @@ export {
   listCatalogModelsSync,
   listLiveModels,
 } from './providers/catalog.ts'
-export { localServerModel, type ServerModel, testProviderModel } from './providers/pi-runtime.ts'
+export {
+  localServerModel,
+  type ServerModel,
+  testProviderModel,
+  turnContextWindow,
+} from './providers/pi-runtime.ts'
 export type { PromptSection } from './session/prompt.ts'
 export { loadHomeDocuments } from './session/prompt.ts'
 export type {

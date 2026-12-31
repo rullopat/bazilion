@@ -7,14 +7,18 @@ import { join, posix } from 'node:path'
 import type { ChatFrame } from '@bazilion/api-types'
 import { agentAbility } from '../core/ability-models.ts'
 import { agentSecretValues, listAgentSecrets, usableSecretName } from '../core/agent-secrets.ts'
+import { stepDigest } from '../core/cut-turns.ts'
 import {
   agentRepo,
   type BazilionDb,
   commandRuleRepo,
   mergeSecretsIntoEnv,
   messageRepo,
+  runningTurnRepo,
   writeAgentSkill,
 } from '../core/index.ts'
+import type { KeptTurn } from '../core/repos/runningTurns.ts'
+import * as followUps from '../core/repos/user-queue.ts'
 import { hasCredentials, loadAccessToken } from '../runtime/auth/openai-codex.ts'
 import { spawnWorkerTurn } from '../runtime/index.ts'
 import type { QuietMail } from '../runtime/pi/message-notes.ts'
@@ -39,7 +43,7 @@ import type {
 } from '../runtime/worker/ipc-protocol.ts'
 import { envSecretValues, secretForms } from '../runtime/worker/runtime.ts'
 import { noteTurnEnd, noteTurnFrame } from './activity.ts'
-import { isStopping } from './agent-cancel.ts'
+import { wasCutByStop } from './agent-cancel.ts'
 import { requestAgentSecret } from './agent-secrets.ts'
 import { resolveAgentApiKey } from './api-key.ts'
 import { commandApprovalRegistry, createTurnApprovalHost } from './bash-approval.ts'
@@ -59,20 +63,25 @@ import { memorySearchInUse } from './memory/service.ts'
 import { messageFileLines } from './message-files.ts'
 import { createDbMessagingHost } from './messaging-host.ts'
 import { recordingRequests } from './model-requests/index.ts'
+import { modelWorkStarts } from './model-work.ts'
 import { notifyTurnEnd, turnReply } from './push/notifier.ts'
 import { questionRegistry } from './questions.ts'
 import { createRecallHost } from './recall-host.ts'
 import { endTurnMessages } from './request-states.ts'
 import { createResultHost, removeDeliveriesLeftBy } from './result-host.ts'
+import { turnStarts } from './running-turns.ts'
 import { createScheduleHost } from './schedule-host.ts'
+import { turnEndedIn } from './summaries-ahead.ts'
 import { agentContacts, createDbTeamHost } from './team-host.ts'
 import { telegramLive } from './telegram/live.ts'
 import { mirrorAgentTurnFrame, mirrorTypingStart, mirrorTypingStop } from './telegram/mirror.ts'
 import { followTurn, turnFailureReason } from './turn-outcome.ts'
 import {
+  messageForTurn,
   type PreparedAgentTurn,
   prepareAgentTurn,
   releasePreparedAgentTurn,
+  type TurnRequest,
 } from './turn-preparation.ts'
 import { createTeamUserMdHost } from './user-md-host.ts'
 import { createWebSearchHost, searchBackends } from './web-search.ts'
@@ -81,17 +90,146 @@ import { createXSearchHost, xSearchReady } from './x-search.ts'
 
 export { prepareAgentTurn }
 
+/**
+ * What is written down of a turn while it runs, for the turn that goes on with it if a stop of
+ * the daemon cuts it short (BAZ-162). Null for a turn nothing goes on with: a helper's run, which
+ * a stop of the daemon ends for good, and a turn on a teammate's message, which a start gives the
+ * message again (lib/request-states.ts).
+ */
+function keptOf(request: TurnRequest): KeptTurn | null {
+  const followUp = request.work && 'followUp' in request.work ? request.work.followUp : undefined
+  switch (request.origin) {
+    case 'http':
+      return {
+        origin: 'http',
+        approvals: request.bashApprovalMode,
+        ...(request.questionMode ? { questions: true } : {}),
+        ...(followUp ? { followUp } : {}),
+      }
+    case 'telegram':
+      return followUp ? { origin: 'telegram', followUp } : null
+    case 'trigger':
+      return request.work && 'dispatch' in request.work
+        ? {
+            origin: 'trigger',
+            dispatch: request.work.dispatch,
+            forOwner: request.forOwner === true,
+          }
+        : null
+    case 'wake':
+      return { origin: 'wake', forOwner: request.forOwner === true }
+    default:
+      return null
+  }
+}
+
 export async function* runAgentTurn(turn: PreparedAgentTurn): AsyncGenerator<ChatFrame> {
   const agentId = turn.agent.agent.id
   // A helper runs beside the Agent's own turn: it is not the Agent's running turn, in the panel or
   // on Telegram, and its own frames go to the helper's record (lib/helpers.ts).
   const helper = turn.request.origin === 'helper'
   if (!helper) turnOpened(turn.request.attemptId)
+  // Written down while it runs, from the moment its own message is in the conversation: a start
+  // that finds it goes on with it. One cut before that left nothing to go on with, and what it
+  // was for is interrupted work.
+  const kept = keptOf(turn.request)
+  // Whether the row is this turn's: an id another Agent's turn holds is that turn's.
+  let written = false
+  /** The record is beside the turn: what cannot be written fails no turn. */
+  const record = (write: () => void): void => {
+    try {
+      write()
+    } catch (error) {
+      console.warn(`A turn of ${agentId} was not written down: ${(error as Error).message}`)
+    }
+  }
+  const writeDown = (): void => {
+    if (!kept) return
+    record(() => {
+      written = runningTurnRepo.start(getCtx().db, {
+        id: turn.request.attemptId,
+        agentId,
+        conversationId: turn.conversation.id,
+        kept,
+        resumed: turn.request.resumes !== undefined,
+      })
+    })
+  }
+  // One that goes on with a cut turn has its row, and says at once that it goes on: cut again
+  // before a step of its own ended, it is not taken up a second time.
+  if (turn.request.resumes !== undefined) writeDown()
+  let stepOwed = written
+  // The tool calls that run, each by what it is: a start knows the one a turn was cut at.
+  const steps = new Map<string, string>()
+  /** What the record follows: the turn's message saved, its tool calls begun and ended. */
+  const follow = (frame: ChatFrame): void => {
+    if (!kept || frame.kind !== 'event') return
+    const event = frame.event
+    if (!written) {
+      if (event.type === 'user_message' && !event.told) writeDown()
+      return
+    }
+    const id = turn.request.attemptId
+    if (event.type === 'tool_call') {
+      const digest = stepDigest(event.name, event.arguments)
+      steps.set(event.id, digest)
+      record(() => runningTurnRepo.stepStarts(getCtx().db, id, digest))
+    } else if (event.type === 'tool_result' || event.type === 'tool_error') {
+      // A call that a stop ended did not end: it is the step the turn was cut at.
+      if (turn.controller.signal.aborted) return
+      const digest = steps.get(event.id)
+      steps.delete(event.id)
+      const owed = stepOwed
+      stepOwed = false
+      record(() => {
+        if (digest) runningTurnRepo.stepEnds(getCtx().db, id, digest)
+        if (owed) runningTurnRepo.progressed(getCtx().db, id)
+      })
+    }
+  }
+  // What reaches the turn while it runs: a message told to it, readers that join it.
+  const running = helper
+    ? null
+    : turnStarts(
+        agentId,
+        { id: turn.request.attemptId, conversationId: turn.conversation.id },
+        // A message told to the turn is made ready as its own was: files saved where its
+        // commands find them, pictures apart.
+        async (input) => {
+          const { message, images } = await messageForTurn(turn.agent, input, {
+            env: mergeSecretsIntoEnv(getCtx().db, getCtx().authToken),
+            docker: turn.docker !== undefined,
+            signal: turn.controller.signal,
+          })
+          return {
+            text: message,
+            ...(images.length > 0
+              ? { images: images.map(({ data, mimeType }) => ({ data, mimeType })) }
+              : {}),
+          }
+        },
+        // What it has asked the owner and still waits for, as its own client was told.
+        () => [
+          ...commandApprovalRegistry
+            .list(agentId)
+            .filter((approval) => approval.turnId === turn.request.attemptId)
+            .map((approval) => ({ type: 'command_approval' as const, approval })),
+          ...questionRegistry
+            .list(agentId)
+            .filter((question) => question.turnId === turn.request.attemptId)
+            .map((question) => ({ type: 'agent_question' as const, question })),
+        ],
+      )
   // How the turn ends, for the owner's devices (lib/push/notifier.ts).
   const outcome = followTurn()
   let failure: string | null = null
   let reply = ''
   let ended = false
+  // The turn said its last word before anyone told it to stop.
+  let finished = false
+  // The providers whose models it sends requests: its own from here on, its fallback's from when
+  // that takes over (lib/model-work.ts).
+  const work = [modelWorkStarts([turn.agent.model])]
   try {
     const { db, paths, authToken } = getCtx()
     // The worker, and so every shell command of the turn, never sees Bazilion's own credentials.
@@ -146,6 +284,7 @@ export async function* runAgentTurn(turn: PreparedAgentTurn): AsyncGenerator<Cha
             mode: turn.bashApprovalMode,
             tool: request.tool,
             mcpTool: request.mcpTool,
+            call: request.call,
           },
           request.signal ?? turn.controller.signal,
         ),
@@ -195,6 +334,8 @@ export async function* runAgentTurn(turn: PreparedAgentTurn): AsyncGenerator<Cha
           removeUploadsLeftBy(pid, paths.browserUploadsDir)
           removeDeliveriesLeftBy(pid, paths.resultsIncomingDir)
         },
+        onWorker: (ask) => running?.worker(ask),
+        onSnapshot: (frame) => running?.joined(frame),
         ...turnHosts(turn, env, secretEnv, browser),
         mcpHost: mcp?.host,
         apiKeyRefreshHost: refreshApiKey ? { refresh: refreshApiKey } : undefined,
@@ -203,6 +344,10 @@ export async function* runAgentTurn(turn: PreparedAgentTurn): AsyncGenerator<Cha
 
     if (!helper) mirrorTypingStart(agentId)
     for await (const frame of frames) {
+      // Its last word was said: a stop that ends the worker on its way out is no failure of it.
+      if (finished && frame.kind === 'fatal' && turn.controller.signal.aborted) continue
+      running?.see(frame)
+      follow(frame)
       // Not waited for: the mirror queues all of a frame's sends before it returns, so the
       // frames reach the topic in this order, a long reply's parts together.
       if (!helper)
@@ -220,6 +365,7 @@ export async function* runAgentTurn(turn: PreparedAgentTurn): AsyncGenerator<Cha
           )
         })
       if (frame.kind === 'done') {
+        finished = !frame.stopped
         // The worker reports the window Pi was given; seed the daemon's sync reads with it.
         const window = frame.context?.window
         if (typeof window === 'number' && window > 0)
@@ -228,6 +374,8 @@ export async function* runAgentTurn(turn: PreparedAgentTurn): AsyncGenerator<Cha
       }
       outcome.see(frame)
       failure = outcome.failure === null ? null : turnFailureReason(outcome.failure)
+      if (frame.kind === 'event' && frame.event.type === 'fallback' && turn.fallback)
+        work.push(modelWorkStarts([turn.fallback.model]))
       if (!helper) noteTurnFrame(agentId, frame)
       yield frame
     }
@@ -237,21 +385,50 @@ export async function* runAgentTurn(turn: PreparedAgentTurn): AsyncGenerator<Cha
     ended = true
     throw error
   } finally {
+    // How it was ended from outside, said once and here: a stop of the daemon that comes while
+    // the turn unwinds, after the owner's Stop or after its last word, changes nothing of it.
+    const aborted = turn.controller.signal.aborted && !finished
+    const cut = aborted && wasCutByStop(turn.controller.signal)
+    turn.halted = cut ? 'cut' : aborted ? 'stopped' : null
+    for (const ends of work) ends()
+    // A turn the daemon's stop cuts short stays written down, for the next start to go on with.
+    if (written && !cut) record(() => runningTurnRepo.end(getCtx().db, turn.request.attemptId))
+    // What the owner allowed while it was away, and it did not run after all.
+    commandApprovalRegistry.forgetPasses(agentId, turn.request.attemptId)
     // What the turn took (its wake's mail, quiet mail, what it read or was answered) is settled
     // as it ended: a turn the daemon's stop cut short, or that never ran, gives it back.
     endTurnMessages(
       getCtx().db,
       turn.request.attemptId,
-      turn.controller.signal.aborted
-        ? isStopping()
-          ? { kind: 'cut' }
-          : { kind: 'stopped' }
-        : failure !== null
-          ? { kind: 'failed', reason: failure }
-          : ended
-            ? { kind: 'done' }
-            : { kind: 'cut' },
+      cut
+        ? { kind: 'cut' }
+        : aborted
+          ? { kind: 'stopped' }
+          : failure !== null
+            ? { kind: 'failed', reason: failure }
+            : ended
+              ? { kind: 'done' }
+              : { kind: 'cut' },
     )
+    // What was told to the turn and never reached the Agent waits as a follow-up, in the
+    // conversation it was told in.
+    const unread = running?.ends() ?? []
+    for (const input of unread) {
+      try {
+        followUps.add(getCtx().db, {
+          agentId,
+          conversationId: turn.conversation.id,
+          ...input,
+          taken: true,
+        })
+      } catch (error) {
+        console.warn(`A message told to ${agentId} was not queued: ${(error as Error).message}`)
+      }
+    }
+    // Stopped by the owner: what it never read does not start a turn the moment this one ends,
+    // as with the follow-ups that waited already (stopAgentTurn). Resume starts it.
+    if (unread.length > 0 && turn.halted === 'stopped')
+      followUps.setPaused(getCtx().db, agentId, true)
     if (!helper) {
       noteTurnEnd(agentId)
       mirrorTypingStop(agentId)
@@ -261,7 +438,7 @@ export async function* runAgentTurn(turn: PreparedAgentTurn): AsyncGenerator<Cha
       void closeBrowserLane(agentId, turn.conversation.id)
     }
     // A turn of a conversation with the owner that ran to its end, not one they stopped.
-    if (ended && tellsTheOwner(turn) && !turn.controller.signal.aborted)
+    if (ended && tellsTheOwner(turn) && !aborted)
       notifyTurnEnd({
         agentId,
         agentName: turn.agent.agent.name,
@@ -274,6 +451,9 @@ export async function* runAgentTurn(turn: PreparedAgentTurn): AsyncGenerator<Cha
     // A killed worker cannot remove the container its last command was running in.
     if (turn.docker) await removeDockerContainers(turn.docker.containerPrefix)
     releasePreparedAgentTurn(turn)
+    // The next turn may be the one that fills the window: its summary is made now, ahead of it.
+    // Not after a turn that failed or was stopped: its owner has something to say first.
+    if (!helper && ended && failure === null && !aborted) turnEndedIn(agentId, turn.conversation.id)
   }
 }
 
@@ -473,7 +653,11 @@ function turnHosts(
         ? {
             ask: (question, askSignal) =>
               questionRegistry.ask(
-                { agentId: agent.agent.id, conversationId: conversation.id },
+                {
+                  agentId: agent.agent.id,
+                  conversationId: conversation.id,
+                  turnId: turn.request.attemptId,
+                },
                 question,
                 askSignal,
               ),

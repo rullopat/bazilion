@@ -17,8 +17,13 @@ releases** on that card switches this off (the `BAZILION_UPDATE_CHECK` setting);
 1. After you confirm, it waits for the turns that are running to finish, for the pictures,
    videos and sounds being made (the provider bills them whether or not they are saved), and for what a
    helper or a background job that just ended has to tell its Agent; **Do not update**, or
-   `bazilion update --cancel`, gives it up meanwhile. Background jobs still running are stopped
-   and their Agents told, as at any restart.
+   `bazilion update --cancel`, gives it up meanwhile. It does not wait for a turn that only
+   waits for you (a command to allow, a question): what it asked is kept, and the turn goes on
+   with your answer after the update. It does wait when a helper or a job has something to tell
+   an Agent that such a turn holds, since that is told only once the turn has ended: answer it,
+   or stop it. Nor does it wait for a summary being made
+   [ahead of time](conversations.md#summaries-ahead-of-time). Background jobs still running are
+   stopped and their Agents told, as at any restart.
 2. Bazilion stops, and npm installs the release beside the one that was running; then the two
    change places. A release that cannot be downloaded changes nothing, and **Update now** can
    be tried again.
@@ -92,6 +97,34 @@ you had typed and not sent is kept across the reload. When the tab needs a part 
 had not loaded yet (the Connections map, a dialog), that part is gone from the new release, so it
 reloads itself once. **Retry**, on a page that could not load while Bazilion restarted, reloads
 the whole page, so it shows the release that answers.
+
+## What a stop does to running work
+
+An update waits for the turns that run, and cuts short only one that waits for you. A restart
+of the service, the installer run again or a power cut wait for nothing. Since 0.104.0 that
+costs little:
+
+- **A turn that was running** goes on by itself when Bazilion has started again: a chat's, a
+  follow-up's, a Telegram message's, a schedule's run, and one an Agent's own background work
+  started. The Agent is told that Bazilion was stopped and has started again, that the step it
+  was at did not finish, and to check what it left before carrying on; the conversation shows
+  that as an update. A page that shows the conversation follows it again.
+- **What waited for you** (a command or a tool to allow, a question, something to do, a
+  secret) is kept and waits again ([questions](questions.md#through-a-restart)).
+- A turn that already went on once and is cut again before one of its own steps ended is not
+  taken up a second time, since it may be what stops Bazilion; nor is one cut at the very step
+  (the same tool, called the same way) that it was at when it was cut before. Its follow-up or
+  schedule run then fails as interrupted, as one that a stop cut short did before 0.104.0. One
+  that waits for you is kept all the same: it does nothing until you answer.
+- A turn cut before its message was saved in the conversation (in its first moments, while a
+  model was being loaded or files were read) is not gone on with: there is nothing yet to go on
+  from, and its follow-up or schedule run fails as interrupted.
+- While Bazilion stops, nothing that waits for you can be answered: an answer given in those
+  seconds is refused, and what was asked waits again after the start.
+- A helper ends with the stop, and so does a summary being made ahead of time, which no update
+  waits for; a teammate's message that was being read is given to its Agent again.
+
+How it works is in the [agent engine](agent-engine.md#what-a-start-goes-on-with).
 
 ## The database
 
@@ -179,6 +212,12 @@ longer read, and a command or script that names a model as `multi-gufo:<model>` 
 provider that is not there. A home that searches memory by meaning on this server embeds its
 notes and messages once more, since a vector is kept by the model that made it, as the settings
 name it.
+
+0.104.0 writes down the turns that run and what Agents asked you (two tables, `running_turns`
+and `waiting_asks`), so that a start goes on with a turn a stop cut short and nothing that waits
+for you is lost ([what a stop does to running work](#what-a-stop-does-to-running-work)). Both
+start empty, and there is nothing to do by hand: a turn that was running, and a card that
+waited, when the release before it stopped ended with that release, as they always had.
 
 Copies in `upgrades/` stay until you delete them. Backups leave them out, and
 `bazilion uninstall` deletes them with the rest of the home.

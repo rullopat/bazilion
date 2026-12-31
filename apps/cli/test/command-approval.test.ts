@@ -26,7 +26,6 @@ function pendingApproval(overrides: Partial<CommandApproval> = {}): CommandAppro
     ],
     status: 'pending',
     createdAt: Date.now(),
-    expiresAt: Date.now() + 60_000,
     ...overrides,
   }
 }
@@ -216,7 +215,7 @@ describe('bazilion approval allow and deny', () => {
     )
     expect(() => approvalNamed(waiting, '3f2a')).toThrow('3f2a begins 2 waiting approvals')
     expect(() => approvalNamed(waiting, 'ffff')).toThrow(
-      'No approval ffff is waiting: it was decided elsewhere, or it expired',
+      'No approval ffff is waiting: it was decided elsewhere, or its turn was stopped',
     )
     expect(() => approvalNamed(waiting, '  ')).toThrow('Name an approval')
   })

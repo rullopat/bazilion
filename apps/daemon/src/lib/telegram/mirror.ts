@@ -446,6 +446,7 @@ function renderFrame(frame: ChatFrame, mode: TelegramMirrorMode): string | null 
     case 'agent_question':
     case 'tool_progress':
     case 'user_message':
+    case 'told':
     case 'assistant_delta':
       return null
   }

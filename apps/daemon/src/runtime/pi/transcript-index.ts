@@ -17,6 +17,7 @@ import {
   type FileEntry,
   type SessionEntry,
 } from '@earendil-works/pi-coding-agent'
+import { growthWith, noGrowth, type TurnGrowth } from './compaction.ts'
 import { isShownMessage, writtenTime } from './events.ts'
 import { branchOf, conversationHistory, earlierParts, partsNotGiven } from './history.ts'
 import {
@@ -51,6 +52,8 @@ interface TranscriptIndex {
   compactions: CompactionMark[]
   /** What the model last reported reading since the latest compaction (`contextUse`). */
   tokens: number | null
+  /** How its turns filled the window since then (`turnGrowth`). */
+  growth: TurnGrowth
 }
 
 /**
@@ -217,6 +220,18 @@ export function readIndexedTranscript(directory: string, id: string): FileEntry[
   return entries
 }
 
+/**
+ * How the conversation's turns filled the window since its latest compaction, reading only what
+ * was appended since its last read. Throws when the transcript cannot be read.
+ */
+export function readTurnGrowth(directory: string, id: string): TurnGrowth {
+  // The index kept is the one its page reads again and again: a turn that ended in another
+  // conversation of the Agent reads that one apart, once, and leaves the page's where it is.
+  const kept = indexes.get(directory)
+  if (kept && kept.id !== id) return { ...build(directory, id).index.growth }
+  return { ...currentIndex(directory, id).growth }
+}
+
 /** The conversation's index, brought up to date with what was appended since it was read. */
 function currentIndex(directory: string, id: string): TranscriptIndex {
   return upToDate(directory, id).index
@@ -285,6 +300,7 @@ function build(directory: string, id: string): { index: TranscriptIndex; entries
     messages: 0,
     compactions: [],
     tokens: null,
+    growth: noGrowth(),
   }
   for (const entry of branchOf(entries)) take(index, entry, ends.get(entry.id) ?? size)
   return { index, entries }
@@ -293,6 +309,7 @@ function build(directory: string, id: string): { index: TranscriptIndex; entries
 /** One more entry of the branch, as `conversationHistory` and `contextUse` count them. */
 function take(index: TranscriptIndex, entry: SessionEntry, end: number): void {
   index.positions.set(entry.id, index.messages)
+  growthWith(index.growth, entry)
   if (entry.type === 'message' && entry.message.role !== 'system') {
     index.messages++
     const message = entry.message

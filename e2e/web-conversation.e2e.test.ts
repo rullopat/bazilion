@@ -401,14 +401,17 @@ test('a follow-up queued in the chat waits for a command to be allowed on the op
   }
 })
 
-test('what a turn elsewhere adds shows at once, marked, with its progress card and drawing', async () => {
+test('what a turn elsewhere adds shows at once, its message marked, with its progress card and drawing', async () => {
   const session = await open()
   await session.go(`/?agent=${ids.sage}`, 1500)
   const log = session.page.getByRole('log', { name: /Conversation with/ })
-  // As a turn started from the terminal does: nothing to click to see it.
+  // As a turn started from the terminal does: nothing to click to see it. The message written
+  // there is marked for a moment, and the turn is followed from there on (BAZ-160).
   void instance.chat(ids.sage, 'Please track the launch checklist for me.').catch(() => {})
+  await pw(
+    session.page.locator('.arrived-message', { hasText: 'Please track the launch checklist' }),
+  ).toBeAttached({ timeout: 10_000 })
   await pw(log).toContainText('The checklist is two-thirds done.', { timeout: 10_000 })
-  await pw(session.page.locator('.arrived-message').first()).toBeAttached({ timeout: 5_000 })
   await pw(session.page.getByRole('button', { name: 'Show it' })).toHaveCount(0)
   // One card for the task, and the drawing as a picture, which runs nothing.
   const card = log.getByRole('region', { name: 'Progress: Launch checklist' })

@@ -11,7 +11,7 @@ import { createClient } from '../client.ts'
 import { agentArg, apiPath, askFirst, printRows, teamArg, yesFlag } from '../command-helpers.ts'
 import { UsageError } from '../errors.ts'
 import { browserCommand } from './agent-browser.ts'
-import { chatCommand } from './agent-chat.ts'
+import { chatCommand, tellCommand, watchCommand } from './agent-chat.ts'
 import { contextCommands } from './agent-context.ts'
 import { agentCardCommand, agentFileCommand } from './agent-file.ts'
 import { agentHelpersCommand } from './agent-helpers.ts'
@@ -245,6 +245,8 @@ export const agentCommand = defineCommand({
     unarchive: unarchiveCmd,
     rm: rmCmd,
     chat: chatCommand,
+    tell: tellCommand,
+    watch: watchCommand,
     ...contextCommands,
     cancel: cancelCmd,
     file: agentFileCommand,

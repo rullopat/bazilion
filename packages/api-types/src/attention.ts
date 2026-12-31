@@ -31,8 +31,6 @@ export interface AttentionItem {
   href: string
   acknowledgeable: boolean
   acknowledgedAt: number | null
-  /** When a waiting item stops waiting: the question expires or the command is refused. */
-  expiresAt?: number
   /**
    * How many of the failed turns it stands for Try again gives once more
    * (`POST /api/attention/:key/retry`): a request between Agents, a follow-up, a schedule's run.

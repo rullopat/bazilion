@@ -29,8 +29,9 @@ import {
 } from '@bazilion/api-types'
 import { DomainError } from '../core/errors.ts'
 import { findFieldByEnvVar, openConfig } from '../core/index.ts'
-import { activeTurnCount } from './agent-cancel.ts'
+import { activeTurnCount, yieldingHoldCount } from './agent-cancel.ts'
 import { getCtx } from './ctx.ts'
+import { turnsWaitingForOwner } from './cut-turns.ts'
 import { writeFileDurably } from './durable-file.ts'
 import { runningHelpersTotal } from './helpers.ts'
 import { runningJobsTotal } from './jobs.ts'
@@ -101,10 +102,18 @@ function registry(): string {
 
 /**
  * The turns an update waits for: those that run, helpers, and the wakes that are about to
- * become a turn (what a helper or a job has to tell its Agent).
+ * become a turn (what a helper or a job has to tell its Agent). Not a turn that only waits for
+ * the owner: what it asked is kept, and its answer goes on with the turn after the update
+ * (lib/cut-turns.ts), so the owner need not answer first, and an update never waits for them.
+ * Nor work that holds an Agent and that nobody asked for (a summary made ahead of time): the
+ * stop gives it up.
  */
 function turnsToWaitFor(): number {
-  return activeTurnCount() + runningHelpersTotal() + wakesDue()
+  return (
+    Math.max(0, activeTurnCount() - turnsWaitingForOwner() - yieldingHoldCount()) +
+    runningHelpersTotal() +
+    wakesDue()
+  )
 }
 
 /** Whether the update still waits: for turns, or for pictures, videos and sounds being made. */

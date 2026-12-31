@@ -239,7 +239,7 @@ test('an Agent without a topic, or Telegram off, gets no prompt', async () => {
   expect(sendMessage).not.toHaveBeenCalled()
 })
 
-test('a prompt whose command expires says so', async () => {
+test('a prompt whose turn ends before an answer says so', async () => {
   const { approval, settled } = begin()
   expect(await sendApprovalPrompt(approval)).toBe(true)
   turn.abort()

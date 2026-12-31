@@ -521,7 +521,7 @@ export async function createPiModel(
 export async function createPiModels(
   spec: PiModelSpec,
   fallback?: PiModelSpec,
-  options: { window?: 'needed' | 'not needed' } = {},
+  options: { window?: 'needed' | 'not needed'; load?: boolean } = {},
 ): Promise<{
   runtime: ModelRuntime
   model: Model<Api>
@@ -542,8 +542,11 @@ export async function createPiModels(
   // A local server's models, by provider: registering one again replaces its list.
   const local = new Map<string, Model<Api>[]>()
   // The turn's model is loaded for its window if its server has not loaded it, as the turn's first
-  // request would have it; a fallback, which may never be asked, is not.
-  const model = await resolveModel(runtime, spec, needsWindow, local, { load: needsWindow })
+  // request would have it; a fallback, which may never be asked, is not. Nor is the model of work
+  // nobody waits for (`load: false`): it is read as its server has it.
+  const model = await resolveModel(runtime, spec, needsWindow, local, {
+    load: needsWindow && options.load !== false,
+  })
   if (!fallback) return { runtime, model }
   try {
     return { runtime, model, fallback: await resolveModel(runtime, fallback, true, local) }

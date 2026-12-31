@@ -300,9 +300,20 @@ test('a turn whose last reply failed says the last thing that went wrong', async
 })
 
 test('a turn the owner stopped tells nobody', async () => {
-  worker([{ kind: 'event', event: { type: 'assistant_delta', delta: 'Working' } }, done('Half')])
+  // A worker that was told to stop says so with its last frame.
+  worker([
+    { kind: 'event', event: { type: 'assistant_delta', delta: 'Working' } },
+    { ...done('Half'), stopped: true } as ChatFrame,
+  ])
   await run(http, (controller) => controller.abort())
   expect(ended).toEqual([])
+})
+
+test('a turn that had said its last word when Stop reached it ended as any other', async () => {
+  // The stop came too late for the worker: its reply was whole, and its owner is told of it.
+  worker([{ kind: 'event', event: { type: 'assistant_delta', delta: 'Working' } }, done('Whole')])
+  await run(http, (controller) => controller.abort())
+  expect(ended.map((end) => end.reply)).toEqual(['Whole'])
 })
 
 test('a turn nobody read to its end tells nobody', async () => {

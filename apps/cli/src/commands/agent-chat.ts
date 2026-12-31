@@ -12,11 +12,12 @@ import {
   picturesUnreadLine,
   type ResolvedAgent,
   type SessionEvent,
+  type TellRequest,
 } from '@bazilion/api-types'
 import { defineCommand } from 'citty'
 import { approvalLines } from '../approval-lines.ts'
 import { type BazilionClient, createClient } from '../client.ts'
-import { agentArg, apiPath, loadAttachments, terminalSafe } from '../command-helpers.ts'
+import { agentArg, apiPath, loadAttachments, printJson, terminalSafe } from '../command-helpers.ts'
 import { exitCodeForError, printError } from '../errors.ts'
 import { promptForQuestion, type QuestionPrompt } from '../question-prompt.ts'
 import { saveNewFile } from '../save-file.ts'
@@ -295,7 +296,9 @@ async function streamTurn(
       const item = event.question
       if (!prompts.question || item.agentId !== agentId || askedQuestions.has(item.id)) continue
       askedQuestions.add(item.id)
-      const answer = await promptForQuestion(item, prompts.question)
+      const answer = await promptForQuestion(item, prompts.question, async () =>
+        (await client.questions(agentId).list()).questions.some((open) => open.id === item.id),
+      )
       if (!answer) continue
       await client
         .questions(agentId)
@@ -308,13 +311,131 @@ async function streamTurn(
     } else if (event.type === 'file') {
       closeDeltaLine(state)
       await saveDeliveredFile(client, event)
-    } else if (event.type !== 'user_message') {
+    } else if (event.type === 'user_message') {
+      // The turn's own message is the one just typed; one told to it meanwhile came from elsewhere.
+      if (event.told) printTold(event, state)
+    } else if (event.type !== 'told') {
       printEvent(event, state)
       // A turn that failed or was cancelled exits non-zero, so a script can tell it apart.
       if (event.type === 'error') process.exitCode = 1
     }
   }
 }
+
+/** A message the working Agent was told, once it has it. */
+function printTold(
+  event: Extract<SessionEvent, { type: 'user_message' }>,
+  state: PrintState,
+): void {
+  closeDeltaLine(state)
+  const text = event.message?.content ?? event.text
+  console.log(`  [told: ${terminalSafe(text, true)}]`)
+}
+
+export const tellCommand = defineCommand({
+  meta: {
+    name: 'tell',
+    description:
+      'Tell a working Agent something now: it reads it after its current step. Without a running turn the message waits as a follow-up',
+  },
+  args: {
+    id: agentArg,
+    message: { type: 'string', description: 'What to tell it' },
+    image: { type: 'string', description: 'Attach an image (repeatable)' },
+    file: { type: 'string', description: 'Attach a file (repeatable)' },
+    conversation: {
+      type: 'string',
+      description: 'The conversation whose turn is told; the selected one without it',
+    },
+    json: { type: 'boolean', description: 'Print the answer as JSON' },
+  },
+  async run({ args, rawArgs }) {
+    const body: TellRequest = {
+      message: args.message ?? '',
+      attachments: loadAttachments(rawArgs),
+      ...(args.conversation ? { conversationId: args.conversation } : {}),
+    }
+    const answer = await createClient().tell(args.id, body)
+    if (args.json) return printJson(answer)
+    console.log(
+      answer.told
+        ? 'told: the Agent reads it after its current step'
+        : `no turn took it: queued as follow-up ${answer.queued.id}`,
+    )
+  },
+})
+
+export const watchCommand = defineCommand({
+  meta: {
+    name: 'watch',
+    description: "Follow the Agent's running turn as it goes on, to its end",
+  },
+  args: {
+    id: agentArg,
+    conversation: {
+      type: 'string',
+      description: 'The conversation whose turn to follow; the selected one without it',
+    },
+  },
+  async run({ args }) {
+    const client = createClient()
+    const resolved = await client.get<ResolvedAgent>(apiPath('agents', args.id))
+    const frames = await client.turn(
+      resolved.agent.id,
+      args.conversation ? { conversationId: args.conversation } : {},
+    )
+    if (!frames) {
+      console.log(`${resolved.agent.name} is not working in this conversation`)
+      return
+    }
+    const state: PrintState = { inDeltaStream: false, progress: new Map() }
+    /** What a reader that only watches is shown of an event. */
+    const print = (event: SessionEvent): void => {
+      if (event.type === 'user_message') {
+        if (event.told) printTold(event, state)
+        else {
+          closeDeltaLine(state)
+          console.log(`> ${terminalSafe(event.message?.content ?? event.text, true)}`)
+        }
+      } else if (event.type === 'told') {
+        closeDeltaLine(state)
+        console.log(
+          `  [told, waiting for the current step: ${terminalSafe(event.message.content, true)}]`,
+        )
+      } else if (event.type === 'command_approval') {
+        closeDeltaLine(state)
+        const approval = event.approval
+        if (approval.status === 'pending') {
+          for (const line of approvalLines(approval)) console.log(`  ${line}`)
+          console.log(`  [waiting for you: bazilion approval allow|deny ${approval.id}]`)
+        } else {
+          const outcome = approvalOutcome(approval)
+          if (outcome) console.log(`  [${outcome}]`)
+        }
+      } else if (event.type === 'agent_question') {
+        closeDeltaLine(state)
+        console.log(`  [asks you: bazilion question list ${resolved.agent.id}]`)
+      } else if (event.type === 'file') {
+        closeDeltaLine(state)
+        console.log(
+          `  [file delivered: ${terminalSafe(event.name, true)} (bazilion result download ${event.result.resultId})]`,
+        )
+      } else printEvent(event, state)
+    }
+    for await (const frame of frames) {
+      if (frame.kind === 'joined') {
+        console.log(
+          `${resolved.agent.name} has been working since ${new Date(frame.turn.startedAt).toLocaleTimeString()}`,
+        )
+        for (const event of frame.live) print(event)
+      } else if (frame.kind === 'fatal') {
+        closeDeltaLine(state)
+        throw new Error(frame.error)
+      } else if (frame.kind === 'event') print(frame.event)
+    }
+    closeDeltaLine(state)
+  },
+})
 
 export const chatCommand = defineCommand({
   meta: {

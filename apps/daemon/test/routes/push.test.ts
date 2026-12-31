@@ -324,12 +324,9 @@ test('an Agent that starts waiting is announced once, not while someone is looki
       tag: `agent_question:${asked.question.id}`,
       url: '/?agent=ada',
     })
-    // It is kept for a device that is off no longer than the question waits.
-    const ttl = Number(pushed.headers.get('ttl'))
-    expect(ttl).toBeGreaterThan(0)
-    expect(ttl).toBeLessThanOrEqual(
-      Math.ceil(((asked.question.expiresAt ?? 0) - asked.question.createdAt) / 1000),
-    )
+    // It is kept for a device that is off as long as any other notification: the question waits
+    // until it is answered.
+    expect(Number(pushed.headers.get('ttl'))).toBe(24 * 60 * 60)
 
     // Another change while it still waits says nothing again.
     const { signalLiveChange } = await import('../../src/lib/live-signal.ts')

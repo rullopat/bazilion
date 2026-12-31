@@ -61,7 +61,10 @@ Teams have no pages of their own: what used to be the Agent and Team pages is he
   shows what the Agent reads in place of the rest). What came before is one line for each time
   it happened: **Earlier messages**, from when to when, and how many. **Show them** reads them
   then and puts them under that line; **Hide them** takes them away again. The Agent can still
-  search and reread them ([conversations](conversations.md)). Beside the message box,
+  search and reread them ([conversations](conversations.md)). While the Agent works on the
+  conversation, **Send** is **Tell now**: the Agent reads what you send after the step it is
+  at, and **Queue follow-up** beside it keeps the message for after the turn
+  ([follow-up queue](follow-up-queue.md#tell-a-working-agent-now)). Beside the message box,
   before **Send**, a meter says how full the model's window is (`41k / 272k`, amber past 80%;
   just the window until the first reply after a summary); its figures are never cut: on a phone
   the meter and **Send** go under the box.
@@ -133,9 +136,12 @@ stream and shares it with the others. While it cannot connect (an older proxy, a
 restarting) the pages ask every few seconds instead, and the stream is tried again.
 
 What another source adds to the open conversation (a teammate's message, Telegram, a schedule, a
-follow-up, the terminal, another tab) shows at once, also while that turn still runs, and is
-marked for a few seconds. A command or tool such a turn wants approved shows its card here as
-it asks, and the card goes once it is answered elsewhere or runs out. If you were at the end you
+follow-up, the terminal, another tab) shows at once, and is marked for a few seconds. A turn
+that another source started there is followed while it runs, the reply as it is written and
+each step as it happens, as on the page that started it
+([conversations](conversations.md#a-reply-in-progress-on-every-device)). A command or tool such
+a turn wants approved shows its card here as it asks, and the card goes once it is answered
+elsewhere or its turn is stopped. If you were at the end you
 follow it; if you had scrolled up you stay where you are. Nothing you are writing changes: the draft
 and its attachments stay, and an open **Edit** holds what arrives until you send or cancel it;
 sending it then replaces nothing, the new messages show, and your text stays in the field.
