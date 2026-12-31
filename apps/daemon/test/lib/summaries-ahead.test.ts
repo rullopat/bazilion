@@ -55,7 +55,7 @@ let heldBack: boolean
 /** The request has its answer already and hears no stop. */
 let deaf: boolean
 
-const mocks = vi.hoisted(() => ({ session: vi.fn(), server: vi.fn() }))
+const mocks = vi.hoisted(() => ({ session: vi.fn(), server: vi.fn(), swapLoaded: vi.fn() }))
 vi.mock('../../src/lib/ctx.ts', () => ({
   getCtx: () => ({ db: env.db, paths: env.paths, authToken: 'test' }),
 }))
@@ -69,6 +69,10 @@ vi.mock('../../src/runtime/index.ts', async (original) => ({
   localServerModel: mocks.server,
   turnContextWindow: () => WINDOW,
 }))
+vi.mock('../../src/lib/llama-swap.ts', async (original) => ({
+  ...(await original<typeof import('../../src/lib/llama-swap.ts')>()),
+  answersLoaded: mocks.swapLoaded,
+}))
 
 beforeEach(() => {
   env = makeTestEnv()
@@ -77,8 +81,10 @@ beforeEach(() => {
   deaf = false
   createProfile(env.db, env.paths, { id: 'hosted', defaultModel: 'anthropic:claude-sonnet-5-5' })
   createProfile(env.db, env.paths, { id: 'own', defaultModel: 'lmstudio:test' })
+  createProfile(env.db, env.paths, { id: 'swap', defaultModel: 'llama-swap:at-least-small' })
   // The owner's server has the model loaded, as after the turn that used it.
   mocks.server.mockReset().mockResolvedValue({ window: WINDOW })
+  mocks.swapLoaded.mockReset().mockResolvedValue(true)
   // Pi's compaction, as far as this module sees it: a compaction entry on the copy it was given.
   mocks.session.mockReset().mockImplementation(async (options: CreateBazilionSessionOptions) => {
     const copy = SessionManager.inMemory(options.agent.team.path, undefined, options.copy)
@@ -155,7 +161,7 @@ function lastOwn(branch: SessionEntry[]): string {
 }
 
 /** An Agent with a conversation of two turns, the second of which nearly filled the window. */
-function agentNearItsWindow(profileId: 'hosted' | 'own') {
+function agentNearItsWindow(profileId: 'hosted' | 'own' | 'swap') {
   const agentId = spawnAgent(env.db, env.paths, { profileId, teamId: env.teamId }).id
   const agent = resolveAgent(env.db, env.paths, agentId)
   const conversation = seedRegisteredConversation(env.db, env.paths, agentId)
@@ -353,6 +359,37 @@ test('one summary at a time is written on the owner’s own server, and none whe
   await vi.waitFor(() => expect(isActiveAgent(second.agentId)).toBe(false))
   expect(mocks.session).toHaveBeenCalledOnce()
   expect(compactions(second.open())).toEqual([])
+})
+
+test('llama-swap states a window loaded or not, so it is asked which models run: no summary where the name would be loaded first', async () => {
+  const { agentId, conversation, open } = agentNearItsWindow('swap')
+  // The server has put every model of the name away since the turn: nothing is asked of it.
+  mocks.swapLoaded.mockResolvedValue(false)
+  turnEndedIn(agentId, conversation.id)
+  expect(isActiveAgent(agentId)).toBe(true)
+  await vi.waitFor(() => expect(isActiveAgent(agentId)).toBe(false))
+  expect(mocks.swapLoaded).toHaveBeenCalledWith('at-least-small', expect.anything(), {
+    signal: expect.any(AbortSignal),
+  })
+  expect(mocks.session).not.toHaveBeenCalled()
+  expect(compactions(open())).toEqual([])
+
+  // One of them is loaded, as after the turn that used it: the summary is written.
+  mocks.swapLoaded.mockResolvedValue(true)
+  turnEndedIn(agentId, conversation.id)
+  await vi.waitFor(() => expect(asked).toHaveLength(1))
+  asked[0]?.answer()
+  await settled()
+  expect(compactions(open())).toHaveLength(1)
+
+  // Another server of the owner's says it with the model's window, and is not asked this way.
+  mocks.swapLoaded.mockClear()
+  const other = agentNearItsWindow('own')
+  turnEndedIn(other.agentId, other.conversation.id)
+  await vi.waitFor(() => expect(asked).toHaveLength(2))
+  expect(mocks.swapLoaded).not.toHaveBeenCalled()
+  asked[1]?.answer()
+  await settled()
 })
 
 test('nothing is made for a conversation far from its window, for a model that reports no counts, or with the setting off', async () => {

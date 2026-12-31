@@ -177,26 +177,25 @@ Paths in this section are relative to `apps/daemon/`.
   nothing is answered then. How a turn was ended is said once, when it has unwound
   (`PreparedAgentTurn.halted`, `haltOf`): whoever settles its work asks that, not the clock.
 - A long conversation's summary is made ahead of time (`src/lib/summaries-ahead.ts`; the
-  `BAZILION_SUMMARIES_AHEAD` setting, on unless switched off): right after a turn of an Agent's
-  own that ran to its end, when one more as long as the longest since the latest compaction
-  would get to where Pi compacts (`nearsCompaction` in `src/runtime/pi/compaction.ts`, from the
-  token counts the conversation's index keeps: a model that reports none gets no summary
-  ahead) and nothing is about to start a turn of the Agent. The module holds the Agent for it
-  as a turn does, as work that gives way (`YieldingHold` in `src/lib/agent-cancel.ts`): a turn
-  finds the Agent busy and waits; Stop ends the summary; a change of the owner's
-  (`runAgentLifecycleMutation`) takes the hold and ends it; an update does not wait for it.
-  Pi's own `compact()` writes it on a copy of the conversation held in memory (`copy` in
-  `createBazilionSession`), which touches no file, makes no folder and loads no model. It is
-  appended to the real file in one synchronous step, only while the module still holds the
-  Agent (`ownsActiveAgent`), and only when the file's latest compaction is still the one the
-  summary was made after and the entry it keeps from is still in the branch. Keep these: a
-  summary never writes a conversation anything else may be writing, and what was given up
-  writes nothing. Which providers' models are at work is said where the work starts
-  (`modelWorkStarts` in `src/lib/model-work.ts`: a turn or helper, its fallback once that takes
-  over, a compaction): a provider with `local` starts a summary only while nothing else is at
-  work on it and its server has the model loaded, and work that starts there ends it. A
-  summary that was ended is never started again by itself: the conversation's next turn asks.
-  Nothing of it is kept in the home.
+  `BAZILION_SUMMARIES_AHEAD` setting, on unless switched off): right after a turn of an Agent's own
+  that ran to its end, when one more as long as the longest since the latest compaction would get to
+  where Pi compacts (`nearsCompaction` in `src/runtime/pi/compaction.ts`, from the token counts the
+  conversation's index keeps: a model that reports none gets no summary ahead) and nothing is about
+  to start a turn of the Agent. The module holds the Agent for it as a turn does, as work that gives
+  way (`YieldingHold` in `src/lib/agent-cancel.ts`): a turn finds the Agent busy and waits; Stop
+  ends the summary; a change of the owner's (`runAgentLifecycleMutation`) takes the hold and ends
+  it; an update does not wait for it. Pi's own `compact()` writes it on a copy of the conversation
+  held in memory (`copy` in `createBazilionSession`), which touches no file, makes no folder and
+  loads no model. It is appended to the real file in one synchronous step, only while the module
+  still holds the Agent (`ownsActiveAgent`), and only when the file's latest compaction is still the
+  one the summary was made after and the entry it keeps from is still in the branch. Keep these: a
+  summary never writes a conversation anything else may be writing, and what was given up writes
+  nothing. Which providers' models are at work is said where the work starts (`modelWorkStarts` in
+  `src/lib/model-work.ts`: a turn or helper, its fallback once that takes over, a compaction): a
+  provider with `local` starts a summary only while nothing else is at work on it and its server has
+  the model loaded (llama-swap, whose list states a window loaded or not, is asked which models run:
+  `answersLoaded`), and work that starts there ends it. A summary that was ended is never started
+  again by itself: the conversation's next turn asks. Nothing of it is kept in the home.
 - Only the daemon imports daemon code at runtime. Exceptions: the CLI's offline commands
   (`backup restore`, `uninstall`), its updater and client, which read `daemon.pid` and
   `daemon.port` (`src/lib/daemon-liveness.ts`), its handling of the processes it starts and the

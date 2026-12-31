@@ -25,6 +25,7 @@ import { join } from 'node:path'
 import { SUMMARIES_AHEAD_SETTING } from '@bazilion/api-types'
 import type { Usage } from '@earendil-works/pi-ai'
 import { mergeSecretsIntoEnv, resolveAgent } from '../core/index.ts'
+import { LLAMA_SWAP } from '../core/llama-swap.ts'
 import { findProvider, parseModelString, piProviderName } from '../core/providers.ts'
 import * as messageRepo from '../core/repos/messages.ts'
 import * as triggerDispatchRepo from '../core/repos/triggerDispatches.ts'
@@ -52,6 +53,7 @@ import { assertProviderReady, resolveAgentApiKey } from './api-key.ts'
 import { resolveConversationTarget } from './conversation-target.ts'
 import { getCtx } from './ctx.ts'
 import { onLiveChange, signalLiveChange } from './live-signal.ts'
+import { answersLoaded } from './llama-swap.ts'
 import { conversationChanged } from './memory/conversations.ts'
 import { teamMemory } from './memory/service.ts'
 import { createDbMessagingHost } from './messaging-host.ts'
@@ -246,6 +248,10 @@ async function summarize(wanted: Wanted, signal: AbortSignal): Promise<Made | nu
     const { modelId } = parseModelString(wanted.model)
     const said = await localServerModel(wanted.provider, modelId, env, { fresh: true })
     if (signal.aborted || said.window === 'not loaded') return null
+    // llama-swap states a model's window loaded or not: which models run is asked of it apart.
+    if (wanted.provider === LLAMA_SWAP && !(await answersLoaded(modelId, env, { signal })))
+      return null
+    if (signal.aborted) return null
   }
   const key = await resolveAgentApiKey(db, authToken, agent, signal)
   // Given up while it waited: its Agent may be gone, and nothing is made for one that is.

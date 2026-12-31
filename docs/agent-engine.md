@@ -522,7 +522,9 @@ These run in the daemon, not in a worker.
   Which providers' models are at work is kept by `lib/model-work.ts` (a turn's own model, its
   fallback once that takes over, a helper's, a compaction's): a provider with `local` starts a
   summary only while nothing else is at work on it and its server has the model loaded, and
-  work that starts there ends it. A summary that was ended is not started again: the
+  work that starts there ends it. llama-swap states a model's window loaded or not, so it is
+  asked which models run (`answersLoaded` in `lib/llama-swap.ts`): the model the name is, or,
+  for a selector, one of those it stands for. A summary that was ended is not started again: the
   conversation's next turn asks. Nothing of it is stored. Never after a turn that failed, was
   stopped or ended on its fallback model, for a model that reports no token counts, nor for a
   helper's conversation.

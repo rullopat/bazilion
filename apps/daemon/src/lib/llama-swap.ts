@@ -64,14 +64,13 @@ export function routeOf(server: SwapServer, path: string): string {
 }
 
 /**
- * Whether llama-swap has the model loaded and ready (`GET /running`); undefined when it does not
- * say, so a caller says nothing rather than something wrong.
+ * The models llama-swap has loaded and ready (`GET /running`), by their ids; undefined when it
+ * does not say, so a caller says nothing rather than something wrong.
  */
-export async function swapLoaded(
+async function swapReady(
   server: SwapServer,
-  modelId: string,
   options: { fetch?: Fetch; signal?: AbortSignal } = {},
-): Promise<boolean | undefined> {
+): Promise<Set<string> | undefined> {
   try {
     const response = await (options.fetch ?? fetch)(`${server.root}/running`, {
       headers: { ...server.headers, accept: 'application/json' },
@@ -80,10 +79,47 @@ export async function swapLoaded(
     if (!response.ok) return undefined
     const body = (await response.json()) as { running?: { model?: unknown; state?: unknown }[] }
     if (!Array.isArray(body?.running)) return undefined
-    return body.running.some((entry) => entry?.model === modelId && entry.state === 'ready')
+    return new Set(
+      body.running.flatMap((entry) =>
+        typeof entry?.model === 'string' && entry.state === 'ready' ? [entry.model] : [],
+      ),
+    )
   } catch {
     return undefined
   }
+}
+
+/** Whether llama-swap has the model loaded and ready; undefined when it does not say. */
+export async function swapLoaded(
+  server: SwapServer,
+  modelId: string,
+  options: { fetch?: Fetch; signal?: AbortSignal } = {},
+): Promise<boolean | undefined> {
+  return (await swapReady(server, options))?.has(modelId)
+}
+
+/**
+ * Whether llama-swap would answer a request for `name` with a model it has loaded and ready, so
+ * that the request loads nothing and puts nothing away: the model the name is, by its id or an
+ * alias, or, for a selector, one of the chat models it stands for, since the server prefers one
+ * that is loaded. Its listing states a model's window loaded or not, so nothing else says this.
+ * False when the server does not say: nothing is loaded on a guess.
+ */
+export async function answersLoaded(
+  name: string,
+  env: Readonly<Record<string, string | undefined>>,
+  options: { fetch?: Fetch; signal?: AbortSignal } = {},
+): Promise<boolean> {
+  const server = swapServer(env)
+  const [listed, ready] = await Promise.all([
+    swapListing(server, options).catch(() => undefined),
+    swapReady(server, options),
+  ])
+  if (!listed || !ready) return false
+  const model = findListed(listed, name)
+  // A name the server does not list is asked for as it is.
+  const ids = model?.selector ? (model.oneOf ?? []) : [model?.id ?? name]
+  return ids.some((id) => ready.has(id))
 }
 
 /** How often a job is asked about: a look costs the server nothing. */
