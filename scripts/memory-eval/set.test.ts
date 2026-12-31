@@ -2,10 +2,12 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, describe, expect, test } from 'vitest'
+import { evalAgents, SAID_QUESTIONS, type SaidQuestion, saidKey } from './conversations.ts'
 import { open } from './engines.ts'
 import { generatedNotes, HAPPENED, LOGGED, logOf, reportOf } from './generated.ts'
 import { KINDS, QUESTIONS, type Question } from './questions.ts'
-import { median, place, report, summarize, whereOf } from './score.ts'
+import { recalled } from './recalled.ts'
+import { median, place, report, saidPlace, saidReport, summarize, whereOf } from './score.ts'
 import { evalTeams, writeTeams } from './set.ts'
 
 const question = (notes: string[], kind: Question['kind'] = 'same words'): Question => ({
@@ -85,7 +87,116 @@ describe('the evaluation set', () => {
   })
 })
 
+describe('the conversations of the evaluation', () => {
+  const agents = evalAgents()
+  const talks = new Map(
+    agents.flatMap((agent) =>
+      agent.conversations.map((talk) => [talk.id, { agent: agent.id, talk }] as const),
+    ),
+  )
+
+  test('an Agent for each Team, each with the conversations asked about among its ordinary days', () => {
+    expect(agents.map((agent) => agent.team).sort()).toEqual(evalTeams().map((team) => team.id))
+    expect(new Set(agents.map((agent) => agent.id)).size).toBe(agents.length)
+    expect(talks.size).toBe(agents.reduce((sum, agent) => sum + agent.conversations.length, 0))
+    for (const { talk } of talks.values()) {
+      // Numbered as `recall` numbers them, the owner and the Agent by turns.
+      expect(talk.messages.map((message) => message.number)).toEqual(
+        talk.messages.map((_, at) => at + 1),
+      )
+      expect(
+        talk.messages.every((message, at) => message.role === (at % 2 ? 'assistant' : 'user')),
+      ).toBe(true)
+      expect(talk.messages.length).toBeGreaterThanOrEqual(16)
+    }
+    // Most of what an Agent's index holds is not what a question is about.
+    const asked = new Set(SAID_QUESTIONS.map((each) => each.conversation))
+    for (const agent of agents) {
+      const about = agent.conversations.filter((talk) => asked.has(talk.id))
+      const count = (some: typeof about) =>
+        some.reduce((sum, talk) => sum + talk.messages.length, 0)
+      expect(about.length).toBeGreaterThanOrEqual(3)
+      expect(count([...agent.conversations])).toBeGreaterThan(5 * count(about))
+    }
+  })
+
+  test('the ordinary days say nothing a question asks for, and are the same every time', () => {
+    const asked = new Set(SAID_QUESTIONS.map((each) => each.conversation))
+    const written = [...talks.values()].filter(({ talk }) => asked.has(talk.id))
+    const ordinary = [...talks.values()].filter(({ talk }) => !asked.has(talk.id))
+    expect(ordinary.length).toBeGreaterThan(written.length)
+    // What the questions are about is said in the conversations written by hand alone: none
+    // of their sentences is in an ordinary day, small talk apart.
+    const said = (some: typeof written) =>
+      new Set(some.flatMap(({ talk }) => talk.messages.map((message) => message.text)))
+    const everyday = said(ordinary)
+    const answers = SAID_QUESTIONS.flatMap((each) =>
+      each.numbers.map((number) => talks.get(each.conversation)?.talk.messages[number - 1]?.text),
+    )
+    for (const answer of answers) expect(everyday.has(String(answer)), answer).toBe(false)
+    // A fixed seed: the same messages at every run, so that two runs can be compared.
+    expect(ordinary[0]?.talk.messages[0]?.text).toBe(
+      evalAgents()[0]?.conversations[3]?.messages[0]?.text,
+    )
+    expect(
+      new Set(ordinary.map(({ talk }) => talk.messages.map((m) => m.text).join('\n'))).size,
+    ).toBe(ordinary.length)
+  })
+
+  test('every question names messages that are there, in a conversation of its Agent', () => {
+    for (const each of SAID_QUESTIONS) {
+      const found = talks.get(each.conversation)
+      expect(found?.agent, each.ask).toBe(each.agent)
+      expect(each.numbers.length, each.ask).toBeGreaterThan(0)
+      for (const number of each.numbers) {
+        expect(found?.talk.messages[number - 1]?.number, each.ask).toBe(number)
+      }
+    }
+    expect(new Set(SAID_QUESTIONS.map((each) => each.ask)).size).toBe(SAID_QUESTIONS.length)
+    // Enough of every kind for its share to say something.
+    for (const kind of ['same words', 'other words', 'exact'] as const) {
+      expect(SAID_QUESTIONS.filter((each) => each.kind === kind).length).toBeGreaterThanOrEqual(6)
+    }
+  })
+})
+
 describe('scoring', () => {
+  test('the place of the first right message, and what the report says of them', () => {
+    const asked = (numbers: number[]): SaidQuestion => ({
+      agent: 'helper',
+      ask: 'a question',
+      kind: 'same words',
+      conversation: 'c',
+      numbers,
+    })
+    expect(saidPlace(asked([3, 4]), ['c#9', 'c#4', 'c#3'])).toBe(2)
+    expect(saidPlace(asked([3]), ['d#3'])).toBeUndefined()
+    expect(saidKey('c', 3)).toBe('c#3')
+    const questions = [asked([1]), asked([5])]
+    const lines = saidReport(
+      questions,
+      [
+        {
+          label: 'by words',
+          found: [
+            { keys: ['c#1'], ms: 1 },
+            { keys: ['c#2', 'c#5'], ms: 3 },
+          ],
+        },
+      ],
+      {
+        label: 'recall',
+        found: [
+          { keys: ['c#1'], ms: 0 },
+          { keys: [], ms: 0 },
+        ],
+      },
+    )
+    expect(lines).toContain("over the 2 questions about what an Agent's conversations said")
+    expect(lines).toMatch(/by words +50% +100% +100% +100% +3 ms\n/)
+    expect(lines).toMatch(/recall +50% +50% +50% +0 ms$/)
+  })
+
   test('the place of the first right note, with or without the ending', () => {
     expect(place(question(['a/b.md']), ['x.md', 'a/b.md'])).toBe(2)
     expect(place(question(['a/b.md']), ['a/b'])).toBe(1)
@@ -153,6 +264,32 @@ describe('by words', () => {
         if (!asked) throw new Error(`no question "${ask}"`)
         expect(place(asked, (await index.search(asked)).keys), ask).toBe(1)
       }
+    } finally {
+      await index.close()
+    }
+  })
+
+  test('a code said in a conversation finds its message, for the Agent whose it is alone', async () => {
+    const agents = evalAgents()
+    const index = await open({
+      dbPath: join(root, 'said.sqlite'),
+      method: 'keywords',
+      teams: [],
+      agents,
+      models: {},
+    })
+    try {
+      const asked = SAID_QUESTIONS.find((each) => each.ask === 'What is ARV-5531?')
+      if (!asked) throw new Error('no question about ARV-5531')
+      expect(saidPlace(asked, (await index.searchSaid(asked)).keys)).toBe(1)
+      // The same question from another Agent finds nothing of that conversation.
+      const other = agents.find((agent) => agent.id !== asked.agent)
+      if (!other) throw new Error('the evaluation has one Agent only')
+      const theirs = await index.searchSaid({ ...asked, agent: other.id })
+      expect(theirs.keys.filter((key) => key.startsWith(asked.conversation))).toEqual([])
+      // `recall`, asked the sentence in that conversation, lists the message too.
+      const [listed] = await recalled(agents, [asked])
+      expect(saidPlace(asked, listed?.keys ?? [])).toBe(1)
     } finally {
       await index.close()
     }

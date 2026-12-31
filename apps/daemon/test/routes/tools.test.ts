@@ -400,6 +400,47 @@ test('every tool setting has a label people can read and a default that passes i
   }
 })
 
+test('the model that searches X is chosen from xAI’s models, with a fallback behind it', async () => {
+  // Without an xAI key there is nothing to choose from; the setting says whose models they are.
+  vi.stubEnv('XAI_API_KEY', undefined)
+  let search = await tool('web-search')
+  expect(field(search, 'BAZILION_X_SEARCH_MODEL')).toMatchObject({
+    effective: 'grok-4.7',
+    advanced: true,
+    input: { type: 'model', options: [], default: 'grok-4.7', prefixed: false, providers: ['xAI'] },
+  })
+
+  vi.stubEnv('XAI_API_KEY', 'xai-test-key')
+  search = await tool('web-search')
+  const model = field(search, 'BAZILION_X_SEARCH_MODEL').input
+  const fallback = field(search, 'BAZILION_X_SEARCH_FALLBACK_MODEL')
+  if (model.type !== 'model' || fallback.input.type !== 'model') {
+    throw new Error('not a model setting')
+  }
+  expect(model.options).toContainEqual({ value: 'grok-4.7', label: 'grok-4.7', hint: 'xAI' })
+  expect(model.options.length).toBeGreaterThan(1)
+  expect(fallback).toMatchObject({
+    behind: 'BAZILION_X_SEARCH_MODEL',
+    advanced: true,
+    input: { none: 'the search then fails' },
+  })
+  expect(fallback.input.options).toEqual(model.options)
+
+  // Stored as xAI names it, with no provider before it; one the menu does not list is taken too.
+  const saved = await save({
+    BAZILION_X_SEARCH_MODEL: 'grok-4.6',
+    BAZILION_X_SEARCH_FALLBACK_MODEL: 'grok-next',
+  })
+  expect(saved.status).toBe(200)
+  search = await tool('web-search')
+  expect(field(search, 'BAZILION_X_SEARCH_MODEL')).toMatchObject({
+    value: 'grok-4.6',
+    effective: 'grok-4.6',
+  })
+  expect(field(search, 'BAZILION_X_SEARCH_FALLBACK_MODEL').value).toBe('grok-next')
+  expect((await set('BAZILION_X_SEARCH_FALLBACK_MODEL', 'grok 4.6')).status).toBe(400)
+})
+
 test("memory search's models name a provider that has such a model", () => {
   const fields = SERVICES.flatMap((service) => service.fields)
   const embeddings = fields.find((setting) => setting.envVar === 'BAZILION_MEMORY_EMBEDDINGS')

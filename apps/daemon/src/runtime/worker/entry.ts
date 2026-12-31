@@ -93,6 +93,8 @@ async function openAgentTurn(
     read: (key) => call('memoryRead', { key }),
     write: (key, content) => call('memoryWrite', { key, content }),
     search: (query, opts) => call('memorySearch', { query, ...(opts ? { opts } : {}) }),
+    earlier: (query, opts) =>
+      call('memoryEarlier', { query, ...(opts?.limit === undefined ? {} : { limit: opts.limit }) }),
     list: () => call('memoryList', {}),
     remove: async (key) => {
       await call('memoryRemove', { key })

@@ -1138,6 +1138,99 @@ test('agent chat-compact summarizes the old head and keeps the recent tail', asy
   expect(mock.callCount()).toBeGreaterThan(0)
 })
 
+test('after a compaction the Agent is told what the summary stands for, and its memory search finds it', async () => {
+  const agentId = await spawnLmStudioAgent()
+  const paths = resolvePaths(server.home)
+  const db = openDb(paths.db)
+  try {
+    seedSessionMessages(
+      resolveAgent(db, paths, agentId),
+      paths,
+      [
+        { role: 'user', text: 'The ferry leaves at 7:40 from the old harbour, pier 3.' },
+        { role: 'assistant', text: 'Noted: the 7:40 ferry.' },
+      ],
+      resolveConversationTarget(db, paths, agentId),
+    )
+  } finally {
+    db.close()
+  }
+  // Enough after them for a compaction to summarize the oldest part.
+  seedChatHistory(server.home, agentId, 16, 'x'.repeat(10_000))
+  mock.setFallback({
+    choices: [{ message: { role: 'assistant', content: 'A ferry was looked up.' } }],
+  })
+  const compacted = await server.cli(['agent', 'chat-compact', agentId, '--yes'])
+  expect(compacted.exitCode, compacted.stderr).toBe(0)
+
+  let searched = ''
+  let sent = ''
+  mock.push([
+    {
+      choices: [
+        {
+          message: {
+            role: 'assistant',
+            content: null,
+            tool_calls: [
+              {
+                id: 'call_1',
+                type: 'function',
+                function: {
+                  name: 'memory_search',
+                  arguments: '{"query":"which pier does the ferry leave from"}',
+                },
+              },
+            ],
+          },
+          finish_reason: 'tool_calls',
+        },
+      ],
+    },
+    // What the search gave the model, and what it was sent, read from the request.
+    (req: IncomingMessage, res: ServerResponse) => {
+      let body = ''
+      req.on('data', (chunk) => {
+        body += chunk
+      })
+      req.on('end', () => {
+        const { messages } = JSON.parse(body) as { messages: { role: string; content: unknown }[] }
+        searched = String(messages.findLast((message) => message.role === 'tool')?.content)
+        sent = JSON.stringify(messages)
+        sseFromCanned(res, reply('From pier 3.'))
+      })
+    },
+  ])
+  const r = await server.cli(['agent', 'chat', agentId, '--message', 'Which pier was it?'])
+  expect(r.exitCode, r.stderr).toBe(0)
+  expect(r.stdout).toContain('From pier 3.')
+  // The Team has no note; the message the summary replaced is listed apart, with where it is.
+  const lines = searched.split('\n')
+  expect(lines.slice(0, 3)).toEqual([
+    "No note of the Team's memory matches.",
+    '',
+    'Earlier in your conversations (your other ones, and what a summary replaced in this one):',
+  ])
+  expect(lines[3]).toMatch(
+    /^this conversation #1 · user · \d{4}-\d\d-\d\d \d\d:\d\d UTC: The ferry leaves at 7:40 from the old harbour, pier 3\.$/,
+  )
+  expect(lines.at(-1)).toBe('Read one in full with `recall`: `from` and its number.')
+  // Beside the summary, once: how many messages it stands for and where they are read.
+  expect(
+    sent.match(/This summary stands for messages 1 to \d+ of this conversation/g),
+  ).toHaveLength(1)
+  expect(sent).toContain('A ferry was looked up.')
+  // The message itself is not sent any more: it is in the request as what the search found.
+  expect(sent.split('The ferry leaves at 7:40')).toHaveLength(2)
+
+  // The CLI says what the search holds of conversations: every message of every Agent's, in
+  // a home the other tests of this file use too.
+  const status = await server.cli(['memory', 'status'])
+  expect(status.stdout).toMatch(
+    /\d+ messages of \d+ conversations?: an Agent finds its own by their words/,
+  )
+})
+
 test('agent chat-compact refuses an Agent with no conversation yet', async () => {
   const agentId = await spawnLmStudioAgent()
   const r = await server.cli(['agent', 'chat-compact', agentId, '--yes'])

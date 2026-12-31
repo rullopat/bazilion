@@ -45,13 +45,19 @@ function changed(): void {
   for (const listener of listeners) listener()
 }
 
+/** What a helper is told before its task. Conversations hold it: other words are another one. */
+const HELPER_PREFACE =
+  '[You are a helper: a run of yourself, started from your own conversation for this one task. Nobody reads this conversation. Do the task with your tools, then end with your answer, complete on its own: your last message goes back to the conversation that started you. You cannot ask the user or start helpers.]'
+
 /** What the helper's first message says: what it is, and its task. */
 export function helperMessage(task: string): string {
-  return [
-    '[You are a helper: a run of yourself, started from your own conversation for this one task. Nobody reads this conversation. Do the task with your tools, then end with your answer, complete on its own: your last message goes back to the conversation that started you. You cannot ask the user or start helpers.]',
-    '',
-    task,
-  ].join('\n')
+  return [HELPER_PREFACE, '', task].join('\n')
+}
+
+/** A helper's first message without what Bazilion tells it before its task, which nobody said. */
+export function withoutHelperPreface(text: string): string {
+  const preface = `${HELPER_PREFACE}\n\n`
+  return text.startsWith(preface) ? text.slice(preface.length) : text
 }
 
 /** The last thing the helper said, from its turn's final messages. */

@@ -1,7 +1,7 @@
 // What the home's memory index is opened for: the search the owner chose (Setup → What Agents
-// can do → Memory search) and the provider's models the settings name for it. Without an
-// embedding model notes are found by their words; without a reranker, in the order their words
-// and their meaning give.
+// can do → Memory search) and the provider's models the settings name for it, each with the
+// fallback asked when it cannot answer. Without an embedding model notes are found by their
+// words; without a reranker, in the order their words and their meaning give.
 
 import type { MemoryModelNeed, MemorySearchMethod } from '@bazilion/api-types'
 import type { BazilionDb } from '../../core/db/client.ts'
@@ -14,11 +14,33 @@ import { getCtx } from '../ctx.ts'
 export const MEMORY_SEARCH = 'BAZILION_MEMORY_SEARCH'
 export const MEMORY_EMBEDDINGS = 'BAZILION_MEMORY_EMBEDDINGS'
 export const MEMORY_RERANKER = 'BAZILION_MEMORY_RERANKER'
+export const MEMORY_EMBEDDINGS_FALLBACK = 'BAZILION_MEMORY_EMBEDDINGS_FALLBACK'
+export const MEMORY_RERANKER_FALLBACK = 'BAZILION_MEMORY_RERANKER_FALLBACK'
 
-/** What a model does for the search, and the setting that names the one to use. */
+/** Every setting of the search: a change to one opens the index again. */
+export const MEMORY_SETTINGS: readonly string[] = [
+  MEMORY_SEARCH,
+  MEMORY_EMBEDDINGS,
+  MEMORY_EMBEDDINGS_FALLBACK,
+  MEMORY_RERANKER,
+  MEMORY_RERANKER_FALLBACK,
+]
+
+/**
+ * What a model does for the search, the setting that names the one to use, and the setting that
+ * names its fallback.
+ */
 export const MODEL_KINDS = {
-  embeddings: { setting: MEMORY_EMBEDDINGS, called: 'an embedding model' },
-  reranking: { setting: MEMORY_RERANKER, called: 'a reranker' },
+  embeddings: {
+    setting: MEMORY_EMBEDDINGS,
+    fallback: MEMORY_EMBEDDINGS_FALLBACK,
+    called: 'an embedding model',
+  },
+  reranking: {
+    setting: MEMORY_RERANKER,
+    fallback: MEMORY_RERANKER_FALLBACK,
+    called: 'a reranker',
+  },
 } as const
 export type ModelKind = keyof typeof MODEL_KINDS
 
@@ -128,9 +150,15 @@ export interface SearchSettings {
   /** The search in use: the chosen one once the models it needs are named. */
   method: MemorySearchMethod
   embeddings?: NamedModel
+  /** Asked when the embedding model cannot answer; it embeds every note too. */
+  embeddingsFallback?: NamedModel
   reranker?: NamedModel
+  /** Asked when the reranker cannot answer. */
+  rerankerFallback?: NamedModel
   /** What the chosen search waits for. */
   missing: MemoryModelNeed[]
+  /** The fallbacks the settings name that cannot be used: the search goes on without them. */
+  unusable: MemoryModelNeed[]
 }
 
 /**
@@ -139,28 +167,53 @@ export interface SearchSettings {
  */
 export function searchSettings(db: BazilionDb): SearchSettings {
   const chosen = chosenMethod(db)
-  if (chosen === 'keywords') return { chosen, method: 'keywords', missing: [] }
+  if (chosen === 'keywords') return { chosen, method: 'keywords', missing: [], unusable: [] }
   const env = mergedEnv(db)
   const embeddings = namedModel(db, 'embeddings', env)
   const reranker = chosen === 'reranked' ? namedModel(db, 'reranking', env) : undefined
   const missing = [embeddings, reranker].flatMap((each) =>
     each && 'missing' in each ? [each.missing] : [],
   )
-  if ('missing' in embeddings) return { chosen, method: 'keywords', missing }
-  if (!reranker || 'missing' in reranker) {
-    return { chosen, method: 'meaning', embeddings: embeddings.model, missing }
+  const unusable: MemoryModelNeed[] = []
+  /**
+   * The model that stands behind `first`: the one its fallback setting names, when that is
+   * another model and can be used. The same model would only fail again.
+   */
+  const behind = (kind: ModelKind, first: NamedModel): NamedModel | undefined => {
+    const value = setting(db, MODEL_KINDS[kind].fallback)
+    if (!value || value === first.name) return undefined
+    const named = modelNamed(kind, value, env)
+    if ('model' in named) return named.model
+    unusable.push({ ...named.missing, fallback: true })
+    return undefined
   }
-  return {
+  if ('missing' in embeddings) return { chosen, method: 'keywords', missing, unusable }
+  const embeddingsFallback = behind('embeddings', embeddings.model)
+  const found = {
     chosen,
-    method: 'reranked',
     embeddings: embeddings.model,
-    reranker: reranker.model,
+    ...(embeddingsFallback ? { embeddingsFallback } : {}),
     missing,
+    unusable,
+  }
+  if (!reranker || 'missing' in reranker) return { ...found, method: 'meaning' }
+  const rerankerFallback = behind('reranking', reranker.model)
+  return {
+    ...found,
+    method: 'reranked',
+    reranker: reranker.model,
+    ...(rerankerFallback ? { rerankerFallback } : {}),
   }
 }
 
 /** What an index is opened for: another value opens it again. A key is not part of it. */
 export function settingsKey(settings: SearchSettings): string {
   const model = (named: NamedModel | undefined) => (named ? [named.name, named.url] : null)
-  return JSON.stringify([settings.method, model(settings.embeddings), model(settings.reranker)])
+  return JSON.stringify([
+    settings.method,
+    model(settings.embeddings),
+    model(settings.reranker),
+    model(settings.embeddingsFallback),
+    model(settings.rerankerFallback),
+  ])
 }

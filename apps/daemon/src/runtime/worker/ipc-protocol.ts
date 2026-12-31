@@ -17,6 +17,7 @@ import type {
   CommandRisk,
   Helper,
   Job,
+  MemoryEarlierHit,
   MemoryEntry,
   MemoryFolder,
   MemoryHit,
@@ -76,6 +77,7 @@ export interface RpcMethods {
   memoryRead: { args: { key: string }; result: MemoryEntry }
   memoryWrite: { args: { key: string; content: string }; result: MemoryEntry }
   memorySearch: { args: { query: string; opts?: MemorySearchOptions }; result: MemoryHit[] }
+  memoryEarlier: { args: { query: string; limit?: number }; result: MemoryEarlierHit[] }
   memoryList: { args: Record<string, never>; result: MemoryEntry[] }
   memoryRemove: { args: { key: string }; result: null }
   memoryFolders: { args: Record<string, never>; result: MemoryFolder[] }

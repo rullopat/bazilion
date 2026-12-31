@@ -230,7 +230,7 @@ test('multi-gufo’s models are offered on the page of what they make, and its o
   }
 })
 
-test('memory search says what it needs, and takes the models a connected provider has for it', async () => {
+test('memory search takes its models from menus of what the connected accounts have, each with its fallback', async () => {
   const gufo = await startGufo()
   const session = await open()
   const { page } = session
@@ -241,23 +241,46 @@ test('memory search says what it needs, and takes the models a connected provide
           fullPage: true,
         })
       : Promise.resolve()
+  const settings = page.getByRole('region', { name: 'Settings' })
+  const found = page.getByRole('region', { name: 'How notes are found now' })
+  // A menu is named by its label and what it holds; an option by its name and what is said of it.
+  const MENUS = {
+    embedding: /^Embedding model /,
+    embeddingFallback: /^Embedding fallback /,
+    reranker: /^Reranker (?!fallback)/,
+    rerankerFallback: /^Reranker fallback /,
+  }
+  const menu = (which: keyof typeof MENUS) => settings.getByRole('combobox', { name: MENUS[which] })
+  const choose = async (which: keyof typeof MENUS, option: RegExp) => {
+    await menu(which).click()
+    await page.getByRole('option', { name: option }).click()
+  }
+  const save = settings.getByRole('button', { name: 'Save' })
   try {
     // A new home: by meaning is chosen, and nothing embeds yet.
     await session.go('/config')
     const line = page.getByRole('link', { name: /Memory search/ })
     await pw(line).toContainText('By their words for now')
     await line.click()
-    const found = page.getByRole('region', { name: 'How notes are found now' })
     await pw(found).toContainText('Searching by meaning needs an embedding model')
-    await pw(found).toContainText(
-      'OpenAI, Google Gemini, Mistral, LM Studio, Ollama, llama.cpp and multi-gufo have one',
+    // The connected server does not say which of its models embed: the menu has them all.
+    await pw(found).toContainText('Choose one under Embedding model above.')
+    await pw(found.getByRole('button')).toHaveCount(0)
+    // What conversations said is searched too, by words while no model of the owner's reads it.
+    await pw(found).toContainText('An Agent finds what its own conversations said by their words.')
+    // A fallback stands behind a model there is.
+    await pw(menu('embeddingFallback')).toBeDisabled()
+    // No connected account reranks: the menu says who does.
+    await settings.getByRole('radio', { name: /By meaning, reranked/ }).check()
+    await pw(settings).toContainText(
+      'None of your accounts has one. llama.cpp and multi-gufo have one: connect one of them under Accounts and apps.',
     )
-    await pw(found.getByRole('button', { name: /^Use / })).toHaveCount(0)
     await page.evaluate(ANIMATIONS_OVER)
     expect(await accessibilityProblems(page, 'memory search without a model')).toEqual([])
     await shot('memory-search-nothing')
 
-    // A provider whose listing says which of its models embed and rerank: they are offered.
+    // An account whose listing says which of its models embed and rerank: those are in the
+    // menus, each also under the other name the server gives it.
     await instance.api('/api/config/providers/multi-gufo/connect', {
       method: 'POST',
       body: { fields: { MULTI_GUFO_URL: gufo.url }, models: ['chat'], test: false },
@@ -267,29 +290,57 @@ test('memory search says what it needs, and takes the models a connected provide
       body: { content: '# The coast\n\nWe take the night train on Friday.' },
     })
     await session.go('/config?open=memory-search')
-    await found.getByRole('button', { name: 'Use multi-gufo:embeddinggemma-2' }).click()
+    await menu('embedding').click()
+    await pw(page.getByRole('option').first()).toHaveText(/^None\s*notes are found by their words$/)
+    await pw(page.getByRole('option').filter({ hasText: 'multi-gufo' })).toHaveText([
+      /^embeddinggemma-2\s*multi-gufo$/,
+      /^embed\s*multi-gufo · now embeddinggemma-2$/,
+    ])
+    await page.keyboard.press('Escape')
+    await choose('embedding', /^embeddinggemma-2, /)
+    await pw(settings).toContainText('Not saved yet')
+    await save.click()
     await pw(found.getByText('By meaning', { exact: true }).first()).toBeVisible()
     await pw(found).toContainText('multi-gufo:embeddinggemma-2')
     await pw(found).not.toContainText('needs an embedding model')
     await pw(found).not.toContainText('still to embed')
-    // The settings above show what the card stored, once.
-    const settings = page.getByRole('region', { name: 'Settings' })
+    // The model is on a server of the owner's own, so it reads conversations too.
+    await pw(found).toContainText('An Agent finds what its own conversations said by meaning.')
+    await pw(found).not.toContainText('They are not sent to')
+    // The menu shows what is stored.
     await pw(settings).toHaveCount(1)
-    await pw(settings.getByLabel('Embedding model')).toHaveValue('multi-gufo:embeddinggemma-2')
+    await pw(menu('embedding')).toHaveText('embeddinggemma-2')
     await page.evaluate(ANIMATIONS_OVER)
     await shot('memory-search-meaning')
 
-    // Reranking asks for one more model.
+    // Reranking asks for one more model: the page says so while none is chosen.
     await settings.getByRole('radio', { name: /By meaning, reranked/ }).check()
-    await settings.getByRole('button', { name: 'Save' }).click()
+    await save.click()
     await pw(found).toContainText('Reranking needs a reranker')
+    await pw(found).toContainText('Choose one under Reranker above.')
     await pw(found).toContainText('By meaning for now')
     await page.evaluate(ANIMATIONS_OVER)
     expect(await accessibilityProblems(page, 'memory search without a reranker')).toEqual([])
     await shot('memory-search-needs-reranker')
-    await found.getByRole('button', { name: 'Use multi-gufo:qwen3-reranker-0.6b' }).click()
+
+    // The reranker and the model behind each of the two, from the menus beside them.
+    await pw(menu('rerankerFallback')).toBeDisabled()
+    await choose('reranker', /^qwen3-reranker-0\.6b, /)
+    await pw(menu('rerankerFallback')).toBeEnabled()
+    await choose('rerankerFallback', /^rerank, /)
+    await choose('embeddingFallback', /^embed, /)
+    await save.click()
     await pw(found).toContainText('By meaning, reranked')
+    await pw(found).toContainText('multi-gufo:embeddinggemma-2, then multi-gufo:embed')
+    await pw(found).toContainText('multi-gufo:qwen3-reranker-0.6b, then multi-gufo:rerank')
     await pw(found).not.toContainText('Reranking needs a reranker')
+    // The fallback embeds the notes too, and the card waits for it.
+    await pw(found).not.toContainText('still to embed')
+    expect(
+      gufo.received.some(
+        (request) => request.path === '/v1/embeddings' && request.json?.model === 'embed',
+      ),
+    ).toBe(true)
     await page.evaluate(ANIMATIONS_OVER)
     expect(await accessibilityProblems(page, 'memory search reranked')).toEqual([])
     await shot('memory-search-reranked')
@@ -300,6 +351,11 @@ test('memory search says what it needs, and takes the models a connected provide
     )
     expect(hits[0]?.key).toBe('trips/coast.md')
     expect(gufo.received.some((request) => request.path === '/v1/rerank')).toBe(true)
+
+    // A model taken away leaves its fallback where it is, and switched off.
+    await choose('reranker', /^None, /)
+    await pw(menu('rerankerFallback')).toBeDisabled()
+    await pw(menu('rerankerFallback')).toHaveText('rerank')
     expect(session.problems).toEqual([])
   } finally {
     // Removing it takes its models out of the settings that chose them.
@@ -310,6 +366,123 @@ test('memory search says what it needs, and takes the models a connected provide
     })
     await instance.api('/api/teams/launch/memory/trips/coast.md', { method: 'DELETE' })
     await gufo.stop()
+  }
+})
+
+test('the review model has a fallback beside it, saved with it', async () => {
+  const behind = 'paper-writer-8b'
+  const session = await open()
+  const { page } = session
+  const { providers } = await instance.api<{ providers: Array<{ id: string; models: string[] }> }>(
+    '/api/config/providers',
+  )
+  const before = providers.find((provider) => provider.id === 'lmstudio')?.models ?? []
+  // A second chat model on the stand-in, which lists one.
+  await instance.api('/api/config/providers/lmstudio/models', {
+    method: 'PUT',
+    body: { models: [...before, behind] },
+  })
+  const review = page.getByRole('region', { name: 'Review model' })
+  const menu = (name: string | RegExp) => review.getByRole('combobox', { name })
+  const stored = async () => {
+    const { commandReview } = await instance.api<{
+      commandReview: { selected: string | null; fallback: string | null }
+    }>('/api/config/models')
+    return { selected: commandReview.selected, fallback: commandReview.fallback }
+  }
+  try {
+    await session.go('/config?open=commands')
+    // A fallback stands behind a model there is.
+    await pw(menu(/^Fallback/)).toBeDisabled()
+    await menu('Review model').click()
+    await page.getByRole('option', { name: new RegExp(model.model) }).click()
+    await pw(menu(/^Fallback/)).toBeEnabled()
+    await menu(/^Fallback/).click()
+    await page.getByRole('option', { name: new RegExp(behind) }).click()
+    await page.evaluate(ANIMATIONS_OVER)
+    expect(await accessibilityProblems(page, 'the review model with its fallback')).toEqual([])
+    await review.getByRole('button', { name: 'Save' }).click()
+    await pw
+      .poll(stored)
+      .toEqual({ selected: `lmstudio:${model.model}`, fallback: `lmstudio:${behind}` })
+    // What is stored is what the page shows when it is opened again.
+    await session.go('/config?open=commands')
+    await pw(menu('Review model')).toContainText(model.model)
+    await pw(menu(/^Fallback/)).toContainText(behind)
+    // Without the fallback again: an empty choice clears the setting.
+    await menu(/^Fallback/).click()
+    await page.getByRole('option', { name: /^None: the command waits for you/ }).click()
+    await review.getByRole('button', { name: 'Save' }).click()
+    await pw.poll(stored).toEqual({ selected: `lmstudio:${model.model}`, fallback: null })
+    expect(session.problems).toEqual([])
+  } finally {
+    await instance.api('/api/config/fields', {
+      method: 'PUT',
+      body: {
+        values: { BAZILION_COMMAND_REVIEW_MODEL: '', BAZILION_COMMAND_REVIEW_FALLBACK_MODEL: '' },
+      },
+    })
+    await instance.api('/api/config/providers/lmstudio/models', {
+      method: 'PUT',
+      body: { models: before },
+    })
+  }
+})
+
+test('the model that searches X is chosen from a menu, with a fallback beside it', async () => {
+  const session = await open()
+  const { page } = session
+  // A made-up key: nothing is sent to xAI, whose models are the ones Bazilion knows of.
+  await instance.api('/api/config/fields', {
+    method: 'PUT',
+    body: { values: { XAI_API_KEY: 'xai-not-a-real-key-000000000000' } },
+  })
+  const settings = page.getByRole('region', { name: 'Settings' })
+  const model = settings.getByRole('combobox', { name: /^X search model / })
+  const fallback = settings.getByRole('combobox', { name: /^X search fallback / })
+  const stored = async () => {
+    const { tools } = await instance.api<{
+      tools: Array<{ id: string; fields: Array<{ envVar: string; value?: string }> }>
+    }>('/api/config/tools')
+    const fields = tools.find((tool) => tool.id === 'web-search')?.fields ?? []
+    const value = (name: string) => fields.find((field) => field.envVar === name)?.value ?? ''
+    return {
+      model: value('BAZILION_X_SEARCH_MODEL'),
+      fallback: value('BAZILION_X_SEARCH_FALLBACK_MODEL'),
+    }
+  }
+  try {
+    await session.go('/config?open=web-search')
+    await settings.getByRole('button', { name: 'More settings' }).click()
+    // It starts on the default model, which a fallback can stand behind.
+    await pw(model).toHaveText('Default: grok-4.7')
+    await pw(fallback).toBeEnabled()
+    await model.click()
+    await pw(page.getByRole('option').first()).toHaveText('Default: grok-4.7')
+    await page.getByRole('option', { name: /^grok-4\.6, / }).click()
+    // The same model behind itself is no fallback, and the page says so.
+    await fallback.click()
+    await page.getByRole('option', { name: /^grok-4\.6, / }).click()
+    await pw(settings).toContainText('The same model, so there is no fallback.')
+    await fallback.click()
+    await page.getByRole('option', { name: /^grok-4\.5, / }).click()
+    await pw(settings).not.toContainText('The same model')
+    await page.evaluate(ANIMATIONS_OVER)
+    expect(await accessibilityProblems(page, 'the X search model with its fallback')).toEqual([])
+    await settings.getByRole('button', { name: 'Save' }).click()
+    await pw.poll(stored).toEqual({ model: 'grok-4.6', fallback: 'grok-4.5' })
+    expect(session.problems).toEqual([])
+  } finally {
+    await instance.api('/api/config/fields', {
+      method: 'PUT',
+      body: {
+        values: {
+          BAZILION_X_SEARCH_MODEL: '',
+          BAZILION_X_SEARCH_FALLBACK_MODEL: '',
+          XAI_API_KEY: '',
+        },
+      },
+    })
   }
 })
 

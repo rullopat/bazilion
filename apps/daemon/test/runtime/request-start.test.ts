@@ -20,8 +20,10 @@ import {
   type QuietMail,
   quietMailNote,
   sentNote,
+  summaryNote,
   TURN_NOTE,
   withMessageNotes,
+  withSummaryNote,
 } from '../../src/runtime/pi/message-notes.ts'
 import {
   type CreateBazilionSessionOptions,
@@ -102,6 +104,32 @@ describe('the note each message is given with', () => {
     })
     // Replies, tool results, summaries and Pi's own messages are not the user's.
     for (const index of [1, 2, 3, 6, 7, 8]) expect(noted[index]).toBe(messages[index])
+  })
+
+  test('a summary says how many messages it stands for, and where they are read', () => {
+    const messages = transcript()
+    const before = structuredClone(messages)
+    const noted = withSummaryNote(messages, () => 12)
+    expect(messages).toEqual(before)
+    // Pi's own words around the summary, then the note: after the summary, not inside it.
+    expect(noted[6]).toEqual({
+      role: 'user',
+      content: [
+        {
+          type: 'text',
+          text: 'The conversation history before this point was compacted into the following summary:\n\n<summary>\nEarlier work.\n</summary>\n\n[This summary stands for messages 1 to 12 of this conversation, which stay saved: `recall` searches them and reads them in full.]',
+        },
+      ],
+      timestamp: EVENING.getTime(),
+    })
+    expect(summaryNote(12)).toContain('messages 1 to 12')
+    // Every other message is left as it is.
+    for (const index of [0, 1, 2, 3, 4, 5, 7, 8]) expect(noted[index]).toBe(messages[index])
+    // A summary that stands for no message has nothing to say; without one, nobody is asked.
+    expect(withSummaryNote(messages, () => 0)).toEqual(messages)
+    const asked = vi.fn(() => 3)
+    expect(withSummaryNote(messages.slice(0, 6), asked)).toEqual(messages.slice(0, 6))
+    expect(asked).not.toHaveBeenCalled()
   })
 
   test('gives the messages sent without waking the Agent in full, each as it was sent', () => {
@@ -209,6 +237,56 @@ describe('what a turn is given', () => {
       quietMailNote(MAIL),
       undefined,
     ])
+  })
+
+  test('a summary comes with its note once, the same in every request after it', async () => {
+    const { bodies, url } = await modelServer()
+    const { options, agentDir, teamDir } = agentSetup({ LLAMACPP_URL: url })
+    const conversation = seedConversationTarget(join(agentDir, 'sessions'), teamDir)
+    const sessions = join(agentDir, 'sessions')
+    const file = SessionManager.open(join(sessions, `${conversation.id}.jsonl`), sessions, teamDir)
+    const at = MORNING.getTime()
+    const said = (role: 'user' | 'assistant', text: string) =>
+      role === 'user'
+        ? file.appendMessage({ role, content: [{ type: 'text', text }], timestamp: at })
+        : file.appendMessage({
+            role,
+            content: [{ type: 'text', text }],
+            api: 'openai-completions',
+            provider: 'llamacpp',
+            model: 'test-model',
+            usage: usage(),
+            stopReason: 'stop',
+            timestamp: at,
+          })
+    said('user', 'The ferry leaves at 7:40 from the old harbour.')
+    said('assistant', 'Noted.')
+    said('user', 'Book two seats.')
+    const kept = said('assistant', 'Two seats are booked.')
+    // Three messages are summarized; the reply after them is kept as it was written.
+    file.appendCompaction('A ferry was looked up and two seats booked.', kept, 9_000)
+
+    await turn({ ...options, conversation }, 'What else do we need?')
+    await turn({ ...options, conversation }, 'And when do we leave home?')
+    expect(bodies).toHaveLength(2)
+    const [first, second] = bodies as [Body, Body]
+    const sent = JSON.stringify(first.messages)
+    const note = summaryNote(3)
+    expect(sent).toContain(`A ferry was looked up and two seats booked.\\n</summary>\\n\\n${note}`)
+    expect(sent.split(note)).toHaveLength(2)
+    // The summarized messages are not sent, the kept one is.
+    expect(sent).not.toContain('old harbour')
+    expect(sent).toContain('Two seats are booked.')
+    // The next turn's request starts with the same messages: a provider's cache holds.
+    expect(JSON.stringify(second.messages.slice(0, first.messages.length))).toBe(sent)
+    expect(JSON.stringify(second.messages).split(note)).toHaveLength(2)
+    // The transcript keeps the summary as it was made.
+    const reopened = SessionManager.open(
+      join(sessions, `${conversation.id}.jsonl`),
+      sessions,
+      teamDir,
+    )
+    expect(JSON.stringify(reopened.getBranch())).not.toContain('This summary stands for')
   })
 
   test('a multi-gufo model is asked for the reasoning the Agent is set to, or for none at its default', async () => {

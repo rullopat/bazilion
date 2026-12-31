@@ -1,4 +1,5 @@
 import type {
+  MemoryEarlierHit,
   MemoryEntry,
   MemoryFolder,
   MemoryHit,
@@ -32,4 +33,10 @@ export interface MemoryBackend {
   folders(): Promise<MemoryFolder[]>
   /** Describe a folder (`decisions/`), or forget its description with `null`; answers them all. */
   describeFolder(folder: string, description: string | null): Promise<MemoryFolder[]>
+  /**
+   * In a turn of an Agent: the messages of its own conversations that answer a query, best
+   * first, without those of the turn's conversation that it still reads. Its Team's other
+   * Agents are not shown them.
+   */
+  earlier?(query: string, opts?: { limit?: number }): Promise<MemoryEarlierHit[]>
 }

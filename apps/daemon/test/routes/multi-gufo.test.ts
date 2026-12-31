@@ -7,6 +7,7 @@ import type {
   ModelsResponse,
   ProviderCatalogResponse,
   ProviderConfigResponse,
+  ToolsResponse,
 } from '@bazilion/api-types'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { openConfig, teamRepo } from '../../src/core/index.ts'
@@ -34,6 +35,8 @@ const SETTINGS = [
   'BAZILION_TRANSCRIPTION_MODEL',
   'BAZILION_MEMORY_EMBEDDINGS',
   'BAZILION_MEMORY_RERANKER',
+  'BAZILION_MEMORY_EMBEDDINGS_FALLBACK',
+  'BAZILION_MEMORY_RERANKER_FALLBACK',
 ]
 
 beforeEach(async () => {
@@ -237,9 +240,12 @@ test('the media settings take a model multi-gufo lists, and lose it when multi-g
     /, or multi-gufo:<model> for a model it lists$/,
   )
   expect((await setField('BAZILION_VIDEO_MODEL', 'multi-gufo:')).status).toBe(400)
-  // Memory search can use its embedding model and its reranker, by a name it gives them too.
+  // Memory search can use its embedding model and its reranker, by a name it gives them too,
+  // and as the ones behind another's.
   expect((await setField('BAZILION_MEMORY_EMBEDDINGS', 'multi-gufo:embed')).status).toBe(200)
   expect((await setField('BAZILION_MEMORY_RERANKER', 'multi-gufo:rerank')).status).toBe(200)
+  for (const name of ['BAZILION_MEMORY_EMBEDDINGS_FALLBACK', 'BAZILION_MEMORY_RERANKER_FALLBACK'])
+    expect((await setField(name, 'multi-gufo:another')).status).toBe(200)
 
   const removed = await configRouter.request('/providers/multi-gufo', { method: 'DELETE' })
   expect(removed.status).toBe(200)
@@ -266,9 +272,10 @@ test('memory search runs on its embedding model and its reranker, each asked as 
   expect(await memorySearchStatus(env.db, env.paths)).toMatchObject({
     chosen: 'reranked',
     inUse: 'keywords',
+    // Each model, then the other name the stack gives it.
     offered: {
-      embeddings: ['multi-gufo:embeddinggemma-2'],
-      rerankers: ['multi-gufo:qwen3-reranker-0.6b'],
+      embeddings: ['multi-gufo:embeddinggemma-2', 'multi-gufo:embed'],
+      rerankers: ['multi-gufo:qwen3-reranker-0.6b', 'multi-gufo:rerank'],
     },
   })
   // Named as the stack names them, whichever model that is.
@@ -314,4 +321,137 @@ test('memory search runs on its embedding model and its reranker, each asked as 
       documents: expect.arrayContaining(['# Trip\n\nWe take the night train to the coast.']),
     },
   ])
+})
+
+test('the Memory search settings offer its models in a menu, each fallback beside the model it stands behind', async () => {
+  await connect()
+  const { tools } = await get<ToolsResponse>('/tools')
+  const fields = tools.find((tool) => tool.id === 'memory-search')?.fields ?? []
+  const field = (name: string) => fields.find((each) => each.envVar === name)
+  const embedding = [
+    { value: 'multi-gufo:embeddinggemma-2', label: 'embeddinggemma-2', hint: 'multi-gufo' },
+    { value: 'multi-gufo:embed', label: 'embed', hint: 'multi-gufo · now embeddinggemma-2' },
+  ]
+  const reranking = [
+    { value: 'multi-gufo:qwen3-reranker-0.6b', label: 'qwen3-reranker-0.6b', hint: 'multi-gufo' },
+    { value: 'multi-gufo:rerank', label: 'rerank', hint: 'multi-gufo · now qwen3-reranker-0.6b' },
+  ]
+  expect(field('BAZILION_MEMORY_EMBEDDINGS')?.input).toMatchObject({
+    type: 'model',
+    options: embedding,
+    none: 'notes are found by their words',
+  })
+  expect(field('BAZILION_MEMORY_EMBEDDINGS_FALLBACK')).toMatchObject({
+    behind: 'BAZILION_MEMORY_EMBEDDINGS',
+    input: { type: 'model', options: embedding },
+  })
+  expect(field('BAZILION_MEMORY_RERANKER')?.input).toMatchObject({
+    type: 'model',
+    options: reranking,
+  })
+  expect(field('BAZILION_MEMORY_RERANKER_FALLBACK')).toMatchObject({
+    behind: 'BAZILION_MEMORY_RERANKER',
+    input: { type: 'model', options: reranking },
+  })
+  // Who has such models is said for a home whose accounts have none.
+  const input = field('BAZILION_MEMORY_RERANKER')?.input
+  expect(input?.type === 'model' && input.providers).toEqual(['llama.cpp', 'multi-gufo'])
+
+  // A model of a provider that has no such models is refused, also as a fallback.
+  const refused = await setField('BAZILION_MEMORY_RERANKER_FALLBACK', 'openai:gpt-5-mini')
+  expect(refused.status).toBe(400)
+  expect(((await refused.json()) as { error: string }).error).toMatch(
+    /^BAZILION_MEMORY_RERANKER_FALLBACK must be a reranker as provider:model/,
+  )
+})
+
+test('a fallback embedding model and a fallback reranker on another server answer when its own are away', async () => {
+  const other = await startGufo()
+  try {
+    await connect()
+    vi.stubEnv('LLAMACPP_URL', other.url)
+    for (const [name, value] of [
+      ['BAZILION_MEMORY_SEARCH', 'reranked'],
+      ['BAZILION_MEMORY_EMBEDDINGS', 'multi-gufo:embed'],
+      ['BAZILION_MEMORY_EMBEDDINGS_FALLBACK', 'llamacpp:embeddinggemma-2'],
+      ['BAZILION_MEMORY_RERANKER', 'multi-gufo:rerank'],
+      ['BAZILION_MEMORY_RERANKER_FALLBACK', 'llamacpp:qwen3-reranker-0.6b'],
+    ] as const)
+      expect((await setField(name, value)).status).toBe(200)
+    const [team] = teamRepo.list(env.db, env.paths)
+    if (!team) throw new Error('the test home has no Team')
+    const memory = teamMemory(env.db, env.paths, team)
+    await memory.write('trip.md', '# Trip\n\nWe take the night train to the coast.')
+    await memory.write('car.md', '# Car\n\nThe car needs new tyres before winter.')
+    // Both embed every note: the fallback's vectors are there before it is needed.
+    await vi.waitFor(async () =>
+      expect(await memorySearchStatus(env.db, env.paths)).toMatchObject({
+        inUse: 'reranked',
+        embeddings: 'multi-gufo:embed',
+        reranker: 'multi-gufo:rerank',
+        fallbacks: {
+          embeddings: 'llamacpp:embeddinggemma-2',
+          reranker: 'llamacpp:qwen3-reranker-0.6b',
+        },
+        unusable: [],
+        waiting: 0,
+        fallbackWaiting: 0,
+      }),
+    )
+    const asked = (server: typeof gufo, path: string) =>
+      server.received.filter((request) => request.path === path).length
+    // While its own models answer, a search asks the other server nothing.
+    const before = {
+      embeddings: asked(other, '/v1/embeddings'),
+      rerank: asked(other, '/v1/rerank'),
+    }
+    expect((await memory.search('the night train')).map((hit) => hit.key)[0]).toBe('trip.md')
+    expect(asked(other, '/v1/embeddings')).toBe(before.embeddings)
+    expect(before.rerank).toBe(0)
+
+    // Its own two are gone: the other server's embed the next question and put the notes in
+    // order. (A question asked again is not embedded again.)
+    gufo.listed.data = gufo.listed.data.filter(
+      (model) => model.id !== 'embeddinggemma-2' && model.id !== 'qwen3-reranker-0.6b',
+    )
+    expect((await memory.search('a night train to the coast')).map((hit) => hit.key)).toEqual([
+      'trip.md',
+      'car.md',
+    ])
+    expect(asked(other, '/v1/embeddings')).toBe(before.embeddings + 1)
+    expect(asked(other, '/v1/rerank')).toBe(1)
+  } finally {
+    await other.stop()
+  }
+})
+
+test('a fallback that cannot be used is said, and the search goes on without it', async () => {
+  await connect()
+  for (const [name, value] of [
+    ['BAZILION_MEMORY_EMBEDDINGS', 'multi-gufo:embed'],
+    // OpenAI has embedding models, and no key here.
+    ['BAZILION_MEMORY_EMBEDDINGS_FALLBACK', 'openai:text-embedding-3-small'],
+  ] as const)
+    expect((await setField(name, value)).status).toBe(200)
+  vi.stubEnv('OPENAI_API_KEY', undefined)
+  const status = await memorySearchStatus(env.db, env.paths)
+  expect(status).toMatchObject({
+    inUse: 'meaning',
+    embeddings: 'multi-gufo:embed',
+    fallbacks: {},
+    missing: [],
+    unusable: [
+      {
+        kind: 'embeddings',
+        named: 'openai:text-embedding-3-small',
+        why: 'OpenAI is not connected: it has no key',
+        fallback: true,
+      },
+    ],
+  })
+  expect(status.fallbackWaiting).toBeUndefined()
+  const { tools } = await get<ToolsResponse>('/tools')
+  expect(tools.find((tool) => tool.id === 'memory-search')?.note).toBe(
+    'A fallback cannot be used: OpenAI is not connected: it has no key.',
+  )
 })

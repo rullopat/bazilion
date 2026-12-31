@@ -193,6 +193,11 @@ or passes it to you; the card shows what it said. What it passes on asks you as 
 denied when nobody can answer. A model that cannot be reached, or whose answer cannot be read,
 passes the command on. Without a review model chosen, `review` asks you.
 
+The review model has a **fallback** beside it (`BAZILION_COMMAND_REVIEW_FALLBACK_MODEL`), asked
+when the review model's provider cannot answer: a usage limit, an outage, a sign-in that ran
+out. An answer that cannot be read is an answer, and passes the command on without asking the
+fallback. When neither can be reached the command is passed to you, and its card names both.
+
 The classifier is a tripwire, not a sandbox: a determined command can get around it. Pending
 approvals are listed at `GET /api/shell-approvals[?agentId=…]` and answered with
 `POST /api/shell-approvals/:id` and `{"decision": "allow" | "deny"}`, plus

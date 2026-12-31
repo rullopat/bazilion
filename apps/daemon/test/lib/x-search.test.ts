@@ -110,6 +110,83 @@ test('an error from xAI says what it answered', async () => {
   await expect(search.search({ query: 'x' })).rejects.toThrow(/HTTP 404: .*model not found/)
 })
 
+/** A host whose xAI answers each model as `answers` says: a status, or the answer above. */
+function answering(env: NodeJS.ProcessEnv, answers: Record<string, number | 'answer'>) {
+  const asked: string[] = []
+  const fetcher = vi.fn<typeof fetch>(async (_url, init) => {
+    const { model } = JSON.parse(String(init?.body)) as { model: string }
+    asked.push(model)
+    const said = answers[model] ?? 'answer'
+    if (said === 'answer') return Response.json(answer)
+    // What a provider says with each: a model it does not have, a limit, a request it refuses.
+    const error =
+      said === 404
+        ? `The model ${model} does not exist`
+        : said === 400
+          ? 'Invalid request: handles must be X usernames'
+          : `no ${model} now`
+    return new Response(JSON.stringify({ error }), { status: said })
+  })
+  return {
+    asked,
+    search: createXSearchHost({
+      env: () => ({ XAI_API_KEY: 'xai-key', ...env }),
+      signal: new AbortController().signal,
+      fetch: fetcher,
+    }),
+  }
+}
+
+test('the fallback model is asked when xAI cannot take the search with the chosen one', async () => {
+  const pair = { BAZILION_X_SEARCH_MODEL: 'grok-4.6', BAZILION_X_SEARCH_FALLBACK_MODEL: 'grok-4.5' }
+  // While the chosen model answers, its fallback is not asked.
+  const fine = answering(pair, {})
+  await fine.search.search({ query: 'news' })
+  expect(fine.asked).toEqual(['grok-4.6'])
+
+  // A model that is gone, a usage limit, an outage: the fallback answers.
+  for (const status of [404, 429, 503]) {
+    const { asked, search } = answering(pair, { 'grok-4.6': status })
+    expect((await search.search({ query: 'news' })).postsRead).toBe(14)
+    expect(asked).toEqual(['grok-4.6', 'grok-4.5'])
+  }
+
+  // The fallback stands behind the default model too, when none is chosen.
+  const behindDefault = answering(
+    { BAZILION_X_SEARCH_FALLBACK_MODEL: 'grok-4.5' },
+    { 'grok-4.7': 503 },
+  )
+  await behindDefault.search.search({ query: 'news' })
+  expect(behindDefault.asked).toEqual(['grok-4.7', 'grok-4.5'])
+})
+
+test('a search xAI refuses is not asked of the fallback, and neither is the same model twice', async () => {
+  const refused = answering(
+    { BAZILION_X_SEARCH_MODEL: 'grok-4.6', BAZILION_X_SEARCH_FALLBACK_MODEL: 'grok-4.5' },
+    { 'grok-4.6': 400 },
+  )
+  await expect(refused.search.search({ query: 'news' })).rejects.toThrow(/HTTP 400: .*Invalid/)
+  expect(refused.asked).toEqual(['grok-4.6'])
+
+  const same = answering(
+    { BAZILION_X_SEARCH_MODEL: 'grok-4.6', BAZILION_X_SEARCH_FALLBACK_MODEL: 'grok-4.6' },
+    { 'grok-4.6': 503 },
+  )
+  await expect(same.search.search({ query: 'news' })).rejects.toThrow(/HTTP 503/)
+  expect(same.asked).toEqual(['grok-4.6'])
+})
+
+test('when neither model can take the search, the error says what both answered', async () => {
+  const { asked, search } = answering(
+    { BAZILION_X_SEARCH_MODEL: 'grok-4.6', BAZILION_X_SEARCH_FALLBACK_MODEL: 'grok-4.5' },
+    { 'grok-4.6': 503, 'grok-4.5': 429 },
+  )
+  await expect(search.search({ query: 'news' })).rejects.toThrow(
+    /^HTTP 503: .*no grok-4\.6 now.*\. The fallback grok-4\.5 could not do it either: HTTP 429: .*no grok-4\.5 now/,
+  )
+  expect(asked).toEqual(['grok-4.6', 'grok-4.5'])
+})
+
 test('the tool gives the Agent the answer, numbered post links and the posts read', async () => {
   const { search } = host()
   const tool = xSearchTool(search)

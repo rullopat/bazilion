@@ -121,8 +121,9 @@ with any editor too; search finds a change at its next look.
 ### How notes are found
 
 Bazilion keeps an index of every Team's notes in the home (`memory/.search.sqlite`), made from
-the notes and made again whenever it is gone. Setup → What Agents can do, **Memory search** says
-how it is searched (`BAZILION_MEMORY_SEARCH`):
+the notes (and from [what was said in conversations](#what-was-said-in-conversations)) and
+made again whenever it is gone. Setup → What Agents can do, **Memory search** says how it is
+searched (`BAZILION_MEMORY_SEARCH`):
 
 - **By their words** (`keywords`): the notes that hold every word of the search first, then those
   that hold some of them, the rarer words counting more. A word also finds longer words that
@@ -132,8 +133,9 @@ how it is searched (`BAZILION_MEMORY_SEARCH`):
 - **By meaning, reranked** (`reranked`): a reranker then reads what was found and puts first the
   note that answers best. One more model to ask at every search.
 
-The models are your providers': Bazilion runs none itself. Name them on the same page, as
-`provider:model`:
+The models are your providers': Bazilion runs none itself. Choose them on the same page, from
+menus of the models your connected accounts have for it (`bazilion config set` takes one as
+`provider:model`):
 
 - **Embedding model** (`BAZILION_MEMORY_EMBEDDINGS`): of OpenAI, Google Gemini or Mistral with
   the key saved for them (`openai:text-embedding-3-small`), or of LM Studio, Ollama, llama.cpp
@@ -142,16 +144,30 @@ The models are your providers': Bazilion runs none itself. Name them on the same
 - **Reranker** (`BAZILION_MEMORY_RERANKER`): of multi-gufo (`multi-gufo:rerank`) or llama.cpp
   (llama-server started with `--reranking`).
 
+A server whose list says what each model is for (multi-gufo) has in a menu the models that do
+it, each also under the other names the server gives it. LM Studio, Ollama and llama.cpp do
+not say, so a menu has every model they list, and one that cannot do it says so when it is
+asked. A menu with nothing in it names the providers to connect.
+
+Each of the two has a **fallback** beside it (`BAZILION_MEMORY_EMBEDDINGS_FALLBACK`,
+`BAZILION_MEMORY_RERANKER_FALLBACK`), asked when the first one's provider cannot answer a
+search. Two models' vectors cannot be compared, so the embedding fallback embeds every note
+too and keeps vectors of its own, ready when it is needed: each note's text goes to its
+provider as well. A model's vectors stay for as long as it is named, as the model or as its
+fallback, so the two can change places without a note being embedded again. Without a
+fallback, or when it cannot answer either, notes are found by their words, or stay in the
+order their words and meaning gave.
+
 A home searches by meaning until you choose otherwise, and by words until an embedding model
-is named: **How notes are found now**, under the settings, says what the chosen search still
-needs and offers the models your connected providers have for it. A note's text is sent to the
-embedding model's provider once, and what a search finds to the reranker's; with a local server
-both stay on this computer. Another embedding model embeds every note again. A note written a
-moment ago is found by its words until it is embedded, and so is every note while a provider
-does not answer: the card says why embedding failed and offers **Try again**
+is chosen: **How notes are found now**, under the settings, says which models the search asks,
+how many notes still wait for each, and what the chosen search still needs. A note's text is
+sent to the embedding model's provider once, and what a search finds to the reranker's; with a
+local server both stay on this computer. Another embedding model embeds every note again. A
+note written a moment ago is found by its words until it is embedded, and so is every note
+while no provider answers: the card says why embedding failed and offers **Try again**
 (`bazilion memory embed`), the next search tries again by itself, and the daemon's log says why
-a search by meaning did. Whatever the search, "quotes" match a phrase and a word after `-`
-leaves out the notes that have it.
+a search by meaning did, or that a fallback answered instead. Whatever the search, "quotes"
+match a phrase and a word after `-` leaves out the notes that have it.
 
 Until 0.100.0 the models ran in Bazilion's own process, from files it downloaded into `models/`
 in the home. The first start of a later release removes them and the index they were for
@@ -186,3 +202,29 @@ bazilion memory embed          # embeds the notes that wait, after a failure was
 `--where` with a field named twice matches either value; a list field (`tags`) matches when it
 holds the value. A note written from the CLI that starts with `---` goes after `--`:
 `bazilion memory write <team> fence.md -- "$(cat fence.md)"`.
+
+### What was said in conversations
+
+The same index holds what each Agent's conversations said: every message written to the
+Agent and every reply of its own, in all of its conversations (a schedule's runs, a helper's
+and those with other Agents among them), a message at a time, under that Agent alone. What
+tools were called with and what they printed stays out, and the credentials Bazilion keeps
+are taken out. An Agent's `memory_search` then lists two groups: its Team's notes as before,
+and under **Earlier in your conversations** the messages of its own conversations that
+answer, each with its conversation and its number, from which `recall` reads on. Of the
+conversation it is asked in, it lists what a [summary](conversations.md) has replaced: the
+rest is still before the Agent. No other Agent is shown them, not one of the same Team
+either; `bazilion memory search` and the Team's memory in the web UI show notes alone.
+
+What a conversation said goes only to models on your own servers: LM Studio, Ollama,
+llama.cpp or multi-gufo, at the address you gave. With an embedding model of OpenAI, Google
+Gemini or Mistral, notes are found as you chose and conversations by their words; with one
+of each as model and fallback, conversations are embedded by the one on your server.
+**Conversations** on the Memory search card and `bazilion memory status` say how many
+messages the index holds, how an Agent finds its own, and which of the chosen models are not
+sent them.
+
+The index follows the conversations, whose files stay the only truth: the end of a turn adds
+what was said in it, a conversation cut back at an earlier message loses what is no longer
+in it, and a deleted Agent takes all of its own. An index that is made again reads every
+conversation again, in the background, and a server of yours embeds them after the notes.

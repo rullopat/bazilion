@@ -24,6 +24,8 @@ export interface Embedder {
 }
 
 export interface Reranker {
+  /** What the settings call the model (`provider:model`). */
+  readonly name: string
   /** How well each text answers the question, in the order given: higher is better. */
   rerank(question: string, texts: readonly string[], signal?: AbortSignal): Promise<number[]>
 }
@@ -269,6 +271,7 @@ export function providerEmbedder(endpoint: EmbeddingEndpoint): Embedder {
 export function providerReranker(endpoint: ModelEndpoint): Reranker {
   const what = `the reranker ${endpoint.name}`
   return {
+    name: endpoint.name,
     async rerank(question, texts, signal) {
       if (texts.length === 0) return []
       const body = await post(

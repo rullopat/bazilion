@@ -241,7 +241,7 @@ function ToolDetail({
       {id === 'commands' && (
         <>
           <ReviewModelCard
-            key={models.commandReview.selected ?? ''}
+            key={`${models.commandReview.selected ?? ''}:${models.commandReview.fallback ?? ''}`}
             models={models}
             onChanged={onChanged}
           />
@@ -251,9 +251,7 @@ function ToolDetail({
       {/* How Agents reach the owner's Chrome, unless a browser's own address is given. */}
       {id === 'browser' && usesChromeExtension(card) && <ChromeExtensionCard />}
       {/* The provider's models the search runs on, and what it still needs. */}
-      {id === 'memory-search' && (
-        <MemorySearchCard key={`found-${saves}`} onSettingChanged={saved} />
-      )}
+      {id === 'memory-search' && <MemorySearchCard key={`found-${saves}`} />}
     </ConfigDetail>
   )
 }

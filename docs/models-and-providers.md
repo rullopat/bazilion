@@ -215,8 +215,8 @@ Its listing says what each model makes, and Bazilion goes by that, never by a mo
   ability, as `multi-gufo:<model>`, asked when the page opens. A speech model is offered when
   it names its voices; one that makes a voice from words or a recording is not used yet.
 - **Memory search** can run on its embedding model and its reranker (`multi-gufo:embed`,
-  `multi-gufo:rerank`): its page offers them, and the server adds the embedding model's own
-  words for a question and for a note.
+  `multi-gufo:rerank`): its page has them in its menus, under both of their names, and the
+  server adds the embedding model's own words for a question and for a note.
 
 From multi-gufo 0.4.1 each model has its own name (`qwen4-35b`), and what it is for is another
 name the server gives it (`chat`, `image`, `video`). Both can be chosen, and the pages say

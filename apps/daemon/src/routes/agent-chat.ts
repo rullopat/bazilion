@@ -36,6 +36,7 @@ import { dockerTurn } from '../lib/coding-environment.ts'
 import { selectedConversationTarget } from '../lib/conversation-target.ts'
 import { getCtx } from '../lib/ctx.ts'
 import { abilityReady } from '../lib/media/fallback.ts'
+import { conversationChanged } from '../lib/memory/conversations.ts'
 import { teamMemory } from '../lib/memory/service.ts'
 import { createDbMessagingHost } from '../lib/messaging-host.ts'
 import { loadRepositoryInstructions } from '../lib/repository-instructions.ts'
@@ -364,6 +365,9 @@ agentChatRouter.post('/:id/chat/compact', async (c) => {
       return c.json({ error: (err as Error).message }, 502)
     } finally {
       handle.dispose()
+      // The messages the summary stands for are found by the Agent's memory search in this
+      // conversation too, from now on.
+      conversationChanged(db, paths, id, target.id)
     }
   })
 })
@@ -575,6 +579,8 @@ agentChatRouter.post('/:id/chat/truncate', async (c) => {
     // Moving the leaf only lasts in memory; an appended marker makes it the file's last entry,
     // which is where the next turn continues. Pi leaves it out of the model's context.
     conversation.appendCustomEntry('bazilion.truncate', { keep: after })
+    // What the search held of the messages cut off goes with them.
+    conversationChanged(db, paths, id, target.id)
     return c.json({ before, after } satisfies TruncateChatResponse)
   })
 })

@@ -39,6 +39,7 @@ import { claimDaemonPidFile } from './lib/daemon-liveness.ts'
 import { stopDaemonWork } from './lib/daemon-stop.ts'
 import { recoverJobs } from './lib/jobs.ts'
 import { recoverMedia } from './lib/media/background.ts'
+import { syncConversationsLater } from './lib/memory/conversations.ts'
 import { closeMemory, startMemory } from './lib/memory/service.ts'
 import { startNotifications } from './lib/notifications.ts'
 import { onAskedToStop } from './lib/process-tree.ts'
@@ -98,9 +99,12 @@ try {
   process.exit(1)
 }
 
-// Every Team's memory is in the home's search index before the first turn, and the models the
-// search needs start downloading (lib/memory/service.ts).
+// Every Team's memory is in the home's search index before the first turn
+// (lib/memory/service.ts).
 await startMemory(getCtx().db, resolvePaths())
+// What the Agents' conversations said is read into it afterwards, in the background: a turn
+// brings its own conversation up to date before it searches.
+syncConversationsLater(getCtx().db, resolvePaths())
 
 // Jobs a previous daemon left (their containers were removed above): stopped, and their Agents
 // told when the scheduler next runs.

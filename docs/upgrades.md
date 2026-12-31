@@ -158,6 +158,15 @@ model. A home that searched by meaning with the downloaded model finds notes by 
 until you name a provider's embedding model: Attention says so, and Setup → What Agents can
 do, **Memory search**, says which providers have one.
 
+0.102.0 keeps a note's vectors by the model that made them, so that an embedding model can
+have a fallback, and the index also holds what the Agents' conversations said
+([what was said in conversations](schedules-and-messages.md#what-was-said-in-conversations)).
+The index of 0.101.0 is made again at the first start, from the notes and from every
+conversation's file, read once in the background. A home that searches by meaning embeds
+every note once more, and then every message of the conversations where the embedding model
+is on a server of yours, which keeps that server busy for a while in a home with long
+conversations: until a message is embedded it is found by its words.
+
 Copies in `upgrades/` stay until you delete them. Backups leave them out, and
 `bazilion uninstall` deletes them with the rest of the home.
 
@@ -182,7 +191,8 @@ memory, Team workspaces) are not touched. Going back before 0.67.0, the Agents k
 their `SOUL.md` alone; to have their old `AGENTS.md` and `TOOLS.md` again, copy them back from
 `upgrades/agent-files-<time>/`, with the `SOUL.md` kept there. Going back before 0.99.0, the
 Agents no longer read their `ROLE.md`: copy each `SOUL.md` back from `upgrades/role-files-<time>/`
-to have their roles and rules again. Going back before 0.101.0, the earlier release makes its
+to have their roles and rules again. Going back before 0.102.0, the earlier release makes its memory index again and embeds the
+notes again. Going back before 0.101.0, the earlier release makes its
 memory index again, and downloads its model again (about 330 MB) when it searches by meaning.
 Going back before 0.70.0, the
 skills Agents wrote since stay in `skills/` as files the earlier release treats as imported.

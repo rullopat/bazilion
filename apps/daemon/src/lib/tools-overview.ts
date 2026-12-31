@@ -20,10 +20,14 @@ import {
   servicesByCategory,
   setupState,
 } from '../core/index.ts'
+import { findProvider } from '../core/providers.ts'
+import type { ModelFieldKind } from '../core/services.ts'
 import { hasCredentials as codexSignedIn } from '../runtime/auth/openai-codex.ts'
+import { datedCopies, listCatalogModelsSync } from '../runtime/providers/catalog.ts'
 import { checkDockerImage } from '../runtime/shell/docker.ts'
 import { resolveShellSecurityConfig } from '../runtime/shell/security.ts'
 import { isBrowserEnabled, resolveBrowserConfig } from './browser/config.ts'
+import { type OfferedModel, offeredModels } from './memory/service.ts'
 import { searchSettings } from './memory/settings.ts'
 import { fieldStates, readStoredSettings, type StoredSettings } from './setting-fields.ts'
 
@@ -36,6 +40,8 @@ interface Described {
   note?: string
   /** Notes for the options of a choice, by setting name and option value. */
   options?: Record<string, Record<string, Note>>
+  /** The models a setting is chosen from, by what its model does. */
+  models?: Partial<Record<ModelFieldKind, SettingOption[]>>
 }
 
 const on = (label: string): ServiceState => ({ label, tone: 'on' })
@@ -126,7 +132,19 @@ function describeSearch(db: BazilionDb, env: NodeJS.ProcessEnv, authToken: strin
         }
     }
   })()
-  return { ...described, options }
+  return { ...described, options, models: { 'x-search': grokModels(env) } }
+}
+
+/**
+ * The models that can be asked to search X: xAI's, as the bundled catalog lists them, while its
+ * key is saved. Which of them xAI lets search, it says when one is asked.
+ */
+function grokModels(env: NodeJS.ProcessEnv): SettingOption[] {
+  if (!env.XAI_API_KEY?.trim()) return []
+  const ids = listCatalogModelsSync('xai')
+  const dated = datedCopies(ids)
+  const hint = findProvider('xai')?.displayName ?? 'xAI'
+  return ids.filter((id) => !dated.has(id)).map((id) => ({ value: id, label: id, hint }))
 }
 
 /** Docker's own error, as what is wrong and what to do. */
@@ -202,13 +220,33 @@ const FOUND: Record<MemorySearchMethod, string> = {
   reranked: 'By meaning, reranked',
 }
 
-/** How notes are found now, and what the chosen search still waits for. */
-function describeMemorySearch(db: BazilionDb): Described {
-  const { chosen, method, missing } = searchSettings(db)
+/** A model as its menu shows it: its name, and whose it is. */
+const modelOption = ({ value, model, providerName, note }: OfferedModel): SettingOption => ({
+  value,
+  label: model,
+  hint: note ? `${providerName} · ${note}` : providerName,
+})
+
+/**
+ * How notes are found now, what the chosen search still waits for, and the models the connected
+ * accounts have for it: their local servers are asked, as Chat asks them for its models.
+ */
+async function describeMemorySearch(db: BazilionDb): Promise<Described> {
+  const { chosen, method, missing, unusable } = searchSettings(db)
   const [first] = missing
+  const [second] = unusable
+  const offered = await offeredModels(db)
   return {
     state: on(method === chosen ? FOUND[method] : `${FOUND[method]} for now`),
-    ...(first ? { note: `${FOUND[chosen]} waits: ${first.why}.` } : {}),
+    ...(first
+      ? { note: `${FOUND[chosen]} waits: ${first.why}.` }
+      : second
+        ? { note: `A fallback cannot be used: ${second.why}.` }
+        : {}),
+    models: {
+      embeddings: offered.embeddings.map(modelOption),
+      reranking: offered.reranking.map(modelOption),
+    },
   }
 }
 
@@ -241,6 +279,20 @@ async function describe(
     default:
       return undefined
   }
+}
+
+/** Each model setting of a service with the models it is chosen from. */
+function withModels(
+  def: ServiceDef,
+  fields: ServiceFieldState[],
+  models: Described['models'],
+): ServiceFieldState[] {
+  if (!models) return fields
+  return fields.map((field) => {
+    const input = def.fields.find((each) => each.envVar === field.envVar)?.input
+    if (input?.type !== 'model' || field.input.type !== 'model') return field
+    return { ...field, input: { ...field.input, options: models[input.kind] ?? [] } }
+  })
 }
 
 function withNotes(
@@ -304,7 +356,7 @@ export async function toolsOverview(ctx: {
         ...card,
         state: described.state,
         ...(described.note ? { note: described.note } : {}),
-        fields: withNotes(card.fields, described.options),
+        fields: withModels(def, withNotes(card.fields, described.options), described.models),
       }
     }),
   )

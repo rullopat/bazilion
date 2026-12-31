@@ -80,11 +80,18 @@ edit it; one summarized more than once opens at what the latest summary kept); w
 is one line for each summary, **Earlier messages**, and **Show them** reads those messages then
 ([the workspace](workspace.md)). Search finds them, and a result opens the conversation on its
 message with the earlier ones shown. The Agent can
-reread them too: when the summary leaves out a detail it needs, such as an exact value, a link or
+reread them too: beside a summary it is told how many messages the summary stands for and that
+they stay saved. When the summary leaves out a detail it needs, such as an exact value, a link or
 your own words, it searches and reads them with `recall`, a step that shows as **Searched older
-messages for …** or **Reread older messages**. The same tool searches the Agent's other
+messages for …** or **Reread older messages**. A search lists the messages that hold every word
+first, then those that hold some of them, the rarer words counting more, so a question written
+as a sentence finds something too. The same tool searches the Agent's other
 conversations, every message of them, and reads one, when you refer to something said or found
-there; it never sees another Agent's conversations. `/compact` does the same at once, and what
+there; it never sees another Agent's conversations. The Agent's memory search finds what its
+conversations said as well, beside its Team's notes: every message of its other
+conversations, and of this one what a summary replaced
+([what was said in conversations](schedules-and-messages.md#what-was-said-in-conversations)).
+`/compact` does the same at once, and what
 you type after it (`/compact keep the budget figures`) tells the summary what to keep, as
 `bazilion agent chat-compact --instructions` does. The meter beside the message box, before
 **Send**, says how full the window is (`41k / 272k`), and

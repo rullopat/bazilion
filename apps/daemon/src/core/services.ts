@@ -37,8 +37,6 @@ export type FieldInput =
         | 'folder'
         | 'docker-image'
         | 'model'
-        | 'embedding-model'
-        | 'reranker'
         | 'age-recipient'
         | 'https-origin'
     }
@@ -53,6 +51,19 @@ export type FieldInput =
   | { type: 'switch'; on: string; off: string; default: boolean }
   /** A whole number in its base unit; people see it divided by `scale`, in `unit`. */
   | { type: 'number'; default: number; min: number; max: number; unit?: string; scale?: number }
+  /**
+   * A provider's model, which Setup offers from a menu of the ones the connected accounts have
+   * for it, as it offers chat models. Memory search's are stored as `provider:model`, the one
+   * that searches X as xAI names it. `none` says what having none means; `default` is the model
+   * that is used while none is chosen.
+   */
+  | { type: 'model'; kind: ModelFieldKind; none?: string; default?: string }
+
+/** What a setting's model does, which says who has such models. */
+export type ModelFieldKind = 'embeddings' | 'reranking' | 'x-search'
+
+/** The Grok model that searches X, unless BAZILION_X_SEARCH_MODEL names another. */
+export const X_SEARCH_DEFAULT_MODEL = 'grok-4.7'
 
 export interface ServiceField {
   /** Env var name — canonical key in both stores. */
@@ -74,6 +85,8 @@ export interface ServiceField {
   when?: readonly { envVar: string; is: readonly string[] }[]
   /** Or while any of these is so: a search's key, for the search or the one behind it. */
   whenAny?: readonly { envVar: string; is: readonly string[] }[]
+  /** The setting whose model this one is the fallback of. */
+  behind?: string
 }
 
 /**
@@ -130,15 +143,10 @@ const searchesWith = (service: string) => [
   { envVar: 'BAZILION_WEB_SEARCH_FALLBACK', is: [service] },
 ]
 
-/** The providers that have a model memory search can ask, as a sentence names them. */
-function providersWith(kind: 'embeddings' | 'reranking'): string {
-  const names = PROVIDERS.filter((provider) => provider[kind]).map(
-    (provider) => provider.displayName,
-  )
-  return names.length > 1 ? `${names.slice(0, -1).join(', ')} or ${names.at(-1)}` : `${names[0]}`
-}
-
 const BROWSER_ON = { envVar: 'BAZILION_BROWSER_ENABLED', is: ['true'] } as const
+const X_SEARCH_ON = { envVar: 'BAZILION_X_SEARCH', is: ['true'] } as const
+const BY_MEANING = { envVar: 'BAZILION_MEMORY_SEARCH', is: ['meaning', 'reranked'] } as const
+const RERANKED = { envVar: 'BAZILION_MEMORY_SEARCH', is: ['reranked'] } as const
 const BACKUP_ON = { envVar: 'BAZILION_BACKUP_SCHEDULE', is: ['daily', 'weekly'] } as const
 
 /** Order here is the display order in `bazilion config list`. */
@@ -333,6 +341,16 @@ export const SERVICES: ServiceDef[] = [
         description: 'A model in Chat, as provider:model. Without one, the owner answers.',
         input: { type: 'text', format: 'model' },
       },
+      {
+        envVar: 'BAZILION_COMMAND_REVIEW_FALLBACK_MODEL',
+        kind: 'config',
+        label: 'Review fallback',
+        placeholder: 'openai:gpt-5-mini',
+        description:
+          'A model in Chat, as provider:model, asked when the review model’s provider cannot answer. Without one, the owner answers then.',
+        input: { type: 'text', format: 'model' },
+        behind: 'BAZILION_COMMAND_REVIEW_MODEL',
+      },
     ],
   },
 
@@ -421,10 +439,22 @@ export const SERVICES: ServiceDef[] = [
         envVar: 'BAZILION_X_SEARCH_MODEL',
         kind: 'config',
         label: 'X search model',
-        placeholder: 'grok-4.7',
-        description: 'The Grok model that searches X. Empty: grok-4.7.',
+        placeholder: X_SEARCH_DEFAULT_MODEL,
+        description: 'The Grok model that searches X.',
+        input: { type: 'model', kind: 'x-search', default: X_SEARCH_DEFAULT_MODEL },
         advanced: true,
-        when: [{ envVar: 'BAZILION_X_SEARCH', is: ['true'] }],
+        when: [X_SEARCH_ON],
+      },
+      {
+        envVar: 'BAZILION_X_SEARCH_FALLBACK_MODEL',
+        kind: 'config',
+        label: 'X search fallback',
+        placeholder: 'grok-4.6',
+        description: 'Asked when xAI cannot take a search with that model.',
+        input: { type: 'model', kind: 'x-search', none: 'the search then fails' },
+        advanced: true,
+        when: [X_SEARCH_ON],
+        behind: 'BAZILION_X_SEARCH_MODEL',
       },
       {
         envVar: 'BRAVE_API_KEY',
@@ -685,7 +715,7 @@ export const SERVICES: ServiceDef[] = [
     category: 'tool',
     hint: 'How Agents find what their Team wrote down: by its words, or by what it means.',
     footnote:
-      "The models are your providers': Bazilion runs none itself. A note's text is sent to the embedding model once, and what a search finds to the reranker; until an embedding model is chosen, notes are found by their words.",
+      "The models are your providers': Bazilion runs none itself. A note's text is sent to the embedding model once, and to its fallback too when you choose one; what a search finds is sent to the reranker. Until an embedding model is chosen, notes are found by their words.",
     fields: [
       {
         envVar: 'BAZILION_MEMORY_SEARCH',
@@ -720,18 +750,48 @@ export const SERVICES: ServiceDef[] = [
         kind: 'config',
         label: 'Embedding model',
         placeholder: 'openai:text-embedding-3-small',
-        description: `As provider:model, of ${providersWith('embeddings')}. Another model embeds every note again.`,
-        input: { type: 'text', format: 'embedding-model' },
-        when: [{ envVar: 'BAZILION_MEMORY_SEARCH', is: ['meaning', 'reranked'] }],
+        description: 'Another model embeds every note again.',
+        input: { type: 'model', kind: 'embeddings', none: 'notes are found by their words' },
+        when: [BY_MEANING],
+      },
+      {
+        envVar: 'BAZILION_MEMORY_EMBEDDINGS_FALLBACK',
+        kind: 'config',
+        label: 'Embedding fallback',
+        placeholder: 'mistral:mistral-embed',
+        description:
+          'Asked when the embedding model’s provider cannot answer. It embeds every note too, so that it can step in at once.',
+        input: { type: 'model', kind: 'embeddings', none: 'notes are then found by their words' },
+        when: [BY_MEANING],
+        behind: 'BAZILION_MEMORY_EMBEDDINGS',
       },
       {
         envVar: 'BAZILION_MEMORY_RERANKER',
         kind: 'config',
         label: 'Reranker',
         placeholder: 'multi-gufo:qwen3-reranker-0.6b',
-        description: `As provider:model, of ${providersWith('reranking')}. llama.cpp reranks when llama-server was started with --reranking.`,
-        input: { type: 'text', format: 'reranker' },
-        when: [{ envVar: 'BAZILION_MEMORY_SEARCH', is: ['reranked'] }],
+        description:
+          'Reads what was found at every search. llama.cpp reranks when llama-server was started with --reranking.',
+        input: {
+          type: 'model',
+          kind: 'reranking',
+          none: 'notes come in the order their words and meaning give',
+        },
+        when: [RERANKED],
+      },
+      {
+        envVar: 'BAZILION_MEMORY_RERANKER_FALLBACK',
+        kind: 'config',
+        label: 'Reranker fallback',
+        placeholder: 'llamacpp:bge-reranker-v2-m3',
+        description: 'Asked when the reranker’s provider cannot answer.',
+        input: {
+          type: 'model',
+          kind: 'reranking',
+          none: 'notes then come in the order their words and meaning give',
+        },
+        when: [RERANKED],
+        behind: 'BAZILION_MEMORY_RERANKER',
       },
     ],
   },
@@ -900,9 +960,7 @@ export function listedModelFields(provider: string): ServiceField[] {
 /** The settings that name a provider's model for memory search, as `provider:model`. */
 export function memoryModelFields(): ServiceField[] {
   return SERVICES.flatMap((service) => service.fields).filter(
-    (field) =>
-      field.input?.type === 'text' &&
-      (field.input.format === 'embedding-model' || field.input.format === 'reranker'),
+    (field) => field.input?.type === 'model' && field.input.kind !== 'x-search',
   )
 }
 
