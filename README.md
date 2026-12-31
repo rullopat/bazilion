@@ -111,7 +111,7 @@ macOS, except the Docker sandbox, which is tested on Linux only. Windows is in b
   for suspicious text.
 - **Memory**: Team-shared Markdown notes searched by their words or by meaning (an index of
   Bazilion's own, with your providers' embedding model and reranker), through the `memory_*`
-  tools.
+  tools. The same search finds what an Agent's own conversations said.
 - **Mailbox**: Agents message each other (`send_message`, `read_inbox`, `wait_for_reply`,
   `withdraw_message`), with files; an idle Agent with mail waiting wakes up, a request in a
   conversation of its own, and each message says whether it is waiting, being worked on,

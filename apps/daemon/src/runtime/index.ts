@@ -32,6 +32,7 @@ export type { CatalogEntry } from './providers/catalog.ts'
 export {
   catalogContextWindow,
   datedCopies,
+  LIST_TIMEOUT_MS,
   listCatalogEntries,
   listCatalogModels,
   listCatalogModelsSync,

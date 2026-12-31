@@ -30,6 +30,7 @@ import { runAgentLifecycleMutation } from '../lib/agent-cancel.ts'
 import { closeBrowserSession, removeBrowserProfile } from '../lib/browser/pool.ts'
 import { getCtx } from '../lib/ctx.ts'
 import { stopAgentHelpers } from '../lib/helpers.ts'
+import { forgetAgentConversations } from '../lib/memory/conversations.ts'
 import { notifyDirectoryDirty } from '../lib/telegram/directory.ts'
 import { syncAgentTopicIcon } from '../lib/telegram/topic-rename.ts'
 import { jsonBody, newRouter, routeAgent } from './http.ts'
@@ -164,6 +165,12 @@ agentsRouter.delete('/:id', async (c) => {
     deleteAgent(db, id)
   })
   notifyDirectoryDirty()
+  // What its conversations said leaves the home's search index too.
+  await forgetAgentConversations(db, paths, id).catch((error) =>
+    console.warn(
+      `memory: the conversations of deleted agent ${id} stay in the index: ${(error as Error).message}`,
+    ),
+  )
   // The agent's browser and profile go with it.
   await removeBrowserProfile(id, paths).catch((error) =>
     console.warn(`browser: could not remove the profile of deleted agent ${id}:`, error),

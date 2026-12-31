@@ -129,8 +129,19 @@ const AT_LENGTH_WORDS = 60
 // is answered a piece at a time, so that a reader can leave in the middle; one that says "at
 // length", with AT_LENGTH. One that names "a provider that refuses" is refused, as a provider
 // whose usage is spent refuses; "a provider that is busy once" is refused as a busy one is the
-// first time it is asked, and answered after.
+// first time it is asked, and answered after. One that says `search your memory for "…"` is
+// answered by a call of `memory_search` with those words, and what a tool gave is the reply
+// after it, so that a release's own checks read from a turn what an Agent's tool finds.
 let busyOnce = true
+/** What the stand-in was sent: each request's messages, the oldest first. */
+const sent = []
+/** A message's text, whether it is given as text or in parts. */
+const textOf = (content) =>
+  typeof content === 'string'
+    ? content
+    : Array.isArray(content)
+      ? content.map((part) => (typeof part?.text === 'string' ? part.text : '')).join('\n')
+      : ''
 const model = createServer((request, response) => {
   if (request.method === 'GET' && request.url === '/api/v1/models') {
     request.resume()
@@ -155,7 +166,9 @@ const model = createServer((request, response) => {
       return `data: ${JSON.stringify({ id: 'stand-in', object: 'chat.completion.chunk', choices })}\n\n`
     }
     const end = `${chunk({}, 'stop')}data: [DONE]\n\n`
-    const last = JSON.parse(body).messages?.at(-1)
+    const { messages } = JSON.parse(body)
+    sent.push(messages ?? [])
+    const last = messages?.at(-1)
     const asked = typeof last?.content === 'string' ? last.content : JSON.stringify(last?.content)
     const refuse = (status, message) => {
       response.writeHead(status, { 'content-type': 'application/json' })
@@ -168,6 +181,23 @@ const model = createServer((request, response) => {
       return refuse(503, 'The service is temporarily unavailable.')
     }
     response.writeHead(200, { 'content-type': 'text/event-stream' })
+    if (last?.role === 'tool') {
+      const gave = `${REPLY}\n${textOf(last.content)}`
+      response.end(`${chunk({ role: 'assistant', content: gave })}${end}`)
+      return
+    }
+    const search = /search your memory for "([^"]+)"/.exec(textOf(last?.content))?.[1]
+    if (search) {
+      const call = {
+        index: 0,
+        id: `call_${sent.length}`,
+        type: 'function',
+        function: { name: 'memory_search', arguments: JSON.stringify({ query: search }) },
+      }
+      const calls = chunk({ role: 'assistant', content: null, tool_calls: [call] })
+      response.end(`${calls}${chunk({}, 'tool_calls')}data: [DONE]\n\n`)
+      return
+    }
     if (asked?.includes('at length')) {
       let next = 0
       response.write(chunk({ role: 'assistant', content: '' }))
@@ -187,10 +217,10 @@ const model = createServer((request, response) => {
       response.end(`${chunk({ role: 'assistant', content: REPLY })}${end}`)
       return
     }
-    let sent = 0
+    let pieces = 0
     response.write(chunk({ role: 'assistant', content: 'one ' }))
     const timer = setInterval(() => {
-      if (++sent < 16) response.write(chunk({ content: `more ${sent} ` }))
+      if (++pieces < 16) response.write(chunk({ content: `more ${pieces} ` }))
       else {
         clearInterval(timer)
         response.end(end)
@@ -453,6 +483,8 @@ try {
       cli: (...args) => cli(prefix, ...args),
       /** A GET of the daemon's API with the home's token: `{ status, body }`. */
       api,
+      /** What the stand-in model was sent: each request's messages, the oldest first. */
+      sent,
     })
   }
 
@@ -553,6 +585,8 @@ try {
       cli: (...args) => cli(prefix, ...args),
       /** A GET of the daemon's API with the home's token: `{ status, body }`. */
       api,
+      /** What the stand-in model was sent: each request's messages, the oldest first. */
+      sent,
       /** A request through the web server: `{ status, close }` at its first bytes. */
       open,
       /** What the dashboard has printed, a line each. */

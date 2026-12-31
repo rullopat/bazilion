@@ -1,7 +1,9 @@
 // The review model for dangerous commands (BAZILION_BASH_APPROVAL=review): before a command that
 // the classifier finds dangerous goes to the owner, the model chosen as Command review (Setup →
-// What Agents can do) reads it and allows it, refuses it, or passes it on. A model that cannot be reached, or
-// whose answer cannot be read, passes it on: the owner decides, or nobody does and it is denied.
+// What Agents can do) reads it and allows it, refuses it, or passes it on. When its provider cannot
+// answer, the fallback chosen beside it is asked. A model that cannot be reached (nor its
+// fallback), or whose answer cannot be read, passes it on: the owner decides, or nobody does and
+// it is denied.
 
 import type { CommandReview } from '@bazilion/api-types'
 import { tildePath } from '../core/home-path.ts'
@@ -41,45 +43,74 @@ export function parseVerdict(text: string, model: string): CommandReview {
   return { decision: 'ask', reason: 'The review model’s answer could not be read.', model }
 }
 
-/** Ask the review model about one command. Never throws: a failure is an `ask`. */
+interface ReviewOptions {
+  model: string
+  /** The model asked when `model` cannot answer: another one than it. */
+  fallback?: string
+  db: BazilionDb
+  authToken: string
+  env: Readonly<Record<string, string | undefined>>
+  signal?: AbortSignal
+}
+
+/** One model's verdict on a command; throws when the model cannot be asked or does not answer. */
+async function verdictOf(
+  model: string,
+  input: ReviewRequest,
+  options: ReviewOptions,
+): Promise<CommandReview> {
+  const { providerName, modelId } = parseModelString(model)
+  const apiKey =
+    providerName === 'openai-codex'
+      ? await loadAccessToken(options.db, options.authToken, options.signal)
+      : undefined
+  const text = await completeOnce({
+    providerName,
+    modelId,
+    env: options.env,
+    ...(apiKey ? { apiKey } : {}),
+    systemPrompt: SYSTEM_PROMPT,
+    message: [
+      `Agent: ${input.agentName}`,
+      `Commands run ${input.sandbox === 'docker' ? 'in a Docker container without network' : "on the owner's computer"}, in ${tildePath(input.workspace)}.`,
+      'Why it was flagged:',
+      ...input.risks.map((risk) => `- ${risk.message} (${risk.code})`),
+      'The command:',
+      input.command,
+    ].join('\n'),
+    ...(options.signal ? { signal: options.signal } : {}),
+  })
+  return parseVerdict(text, model)
+}
+
+const words = (error: unknown) => (error instanceof Error ? error.message : String(error))
+
+/**
+ * Ask the review model about one command, and its fallback when it cannot answer. An answer that
+ * cannot be read is an answer: the fallback is for a model that gave none. Never throws: a
+ * failure is an `ask`.
+ */
 export async function reviewCommand(
   input: ReviewRequest,
-  options: {
-    model: string
-    db: BazilionDb
-    authToken: string
-    env: Readonly<Record<string, string | undefined>>
-    signal?: AbortSignal
-  },
+  options: ReviewOptions,
 ): Promise<CommandReview> {
   try {
-    const { providerName, modelId } = parseModelString(options.model)
-    const apiKey =
-      providerName === 'openai-codex'
-        ? await loadAccessToken(options.db, options.authToken, options.signal)
-        : undefined
-    const text = await completeOnce({
-      providerName,
-      modelId,
-      env: options.env,
-      ...(apiKey ? { apiKey } : {}),
-      systemPrompt: SYSTEM_PROMPT,
-      message: [
-        `Agent: ${input.agentName}`,
-        `Commands run ${input.sandbox === 'docker' ? 'in a Docker container without network' : "on the owner's computer"}, in ${tildePath(input.workspace)}.`,
-        'Why it was flagged:',
-        ...input.risks.map((risk) => `- ${risk.message} (${risk.code})`),
-        'The command:',
-        input.command,
-      ].join('\n'),
-      ...(options.signal ? { signal: options.signal } : {}),
-    })
-    return parseVerdict(text, options.model)
+    return await verdictOf(options.model, input, options)
   } catch (error) {
-    return {
-      decision: 'ask',
-      reason: `The review model could not answer: ${error instanceof Error ? error.message : String(error)}`,
-      model: options.model,
+    const first = `The review model could not answer: ${words(error)}`
+    const { fallback } = options
+    // Stopped, nobody is asked again.
+    if (!fallback || fallback === options.model || options.signal?.aborted) {
+      return { decision: 'ask', reason: first, model: options.model }
+    }
+    try {
+      return await verdictOf(fallback, input, options)
+    } catch (second) {
+      return {
+        decision: 'ask',
+        reason: `${first.replace(/\.$/, '')}. Its fallback could not either: ${words(second)}`,
+        model: fallback,
+      }
     }
   }
 }

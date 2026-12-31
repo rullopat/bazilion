@@ -4,10 +4,17 @@
 // one turn to the next. The time a message was sent comes from its own `timestamp`, and what the
 // turn's start knew (messages from other Agents waiting unread) is kept with the message: neither
 // changes afterwards. Both are added to the request only (Pi's `transformContext`); the
-// transcript, which people read, keeps each message as it was written.
+// transcript, which people read, keeps each message as it was written. A summary that stands
+// for older messages is given with how many they are and where they can still be read
+// (BAZ-156): the same words for as long as that summary is the latest.
 
 import type { AgentMessage } from '@earendil-works/pi-agent-core'
-import type { AgentSession, ExtensionFactory } from '@earendil-works/pi-coding-agent'
+import {
+  type AgentSession,
+  convertToLlm,
+  type ExtensionFactory,
+} from '@earendil-works/pi-coding-agent'
+import { conversationHistory } from './history.ts'
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const
 
@@ -121,14 +128,52 @@ function notedContent(
   )
 }
 
+/** What a summary is given with: how many messages it stands for, and where they are read. */
+export function summaryNote(replaced: number): string {
+  return `[This summary stands for messages 1 to ${replaced} of this conversation, which stay saved: \`recall\` searches them and reads them in full.]`
+}
+
 /**
- * Gives the model each message with its notes (`withMessageNotes`) in every request of the
- * session. Wraps the context transform Pi installs for its own projections, after them.
+ * The summary of a conversation's older messages as the model gets it: Pi's own words around
+ * it, then `summaryNote`, when it replaced any message. `replaced` is asked only when the
+ * messages hold a summary. Other messages are left as they are, and none is changed.
+ */
+export function withSummaryNote(
+  messages: readonly AgentMessage[],
+  replaced: () => number,
+): AgentMessage[] {
+  if (!messages.some((message) => message.role === 'compactionSummary')) return [...messages]
+  const count = replaced()
+  if (count < 1) return [...messages]
+  return messages.map((message) => {
+    if (message.role !== 'compactionSummary') return message
+    const [given] = convertToLlm([message])
+    if (given?.role !== 'user' || typeof given.content === 'string') return message
+    const last = given.content.findLastIndex((part) => part.type === 'text')
+    return {
+      ...given,
+      content: given.content.map((part, index) =>
+        index === last && part.type === 'text'
+          ? { ...part, text: `${part.text}\n\n${summaryNote(count)}` }
+          : part,
+      ),
+    }
+  })
+}
+
+/**
+ * Gives the model each message with its notes (`withMessageNotes`) and the summary with its
+ * own (`withSummaryNote`) in every request of the session. Wraps the context transform Pi
+ * installs for its own projections, after them.
  */
 export function noteMessages(session: AgentSession): void {
   const piTransform = session.agent.transformContext
   session.agent.transformContext = async (messages, signal) => {
     const transformed = piTransform ? await piTransform(messages, signal) : messages
-    return withMessageNotes(transformed)
+    // The messages are given their notes first: the summary is no message anybody sent.
+    return withSummaryNote(
+      withMessageNotes(transformed),
+      () => conversationHistory(session.sessionManager.getBranch()).compactions.at(-1)?.index ?? 0,
+    )
   }
 }

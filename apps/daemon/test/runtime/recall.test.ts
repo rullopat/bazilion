@@ -93,6 +93,45 @@ test('a search finds the summarized messages that hold every word, tool output i
   expect(await invoke(session, { query: SECRET })).toContain('None of the 5 summarized messages')
 })
 
+test('a question written as a sentence finds the messages that hold its rarest words', async () => {
+  const { session } = compacted()
+  // No message holds every word of it; two hold "invoice" and "checklist", the latest first.
+  const asked = 'What was the invoice number on the checklist?'
+  expect(await invoke(session, { query: asked })).toBe(
+    [
+      `None of the 5 summarized messages holds every word of "${asked}".`,
+      'These hold some of its words; the ones that hold the rarest come first:',
+      '#4 · assistant · 2026-11-20 10:00 UTC: The checklist names invoice PB-7731.',
+      '#3 · result of web_fetch · 2026-11-20 10:00 UTC: Launch checklist: invoice PB-7731, token [REDACTED]',
+      'Read one in full with `from` and its number.',
+    ].join('\n'),
+  )
+  // The message with every word first, then those with some: the one word only it holds
+  // ("link") counts for more than one two messages share ("checklist").
+  const both = await invoke(session, { query: 'staging link' })
+  expect(both.split('\n').slice(0, 4)).toEqual([
+    '1 of the 5 summarized messages holds every word of "staging link":',
+    '#1 · user · 2026-11-20 10:00 UTC: The staging link is https://staging.paperboat.test/launch-0412, keep it handy.',
+    'This one holds some of its words; the ones that hold the rarest come first:',
+    '#2 · assistant · 2026-11-20 10:00 UTC: [called web_fetch {"url":"https://staging.paperboat.test/launch-0412"}]',
+  ])
+  const rare = await invoke(session, { query: '"link" (checklist)' })
+  expect(rare.split('\n').slice(1, 5)).toEqual([
+    'These hold some of its words; the ones that hold the rarest come first:',
+    '#1 · user · 2026-11-20 10:00 UTC: The staging link is https://staging.paperboat.test/launch-0412, keep it handy.',
+    '#4 · assistant · 2026-11-20 10:00 UTC: The checklist names invoice PB-7731.',
+    '#3 · result of web_fetch · 2026-11-20 10:00 UTC: Launch checklist: invoice PB-7731, token [REDACTED]',
+  ])
+  // A word most of the messages hold says nothing about one of them, and a word none holds
+  // finds none.
+  expect(await invoke(session, { query: 'the weather' })).toBe(
+    'None of the 5 summarized messages holds every word of "the weather". Search for fewer or other words, or read from 1.',
+  )
+  // More words than a short search: a question is as long as it is.
+  const long = 'please tell me again what exactly the staging link for the launch was back then'
+  expect(await invoke(session, { query: long })).toContain('#1 · user')
+})
+
 test('a read gives the messages in full, with the calls a reply made', async () => {
   const { session } = compacted()
   const read = await invoke(session, { from: 2, count: 2 })

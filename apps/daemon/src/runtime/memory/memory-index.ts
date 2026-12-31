@@ -1,9 +1,14 @@
-// The search index over every Team's memory notes: one file for the home (`store.ts`), which
-// only the daemon opens; a turn's worker asks the daemon (`memoryHost`). Notes are found by
+// The search index over every Team's memory notes, and over what was said in each Agent's
+// conversations: one file for the home (`store.ts`), which only the daemon opens; a turn's
+// worker asks the daemon (`memoryHost`). What was said is found as notes are, each message a
+// text of its own, by its Agent alone, and is read only by models on the owner's own servers:
+// with none of those it is found by its words. Notes are found by
 // their words (SQLite's full-text search) and, with an embedding model, by what they mean: each
 // note is cut into pieces (`pieces.ts`), each piece has a vector, and a question's vector is
 // compared with them here, in the daemon. The two lists are made one by the places a note has
-// in them. A reranker then reads the pieces found and puts them in its own order.
+// in them. A reranker then reads the pieces found and puts them in its own order. Each of the two
+// models can have a fallback, asked when the first cannot answer: a fallback embedding model has
+// vectors of its own of every piece, since two models' vectors are not compared.
 
 import { lstatSync, readdirSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
@@ -23,7 +28,17 @@ import {
   writeSafeFile,
 } from './notes.ts'
 import { headingOf, type Piece, piecesOf, titleOf } from './pieces.ts'
-import { type Filter, filterOf, hashOf, IndexStore, type PieceRow } from './store.ts'
+import {
+  type ConversationRow,
+  type Filter,
+  filterOf,
+  hashOf,
+  IndexStore,
+  notesOf,
+  type PieceRow,
+  type Scope,
+  saidBy,
+} from './store.ts'
 import type { MemoryBackend, MemorySearchOptions } from './types.ts'
 import { shownWords, wordSearch } from './words.ts'
 
@@ -88,33 +103,121 @@ export interface MemoryIndexOptions {
   method: SearchMethod
   /** The embedding model: needed to search by meaning. */
   embedder?: Embedder
+  /**
+   * The embedding model asked when the first cannot answer a question. It embeds every note
+   * too, so that its vectors are there when it is needed.
+   */
+  fallbackEmbedder?: Embedder
   /** The reranker: needed to put what is found in its order. */
   reranker?: Reranker
+  /** The reranker asked when the first cannot answer. */
+  fallbackReranker?: Reranker
   /**
-   * A search by meaning failed (the provider, its model, vectors of another size): its notes were
-   * found by their words alone, or left in the order they had before reranking.
+   * Embedding models that are named and cannot be asked now (a fallback whose account is not
+   * connected), by the names the settings give them: their vectors stay for when they can.
+   */
+  keep?: readonly string[]
+  /**
+   * The models that read what conversations said, by the names the settings give them: the ones
+   * on the owner's own servers. What was said goes to no other model, so with none of them it
+   * is found by its words.
+   */
+  own?: readonly string[]
+  /**
+   * A model of the search by meaning failed (the provider, its model, vectors of another size).
+   * Its fallback answered instead, as the error says then; without one that could, the notes
+   * were found by their words alone, or left in the order they had before reranking.
    */
   onMeaningFailed?: (error: Error) => void
   /** Notes were found changed, or their vectors gone: there is something to embed. */
   onWaiting?: () => void
 }
 
+/** A message of a conversation, as the index is given it. */
+export interface SaidMessage {
+  /** Its number in the conversation, from 1. */
+  number: number
+  role: 'user' | 'assistant'
+  /** When it was written. */
+  at?: number
+  text: string
+}
+
+/** A message found in what an Agent's conversations said. */
+export interface SaidHit {
+  conversation: string
+  number: number
+  role: string
+  at: number | null
+  /** The part of the message that says why it was found. */
+  snippet: string
+  score: number
+}
+
+/** What was said in one Agent's conversations: every message its owner and the Agent wrote. */
+export interface SaidMemory {
+  /** How its messages are found: by their words when no model of the owner's own reads them. */
+  readonly method: SearchMethod
+  /** A conversation of the Agent as its file was when the index read it; none when it never did. */
+  conversation(conversationId: string): Promise<ConversationRow | undefined>
+  /**
+   * A conversation as it is now: its messages, in place of what the index held of it. A
+   * message that is the same keeps its vector.
+   */
+  put(conversation: ConversationRow, messages: readonly SaidMessage[]): Promise<void>
+  /**
+   * A conversation that only grew since: the messages added to it, and how far its file was
+   * read. What the index holds of it stays as it is.
+   */
+  add(conversation: ConversationRow, messages: readonly SaidMessage[]): Promise<void>
+  /** A conversation leaves the index. */
+  remove(conversationId: string): Promise<void>
+  /**
+   * The messages that answer a query, best first. `here` names the conversation the asker is
+   * in: the messages of it that no summary stands for are before the asker, and are not found.
+   */
+  search(query: string, options?: { limit?: number; here?: string }): Promise<SaidHit[]>
+}
+
 export interface MemoryIndex {
   readonly method: SearchMethod
   /** One Team's memory. */
   team(team: MemoryTeam): MemoryBackend
+  /** What was said in one Agent's conversations. */
+  said(agentId: string): SaidMemory
   /** Removes a deleted Team's notes from the index. */
   forget(teamId: string): Promise<void>
+  /** Removes a deleted Agent's conversations from the index. */
+  forgetAgent(agentId: string): Promise<void>
+  /** Every conversation the index has read, of every Agent. */
+  conversations(): Promise<ConversationRow[]>
   /**
-   * Embeds every piece that is not yet, with the embedding model; nothing without one. Vectors
-   * of another model, or of another size, all go and every note is embedded again.
+   * Embeds every piece that is not yet, with the embedding model and then with its fallback;
+   * nothing without one. Vectors of another model, or of another size, all go and every note is
+   * embedded again. A model that fails leaves the other its run, and the failure is thrown at
+   * the end. `onProgress` counts the vectors made and to make, of both models together.
    */
   embed(options?: {
     signal?: AbortSignal
     onProgress?: (done: number, total: number) => void
   }): Promise<void>
-  /** How many notes the index holds, and how many of them wait to be embedded. */
-  status(): Promise<{ notes: number; waiting: number }>
+  /**
+   * How many notes the index holds, how many of them wait to be embedded and, with a fallback
+   * embedding model, how many wait for that one; and what it holds of conversations.
+   */
+  status(): Promise<{
+    notes: number
+    waiting: number
+    fallbackWaiting?: number
+    said: {
+      conversations: number
+      messages: number
+      /** How they are found: by their words when no model of the owner's own reads them. */
+      method: SearchMethod
+      /** How many messages wait to be embedded by the model that reads them. */
+      waiting: number
+    }
+  }>
   /**
    * Waits for what was asked of it before (an embedding run stops at once), then closes it; what is
    * asked after fails with `MemoryIndexClosedError`.
@@ -155,12 +258,43 @@ function noteFiles(root: string, dir = root, prefix = '', out = new Map<string, 
   return out
 }
 
-/** The vectors of a Team's pieces, one after another in one array. */
+/** The vectors of a scope's pieces, one after another in one array. */
 interface TeamVectors {
   pieces: number[]
   notes: number[]
   size: number
   values: Float32Array
+}
+
+/** An embedding model that is asked, and what is held of it while the index is open. */
+interface Space {
+  embedder: Embedder
+  /** Whether it reads what conversations said: a model on the owner's own servers. */
+  said: boolean
+  /**
+   * The question last asked and its vector: a search of the notes and one of what the
+   * conversations said ask the same question one after the other, and the model once.
+   */
+  asked?: { question: string; vector: Promise<Float32Array | undefined> }
+  /** Its vectors of each scope's pieces, read once and kept until they change. */
+  vectors: Map<string, TeamVectors>
+  /** The check that the vectors kept are of the model that answers now. */
+  same?: Promise<void>
+}
+
+/** A scope as a key: a Team's notes and an Agent's conversations never share one. */
+const keyOf = (scope: Scope): string => `${scope.said ? 'said' : 'notes'}:${scope.id}`
+
+/**
+ * What a hit shows of a message, in characters: a line or two around what was found. `recall`
+ * reads the message whole. Shapes output only.
+ */
+const SAID_SHOWN = 300
+
+/** A model's failure, with the one that answered in its place. */
+function answeredInstead(failure: unknown, name: string): Error {
+  const message = failure instanceof Error ? failure.message : String(failure)
+  return new Error(`${message}; its fallback ${name} answered instead`)
 }
 
 /** A note found, with the piece of it that says why. */
@@ -257,21 +391,43 @@ export function openMemoryIndex(options: MemoryIndexOptions): MemoryIndex {
   const embedder = options.method === 'keywords' ? undefined : options.embedder
   const reranker = options.method === 'reranked' && embedder ? options.reranker : undefined
   const method: SearchMethod = !embedder ? 'keywords' : reranker ? 'reranked' : 'meaning'
+  // A fallback stands behind a model there is, and is another model than that one.
+  const behind = <Model extends { name: string }>(first: Model | undefined, second?: Model) =>
+    first ? [first, ...(second && second.name !== first.name ? [second] : [])] : []
+  const own = new Set(options.own ?? [])
+  /** The embedding models asked, the chosen one first: each has vectors of its own. */
+  const spaces: Space[] = behind(embedder, options.fallbackEmbedder).map((each) => ({
+    embedder: each,
+    said: own.has(each.name),
+    vectors: new Map(),
+  }))
+  /** The rerankers asked, the chosen one first. */
+  const rerankers = behind(reranker, options.fallbackReranker)
+  /** How what conversations said is found: by its words when no model asked reads it. */
+  const saidMethod: SearchMethod = !spaces.some((space) => space.said)
+    ? 'keywords'
+    : rerankers.some((each) => own.has(each.name))
+      ? 'reranked'
+      : 'meaning'
+  /** What a model still has to embed: notes, and what conversations said when it reads that. */
+  const waitingFor = (index: IndexStore, space: Space): number => {
+    const { waiting, saidWaiting } = index.embedded(space.embedder.name)
+    return waiting + (space.said ? saidWaiting : 0)
+  }
 
   let opened: IndexStore | undefined
   const store = (): IndexStore => {
     if (!opened) {
       const index = new IndexStore(options.dbPath)
       opened = index
-      // Vectors made under another model's name are not this one's: they go without asking it.
-      if (embedder && index.meta('named') !== embedder.name) {
-        index.write(() => {
-          index.dropVectors()
-          index.setMeta('named', embedder.name)
-          index.setMeta('embedder', '')
-        })
+      // Vectors are kept under the name of the model that made them: those of a model that is
+      // no longer named go, and a model named now starts with none. A search by words keeps
+      // them all, for when notes are searched by meaning again.
+      const names = spaces.map((space) => space.embedder.name)
+      if (names.length > 0) {
+        index.write(() => index.keepModels([...names, ...(options.keep ?? [])]))
       }
-      if (embedder && index.counts().waiting > 0) options.onWaiting?.()
+      if (spaces.some((space) => waitingFor(index, space) > 0)) options.onWaiting?.()
     }
     return opened
   }
@@ -302,35 +458,34 @@ export function openMemoryIndex(options: MemoryIndexOptions): MemoryIndex {
     options.onMeaningFailed?.(failure)
   }
 
-  const vectorsOf = new Map<string, TeamVectors>()
-
   /**
-   * The vectors kept are of the model that answers now, told what a text is the way it is now:
-   * those of another are in another space, and go. Found out when the model is about to be
-   * asked anyway (a search with vectors to compare, notes to embed), since it takes asking it.
+   * The vectors kept of a model are of the one that answers now, told what a text is the way it
+   * is now: those of another are in another space, and go. Found out when the model is about to
+   * be asked anyway (a search with vectors to compare, notes to embed), since it takes asking it.
    */
-  let sameModel: Promise<void> | undefined
-  function modelChecked(): Promise<void> {
-    if (!embedder) return Promise.resolve()
-    if (!sameModel) {
-      const checked = embedder.identity(closing.signal).then((identity) => {
+  function modelChecked(space: Space): Promise<void> {
+    if (!space.same) {
+      const { name } = space.embedder
+      const checked = space.embedder.identity(closing.signal).then((identity) => {
         const index = store()
-        if (index.meta('embedder') === identity) return
-        const had = index.counts().embedded > 0
+        if (index.modelMeta(name, 'identity') === identity) return
+        const had = index.embedded(name).embedded > 0
         index.write(() => {
-          index.dropVectors()
-          index.setMeta('embedder', identity)
+          index.dropVectors(name)
+          index.setModelMeta(name, 'identity', identity)
         })
-        vectorsOf.clear()
+        space.vectors.clear()
+        // A question's vector of the model before is of another space too.
+        space.asked = undefined
         if (had) options.onWaiting?.()
       })
-      sameModel = checked
+      space.same = checked
       // What could not be found out now is asked again at the next use.
       checked.catch(() => {
-        if (sameModel === checked) sameModel = undefined
+        if (space.same === checked) space.same = undefined
       })
     }
-    return sameModel
+    return space.same
   }
   /** Every folder description, by Team: the daemon's, and what was said since. */
   const foldersOf = new Map<string, Map<string, string>>()
@@ -357,14 +512,14 @@ export function openMemoryIndex(options: MemoryIndexOptions): MemoryIndex {
       const heading = contextOf(title, piece)
       return { ...piece, heading, hash: hashOf(`${heading}\n\n${piece.text}`) }
     })
-    store().put(teamId, { key, ...file, text, title, fields: noteFields(text), pieces })
+    store().put(notesOf(teamId), { key, ...file, text, title, fields: noteFields(text), pieces })
   }
 
   /** Brings a Team's notes into the index as its folder has them now. */
   function sync(teamId: string, root: string): void {
     const index = store()
     const files = noteFiles(root)
-    const known = new Map(index.notes(teamId).map((note) => [note.key, note]))
+    const known = new Map(index.notes(notesOf(teamId)).map((note) => [note.key, note]))
     const changes: (() => void)[] = []
     let different = false
     for (const [key, file] of files) {
@@ -395,18 +550,19 @@ export function openMemoryIndex(options: MemoryIndexOptions): MemoryIndex {
       for (const change of changes) change()
       if (different) index.dropUnusedVectors()
     })
-    if (different) changed(teamId)
+    if (different) changed(notesOf(teamId))
   }
 
-  function changed(teamId: string): void {
-    vectorsOf.delete(teamId)
-    if (embedder) options.onWaiting?.()
+  function changed(scope: Scope): void {
+    for (const space of spaces) space.vectors.delete(keyOf(scope))
+    // What a conversation said waits for a model that reads it, and for no other.
+    if (spaces.some((space) => !scope.said || space.said)) options.onWaiting?.()
   }
 
-  function teamVectors(teamId: string): TeamVectors | undefined {
-    const cached = vectorsOf.get(teamId)
+  function scopeVectors(space: Space, scope: Scope): TeamVectors | undefined {
+    const cached = space.vectors.get(keyOf(scope))
     if (cached) return cached
-    const rows = store().vectors(teamId)
+    const rows = store().vectors(space.embedder.name, scope)
     const first = rows[0]
     if (!first) return undefined
     const size = first.vector.byteLength / 4
@@ -422,14 +578,15 @@ export function openMemoryIndex(options: MemoryIndexOptions): MemoryIndex {
       size,
       values,
     }
-    vectorsOf.set(teamId, vectors)
+    space.vectors.set(keyOf(scope), vectors)
     return vectors
   }
 
-  /** Every vector goes: the model gives another size now than when they were made. */
-  function startOver(): void {
-    store().dropVectors()
-    vectorsOf.clear()
+  /** Every vector of a model goes: it gives another size now than when they were made. */
+  function startOver(space: Space): void {
+    store().dropVectors(space.embedder.name)
+    space.vectors.clear()
+    space.asked = undefined
     options.onWaiting?.()
   }
 
@@ -463,28 +620,30 @@ export function openMemoryIndex(options: MemoryIndexOptions): MemoryIndex {
       .sort((a, b) => b.score - a.score || a.note - b.note)
   }
 
-  function teamMemory(team: MemoryTeam): MemoryBackend {
-    let canonicalRoot: string | undefined
-    const safeRoot = (): string => {
-      if (!canonicalRoot) canonicalRoot = initializeSafeRoot(team.root)
-      else assertRootUnchanged(team.root, canonicalRoot)
-      return canonicalRoot
-    }
-    if (team.folders) foldersOf.set(team.id, new Map(Object.entries(team.folders)))
-    const folders = (): Map<string, string> => {
-      let known = foldersOf.get(team.id)
-      if (!known) {
-        known = new Map()
-        foldersOf.set(team.id, known)
-      }
-      return known
-    }
-    const indexed = (): string => {
-      const safe = safeRoot()
-      assertSafeTree(safe)
-      sync(team.id, safe)
-      return safe
-    }
+  /** A question's vector by one model: asked once while the same question is asked again. */
+  function questionVector(space: Space, question: string): Promise<Float32Array | undefined> {
+    if (space.asked?.question === question) return space.asked.vector
+    const vector = space.embedder
+      .embed([question], 'question', closing.signal)
+      .then(([first]) => first)
+    space.asked = { question, vector }
+    // A failure is the asker's to hear, and is not kept for the next one.
+    vector.catch(() => {
+      if (space.asked?.vector === vector) space.asked = undefined
+    })
+    return vector
+  }
+
+  /**
+   * How the texts of one scope are found: a Team's notes, or what an Agent's conversations
+   * said. What was said is read by the models of the owner's own servers alone, so its search
+   * is by words where none of the models asked is one of those.
+   */
+  function finder(scope: Scope) {
+    const reading = scope.said ? spaces.filter((space) => space.said) : spaces
+    const ordering = scope.said ? rerankers.filter((each) => own.has(each.name)) : rerankers
+    const how: SearchMethod =
+      reading.length === 0 ? 'keywords' : ordering.length > 0 ? 'reranked' : 'meaning'
 
     /** Notes that hold every word of the query, then those that hold some of them. */
     function byWords(query: string, filter: Filter | undefined, count: number): Found[] {
@@ -498,12 +657,12 @@ export function openMemoryIndex(options: MemoryIndexOptions): MemoryIndex {
           // SQLite's BM25 is below 0, the further the better: as a score from 0 up to 1.
           score: Math.abs(row.bm25) / (1 + Math.abs(row.bm25)),
         }))
-      const every = found(index.byWords(team.id, asked.every, filter, count))
+      const every = found(index.byWords(scope, asked.every, filter, count))
       if (every.length >= count || !asked.some) return every
       // A note's BM25 for several words is the sum of its BM25 for each it holds: the rarer a
       // word, the more it counts.
       const first = new Set(every.map((each) => each.note))
-      const some = found(index.byWords(team.id, asked.some, filter, count + every.length))
+      const some = found(index.byWords(scope, asked.some, filter, count + every.length))
       return [...every, ...some.filter((each) => !first.has(each.note))].slice(0, count)
     }
 
@@ -515,9 +674,9 @@ export function openMemoryIndex(options: MemoryIndexOptions): MemoryIndex {
      */
     function shareOf(query: string): (note: number) => number {
       const index = store()
-      const total = index.count(team.id)
+      const total = index.count(scope)
       const words = wordSearch(query).each.map((word) => {
-        const notes = index.matching(team.id, word)
+        const notes = index.matching(scope, word)
         return { notes, weight: Math.log(1 + (total - notes.size + 0.5) / (notes.size + 0.5)) }
       })
       const whole = words.reduce((sum, word) => sum + word.weight, 0)
@@ -538,31 +697,63 @@ export function openMemoryIndex(options: MemoryIndexOptions): MemoryIndex {
     }
 
     /**
-     * By meaning: every note that has a vector, the nearest to the question first, without
-     * those the query leaves out.
+     * What one model's vectors say: every note that has one, the nearest to the question first,
+     * without those the query leaves out. Nothing when it has no vector to compare with.
      */
-    async function byMeaning(query: string, filter: Filter | undefined): Promise<Near[]> {
-      if (!embedder) return []
+    async function nearBy(
+      space: Space,
+      query: string,
+      filter: Filter | undefined,
+    ): Promise<Near[] | undefined> {
       const index = store()
       // Without a vector to compare with, the model is not asked.
-      if (!teamVectors(team.id)) return []
-      await modelChecked()
-      const vectors = teamVectors(team.id)
-      if (!vectors) return []
+      if (!scopeVectors(space, scope)) return undefined
+      await modelChecked(space)
+      const vectors = scopeVectors(space, scope)
+      if (!vectors) return undefined
       const asked = wordSearch(query)
       const question = asked.asked ?? query
-      const [vector] = await embedder.embed([question], 'question', closing.signal)
-      if (!vector) return []
+      const vector = await questionVector(space, question)
+      if (!vector) return undefined
       if (vector.length !== vectors.size) {
-        startOver()
+        startOver(space)
         throw new Error(
-          `the embedding model gives vectors of ${vector.length} numbers now, and the notes have vectors of ${vectors.size}: the notes are embedded again`,
+          `the embedding model ${space.embedder.name} gives vectors of ${vector.length} numbers now, and the notes have vectors of ${vectors.size}: the notes are embedded again`,
         )
       }
-      const having = filter ? index.having(team.id, filter) : undefined
-      const without = asked.without ? index.matching(team.id, asked.without) : undefined
+      const having = filter ? index.having(scope, filter) : undefined
+      const without = asked.without ? index.matching(scope, asked.without) : undefined
       const keep = (note: number) => (having?.has(note) ?? true) && !(without?.has(note) ?? false)
       return nearest(vectors, vector, keep)
+    }
+
+    /**
+     * By meaning: the chosen embedding model's answer, or its fallback's when the chosen one
+     * cannot answer or has embedded nothing yet. A fallback compares the question with its own
+     * vectors of the same notes.
+     */
+    async function byMeaning(query: string, filter: Filter | undefined): Promise<Near[]> {
+      let failed: unknown
+      for (const space of reading) {
+        try {
+          const near = await nearBy(space, query, filter)
+          if (!near) continue
+          if (failed !== undefined) meaningFailed(answeredInstead(failed, space.embedder.name))
+          return near
+        } catch (error) {
+          if (state !== 'open') throw new MemoryIndexClosedError()
+          if (error instanceof ModelChanged) {
+            // Another model answers under the name: what it is is asked again, and the vectors
+            // of the one before go, for the notes to be embedded with this one.
+            space.same = undefined
+            await modelChecked(space).catch(() => {})
+            if (state !== 'open') throw new MemoryIndexClosedError()
+          }
+          failed ??= error
+        }
+      }
+      if (failed !== undefined) throw failed
+      return []
     }
 
     /**
@@ -628,7 +819,7 @@ export function openMemoryIndex(options: MemoryIndexOptions): MemoryIndex {
      * stands where its best piece does, and shows that piece.
      */
     async function reranked(query: string, found: readonly Found[]): Promise<Found[]> {
-      if (!reranker || found.length === 0) return [...found]
+      if (ordering.length === 0 || found.length === 0) return [...found]
       const asked = wordSearch(query).asked ?? query
       const read: { at: number; piece: PieceRow }[] = []
       found.slice(0, LISTED).forEach((each, at) => {
@@ -639,11 +830,21 @@ export function openMemoryIndex(options: MemoryIndexOptions): MemoryIndex {
         for (const piece of pieces.values()) read.push({ at, piece })
       })
       if (read.length === 0) return [...found]
-      const scores = await reranker.rerank(
-        asked,
-        read.map(({ piece }) => readText(piece)),
-        closing.signal,
-      )
+      const texts = read.map(({ piece }) => readText(piece))
+      // The chosen reranker, or its fallback when that one cannot answer.
+      let scores: number[] | undefined
+      let failed: unknown
+      for (const each of ordering) {
+        try {
+          scores = await each.rerank(asked, texts, closing.signal)
+          if (failed !== undefined) meaningFailed(answeredInstead(failed, each.name))
+          break
+        } catch (error) {
+          if (state !== 'open') throw new MemoryIndexClosedError()
+          failed ??= error
+        }
+      }
+      if (!scores) throw failed
       const best = new Map<number, Found>()
       read.forEach(({ at, piece }, which) => {
         const each = found[at] as Found
@@ -657,6 +858,59 @@ export function openMemoryIndex(options: MemoryIndexOptions): MemoryIndex {
       const seen = new Set(ordered.map((each) => each.note))
       return [...ordered, ...found.filter((each) => !seen.has(each.note))]
     }
+
+    /**
+     * The texts that answer a query, best first: as many as `limit`, or more where a reranker
+     * or the two lists made one had more to place.
+     */
+    async function find(query: string, filter: Filter | undefined, limit: number) {
+      // More than are shown, so that a note well placed in one list alone is not lost.
+      const wide = how === 'keywords' ? limit : Math.max(limit, LISTED)
+      const words = byWords(query, filter, wide)
+      let found = words
+      if (how !== 'keywords') {
+        try {
+          const near = await byMeaning(query, filter)
+          // Without a note found by meaning (none is embedded yet) the words' order stands.
+          if (near.length > 0) found = fused(query, near, words, wide)
+          if (how === 'reranked') found = await reranked(query, found)
+        } catch (error) {
+          if (state !== 'open' || error instanceof MemoryIndexClosedError) {
+            throw new MemoryIndexClosedError()
+          }
+          // The notes are still found by their words, or stay in the order they had.
+          meaningFailed(error)
+        }
+      }
+      return found
+    }
+
+    return { how, find, wordsPiece }
+  }
+
+  function teamMemory(team: MemoryTeam): MemoryBackend {
+    let canonicalRoot: string | undefined
+    const safeRoot = (): string => {
+      if (!canonicalRoot) canonicalRoot = initializeSafeRoot(team.root)
+      else assertRootUnchanged(team.root, canonicalRoot)
+      return canonicalRoot
+    }
+    if (team.folders) foldersOf.set(team.id, new Map(Object.entries(team.folders)))
+    const folders = (): Map<string, string> => {
+      let known = foldersOf.get(team.id)
+      if (!known) {
+        known = new Map()
+        foldersOf.set(team.id, known)
+      }
+      return known
+    }
+    const indexed = (): string => {
+      const safe = safeRoot()
+      assertSafeTree(safe)
+      sync(team.id, safe)
+      return safe
+    }
+    const { find } = finder(notesOf(team.id))
 
     /** A hit as the caller sees it: the note's key, the line found, and the text around it. */
     function hit(safe: string, query: string, found: Found): MemoryHit | undefined {
@@ -672,30 +926,7 @@ export function openMemoryIndex(options: MemoryIndexOptions): MemoryIndex {
     async function search(query: string, opts: MemorySearchOptions): Promise<MemoryHit[]> {
       const limit = opts.limit ?? 10
       const safe = indexed()
-      const filter = filterOf(opts.where)
-      // More than are shown, so that a note well placed in one list alone is not lost.
-      const wide = method === 'keywords' ? limit : Math.max(limit, LISTED)
-      const words = byWords(query, filter, wide)
-      let found = words
-      if (method !== 'keywords') {
-        try {
-          const near = await byMeaning(query, filter)
-          // Without a note found by meaning (none is embedded yet) the words' order stands.
-          if (near.length > 0) found = fused(query, near, words, wide)
-          if (method === 'reranked') found = await reranked(query, found)
-        } catch (error) {
-          if (state !== 'open') throw new MemoryIndexClosedError()
-          // The notes are still found by their words, or stay in the order they had.
-          meaningFailed(error)
-          if (error instanceof ModelChanged) {
-            // Another model answers under the name: what it is is asked again, and the vectors
-            // of the one before go, for the notes to be embedded with this one.
-            sameModel = undefined
-            await modelChecked().catch(() => {})
-            if (state !== 'open') throw new MemoryIndexClosedError()
-          }
-        }
-      }
+      const found = await find(query, filterOf(opts.where), limit)
       const hits: MemoryHit[] = []
       for (const each of found) {
         if (hits.length >= limit) break
@@ -742,7 +973,7 @@ export function openMemoryIndex(options: MemoryIndexOptions): MemoryIndex {
             })
             index.dropUnusedVectors()
           })
-          changed(team.id)
+          changed(notesOf(team.id))
           sync(team.id, safe)
           return { key, content, updatedAt: stats.mtimeMs }
         }),
@@ -783,33 +1014,193 @@ export function openMemoryIndex(options: MemoryIndexOptions): MemoryIndex {
     }
   }
 
+  /** What a hit shows of a message: from the line that holds the most of the query on. */
+  function shownOfSaid(text: string, query: string): string {
+    const lines = text.split('\n')
+    const found = bestLine(lines, shownWords(query))
+    const from =
+      found ??
+      Math.max(
+        0,
+        lines.findIndex((line) => line.trim() !== ''),
+      )
+    const flat = lines.slice(from).join(' ').replace(/\s+/g, ' ').trim()
+    return flat.length > SAID_SHOWN ? `${flat.slice(0, SAID_SHOWN - 1)}…` : flat
+  }
+
+  function saidMemory(agentId: string): SaidMemory {
+    const scope = saidBy(agentId)
+    const { how, find, wordsPiece } = finder(scope)
+    /** A message of a conversation, written into the index under its number. */
+    const keep = (index: IndexStore, conversationId: string, message: SaidMessage): void => {
+      const note = index.put(scope, {
+        key: `${conversationId}/${message.number}`,
+        size: message.text.length,
+        mtime: message.at ?? 0,
+        ctime: 0,
+        text: message.text,
+        title: '',
+        fields: {},
+        pieces: piecesOf(message.text).map((piece) => ({
+          ...piece,
+          hash: hashOf(`${piece.heading}\n\n${piece.text}`),
+        })),
+      })
+      index.setSaid(note, {
+        conversation: conversationId,
+        number: message.number,
+        role: message.role,
+        at: message.at ?? null,
+      })
+    }
+    return {
+      method: how,
+
+      conversation: (conversationId) =>
+        using(() => {
+          const known = store().conversation(conversationId)
+          return known?.agent === agentId ? known : undefined
+        }),
+
+      put: (conversation, messages) =>
+        using(() => {
+          const index = store()
+          const before = new Map(index.saidIn(conversation.id).map((each) => [each.number, each]))
+          let different = false
+          index.write(() => {
+            for (const message of messages) {
+              const known = before.get(message.number)
+              before.delete(message.number)
+              // The same message as before keeps its row, and its pieces their vectors.
+              if (known && known.hash === hashOf(message.text) && known.role === message.role) {
+                continue
+              }
+              different = true
+              keep(index, conversation.id, message)
+            }
+            // What the conversation no longer holds there: it was cut back.
+            for (const gone of before.values()) {
+              different = true
+              index.remove(gone.note)
+            }
+            index.setConversation({ ...conversation, agent: agentId })
+            if (different) index.dropUnusedVectors()
+          })
+          if (different) changed(scope)
+        }),
+
+      add: (conversation, messages) =>
+        using(() => {
+          const index = store()
+          index.write(() => {
+            for (const message of messages) keep(index, conversation.id, message)
+            index.setConversation({ ...conversation, agent: agentId })
+          })
+          if (messages.length > 0) changed(scope)
+        }),
+
+      remove: (conversationId) =>
+        using(() => {
+          const index = store()
+          // Only a conversation of this Agent: an id is not taken on trust.
+          if (index.conversation(conversationId)?.agent !== agentId) return
+          index.write(() => {
+            index.removeConversation(conversationId)
+            index.dropUnusedVectors()
+          })
+          for (const space of spaces) space.vectors.delete(keyOf(scope))
+        }),
+
+      search: (query, { limit = 10, here } = {}) =>
+        using(async () => {
+          const index = store()
+          // What the asker still reads: the messages of its conversation after the summary.
+          const mine = here === undefined ? undefined : index.conversation(here)
+          const before: Filter | undefined =
+            mine?.agent === agentId
+              ? {
+                  sql: 'n.id NOT IN (SELECT note FROM said WHERE conversation = ? AND number > ?)',
+                  values: [mine.id, mine.upto],
+                }
+              : undefined
+          const found = await find(query, before, limit)
+          const hits: SaidHit[] = []
+          for (const each of found) {
+            if (hits.length >= limit) break
+            const said = index.said(each.note)
+            // The piece a model placed it by, else the one that holds the most of the words.
+            const piece = each.piece ?? wordsPiece(each.note, query)
+            if (!said || !piece) continue
+            hits.push({
+              conversation: said.conversation,
+              number: said.number,
+              role: said.role,
+              at: said.at,
+              snippet: shownOfSaid(piece.text, query),
+              score: each.score,
+            })
+          }
+          return hits
+        }),
+    }
+  }
+
   return {
     method,
     team: teamMemory,
+    said: saidMemory,
     forget: (teamId) =>
       using(() => {
-        store().removeTeam(teamId)
-        vectorsOf.delete(teamId)
+        const scope = notesOf(teamId)
+        store().removeAll(scope)
+        for (const space of spaces) space.vectors.delete(keyOf(scope))
         foldersOf.delete(teamId)
       }),
+    forgetAgent: (agentId) =>
+      using(() => {
+        const scope = saidBy(agentId)
+        store().removeAll(scope)
+        for (const space of spaces) space.vectors.delete(keyOf(scope))
+      }),
+    conversations: () => using(() => store().conversations()),
     embed: ({ signal, onProgress } = {}) =>
       using(async () => {
-        if (!embedder) return
+        if (spaces.length === 0) return
         // Stopped by the caller, or at once by `close`.
         const stop = signal ? AbortSignal.any([closing.signal, signal]) : closing.signal
         const index = store()
-        const run = async (): Promise<void> => {
+        /**
+         * The vectors there are, by model: what `onProgress` adds up, counted for it alone. A
+         * run nobody watches follows every turn, and counts nothing.
+         */
+        const made = new Map<string, number>()
+        const counted = (name: string): void => {
+          if (onProgress) made.set(name, index.embedded(name).embedded)
+        }
+        for (const { embedder: each } of spaces) counted(each.name)
+        const progress = (): void => {
+          if (!onProgress) return
+          let done = 0
+          for (const count of made.values()) done += count
+          const { pieces, piecesWithSaid } = index.counts()
+          const total = spaces.reduce((sum, { said }) => sum + (said ? piecesWithSaid : pieces), 0)
+          onProgress(done, total)
+        }
+        /** One model's run: every piece that has no vector of it gets one. */
+        const run = async (space: Space): Promise<void> => {
+          const { name } = space.embedder
           // With nothing to embed, the model is not asked.
-          if (index.counts().waiting === 0) return
-          await modelChecked()
-          let done = index.counts().embedded
+          if (waitingFor(index, space) === 0) return
+          await modelChecked(space)
+          // Vectors of another model under the name went with that check.
+          counted(name)
           /** Pieces the model refused by themselves: they stay waiting, and the run says so. */
           const refused = new Map<string, Error>()
           const some = async (pieces: readonly Waiting[]): Promise<void> => {
             stop.throwIfAborted()
             let vectors: Float32Array[]
             try {
-              vectors = await embedder.embed(pieces.map(readText), 'note', stop)
+              vectors = await space.embedder.embed(pieces.map(readText), 'note', stop)
             } catch (error) {
               if (!(error instanceof ModelRefusal)) throw error
               const [only] = pieces
@@ -824,30 +1215,40 @@ export function openMemoryIndex(options: MemoryIndexOptions): MemoryIndex {
               return
             }
             const size = vectors[0]?.length ?? 0
+            let all = false
             index.write(() => {
               // Another size than the vectors that are there: those are of a model that was
               // here before under the same name, and go.
-              if (index.meta('size') !== String(size)) {
-                index.dropVectors()
-                index.setMeta('size', String(size))
-                done = 0
+              if (index.modelMeta(name, 'size') !== String(size)) {
+                index.dropVectors(name)
+                index.setModelMeta(name, 'size', String(size))
+                made.set(name, 0)
+                all = true
               }
               pieces.forEach((piece, at) => {
-                index.setVector(piece.hash, vectors[at] as Float32Array)
+                index.setVector(name, piece.hash, vectors[at] as Float32Array)
               })
             })
-            vectorsOf.clear()
-            done += pieces.length
+            // Read again where these pieces are, and nowhere else: a turn that ends adds its
+            // messages, and the rest of the home keeps the vectors it has in memory.
+            if (all) space.vectors.clear()
+            else {
+              for (const scope of index.holders(pieces.map((piece) => piece.hash))) {
+                space.vectors.delete(keyOf(scope))
+              }
+            }
+            made.set(name, (made.get(name) ?? 0) + pieces.length)
           }
           for (;;) {
+            // What conversations said is its to embed only when it reads that.
             const waiting = index
-              .waitingPieces(EMBEDDED_AT_ONCE + refused.size)
+              .waitingPieces(name, EMBEDDED_AT_ONCE + refused.size, space.said)
               .filter((piece) => !refused.has(piece.hash))
               .slice(0, EMBEDDED_AT_ONCE)
             if (waiting.length === 0) break
             const before = refused.size
             await some(waiting)
-            onProgress?.(done, index.counts().pieces)
+            progress()
             // Every one of them refused: the model takes nothing as it is asked, and is not
             // asked for the rest.
             if (refused.size - before === waiting.length) break
@@ -858,24 +1259,46 @@ export function openMemoryIndex(options: MemoryIndexOptions): MemoryIndex {
             throw new Error(`${pieces} of the notes could not be embedded: ${first.message}`)
           }
         }
-        try {
+        // A model that fails leaves the other its run: the notes are then found by the one that
+        // has them, and what failed is said once both are through.
+        let failed: unknown
+        for (const space of spaces) {
           try {
-            await run()
+            try {
+              await run(space)
+            } catch (error) {
+              if (!(error instanceof ModelChanged)) throw error
+              // Another model answers now: what it is is asked again, and the notes are its to
+              // embed.
+              space.same = undefined
+              await run(space)
+            }
           } catch (error) {
-            if (!(error instanceof ModelChanged)) throw error
-            // Another model answers now: what it is asked again, and the notes are its to embed.
-            sameModel = undefined
-            await run()
+            if (state !== 'open') throw new MemoryIndexClosedError()
+            stop.throwIfAborted()
+            failed ??= error
           }
-        } catch (error) {
-          if (state !== 'open') throw new MemoryIndexClosedError()
-          throw error
         }
+        if (failed !== undefined) throw failed
       }),
     status: () =>
       using(() => {
-        const { notes, waiting } = store().counts()
-        return { notes, waiting: embedder ? waiting : 0 }
+        const index = store()
+        const [first, second] = spaces
+        const { notes, messages, conversations } = index.counts()
+        // What conversations said waits for the first of the models that read it.
+        const reads = spaces.find((space) => space.said)
+        return {
+          notes,
+          waiting: first ? index.embedded(first.embedder.name).waiting : 0,
+          ...(second ? { fallbackWaiting: index.embedded(second.embedder.name).waiting } : {}),
+          said: {
+            conversations,
+            messages,
+            method: saidMethod,
+            waiting: reads ? index.embedded(reads.embedder.name).saidWaiting : 0,
+          },
+        }
       }),
     close() {
       closed ??= (async () => {

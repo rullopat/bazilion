@@ -1,10 +1,13 @@
 // The settings of a tool, on its page, each as the thing it is (a choice, a switch, a
-// number with its unit, a key), what the tool is doing now, and one Save for the card.
+// number with its unit, a key, a provider's model from a menu with its fallback beside it), what
+// the tool is doing now, and one Save for the card.
 
 import type { ServiceCard, ServiceFieldState, SetFieldsResponse } from '@bazilion/api-types'
+import { Link } from '@tanstack/react-router'
 import { ChevronRight, SlidersHorizontal } from 'lucide-react'
-import { useId, useState } from 'react'
+import { useId, useMemo, useState } from 'react'
 import { ApiError, api, errorMessage } from '../../lib/api'
+import { listed } from '../../lib/manage'
 import type { Tone } from '../../lib/model-facts'
 import {
   applies,
@@ -19,6 +22,8 @@ import {
   Problem,
   SaveBar,
   SecretField,
+  SelectField,
+  type SelectOption,
   SwitchRow,
   saveStatus,
   TextField,
@@ -159,18 +164,47 @@ export function SettingsForm({
     }
   }
 
-  const field = (entry: ServiceFieldState) => (
+  /** The model a setting names as the form stands: the chosen one, or the one used by default. */
+  const modelOf = (entry: ServiceFieldState | undefined): string =>
+    (entry && draft.values[entry.envVar]) ||
+    (entry?.input.type === 'model' ? (entry.input.default ?? '') : '')
+  const one = (entry: ServiceFieldState) => (
     <Setting
       key={entry.envVar}
       field={entry}
       value={draft.values[entry.envVar] ?? ''}
       removed={draft.removed.includes(entry.envVar)}
       problem={plain(entry.envVar, refused[entry.envVar]) ?? problems[entry.envVar]}
-      disabled={busy}
+      // A fallback stands behind a model there is.
+      disabled={
+        busy ||
+        (entry.behind !== undefined &&
+          !modelOf(card.fields.find((each) => each.envVar === entry.behind)))
+      }
       onChange={(value) => set(entry.envVar, value)}
       onRemove={(removed) => remove(entry.envVar, removed)}
     />
   )
+  /** A setting; a model with the one that stands behind it side by side, as Chat's two are. */
+  const field = (entry: ServiceFieldState, among: readonly ServiceFieldState[]) => {
+    if (entry.behind && among.some((each) => each.envVar === entry.behind)) return null
+    const fallback = among.find((each) => each.behind === entry.envVar)
+    if (!fallback) return one(entry)
+    const model = modelOf(entry)
+    return (
+      <div key={entry.envVar} className="grid gap-1.5">
+        <div className="grid items-start gap-x-3 gap-y-4 sm:grid-cols-2">
+          {one(entry)}
+          {one(fallback)}
+        </div>
+        {model !== '' && model === draft.values[fallback.envVar] && (
+          <p className="m-0 text-sm text-muted-foreground">
+            The same model, so there is no fallback.
+          </p>
+        )}
+      </div>
+    )
+  }
 
   const status = saveStatus({
     refused: Object.keys(refused).length > 0,
@@ -185,7 +219,7 @@ export function SettingsForm({
     <CardForm onSubmit={save}>
       {card.note && <Notice tone="warning">{card.note}</Notice>}
 
-      {main.map(field)}
+      {main.map((entry) => field(entry, main))}
 
       {advanced.length > 0 && (
         <div>
@@ -206,7 +240,7 @@ export function SettingsForm({
           </button>
           {(more || advancedNeedsYou) && (
             <div className="mt-2 grid gap-4 rounded-md border border-border bg-muted/40 p-3.5">
-              {advanced.map(field)}
+              {advanced.map((entry) => field(entry, advanced))}
             </div>
           )}
         </div>
@@ -286,6 +320,19 @@ function Setting({
     )
   }
 
+  if (input.type === 'model') {
+    return (
+      <ModelSetting
+        field={field}
+        input={input}
+        value={value}
+        disabled={locked}
+        notes={under}
+        onChange={onChange}
+      />
+    )
+  }
+
   if (input.type === 'switch') {
     return (
       <SwitchRow
@@ -344,5 +391,70 @@ function Setting({
       mono
       onChange={onChange}
     />
+  )
+}
+
+/**
+ * A provider's model, chosen as a chat model is: from a menu of the ones the connected accounts
+ * have for it. What is stored stays a choice, so that the menu always shows it.
+ */
+function ModelSetting({
+  field,
+  input,
+  value,
+  disabled,
+  notes,
+  onChange,
+}: {
+  field: ServiceFieldState
+  input: Extract<ServiceFieldState['input'], { type: 'model' }>
+  value: string
+  disabled: boolean
+  notes: React.ReactNode
+  onChange: (value: string) => void
+}) {
+  const options = useMemo((): SelectOption<string>[] => {
+    const known = value === '' || input.options.some((option) => option.value === value)
+    return [
+      // Nothing chosen: no model at all, or the one used by default, which the closed menu names.
+      input.default
+        ? { value: '', label: `Default: ${input.default}` }
+        : { value: '', label: 'None', ...(input.none ? { hint: input.none } : {}) },
+      ...input.options.map(({ value: model, label, hint }) => ({
+        value: model,
+        label,
+        ...(hint ? { hint } : {}),
+      })),
+      ...(known ? [] : [{ value, label: value, hint: 'not listed by your accounts now' }]),
+    ]
+  }, [input, value])
+  return (
+    <div>
+      <SelectField
+        label={field.label}
+        value={value}
+        options={options}
+        disabled={disabled}
+        className="max-w-none"
+        hint={
+          input.options.length > 0 ? (
+            field.description
+          ) : (
+            <>
+              None of your accounts has one. {listed(input.providers)}{' '}
+              {input.providers.length === 1 ? 'has' : 'have'} one:{' '}
+              {/* Underlined: its colour alone would not set it apart from the hint. */}
+              <Link to="/config/accounts" className="underline underline-offset-2">
+                connect {input.providers.length === 1 ? 'it' : 'one of them'} under Accounts and
+                apps
+              </Link>
+              .
+            </>
+          )
+        }
+        onChange={onChange}
+      />
+      {notes}
+    </div>
   )
 }

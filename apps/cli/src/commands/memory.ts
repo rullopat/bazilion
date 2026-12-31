@@ -118,32 +118,49 @@ const SEARCH_NAMES: Record<MemorySearchMethod, string> = {
   reranked: 'by meaning, reranked',
 }
 
-/** The setting that names each kind of model, and the models offered for it. */
+/** The settings that name each kind of model and its fallback, and the models offered for it. */
 const NEEDS: Record<
   MemoryModelNeed['kind'],
   {
     setting: string
+    fallback: string
     offered: (status: MemorySearchStatus) => string[]
     providers: (status: MemorySearchStatus) => string[]
   }
 > = {
   embeddings: {
     setting: 'BAZILION_MEMORY_EMBEDDINGS',
+    fallback: 'BAZILION_MEMORY_EMBEDDINGS_FALLBACK',
     offered: (status) => status.offered.embeddings,
     providers: (status) => status.providers.embeddings,
   },
   reranking: {
     setting: 'BAZILION_MEMORY_RERANKER',
+    fallback: 'BAZILION_MEMORY_RERANKER_FALLBACK',
     offered: (status) => status.offered.rerankers,
     providers: (status) => status.providers.rerankers,
   },
 }
 
+/** A model with the one asked when it cannot answer. */
+const withFallback = (model: string, fallback: string | undefined) =>
+  fallback ? `${model}, then ${fallback} when it cannot answer` : model
+
 function printStatus(status: MemorySearchStatus): void {
   console.log(`Notes are found ${SEARCH_NAMES[status.inUse]}.`)
   if (status.chosen !== status.inUse) console.log(`Chosen: ${SEARCH_NAMES[status.chosen]}.`)
-  if (status.embeddings) console.log(`Embedding model: ${status.embeddings}`)
-  if (status.reranker) console.log(`Reranker: ${status.reranker}`)
+  if (status.embeddings) {
+    console.log(`Embedding model: ${withFallback(status.embeddings, status.fallbacks.embeddings)}`)
+  }
+  if (status.reranker) {
+    console.log(`Reranker: ${withFallback(status.reranker, status.fallbacks.reranker)}`)
+  }
+  for (const need of status.unusable) {
+    console.log(`A fallback cannot be used: ${need.why}.`)
+    console.log(
+      `  Choose another with \`bazilion config set ${NEEDS[need.kind].fallback} <provider:model>\`.`,
+    )
+  }
   for (const need of status.missing) {
     const { setting, offered, providers } = NEEDS[need.kind]
     console.log(`Missing: ${need.why}.`)
@@ -155,11 +172,26 @@ function printStatus(status: MemorySearchStatus): void {
     )
     console.log(`  Choose one with \`bazilion config set ${setting} <provider:model>\`.`)
   }
-  const waiting =
-    status.inUse !== 'keywords' && status.waiting > 0
-      ? `, ${status.waiting} waiting to be embedded`
+  const embedded = status.inUse !== 'keywords'
+  const waiting = embedded && status.waiting > 0 ? `, ${status.waiting} waiting to be embedded` : ''
+  const behind =
+    embedded && (status.fallbackWaiting ?? 0) > 0
+      ? `, ${status.fallbackWaiting} waiting for the fallback`
       : ''
-  console.log(`${status.notes} note${status.notes === 1 ? '' : 's'}${waiting}`)
+  console.log(`${status.notes} note${status.notes === 1 ? '' : 's'}${waiting}${behind}`)
+  const said = status.conversations
+  const saidWaiting =
+    said.inUse !== 'keywords' && said.waiting > 0 ? `, ${said.waiting} waiting to be embedded` : ''
+  console.log(
+    said.messages === 0
+      ? `No messages of conversations yet: an Agent finds its own ${SEARCH_NAMES[said.inUse]}.`
+      : `${said.messages} message${said.messages === 1 ? '' : 's'} of ${said.count} conversation${said.count === 1 ? '' : 's'}: an Agent finds its own ${SEARCH_NAMES[said.inUse]}${saidWaiting}`,
+  )
+  if (said.notSent.length > 0) {
+    console.log(
+      `  Not sent to ${said.notSent.join(' or ')}: what a conversation said goes only to models on your own servers.`,
+    )
+  }
   if (status.error) {
     console.log(`Embedding failed: ${status.error}`)
     console.log('  Try again with `bazilion memory embed` once that is put right.')

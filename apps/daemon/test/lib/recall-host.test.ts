@@ -71,3 +71,47 @@ test('recall everywhere finds a message in another conversation of the Agent, an
     /^None of your other conversations/,
   )
 })
+
+test('a question no conversation holds every word of finds the messages that hold its rarest words', async () => {
+  const agent = spawnAgent(env.db, env.paths, { profileId: 'p', teamId: env.teamId }).id
+  const other = spawnAgent(env.db, env.paths, { profileId: 'p', teamId: env.teamId }).id
+  const plan = conversationOf(agent, 'Launch plan', [
+    'The launch date is the 3rd of March, write it down.',
+    'Noted: the launch is on 3 March.',
+    'The venue is the old customs house by the harbour.',
+    'Noted too.',
+  ])
+  const food = conversationOf(agent, 'Catering', [
+    'The caterer wants the final headcount a week before.',
+    'I will remind you, with the secret-token-123 kept private.',
+  ])
+  const current = conversationOf(agent, 'Today', ['Where was the launch venue again?'])
+  conversationOf(other, 'Not yours', ['the venue is a tent, and the caterer is late'])
+  const host = createRecallHost({
+    db: env.db,
+    paths: env.paths,
+    agentId: agent,
+    conversationId: current,
+    secrets: ['secret-token-123'],
+  })
+  const asked = 'Which venue did we choose and what does the caterer need?'
+  const found = (await host.search(asked)).split('\n')
+  expect(found[0]).toBe(
+    `None of your other conversations holds every word of "${asked}". These messages hold some of its words; the ones that hold the rarest come first:`,
+  )
+  // One message each holds "venue" and "caterer": they come before any other, with where
+  // they are, and no message of another Agent or of this conversation is among them.
+  const [catering, launch] = found.slice(1, 3).sort()
+  expect(catering).toMatch(
+    new RegExp(`^Conversation "Catering" \\(id ${food}\\) #1 · user.*: The caterer wants`),
+  )
+  expect(launch).toMatch(
+    new RegExp(`^Conversation "Launch plan" \\(id ${plan}\\) #3 · user.*: The venue is the old`),
+  )
+  expect(found.join('\n')).not.toMatch(/tent|again|secret-token-123/)
+  expect(found.at(-1)).toBe('Read one in full with `conversation` and `from`.')
+  // A single word nobody said finds nothing, as before.
+  expect(await host.search('zeppelin')).toBe(
+    'None of your other conversations holds every word of "zeppelin".',
+  )
+})

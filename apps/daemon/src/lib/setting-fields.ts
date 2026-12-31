@@ -88,6 +88,8 @@ export function effectiveValue(input: FieldInput, raw: string): string {
       const usable = Number.isSafeInteger(parsed) && (parsed > 0 || input.min === 0)
       return String(usable ? parsed : input.default)
     }
+    case 'model':
+      return value || input.default || ''
   }
 }
 
@@ -135,22 +137,32 @@ export function normalizeSetting(
         return { error: `${name} is not a Docker image name, such as debian:bookworm-slim` }
       } else if (input.format === 'model' && !/^[a-z0-9-]+:\S+$/.test(value)) {
         return { error: `${name} must be a model as provider:model, such as openai:gpt-5-mini` }
-      } else if (input.format === 'embedding-model' || input.format === 'reranker') {
-        // A model of a provider that has such models, which the search can ask.
-        const kind = input.format === 'reranker' ? 'reranking' : 'embeddings'
-        const provider = /^([a-z0-9-]+):\S+$/.exec(value)?.[1]
-        if (!provider || !findProvider(provider)?.[kind]) {
-          const names = PROVIDERS.filter((known) => known[kind]).map((known) => known.id)
-          const what = kind === 'reranking' ? 'a reranker' : 'an embedding model'
-          const example =
-            kind === 'reranking' ? 'llamacpp:bge-reranker-v2-m3' : 'openai:text-embedding-3-small'
-          return {
-            error: `${name} must be ${what} as provider:model, such as ${example}, of ${names.join(', ')}`,
-          }
-        }
       }
       // A secret is stored as pasted, without the blanks around it.
       return { value }
+    case 'model': {
+      const { kind } = input
+      if (kind === 'x-search') {
+        // A model as xAI names it; one the menu does not list is taken too.
+        if (/\s/.test(value)) {
+          return { error: `${name} must be a model as xAI names it, such as grok-4.7` }
+        }
+        return { value }
+      }
+      // A model of a provider that has such models, which the search can ask. One its server
+      // does not list is taken too: a local server may not say which of its models embed.
+      const provider = /^([a-z0-9-]+):\S+$/.exec(value)?.[1]
+      if (!provider || !findProvider(provider)?.[kind]) {
+        const names = PROVIDERS.filter((known) => known[kind]).map((known) => known.id)
+        const what = kind === 'reranking' ? 'a reranker' : 'an embedding model'
+        const example =
+          kind === 'reranking' ? 'llamacpp:bge-reranker-v2-m3' : 'openai:text-embedding-3-small'
+        return {
+          error: `${name} must be ${what} as provider:model, such as ${example}, of ${names.join(', ')}`,
+        }
+      }
+      return { value }
+    }
     case 'choice': {
       const options = input.options.map((option) => option.value)
       const lower = value.toLowerCase()
@@ -201,6 +213,20 @@ function wireInput(input: FieldInput): SettingInput {
         options: input.options.map((option) => ({ ...option })),
         ...(input.listed ? { listed: input.listed } : {}),
       }
+    // The models to choose from are the connected accounts': whoever lists the tools asks them.
+    case 'model': {
+      const { kind } = input
+      return {
+        type: 'model',
+        options: [],
+        ...(input.default ? { default: input.default } : { none: input.none ?? '' }),
+        prefixed: kind !== 'x-search',
+        providers:
+          kind === 'x-search'
+            ? [findProvider('xai')?.displayName ?? 'xAI']
+            : PROVIDERS.filter((known) => known[kind]).map((known) => known.displayName),
+      }
+    }
     default:
       return { ...input }
   }
@@ -235,6 +261,7 @@ export function fieldStates(
       ...(field.whenAny
         ? { whenAny: field.whenAny.map((rule) => ({ envVar: rule.envVar, is: [...rule.is] })) }
         : {}),
+      ...(field.behind ? { behind: field.behind } : {}),
       ...(fromEnvironment.length > 0 ? { environment: true } : {}),
     }
     if (field.kind === 'config') {

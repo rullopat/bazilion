@@ -1,14 +1,9 @@
 // What memory search runs on, under the Memory search card: how notes are found now, the
-// provider's models the search asks, the notes still to embed, and what the chosen search still
-// needs, with the models the connected providers have for it. `bazilion memory status` says the
-// same.
+// provider's models the search asks and the ones behind them, the notes still to embed, and what
+// the chosen search still needs. The models are chosen in the settings above it. `bazilion
+// memory status` says the same.
 
-import type {
-  MemoryModelNeed,
-  MemorySearchMethod,
-  MemorySearchStatus,
-  SetFieldsResponse,
-} from '@bazilion/api-types'
+import type { MemoryModelNeed, MemorySearchMethod, MemorySearchStatus } from '@bazilion/api-types'
 import { BrainCircuit } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { api, errorMessage } from '../../lib/api'
@@ -26,28 +21,32 @@ const FOUND: Record<MemorySearchMethod, string> = {
   reranked: 'By meaning, reranked',
 }
 
-/** What each kind of model is for, the setting that names it, and who has one. */
+/** What each kind of model is for, what its menu above is called, and who has one. */
 const NEEDS: Record<
   MemoryModelNeed['kind'],
   {
-    setting: string
+    menu: string
     title: string
     until: string
+    /** What the notes get when the model cannot answer and nothing stands behind it. */
+    alone: string
     offered: (status: MemorySearchStatus) => string[]
     providers: (status: MemorySearchStatus) => string[]
   }
 > = {
   embeddings: {
-    setting: 'BAZILION_MEMORY_EMBEDDINGS',
+    menu: 'Embedding model',
     title: 'Searching by meaning needs an embedding model',
     until: 'Until one is chosen, Agents find notes by their words.',
+    alone: 'When the embedding model cannot answer, notes are found by their words.',
     offered: (status) => status.offered.embeddings,
     providers: (status) => status.providers.embeddings,
   },
   reranking: {
-    setting: 'BAZILION_MEMORY_RERANKER',
+    menu: 'Reranker',
     title: 'Reranking needs a reranker',
     until: 'Until one is chosen, notes come in the order their words and meaning give.',
+    alone: 'When the reranker cannot answer, notes come in the order their words and meaning give.',
     offered: (status) => status.offered.rerankers,
     providers: (status) => status.providers.rerankers,
   },
@@ -56,15 +55,33 @@ const NEEDS: Record<
 /** Where a model comes from, when no connected provider says it has one. */
 function whoHasOne(names: readonly string[]): string {
   const [have, which] = names.length === 1 ? ['has', 'it'] : ['have', 'one of them']
-  return `${listed(names)} ${have} one: connect ${which} under Accounts and apps, then name its model above as provider:model.`
+  return `${listed(names)} ${have} one: connect ${which} under Accounts and apps.`
 }
 
-export function MemorySearchCard({
-  onSettingChanged,
-}: {
-  /** After the card changed a setting: Setup shows what is stored now. */
-  onSettingChanged: () => Promise<void>
-}) {
+/** A model with the one asked when it cannot answer. */
+const withFallback = (model: string, fallback: string | undefined) =>
+  fallback ? `${model}, then ${fallback}` : model
+
+/**
+ * What the search holds of the Agents' conversations (every message you and they wrote), how
+ * an Agent finds its own, and which of the chosen models are not given them.
+ */
+function Conversations({ said }: { said: MemorySearchStatus['conversations'] }) {
+  const found = FOUND[said.inUse].toLowerCase()
+  return (
+    <>
+      {said.messages === 0
+        ? 'No message yet. '
+        : `${said.messages} message${said.messages === 1 ? '' : 's'} of ${said.count} conversation${said.count === 1 ? '' : 's'}. `}
+      An Agent finds what its own conversations said {found}
+      {said.inUse !== 'keywords' && said.waiting > 0 ? `, ${said.waiting} still to embed.` : '.'}
+      {said.notSent.length > 0 &&
+        ` They are not sent to ${said.notSent.join(' or ')}: what a conversation said goes only to models on your own servers.`}
+    </>
+  )
+}
+
+export function MemorySearchCard() {
   const data = useResource(
     (signal) => api<MemorySearchStatus>('/api/config/memory-search', { signal }),
     [],
@@ -73,8 +90,13 @@ export function MemorySearchCard({
   const [working, setWorking] = useState(false)
   const status = data.data
   const { reload } = data
+  // Notes wait for the model, or for the one behind it, and so may what conversations said:
+  // the card looks again until nothing does.
   const embedding =
-    status !== undefined && status.inUse !== 'keywords' && status.waiting > 0 && !status.error
+    status !== undefined &&
+    !status.error &&
+    ((status.inUse !== 'keywords' && status.waiting + (status.fallbackWaiting ?? 0) > 0) ||
+      (status.conversations.inUse !== 'keywords' && status.conversations.waiting > 0))
   useEffect(() => {
     if (!embedding) return
     const timer = setInterval(() => {
@@ -84,24 +106,6 @@ export function MemorySearchCard({
   }, [embedding, reload])
 
   const ready = status !== undefined && status.inUse === status.chosen
-
-  /** Names a model in its setting, then shows what is so now; what fails is said on the card. */
-  async function choose(setting: string, model: string) {
-    setProblem(null)
-    setWorking(true)
-    try {
-      await api<SetFieldsResponse>('/api/config/fields', {
-        method: 'PUT',
-        body: { values: { [setting]: model } },
-      })
-      await onSettingChanged()
-      await reload()
-    } catch (error) {
-      setProblem(errorMessage(error))
-    } finally {
-      setWorking(false)
-    }
-  }
 
   /** Embeds the notes that wait, after a run failed and its cause was put right. */
   async function embedAgain() {
@@ -146,13 +150,25 @@ export function MemorySearchCard({
           <Fact label="Notes are found" tone={ready ? 'success' : undefined}>
             {FOUND[status.inUse]}
           </Fact>
-          {status.embeddings && <Fact label="Embedding model">{status.embeddings}</Fact>}
-          {status.reranker && <Fact label="Reranker">{status.reranker}</Fact>}
+          {status.embeddings && (
+            <Fact label="Embedding model">
+              {withFallback(status.embeddings, status.fallbacks.embeddings)}
+            </Fact>
+          )}
+          {status.reranker && (
+            <Fact label="Reranker">{withFallback(status.reranker, status.fallbacks.reranker)}</Fact>
+          )}
           <Fact label="Notes">
             {status.notes} in every Team’s memory
             {status.inUse !== 'keywords' && status.waiting > 0
               ? `, ${status.waiting} still to embed`
               : ''}
+            {status.inUse !== 'keywords' && (status.fallbackWaiting ?? 0) > 0
+              ? `, ${status.fallbackWaiting} still to embed for the fallback`
+              : ''}
+          </Fact>
+          <Fact label="Conversations">
+            <Conversations said={status.conversations} />
           </Fact>
         </Facts>
       )}
@@ -172,35 +188,29 @@ export function MemorySearchCard({
         </CardBody>
       )}
       {status?.missing.map((need) => {
-        const { setting, title, until, offered, providers } = NEEDS[need.kind]
-        const models = offered(status)
+        const { menu, title, until, offered, providers } = NEEDS[need.kind]
         return (
           <CardBody key={need.kind}>
-            <Notice
-              tone="neutral"
-              title={title}
-              actions={
-                models.length > 0
-                  ? models.map((model, place) => (
-                      <Button
-                        key={model}
-                        variant={place === 0 ? 'primary' : 'ghost'}
-                        disabled={working}
-                        onClick={() => choose(setting, model)}
-                      >
-                        Use {model}
-                      </Button>
-                    ))
-                  : undefined
-              }
-            >
+            <Notice tone="neutral" title={title}>
               {need.named ? `${need.why}. ` : ''}
               {until}{' '}
-              {models.length > 0 ? 'Your providers have these:' : whoHasOne(providers(status))}
+              {offered(status).length > 0
+                ? `Choose one under ${menu} above.`
+                : whoHasOne(providers(status))}
             </Notice>
           </CardBody>
         )
       })}
+      {status?.unusable.map((need) => (
+        <CardBody key={`fallback-${need.kind}`}>
+          <Notice
+            tone="warning"
+            title={`The ${NEEDS[need.kind].menu.toLowerCase()}’s fallback cannot be used`}
+          >
+            {need.why}. {NEEDS[need.kind].alone}
+          </Notice>
+        </CardBody>
+      ))}
     </SetupCard>
   )
 }

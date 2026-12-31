@@ -1,7 +1,10 @@
 // The ways of searching that the evaluation compares, each Bazilion's memory index as the daemon
-// opens it (`openMemoryIndex`), so that what is measured is what an Agent's `memory_search` gets.
-// The models are a provider's, named as the settings name them and reached as the environment
-// says of the provider: its address and its key, under their settings' names.
+// opens it (`openMemoryIndex`), so that what is measured is what an Agent's `memory_search` gets:
+// its Team's notes, and what its own conversations said, asked from another conversation. The
+// models are a provider's, named as the settings name them and reached as the environment says
+// of the provider: its address and its key, under their settings' names. Whatever the provider,
+// the models named here are given the made-up conversations too, as the models of a server of
+// the owner's own are: that search is what is measured.
 
 import { providerKey } from '../../apps/daemon/src/core/media-routes.ts'
 import { type ModelKind, modelNamed } from '../../apps/daemon/src/lib/memory/settings.ts'
@@ -15,6 +18,7 @@ import {
   providerEmbedder,
   providerReranker,
 } from '../../apps/daemon/src/runtime/memory/models.ts'
+import { type EvalAgent, type SaidQuestion, saidKey } from './conversations.ts'
 import type { Question } from './questions.ts'
 import { type Found, SHOWN } from './score.ts'
 
@@ -51,9 +55,11 @@ function endpoint(kind: ModelKind, name: string): ModelEndpoint & { promptNames:
   }
 }
 
-/** An index opened for one method, with every Team's notes in it. */
+/** An index opened for one method, with every Team's notes and every Agent's conversations in it. */
 export interface Opened {
   search(question: Question): Promise<Found>
+  /** What the question's Agent is shown of its own conversations: each `saidKey`, best first. */
+  searchSaid(question: SaidQuestion): Promise<Found>
   close(): Promise<void>
 }
 
@@ -65,6 +71,8 @@ export async function open(options: {
   dbPath: string
   method: SearchMethod
   teams: readonly MemoryTeam[]
+  /** The Agents whose conversations are searched too. */
+  agents?: readonly EvalAgent[]
   models: Models
   onEmbedded?: (done: number, total: number) => void
 }): Promise<Opened> {
@@ -80,6 +88,7 @@ export async function open(options: {
     ...(method === 'reranked' && models.reranking
       ? { reranker: providerReranker(endpoint('reranking', models.reranking)) }
       : {}),
+    own: [models.embeddings, models.reranking].flatMap((name) => (name ? [name] : [])),
     // A search that fell back to words would be measured as something it is not.
     onMeaningFailed: (error) => failures.push(error.message),
   })
@@ -90,10 +99,28 @@ export async function open(options: {
   const teamOf = new Map(teams.map((team) => [team.id, team]))
   try {
     for (const team of teams) await index.team(team).init()
+    for (const agent of options.agents ?? []) {
+      for (const conversation of agent.conversations) {
+        await index.said(agent.id).put(
+          {
+            id: conversation.id,
+            agent: agent.id,
+            file: 'made up',
+            size: 0,
+            leaf: null,
+            count: conversation.messages.length,
+            // Asked from another conversation, as an Agent asks about what it no longer reads.
+            upto: 0,
+          },
+          conversation.messages,
+        )
+      }
+    }
     if (method !== 'keywords') {
       await index.embed(options.onEmbedded ? { onProgress: options.onEmbedded } : {})
-      const { waiting } = await index.status()
+      const { waiting, said } = await index.status()
       if (waiting > 0) throw new Error(`${waiting} notes could not be embedded`)
+      if (said.waiting > 0) throw new Error(`${said.waiting} messages could not be embedded`)
     }
   } catch (error) {
     await index.close()
@@ -116,6 +143,13 @@ export async function open(options: {
         ...(question.line && right ? { line: right.snippet.includes(question.line) } : {}),
         ms,
       }
+    },
+    async searchSaid(question) {
+      const started = performance.now()
+      const hits = await index.said(question.agent).search(question.ask, { limit: SHOWN })
+      const ms = Math.round(performance.now() - started)
+      if (failures.length > 0) throw new Error(`search by meaning failed: ${failures[0]}`)
+      return { keys: hits.map((hit) => saidKey(hit.conversation, hit.number)), ms }
     },
     close: () => index.close(),
   }

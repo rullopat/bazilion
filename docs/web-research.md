@@ -37,8 +37,10 @@ Accounts and apps**. The daemon makes the call with the key: Grok searches X, re
 answers from them, and the Agent gets that answer, the links of the posts it cites and how many
 posts it read. It takes `handles` (only these accounts) or `exclude_handles`, and `from`/`to` dates
 (`YYYY-MM-DD`; `to` is the first day left out). **Posts on X** on the **Web search** page turns it
-off (`BAZILION_X_SEARCH=false`); its model is `grok-4.7` unless **X search model**
-(`BAZILION_X_SEARCH_MODEL`) names another.
+off (`BAZILION_X_SEARCH=false`). Its model is `grok-4.7` unless you choose another of xAI's
+under **More settings**, **X search model** (`BAZILION_X_SEARCH_MODEL`). The **fallback** beside
+it (`BAZILION_X_SEARCH_FALLBACK_MODEL`) is asked when xAI cannot take a search with that model:
+a usage limit, an outage, a model that is gone. Not when it refuses what was asked for.
 
 Search results are leads: the Agent reads the pages it cites with `web_fetch`. Every kind of turn
 (chat, Telegram, follow-ups, schedules, inbox wakes) gets the same tools.

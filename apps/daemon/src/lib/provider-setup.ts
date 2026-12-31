@@ -88,6 +88,7 @@ import {
   clearOpenAICodexCredentials,
   datedCopies,
   getOpenAICodexStatus,
+  LIST_TIMEOUT_MS,
   listCatalogEntries,
   listLiveModels,
   loadOpenAICodexAccessToken,
@@ -114,7 +115,6 @@ const TEST_MESSAGE = 'Reply with one word: ready.'
 const TEST_TIMEOUT_MS = 60_000
 /** How many models a connect tries when the provider refuses the first for this account. */
 const MAX_TEST_ATTEMPTS = 3
-const LIST_TIMEOUT_MS = 4_000
 const DISCOVERY_TIMEOUT_MS = 1_500
 export const IMAGE_MODEL_AS_CHAT =
   'This is an image model: choose it under Images, not as a chat model.'
@@ -316,6 +316,7 @@ export async function modelsOverview(ctx: SetupCtx): Promise<ModelsResponse> {
     fallback: { selected: setupFallback(snap.env), spread: fallbacks.spread },
     commandReview: {
       selected: snap.env.BAZILION_COMMAND_REVIEW_MODEL?.trim() || null,
+      fallback: snap.env.BAZILION_COMMAND_REVIEW_FALLBACK_MODEL?.trim() || null,
       approvalMode: approval === 'ask' || approval === 'review' ? approval : 'off',
     },
     images: ability(

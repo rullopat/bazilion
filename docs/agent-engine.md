@@ -83,7 +83,8 @@ is an error, never a silent fresh start) and builds a Pi `AgentSession` with:
   and with none the turn is refused. A reply may use what the window leaves: Pi fits each request's
   limit into it. The daemon keeps the window each turn's model was given for its own reads, such as
   the meter (`turnContextWindow`). The summarized messages stay in the file, and `recall` reads them
-  (section 5);
+  (section 5); what the owner and the Agent wrote in them goes into the memory index too, when
+  the turn ends (`lib/memory/conversations.ts`);
 - a resource loader with every discovery switched off (no extensions, skills, prompt templates,
   themes, context files or prompt files), so a repository's `.pi/` can neither run code nor put
   words in the Agent's instructions;
@@ -148,8 +149,9 @@ After them Pi adds the project instructions, the model's name, the working direc
    notes, each under its heading, and how to update either with `user_md_get` / `user_md_write`
    and a `part` ([About you](about-you.md)). A Team that does not read About you gets its notes
    alone.
-8. **Memory**: the Team-shared memory and when to use it, and `recall` for a detail a summary of
-   the conversation left out.
+8. **Memory**: the Team-shared memory and when to use it, and for a detail a summary of the
+   conversation left out, `memory_search`, which lists the messages that answer a question,
+   and `recall`, which searches them by their words and reads them in full.
 
 Folders of this computer are told from `~` (`core/home-path.ts`), in the prompt, in the tools'
 descriptions, about a background job and to the command review model, so that no request names your
@@ -190,7 +192,10 @@ task) reaches the model with when it was sent, from its own timestamp on this co
 other Agents waiting unread also says so after its message's text; that note is kept with the
 message in the JSONL (`bazilionNote`), so later requests show it the same way. Both are added to
 each request (`runtime/pi/message-notes.ts`), never to the message people read, and they never
-change afterwards, so each request starts with what the one before it sent.
+change afterwards, so each request starts with what the one before it sent. A summary gets one
+sentence the same way, after its text: how many messages it stands for, and that `recall`
+searches them and reads them in full. It is the same in every request until the next
+compaction.
 
 A `session.subscribe` listener passes each Pi event through `runtime/pi/events.ts:translatePiEvent`,
 which redacts known credential values and yields `SessionEvent`s:
@@ -229,8 +234,9 @@ can reconcile its view. The JSONL file is the only record of the conversation.
   home; keys are Markdown paths such as `notes/topic.md` (`runtime/tools/memory.ts`). They are
   found in the home's index (`runtime/memory/memory-index.ts`): SQLite with its own full-text
   search, the notes cut into pieces at headings and paragraphs (`pieces.ts`), and each piece's
-  vector from the provider's embedding model, kept by the hash of its text so that a text is
-  embedded once (`store.ts`, `models.ts`). `memory_search` finds notes as Setup → Memory search
+  vector from the provider's embedding model, kept by the model and the hash of its text so
+  that a model embeds a text once (`store.ts`, `models.ts`); a fallback model has vectors of
+  its own. `memory_search` finds notes as Setup → Memory search
   says, and its description says the same: by keywords (every word first, then some of them,
   each word by its BM25); by meaning, where the notes nearest the question and those found by
   words are made one list, a note counting by how near it is among those listed and by how
@@ -240,14 +246,29 @@ can reconcile its view. The JSONL file is the only record of the conversation.
   (`from_line`, `lines`), the lines of the piece that matched, cut from the text under the
   note's front matter, and what its folder holds (`memory_folder`, kept in `memory_folders`).
   `where` keeps to notes whose front matter has the fields given
-  (`runtime/memory/front-matter.ts`).
+  (`runtime/memory/front-matter.ts`). The same index holds what the Agents' conversations said
+  (`lib/memory/conversations.ts`): every message written to an Agent and every reply of its
+  own, without tool calls or their output and without stored credentials, under its Agent
+  alone, in a full-text table of its own so that a note is found as it was. The daemon reads
+  a conversation's file when a turn of it ends, when it is compacted or cut back, before its
+  Agent searches and for every conversation at its start; a file that only grew is read from
+  where the last read ended, and what was added to it is added to the index. `memory_search`
+  lists those messages in a group of their own, after the notes, each with its conversation
+  and number for `recall`, without the ones the asking turn still reads (those of its own
+  conversation that no summary stands for); only models of the owner's own servers (a
+  provider with `local`) are given them, and without one they are found by their words. A
+  search with `where` is for notes alone.
 - `recall`: the messages of the conversation that its latest compaction summarized, read from
   the session file as it stands, so a compaction made during the turn counts at once
   (`runtime/tools/recall.ts`). `query` lists the latest 12 that hold every word, tool calls and
-  results included, with their numbers; `from` and `count` (at most 20) read them in full, about
+  results included, with their numbers, and after them those that hold some of the words, the
+  ones with the rarest first (a word counts by how few messages hold it, as in a search of the
+  notes by words; one that half of them hold counts for nothing), up to 12 in all; `from` and
+  `count` (at most 20) read them in full, about
   20,000 characters a call, cutting a long message less when fewer are read. Stored credentials
   are taken out. Before any compaction it says there is nothing to recall. With
-  `everywhere: true`, `query` also searches every message of the Agent's other conversations, and
+  `everywhere: true`, `query` also searches every message of the Agent's other conversations
+  (those that hold some of the words only when no conversation holds them all), and
   `conversation` with `from` reads one of them; only the Agent's own, read by the daemon
   (`lib/recall-host.ts`).
 - `home_read|write|edit|list`: the Agent's own documents (`SOUL.md`, `ROLE.md`, `IDENTITY.md`,

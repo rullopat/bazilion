@@ -36,6 +36,8 @@ function initialValue(field: ServiceFieldState): string {
     case 'number':
       return shownNumber(field, field.effective ?? String(field.input.default))
     case 'text':
+    // A model with a default starts on "Default", not on the model that is.
+    case 'model':
       // What the environment sets is shown, though it cannot be changed here.
       return field.environment ? (field.effective ?? '') : (field.value ?? '')
     default:

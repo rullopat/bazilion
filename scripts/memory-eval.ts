@@ -1,7 +1,10 @@
 // `pnpm eval:memory`: how well memory search finds the note that answers a question, and how long
 // it takes, for each way of searching. It searches a made-up home (three Teams whose notes are
 // written in `scripts/memory-eval/notes/` or made by `generated.ts`) with questions whose right
-// notes are known, in a scratch folder that is removed at the end.
+// notes are known, in a scratch folder that is removed at the end. The same for what an Agent
+// of each Team said in its conversations (`conversations.ts`: a few the questions are about,
+// among the ordinary days they are not), which `memory_search` shows that Agent beside the
+// notes, and for `recall` asked the same questions in the conversation that answers them.
 //
 // By words runs anywhere. By meaning runs when `--embed` names a provider's embedding model, and
 // reranked when `--rerank` names a reranker too, each as the settings name it (`provider:model`).
@@ -13,9 +16,11 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { MEMORY_EMBEDDINGS, MEMORY_RERANKER } from '../apps/daemon/src/lib/memory/settings.ts'
+import { evalAgents, SAID_QUESTIONS } from './memory-eval/conversations.ts'
 import { type Models, open, WAYS, type Way } from './memory-eval/engines.ts'
 import { QUESTIONS } from './memory-eval/questions.ts'
-import { type Found, type Run, report } from './memory-eval/score.ts'
+import { recalled } from './memory-eval/recalled.ts'
+import { type Found, type Run, report, saidReport } from './memory-eval/score.ts'
 import { evalTeams, writeTeams } from './memory-eval/set.ts'
 
 const USAGE = `pnpm eval:memory [--embed <provider:model>] [--rerank <provider:model>]
@@ -71,12 +76,18 @@ async function main(): Promise<void> {
   const teams = evalTeams()
   const notes = teams.reduce((sum, team) => sum + team.notes.length, 0)
   console.log(
-    `${teams.length} Teams (${teams.map((team) => `${team.id} ${team.notes.length}`).join(', ')}), ${notes} notes, ${QUESTIONS.length} questions.\n`,
+    `${teams.length} Teams (${teams.map((team) => `${team.id} ${team.notes.length}`).join(', ')}), ${notes} notes, ${QUESTIONS.length} questions.`,
+  )
+  const agents = evalAgents()
+  const talks = agents.flatMap((agent) => agent.conversations)
+  console.log(
+    `${agents.length} Agents with ${talks.length} conversations, ${talks.reduce((sum, talk) => sum + talk.messages.length, 0)} messages, ${SAID_QUESTIONS.length} questions.\n`,
   )
   const wanted = (Object.keys(WAYS) as Way[]).filter(
     (way) => !options.only || options.only.includes(way),
   )
   const runs: (Run & { way: Way })[] = []
+  const saidRuns: Run[] = []
   const root = mkdtempSync(join(tmpdir(), 'bazilion-memory-eval-'))
   try {
     const folders = writeTeams(join(root, 'notes'), teams)
@@ -99,6 +110,7 @@ async function main(): Promise<void> {
         dbPath: dbPath(embeds),
         method: 'meaning',
         teams: folders,
+        agents,
         models,
         onEmbedded: (done) => {
           pieces = done
@@ -106,7 +118,9 @@ async function main(): Promise<void> {
       })
       await index.close()
       const seconds = ((performance.now() - started) / 1000).toFixed(1)
-      console.log(`${pieces} pieces of notes embedded by ${models.embeddings} in ${seconds} s.`)
+      console.log(
+        `${pieces} pieces of notes and messages embedded by ${models.embeddings} in ${seconds} s.`,
+      )
     }
     for (const way of ready) {
       // Each way opens the index anew: its first search is the first thing it asks its models.
@@ -114,13 +128,19 @@ async function main(): Promise<void> {
         dbPath: dbPath(way),
         method: WAYS[way].method,
         teams: folders,
+        agents,
         models,
       })
       try {
         const found: Found[] = []
         for (const question of QUESTIONS) found.push(await index.search(question))
         runs.push({ way, label: WAYS[way].label, found })
-        console.log(`${WAYS[way].label}: ${found.length} questions searched.`)
+        const said: Found[] = []
+        for (const question of SAID_QUESTIONS) said.push(await index.searchSaid(question))
+        saidRuns.push({ label: WAYS[way].label, found: said })
+        console.log(
+          `${WAYS[way].label}: ${found.length} questions about notes and ${said.length} about conversations searched.`,
+        )
       } finally {
         await index.close()
       }
@@ -130,6 +150,8 @@ async function main(): Promise<void> {
   }
   if (runs.length === 0) return
   console.log(`\n${report(QUESTIONS, runs)}`)
+  const recall: Run = { label: 'recall', found: await recalled(agents, SAID_QUESTIONS) }
+  console.log(`\n${saidReport(SAID_QUESTIONS, saidRuns, recall)}`)
   if (options.json) {
     writeFileSync(
       options.json,

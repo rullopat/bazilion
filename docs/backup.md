@@ -19,7 +19,7 @@ The backup works while the daemon runs: the archive is a tar.gz of the home arou
 integrity-checked SQLite snapshot, with the `auth.json` that snapshot goes with (the bootstrap
 token may be replaced while the archive is still being read). Every Team's memory notes are in
 it (`memory/`). Left out: browser profiles (they hold site logins), the memory search index
-(`memory/.search.sqlite`, made again from the notes), the databases kept from before upgrades
+(`memory/.search.sqlite`, made again from the notes and the conversations), the databases kept from before upgrades
 (`upgrades/`), the
 requests to the model [Developer tools](developer-tools.md) recorded (`agents/<id>/requests/`)
 and the pidfile. A Team registered with `--link` is archived as the link only, not the project it

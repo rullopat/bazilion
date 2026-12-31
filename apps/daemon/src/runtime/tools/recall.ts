@@ -21,7 +21,6 @@ export interface RecallSource {
   }
 }
 
-const MAX_WORDS = 8
 const MAX_HITS = 12
 const READ_COUNT = 5
 const MAX_READ = 20
@@ -46,13 +45,14 @@ export function recallTool(source: RecallSource): ToolHandler {
     def: {
       name: 'recall',
       description:
-        "Search or read this conversation's older messages that were summarized to make room. When a conversation fills your context, its older messages are replaced by a summary, but they stay saved. When the summary leaves out something you need (an exact value, a link, a file name, the user's own words, what a tool returned), find it here rather than guessing or asking again. Give `query` to list the summarized messages that hold every word, with their numbers; give `from` (a number from a search, or 1 for the start) to read messages in full. With `everywhere: true`, `query` also searches every message of your other conversations, and `conversation` with `from` reads one of them.",
+        "Search or read this conversation's older messages that were summarized to make room. When a conversation fills your context, its older messages are replaced by a summary, but they stay saved. When the summary leaves out something you need (an exact value, a link, a file name, the user's own words, what a tool returned), find it here rather than guessing or asking again. Give `query` (words, or a question as you would ask it) to list the summarized messages that hold its words, with their numbers: those that hold every word first, then those that hold some of them, the rarer the word the more it counts. Give `from` (a number from a search, or 1 for the start) to read messages in full, tool output included. With `everywhere: true`, `query` also searches every message of your other conversations, and `conversation` with `from` reads one of them.",
       parameters: {
         type: 'object',
         properties: {
           query: {
             type: 'string',
-            description: 'words that must all appear in a message (case is ignored)',
+            description:
+              'the words to find, or a question (case is ignored); part of a word finds it too',
           },
           everywhere: {
             type: 'boolean',
@@ -62,7 +62,7 @@ export function recallTool(source: RecallSource): ToolHandler {
           conversation: {
             type: 'string',
             description:
-              'with `from`: read messages of another of your conversations, by the id a search with `everywhere` gave',
+              'with `from`: read messages of another of your conversations, by the id a search gave (with `everywhere`, or memory_search)',
           },
           from: {
             type: 'integer',
@@ -127,18 +127,23 @@ export function numberedMessages(
     const [shown] = piMessagesToProviderView([message], secrets)
     if (!shown) return []
     const at = (message as { timestamp?: unknown }).timestamp
-    const when =
-      typeof at === 'number' && Number.isFinite(at)
-        ? ` · ${new Date(at).toISOString().slice(0, 16).replace('T', ' ')} UTC`
-        : ''
     return [
       {
         number: index + 1,
-        heading: `#${index + 1} · ${speaker(shown)}${when}`,
+        heading: messageHeading(index + 1, speaker(shown), at),
         text: redactExactValues(textOf(shown), secrets),
       },
     ]
   })
+}
+
+/** "#12 · user · 2026-12-04 14:05 UTC": a message's number, who wrote it and when. */
+export function messageHeading(number: number, speaker: string, at?: unknown): string {
+  const when =
+    typeof at === 'number' && Number.isFinite(at)
+      ? ` · ${new Date(at).toISOString().slice(0, 16).replace('T', ' ')} UTC`
+      : ''
+  return `#${number} · ${speaker}${when}`
 }
 
 function speaker(message: ProviderMessage): string {
@@ -158,52 +163,117 @@ function textOf(message: ProviderMessage): string {
   return parts.join('\n')
 }
 
-/** The words of a recall search, checked. */
+/** What a sentence puts around a word: not part of what is looked for. */
+const AROUND = /^[("'“‘«[]+|[)"'”’»\].,;:!?]+$/g
+
+/** The words of a recall search, each once, as they are looked for: in any case, anywhere. */
 export function recallWords(query: string): string[] {
-  const words = [...new Set(query.toLowerCase().split(/\s+/).filter(Boolean))]
+  const words = [
+    ...new Set(
+      query
+        .toLowerCase()
+        .split(/\s+/)
+        .map((word) => word.replace(AROUND, ''))
+        .filter(Boolean),
+    ),
+  ]
   if (words.join('').length < 2) throw new Error('recall: search for at least two characters')
-  if (words.length > MAX_WORDS) throw new Error(`recall: search for at most ${MAX_WORDS} words`)
   return words
+}
+
+/** Which of a search's words a text holds, in the words' order. */
+export function wordsHeld(text: string, words: readonly string[]): boolean[] {
+  const lower = text.toLowerCase()
+  return words.map((word) => lower.includes(word))
+}
+
+/**
+ * What each word of a search counts for among `total` messages, `holding[n]` of which hold the
+ * n-th: the fewer hold a word, the more it tells one message from the others, and a word that
+ * half of them hold tells nothing. It is how BM25 counts a word, as memory's search by words
+ * does.
+ */
+export function wordWeights(total: number, holding: readonly number[]): number[] {
+  return holding.map((count) => Math.max(0, Math.log((total - count + 0.5) / (count + 0.5))))
+}
+
+/** How much of a search a message holds, from 0 to 1, by what each word counts for. */
+export function shareHeld(held: readonly boolean[], weights: readonly number[]): number {
+  let whole = 0
+  let has = 0
+  weights.forEach((weight, word) => {
+    whole += weight
+    if (held[word]) has += weight
+  })
+  return whole > 0 ? has / whole : 0
+}
+
+/** The word a message holds that counts for the most: what its snippet shows. */
+export function tellingWord(
+  held: readonly boolean[],
+  weights: readonly number[],
+  words: readonly string[],
+): string[] {
+  let best = -1
+  weights.forEach((weight, word) => {
+    if (held[word] && (best < 0 || weight > (weights[best] as number))) best = word
+  })
+  return best < 0 ? [...words] : [words[best] as string]
 }
 
 /** The messages that hold every word, with a snippet each. */
 export function recallHits(messages: readonly Recalled[], words: readonly string[]) {
   return messages
-    .filter((message) => {
-      const lower = message.text.toLowerCase()
-      return words.every((word) => lower.includes(word))
-    })
+    .filter((message) => wordsHeld(message.text, words).every(Boolean))
     .map((hit) => ({ ...hit, snippet: snippetOf(hit.text, words) }))
 }
 
 function search(summarized: readonly Recalled[], query: string): string {
-  const words = [...new Set(query.toLowerCase().split(/\s+/).filter(Boolean))]
-  if (words.join('').length < 2) throw new Error('recall: search for at least two characters')
-  if (words.length > MAX_WORDS) throw new Error(`recall: search for at most ${MAX_WORDS} words`)
-  const hits = summarized.filter((message) => {
-    const lower = message.text.toLowerCase()
-    return words.every((word) => lower.includes(word))
-  })
-  const of = `of the ${summarized.length} summarized messages`
-  if (hits.length === 0) {
-    return `None ${of} holds every word of "${query}". Search for fewer or other words, or read from 1.`
-  }
+  const words = recallWords(query)
+  const held = summarized.map((message) => wordsHeld(message.text, words))
+  const hits = summarized.filter((_, at) => (held[at] as boolean[]).every(Boolean))
   // The latest ones, oldest first: what came last is likeliest to be what the summary stands on.
   const shown = hits.slice(-MAX_HITS)
-  const lines = shown.map((hit) => `${hit.heading}: ${snippetOf(hit.text, words)}`)
+  // Then the messages that hold some of the words, the ones that hold the most telling first.
+  const weights = wordWeights(
+    summarized.length,
+    words.map((_, word) => held.filter((each) => each[word]).length),
+  )
+  const some = summarized
+    .map((message, at) => ({ message, at, share: shareHeld(held[at] as boolean[], weights) }))
+    .filter(({ at, share }) => share > 0 && !(held[at] as boolean[]).every(Boolean))
+    .sort((a, b) => b.share - a.share || b.at - a.at)
+    .slice(0, MAX_HITS - shown.length)
+  const of = `of the ${summarized.length} summarized messages`
+  if (hits.length === 0 && some.length === 0) {
+    return `None ${of} holds every word of "${query}". Search for fewer or other words, or read from 1.`
+  }
   const earlier = hits.length - shown.length
   return [
-    `${hits.length} ${of} ${hits.length === 1 ? 'holds' : 'hold'} every word of "${query}"${earlier > 0 ? `; the latest ${shown.length}` : ''}:`,
-    ...lines,
-    ...(earlier > 0
-      ? [`${earlier} earlier ones are not listed: add a word to narrow the search.`]
+    ...(hits.length === 0
+      ? [`None ${of} holds every word of "${query}".`]
+      : [
+          `${hits.length} ${of} ${hits.length === 1 ? 'holds' : 'hold'} every word of "${query}"${earlier > 0 ? `; the latest ${shown.length}` : ''}:`,
+          ...shown.map((hit) => `${hit.heading}: ${snippetOf(hit.text, words)}`),
+          ...(earlier > 0
+            ? [`${earlier} earlier ones are not listed: add a word to narrow the search.`]
+            : []),
+        ]),
+    ...(some.length > 0
+      ? [
+          `${some.length === 1 ? 'This one holds' : 'These hold'} some of its words; the ones that hold the rarest come first:`,
+          ...some.map(
+            ({ message, at }) =>
+              `${message.heading}: ${snippetOf(message.text, tellingWord(held[at] as boolean[], weights, words))}`,
+          ),
+        ]
       : []),
     'Read one in full with `from` and its number.',
   ].join('\n')
 }
 
 /** The text around the first word found, whitespace folded, with ellipses where it is cut. */
-function snippetOf(text: string, words: readonly string[]): string {
+export function snippetOf(text: string, words: readonly string[]): string {
   const flat = text.replace(/\s+/g, ' ').trim()
   const lower = flat.toLowerCase()
   const at = Math.min(...words.map((word) => lower.indexOf(word)).filter((index) => index >= 0))

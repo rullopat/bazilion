@@ -127,6 +127,12 @@ async function fetchLiveModels(
   }
 }
 
+/**
+ * How long a server gets to list its models where a page waits for the answer: Setup's lists and
+ * the menus of what the connected accounts have.
+ */
+export const LIST_TIMEOUT_MS = 4_000
+
 /** The provider's own model list, when it has one (`GET <url>/models`). */
 export async function listLiveModels(
   providerName: string,

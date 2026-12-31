@@ -15,6 +15,13 @@ import { redactExactValues } from '../runtime/worker/runtime.ts'
 
 const INBOX_WAKE_PREFIX = '[[bazilion:inbox-wake]]\n'
 const WAKE_PREFIX = '[[bazilion:wake]]\n'
+
+/** A message without the mark a wake puts before its text, which nobody wrote. */
+export function withoutWakeMark(text: string): string {
+  if (text.startsWith(INBOX_WAKE_PREFIX)) return text.slice(INBOX_WAKE_PREFIX.length)
+  if (text.startsWith(WAKE_PREFIX)) return text.slice(WAKE_PREFIX.length)
+  return text
+}
 const MAX_WORDS = 8
 export const MAX_SEARCH_HITS = 50
 /** A snippet starts a few words before the first word found, so that a short line shows it. */
@@ -137,14 +144,7 @@ export async function searchConversations(
       const [shown] = piMessagesToProviderView([message], options.secrets ?? [])
       if (!shown) continue
       // A stored credential is never found nor shown, even in a message that holds it.
-      const content = redactExactValues(
-        shown.content.startsWith(INBOX_WAKE_PREFIX)
-          ? shown.content.slice(INBOX_WAKE_PREFIX.length)
-          : shown.content.startsWith(WAKE_PREFIX)
-            ? shown.content.slice(WAKE_PREFIX.length)
-            : shown.content,
-        options.secrets ?? [],
-      )
+      const content = redactExactValues(withoutWakeMark(shown.content), options.secrets ?? [])
       // Matched as it reads, not in its Markdown: a word only in a link's address does not count,
       // so the snippet and the conversation on screen both show it.
       const found = plainText(content).toLowerCase()

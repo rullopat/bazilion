@@ -302,6 +302,11 @@ const RPC_HANDLERS: RpcHandlers = {
     host(hosts.memoryHost, 'memory').write(key, content),
   memorySearch: ({ query, opts }, { hosts }) =>
     host(hosts.memoryHost, 'memory').search(query, opts),
+  memoryEarlier: async ({ query, limit }, { hosts }) =>
+    (await host(hosts.memoryHost, 'memory').earlier?.(
+      query,
+      limit === undefined ? {} : { limit },
+    )) ?? [],
   memoryList: (_args, { hosts }) => host(hosts.memoryHost, 'memory').list(),
   memoryRemove: async ({ key }, { hosts }) => {
     await host(hosts.memoryHost, 'memory').remove(key)

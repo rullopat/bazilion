@@ -1,5 +1,6 @@
-import type { MemorySearchMethod, MemoryWhere } from '@bazilion/api-types'
+import type { MemoryEarlierHit, MemorySearchMethod, MemoryWhere } from '@bazilion/api-types'
 import type { MemoryBackend } from '../memory/types.ts'
+import { messageHeading } from './recall.ts'
 import type { ToolHandler } from './types.ts'
 
 /** How memory_search reads a query, by the search in use. */
@@ -10,6 +11,30 @@ const SEARCH: Record<MemorySearchMethod, string> = {
     'Search the team-shared memory by meaning: ask in plain words, as a question or a description of what you need, and it also finds notes that say it in other words. Notes that hold the exact words are found too; "quotes" match a phrase exactly, and a word after - leaves out the notes that have it.',
   reranked:
     'Search the team-shared memory by meaning: ask in plain words, as a question or a description of what you need. What is found is read again and put in order of how well it answers, so it also finds notes that say it in other words, and the first is the likeliest. "quotes" match a phrase exactly, and a word after - leaves out the notes that have it.',
+}
+
+/**
+ * What memory_search says of the other things it finds: what was said in the Agent's own
+ * conversations (BAZ-156).
+ */
+const EARLIER =
+  'It also searches what was said in your own conversations (your other conversations, and the part of this one that a summary has replaced), and lists those messages apart from the notes, each with its conversation and message number: read on from one with `recall`.'
+
+/** The messages found in the Agent's conversations, as memory_search lists them. */
+function earlierLines(hits: readonly MemoryEarlierHit[]): string[] {
+  if (hits.length === 0) return []
+  const elsewhere = hits.some((hit) => !hit.here)
+  return [
+    'Earlier in your conversations (your other ones, and what a summary replaced in this one):',
+    ...hits.map((hit) => {
+      const where = hit.here
+        ? 'this conversation'
+        : `conversation "${hit.conversationTitle.replaceAll('\n', ' ')}" (id ${hit.conversationId})`
+      const heading = messageHeading(hit.number, hit.role, hit.at ?? undefined)
+      return `${where} ${heading}: ${hit.snippet.replaceAll('\n', ' ')}`
+    }),
+    `Read one in full with \`recall\`: \`from\` and its number${elsewhere ? ', and `conversation` with its id when it is another conversation' : ''}.`,
+  ]
 }
 
 const WHERE_DESCRIPTION =
@@ -76,12 +101,16 @@ export function memoryTools(memory: MemoryBackend): ToolHandler[] {
     {
       def: {
         name: 'memory_search',
-        description: `${SEARCH[memory.method ?? 'keywords']} Returns each note's key, the line where the match is (read on from there with memory_read's from_line) and the text around it, and what its folder holds when the folder is described.`,
+        description: `${SEARCH[memory.method ?? 'keywords']} Returns each note's key, the line where the match is (read on from there with memory_read's from_line) and the text around it, and what its folder holds when the folder is described. ${EARLIER}`,
         parameters: {
           type: 'object',
           properties: {
             query: { type: 'string' },
-            limit: { type: 'number', description: 'max results (default 10)' },
+            limit: {
+              type: 'number',
+              description:
+                'max results, of notes and of messages of your conversations each (default 10)',
+            },
             where: { type: 'object', description: WHERE_DESCRIPTION },
           },
           required: ['query'],
@@ -93,13 +122,20 @@ export function memoryTools(memory: MemoryBackend): ToolHandler[] {
         const limit = typeof args.limit === 'number' ? args.limit : 10
         const where = whereArg(args.where)
         const hits = await memory.search(query, { limit, ...(where ? { where } : {}) })
-        if (hits.length === 0) return 'no matches'
-        return hits
-          .map((hit) => {
-            const found = `${hit.key}:${hit.line}: ${hit.snippet.replaceAll('\n', ' ')}`
-            return hit.folder ? `${found}\n  (folder: ${hit.folder.replaceAll('\n', ' ')})` : found
-          })
-          .join('\n')
+        // Front-matter fields are a note's: asked for them, only notes are meant. As many
+        // messages as notes: `pnpm eval:memory` says how often the one that answers is among
+        // the first five and among ten, and by words the second five are worth showing.
+        const earlier = where ? [] : earlierLines((await memory.earlier?.(query, { limit })) ?? [])
+        const notes = hits.map((hit) => {
+          const found = `${hit.key}:${hit.line}: ${hit.snippet.replaceAll('\n', ' ')}`
+          return hit.folder ? `${found}\n  (folder: ${hit.folder.replaceAll('\n', ' ')})` : found
+        })
+        if (earlier.length === 0) return notes.length === 0 ? 'no matches' : notes.join('\n')
+        return [
+          ...(notes.length === 0 ? ["No note of the Team's memory matches."] : notes),
+          '',
+          ...earlier,
+        ].join('\n')
       },
     },
     {

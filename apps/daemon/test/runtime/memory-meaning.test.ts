@@ -150,10 +150,10 @@ test('notes are found by their words until they are embedded, and by what they m
   expect(keys(await memory.search('automobile'))).toEqual([])
   expect(keys(await memory.search('night train'))).toEqual(['trip.md'])
   expect(model.asked).toEqual([])
-  expect(await index.status()).toEqual({ notes: 2, waiting: 2 })
+  expect(await index.status()).toMatchObject({ notes: 2, waiting: 2 })
 
   await index.embed()
-  expect(await index.status()).toEqual({ notes: 2, waiting: 0 })
+  expect(await index.status()).toMatchObject({ notes: 2, waiting: 0 })
   // Each note is told as a note, under its title; the question as a question.
   expect(model.asked).toEqual([{ kind: 'note', texts: [`car\n\n${CAR}`, `trip\n\n${TRIP}`] }])
   expect(keys(await memory.search('automobile'))[0]).toBe('car.md')
@@ -226,7 +226,7 @@ test('a note written a moment ago is found by its words among those found by mea
   const memory = await twoNotes(index)
   await index.embed()
   await memory.write('ferry.md', 'The ferry to the island leaves at nine.')
-  expect(await index.status()).toEqual({ notes: 3, waiting: 1 })
+  expect(await index.status()).toMatchObject({ notes: 3, waiting: 1 })
   // It has no vector yet, and holds what is asked: it stands before what is only near.
   expect(keys(await memory.search('the ferry to the island'))[0]).toBe('ferry.md')
   // Holding some of it, it is among what is found.
@@ -253,11 +253,11 @@ test('a note is embedded again only where it changed, and the same text once', a
   const first = model.asked.flatMap((request) => request.texts)
   expect(first.length).toBeGreaterThan(2)
   expect(new Set(first).size).toBe(first.length)
-  expect(await index.status()).toEqual({ notes: 2, waiting: 0 })
+  expect(await index.status()).toMatchObject({ notes: 2, waiting: 0 })
 
   model.asked.length = 0
   await memory.write('log.md', note('Fourth'))
-  expect(await index.status()).toEqual({ notes: 2, waiting: 1 })
+  expect(await index.status()).toMatchObject({ notes: 2, waiting: 1 })
   await index.embed()
   const again = model.asked.flatMap((request) => request.texts)
   expect(again.length).toBeLessThan(first.length)
@@ -343,12 +343,12 @@ test('another model named in the settings embeds every note again', async () => 
   index = indexWith({ embedder: second.embedder, onWaiting: () => waiting++ })
   const memory = index.team(team())
   // The first model's vectors are gone before the second is asked anything.
-  expect(await index.status()).toEqual({ notes: 2, waiting: 2 })
+  expect(await index.status()).toMatchObject({ notes: 2, waiting: 2 })
   expect(waiting).toBeGreaterThan(0)
   expect(keys(await memory.search('automobile'))).toEqual([])
   expect(second.asked).toEqual([])
   await index.embed()
-  expect(await index.status()).toEqual({ notes: 2, waiting: 0 })
+  expect(await index.status()).toMatchObject({ notes: 2, waiting: 0 })
   expect(keys(await memory.search('automobile'))[0]).toBe('car.md')
 })
 
@@ -365,13 +365,13 @@ test('a search by words keeps the vectors, for when notes are searched by meanin
   expect(keys(await byWords.search('automobile'))).toEqual([])
   // Nothing waits for a model the search does not use, and none is asked.
   await byWords.write('boat.md', 'The boat is on the trailer.')
-  expect(await index.status()).toEqual({ notes: 3, waiting: 0 })
+  expect(await index.status()).toMatchObject({ notes: 3, waiting: 0 })
   await index.embed()
   await close(index)
 
   model.asked.length = 0
   index = indexWith({ embedder: model.embedder })
-  expect(await index.status()).toEqual({ notes: 3, waiting: 1 })
+  expect(await index.status()).toMatchObject({ notes: 3, waiting: 1 })
   await index.embed()
   expect(model.asked.flatMap((request) => request.texts)).toEqual([
     'boat\n\nThe boat is on the trailer.',
@@ -397,10 +397,10 @@ test('a name another model answers to now is found out at the next search, and t
   })
   const memory = index.team(team())
   // The index cannot know before it asks: nothing waits yet.
-  expect(await index.status()).toEqual({ notes: 2, waiting: 0 })
+  expect(await index.status()).toMatchObject({ notes: 2, waiting: 0 })
   expect(keys(await memory.search('automobile'))).toEqual([])
   expect(waiting).toBe(1)
-  expect(await index.status()).toEqual({ notes: 2, waiting: 2 })
+  expect(await index.status()).toMatchObject({ notes: 2, waiting: 2 })
   expect(failures).toEqual([])
   await index.embed()
   expect(keys(await memory.search('automobile'))[0]).toBe('car.md')
@@ -427,9 +427,9 @@ test('a model that changes under its name while the index is open is said once, 
     'stand-in:the-model is another-model now, and was the-model',
   ])
   expect(waiting).toBe(1)
-  expect(await index.status()).toEqual({ notes: 2, waiting: 2 })
+  expect(await index.status()).toMatchObject({ notes: 2, waiting: 2 })
   await index.embed()
-  expect(await index.status()).toEqual({ notes: 2, waiting: 0 })
+  expect(await index.status()).toMatchObject({ notes: 2, waiting: 0 })
   expect(keys(await memory.search('automobile'))[0]).toBe('car.md')
   expect(failures).toHaveLength(1)
 })
@@ -443,7 +443,7 @@ test('a model that changes while notes are being embedded embeds them all as wha
   await memory.write('boat.md', 'The boat is on the trailer.')
   model.asked.length = 0
   await index.embed()
-  expect(await index.status()).toEqual({ notes: 3, waiting: 0 })
+  expect(await index.status()).toMatchObject({ notes: 3, waiting: 0 })
   // The request that found it out, then every piece again.
   expect(
     model.asked
@@ -465,9 +465,9 @@ test('vectors of another size under the same name are made again', async () => {
   model.size = 32
   expect(keys(await memory.search('night train'))).toEqual(['trip.md'])
   expect(failures.map((failure) => failure.message)).toEqual([
-    'the embedding model gives vectors of 32 numbers now, and the notes have vectors of 64: the notes are embedded again',
+    'the embedding model stand-in:the-model gives vectors of 32 numbers now, and the notes have vectors of 64: the notes are embedded again',
   ])
-  expect(await index.status()).toEqual({ notes: 2, waiting: 2 })
+  expect(await index.status()).toMatchObject({ notes: 2, waiting: 2 })
   await index.embed()
   expect(keys(await memory.search('automobile'))[0]).toBe('car.md')
 })
@@ -489,7 +489,7 @@ test('a provider that stops answering leaves the notes found by their words, sai
   await memory.write('boat.md', 'The boat is on the trailer.')
   expect(keys(await memory.search('trailer'))).toEqual(['boat.md'])
   await expect(index.embed()).rejects.toThrow('answered 503')
-  expect(await index.status()).toEqual({ notes: 3, waiting: 1 })
+  expect(await index.status()).toMatchObject({ notes: 3, waiting: 1 })
   // It answers again: the note that waited is embedded, and the others are not asked again.
   model.down = undefined
   model.asked.length = 0
@@ -511,7 +511,7 @@ test('texts a model does not take at once are sent in halves, and one it refuses
     'a piece of the notes could not be embedded: a text it does not take',
   )
   // Every other note has its vector, and is found by what it means.
-  expect(await index.status()).toEqual({ notes: 8, waiting: 1 })
+  expect(await index.status()).toMatchObject({ notes: 8, waiting: 1 })
   expect(model.asked.every((request) => request.texts.length <= 8)).toBe(true)
   expect(keys(await memory.search('garden'))).toHaveLength(7)
   // The refused one is found by its words.
@@ -527,7 +527,7 @@ test('a model that refuses every text is not asked for the rest', async () => {
   }
   await index.team(team()).init()
   await expect(index.embed()).rejects.toThrow('32 pieces of the notes could not be embedded')
-  expect(await index.status()).toEqual({ notes: 80, waiting: 80 })
+  expect(await index.status()).toMatchObject({ notes: 80, waiting: 80 })
   // One batch, halved down to each text: no more than twice its texts in requests.
   expect(model.asked.length).toBeLessThan(64)
 })
@@ -572,10 +572,11 @@ test('a closed index refuses what is asked after, and breaks off what waits for 
 })
 
 /** A reranker that likes a text for each of `words` it holds, and says what it was given. */
-function reranking(words: string[]) {
+function reranking(words: string[], name = 'stand-in:the-reranker') {
   const asked: { question: string; texts: string[] }[] = []
   let down: Error | undefined
   const reranker: Reranker = {
+    name,
     async rerank(question, texts) {
       asked.push({ question, texts: [...texts] })
       if (down) throw down
@@ -642,4 +643,165 @@ test('without an embedding model a reranker is not used: notes are found by thei
   expect(indexWith({ method: 'meaning' }).method).toBe('keywords')
   const model = standIn()
   expect(indexWith({ method: 'reranked', embedder: model.embedder }).method).toBe('meaning')
+})
+
+test('a fallback embedding model embeds every note too, and answers when the first cannot', async () => {
+  const first = standIn('stand-in:first')
+  const second = standIn('stand-in:second')
+  // Another model: its vectors are of another size, and are never compared with the first's.
+  second.size = 48
+  const failures: Error[] = []
+  const index = indexWith({
+    embedder: first.embedder,
+    fallbackEmbedder: second.embedder,
+    onMeaningFailed: (error) => failures.push(error),
+  })
+  const memory = await twoNotes(index)
+  expect(await index.status()).toMatchObject({ notes: 2, waiting: 2, fallbackWaiting: 2 })
+  const progress: [number, number][] = []
+  await index.embed({ onProgress: (done, total) => progress.push([done, total]) })
+  expect(await index.status()).toMatchObject({ notes: 2, waiting: 0, fallbackWaiting: 0 })
+  // Each made a vector of both notes: four of four.
+  expect(progress.at(-1)).toEqual([4, 4])
+  expect(first.asked).toHaveLength(1)
+  expect(second.asked).toHaveLength(1)
+
+  // While the first answers, the second is not asked.
+  expect(keys(await memory.search('automobile'))[0]).toBe('car.md')
+  expect(second.asked).toHaveLength(1)
+  expect(failures).toEqual([])
+
+  // The first stops answering. The question it has just answered is not asked of it again;
+  // another one is the second's, which finds the note by what it means, and it is said once.
+  first.down = new Error('the embedding model stand-in:first could not be reached')
+  expect(keys(await memory.search('automobile'))[0]).toBe('car.md')
+  expect(second.asked.filter((each) => each.kind === 'question')).toHaveLength(0)
+  expect(keys(await memory.search('a vehicle'))[0]).toBe('car.md')
+  expect(keys(await memory.search('a railway to the seaside'))[0]).toBe('trip.md')
+  expect(second.asked.filter((each) => each.kind === 'question')).toHaveLength(2)
+  expect(failures.map((failure) => failure.message)).toEqual([
+    'the embedding model stand-in:first could not be reached; its fallback stand-in:second answered instead',
+  ])
+})
+
+test('with both embedding models away, notes are found by their words', async () => {
+  const first = standIn('stand-in:first')
+  const second = standIn('stand-in:second')
+  const failures: Error[] = []
+  const index = indexWith({
+    embedder: first.embedder,
+    fallbackEmbedder: second.embedder,
+    onMeaningFailed: (error) => failures.push(error),
+  })
+  const memory = await twoNotes(index)
+  await index.embed()
+  first.down = new Error('the first is away')
+  second.down = new Error('the second is away')
+  expect(keys(await memory.search('automobile'))).toEqual([])
+  expect(keys(await memory.search('night train'))).toEqual(['trip.md'])
+  expect(failures.map((failure) => failure.message)).toEqual(['the first is away'])
+})
+
+test('an embedding model that cannot embed the notes leaves its fallback to, which then finds them', async () => {
+  const first = standIn('stand-in:first')
+  const second = standIn('stand-in:second')
+  first.down = new Error('the first is away')
+  const index = indexWith({ embedder: first.embedder, fallbackEmbedder: second.embedder })
+  const memory = await twoNotes(index)
+  // The run says what failed, after the fallback had its turn.
+  await expect(index.embed()).rejects.toThrow('the first is away')
+  expect(await index.status()).toMatchObject({ notes: 2, waiting: 2, fallbackWaiting: 0 })
+  // The first has no vector to compare a question with, and is not asked: the fallback answers.
+  first.asked.length = 0
+  expect(keys(await memory.search('automobile'))[0]).toBe('car.md')
+  expect(first.asked).toEqual([])
+})
+
+test('a fallback that becomes the chosen model keeps its vectors, and a model no longer named loses them', async () => {
+  const first = standIn('stand-in:first')
+  const second = standIn('stand-in:second')
+  const third = standIn('stand-in:third')
+  let index = indexWith({ embedder: first.embedder, fallbackEmbedder: second.embedder })
+  await twoNotes(index)
+  await index.embed()
+  await close(index)
+
+  // The two change places, and nothing is embedded again.
+  first.asked.length = 0
+  second.asked.length = 0
+  index = indexWith({ embedder: second.embedder, fallbackEmbedder: first.embedder })
+  expect(await index.status()).toMatchObject({ notes: 2, waiting: 0, fallbackWaiting: 0 })
+  await index.embed()
+  expect(first.asked).toEqual([])
+  expect(second.asked).toEqual([])
+  await close(index)
+
+  // A third model in the first's place: the first's vectors go, the second's stay.
+  index = indexWith({ embedder: second.embedder, fallbackEmbedder: third.embedder })
+  expect(await index.status()).toMatchObject({ notes: 2, waiting: 0, fallbackWaiting: 2 })
+  await close(index)
+  index = indexWith({ embedder: first.embedder })
+  expect(await index.status()).toMatchObject({ notes: 2, waiting: 2 })
+})
+
+test('a model that is named and cannot be asked now keeps its vectors', async () => {
+  const first = standIn('stand-in:first')
+  const second = standIn('stand-in:second')
+  let index = indexWith({ embedder: first.embedder, fallbackEmbedder: second.embedder })
+  await twoNotes(index)
+  await index.embed()
+  await close(index)
+
+  // The fallback's account is gone for a while: the index is opened without it, and told so.
+  index = indexWith({ embedder: first.embedder, keep: ['stand-in:second'] })
+  expect(await index.status()).toMatchObject({ notes: 2, waiting: 0 })
+  await close(index)
+
+  // Back again, it has nothing to embed.
+  second.asked.length = 0
+  index = indexWith({ embedder: first.embedder, fallbackEmbedder: second.embedder })
+  expect(await index.status()).toMatchObject({ notes: 2, waiting: 0, fallbackWaiting: 0 })
+  await index.embed()
+  expect(second.asked).toEqual([])
+})
+
+test('the same model named as its own fallback is asked once', async () => {
+  const model = standIn()
+  const index = indexWith({ embedder: model.embedder, fallbackEmbedder: model.embedder })
+  await twoNotes(index)
+  await index.embed()
+  expect(await index.status()).toMatchObject({ notes: 2, waiting: 0 })
+  expect(model.asked).toHaveLength(1)
+})
+
+test('a fallback reranker puts the notes in order when the first cannot, said once', async () => {
+  const model = standIn()
+  const first = reranking(['ferry'], 'stand-in:first-reranker')
+  const second = reranking(['ferry'], 'stand-in:second-reranker')
+  const failures: Error[] = []
+  const index = indexWith({
+    embedder: model.embedder,
+    reranker: first.reranker,
+    fallbackReranker: second.reranker,
+    onMeaningFailed: (error) => failures.push(error),
+  })
+  const memory = index.team(team())
+  await memory.write('trip.md', TRIP)
+  await memory.write('car.md', `${CAR}\nThe car is the last thing on the ferry.`)
+  await index.embed()
+  // While the first answers, the second is not asked.
+  expect(keys(await memory.search('night train to the coast'))[0]).toBe('car.md')
+  expect(second.asked).toEqual([])
+
+  first.fail(new Error('the reranker stand-in:first-reranker answered 503'))
+  expect(keys(await memory.search('night train to the coast'))[0]).toBe('car.md')
+  expect(keys(await memory.search('night train to the coast'))[0]).toBe('car.md')
+  expect(second.asked).toHaveLength(2)
+  expect(failures.map((failure) => failure.message)).toEqual([
+    'the reranker stand-in:first-reranker answered 503; its fallback stand-in:second-reranker answered instead',
+  ])
+
+  // Both away: the order words and meaning gave stands.
+  second.fail(new Error('the reranker stand-in:second-reranker answered 503'))
+  expect(keys(await memory.search('night train to the coast'))[0]).toBe('trip.md')
 })

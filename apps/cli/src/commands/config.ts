@@ -41,6 +41,13 @@ function accepts(field: ServiceFieldState): string | undefined {
         : ''
       return `a whole number from ${input.min} to ${input.max}${shown}`
     }
+    case 'model': {
+      const have = input.options.map((option) => option.value)
+      const named = input.prefixed ? 'a model as provider:model' : 'a model'
+      return `${named}, of ${input.providers.join(', ')}${
+        have.length > 0 ? `; your accounts have ${have.join(', ')}` : ''
+      }`
+    }
     default:
       return undefined
   }

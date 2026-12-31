@@ -54,7 +54,8 @@ import { createJobHost } from './jobs.ts'
 import { resolveMcpForTurn } from './mcp/resolve.ts'
 import { abilityReady } from './media/fallback.ts'
 import { mediaHosts } from './media-host.ts'
-import { memorySearchInUse, teamMemory } from './memory/service.ts'
+import { conversationChanged, turnMemory } from './memory/conversations.ts'
+import { memorySearchInUse } from './memory/service.ts'
 import { messageFileLines } from './message-files.ts'
 import { createDbMessagingHost } from './messaging-host.ts'
 import { recordingRequests } from './model-requests/index.ts'
@@ -268,6 +269,8 @@ export async function* runAgentTurn(turn: PreparedAgentTurn): AsyncGenerator<Cha
         failure,
         reply,
       })
+    // A summary the turn made stands for messages its Agent's memory search finds from now on.
+    conversationChanged(getCtx().db, getCtx().paths, agentId, turn.conversation.id)
     // A killed worker cannot remove the container its last command was running in.
     if (turn.docker) await removeDockerContainers(turn.docker.containerPrefix)
     releasePreparedAgentTurn(turn)
@@ -314,6 +317,7 @@ function quietMailFor(
 function reviewer(turn: PreparedAgentTurn, env: NodeJS.ProcessEnv) {
   const model = env.BAZILION_COMMAND_REVIEW_MODEL?.trim()
   if (resolveShellSecurityConfig(env).approvalMode !== 'review' || !model) return undefined
+  const fallback = env.BAZILION_COMMAND_REVIEW_FALLBACK_MODEL?.trim()
   const { db, authToken } = getCtx()
   const { agent } = turn
   return (
@@ -328,7 +332,14 @@ function reviewer(turn: PreparedAgentTurn, env: NodeJS.ProcessEnv) {
         workspace: turn.docker ? containerWorkdir(turn.docker.cwd) : agent.team.path,
         sandbox: turn.docker ? 'docker' : 'host',
       },
-      { model, db, authToken, env, ...(signal ? { signal } : {}) },
+      {
+        model,
+        ...(fallback ? { fallback } : {}),
+        db,
+        authToken,
+        env,
+        ...(signal ? { signal } : {}),
+      },
     )
 }
 
@@ -551,7 +562,12 @@ function turnHosts(
             ),
         })
       : undefined,
-    memoryHost: teamMemory(db, paths, agent.team),
+    // The Team's notes, and what this Agent's own conversations said. The conversation is the
+    // one this turn reads and `recall` numbers: a helper's own, not the one it was started from.
+    memoryHost: turnMemory(db, paths, agent.team, {
+      agentId: agent.agent.id,
+      conversationId: conversation.id,
+    }),
     // recall with everywhere: the Agent's other conversations, read here.
     recallHost: createRecallHost({
       db,

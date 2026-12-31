@@ -7,11 +7,11 @@ Telegram, follow-ups, schedules, inbox wakes), from the next turn on.
 
 | Page | Sets | Guide |
 | --- | --- | --- |
-| Web search | Where searches go: Brave, SearXNG, Tavily, Exa, the model's own search, or off; and where next when that one cannot answer | [web research](web-research.md) |
+| Web search | Where searches go: Brave, SearXNG, Tavily, Exa, the model's own search, or off; and where next when that one cannot answer; the model that searches X, with its fallback | [web research](web-research.md) |
 | Web pages | The optional Firecrawl fallback of the page reader | [web research](web-research.md) |
 | Browser | Whether Agents get a browser, and whose | [managed browser](browser-research.md) |
-| Commands | Where shell commands run, and whether dangerous ones ask you, a review model, or nobody; the review model, and the commands allowed without asking | [coding](coding-environments.md) |
-| Memory search | How Agents find their Team's notes: by their words, by meaning, or reranked; your providers' models it runs on, and what it still needs | [memory](schedules-and-messages.md#how-notes-are-found) |
+| Commands | Where shell commands run, and whether dangerous ones ask you, a review model, or nobody; the review model with its fallback, and the commands allowed without asking | [coding](coding-environments.md) |
+| Memory search | How Agents find their Team's notes, and what their own conversations said: by their words, by meaning, or reranked; your providers' models it runs on, each with a fallback, and what it still needs | [memory](schedules-and-messages.md#how-notes-are-found) |
 
 Each line says what is in effect now (`Using Brave`, `On: a browser per Agent`,
 `Runs in Docker, asks first`, `By their words for now` until an embedding model is named) and what a choice would meet on this machine before you save it:

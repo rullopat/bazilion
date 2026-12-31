@@ -34,6 +34,24 @@ export type SettingInput =
       unit?: string
       scale?: number
     }
+  | {
+      /** A provider's model, chosen as a chat model is: from the ones the accounts have for it. */
+      type: 'model'
+      /**
+       * The models the connected accounts have for it, each under the value the setting takes
+       * (`provider:model`), with its provider as the hint. Filled where the tools are listed
+       * (`GET /api/config/tools`), which asks the local servers; empty elsewhere.
+       */
+      options: SettingOption[]
+      /** What choosing none means, in a few words; absent where a model is used all the same. */
+      none?: string
+      /** The model used while none is chosen: the empty choice is then "Default". */
+      default?: string
+      /** Whether the value names the provider too (`provider:model`), or the model alone. */
+      prefixed: boolean
+      /** The providers that have such models, by name, connected or not. */
+      providers: string[]
+    }
 
 /** One stored setting of a provider, a tool or a model function; SERVICES in core/services.ts. */
 export interface ServiceFieldState {
@@ -72,6 +90,11 @@ export interface ServiceFieldState {
   when?: { envVar: string; is: string[] }[]
   /** It matters only while any of these is so. */
   whenAny?: { envVar: string; is: string[] }[]
+  /**
+   * The setting whose model this one stands behind: its fallback, asked when that model's
+   * provider cannot answer. It means nothing while that one names no model.
+   */
+  behind?: string
 }
 
 /** What a tool is doing now, in a few words. */
@@ -514,6 +537,11 @@ export interface ModelsResponse {
   commandReview: {
     /** `provider:model`, or null for none. */
     selected: string | null
+    /**
+     * The model asked when that one's provider cannot answer
+     * (BAZILION_COMMAND_REVIEW_FALLBACK_MODEL): `provider:model`, or null for none.
+     */
+    fallback: string | null
     /** BAZILION_BASH_APPROVAL: only `review` asks the model. */
     approvalMode: 'off' | 'ask' | 'review'
   }

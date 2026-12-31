@@ -19,7 +19,7 @@ import { BACKUP_SETTINGS, backupSettingProblems } from '../lib/backup-settings.t
 import { chromeExtensionStatus } from '../lib/browser/extension-link.ts'
 import { getCtx } from '../lib/ctx.ts'
 import { memorySettingsChanged } from '../lib/memory/service.ts'
-import { MEMORY_EMBEDDINGS, MEMORY_RERANKER, MEMORY_SEARCH } from '../lib/memory/settings.ts'
+import { MEMORY_SETTINGS } from '../lib/memory/settings.ts'
 import {
   connectProvider,
   disconnectProvider,
@@ -169,8 +169,6 @@ function refusedTogether(changes: Record<string, string>): Record<string, string
   if (refusal) problems[PUBLIC_ORIGIN_SETTING] = refusal
   return problems
 }
-
-const MEMORY_SETTINGS: readonly string[] = [MEMORY_SEARCH, MEMORY_EMBEDDINGS, MEMORY_RERANKER]
 
 /** After a write: what follows a setting without waiting for its next look. */
 function settingsStored(envVars: readonly string[]): void {

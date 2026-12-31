@@ -168,9 +168,22 @@ Paths in this section are relative to `apps/daemon/`.
   searching brings no model runtime and no native addon into the package, so keep both out of
   it. A note's text goes to the provider whose model the owner named, and to no other: a
   search without a usable model is by words, never by a model nobody chose. A vector is kept
-  by the hash of the text it is of and belongs to the model that made it: another model, or
-  the same name answered by another model, drops them all. What changes how notes are found
-  is measured with `pnpm eval:memory` before and after.
+  by the model that made it and the hash of the text it is of: the vectors of a model no
+  longer named go, and so do those of a name another model answers under. Each of the two
+  models can have a fallback, asked when the first cannot answer; an embedding fallback embeds
+  every note too, since two models' vectors are not compared. What changes how notes are found
+  is measured with `pnpm eval:memory` before and after. The same index holds what each Agent's
+  conversations said, every message of them (`src/lib/memory/conversations.ts`): made from
+  the conversations' files, which stay the only truth, a message at a time, without tool
+  calls, their output or stored credentials. It is told from a note by `said` and by whose it
+  is, an Agent's and not a Team's, and only that Agent's `memory_search` is shown it, in a
+  group apart from the notes: keep it so, a Team's memory is everybody's in it and a
+  conversation is not. A turn is not shown what it still reads: of its own conversation
+  (`recall`'s, a helper's own), only what a summary stands for. Its words are in a table of
+  their own, since how much a word counts goes by the texts beside it and a note must be
+  found as it was. What a conversation said goes only to a model on the owner's own server
+  (a provider with `local`), never to a hosted one on the strength of a setting made for
+  notes: without one it is found by its words.
 - An Agent writes skills for itself (`skill_write`, `src/core/skills/write.ts`,
   `docs/skills.md`): one `SKILL.md` in the library all Agents share, scanned, recorded in
   `skill_meta` as its author's and attached to it alone, with nobody asked first. Only its
@@ -286,7 +299,8 @@ agents/<id>/        SOUL.md ROLE.md IDENTITY.md [BOOTSTRAP.md] sessions/ uploads
 chrome-extension/   Bazilion's extension for Chrome, and its connection.json
 teams/<slug>/       the Team workspace (or a symlink to a project)
 memory/<team>/      the Team's memory notes: never in its workspace, a project
-memory/.search.sqlite  the daemon's search index of every Team's notes, made again from them
+memory/.search.sqlite  the daemon's search index of every Team's notes and of what the Agents'
+                    conversations said, made again from them
 results/<id>        saved results (`agent_results` records them); incoming/ holds deliveries
                     being copied, which a start removes
 profiles/<id>/  skills/<name>/  browsers/<agent-id>/
@@ -300,8 +314,10 @@ Daemon paths are again relative to `apps/daemon/`.
 - A management feature: a route in `src/routes/`, its types in `packages/api-types`, a CLI
   command in `apps/cli/src/commands/` and a web page or component; both clients call the same
   route.
-- A setting: a field in `src/core/services.ts` with its `input` (a choice, a switch, a number or
-  text); a provider: an entry in `src/core/providers.ts`. A tool's field then shows on its page
+- A setting: a field in `src/core/services.ts` with its `input` (a choice, a switch, a number,
+  text, or a provider's model, which Setup offers from a menu of what the connected accounts
+  have, with `behind` on the one that is its fallback); a provider: an entry in
+  `src/core/providers.ts`. A tool's field then shows on its page
   under Setup → What Agents can do, a web service's key (its choice in `web-services.ts` of the web
   app) and a provider under Accounts and apps, and all are accepted by
   `bazilion config set`, with the same check in both.
@@ -394,12 +410,17 @@ Daemon paths are again relative to `apps/daemon/`.
   (`scripts/memory-eval/notes/` and generated reports, minutes and logs) is searched with
   questions whose right notes are known, each way of searching there is, and it prints how often
   the right note is first, among the first three and among the ten shown, and how long a search
-  takes. By words runs anywhere; by meaning runs when `--embed` names a provider's embedding
+  takes. The same for what three made-up Agents' conversations said
+  (`scripts/memory-eval/conversations.ts`: a few the questions are about, among ordinary
+  days), with questions whose right message is known, and
+  for `recall` asked each of those as the sentence it is. By words runs anywhere; by meaning
+  runs when `--embed` names a provider's embedding
   model and reranked when `--rerank` names a reranker too, as the settings name them
-  (`provider:model`), reached as the environment says, and the made-up notes and questions are
-  sent to them. It fails nothing: run it before and after a change to how memory is searched,
-  and compare. A change to the notes, the questions or the models changes every number, so say
-  so with it.
+  (`provider:model`), reached as the environment says, and the made-up notes, conversations
+  and questions are sent to them, whatever the provider. It fails nothing: run it before and
+  after a change to how memory or a conversation is searched,
+  and compare. A change to the notes, the conversations, the questions or the models changes
+  every number, so say so with it.
 - `pnpm after-publish <from> <to> [checks.mjs]` (`scripts/after-publish.mjs`) is run once a
   release is on npm, on the packages npm serves; the registry is all it reaches outside this
   computer. npm says the new release has a shrinkwrap, and it passes the pack smoke test. The

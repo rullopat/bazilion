@@ -50,8 +50,11 @@ drafted on 2026-12-18 (BAZ-146), and on 2026-12-23 its client side built on acpx
 ACP client (BAZ-149), and Agents of several Bazilions on one server working together through A2A,
 the Agent2Agent protocol (BAZ-150). Memory search on an index of Bazilion's own, with models from
 your providers in place of qmd's, was drafted and built on 2026-12-30 (BAZ-155, 0.101.0), measured
-against qmd with `pnpm eval:memory`, which searches a made-up home every way there is. What a
-conversation said earlier, in the same search, is drafted with it (BAZ-156).
+against qmd with `pnpm eval:memory`, which searches a made-up home every way there is. 0.102.0
+gives memory search's two models, the review model and the model that searches X what chat and
+the media models have: a menu of what the connected accounts offer, and a fallback (BAZ-157);
+and the same search finds what an Agent's own conversations said, every message of them
+(BAZ-156, drafted with BAZ-155).
 
 | ID | Story | Release |
 | --- | --- | --- |
@@ -67,7 +70,6 @@ conversation said earlier, in the same search, is drafted with it (BAZ-156).
 | [BAZ-146](draft/BAZ-146-other-agents-through-acp.md) | Other agents through ACP, both ways | later |
 | [BAZ-149](draft/BAZ-149-other-agents-through-acpx.md) | Other agents through acpx, a ready-made ACP client | later |
 | [BAZ-150](draft/BAZ-150-agents-across-bazilions-through-a2a.md) | Agents across Bazilions through A2A | later |
-| [BAZ-156](draft/BAZ-156-conversations-in-the-memory-search.md) | What a conversation said earlier, in the memory search | later |
 | [BAZ-109](draft/BAZ-109-more-than-one-person.md) | More than one person | later |
 | [BAZ-110](draft/BAZ-110-machines-phone-tablet.md) | Other machines; its phone and tablet part is BAZ-116 | later |
 | [BAZ-111](draft/BAZ-111-agents-own-apps.md) | Databases and apps Agents make | later |
@@ -176,3 +178,5 @@ conversation said earlier, in the same search, is drafted with it (BAZ-156).
 | [BAZ-153](done/BAZ-153-setup-one-line-per-thing.md) | Setup with one line per thing, and models per ability | 0.99.4 | [models and providers](../models-and-providers.md), [apps](../mcp.md) |
 | [BAZ-154](done/BAZ-154-local-models-see-pictures.md) | Local models see pictures | 0.99.5 | [models and providers](../models-and-providers.md#pictures) |
 | [BAZ-155](done/BAZ-155-memory-on-an-index-of-our-own.md) | Memory search on an index of Bazilion's own | 0.101.0 | [memory](../schedules-and-messages.md#how-notes-are-found), [upgrades](../upgrades.md#the-database) |
+| [BAZ-157](done/BAZ-157-a-menu-and-a-fallback-for-every-model.md) | A menu and a fallback for every model Agents' tools use | 0.102.0 | [memory](../schedules-and-messages.md#how-notes-are-found), [coding](../coding-environments.md), [web research](../web-research.md) |
+| [BAZ-156](done/BAZ-156-conversations-in-the-memory-search.md) | What was said in conversations, in the memory search | 0.102.0 | [memory](../schedules-and-messages.md#what-was-said-in-conversations), [conversations](../conversations.md) |

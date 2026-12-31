@@ -10,8 +10,11 @@ const GROUP = 'default'
 const MEANS: Record<string, string> = { automobile: 'car', railway: 'train' }
 const SIZE = 64
 
-/** A local model server's embeddings, as memory search asks for them; `down` makes it refuse. */
-const embeddings = { asked: 0, down: false }
+/**
+ * A local model server's embeddings, as memory search asks for them; `down` makes it refuse.
+ * `models` are the ones that were asked.
+ */
+const embeddings = { asked: 0, down: false, models: new Set<string>() }
 let models: Server
 let server: TestServer
 beforeAll(async () => {
@@ -27,6 +30,7 @@ beforeAll(async () => {
       }
       embeddings.asked += 1
       const asked = JSON.parse(body) as { model: string; input: string[] }
+      embeddings.models.add(asked.model)
       const data = asked.input.map((text, index) => {
         const embedding = new Array<number>(SIZE).fill(0)
         for (const word of text.toLowerCase().match(/[a-z]+/g) ?? []) {
@@ -52,6 +56,7 @@ beforeEach(() => {
   server.reset()
   embeddings.asked = 0
   embeddings.down = false
+  embeddings.models.clear()
 })
 
 test('memory write + read round-trip', async () => {
@@ -216,6 +221,40 @@ test('with an embedding model chosen, notes are embedded and found by what they 
   r = await server.cli(['config', 'set', 'BAZILION_MEMORY_EMBEDDINGS', 'anthropic:anything'])
   expect(r.exitCode).not.toBe(0)
   expect(r.stderr).toContain('must be an embedding model as provider:model')
+})
+
+test('an embedding fallback embeds the notes too, and memory status names it', async () => {
+  // A text no test before embedded: the same text keeps the vector a model made of it.
+  await server.cli(['memory', 'write', GROUP, 'car.md', 'The car has a spare wheel in the boot.'])
+  for (const [name, model] of [
+    ['BAZILION_MEMORY_EMBEDDINGS', 'lmstudio:stand-in'],
+    ['BAZILION_MEMORY_EMBEDDINGS_FALLBACK', 'lmstudio:behind'],
+  ] as const) {
+    const set = await server.cli(['config', 'set', name, model])
+    expect(set.exitCode, set.stderr).toBe(0)
+  }
+  // Every note has a vector of each model before the status says nothing waits.
+  const said = await embedded()
+  expect(said).toContain(
+    'Embedding model: lmstudio:stand-in, then lmstudio:behind when it cannot answer',
+  )
+  expect([...embeddings.models].sort()).toEqual(['behind', 'stand-in'])
+  expect((await server.cli(['memory', 'search', GROUP, 'automobile'])).stdout).toContain('car.md')
+
+  // What such a setting takes is said with the other settings.
+  const listed = await server.cli(['config', 'list'])
+  expect(listed.stdout).toMatch(
+    /BAZILION_MEMORY_EMBEDDINGS_FALLBACK: a model as provider:model, of OpenAI, .*multi-gufo$/m,
+  )
+  // A fallback is checked as the model is.
+  const refused = await server.cli([
+    'config',
+    'set',
+    'BAZILION_MEMORY_EMBEDDINGS_FALLBACK',
+    'anthropic:anything',
+  ])
+  expect(refused.exitCode).not.toBe(0)
+  expect(refused.stderr).toContain('must be an embedding model as provider:model')
 })
 
 test('an embedding run that failed is said, and memory embed tries it again', async () => {
