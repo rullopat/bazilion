@@ -54,7 +54,9 @@ against qmd with `pnpm eval:memory`, which searches a made-up home every way the
 gives memory search's two models, the review model and the model that searches X what chat and
 the media models have: a menu of what the connected accounts offer, and a fallback (BAZ-157);
 and the same search finds what an Agent's own conversations said, every message of them
-(BAZ-156, drafted with BAZ-155).
+(BAZ-156, drafted with BAZ-155). 0.103.0 calls the local server of BAZ-148 llama-swap, which it
+is, and lists llama-swap's selectors as chat models: a name for several models, answered by
+whichever of them is loaded (BAZ-158).
 
 | ID | Story | Release |
 | --- | --- | --- |
@@ -172,7 +174,7 @@ and the same search finds what an Agent's own conversations said, every message 
 | [BAZ-144](done/BAZ-144-what-an-agent-is-told.md) | What an Agent is told is Bazilion's, and what it needs | 0.96.0 | [agent engine](../agent-engine.md), [browser](../browser-research.md) |
 | [BAZ-145](done/BAZ-145-cached-for-an-hour.md) | A conversation kept cached for an hour, and no account name in what is sent | 0.97.0 | [models and providers](../models-and-providers.md#what-stays-cached), [agent engine](../agent-engine.md) |
 | [BAZ-147](done/BAZ-147-a-local-servers-list-read-again.md) | A local server's list of models read again | 0.98.0 | [models and providers](../models-and-providers.md#chat-models) |
-| [BAZ-148](done/BAZ-148-multi-gufo.md) | multi-gufo, a local server for chat and media | 0.98.0 | [models and providers](../models-and-providers.md#a-multi-gufo-server) |
+| [BAZ-148](done/BAZ-148-multi-gufo.md) | multi-gufo, a local server for chat and media | 0.98.0 | [models and providers](../models-and-providers.md#a-llama-swap-server) |
 | [BAZ-151](done/BAZ-151-requests-between-agents.md) | Requests between Agents: a state, a conversation of their own, files, a cancel | 0.99.0 | [messages](../schedules-and-messages.md#messages-between-agents), [conversations](../conversations.md) |
 | [BAZ-152](done/BAZ-152-role-and-agent-card.md) | An Agent's role in ROLE.md, and its card | 0.99.0 | [agent engine](../agent-engine.md), [upgrades](../upgrades.md) |
 | [BAZ-153](done/BAZ-153-setup-one-line-per-thing.md) | Setup with one line per thing, and models per ability | 0.99.4 | [models and providers](../models-and-providers.md), [apps](../mcp.md) |
@@ -180,3 +182,4 @@ and the same search finds what an Agent's own conversations said, every message 
 | [BAZ-155](done/BAZ-155-memory-on-an-index-of-our-own.md) | Memory search on an index of Bazilion's own | 0.101.0 | [memory](../schedules-and-messages.md#how-notes-are-found), [upgrades](../upgrades.md#the-database) |
 | [BAZ-157](done/BAZ-157-a-menu-and-a-fallback-for-every-model.md) | A menu and a fallback for every model Agents' tools use | 0.102.0 | [memory](../schedules-and-messages.md#how-notes-are-found), [coding](../coding-environments.md), [web research](../web-research.md) |
 | [BAZ-156](done/BAZ-156-conversations-in-the-memory-search.md) | What was said in conversations, in the memory search | 0.102.0 | [memory](../schedules-and-messages.md#what-was-said-in-conversations), [conversations](../conversations.md) |
+| [BAZ-158](done/BAZ-158-llama-swap-and-whichever-model-is-loaded.md) | llama-swap by its name, and a model that is whichever one is loaded | 0.103.0 | [models and providers](../models-and-providers.md#a-llama-swap-server), [upgrades](../upgrades.md) |

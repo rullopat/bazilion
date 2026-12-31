@@ -29,11 +29,22 @@ export function formatUsd(value: number): string {
 }
 
 /**
- * What another name a server gives a model means (multi-gufo's `chat`): chosen, it moves with the
+ * What another name a server gives a model means (llama-swap's `chat`): chosen, it moves with the
  * name, where the model's own id stays on that model.
  */
 export function aliasLine(model: string): string {
   return `Now ${model}. Follows whichever model the server gives this name.`
+}
+
+/**
+ * What a name that stands for several models means (llama-swap's selectors, BAZ-158): the server
+ * picks one of them for each request, so that one already loaded answers where another would be
+ * loaded first. In the server's order.
+ */
+export function selectorLine(models: readonly string[]): string {
+  const [only] = models
+  if (only && models.length === 1) return `Stands for ${only} alone.`
+  return `One of ${models.join(', ')}: the server picks at each request.`
 }
 
 /** Whether a model reads pictures; null when nothing says it. */
@@ -98,13 +109,19 @@ export function windowLine(window: ModelWindow): { text: string; missing: boolea
 
 /** The two facts that matter when choosing a model: how much it reads, whether it sees images. */
 export function menuFacts(
-  model: Pick<ChatModelEntry, 'contextWindow' | 'images' | 'providerConnect'> & {
+  model: Pick<ChatModelEntry, 'contextWindow' | 'images' | 'providerConnect' | 'oneOf'> & {
     window?: ModelWindow
   },
 ): string {
   const context = formatContext(model.window?.tokens ?? model.contextWindow)
   const place = model.providerConnect === 'local' ? 'on this computer' : null
-  return [context ?? place, seesLine(model)].filter(Boolean).join(' · ')
+  const [only] = model.oneOf ?? []
+  const several = !model.oneOf
+    ? null
+    : only && model.oneOf.length === 1
+      ? `${only} alone`
+      : `one of ${model.oneOf.length} models`
+  return [context ?? place, seesLine(model), several].filter(Boolean).join(' · ')
 }
 
 export interface MenuGroup {

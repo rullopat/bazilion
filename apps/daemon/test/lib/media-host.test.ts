@@ -17,7 +17,7 @@ import {
 import { _resetWakesForTest, takeWakes } from '../../src/lib/wakes.ts'
 import { speakTool } from '../../src/runtime/tools/media.ts'
 import { makeTestEnv, type TestEnv } from '../core/helpers.ts'
-import { listing } from './multi-gufo-server.ts'
+import { listing } from './llama-swap-server.ts'
 
 const MP4 = Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from('ftypisom'), Buffer.alloc(16)])
 const MP3 = Buffer.concat([Buffer.from('ID3'), Buffer.alloc(16)])
@@ -270,8 +270,8 @@ test('a recording is transcribed with its times, up to what the model takes', as
 
 test('a recording for a model that states no limit is read whole (BAZ-148)', async () => {
   config = {
-    BAZILION_TRANSCRIPTION_MODEL: 'multi-gufo:transcribe',
-    MULTI_GUFO_URL: 'http://gufo.test/v1',
+    BAZILION_TRANSCRIPTION_MODEL: 'llama-swap:transcribe',
+    LLAMA_SWAP_URL: 'http://swap.test/v1',
   }
   files['meeting.mp3'] = Buffer.concat([MP3, Buffer.alloc(40_000_000)])
   const asked: Array<number | undefined> = []
@@ -292,15 +292,15 @@ test('a recording for a model that states no limit is read whole (BAZ-148)', asy
   expect(asked).toEqual([undefined])
 })
 
-test('a multi-gufo model not loaded yet is said under the tool before it is called (BAZ-148)', async () => {
-  config = { BAZILION_SPEECH_MODEL: 'multi-gufo:speech', MULTI_GUFO_URL: 'http://gufo.test/v1' }
+test('a llama-swap model not loaded yet is said under the tool before it is called (BAZ-148)', async () => {
+  config = { BAZILION_SPEECH_MODEL: 'llama-swap:speech', LLAMA_SWAP_URL: 'http://swap.test/v1' }
   fetcher.mockImplementation(async (input) => {
-    if (String(input) === 'http://gufo.test/v1/models') return Response.json(listing())
-    expect(String(input)).toBe('http://gufo.test/running')
+    if (String(input) === 'http://swap.test/v1/models') return Response.json(listing())
+    expect(String(input)).toBe('http://swap.test/running')
     return Response.json({ running: [{ model: 'chat', state: 'ready' }] })
   })
   const host = createSpeechHost(options())
-  const note = 'multi-gufo is loading speech first, which takes from seconds to a few minutes.'
+  const note = 'llama-swap is loading speech first, which takes from seconds to a few minutes.'
   expect(await host.loading?.()).toBe(note)
   // The tool shows it as the call's live output, then makes the call.
   const shown: string[] = []

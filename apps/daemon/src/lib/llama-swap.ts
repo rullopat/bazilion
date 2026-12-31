@@ -1,4 +1,4 @@
-// The multi-gufo server as the media calls reach it (BAZ-148): its address and key, what its listing
+// The llama-swap server as the media calls reach it (BAZ-148): its address and key, what its listing
 // says of a chosen model, and whether that model is loaded yet. llama-swap loads a model on its
 // first request, from seconds to minutes, and holds the request meanwhile: calls to it wait as
 // long as that takes, stopped only by the turn (or the page) that asked.
@@ -6,13 +6,13 @@
 import { Agent } from 'undici'
 import {
   findListed,
-  type GufoServer,
-  gufoModelOf,
-  gufoServer,
   type MediaKind,
   type SortedModel,
+  type SwapServer,
   sortListing,
-} from '../core/multi-gufo.ts'
+  swapModelOf,
+  swapServer,
+} from '../core/llama-swap.ts'
 import { CannotTake } from './media/fallback.ts'
 import { type Fetch, look, madeBytes, okJson, type Pause, pause, requireOk } from './media/http.ts'
 
@@ -20,33 +20,33 @@ import { type Fetch, look, madeBytes, okJson, type Pause, pause, requireOk } fro
 const UNHURRIED = new Agent({ headersTimeout: 0, bodyTimeout: 0 })
 
 /** `fetch` that waits for the server as long as it takes, until the caller's signal stops it. */
-export const gufoFetch: Fetch = (input, init) =>
+export const swapFetch: Fetch = (input, init) =>
   fetch(input, { ...init, dispatcher: UNHURRIED } as RequestInit)
 
 /** Every model the server lists, sorted by what it is for. */
-export async function gufoListing(
-  server: GufoServer,
+export async function swapListing(
+  server: SwapServer,
   options: { fetch?: Fetch; signal?: AbortSignal } = {},
 ): Promise<SortedModel[]> {
   const response = await (options.fetch ?? fetch)(`${server.url}/models`, {
     headers: { ...server.headers, accept: 'application/json' },
     ...(options.signal ? { signal: options.signal } : {}),
   })
-  await requireOk(response, 'multi-gufo')
+  await requireOk(response, 'llama-swap')
   return sortListing(await response.json())
 }
 
 /** The chosen model as the server lists it now; throws, in words, when it does not list it so. */
-export async function gufoModel(
-  server: GufoServer,
+export async function swapModel(
+  server: SwapServer,
   modelId: string,
   kind: MediaKind,
   options: { fetch?: Fetch; signal?: AbortSignal } = {},
 ): Promise<SortedModel> {
-  const model = findListed(await gufoListing(server, options), modelId)
-  if (!model) throw new CannotTake(`multi-gufo does not list ${modelId} now`)
+  const model = findListed(await swapListing(server, options), modelId)
+  if (!model) throw new CannotTake(`llama-swap does not list ${modelId} now`)
   if (model.kind !== kind)
-    throw new CannotTake(`multi-gufo lists ${modelId}, but not as a ${KIND[kind]}`)
+    throw new CannotTake(`llama-swap lists ${modelId}, but not as a ${KIND[kind]}`)
   return model
 }
 
@@ -58,8 +58,8 @@ const KIND: Record<MediaKind, string> = {
   transcription: 'transcription model',
 }
 
-/** A route of the model: the listing's, else the one multi-gufo gives that kind. */
-export function routeOf(server: GufoServer, path: string): string {
+/** A route of the model as an address: a path under the server's host. */
+export function routeOf(server: SwapServer, path: string): string {
   return `${server.root}${path.startsWith('/') ? path : `/${path}`}`
 }
 
@@ -67,8 +67,8 @@ export function routeOf(server: GufoServer, path: string): string {
  * Whether llama-swap has the model loaded and ready (`GET /running`); undefined when it does not
  * say, so a caller says nothing rather than something wrong.
  */
-export async function gufoLoaded(
-  server: GufoServer,
+export async function swapLoaded(
+  server: SwapServer,
   modelId: string,
   options: { fetch?: Fetch; signal?: AbortSignal } = {},
 ): Promise<boolean | undefined> {
@@ -94,18 +94,18 @@ const LOOK_EVERY_MS = 5_000
  * ends, and what it made. A look that gets no answer is asked again, since the job goes on.
  */
 export async function gufoJob(
-  server: GufoServer,
+  server: SwapServer,
   jobs: string,
   body: Record<string, unknown>,
   who: string,
   options: { fetch?: Fetch; signal?: AbortSignal; wait?: Pause } = {},
 ): Promise<Buffer> {
-  const gufo = options.fetch ?? gufoFetch
+  const ask = options.fetch ?? swapFetch
   const wait = options.wait ?? pause
   const { signal } = options
   const withSignal = signal ? { signal } : {}
   const started = await okJson<{ id?: string }>(
-    await gufo(jobs, {
+    await ask(jobs, {
       method: 'POST',
       headers: { ...server.headers, 'content-type': 'application/json' },
       body: JSON.stringify(body),
@@ -118,7 +118,7 @@ export async function gufoJob(
   for (;;) {
     await wait(LOOK_EVERY_MS, signal)
     const looked = await look<{ status?: string; error?: { message?: string } | string }>(
-      () => gufo(job, { headers: server.headers, ...withSignal }),
+      () => ask(job, { headers: server.headers, ...withSignal }),
       who,
       signal,
     )
@@ -129,7 +129,7 @@ export async function gufoJob(
       throw new Error(reason || `${who} ended the job: ${looked.status ?? 'no status'}`)
     }
     return madeBytes(
-      () => gufo(`${job}/content`, { headers: server.headers, ...withSignal }),
+      () => ask(`${job}/content`, { headers: server.headers, ...withSignal }),
       LOOK_EVERY_MS,
       {
         wait,
@@ -142,7 +142,7 @@ export async function gufoJob(
 
 /**
  * What a tool says while the chosen model is loaded first: null when the setting names no model of
- * multi-gufo's, the model is ready, or the server does not say. llama-swap says which models run
+ * llama-swap's, the model is ready, or the server does not say. llama-swap says which models run
  * by their ids, and a setting may name one by an alias.
  */
 export async function loadingNote(
@@ -150,14 +150,14 @@ export async function loadingNote(
   env: Readonly<Record<string, string | undefined>>,
   options: { fetch?: Fetch; signal?: AbortSignal } = {},
 ): Promise<string | null> {
-  const model = gufoModelOf(chosen)
+  const model = swapModelOf(chosen)
   if (!model) return null
-  const server = gufoServer(env)
-  const listed = await gufoListing(server, options).catch(() => undefined)
+  const server = swapServer(env)
+  const listed = await swapListing(server, options).catch(() => undefined)
   const id = listed && findListed(listed, model)?.id
   if (!id) return null
-  const loaded = await gufoLoaded(server, id, options)
+  const loaded = await swapLoaded(server, id, options)
   return loaded === false
-    ? `multi-gufo is loading ${model} first, which takes from seconds to a few minutes.`
+    ? `llama-swap is loading ${model} first, which takes from seconds to a few minutes.`
     : null
 }

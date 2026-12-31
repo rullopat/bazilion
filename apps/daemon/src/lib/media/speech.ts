@@ -3,9 +3,9 @@
 // Endpoints and fields as each provider documented them on 2026-11-27.
 
 import type { SpeechVoice } from '@bazilion/api-types'
+import { isNamedVoice } from '../../core/llama-swap.ts'
 import type { ChosenRoute, SpeechRouteDef } from '../../core/media-routes.ts'
-import { isNamedVoice } from '../../core/multi-gufo.ts'
-import { gufoFetch, gufoModel, routeOf } from '../multi-gufo.ts'
+import { routeOf, swapFetch, swapModel } from '../llama-swap.ts'
 import { refusal } from './fallback.ts'
 import { type Fetch, mediaType, okBytes, okJson, wavFromPcm } from './http.ts'
 
@@ -72,8 +72,8 @@ export async function listVoices(
   const fetchImpl = options.fetch ?? fetch
   const model = chosen.route.model
   switch (chosen.route.provider) {
-    case 'multi-gufo':
-      return gufoVoices(chosen, options)
+    case 'llama-swap':
+      return swapVoices(chosen, options)
     case 'elevenlabs': {
       const voices: SpeechVoice[] = []
       let token: string | null = null
@@ -162,15 +162,15 @@ export async function listVoices(
 }
 
 /**
- * A multi-gufo speech model's voices: its server's own list (`GET /v1/audio/voices?model=`, which
+ * A llama-swap speech model's voices: its server's own list (`GET /v1/audio/voices?model=`, which
  * loads nothing), else the ones its listing names. Only named voices: a voice described in words
  * or cloned from a recording is not offered here.
  */
-async function gufoVoices(chosen: Ready, options: SpeechOptions): Promise<SpeechVoice[]> {
+async function swapVoices(chosen: Ready, options: SpeechOptions): Promise<SpeechVoice[]> {
   const { server } = chosen
-  if (!server) throw new Error('multi-gufo has no address')
-  const fetchImpl = options.fetch ?? gufoFetch
-  const model = await gufoModel(server, chosen.modelId, 'speech', {
+  if (!server) throw new Error('llama-swap has no address')
+  const fetchImpl = options.fetch ?? swapFetch
+  const model = await swapModel(server, chosen.modelId, 'speech', {
     fetch: fetchImpl,
     ...withSignal(options.signal),
   })
@@ -179,7 +179,7 @@ async function gufoVoices(chosen: Ready, options: SpeechOptions): Promise<Speech
   // A server that does not answer the list has its listing's voices.
   type Voices = { voices?: unknown[]; data?: unknown[] }
   const body = await fetchImpl(address, { headers: server.headers, ...withSignal(options.signal) })
-    .then((response) => okJson<Voices>(response, `multi-gufo's ${model.id}`))
+    .then((response) => okJson<Voices>(response, `llama-swap's ${model.id}`))
     .catch((): Voices => ({ voices: model.voices }))
   const voices = [...(body.voices ?? []), ...(body.data ?? [])].flatMap((voice): SpeechVoice[] => {
     if (typeof voice === 'string') return [{ id: voice, name: voice }]
@@ -242,17 +242,17 @@ export async function synthesize(
   const named = voice?.trim() || (await listVoices(chosen, options))[0]?.id
   if (!named) throw new Error(`${model} lists no voice`)
   switch (chosen.route.provider) {
-    case 'multi-gufo': {
+    case 'llama-swap': {
       const { server } = chosen
-      if (!server) throw new Error('multi-gufo has no address')
-      const gufo = options.fetch ?? gufoFetch
-      const listed = await gufoModel(server, chosen.modelId, 'speech', {
-        fetch: gufo,
+      if (!server) throw new Error('llama-swap has no address')
+      const ask = options.fetch ?? swapFetch
+      const listed = await swapModel(server, chosen.modelId, 'speech', {
+        fetch: ask,
         ...withSignal(options.signal),
       })
       return asSpeech(
         await okBytes(
-          await gufo(routeOf(server, listed.route ?? '/v1/audio/speech'), {
+          await ask(routeOf(server, listed.route ?? '/v1/audio/speech'), {
             method: 'POST',
             headers: { ...server.headers, 'content-type': 'application/json' },
             body: JSON.stringify({
@@ -263,7 +263,7 @@ export async function synthesize(
             }),
             ...withSignal(options.signal),
           }),
-          `multi-gufo's ${listed.id}`,
+          `llama-swap's ${listed.id}`,
         ),
         model,
       )

@@ -4,8 +4,8 @@
 
 import type { Ability } from '@bazilion/api-types'
 import { IMAGE_ROUTES } from './image-generation-config.ts'
+import { LLAMA_SWAP } from './llama-swap.ts'
 import { AUDIO_ROUTES, SPEECH_ROUTES, VIDEO_ROUTES } from './media-routes.ts'
-import { MULTI_GUFO } from './multi-gufo.ts'
 import type { ProviderDef } from './providers.ts'
 import { TRANSCRIPTION_ROUTES } from './transcription-config.ts'
 
@@ -18,7 +18,7 @@ const MEDIA: ReadonlyArray<[Ability, ReadonlyArray<{ provider: string }>]> = [
 ]
 
 /**
- * The abilities a provider's account gives, in the order Setup lists them. multi-gufo
+ * The abilities a provider's account gives, in the order Setup lists them. llama-swap
  * gives each ability its server has a model for: all of them, as far as can be told before asking.
  */
 export function providerAbilities(provider: Pick<ProviderDef, 'id' | 'media'>): Ability[] {
@@ -26,7 +26,7 @@ export function providerAbilities(provider: Pick<ProviderDef, 'id' | 'media'>): 
     ...(provider.media ? [] : (['chat'] as const)),
     ...MEDIA.filter(
       ([, routes]) =>
-        provider.id === MULTI_GUFO || routes.some((route) => route.provider === provider.id),
+        provider.id === LLAMA_SWAP || routes.some((route) => route.provider === provider.id),
     ).map(([ability]) => ability),
   ]
 }

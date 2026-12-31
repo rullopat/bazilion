@@ -32,11 +32,11 @@ import {
 import { MEMORY_EMBEDDINGS, MEMORY_RERANKER, MEMORY_SEARCH } from '../../src/lib/memory/settings.ts'
 import { makeTestEnv, type TestEnv } from '../core/helpers.ts'
 import { seedConversationTarget } from '../fixtures/conversation.ts'
-import { type GufoStandIn, startGufo } from './multi-gufo-server.ts'
+import { type SwapStandIn, startSwap } from './llama-swap-server.ts'
 
 const PASSWORD = 'test-only'
 let env: TestEnv
-let gufo: GufoStandIn | undefined
+let swap: SwapStandIn | undefined
 vi.mock('../../src/lib/ctx.ts', () => ({
   getCtx: () => ({ db: env.db, paths: env.paths, authToken: PASSWORD }),
 }))
@@ -51,8 +51,8 @@ beforeEach(() => {
     'BAZILION_MEMORY_EMBEDDINGS_FALLBACK',
     'BAZILION_MEMORY_RERANKER_FALLBACK',
     'OPENAI_API_KEY',
-    'MULTI_GUFO_URL',
-    'MULTI_GUFO_API_KEY',
+    'LLAMA_SWAP_URL',
+    'LLAMA_SWAP_API_KEY',
   ]) {
     vi.stubEnv(name, undefined)
   }
@@ -60,8 +60,8 @@ beforeEach(() => {
 })
 afterEach(async () => {
   await closeMemory(env.db)
-  await gufo?.stop()
-  gufo = undefined
+  await swap?.stop()
+  swap = undefined
   env.cleanup()
   vi.unstubAllEnvs()
   vi.unstubAllGlobals()
@@ -400,18 +400,18 @@ test('an Agent deleted and a conversation gone leave nothing in the index', asyn
 })
 
 test('a model on a server of the owner’s own embeds what was said, and it is found by meaning', async () => {
-  gufo = await startGufo()
+  swap = await startSwap()
   const config = openConfig(env.db)
-  config.set('MULTI_GUFO_URL', gufo.url)
+  config.set('LLAMA_SWAP_URL', swap.url)
   config.set(MEMORY_SEARCH, 'meaning')
-  config.set(MEMORY_EMBEDDINGS, 'multi-gufo:embed')
+  config.set(MEMORY_EMBEDDINGS, 'llama-swap:embed')
   const agent = newAgent()
   const talk = ferryTalk(agent)
   await syncConversation(env.db, env.paths, agent, talk.id)
   await expect
     .poll(async () => (await memorySearchStatus(env.db, env.paths)).conversations)
     .toMatchObject({ count: 1, messages: 5, inUse: 'meaning', notSent: [], waiting: 0 })
-  const sent = gufo.received
+  const sent = swap.received
     .filter((request) => request.path === '/v1/embeddings')
     .map((request) => JSON.stringify(request.json))
     .join('\n')

@@ -220,3 +220,28 @@ test('a Claude token makes Anthropic a subscription; a paid model with no price 
   expect(subscribed.totals).toMatchObject({ cost: 0, planTokens: 2000, unpricedTokens: 700 })
   expect(subscribed.byModel.find((model) => model.provider === 'anthropic')?.billing).toBe('plan')
 })
+
+test('replies saved under a name their provider had before are that provider’s', () => {
+  // The provider was called multi-gufo up to 0.102.0 (BAZ-158): a home's conversations say so.
+  const conversation = startConversation(env.db, env.paths, agentId)
+  appendFileSync(
+    sessionFile(conversation.id),
+    [
+      reply(NOW - DAY, 'multi-gufo', 'chat', 600, 0),
+      reply(NOW, 'llama-swap', 'chat', 400, 0),
+      '',
+    ].join('\n'),
+  )
+  const { totals, byModel } = report(null)
+  // On this computer, as before the name changed, and one model, not two.
+  expect(totals).toMatchObject({ calls: 2, localTokens: 1000, unpricedTokens: 0, cost: 0 })
+  expect(
+    byModel.map((model) => [
+      model.provider,
+      model.providerName,
+      model.model,
+      model.billing,
+      model.totalTokens,
+    ]),
+  ).toEqual([['llama-swap', 'llama-swap', 'chat', 'local', 1000]])
+})

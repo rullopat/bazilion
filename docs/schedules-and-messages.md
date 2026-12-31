@@ -139,15 +139,15 @@ menus of the models your connected accounts have for it (`bazilion config set` t
 
 - **Embedding model** (`BAZILION_MEMORY_EMBEDDINGS`): of OpenAI, Google Gemini or Mistral with
   the key saved for them (`openai:text-embedding-3-small`), or of LM Studio, Ollama, llama.cpp
-  (llama-server started with `--embeddings`) or multi-gufo at their addresses
-  (`ollama:embeddinggemma`, `multi-gufo:embed`).
-- **Reranker** (`BAZILION_MEMORY_RERANKER`): of multi-gufo (`multi-gufo:rerank`) or llama.cpp
+  (llama-server started with `--embeddings`) or llama-swap at their addresses
+  (`ollama:embeddinggemma`, `llama-swap:embed`).
+- **Reranker** (`BAZILION_MEMORY_RERANKER`): of llama-swap (`llama-swap:rerank`) or llama.cpp
   (llama-server started with `--reranking`).
 
-A server whose list says what each model is for (multi-gufo) has in a menu the models that do
-it, each also under the other names the server gives it. LM Studio, Ollama and llama.cpp do
-not say, so a menu has every model they list, and one that cannot do it says so when it is
-asked. A menu with nothing in it names the providers to connect.
+A server whose list says what each model is for (llama-swap, where its configuration says it,
+as multi-gufo's does) has in a menu the models that do it, each also under the other names
+the server gives it. LM Studio, Ollama and llama.cpp do not say, so a menu has every model
+they list, and one that cannot do it says so when it is asked. A menu with nothing in it names the providers to connect.
 
 Each of the two has a **fallback** beside it (`BAZILION_MEMORY_EMBEDDINGS_FALLBACK`,
 `BAZILION_MEMORY_RERANKER_FALLBACK`), asked when the first one's provider cannot answer a
@@ -217,7 +217,7 @@ rest is still before the Agent. No other Agent is shown them, not one of the sam
 either; `bazilion memory search` and the Team's memory in the web UI show notes alone.
 
 What a conversation said goes only to models on your own servers: LM Studio, Ollama,
-llama.cpp or multi-gufo, at the address you gave. With an embedding model of OpenAI, Google
+llama.cpp or llama-swap, at the address you gave. With an embedding model of OpenAI, Google
 Gemini or Mistral, notes are found as you chose and conversations by their words; with one
 of each as model and fallback, conversations are embedded by the one on your server.
 **Conversations** on the Memory search card and `bazilion memory status` say how many

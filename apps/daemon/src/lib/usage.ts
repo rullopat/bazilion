@@ -19,7 +19,7 @@ import type {
 } from '@bazilion/api-types'
 import type { BazilionDb } from '../core/db/client.ts'
 import type { Paths } from '../core/paths.ts'
-import { PROVIDERS, type ProviderDef } from '../core/providers.ts'
+import { findPiProvider, PROVIDERS, piNameNow, providerNameFromPi } from '../core/providers.ts'
 
 /** Model calls of one quarter of an hour, provider and model, as the transcript records them. */
 export interface UsageRecord {
@@ -130,13 +130,15 @@ export function usageOfLine(
     (typeof entry.message?.timestamp === 'number' ? entry.message.timestamp : 0)
   if (!Number.isFinite(at) || at <= 0) return null
   if (entry.type === 'message' && entry.message?.role === 'assistant') {
-    const provider = typeof entry.message.provider === 'string' ? entry.message.provider : ''
+    // By the provider's id of today: a home keeps the replies of a provider under the id it had.
+    const provider =
+      typeof entry.message.provider === 'string' ? piNameNow(entry.message.provider) : ''
     const model = typeof entry.message.model === 'string' ? entry.message.model : ''
     if (provider && model) file.lastModel = { provider, model }
     return toRecord(entry.message.usage, at, provider || 'unknown', model || 'unknown')
   }
   if (entry.type === 'usage') {
-    const provider = typeof entry.provider === 'string' ? entry.provider : 'unknown'
+    const provider = typeof entry.provider === 'string' ? piNameNow(entry.provider) : 'unknown'
     const model = typeof entry.model === 'string' ? entry.model : 'unknown'
     return toRecord(entry.usage, at, provider, model)
   }
@@ -256,10 +258,6 @@ export function scanUsage(
   return { conversations, unreadable }
 }
 
-const BY_PI_NAME = new Map<string, ProviderDef>(
-  PROVIDERS.map((provider) => [provider.piName ?? provider.id, provider]),
-)
-
 /**
  * The providers (by Pi's name) used through a subscription now: those that only are, and those
  * whose subscription credential is set (Anthropic with a Claude token). Past calls are counted by
@@ -279,7 +277,7 @@ export function billingOf(
   provider: string,
   plans: ReadonlySet<string> = ALWAYS_PLANS,
 ): UsageBilling {
-  if (BY_PI_NAME.get(provider)?.local) return 'local'
+  if (findPiProvider(provider)?.local) return 'local'
   if (plans.has(provider)) return 'plan'
   return 'paid'
 }
@@ -444,7 +442,7 @@ export function usageReport(db: BazilionDb, paths: Paths, query: UsageQuery): Us
       if (!modelTotals) {
         modelTotals = {
           provider: record.provider,
-          providerName: BY_PI_NAME.get(record.provider)?.displayName ?? record.provider,
+          providerName: providerNameFromPi(record.provider),
           model: record.model,
           billing: billingOf(record.provider, plans),
           ...emptyTotals(),

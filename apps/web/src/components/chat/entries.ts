@@ -38,7 +38,15 @@ export type RenderEntry =
    * `by`: written by the fallback model, which took the turn over (BAZ-128). `named`: the paths
    * of the Agent's files the reply names, which link to the viewer (BAZ-129).
    */
-  | { type: 'assistant'; content: string; at?: number; by?: ReplyModel; named?: string[] }
+  | {
+      type: 'assistant'
+      content: string
+      at?: number
+      by?: ReplyModel
+      /** The model that answered, where the Agent's model is a name for several (BAZ-158). */
+      answered?: string
+      named?: string[]
+    }
   /** Steps. `at`: when the message that made the first of them was written, once it is saved. */
   | { type: 'tool'; items: ToolItem[]; at?: number }
   | { type: 'images'; images: ToolResultImage[] }
@@ -197,6 +205,7 @@ export function projectMessages(
           content: message.content,
           ...(message.at ? { at: message.at } : {}),
           ...(message.writtenBy ? { by: message.writtenBy } : {}),
+          ...(message.answeredBy ? { answered: message.answeredBy } : {}),
           ...(message.named?.length ? { named: message.named.map((file) => file.path) } : {}),
         })
       }
@@ -459,13 +468,27 @@ function setAssistantText(entries: RenderEntry[], text: (previous: string) => st
   ]
 }
 
+/**
+ * The reply at the end of `entries`, with the model that answered it when the server named one:
+ * the model of the message whose text the reply now is, and of no earlier one.
+ */
+function answeredBy(entries: RenderEntry[], model: string | undefined): RenderEntry[] {
+  const last = entries[entries.length - 1]
+  if (last?.type !== 'assistant' || last.answered === model) return entries
+  const { answered: _earlier, ...reply } = last
+  return [...entries.slice(0, -1), model ? { ...reply, answered: model } : reply]
+}
+
 /** Fold one live event into the turn's entries. Events without a visible entry change nothing. */
 export function applyEvent(entries: RenderEntry[], event: SessionEvent): RenderEntry[] {
   switch (event.type) {
     case 'assistant_delta':
       return setAssistantText(entries, (previous) => previous + event.delta)
     case 'assistant_message':
-      return setAssistantText(entries, () => event.text)
+      return answeredBy(
+        setAssistantText(entries, () => event.text),
+        event.answeredBy,
+      )
     case 'command_approval':
       return upsertCommandApprovalEntry(entries, event.approval)
     case 'tool_progress':

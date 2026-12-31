@@ -40,7 +40,7 @@ column.
 On a first run, `/welcome` is the same step on one screen: choose, connect, say where commands
 run ([coding](coding-environments.md#host-or-docker)), **Start chatting**, with Bazilion's
 extension for Chrome suggested below it ([browser](browser-research.md#your-running-browser)).
-**On this computer** looks for LM Studio, Ollama, llama.cpp and multi-gufo at their usual
+**On this computer** looks for LM Studio, Ollama, llama.cpp and llama-swap at their usual
 addresses.
 
 `--set NAME=value` sets any other field of a provider (`bazilion provider models <id>` lists
@@ -125,7 +125,7 @@ is refused until it gets another one in its **Agent** tab.
 ### Pictures
 
 A model that reads pictures gets the ones you attach and those its tools return, such as a browser
-screenshot. Pi's catalog says which models do; a local server says it for its own: multi-gufo and
+screenshot. Pi's catalog says which models do; a local server says it for its own: llama-swap and
 llama.cpp in what they say of a model, LM Studio and Ollama in its capabilities. A model reads text
 only when its server says so or does not say, and so does one the catalog does not know on a hosted
 provider's endpoint. The model's row says **Text and pictures**, **Text** or that it is not known,
@@ -139,15 +139,17 @@ saved where the Agent's tools open it.
 ### Reasoning levels
 
 An Agent's reasoning level (**Agent** tab, its template, `--reasoning`) is sent to a model that
-reasons. multi-gufo says which levels each of its models has: the **Reasoning** menu then offers
-those only, and `bazilion provider models multi-gufo` lists them. An Agent set to a level its model
-lacks runs at the next one up the model has, else the next one down, and the menu says which.
-`off` is sent as the effort `none`. The highest level is `max`, which few models have. For a model whose levels its
-server does not say, no level is sent, and the server reasons as it does by default.
+reasons. llama-swap says which levels each of its models has, where its configuration states
+them (multi-gufo's does): the **Reasoning** menu then offers those only, and
+`bazilion provider models llama-swap` lists them. An Agent set to a level its model lacks runs
+at the next one up the model has, else the next one down, and the menu says which. `off` is
+sent as the effort `none`. The highest level is `max`, which few models have. For a model whose
+levels its server does not say, no level is sent, and the server reasons as it does by default.
 
 **Model's default** (`--reasoning default`), offered for local models, sends no level at all: the
-server decides. multi-gufo says which level that is from 0.5.0 on, and the menu then names it. An Agent left at it on a hosted model, or
-answered by a hosted fallback, reasons at `medium`.
+server decides. A stack made by multi-gufo 0.5.0 or later says which level that is, and the menu
+then names it. An Agent left at it on a hosted model, or answered by a hosted fallback, reasons
+at `medium`.
 
 ## The fallback model
 
@@ -188,7 +190,7 @@ The abilities are `images`, `video`, `audio`, `transcription` and `speech`; the 
   sign-in that ran out, an outage, a server that is not running. It does not when the provider
   refuses what was asked for, nor once a video or a picture has been started, since both would be
   paid for. The Agent is told which model answered.
-- An account you disconnect leaves these choices as they are (Setup's own on a multi-gufo model go
+- An account you disconnect leaves these choices as they are (Setup's own on a llama-swap model go
   with it): the fallback does the work, or the ability stops, until you choose again.
 
 Transcription turns voice notes and audio you send into words before the turn, and serves
@@ -197,26 +199,31 @@ dictation in the chat and the `transcribe` tool. Off, its default, the Agent get
 **ElevenLabs** is an account for media only: connecting it saves its key and lists no chat models;
 its page says what it serves.
 
-## A multi-gufo server
+## A llama-swap server
 
-[multi-gufo](https://github.com/rullopat/multi-gufo) runs Gufo's models behind llama-swap, at one
-address: chat, pictures, speech, transcription, video, music and sound, embeddings and
-reranking. Connect it
-under **Accounts and apps** (or **On this computer**), at `http://127.0.0.1:9931/v1` unless you
-moved it (`MULTI_GUFO_URL`); it needs a key only when its llama-swap configuration asks for one
-(`MULTI_GUFO_API_KEY`). To have a model of every kind, set it up with `multi-gufo pull extended &&
-multi-gufo gen`.
+[llama-swap](https://github.com/mostlygeek/llama-swap) puts many local models behind one address
+and loads each when it is asked. [multi-gufo](https://github.com/rullopat/multi-gufo) sets one
+up with Gufo's models of every kind: chat, pictures, speech, transcription, video, music and
+sound, embeddings and reranking. Connect it under **Accounts and apps** (or **On this
+computer**), at `http://127.0.0.1:9931/v1`, where multi-gufo puts it, or at the address you give
+(`LLAMA_SWAP_URL`): one you start yourself listens on port 8080 unless told otherwise. It needs
+a key only when its configuration asks for one (`LLAMA_SWAP_API_KEY`). To have a model of every
+kind, set it up with `multi-gufo pull extended && multi-gufo gen`.
 
-Its listing says what each model makes, and Bazilion goes by that, never by a model's name:
+Its list says what each model makes where its configuration says it, as multi-gufo's does, and
+Bazilion goes by that, never by a model's name:
 
 - **Chat** offers its chat models only, each with its context window and whether it reads pictures,
   and a new connection starts with `chat`.
 - **Images, Video, Music and sound, Speech, Transcription** each offer the models it lists for that
-  ability, as `multi-gufo:<model>`, asked when the page opens. A speech model is offered when
+  ability, as `llama-swap:<model>`, asked when the page opens. A speech model is offered when
   it names its voices; one that makes a voice from words or a recording is not used yet.
-- **Memory search** can run on its embedding model and its reranker (`multi-gufo:embed`,
-  `multi-gufo:rerank`): its page has them in its menus, under both of their names, and the
+- **Memory search** can run on its embedding model and its reranker (`llama-swap:embed`,
+  `llama-swap:rerank`): its page has them in its menus, under both of their names, and the
   server adds the embedding model's own words for a question and for a note.
+
+A model its configuration says nothing of is a chat model, as on any other local server, and its
+context window is read when a turn loads it.
 
 From multi-gufo 0.4.1 each model has its own name (`qwen4-35b`), and what it is for is another
 name the server gives it (`chat`, `image`, `video`). Both can be chosen, and the pages say
@@ -231,23 +238,62 @@ together, so a conversation that moves is read again from its start. Choose the 
 conversation you expect to be very long; the plain one is compacted near its window like any
 other. A turn reads the window from the listing, so it knows it before the model is loaded.
 
-Its page, after **Refresh**, and `bazilion provider models multi-gufo` say where each
+Its page, after **Refresh**, and `bazilion provider models llama-swap` say where each
 of its other models is chosen, and which ones Bazilion does not use (a speech model without
 named voices). Its safety checks and frame upscalers are not listed.
 
 ```sh
-bazilion provider connect multi-gufo
-bazilion provider models multi-gufo
-bazilion config set BAZILION_IMAGE_MODEL multi-gufo:image
-bazilion provider models multi-gufo chat,chat-1m   # both sizes in Chat
+bazilion provider connect llama-swap
+bazilion provider models llama-swap
+bazilion config set BAZILION_IMAGE_MODEL llama-swap:image
+bazilion provider models llama-swap chat,chat-1m   # both sizes in Chat
 ```
 
 A model is loaded when it is first asked, which takes from seconds to a few minutes: a tool says
 so under its call when llama-swap says the model is not loaded yet. Bazilion sets no time limit
-on a multi-gufo request; stopping the turn ends it. What the server refuses (no room on the GPU,
+on a llama-swap request; stopping the turn ends it. What the server refuses (no room on the GPU,
 a length its video model does not take) reaches the Agent in its words. A model chosen and then
 no longer listed stays chosen, and the page says it is not listed now. Disconnecting
-multi-gufo turns off the media abilities that chose its models.
+llama-swap turns off the media abilities that chose its models.
+
+### Whichever model is loaded
+
+Loading a model takes time, and a large one often has to make room first. llama-swap can give
+several models one more name, a selector: asked by it, the server answers with one of them,
+chosen at each request, and with the strategies `fit` and `warm` that is one already loaded
+before one it would have to load. An Agent whose work a small model does can so be given "a
+small model, or a larger one": while a large model is loaded for other work, that one answers,
+and nothing is unloaded and loaded again for the Agent.
+
+multi-gufo 0.7.0 or later writes three of them for a stack that sorts its text models by size
+(`classes`): `at-least-small`, `at-least-medium` and `at-least-large`. In a configuration of
+your own:
+
+```yaml
+selectors:
+  small-or-larger:
+    strategy: warm
+    targets: [small-model, large-model]
+```
+
+Bazilion lists a selector among the server's chat models, after them, when every model it
+names is a chat model the server lists. Its page and `bazilion provider models llama-swap` say
+which models it stands for, and it is chosen like any other model: for an Agent, a template, a
+fallback. Since any of its models may answer the next request:
+
+- its context window is the smallest of theirs, and a conversation is summarized by that one:
+  a single model with a small window makes the whole name that small;
+- it reads pictures only when all of them do;
+- the **Reasoning** menu offers the levels all of them have. When they share none, or one of
+  them states none, no level is sent, and each model reasons at its own default.
+
+A reply says which model answered, beside its time, where the server names another model than
+the one asked, as it does for a selector. Which model answers is the server's choice at every
+request: Bazilion does not keep a conversation on the model that began it, and a model that
+takes one over reads it from its start. When one of a selector's models states no context
+window, a turn on it is refused until you set one
+(`bazilion provider window llama-swap:<name> <tokens>`). Selectors of embedding, reranking and
+media models are not offered.
 
 ## What they cost
 

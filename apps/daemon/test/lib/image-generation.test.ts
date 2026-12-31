@@ -387,8 +387,8 @@ test('a picture made in the background is waited for by an update, ends when Baz
     '../../src/lib/media/background.ts'
   )
   _resetWakesForTest()
-  // A multi-gufo model being loaded: no deadline of Bazilion's, only the stop.
-  config = { BAZILION_IMAGE_MODEL: 'multi-gufo:image', MULTI_GUFO_URL: 'http://gufo.test/v1' }
+  // A llama-swap model being loaded: no deadline of Bazilion's, only the stop.
+  config = { BAZILION_IMAGE_MODEL: 'llama-swap:image', LLAMA_SWAP_URL: 'http://swap.test/v1' }
   fetcher.mockImplementation(
     (_input, init) =>
       new Promise<Response>((_resolve, reject) =>

@@ -183,7 +183,7 @@ test('a reply that is not a vector for each text is refused, whatever is wrong w
 })
 
 test('a server that adds a model’s own words by name is asked to, where it does for the model', async () => {
-  // As multi-gufo answers a model that has such words: another vector under a name.
+  // As llama-swap answers a model that has such words: another vector under a name.
   const stand = provider((asked) =>
     embeddings(asked, (text) => `${asked.body.prompt_name ?? ''}|${text}`),
   )

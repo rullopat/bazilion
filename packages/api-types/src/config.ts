@@ -232,7 +232,7 @@ export interface CatalogModel {
   /** It takes images as input. */
   images?: boolean
   reasoning?: boolean
-  /** The reasoning levels it has, when its server says them (multi-gufo). */
+  /** The reasoning levels it has, when its server says them (llama-swap). */
   reasoningLevels?: ModelReasoningLevel[]
   /** The one it answers at when it is sent none, when its server says it. */
   reasoningDefault?: ModelReasoningLevel
@@ -246,10 +246,19 @@ export interface CatalogModel {
   /** Chosen, but the local server's own list, read just now, no longer has it. */
   notListed?: boolean
   /**
-   * Another name the server gives the model `aliasOf` (multi-gufo's `chat`): chosen, it follows
+   * Another name the server gives the model `aliasOf` (llama-swap's `chat`): chosen, it follows
    * whichever model the server gives that name, as the model's own id stays on that model.
    */
   aliasOf?: string
+  /**
+   * A name that stands for several models (llama-swap's selectors, BAZ-158), by their ids in the
+   * server's order: chosen, the server answers with one of them, picked at each request, so one
+   * that is loaded answers where another would be loaded first. Its window is the smallest of
+   * theirs, it reads pictures only when all do, and its reasoning levels are the ones they share.
+   */
+  oneOf?: string[]
+  /** What the server says a name that stands for several models is for, when it says. */
+  description?: string
 }
 
 /** `GET|POST /api/config/providers/:id/catalog`. */
@@ -257,7 +266,7 @@ export interface ProviderCatalogResponse {
   models: CatalogModel[]
   /** Why the provider's own model list could not be read, when it has one. */
   listError?: string
-  /** The models a server lists that are not chat models, when it says what each is (multi-gufo). */
+  /** The models a server lists that are not chat models, when it says what each is (llama-swap). */
   others?: OtherModel[]
 }
 

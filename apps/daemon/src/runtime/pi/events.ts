@@ -43,7 +43,8 @@ import {
 import type { AgentMessage, AgentToolResult } from '@earendil-works/pi-agent-core'
 import type { AssistantMessage } from '@earendil-works/pi-ai'
 import type { AgentSessionEvent } from '@earendil-works/pi-coding-agent'
-import { providerNameFromPi } from '../../core/providers.ts'
+import { LLAMA_SWAP } from '../../core/llama-swap.ts'
+import { findPiProvider, providerNameFromPi } from '../../core/providers.ts'
 import { namedInText, sentFiles } from '../agent-files.ts'
 import { redactExactValues } from '../worker/runtime.ts'
 import { byFallback, replyModel } from './fallback.ts'
@@ -94,7 +95,8 @@ export function translatePiEvent(
       if (m.role !== 'assistant') return []
       const out: SessionEvent[] = []
       const text = extractAssistantText(m as AssistantMessage)
-      if (text) out.push({ type: 'assistant_message', text })
+      const by = answeredBy(m as AssistantMessage)
+      if (text) out.push({ type: 'assistant_message', text, ...(by ? { answeredBy: by } : {}) })
       for (const block of (m as AssistantMessage).content ?? []) {
         if (block.type === 'toolCall') {
           out.push({
@@ -201,6 +203,17 @@ export function paceToolProgress(
       calls.clear()
     },
   }
+}
+
+/**
+ * The model that answered, where it is not the one asked (BAZ-158): llama-swap answers a selector
+ * with one of its models, and the reply names that one. Other providers name a dated copy of
+ * what was asked, which says nothing new.
+ */
+function answeredBy(message: AssistantMessage): string | undefined {
+  if (!message.provider || findPiProvider(message.provider)?.id !== LLAMA_SWAP) return undefined
+  const model = message.responseModel?.trim()
+  return model && model !== message.model ? model : undefined
 }
 
 function extractAssistantText(m: AssistantMessage): string {
@@ -416,6 +429,8 @@ export function piMessagesToProviderView(
           }
         }
         if (byFallback(am)) msg.writtenBy = replyModel(am)
+        const by = answeredBy(am)
+        if (by) msg.answeredBy = by
         if (files && text) {
           const named = namedInText(text).flatMap((name) => files(name) ?? [])
           if (named.length > 0) msg.named = named

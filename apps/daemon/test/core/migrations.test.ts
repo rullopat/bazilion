@@ -560,6 +560,140 @@ test('what runs on multi-gufo goes on at its default reasoning, and the rest kee
   }
 })
 
+test('what a home holds under multi-gufo moves to llama-swap, and the rest stays', () => {
+  const path = join(home, 'bazilion.db')
+  const seed = openDb(path)
+  // A home as 0.102.0 left it: schema 21.
+  for (const migration of shipped.migrations.slice(0, 21)) seed.raw.exec(migration.sql)
+  seed.raw.exec(`
+    PRAGMA user_version = 21;
+    INSERT INTO teams (id, name, created_at) VALUES ('team', 'Team', 1);
+    INSERT INTO profiles (id, name, default_model, fallback_model, created_at, updated_at) VALUES
+      ('local', 'Local', 'multi-gufo:chat', 'openai:gpt', 1, 1),
+      ('hosted', 'Hosted', 'openai:gpt', 'multi-gufo:small-one', 1, 1),
+      ('other', 'Other', 'lmstudio:multi-gufo:odd', 'off', 1, 1);
+    INSERT INTO agents (id, profile_id, name, model_override, fallback_model, status, team_id, created_at) VALUES
+      ('a', 'local', 'A', NULL, NULL, 'idle', 'team', 1),
+      ('b', 'hosted', 'B', 'multi-gufo:big-one', 'multi-gufo:chat', 'idle', 'team', 1),
+      ('c', 'hosted', 'C', 'openai:gpt', 'off', 'archived', 'team', 1);
+    INSERT INTO team_templates (id, name, created_at, updated_at) VALUES ('t', 'T', 1, 1);
+    INSERT INTO team_template_slots (template_id, position, profile_id, agent_name, model_override) VALUES
+      ('t', 0, 'hosted', 'moved', 'multi-gufo:chat'),
+      ('t', 1, 'hosted', 'kept', 'openai:gpt'),
+      ('t', 2, 'local', 'follows', NULL);
+    INSERT INTO profile_ability_models (profile_id, ability, model, fallback_model) VALUES
+      ('local', 'images', 'multi-gufo:image', 'openai:gpt-image'),
+      ('hosted', 'speech', 'off', 'multi-gufo:voice');
+    INSERT INTO agent_ability_models (agent_id, ability, model, fallback_model) VALUES
+      ('a', 'video', 'multi-gufo:video', NULL),
+      ('b', 'transcription', 'openai:whisper', 'multi-gufo:asr');
+    INSERT INTO provider_state (provider_id, enabled, updated_at) VALUES
+      ('multi-gufo', 1, 5), ('openai', 1, 6);
+    INSERT INTO provider_models (provider, model, added_at) VALUES
+      ('multi-gufo', 'chat', 1), ('multi-gufo', 'big-one', 2), ('openai', 'gpt', 3);
+    INSERT INTO config (key, value, updated_at) VALUES
+      ('MULTI_GUFO_URL', 'http://127.0.0.1:9000/v1', 1),
+      ('BAZILION_IMAGE_MODEL', 'multi-gufo:image', 1),
+      ('BAZILION_IMAGE_FALLBACK_MODEL', 'openai:gpt-image', 1),
+      ('BAZILION_FALLBACK_MODEL', 'multi-gufo:small-one', 1),
+      ('BAZILION_MEMORY_EMBEDDINGS', 'multi-gufo:embed', 1),
+      ('BAZILION_MEMORY_RERANKER_FALLBACK', 'multi-gufo:rerank', 1),
+      ('BAZILION_COMMAND_REVIEW_MODEL', 'openai:gpt', 1),
+      ('MODEL_CONTEXT_WINDOWS', '{"multi-gufo:chat":32768,"lmstudio:test":8192}', 1),
+      ('PROVIDER_CHECKS', '{"multi-gufo":{"ok":true,"at":7,"model":"chat"},"openai":{"ok":true,"at":8,"model":"gpt"}}', 1),
+      ('SEARXNG_URL', 'http://127.0.0.1:8888', 1);
+    INSERT INTO agent_results
+      (id, team_id, agent_id, session_id, tool_call_id, name, mime_type, byte_length, sha256, image_model, created_at) VALUES
+      ('r1', 'team', 'a', 's', 'call-1', 'boat.png', 'image/png', 3, '${'a'.repeat(64)}', 'multi-gufo:image', 1),
+      ('r2', 'team', 'a', 's', 'call-2', 'kite.png', 'image/png', 3, '${'b'.repeat(64)}', 'openai:gpt-image', 1),
+      ('r3', 'team', 'a', 's', 'call-3', 'notes.md', 'text/markdown', 3, '${'c'.repeat(64)}', NULL, 1);
+  `)
+  openSecrets(seed, 'the bootstrap token').set('MULTI_GUFO_API_KEY', 'the-key')
+  openSecrets(seed, 'the bootstrap token').set('OPENAI_API_KEY', 'sk-other')
+  seed.close()
+  const db = openDb(path)
+  try {
+    expect(initSchema(db, { copyDir: join(home, 'upgrades') })).toMatchObject({
+      kind: 'upgraded',
+      from: 21,
+    })
+    const rows = (query: string) => db.raw.query<Record<string, unknown>, []>(query).all()
+    expect(rows('SELECT id, default_model, fallback_model FROM profiles ORDER BY id')).toEqual([
+      { id: 'hosted', default_model: 'openai:gpt', fallback_model: 'llama-swap:small-one' },
+      { id: 'local', default_model: 'llama-swap:chat', fallback_model: 'openai:gpt' },
+      // Another provider's model, whatever it is called: as it was.
+      { id: 'other', default_model: 'lmstudio:multi-gufo:odd', fallback_model: 'off' },
+    ])
+    expect(rows('SELECT id, model_override, fallback_model FROM agents ORDER BY id')).toEqual([
+      { id: 'a', model_override: null, fallback_model: null },
+      { id: 'b', model_override: 'llama-swap:big-one', fallback_model: 'llama-swap:chat' },
+      { id: 'c', model_override: 'openai:gpt', fallback_model: 'off' },
+    ])
+    expect(
+      rows('SELECT agent_name, model_override FROM team_template_slots ORDER BY position'),
+    ).toEqual([
+      { agent_name: 'moved', model_override: 'llama-swap:chat' },
+      { agent_name: 'kept', model_override: 'openai:gpt' },
+      { agent_name: 'follows', model_override: null },
+    ])
+    expect(
+      rows(
+        'SELECT profile_id, model, fallback_model FROM profile_ability_models ORDER BY profile_id',
+      ),
+    ).toEqual([
+      { profile_id: 'hosted', model: 'off', fallback_model: 'llama-swap:voice' },
+      { profile_id: 'local', model: 'llama-swap:image', fallback_model: 'openai:gpt-image' },
+    ])
+    expect(
+      rows('SELECT agent_id, model, fallback_model FROM agent_ability_models ORDER BY agent_id'),
+    ).toEqual([
+      { agent_id: 'a', model: 'llama-swap:video', fallback_model: null },
+      { agent_id: 'b', model: 'openai:whisper', fallback_model: 'llama-swap:asr' },
+    ])
+    expect(rows('SELECT provider_id, enabled, updated_at FROM provider_state ORDER BY 1')).toEqual([
+      { provider_id: 'llama-swap', enabled: 1, updated_at: 5 },
+      { provider_id: 'openai', enabled: 1, updated_at: 6 },
+    ])
+    expect(rows('SELECT provider, model, added_at FROM provider_models ORDER BY added_at')).toEqual(
+      [
+        { provider: 'llama-swap', model: 'chat', added_at: 1 },
+        { provider: 'llama-swap', model: 'big-one', added_at: 2 },
+        { provider: 'openai', model: 'gpt', added_at: 3 },
+      ],
+    )
+    expect(rows('SELECT id, image_model FROM agent_results ORDER BY id')).toEqual([
+      { id: 'r1', image_model: 'llama-swap:image' },
+      { id: 'r2', image_model: 'openai:gpt-image' },
+      { id: 'r3', image_model: null },
+    ])
+    expect(
+      Object.fromEntries(
+        openConfig(db)
+          .list()
+          .map((row) => [row.key, row.value]),
+      ),
+    ).toEqual({
+      LLAMA_SWAP_URL: 'http://127.0.0.1:9000/v1',
+      BAZILION_IMAGE_MODEL: 'llama-swap:image',
+      BAZILION_IMAGE_FALLBACK_MODEL: 'openai:gpt-image',
+      BAZILION_FALLBACK_MODEL: 'llama-swap:small-one',
+      BAZILION_MEMORY_EMBEDDINGS: 'llama-swap:embed',
+      BAZILION_MEMORY_RERANKER_FALLBACK: 'llama-swap:rerank',
+      BAZILION_COMMAND_REVIEW_MODEL: 'openai:gpt',
+      MODEL_CONTEXT_WINDOWS: '{"llama-swap:chat":32768,"lmstudio:test":8192}',
+      PROVIDER_CHECKS:
+        '{"llama-swap":{"ok":true,"at":7,"model":"chat"},"openai":{"ok":true,"at":8,"model":"gpt"}}',
+      SEARXNG_URL: 'http://127.0.0.1:8888',
+    })
+    const secrets = openSecrets(db, 'the bootstrap token')
+    expect(secrets.list().map((row) => row.key)).toEqual(['LLAMA_SWAP_API_KEY', 'OPENAI_API_KEY'])
+    expect(secrets.get('LLAMA_SWAP_API_KEY')).toBe('the-key')
+    expect(secrets.get('OPENAI_API_KEY')).toBe('sk-other')
+  } finally {
+    db.close()
+  }
+})
+
 test("Bazilion's own settings keep their values under their BAZILION_ names", () => {
   const path = join(home, 'bazilion.db')
   writeUnversionedHome(path)

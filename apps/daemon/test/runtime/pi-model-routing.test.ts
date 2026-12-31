@@ -15,6 +15,7 @@ import {
   testProviderModel,
   turnContextWindow,
 } from '../../src/runtime/providers/pi-runtime.ts'
+import { selector } from '../lib/llama-swap-server.ts'
 import { type MockServer, startMockServer } from './mock-server.ts'
 
 // Model resolution must fail closed: a model id missing from the catalog, built without an
@@ -287,7 +288,7 @@ test('a llama.cpp server of several models loads the one a turn needs; the page 
   expect(model.contextWindow).toBe(65_536)
 })
 
-test('multi-gufo says each model’s window in its listing, loaded or not, by id or alias', async () => {
+test('llama-swap says each model’s window in its listing, loaded or not, by id or alias', async () => {
   const asked: string[] = []
   mock = await startMockServer((request) => {
     const url = new URL(request.url)
@@ -316,24 +317,168 @@ test('multi-gufo says each model’s window in its listing, loaded or not, by id
     // llama-swap answers 409 for a model it has not loaded and is told not to load.
     return new Response('not loaded', { status: 409 })
   })
-  const env = { MULTI_GUFO_URL: `${mock?.url}/v1` }
+  const env = { LLAMA_SWAP_URL: `${mock?.url}/v1` }
   for (const [modelId, window] of [
     ['qwen4-35b', 524_288],
     ['chat', 524_288],
     ['qwen4-35b-1m', 1_048_576],
     ['chat-1m', 1_048_576],
   ] as const) {
-    expect((await localServerModel('multi-gufo', modelId, env, { fresh: true })).window).toBe(
+    expect((await localServerModel('llama-swap', modelId, env, { fresh: true })).window).toBe(
       window,
     )
     // A turn knows it without loading the model.
-    const { model } = await createPiModel({ providerName: 'multi-gufo', modelId, env })
+    const { model } = await createPiModel({ providerName: 'llama-swap', modelId, env })
     expect(model.contextWindow).toBe(window)
   }
   expect(asked.every((path) => path === '/v1/models')).toBe(true)
-  const { model } = await createPiModel({ providerName: 'multi-gufo', modelId: 'older', env })
+  const { model } = await createPiModel({ providerName: 'llama-swap', modelId: 'older', env })
   expect(model.contextWindow).toBe(32_768)
   expect(asked.slice(-2)).toEqual(['/v1/models', '/props?model=older'])
+})
+
+test('a llama-swap selector is as large as its smallest model, and is sent only a level all its models have', async () => {
+  const asked: string[] = []
+  const sent: Record<string, unknown>[] = []
+  const chat = (id: string, window: number | null, reads: string[], efforts: string[] | null) => ({
+    id,
+    architecture: { input_modalities: reads, output_modalities: ['text'] },
+    ...(window ? { context_window: window } : {}),
+    // llama-swap lists nothing of the reasoning of a model that says none.
+    ...(efforts ? { reasoning: { mandatory: false, supported_efforts: efforts } } : {}),
+    meta: { llamaswap: { type: 'model' } },
+    status: { value: 'unloaded' },
+  })
+  mock = await startMockServer(async (request) => {
+    const url = new URL(request.url)
+    asked.push(`${url.pathname}${url.search}`)
+    if (url.pathname === '/v1/models')
+      return Response.json({
+        data: [
+          selector('apart', ['small', 'far']),
+          selector('either', ['small', 'large']),
+          chat('far', 524_288, ['text', 'image'], ['medium', 'max']),
+          chat('large', 524_288, ['text', 'image'], ['low', 'high', 'max']),
+          selector('mixed', ['large', 'plain']),
+          chat('older', null, ['text'], ['low', 'high']),
+          selector('pictures', ['large', 'far']),
+          chat('plain', 65_536, ['text'], null),
+          chat('small', 32_768, ['text'], ['none', 'low', 'high']),
+          selector('unlisted', ['large', 'hidden']),
+          selector('unsaid', ['large', 'older']),
+        ],
+      })
+    if (url.pathname !== '/v1/chat/completions') return new Response('not loaded', { status: 409 })
+    sent.push((await request.json()) as Record<string, unknown>)
+    return new Response(
+      `data: ${JSON.stringify({ id: 'r', choices: [{ index: 0, delta: { content: 'ok' }, finish_reason: 'stop' }] })}\n\ndata: [DONE]\n\n`,
+      { headers: { 'content-type': 'text/event-stream' } },
+    )
+  })
+  const env = { LLAMA_SWAP_URL: `${mock.url}/v1` }
+  // Any of them may answer the next request: the smallest window, pictures only when all read
+  // them, the levels all of them have.
+  expect(await localServerModel('llama-swap', 'either', env, { fresh: true })).toEqual({
+    window: 32_768,
+    images: false,
+    reasoning: { levels: ['low', 'high'], each: true },
+    selector: 'chat',
+  })
+  const either = await createPiModel({ providerName: 'llama-swap', modelId: 'either', env })
+  expect(either.model).toMatchObject({ contextWindow: 32_768, input: ['text'], reasoning: true })
+  const pictures = await createPiModel({ providerName: 'llama-swap', modelId: 'pictures', env })
+  expect(pictures.model).toMatchObject({ contextWindow: 524_288, input: ['text', 'image'] })
+  // The list says it all: nothing is asked of a model, and none is loaded to find out.
+  expect(asked.every((path) => path === '/v1/models')).toBe(true)
+
+  const efforted = async (modelId: string) => {
+    const { runtime, model } = await createPiModel({ providerName: 'llama-swap', modelId, env })
+    sent.length = 0
+    for (const set of MODEL_REASONING_LEVELS) {
+      const level = clampThinkingLevel(model, set)
+      const reply = await runtime.completeSimple(
+        model,
+        { systemPrompt: 's', messages: [{ role: 'user', content: 'Hi', timestamp: 0 }] },
+        level === 'off' ? {} : { reasoning: level },
+      )
+      expect(reply.errorMessage).toBeUndefined()
+    }
+    // The name asked is the selector's: which model answers is the server's to choose.
+    for (const body of sent) expect(body.model).toBe(modelId)
+    return sent.map((body) => body.reasoning_effort)
+  }
+  expect(await efforted('either')).toEqual(['low', 'low', 'low', 'high', 'high', 'high', 'high'])
+  expect(await efforted('pictures')).toEqual(MODEL_REASONING_LEVELS.map(() => 'max'))
+  // Models that share no level are sent none: each answers at its own default.
+  expect(await localServerModel('llama-swap', 'apart', env, { fresh: true })).toMatchObject({
+    reasoning: { levels: [], each: true },
+  })
+  expect(await efforted('apart')).toEqual(MODEL_REASONING_LEVELS.map(() => undefined))
+  // So are models of which one does not say its levels.
+  expect(await localServerModel('llama-swap', 'mixed', env, { fresh: true })).toMatchObject({
+    window: 65_536,
+    reasoning: { levels: [], each: true },
+  })
+  expect(await efforted('mixed')).toEqual(MODEL_REASONING_LEVELS.map(() => undefined))
+
+  // One of its models states no window: the turn is refused in words that say so, and runs once
+  // a window is set by hand. The model is not asked, which would load it.
+  asked.length = 0
+  await expect(
+    createPiModel({ providerName: 'llama-swap', modelId: 'unsaid', env }),
+  ).rejects.toThrow(
+    'llama-swap does not say the context window of every model unsaid stands for, and none is set for it. Set it in Setup → Accounts and apps, or run `bazilion provider window llama-swap:unsaid <tokens>`.',
+  )
+  const set = await createPiModel({
+    providerName: 'llama-swap',
+    modelId: 'unsaid',
+    env,
+    contextWindow: 16_384,
+  })
+  expect(set.model.contextWindow).toBe(16_384)
+  // One of its models is not in the list: nothing is known of it, and the words say that.
+  await expect(
+    createPiModel({ providerName: 'llama-swap', modelId: 'unlisted', env }),
+  ).rejects.toThrow(
+    'llama-swap does not list every model unlisted stands for as a chat model, so its context window is unknown, and none is set for it. Set it in Setup → Accounts and apps, or run `bazilion provider window llama-swap:unlisted <tokens>`.',
+  )
+  expect(asked.every((path) => path === '/v1/models')).toBe(true)
+})
+
+test('a llama-swap selector goes by its list, also when the list could not be read at first', async () => {
+  const asked: string[] = []
+  let lists = 0
+  mock = await startMockServer((request) => {
+    const url = new URL(request.url)
+    asked.push(`${url.pathname}${url.search}`)
+    if (url.pathname === '/v1/models') {
+      lists += 1
+      // The first read fails; the server answers from then on.
+      if (lists === 1) return new Response('busy', { status: 503 })
+      return Response.json({
+        data: [
+          selector('either', ['small', 'large']),
+          { id: 'large', context_window: 1_048_576, meta: { llamaswap: { type: 'model' } } },
+          { id: 'small', context_window: 32_768, meta: { llamaswap: { type: 'model' } } },
+        ],
+      })
+    }
+    // Asked for the selector's own window, llama-swap answers with the model it picks: the
+    // large one here, which is not the one the next request may go to.
+    if (url.pathname === '/props')
+      return Response.json({ default_generation_settings: { n_ctx: 1_048_576 } })
+    return new Response('not found', { status: 404 })
+  })
+  const env = { LLAMA_SWAP_URL: `${mock.url}/v1` }
+  const { model } = await createPiModel({ providerName: 'llama-swap', modelId: 'either', env })
+  expect(model.contextWindow).toBe(32_768)
+  expect(asked).toEqual(['/v1/models', '/props?model=either', '/v1/models'])
+  // A model read that way keeps the window its server said.
+  lists = 0
+  asked.length = 0
+  const large = await createPiModel({ providerName: 'llama-swap', modelId: 'large', env })
+  expect(large.model.contextWindow).toBe(1_048_576)
+  expect(asked).toEqual(['/v1/models', '/props?model=large', '/v1/models'])
 })
 
 test('llama.cpp reads the listing of a model llama-swap names by an alias, and a /props that fails', async () => {
@@ -463,7 +608,7 @@ test('Ollama says the window of a running model, with or without its tag', async
 
 /** A server of each kind that has loaded `m` and says of it what `images` says; or nothing. */
 const readers = {
-  'multi-gufo': (images?: boolean) => ({
+  'llama-swap': (images?: boolean) => ({
     '/v1/models': {
       data: [
         {
@@ -502,7 +647,7 @@ const readers = {
 }
 
 test.each([
-  ['multi-gufo', 'MULTI_GUFO_URL'],
+  ['llama-swap', 'LLAMA_SWAP_URL'],
   ['llamacpp', 'LLAMACPP_URL'],
   ['lmstudio', 'LMSTUDIO_URL'],
   ['ollama', 'OLLAMA_URL'],
@@ -529,7 +674,7 @@ test.each([
   },
 )
 
-test('multi-gufo is sent the reasoning level of the Agent, or the nearest one the model has', async () => {
+test('llama-swap is sent the reasoning level of the Agent, or the nearest one the model has', async () => {
   const sent: Record<string, unknown>[] = []
   const efforts: Record<string, string[] | undefined> = {
     some: ['none', 'low', 'high', 'xhigh'],
@@ -552,9 +697,9 @@ test('multi-gufo is sent the reasoning level of the Agent, or the nearest one th
       { headers: { 'content-type': 'text/event-stream' } },
     )
   })
-  const env = { MULTI_GUFO_URL: `${mock.url}/v1` }
+  const env = { LLAMA_SWAP_URL: `${mock.url}/v1` }
   const efforted = async (modelId: string) => {
-    const { runtime, model } = await createPiModel({ providerName: 'multi-gufo', modelId, env })
+    const { runtime, model } = await createPiModel({ providerName: 'llama-swap', modelId, env })
     sent.length = 0
     for (const set of MODEL_REASONING_LEVELS) {
       // As a session does with the Agent's level before its first request.
@@ -577,7 +722,7 @@ test('multi-gufo is sent the reasoning level of the Agent, or the nearest one th
   expect(await efforted('unsaid')).toEqual(nothing)
   // Left at the model's default, it is sent none, whatever levels it has.
   const left = await createPiModel({
-    providerName: 'multi-gufo',
+    providerName: 'llama-swap',
     modelId: 'some',
     env,
     defaultReasoning: true,

@@ -9,8 +9,8 @@
 
 import { RECORD_REQUESTS_SETTING } from '@bazilion/api-types'
 import { IMAGE_ROUTES } from './image-generation-config.ts'
+import { LLAMA_SWAP } from './llama-swap.ts'
 import { AUDIO_ROUTES, SPEECH_ROUTES, VIDEO_ROUTES } from './media-routes.ts'
-import { MULTI_GUFO } from './multi-gufo.ts'
 import { PROVIDERS } from './providers.ts'
 import { TRANSCRIPTION_ROUTES } from './transcription-config.ts'
 
@@ -131,7 +131,7 @@ const fallbackField = (
       { value: 'off', label: 'None' },
       ...routes.map((route) => ({ value: route.id, label: route.label })),
     ],
-    listed: MULTI_GUFO,
+    listed: LLAMA_SWAP,
   },
   description:
     'Steps in when the model cannot take a request: a usage limit, an outage, a sign-in that ran out. Not when what was asked for is refused, nor once something was started.',
@@ -181,7 +181,7 @@ export const SERVICES: ServiceDef[] = [
             { value: 'off', label: 'Off' },
             ...IMAGE_ROUTES.map((route) => ({ value: route.id, label: route.label })),
           ],
-          listed: MULTI_GUFO,
+          listed: LLAMA_SWAP,
         },
         description:
           'Off by default. API-key routes are billed per image; the ChatGPT sign-in uses your subscription.',
@@ -208,7 +208,7 @@ export const SERVICES: ServiceDef[] = [
             { value: 'off', label: 'Off' },
             ...VIDEO_ROUTES.map((route) => ({ value: route.id, label: route.label })),
           ],
-          listed: MULTI_GUFO,
+          listed: LLAMA_SWAP,
         },
         description: 'Off by default. Billed per second or per video by the provider.',
       },
@@ -234,7 +234,7 @@ export const SERVICES: ServiceDef[] = [
             { value: 'off', label: 'Off' },
             ...AUDIO_ROUTES.map((route) => ({ value: route.id, label: route.label })),
           ],
-          listed: MULTI_GUFO,
+          listed: LLAMA_SWAP,
         },
         description: 'Off by default. Billed per song or in credits by the provider.',
       },
@@ -260,7 +260,7 @@ export const SERVICES: ServiceDef[] = [
             { value: 'off', label: 'Off' },
             ...SPEECH_ROUTES.map((route) => ({ value: route.id, label: route.label })),
           ],
-          listed: MULTI_GUFO,
+          listed: LLAMA_SWAP,
         },
         description: 'Off by default. Billed per character by the provider.',
       },
@@ -294,7 +294,7 @@ export const SERVICES: ServiceDef[] = [
             { value: 'off', label: 'Off' },
             ...TRANSCRIPTION_ROUTES.map((route) => ({ value: route.id, label: route.label })),
           ],
-          listed: MULTI_GUFO,
+          listed: LLAMA_SWAP,
         },
         description:
           'Off by default: an Agent then gets the audio file without its words. Billed per minute of audio.',
@@ -769,7 +769,7 @@ export const SERVICES: ServiceDef[] = [
         envVar: 'BAZILION_MEMORY_RERANKER',
         kind: 'config',
         label: 'Reranker',
-        placeholder: 'multi-gufo:qwen3-reranker-0.6b',
+        placeholder: 'llama-swap:qwen3-reranker-0.6b',
         description:
           'Reads what was found at every search. llama.cpp reranks when llama-server was started with --reranking.',
         input: {

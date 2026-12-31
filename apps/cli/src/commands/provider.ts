@@ -282,7 +282,9 @@ const modelsCmd = defineCommand({
               ? 'not listed by the server now'
               : model?.aliasOf
                 ? aliasText(model.aliasOf)
-                : '',
+                : model?.oneOf
+                  ? selectorText(model.oneOf, model.name)
+                  : '',
           ]
         }),
         '',
@@ -294,7 +296,11 @@ const modelsCmd = defineCommand({
     printRows(
       catalog.models.map((model) => [
         `  ${model.id}`,
-        model.aliasOf ? aliasText(model.aliasOf) : (model.name ?? ''),
+        model.aliasOf
+          ? aliasText(model.aliasOf)
+          : model.oneOf
+            ? selectorText(model.oneOf, model.name)
+            : (model.name ?? ''),
         model.contextWindow ? formatTokens(model.contextWindow) : '',
         readsText(model.images),
         reasoningText(model),
@@ -303,7 +309,17 @@ const modelsCmd = defineCommand({
       ]),
       '  (nothing listed)',
     )
-    // A server that says what each model is (multi-gufo): its other models, and how to choose them.
+    // The names that stand for several models (llama-swap's selectors), each with its models in
+    // the order the server prefers them.
+    const several = catalog.models.filter((model) => model.oneOf)
+    if (several.length > 0) {
+      console.log('\n## names for several models')
+      for (const model of several) {
+        console.log(`  ${model.id}: ${model.oneOf?.join(', ')}`)
+        if (model.description) console.log(`    ${model.description}`)
+      }
+    }
+    // A server that says what each model is (llama-swap): its other models, and how to choose them.
     if (catalog.others?.length) {
       console.log('\n## other models')
       printRows(
@@ -350,6 +366,20 @@ function aliasText(model: string): string {
   return `now ${model}; follows whichever model the server gives this name`
 }
 
+/**
+ * What a name that stands for several models means, in a row of a list: the server picks one of
+ * them at each request. After what the server calls it, when it calls it something. Which models
+ * they are is said below the lists: a server can give a name a dozen of them.
+ */
+function selectorText(models: readonly string[], name?: string): string {
+  const [only] = models
+  const means =
+    only && models.length === 1
+      ? `stands for ${only} alone`
+      : `one of ${models.length} models, picked by the server at each request`
+  return name ? `${name}: ${means}` : means
+}
+
 /** Whether a model reads pictures; empty when nothing says it. */
 function readsText(images: boolean | undefined): string {
   return images === undefined ? '' : images ? 'sees images' : 'text only'
@@ -357,11 +387,12 @@ function readsText(images: boolean | undefined): string {
 
 /** The reasoning levels a model has; empty when its server does not say them. */
 function reasoningText(
-  model: Pick<CatalogModel, 'reasoningLevels' | 'reasoningDefault'> | undefined,
+  model: Pick<CatalogModel, 'reasoningLevels' | 'reasoningDefault' | 'reasoning'> | undefined,
 ): string {
   const levels = model?.reasoningLevels
   if (!levels) return ''
-  if (levels.length === 0) return 'no reasoning'
+  // A name for several models that reason and share no level: none is sent to them.
+  if (levels.length === 0) return model.reasoning ? 'reasoning: each model’s own' : 'no reasoning'
   const standard = model.reasoningDefault ? ` (default ${model.reasoningDefault})` : ''
   return `reasoning: ${levels.join(', ')}${standard}`
 }

@@ -15,6 +15,12 @@ export interface ProviderDef {
   fields: ServiceField[]
   /** Pi's id for this provider, when it differs. */
   piName?: string
+  /**
+   * Pi's ids it had in earlier releases. A conversation's file stays as it was written, so a
+   * reply saved under one of them is this provider's: Usage counts it as such, and a note about
+   * it names the provider as Setup does now.
+   */
+  formerPiNames?: readonly string[]
   /** Variables holding the API key; the first one set wins. */
   keyEnv?: readonly string[]
   /** Further credential variables Pi reads for this provider (cloud SDK auth). */
@@ -113,14 +119,14 @@ function apiKey(
 /**
  * Where a local server says a loaded model's context window: llama.cpp in its OpenAI model listing
  * (`meta.n_ctx`), LM Studio in its own `GET /api/v1/models` (`loaded_instances[].config.
- * context_length`), Ollama in `GET /api/ps` (`context_length` of a running model). multi-gufo's
+ * context_length`), Ollama in `GET /api/ps` (`context_length` of a running model). llama-swap's
  * listing says each model's window, loaded or not (the `--context` it starts the model with):
  * read first, then llama.cpp's way.
  */
-export type LocalWindowSource = 'llamacpp' | 'multi-gufo' | 'lmstudio' | 'ollama'
+export type LocalWindowSource = 'llamacpp' | 'llama-swap' | 'lmstudio' | 'ollama'
 
 function localServer(
-  provider: Pick<ProviderDef, 'id' | 'displayName' | 'hint'> & {
+  provider: Pick<ProviderDef, 'id' | 'displayName' | 'hint' | 'formerPiNames'> & {
     urlEnv: string
     url: string
     keyEnv: string
@@ -134,6 +140,7 @@ function localServer(
     id: provider.id,
     displayName: provider.displayName,
     hint: provider.hint,
+    ...(provider.formerPiNames ? { formerPiNames: provider.formerPiNames } : {}),
     keyEnv: [provider.keyEnv],
     endpoint: { env: provider.urlEnv, fallback: provider.url },
     local: provider.local,
@@ -498,22 +505,24 @@ export const PROVIDERS: readonly ProviderDef[] = [
     // llama-server started with --reranking answers /v1/rerank.
     reranking: {},
   }),
-  // Many local models behind one llama-swap address (multi-gufo): its listing says what each
-  // model makes, and each goes to the setting for it (`core/multi-gufo.ts`).
+  // Many local models behind one address (llama-swap, also as multi-gufo sets it up): its listing
+  // says what each model makes, and each goes to the setting for it (`core/llama-swap.ts`).
   localServer({
-    id: 'multi-gufo',
-    displayName: 'multi-gufo',
-    hint: 'Local chat, images, speech, transcription, video and music · multi-gufo',
-    urlEnv: 'MULTI_GUFO_URL',
+    id: 'llama-swap',
+    displayName: 'llama-swap',
+    hint: 'Many local models behind one address · also as multi-gufo sets it up',
+    // Called multi-gufo up to 0.102.0 (BAZ-158): the replies of those homes say so.
+    formerPiNames: ['multi-gufo'],
+    urlEnv: 'LLAMA_SWAP_URL',
     url: 'http://127.0.0.1:9931/v1',
-    keyEnv: 'MULTI_GUFO_API_KEY',
+    keyEnv: 'LLAMA_SWAP_API_KEY',
     // Its listing says each model's window, loaded or not; failing that, llama-swap passes
     // /props?model=… on to the model's server, as llama-server answers it.
-    local: { key: 'no-key', authHeader: true, window: 'multi-gufo' },
+    local: { key: 'no-key', authHeader: true, window: 'llama-swap' },
     keyField: {
       label: 'API key (only if llama-swap asks for one)',
       description:
-        'multi-gufo runs without a key by default. Set this only if its llama-swap configuration lists apiKeys.',
+        'llama-swap runs without a key by default. Set this only if its configuration lists apiKeys.',
     },
     // Its listing says which models embed and which rerank; an embedding model's own prompts
     // are its server's to add (`prompt_name`).
@@ -603,9 +612,26 @@ export function piProviderName(id: string): string {
   return findProvider(id)?.piName ?? id
 }
 
-/** The provider Pi knows by this id: the one a Pi model and a reply name. */
+const BY_PI_NAME = new Map(
+  PROVIDERS.flatMap((provider) =>
+    [provider.piName ?? provider.id, ...(provider.formerPiNames ?? [])].map(
+      (name) => [name, provider] as const,
+    ),
+  ),
+)
+
+/**
+ * The provider Pi knows by this id: the one a Pi model and a reply name. A reply saved by an
+ * earlier release may name it by an id it had then.
+ */
 export function findPiProvider(piName: string): ProviderDef | undefined {
-  return PROVIDERS.find((provider) => (provider.piName ?? provider.id) === piName)
+  return BY_PI_NAME.get(piName)
+}
+
+/** Pi's id for the provider a saved reply names, as it is today. */
+export function piNameNow(piName: string): string {
+  const provider = findPiProvider(piName)
+  return provider ? (provider.piName ?? provider.id) : piName
 }
 
 /** A provider's name as Setup shows it, from Pi's id for it (what Pi records on a reply). */

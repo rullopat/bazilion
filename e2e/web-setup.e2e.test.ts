@@ -6,11 +6,20 @@ import { join } from 'node:path'
 import { expect as pw } from '@playwright/test'
 import type { Locator } from 'playwright'
 import { expect, test } from 'vitest'
-import { startGufo } from '../apps/daemon/test/lib/multi-gufo-server.ts'
+import { selector, startSwap } from '../apps/daemon/test/lib/llama-swap-server.ts'
 import { accessibilityProblems } from './accessibility.ts'
 import { signIn } from './browser.ts'
 import { startInstance } from './instance.ts'
-import { ANIMATIONS_OVER, browser, instance, model, open, sessions, startWeb } from './web.ts'
+import {
+  ANIMATIONS_OVER,
+  browser,
+  instance,
+  model,
+  open,
+  removeAgent,
+  sessions,
+  startWeb,
+} from './web.ts'
 
 startWeb()
 
@@ -151,31 +160,31 @@ test("a local server's list is read again on its page and in Chat models, and wh
   }
 })
 
-test('multi-gufo’s models are offered on the page of what they make, and its own page says where the others go', async () => {
-  const gufo = await startGufo()
+test('llama-swap’s models are offered on the page of what they make, and its own page says where the others go', async () => {
+  const swap = await startSwap()
   try {
-    await instance.api('/api/config/providers/multi-gufo/connect', {
+    await instance.api('/api/config/providers/llama-swap/connect', {
       method: 'POST',
-      body: { fields: { MULTI_GUFO_URL: gufo.url }, models: ['chat'], test: false },
+      body: { fields: { LLAMA_SWAP_URL: swap.url }, models: ['chat'], test: false },
     })
     const session = await open()
     const { page } = session
     await session.go('/config?open=images')
     const card = page.getByRole('region', { name: 'For every Agent' })
     await card.getByRole('combobox', { name: 'Default model' }).click()
-    await page.getByRole('option', { name: /qwen-image-2\.1-turbo.*multi-gufo/ }).click()
+    await page.getByRole('option', { name: /qwen-image-2\.1-turbo.*llama-swap/ }).click()
     await pw(card).toContainText('Not saved yet')
     await page.evaluate(ANIMATIONS_OVER)
-    expect(await accessibilityProblems(page, 'Images with a multi-gufo model')).toEqual([])
+    expect(await accessibilityProblems(page, 'Images with a llama-swap model')).toEqual([])
     await card.getByRole('button', { name: 'Save' }).click()
     await pw(card.getByRole('button', { name: 'Save' })).toBeDisabled()
     await pw(page.getByRole('list', { name: 'Models you can choose from' })).toContainText(
-      'Runs on your multi-gufo server',
+      'Runs on your llama-swap server',
     )
     const { images } = await instance.api<{ images: { selected: string } }>('/api/config/models')
-    expect(images.selected).toBe('multi-gufo:qwen-image-2.1-turbo')
+    expect(images.selected).toBe('llama-swap:qwen-image-2.1-turbo')
 
-    await session.go('/config/accounts?open=multi-gufo')
+    await session.go('/config/accounts?open=llama-swap')
     const sheet = page.getByRole('region', { name: 'Chat models' })
     await sheet.getByRole('button', { name: 'Refresh' }).click()
     await pw(sheet).toContainText(
@@ -189,7 +198,7 @@ test('multi-gufo’s models are offered on the page of what they make, and its o
     // stays in the list, with the one the model answers at.
     await instance.api('/api/profiles', {
       method: 'POST',
-      body: { id: 'levels', name: 'Levels', defaultModel: 'multi-gufo:chat' },
+      body: { id: 'levels', name: 'Levels', defaultModel: 'llama-swap:chat' },
     })
     await session.go('/templates/agents/levels')
     const settings = page.getByRole('region', { name: 'Settings' })
@@ -225,13 +234,80 @@ test('multi-gufo’s models are offered on the page of what they make, and its o
     expect(session.problems).toEqual([])
   } finally {
     // Removing it takes its models out of the settings that chose them.
-    await instance.api('/api/config/providers/multi-gufo', { method: 'DELETE' })
-    await gufo.stop()
+    await instance.api('/api/config/providers/llama-swap', { method: 'DELETE' })
+    await swap.stop()
+  }
+})
+
+test('a name llama-swap gives several models is chosen like a model, and a reply says which one answered', async () => {
+  const swap = await startSwap()
+  swap.selectors = [
+    selector('either-size', ['chat', 'qwen4-35b-1m'], {
+      name: 'Either size',
+      description: 'Whichever of the two is loaded.',
+    }),
+  ]
+  // The larger one is the one loaded: it answers, and nothing is loaded for the smaller.
+  swap.running = ['qwen4-35b-1m']
+  let agentId: string | undefined
+  try {
+    await instance.api('/api/config/providers/llama-swap/connect', {
+      method: 'POST',
+      body: { fields: { LLAMA_SWAP_URL: swap.url }, models: ['chat'], test: false },
+    })
+    const session = await open()
+    const { page } = session
+    await session.go('/config/accounts?open=llama-swap')
+    const sheet = page.getByRole('region', { name: 'Chat models' })
+    await sheet.getByRole('button', { name: 'Choose models' }).click()
+    const picker = page.getByRole('dialog', { name: 'Chat models' })
+    const part = picker.getByRole('region', { name: 'llama-swap' })
+    const row = part.locator('label').filter({ hasText: 'Either size' })
+    // It says what it is and which models it stands for, with what both of them have.
+    await pw(row).toContainText('either-size')
+    await pw(row).toContainText('Whichever of the two is loaded.')
+    await pw(row).toContainText('One of qwen4-35b, qwen4-35b-1m: the server picks at each request.')
+    await pw(row).toContainText('524k context · sees images')
+    await row.getByRole('checkbox').check()
+    await page.evaluate(ANIMATIONS_OVER)
+    expect(await accessibilityProblems(page, 'Chat models with a selector')).toEqual([])
+    await picker.getByRole('button', { name: 'Save' }).click()
+    await pw(picker).toBeHidden()
+    await pw(sheet).toContainText(
+      'One of qwen4-35b, qwen4-35b-1m: the server picks at each request.',
+    )
+
+    // An Agent on it is answered by the loaded model, and its reply says which that was.
+    const { agent } = await instance.api<{ agent: { id: string } }>('/api/agents', {
+      body: { profileId: 'default', name: 'Sizer', model: 'llama-swap:either-size' },
+    })
+    agentId = agent.id
+    await session.go(`/?agent=${agent.id}&panel=none`)
+    const composer = page.getByPlaceholder('Message Sizer')
+    await composer.fill('Which one are you?')
+    await composer.press('Enter')
+    const log = page.getByRole('log', { name: 'Conversation with Sizer' })
+    await pw(log).toContainText('Here, qwen4-35b-1m.', { timeout: 60_000 })
+    const answered = log.getByTitle('The model that answered')
+    await pw(answered).toHaveText('Answered by qwen4-35b-1m')
+    // Asked by the name the Agent has: which model answers is the server's to choose.
+    const chats = swap.received.filter((request) => request.path === '/v1/chat/completions')
+    expect(chats.map((request) => request.json?.model)).toEqual(['either-size'])
+    await page.evaluate(ANIMATIONS_OVER)
+    expect(await accessibilityProblems(page, 'a reply that names its model')).toEqual([])
+    // Opened again, the conversation says the same.
+    await page.reload()
+    await pw(log.getByTitle('The model that answered')).toHaveText('Answered by qwen4-35b-1m')
+    expect(session.problems).toEqual([])
+  } finally {
+    if (agentId) await removeAgent(agentId)
+    await instance.api('/api/config/providers/llama-swap', { method: 'DELETE' })
+    await swap.stop()
   }
 })
 
 test('memory search takes its models from menus of what the connected accounts have, each with its fallback', async () => {
-  const gufo = await startGufo()
+  const swap = await startSwap()
   const session = await open()
   const { page } = session
   const shot = (name: string) =>
@@ -273,7 +349,7 @@ test('memory search takes its models from menus of what the connected accounts h
     // No connected account reranks: the menu says who does.
     await settings.getByRole('radio', { name: /By meaning, reranked/ }).check()
     await pw(settings).toContainText(
-      'None of your accounts has one. llama.cpp and multi-gufo have one: connect one of them under Accounts and apps.',
+      'None of your accounts has one. llama.cpp and llama-swap have one: connect one of them under Accounts and apps.',
     )
     await page.evaluate(ANIMATIONS_OVER)
     expect(await accessibilityProblems(page, 'memory search without a model')).toEqual([])
@@ -281,9 +357,9 @@ test('memory search takes its models from menus of what the connected accounts h
 
     // An account whose listing says which of its models embed and rerank: those are in the
     // menus, each also under the other name the server gives it.
-    await instance.api('/api/config/providers/multi-gufo/connect', {
+    await instance.api('/api/config/providers/llama-swap/connect', {
       method: 'POST',
-      body: { fields: { MULTI_GUFO_URL: gufo.url }, models: ['chat'], test: false },
+      body: { fields: { LLAMA_SWAP_URL: swap.url }, models: ['chat'], test: false },
     })
     await instance.api('/api/teams/launch/memory/trips/coast.md', {
       method: 'PUT',
@@ -292,16 +368,16 @@ test('memory search takes its models from menus of what the connected accounts h
     await session.go('/config?open=memory-search')
     await menu('embedding').click()
     await pw(page.getByRole('option').first()).toHaveText(/^None\s*notes are found by their words$/)
-    await pw(page.getByRole('option').filter({ hasText: 'multi-gufo' })).toHaveText([
-      /^embeddinggemma-2\s*multi-gufo$/,
-      /^embed\s*multi-gufo · now embeddinggemma-2$/,
+    await pw(page.getByRole('option').filter({ hasText: 'llama-swap' })).toHaveText([
+      /^embeddinggemma-2\s*llama-swap$/,
+      /^embed\s*llama-swap · now embeddinggemma-2$/,
     ])
     await page.keyboard.press('Escape')
     await choose('embedding', /^embeddinggemma-2, /)
     await pw(settings).toContainText('Not saved yet')
     await save.click()
     await pw(found.getByText('By meaning', { exact: true }).first()).toBeVisible()
-    await pw(found).toContainText('multi-gufo:embeddinggemma-2')
+    await pw(found).toContainText('llama-swap:embeddinggemma-2')
     await pw(found).not.toContainText('needs an embedding model')
     await pw(found).not.toContainText('still to embed')
     // The model is on a server of the owner's own, so it reads conversations too.
@@ -331,13 +407,13 @@ test('memory search takes its models from menus of what the connected accounts h
     await choose('embeddingFallback', /^embed, /)
     await save.click()
     await pw(found).toContainText('By meaning, reranked')
-    await pw(found).toContainText('multi-gufo:embeddinggemma-2, then multi-gufo:embed')
-    await pw(found).toContainText('multi-gufo:qwen3-reranker-0.6b, then multi-gufo:rerank')
+    await pw(found).toContainText('llama-swap:embeddinggemma-2, then llama-swap:embed')
+    await pw(found).toContainText('llama-swap:qwen3-reranker-0.6b, then llama-swap:rerank')
     await pw(found).not.toContainText('Reranking needs a reranker')
     // The fallback embeds the notes too, and the card waits for it.
     await pw(found).not.toContainText('still to embed')
     expect(
-      gufo.received.some(
+      swap.received.some(
         (request) => request.path === '/v1/embeddings' && request.json?.model === 'embed',
       ),
     ).toBe(true)
@@ -350,7 +426,7 @@ test('memory search takes its models from menus of what the connected accounts h
       '/api/teams/launch/memory/search?q=when%20do%20we%20travel',
     )
     expect(hits[0]?.key).toBe('trips/coast.md')
-    expect(gufo.received.some((request) => request.path === '/v1/rerank')).toBe(true)
+    expect(swap.received.some((request) => request.path === '/v1/rerank')).toBe(true)
 
     // A model taken away leaves its fallback where it is, and switched off.
     await choose('reranker', /^None, /)
@@ -359,13 +435,13 @@ test('memory search takes its models from menus of what the connected accounts h
     expect(session.problems).toEqual([])
   } finally {
     // Removing it takes its models out of the settings that chose them.
-    await instance.api('/api/config/providers/multi-gufo', { method: 'DELETE' })
+    await instance.api('/api/config/providers/llama-swap', { method: 'DELETE' })
     await instance.api('/api/config/fields', {
       method: 'PUT',
       body: { values: { BAZILION_MEMORY_SEARCH: '' } },
     })
     await instance.api('/api/teams/launch/memory/trips/coast.md', { method: 'DELETE' })
-    await gufo.stop()
+    await swap.stop()
   }
 })
 

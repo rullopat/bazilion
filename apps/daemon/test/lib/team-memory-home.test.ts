@@ -417,7 +417,7 @@ test('what the chosen search still needs is said, with the reason a named model 
   expect(await missing()).toEqual([{ kind: 'reranking', why: 'a reranker is not chosen' }])
   openConfig(env.db).set(MEMORY_RERANKER, 'openai:anything')
   expect(await missing()).toMatchObject([
-    { kind: 'reranking', named: 'openai:anything', why: expect.stringContaining('multi-gufo') },
+    { kind: 'reranking', named: 'openai:anything', why: expect.stringContaining('llama-swap') },
   ])
   openConfig(env.db).set(MEMORY_RERANKER, 'llamacpp:bge-reranker-v2-m3')
   expect(await memorySearchStatus(env.db, env.paths)).toMatchObject({

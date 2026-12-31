@@ -6,10 +6,10 @@ import { getBuiltinModels } from '@earendil-works/pi-ai/providers/all'
 import { fetch as undiciFetch } from 'undici'
 import {
   describesModels,
-  isGufoListing,
+  isSwapListing,
   type SortedModel,
   sortListing,
-} from '../../core/multi-gufo.ts'
+} from '../../core/llama-swap.ts'
 import {
   parseModelString,
   piProviderName,
@@ -92,10 +92,12 @@ export interface LiveFetchResult {
   models: string[]
   /** Set when the listing failed, so the UI can say so instead of showing nothing. */
   error?: string
-  /** What each model is for, when the listing says (multi-gufo's does, BAZ-148). */
+  /** Each model with what the listing says of it: a listing that says it, or llama-swap's. */
   sorted?: SortedModel[]
-  /** The listing is multi-gufo's. */
-  gufo?: boolean
+  /** The listing says what its models are for, so each goes where it belongs (BAZ-148). */
+  described?: boolean
+  /** The listing is llama-swap's. */
+  swap?: boolean
 }
 
 export interface CatalogResult {
@@ -118,8 +120,9 @@ async function fetchLiveModels(
     const body = (await res.json()) as { data?: Array<{ id?: string }> } | null
     return {
       models: (body?.data ?? []).flatMap((model) => (model.id ? [model.id] : [])),
-      ...(describesModels(body) ? { sorted: sortListing(body) } : {}),
-      ...(isGufoListing(body) ? { gufo: true } : {}),
+      ...(describesModels(body) || isSwapListing(body) ? { sorted: sortListing(body) } : {}),
+      ...(describesModels(body) ? { described: true } : {}),
+      ...(isSwapListing(body) ? { swap: true } : {}),
     }
   } catch (err) {
     const cause = (err as { cause?: { code?: string; message?: string } }).cause

@@ -226,6 +226,43 @@ const untimed = (entries: RenderEntry[]) =>
     return rest
   })
 
+test('the model that answered a reply, the same saved and live', () => {
+  // As a reply through a name its server answers with one of several models (BAZ-158).
+  const history: ProviderMessage[] = [
+    { role: 'user', content: 'Draft the post' },
+    { role: 'assistant', content: 'Here is a draft.', answeredBy: 'large-one' },
+    { role: 'user', content: 'Shorter' },
+    { role: 'assistant', content: 'Here.' },
+  ]
+  const saved = projectMessages(history)
+  expect(saved).toEqual([
+    { type: 'user', content: 'Draft the post' },
+    { type: 'assistant', content: 'Here is a draft.', answered: 'large-one' },
+    { type: 'user', content: 'Shorter' },
+    { type: 'assistant', content: 'Here.' },
+  ])
+  let live = projectMessages(history.slice(0, 1))
+  live = applyEvent(live, { type: 'assistant_delta', delta: 'Here is ' })
+  // While it is written, nothing says who writes: the server names the model with the reply.
+  expect(untimed(live).at(-1)).toEqual({ type: 'assistant', content: 'Here is ' })
+  live = applyEvent(live, {
+    type: 'assistant_message',
+    text: 'Here is a draft.',
+    answeredBy: 'large-one',
+  })
+  expect(untimed(live)).toEqual(saved.slice(0, 2))
+  // Steps, then the turn's next reply, which the server names no model for.
+  live = applyEvent(live, { type: 'tool_call', id: 't1', name: 'bash', arguments: '{}' })
+  live = applyEvent(live, { type: 'assistant_message', text: 'Here.' })
+  expect(untimed(live).filter((entry) => entry.type === 'assistant')).toEqual([
+    { type: 'assistant', content: 'Here is a draft.', answered: 'large-one' },
+    { type: 'assistant', content: 'Here.' },
+  ])
+  // A reply whose text another message replaces is named as that message is.
+  const again = applyEvent(live.slice(0, 2), { type: 'assistant_message', text: 'A draft.' })
+  expect(untimed(again).at(-1)).toEqual({ type: 'assistant', content: 'A draft.' })
+})
+
 test('the fallback that took a refused reply over, and what it wrote, the same saved and live', () => {
   const history: ProviderMessage[] = [
     { role: 'user', content: 'Draft the post' },

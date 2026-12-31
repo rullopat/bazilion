@@ -179,7 +179,7 @@ test('memory status says how notes are found and what the chosen search still ne
   expect(r.stdout).toContain('Chosen: by meaning.')
   expect(r.stdout).toContain('Missing: an embedding model is not chosen.')
   // No connected provider says it has one: the providers that do are named.
-  expect(r.stdout).toMatch(/^ {2}Providers that have one: OpenAI, .*multi-gufo$/m)
+  expect(r.stdout).toMatch(/^ {2}Providers that have one: OpenAI, .*llama-swap$/m)
   expect(r.stdout).toContain(
     'Choose one with `bazilion config set BAZILION_MEMORY_EMBEDDINGS <provider:model>`.',
   )
@@ -244,7 +244,7 @@ test('an embedding fallback embeds the notes too, and memory status names it', a
   // What such a setting takes is said with the other settings.
   const listed = await server.cli(['config', 'list'])
   expect(listed.stdout).toMatch(
-    /BAZILION_MEMORY_EMBEDDINGS_FALLBACK: a model as provider:model, of OpenAI, .*multi-gufo$/m,
+    /BAZILION_MEMORY_EMBEDDINGS_FALLBACK: a model as provider:model, of OpenAI, .*llama-swap$/m,
   )
   // A fallback is checked as the model is.
   const refused = await server.cli([

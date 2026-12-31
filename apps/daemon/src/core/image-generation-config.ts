@@ -1,6 +1,6 @@
 // BAZILION_IMAGE_MODEL selects image generation: off, or one image model through one account.
 
-import { type GufoServer, gufoModelOf, gufoServer, MULTI_GUFO } from './multi-gufo.ts'
+import { LLAMA_SWAP, type SwapServer, swapModelOf, swapServer } from './llama-swap.ts'
 import { parseModelString } from './providers.ts'
 
 /** Every way to generate images: a model, the provider whose account it runs on, who pays. */
@@ -62,12 +62,12 @@ export type ImageRoute =
       ready: true
       /** The selected choice, e.g. `openai:gpt-image-2`. */
       model: string
-      provider: 'openai-codex' | 'openai' | 'openrouter' | typeof MULTI_GUFO
+      provider: 'openai-codex' | 'openai' | 'openrouter' | typeof LLAMA_SWAP
       modelId: string
       /** OpenAI or OpenRouter key; the ChatGPT login token is fetched per request. */
       apiKey?: string
-      /** A multi-gufo model's server. */
-      server?: GufoServer
+      /** A llama-swap model's server. */
+      server?: SwapServer
     }
   | { ready: false; reason: string }
 
@@ -78,10 +78,10 @@ export function imageRoute(
   model = env.BAZILION_IMAGE_MODEL || 'off',
 ): ImageRoute {
   if (model === 'off') return { ready: false, reason: 'Image generation is off.' }
-  // A model of the multi-gufo server (BAZ-148): whether it lists it is known when it draws.
-  const gufo = gufoModelOf(model)
-  if (gufo)
-    return { ready: true, model, provider: MULTI_GUFO, modelId: gufo, server: gufoServer(env) }
+  // A model of the llama-swap server (BAZ-148): whether it lists it is known when it draws.
+  const named = swapModelOf(model)
+  if (named)
+    return { ready: true, model, provider: LLAMA_SWAP, modelId: named, server: swapServer(env) }
   const route = IMAGE_ROUTES.find(({ id }) => id === model)
   if (!route) return { ready: false, reason: `Unknown image model "${model}".` }
   const { modelId } = parseModelString(model)

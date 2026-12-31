@@ -2,8 +2,8 @@
 // (before the turn), dictation in the web chat, and the `transcribe` tool. Off, or one
 // speech-to-text model through one account.
 
+import type { LLAMA_SWAP, SwapServer } from './llama-swap.ts'
 import { chosenRoute, type MediaRouteDef, mediaRouteNeeds } from './media-routes.ts'
-import type { GufoServer, MULTI_GUFO } from './multi-gufo.ts'
 
 const MB = 1000 * 1000
 
@@ -77,13 +77,13 @@ export type TranscriptionRoute =
       ready: true
       model: string
       label: string
-      provider: TranscriptionRouteDef['provider'] | typeof MULTI_GUFO
+      provider: TranscriptionRouteDef['provider'] | typeof LLAMA_SWAP
       /** The largest file the provider takes, when it says. */
       maxBytes?: number
       modelId: string
       apiKey: string
-      /** A multi-gufo model's server. */
-      server?: GufoServer
+      /** A llama-swap model's server. */
+      server?: SwapServer
     }
   | { ready: false; reason: string }
 
