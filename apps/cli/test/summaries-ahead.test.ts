@@ -20,7 +20,7 @@ import {
 } from './fixtures/mock-lmstudio.ts'
 import { holding, reading } from './fixtures/turns.ts'
 import { extractAgentId } from './helpers.ts'
-import { startTestServer, type TestServer } from './server-fixture.ts'
+import { restartTestServer, startTestServer, type TestServer } from './server-fixture.ts'
 
 let server: TestServer
 let provider: MockLlm
@@ -30,16 +30,18 @@ let made = 0
 /** About 10,000 tokens as Pi counts them: more than a compaction keeps of the stand-in's window. */
 const LONG = (letter: string) => letter.repeat(40_000)
 
+const serverEnv = () => ({
+  LMSTUDIO_URL: provider.url,
+  BAZILION_BASH_SANDBOX: 'off',
+  BAZILION_SCHEDULER: 'off',
+  BAZILION_BROWSER_ENABLED: 'false',
+})
+
 beforeAll(async () => {
   // The numbers below are for this window: Pi compacts a turn past three quarters of it.
   expect(FIXTURE_WINDOW).toBe(32_768)
   provider = await startLmStudioMock()
-  server = await startTestServer({
-    LMSTUDIO_URL: provider.url,
-    BAZILION_BASH_SANDBOX: 'off',
-    BAZILION_SCHEDULER: 'off',
-    BAZILION_BROWSER_ENABLED: 'false',
-  })
+  server = await startTestServer(serverEnv())
   const template = await server.cli([
     'agent-template',
     'create',
@@ -337,4 +339,49 @@ test('switched off, a conversation is summarized only when a turn gets to the en
     const on = await server.cli(['config', 'set', 'BAZILION_SUMMARIES_AHEAD', 'true'])
     expect(on.exitCode, on.stderr).toBe(0)
   }
+})
+
+test('a stop of Bazilion gives up a summary being made: nothing of it is kept, and the next start holds the Agent for nothing', async () => {
+  const bodies: string[] = []
+  const first = holding(reply('never written'), bodies)
+  provider.push([
+    answering(saying('Noted, the harbour.', 12_000), bodies).handler,
+    answering(saying('Noted, the ferry.', 23_000), bodies).handler,
+    first.handler,
+  ])
+  await turn(`The harbour: ${LONG('x')}`)
+  await turn(`The ferry: ${LONG('y')}`)
+  await first.came
+  expect(await queue()).toMatchObject({ turnActive: true, summarizing: true })
+
+  // Stopped as a restart stops it: the daemon does not wait for the summary, and ends.
+  await server.stop({ keepHome: true, signal: 'SIGTERM' })
+  server = await restartTestServer(server, serverEnv())
+
+  // No turn was cut, so none goes on: the Agent is free, and the conversation is as it was.
+  const idle = await queue()
+  expect(idle).toMatchObject({ turnActive: false, paused: false, items: [] })
+  expect(idle.summarizing).toBeUndefined()
+  const kept = await conversation()
+  expect(kept.compactions).toEqual([])
+  expect(kept.messages.map((message) => message.role)).toEqual([
+    'user',
+    'assistant',
+    'user',
+    'assistant',
+  ])
+  expect(provider.callCount()).toBe(3)
+
+  // Nothing asks for it again by itself; the conversation's next turn does, when it ends.
+  const second = answering(saying('A harbour was described.', 9_000), bodies)
+  provider.push([answering(saying('Every hour.', 23_500), bodies).handler, second.handler])
+  const frames = await turn('And the timetable?')
+  expect(JSON.stringify(frames)).toContain('Every hour.')
+  expect(bodies[3]).toContain('xxxxxxxxxxxxxxxx')
+  await second.came
+  const now = await summarized()
+  expect(now.compactions).toHaveLength(1)
+  expect(now.compactions[0]?.summary).toContain('A harbour was described.')
+  await free()
+  expect(provider.callCount()).toBe(5)
 })
