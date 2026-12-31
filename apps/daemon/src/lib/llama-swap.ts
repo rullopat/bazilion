@@ -5,6 +5,7 @@
 
 import { Agent } from 'undici'
 import {
+  answeredByReady,
   findListed,
   type MediaKind,
   type SortedModel,
@@ -101,9 +102,9 @@ export async function swapLoaded(
 /**
  * Whether llama-swap would answer a request for `name` with a model it has loaded and ready, so
  * that the request loads nothing and puts nothing away: the model the name is, by its id or an
- * alias, or, for a selector, one of the chat models it stands for, since the server prefers one
- * that is loaded. Its listing states a model's window loaded or not, so nothing else says this.
- * False when the server does not say: nothing is loaded on a guess.
+ * alias, or the one a selector's strategy takes (`answeredByReady`). Its listing states a
+ * model's window loaded or not, so nothing else says this. False when the server does not say:
+ * nothing is loaded on a guess.
  */
 export async function answersLoaded(
   name: string,
@@ -118,8 +119,7 @@ export async function answersLoaded(
   if (!listed || !ready) return false
   const model = findListed(listed, name)
   // A name the server does not list is asked for as it is.
-  const ids = model?.selector ? (model.oneOf ?? []) : [model?.id ?? name]
-  return ids.some((id) => ready.has(id))
+  return model ? answeredByReady(model, ready) : ready.has(name)
 }
 
 /** How often a job is asked about: a look costs the server nothing. */

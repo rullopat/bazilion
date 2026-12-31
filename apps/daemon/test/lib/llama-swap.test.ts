@@ -329,19 +329,31 @@ test('a request loads nothing only when llama-swap says a model the name stands 
   expect(await answersLoaded('qwen4-35b-1m', env)).toBe(false)
   expect(await answersLoaded('chat-1m', env)).toBe(false)
 
-  // A selector is answered by one of its models that is loaded, before one it would load.
+  // A selector is answered by the model its strategy takes: `fit` and `warm` take one that is
+  // loaded before one they would load, `pin` always the first.
   swap.selectors = [
     selector('at-least-small', ['chat', 'qwen4-35b-1m']),
     selector('at-least-large', ['qwen4-35b-1m']),
+    selector('warm', ['qwen4-35b-1m', 'chat'], {}, 'warm'),
+    selector('first', ['qwen4-35b-1m', 'chat'], {}, 'pin'),
+    // By how busy each is, which nothing here says, and a strategy Bazilion does not know.
+    selector('by-load', ['chat', 'qwen4-35b-1m'], {}, 'spillover'),
+    selector('newer', ['chat'], {}, 'a-later-strategy'),
     // Not of chat models alone: nothing says which model would answer.
     selector('with-embedder', ['chat', 'embed']),
   ]
   expect(await answersLoaded('at-least-small', env)).toBe(true)
   expect(await answersLoaded('at-least-large', env)).toBe(false)
+  expect(await answersLoaded('warm', env)).toBe(true)
+  expect(await answersLoaded('first', env)).toBe(false)
+  expect(await answersLoaded('by-load', env)).toBe(false)
+  expect(await answersLoaded('newer', env)).toBe(false)
   expect(await answersLoaded('with-embedder', env)).toBe(false)
   swap.running = ['qwen4-35b-1m']
   expect(await answersLoaded('at-least-small', env)).toBe(true)
   expect(await answersLoaded('at-least-large', env)).toBe(true)
+  expect(await answersLoaded('first', env)).toBe(true)
+  expect(await answersLoaded('by-load', env)).toBe(false)
   expect(await answersLoaded('chat', env)).toBe(false)
 
   // A name the server does not list is asked for as it is.
@@ -469,6 +481,7 @@ test('a selector is a chat model: as small as its smallest model, with what all 
     name: 'Small or larger',
     description: 'A small model, or a larger one that is loaded.',
     oneOf: ['small', 'middle', 'large'],
+    strategy: 'fit',
     window: 32_768,
     images: false,
     reasoning: { levels: ['low', 'high'], standard: 'high', each: true },
@@ -562,6 +575,7 @@ test('a selector says only what every model behind it says', () => {
     also: [],
     voices: [],
     oneOf: ['small', 'silent'],
+    strategy: 'fit',
     reasoning: { levels: [], each: true },
   })
   expect(sortedAs(body, 'with-no-window')).toMatchObject({
