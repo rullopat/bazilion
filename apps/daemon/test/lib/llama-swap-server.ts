@@ -75,12 +75,13 @@ export const selector = (
   id: string,
   targets: string[],
   said: { name?: string; description?: string } = {},
+  strategy = 'fit',
 ) => ({
   id,
   object: 'model',
   owned_by: 'llama-swap',
   ...said,
-  meta: { llamaswap: { type: 'selector', strategy: 'fit', targets, no_evict: false } },
+  meta: { llamaswap: { type: 'selector', strategy, targets, no_evict: false } },
   status: { value: 'unloaded' },
 })
 

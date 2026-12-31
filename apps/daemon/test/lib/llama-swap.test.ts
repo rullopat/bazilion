@@ -18,7 +18,7 @@ import {
 import { audioRoute, speechRoute, videoRoute } from '../../src/core/media-routes.ts'
 import { transcriptionRoute } from '../../src/core/transcription-config.ts'
 import { requestImages } from '../../src/lib/image-generation.ts'
-import { loadingNote } from '../../src/lib/llama-swap.ts'
+import { answersLoaded, loadingNote } from '../../src/lib/llama-swap.ts'
 import { generateAudio } from '../../src/lib/media/audio.ts'
 import { listVoices, synthesize } from '../../src/lib/media/speech.ts'
 import { checkVideoRequest, generateVideo } from '../../src/lib/media/video.ts'
@@ -320,6 +320,57 @@ test('a tool says the model is loading first only when llama-swap says it is not
   expect(await loadingNote('elevenlabs:eleven_v4', env)).toBeNull()
 })
 
+test('a request loads nothing only when llama-swap says a model the name stands for is loaded', async () => {
+  // The listing states every model's window, loaded or not: which run is what `/running` says.
+  swap.running = ['qwen4-35b']
+  expect(await answersLoaded('qwen4-35b', env)).toBe(true)
+  // By an alias too: llama-swap names running models by their ids.
+  expect(await answersLoaded('chat', env)).toBe(true)
+  expect(await answersLoaded('qwen4-35b-1m', env)).toBe(false)
+  expect(await answersLoaded('chat-1m', env)).toBe(false)
+
+  // A selector is answered by the model its strategy takes: `fit` and `warm` take one that is
+  // loaded before one they would load, `pin` always the first.
+  swap.selectors = [
+    selector('at-least-small', ['chat', 'qwen4-35b-1m']),
+    selector('at-least-large', ['qwen4-35b-1m']),
+    selector('warm', ['qwen4-35b-1m', 'chat'], {}, 'warm'),
+    selector('first', ['qwen4-35b-1m', 'chat'], {}, 'pin'),
+    // By how busy each is, which nothing here says, and a strategy Bazilion does not know.
+    selector('by-load', ['chat', 'qwen4-35b-1m'], {}, 'spillover'),
+    selector('newer', ['chat'], {}, 'a-later-strategy'),
+    // Not of chat models alone: nothing says which model would answer.
+    selector('with-embedder', ['chat', 'embed']),
+  ]
+  expect(await answersLoaded('at-least-small', env)).toBe(true)
+  expect(await answersLoaded('at-least-large', env)).toBe(false)
+  expect(await answersLoaded('warm', env)).toBe(true)
+  expect(await answersLoaded('first', env)).toBe(false)
+  expect(await answersLoaded('by-load', env)).toBe(false)
+  expect(await answersLoaded('newer', env)).toBe(false)
+  expect(await answersLoaded('with-embedder', env)).toBe(false)
+  swap.running = ['qwen4-35b-1m']
+  expect(await answersLoaded('at-least-small', env)).toBe(true)
+  expect(await answersLoaded('at-least-large', env)).toBe(true)
+  expect(await answersLoaded('first', env)).toBe(true)
+  expect(await answersLoaded('by-load', env)).toBe(false)
+  expect(await answersLoaded('chat', env)).toBe(false)
+
+  // A name the server does not list is asked for as it is.
+  swap.running = ['a-model-of-its-own']
+  expect(await answersLoaded('a-model-of-its-own', env)).toBe(true)
+  expect(await answersLoaded('another', env)).toBe(false)
+
+  // A server that does not say which models run, or does not answer: nothing is loaded on a guess.
+  swap.running = null
+  expect(await answersLoaded('qwen4-35b', env)).toBe(false)
+  expect(await answersLoaded('qwen4-35b', { LLAMA_SWAP_URL: 'http://127.0.0.1:9/v1' })).toBe(false)
+  const gone = new AbortController()
+  gone.abort()
+  swap.running = ['qwen4-35b']
+  expect(await answersLoaded('qwen4-35b', env, { signal: gone.signal })).toBe(false)
+})
+
 test('a default reasoning is one of the levels the model has, or it is not known', () => {
   const said = (supported_efforts: unknown, reasoning_default?: unknown) =>
     listedReasoning({
@@ -430,6 +481,7 @@ test('a selector is a chat model: as small as its smallest model, with what all 
     name: 'Small or larger',
     description: 'A small model, or a larger one that is loaded.',
     oneOf: ['small', 'middle', 'large'],
+    strategy: 'fit',
     window: 32_768,
     images: false,
     reasoning: { levels: ['low', 'high'], standard: 'high', each: true },
@@ -523,6 +575,7 @@ test('a selector says only what every model behind it says', () => {
     also: [],
     voices: [],
     oneOf: ['small', 'silent'],
+    strategy: 'fit',
     reasoning: { levels: [], each: true },
   })
   expect(sortedAs(body, 'with-no-window')).toMatchObject({

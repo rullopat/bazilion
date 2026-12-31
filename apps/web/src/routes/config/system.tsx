@@ -8,14 +8,17 @@ import type {
 } from '@bazilion/api-types'
 import { createFileRoute, useRouter } from '@tanstack/react-router'
 import { createServerFn } from '@tanstack/react-start'
-import { Archive, HeartPulse, type LucideIcon, ScanSearch, Tag } from 'lucide-react'
+import { Archive, HeartPulse, ListCollapse, type LucideIcon, ScanSearch, Tag } from 'lucide-react'
 import { useState } from 'react'
 import { ConfigDetail, ConfigPage } from '../../components/ConfigPage'
 import {
   BackupCard,
+  CONVERSATIONS_CARD,
+  ConversationsCard,
   DeveloperCard,
   HealthCard,
   SCHEDULE,
+  summarizesAhead,
   VersionCard,
 } from '../../components/setup/SystemCards'
 import { IconTile, OpenList, OpenRow } from '../../components/ui/parts'
@@ -26,7 +29,7 @@ import { DEVELOPER_CARD, recordsRequests } from '../../lib/model-requests'
 import { useUpdateStatus } from '../../lib/update'
 import { useHydrated } from '../../lib/use-resource'
 
-const PARTS = ['version', 'health', 'backup', 'developer'] as const
+const PARTS = ['version', 'health', 'backup', 'conversations', 'developer'] as const
 type Part = (typeof PARTS)[number]
 
 const isPart = (value: unknown): value is Part => (PARTS as readonly unknown[]).includes(value)
@@ -49,6 +52,8 @@ const fetchSystem = createServerFn({ method: 'GET' }).handler(async () => {
     backup,
     // The schedule's settings, with the other settings of the installation itself.
     backupSettings: system.find((card) => card.id === 'backup') ?? null,
+    // When a long conversation is summarized (BAZ-163).
+    conversationSettings: system.find((card) => card.id === CONVERSATIONS_CARD) ?? null,
     // Recording the requests sent to the model (BAZ-120).
     developerSettings: system.find((card) => card.id === DEVELOPER_CARD) ?? null,
   }
@@ -73,10 +78,11 @@ interface Line {
 function useLines(data: Awaited<ReturnType<typeof fetchSystem>>): Record<Part, Line> {
   const update = useUpdateStatus(data.update)
   const hydrated = useHydrated()
-  const { ok, problems, backup, developerSettings } = data
+  const { ok, problems, backup, conversationSettings, developerSettings } = data
   const latest = update?.latest ?? null
   const available = Boolean(update?.available && latest)
   const recording = developerSettings ? recordsRequests([developerSettings]) : false
+  const ahead = conversationSettings ? summarizesAhead(conversationSettings) : true
   const [last] = backup?.archives ?? []
   return {
     version: {
@@ -113,6 +119,16 @@ function useLines(data: Awaited<ReturnType<typeof fetchSystem>>): Record<Part, L
           ? { label: SCHEDULE[backup.schedule], tone: 'success' }
           : { label: 'By hand', tone: 'neutral' },
     },
+    conversations: {
+      title: 'Long conversations',
+      icon: ListCollapse,
+      text: ahead
+        ? 'Summarized between turns, before the window fills.'
+        : 'Summarized when a turn fills the model’s window.',
+      status: ahead
+        ? { label: 'Ahead of time', tone: 'success' }
+        : { label: 'When full', tone: 'neutral' },
+    },
     developer: {
       title: 'Developer tools',
       icon: ScanSearch,
@@ -131,7 +147,7 @@ function SystemPage() {
   const lines = useLines(data)
   // A saved schedule starts again from what is stored now.
   const [saves, setSaves] = useState(0)
-  const { developerSettings } = data
+  const { conversationSettings, developerSettings } = data
 
   if (!open) {
     return (
@@ -180,6 +196,12 @@ function SystemPage() {
           }}
           // The list says when a scheduled backup failed, and no longer when one worked.
           onWritten={() => void router.invalidate()}
+        />
+      )}
+      {open === 'conversations' && conversationSettings && (
+        <ConversationsCard
+          settings={conversationSettings}
+          onSaved={() => router.invalidate({ sync: true })}
         />
       )}
       {open === 'developer' && developerSettings && (

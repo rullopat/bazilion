@@ -71,6 +71,7 @@ helpers (pidfile, schema), and CLI tests reach into the daemon for setup.
 | Background jobs; pictures, videos and sounds being made | `agents/<id>/jobs/`, `agents/<id>/media/` | The daemon, so that a restart can still tell the Agent how they ended |
 | Saved results | `results/<id>`, recorded in `agent_results` | `deliver_file`, `canvas`, `image_generate`, video, sound and speech |
 | Messages, triggers, queue, policy, tokens, sessions | SQLite | The daemon |
+| The turns that run, and what Agents asked you | `running_turns`, `waiting_asks` | The daemon, so that a start goes on with a turn a stop cut short and what waits for you is still there |
 | Credentials | `secrets` (encrypted) | `/config`, `bazilion config set`, ChatGPT sign-in |
 | Browser profiles | `browsers/<agent-id>/` | The browser; left out of backups |
 
@@ -146,6 +147,13 @@ starts a worker, hands it the turn on stdin and streams its NDJSON frames back. 
 database handle; messaging, results, questions, search, image generation, browser and MCP calls go
 back to the daemon over Node IPC. Cancelling is keyed by Agent id. Details:
 [agent engine](agent-engine.md).
+
+A turn belongs to the daemon, not to the client that started it. Any number of readers follow it
+while it runs (`GET /api/agents/:id/turn`: another page, a phone, `bazilion agent watch`), and a
+message can be told to it (`POST /api/agents/:id/tell`), which the Agent reads after the step it
+is at. A turn that a stop of the daemon cut short is written down, and the next start goes on
+with it; what an Agent asked you waits as long as it takes, a restart included. A long
+conversation's summary is made ahead of time, in the daemon, between two turns.
 
 Provider tests, web search and image generation run in the daemon, which keeps their
 credentials. The ChatGPT refresh token never leaves the daemon; a worker asks for a fresh access

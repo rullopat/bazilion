@@ -38,7 +38,6 @@ test('a secret request asks in a masked field, says where it goes, and can be de
         agentId: 'agent-1',
         conversationId: 'c1',
         createdAt: 0,
-        expiresAt: null,
         question: {
           secret: { name: 'SENTRY_TOKEN', reason: 'Read the errors', hosts: ['sentry.io'] },
         },

@@ -35,6 +35,7 @@ import {
 import { acceptChromeExtension } from './lib/browser/extension-link.ts'
 import { prepareBrowser } from './lib/browser/install.ts'
 import { closeCtxForShutdown, getCtx, IncompatibleBootstrapIdentityError } from './lib/ctx.ts'
+import { holdCutTurns } from './lib/cut-turns.ts'
 import { claimDaemonPidFile } from './lib/daemon-liveness.ts'
 import { stopDaemonWork } from './lib/daemon-stop.ts'
 import { recoverJobs } from './lib/jobs.ts'
@@ -46,6 +47,7 @@ import { onAskedToStop } from './lib/process-tree.ts'
 import { startPushNotifier } from './lib/push/notifier.ts'
 import { startScheduledBackups } from './lib/scheduled-backup.ts'
 import { startScheduler } from './lib/scheduler.ts'
+import { startSummariesAhead } from './lib/summaries-ahead.ts'
 import { isTelegramBotRunning, maybeStartTelegramBot, stopTelegramBot } from './lib/telegram/bot.ts'
 import { startUpdates, stopUpdates } from './lib/update.ts'
 import { startUserQueuePump } from './lib/user-queue.ts'
@@ -159,6 +161,10 @@ const server = serve({ fetch: app.fetch, hostname: host, port }, (info) => {
       error instanceof Error ? error.message : error,
     )
   }
+  // The turns the last stop cut short hold their Agents again before anything else starts one,
+  // and go on; what Agents had asked the owner waits for them as before (lib/cut-turns.ts).
+  holdCutTurns()
+  startSummariesAhead()
   if (process.env.BAZILION_SCHEDULER !== 'off') startScheduler()
   queuePump = startUserQueuePump()
   notificationPump = startNotifications(db)

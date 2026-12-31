@@ -7,7 +7,6 @@ const item: AgentQuestion = {
   agentId: 'agent',
   conversationId: 'conversation',
   createdAt: Date.now(),
-  expiresAt: Date.now() + 60_000,
   question: {
     questions: [
       {
@@ -68,21 +67,41 @@ test('Other and Skip are explicit; EOF does not submit either', async () => {
     }),
   ).toBeNull()
 })
-test('expiry aborts the one outstanding readline request and never becomes an answer', async () => {
+test('a card answered elsewhere ends the one outstanding readline request, and that is no answer', async () => {
   vi.useFakeTimers()
   const prompt = {
     write: vi.fn(),
     question: vi.fn(
       (_text: string, signal: AbortSignal) =>
         new Promise<string>((_resolve, reject) =>
-          signal.addEventListener('abort', () => reject(new Error('expired')), { once: true }),
+          signal.addEventListener('abort', () => reject(new Error('aborted')), { once: true }),
         ),
     ),
   }
-  const result = promptForQuestion({ ...item, expiresAt: Date.now() + 100 }, prompt)
-  await vi.advanceTimersByTimeAsync(100)
-  expect(await result).toBeNull()
+  // The card waits at the first look, and no longer at the second.
+  const stillOpen = vi.fn().mockResolvedValueOnce(true).mockResolvedValue(false)
+  const result = promptForQuestion(item, prompt, stillOpen)
+  await vi.advanceTimersByTimeAsync(2_000)
   expect(prompt.question).toHaveBeenCalledOnce()
+  await vi.advanceTimersByTimeAsync(2_000)
+  expect(await result).toBeNull()
+  expect(stillOpen).toHaveBeenCalledTimes(2)
+  expect(prompt.write.mock.calls.flat().join('\n')).toContain('no longer waits')
+  expect(vi.getTimerCount()).toBe(0)
+})
+
+test('a card waits for its answer however long that takes', async () => {
+  vi.useFakeTimers()
+  let answer: (value: string) => void = () => {}
+  const prompt = {
+    write: vi.fn(),
+    question: vi.fn(() => new Promise<string>((resolve) => (answer = resolve))),
+  }
+  const result = promptForQuestion(item, prompt, async () => true)
+  // Longer than a card used to wait before it was given up.
+  await vi.advanceTimersByTimeAsync(6 * 60 * 60_000)
+  answer('1')
+  expect(await result).toEqual({ kind: 'answers', answers: [{ kind: 'choice', index: 0 }] })
   expect(vi.getTimerCount()).toBe(0)
 })
 
@@ -114,7 +133,6 @@ test('a card of several questions is asked one by one; several choices take seve
 test('an action is shown with the command that answers it, and nothing is asked', async () => {
   const action: AgentQuestion = {
     ...item,
-    expiresAt: null,
     question: { action: { reason: 'Sign in', instructions: 'Open the shop and log in.' } },
   }
   const question = vi.fn()

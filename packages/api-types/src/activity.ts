@@ -16,6 +16,8 @@ export interface AgentActivity {
   working: boolean
   /** The running turn's latest tool call; null while idle or before the first call. */
   step: ActivityStep | null
+  /** What it works on is a summary of its conversation made ahead of time, not a turn. */
+  summarizing: boolean
   /** Questions (`ask_user`) waiting for the operator. */
   questions: number
   /** Shell commands waiting for approval. */

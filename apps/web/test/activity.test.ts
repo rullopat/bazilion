@@ -14,6 +14,7 @@ const idle: AgentActivity = {
   teamId: 'launch',
   working: false,
   step: null,
+  summarizing: false,
   questions: 0,
   approvals: 0,
   queuePaused: false,
@@ -50,6 +51,18 @@ test("an Agent's line says what needs the operator first, then the work, then wh
   ).toBe('Working: messaging Pixel')
   expect(agentState({ ...idle, working: true }, undefined).text).toBe('Working')
   expect(agentState({ ...idle, queuePaused: true }, undefined).kind).toBe('paused')
+})
+
+test('an Agent whose conversation is being summarized ahead of time is at work on that', () => {
+  // No turn runs, so there is no step to name: the line says what holds the Agent.
+  expect(agentState({ ...idle, working: true, summarizing: true }, undefined)).toEqual({
+    kind: 'working',
+    text: 'Working: summarizing the conversation',
+  })
+  // What waits for the owner still comes first.
+  expect(
+    agentState({ ...idle, working: true, summarizing: true, questions: 1 }, undefined).kind,
+  ).toBe('needs')
 })
 
 test('what is new is measured against what the operator last saw', () => {

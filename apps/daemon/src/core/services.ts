@@ -7,7 +7,7 @@
 // The registry is the single source of truth for the Setup pages, for `bazilion config` and for
 // the field-write endpoints.
 
-import { RECORD_REQUESTS_SETTING } from '@bazilion/api-types'
+import { RECORD_REQUESTS_SETTING, SUMMARIES_AHEAD_SETTING } from '@bazilion/api-types'
 import { IMAGE_ROUTES } from './image-generation-config.ts'
 import { LLAMA_SWAP } from './llama-swap.ts'
 import { AUDIO_ROUTES, SPEECH_ROUTES, VIDEO_ROUTES } from './media-routes.ts'
@@ -860,6 +860,24 @@ export const SERVICES: ServiceDef[] = [
         description:
           'Each request a turn sends the model is kept with its conversation, to read under Requests: its tools, system prompt, messages and settings, and where it starts differently from the request before. Credentials Bazilion knows are left out. It takes about as much room again as the conversations.',
         input: yesNo(false),
+      },
+    ],
+  },
+  // Long conversations, a card of the System page: a summary made between two turns, before one
+  // has to stop in the middle of its work for it (lib/summaries-ahead.ts, BAZ-163).
+  {
+    id: 'conversations',
+    displayName: 'Long conversations',
+    category: 'system',
+    hint: 'When a conversation that fills its model’s window is summarized.',
+    fields: [
+      {
+        envVar: SUMMARIES_AHEAD_SETTING,
+        kind: 'config',
+        label: 'Summarize ahead of time',
+        description:
+          'A conversation that nears its model’s window is summarized, and goes on from the summary. On: the summary is made right after a turn, once the next one is likely to get there; the Agent is at work on it meanwhile, a message sent then waits for it, and Stop ends it. A model of your own server is asked only while nothing else works on that server and it is still loaded. Off: it is made when a turn gets there, and that turn waits meanwhile.',
+        input: yesNo(true),
       },
     ],
   },

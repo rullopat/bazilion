@@ -154,10 +154,17 @@ export interface CommandRisk {
   span: { start: number; end: number }
 }
 
+/**
+ * `expired` is in conversations from before 0.104.0, when an approval stopped waiting after five
+ * minutes: one waits now until it is answered or its turn is stopped.
+ */
 export type CommandApprovalStatus =
   'pending' | 'allowed' | 'denied' | 'auto_denied' | 'expired' | 'cancelled'
 
-/** Ephemeral, turn-scoped shell approval state. It is never a Team Policy approval. */
+/**
+ * A command or a tool that waits for the owner, as long as it takes, and what they decided. It is
+ * never a Team Policy approval.
+ */
 export interface CommandApproval {
   id: string
   turnId: string
@@ -173,6 +180,11 @@ export interface CommandApproval {
   tool?: string
   /** That MCP tool: its server and its name there, which Always sets to ask no more. */
   mcpTool?: { serverId: string; name: string }
+  /**
+   * A digest of the whole call of that tool. `command` shows a long call's start only, and what
+   * is allowed is the call that was asked about, to its last character.
+   */
+  call?: string
   status: CommandApprovalStatus
   /** Allowed with Always: the MCP tool asks no more, for every Agent (Setup → Accounts and apps). */
   always?: boolean
@@ -187,8 +199,6 @@ export interface CommandApproval {
   suggestedRule?: string
   /** When the Agent asked, epoch milliseconds. */
   createdAt: number
-  /** Epoch milliseconds. */
-  expiresAt: number
 }
 
 /** The review model's answer: allowed, refused, or passed on to the owner. */
@@ -213,7 +223,24 @@ export interface ListCommandRulesResponse {
 
 export type SessionEvent =
   | { type: 'agent_question'; question: AgentQuestion }
-  | { type: 'user_message'; text: string }
+  | {
+      type: 'user_message'
+      text: string
+      /** The id of the message told to the working Agent (BAZ-159), which it now has. */
+      told?: string
+      /**
+       * The message as the conversation shows it, for a reader that did not send it (BAZ-160):
+       * without the notes meant for the Agent, with its files, and its pictures by where the
+       * daemon serves them.
+       */
+      message?: ProviderMessage
+    }
+  /**
+   * A message of the owner's for the work in progress (BAZ-159): the Agent reads it once the
+   * step it is at is done, and a `user_message` with this id says so. One the turn ends before
+   * is a follow-up. Its pictures have their type alone: they are nowhere to be read yet.
+   */
+  | { type: 'told'; id: string; message: ProviderMessage }
   | { type: 'assistant_delta'; delta: string }
   | {
       type: 'assistant_message'
@@ -296,5 +323,10 @@ export type ChatFrame =
       earlier?: EarlierPart[]
       compactions?: CompactionMark[]
       context?: ContextUse
+      /**
+       * The turn had been told to stop when it said this: by the owner, or by Bazilion stopping.
+       * Without it the turn ran to its end, whatever stops it a moment later.
+       */
+      stopped?: true
     }
   | { kind: 'fatal'; error: string }

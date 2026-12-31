@@ -1,7 +1,7 @@
 import { once } from 'node:events'
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import type { ChatFrame } from '@bazilion/api-types'
-import { afterAll, beforeAll, expect, test } from 'vitest'
+import type { ChatFrame, SessionMessagesResponse, UserQueueListResponse } from '@bazilion/api-types'
+import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 import { type MockLlm, startLmStudioMock } from './fixtures/mock-lmstudio.ts'
 import { extractAgentId } from './helpers.ts'
 import { restartTestServer, startTestServer, type TestServer } from './server-fixture.ts'
@@ -50,7 +50,7 @@ async function apiTurn(message: string): Promise<ChatFrame[]> {
     .map((line) => JSON.parse(line) as ChatFrame)
 }
 
-test('daemon shutdown settles an active real worker before DB close and permits a fresh turn after restart', async () => {
+test('daemon shutdown settles an active real worker before DB close; its turn goes on after the restart, and a fresh one follows', async () => {
   let entered!: () => void
   const requested = new Promise<void>((resolve) => {
     entered = resolve
@@ -69,7 +69,34 @@ test('daemon shutdown settles an active real worker before DB close and permits 
   await requested
   await server.stop({ keepHome: true, signal: 'SIGTERM' })
   await turn
+  // The turn the stop cut short goes on by itself at the next start (BAZ-162).
+  provider.push([
+    {
+      choices: [
+        {
+          message: { role: 'assistant', content: 'went on after the restart' },
+          finish_reason: 'stop',
+        },
+      ],
+    },
+  ])
   server = await restartTestServer(server, serverEnv(provider))
+  const auth = { authorization: `Bearer ${server.token}`, origin: server.url }
+  await vi.waitFor(
+    async () => {
+      const queue = await fetch(`${server.url}/api/agents/${agentId}/queue`, { headers: auth })
+      expect(((await queue.json()) as UserQueueListResponse).turnActive).toBe(false)
+    },
+    { timeout: 20_000, interval: 50 },
+  )
+  const saved = await fetch(`${server.url}/api/agents/${agentId}/sessions/messages`, {
+    headers: auth,
+  })
+  expect(((await saved.json()) as SessionMessagesResponse).messages.at(-1)).toMatchObject({
+    role: 'assistant',
+    content: 'went on after the restart',
+  })
+
   provider.push([
     {
       choices: [

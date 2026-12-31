@@ -395,6 +395,39 @@ CREATE TABLE user_queue_attachments (
   PRIMARY KEY (item_id, ordinal)
 );
 
+-- Turns that last (BAZ-161, BAZ-162).
+-- The turns that run now. A start finds here the ones a stop of the daemon cut short, and goes on
+-- with them. `request_json` is what the turn that goes on needs to know of the first: what
+-- started it, whether the owner may be asked, the work that ends with it (a follow-up, a
+-- schedule's run). `resumed` marks a turn that already goes on with a cut one, and `progressed`
+-- that it has made a step since: cut again without one, it is not taken up a second time.
+-- `steps_json` names the tool calls that run now, each by a digest of what it is, and `cut_json`
+-- those that ran when a stop cut the turn before: a call that runs at two cuts may be what stops
+-- the daemon, so the turn is not taken up again either.
+CREATE TABLE running_turns (
+  id TEXT PRIMARY KEY,
+  agent_id TEXT NOT NULL REFERENCES agents(id) ON DELETE CASCADE,
+  conversation_id TEXT NOT NULL,
+  request_json TEXT NOT NULL,
+  resumed INTEGER NOT NULL DEFAULT 0 CHECK (resumed IN (0, 1)),
+  progressed INTEGER NOT NULL DEFAULT 0 CHECK (progressed IN (0, 1)),
+  steps_json TEXT NOT NULL DEFAULT '[]',
+  cut_json TEXT NOT NULL DEFAULT '[]',
+  started_at INTEGER NOT NULL
+);
+CREATE INDEX running_turns_agent ON running_turns(agent_id);
+-- What an Agent asked the owner and still waits for: a command or a tool to allow, a question,
+-- something to do, a secret to give. It waits as long as it takes, a restart included, and an
+-- answered one is in the conversation. `ask_json` is the card as it is shown.
+CREATE TABLE waiting_asks (
+  id TEXT PRIMARY KEY,
+  kind TEXT NOT NULL CHECK (kind IN ('approval','question')),
+  agent_id TEXT NOT NULL REFERENCES agents(id) ON DELETE CASCADE,
+  ask_json TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX waiting_asks_agent ON waiting_asks(agent_id, created_at);
+
 -- Attention acknowledgements, and Telegram notifications of new Attention items
 CREATE TABLE attention_acknowledgements (
   source_kind TEXT NOT NULL,

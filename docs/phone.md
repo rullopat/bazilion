@@ -56,7 +56,7 @@ Bazilion window left in front on a computer you walked away from does count, unt
 locks.
 
 A newer notification of the same Agent's finished turn takes the place of the older one. A
-notification is kept for a device that is off for a day, a question no longer than it waits.
+notification is kept for a day for a device that is off.
 
 ### Devices
 

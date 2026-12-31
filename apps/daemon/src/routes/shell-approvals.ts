@@ -10,7 +10,7 @@ import { getCtx } from '../lib/ctx.ts'
 import { stopAsking } from '../lib/mcp/settings.ts'
 import { jsonBody, newRouter, routeAgentRef } from './http.ts'
 
-/** Ephemeral shell-command and MCP tool approvals. */
+/** The commands and tools that wait to be allowed: kept in the home until answered (BAZ-161). */
 export const shellApprovalsRouter = newRouter()
 
 /** Those waiting: of one Agent (id, prefix or name), or of every Agent. */

@@ -112,6 +112,23 @@ function captureAuthFile(
   return true
 }
 
+/**
+ * Work in progress belongs to the daemon that runs it, not to a backup: the turns that ran when
+ * it was taken, and what Agents had asked the owner then, are left out. A home restored from it
+ * starts with its Agents free, and goes on with nothing of that day (BAZ-161, BAZ-162); what a
+ * turn had written until then is in its conversation.
+ */
+function leaveRunningWorkOut(file: string): void {
+  const snapshot = new DatabaseSync(file)
+  try {
+    snapshot.exec('DELETE FROM running_turns; DELETE FROM waiting_asks;')
+    // In the file itself, not in a journal beside it: the archive takes the file alone.
+    snapshot.exec('PRAGMA wal_checkpoint(TRUNCATE)')
+  } finally {
+    snapshot.close()
+  }
+}
+
 async function takeSnapshot(db: BazilionDb, holder?: string): Promise<BackupSnapshot> {
   const directory = mkdtempSync(join(tmpdir(), snapshotPrefix(db.home)))
   snapshotDirs.add(directory)
@@ -133,6 +150,7 @@ async function takeSnapshot(db: BazilionDb, holder?: string): Promise<BackupSnap
     for (let again = false; ; again = true) {
       rmSync(database, { force: true })
       await db.backupTo(database)
+      leaveRunningWorkOut(database)
       const snapshot = new DatabaseSync(database, { readOnly: true })
       try {
         const check = snapshot.prepare('PRAGMA integrity_check').get()

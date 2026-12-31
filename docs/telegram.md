@@ -82,9 +82,14 @@ send after it in the same topic wait for it, so they reach the queue in the orde
 download stops when Telegram has sent nothing for half a minute, and the bot says so; one that the
 bot stopping cuts short is taken up again when it starts.
 
-- `/queue` lists waiting messages; `/queue drop <n|all>` removes them.
+- `/queue` lists waiting messages; `/queue drop <n|all>` removes them. A message sent while the
+  Agent works waits there for the turn to end: telling a working Agent at once is done on the
+  web or with `bazilion agent tell`
+  ([follow-up queue](follow-up-queue.md#tell-a-working-agent-now)).
 - `/stop` cancels the running turn and, when messages are waiting, pauses the queue; `/resume`
   continues it.
+- A message whose turn a stop of Bazilion cut short is gone on with when Bazilion has started
+  again, and answered in the topic.
 - `/close` closes the topic, `/rebind <agent>` points it at another Agent, `/unbind` detaches it.
 
 Replies, errors, images and delivered files are mirrored into the topic: a video plays, speech is
@@ -117,7 +122,10 @@ A command (see [coding environments](coding-environments.md#dangerous-command-ap
 half a minute when it waits in a chat on the web or in a terminal. A single simple command also
 has **Always**, which keeps a rule for its beginning (`git push`), and an MCP tool **Always allow
 …**, after which the tool asks no more, for every Agent. Only the paired owner can use them. Once
-it is decided, here, on the web or by timing out, the message says how.
+it is decided, here or on the web, or its turn ends, the message says how. It waits as long as
+it takes. When Bazilion stops meanwhile, the message says that Bazilion was stopped before an
+answer, and the request is posted in the topic again once Bazilion has started, to be answered
+there as before ([questions](questions.md#through-a-restart)).
 
 Topic names follow the Team (`bazilion team topic-format set <team> '<template>'`, or the Team
 tab's Settings): without a template of its own, a topic is the Agent's name in the Default Team

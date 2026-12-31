@@ -18,6 +18,7 @@ import { runningHelperCount } from './helpers.ts'
 import { runningJobCount } from './jobs.ts'
 import { signalLiveChange } from './live-signal.ts'
 import { questionRegistry } from './questions.ts'
+import { summarizing } from './summaries-ahead.ts'
 
 const TARGET_CHARS = 160
 /** The argument that says what a tool call works on, first match wins. */
@@ -132,6 +133,7 @@ export function readActivity(db: BazilionDb, paths: Paths): AgentActivity[] {
       teamId: agent.teamId,
       working,
       step: working ? (steps().get(agent.id) ?? null) : null,
+      summarizing: summarizing(agent.id),
       questions: questions.filter((question) => question.agentId === agent.id).length,
       approvals: approvals.filter((approval) => approval.agentId === agent.id).length,
       queuePaused: queue.isPaused(db, agent.id) && pending > 0,

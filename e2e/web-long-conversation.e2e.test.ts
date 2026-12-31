@@ -16,6 +16,7 @@ import {
   type Rail,
   removeAgent,
   startWeb,
+  withWriter,
 } from './web.ts'
 
 startWeb()
@@ -751,4 +752,57 @@ test('the bar above a conversation keeps every control whole with long names, at
     await instance.api(`/api/agents/${agent.id}`, { method: 'DELETE' }).catch(() => {})
     await instance.api('/api/teams/planning', { method: 'DELETE' }).catch(() => {})
   }
+})
+
+test('a conversation whose next turn would fill the window is summarized right after a turn: the page says so, and what is sent meanwhile waits for it', async () => {
+  // Long enough to be worth a summary: Pi keeps the latest messages as they are, and these
+  // are each more than it keeps.
+  const ledger = 'The ledger has one more line to add to the count. '.repeat(800)
+  await withWriter('Auditor', async ({ session, page, log, say }) => {
+    const divider = log.getByText(/Older messages summarized to make room/)
+    const summarizing = page.getByText('Auditor is working: summarizing the conversation')
+    const stop = page.getByRole('button', { name: 'Stop response' })
+    await say(`Take stock of the first half. ${ledger}`)
+    await pw(log).toContainText('The first half is counted.', { timeout: 20_000 })
+    await pw(log).toHaveAttribute('aria-busy', 'false', { timeout: 20_000 })
+    // A third of the window is used, and the turns are short of the rest: nothing is summarized.
+    await page.waitForTimeout(1500)
+    await pw(divider).toHaveCount(0)
+    await pw(summarizing).toHaveCount(0)
+    await pw(stop).toHaveCount(0)
+
+    await say(`Take stock of the second half. ${ledger}`)
+    await pw(log).toContainText('The second half is counted.', { timeout: 20_000 })
+    // Two thirds are used and a turn took a third: the next one would get to the end. Its
+    // summary is made now, and the Agent is at work on it meanwhile: the page says so and
+    // offers to stop it, while no reply is being written.
+    await pw(summarizing).toBeVisible({ timeout: 20_000 })
+    await pw(stop).toBeVisible()
+    await pw(log).toHaveAttribute('aria-busy', 'false')
+    await pw(divider).toHaveCount(0)
+    // What is sent meanwhile waits behind it, as behind a turn.
+    await page.getByPlaceholder('Message Auditor').fill('And what does the year come to?')
+    await page.getByRole('button', { name: 'Queue follow-up' }).click()
+    const waiting = page.getByRole('region', { name: 'Follow-up queue' })
+    await pw(waiting).toContainText('And what does the year come to?')
+
+    // The summary joins the conversation, which the page shows without being asked, and what
+    // waited is answered from it.
+    await pw(divider).toBeVisible({ timeout: 30_000 })
+    await pw(divider).toContainText('22k tokens')
+    await pw(log).toContainText('The year comes to twelve good months.', { timeout: 30_000 })
+    await pw(log).toHaveAttribute('aria-busy', 'false', { timeout: 20_000 })
+    // What was kept is still there, under the line that stands for the summarized part.
+    await pw(log).toContainText('The second half is counted.')
+    await pw(summarizing).toHaveCount(0)
+    await pw(stop).toHaveCount(0)
+    await pw(divider).toHaveCount(1)
+    // One summary was asked for, and it is in the conversation once.
+    const agent = new URL(page.url()).searchParams.get('agent') ?? ''
+    const { compactions } = await instance.api<{ compactions: Array<{ tokensBefore: number }> }>(
+      `/api/agents/${agent}/sessions/messages`,
+    )
+    expect(compactions).toHaveLength(1)
+    expect(session.problems).toEqual([])
+  })
 })

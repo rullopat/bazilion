@@ -62,6 +62,9 @@ export function agentState(
     }
   }
   if (activity.working) {
+    // No turn: its conversation is summarized ahead of the turn that would have had to wait.
+    if (activity.summarizing)
+      return { kind: 'working', text: 'Working: summarizing the conversation' }
     const step = activity.step
     if (!step) return { kind: 'working', text: 'Working' }
     if (step.tool === 'send_message') {

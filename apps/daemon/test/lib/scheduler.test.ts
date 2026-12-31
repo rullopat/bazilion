@@ -11,7 +11,13 @@ import * as teamPolicyRepo from '../../src/core/repos/teamPolicies.ts'
 import * as triggerDispatchRepo from '../../src/core/repos/triggerDispatches.ts'
 import * as triggerRepo from '../../src/core/repos/triggers.ts'
 import { forgetTurnFailures } from '../../src/core/turn-failures.ts'
-import { isStopping, registerAgent, unregisterAgent } from '../../src/lib/agent-cancel.ts'
+import {
+  _resetAgentTurnsForTest,
+  isStopping,
+  registerAgent,
+  stopAgentTurns,
+  unregisterAgent,
+} from '../../src/lib/agent-cancel.ts'
 import { recordExchangeStop } from '../../src/lib/agent-loop-guard.ts'
 import { makeTestEnv, type TestEnv } from '../core/helpers.ts'
 import { seedConversationTarget, seedRegisteredConversation } from '../fixtures/conversation.ts'
@@ -86,7 +92,8 @@ describe('scheduler', () => {
         targets.push(turn.conversationId)
         turnCalls.push({ agentId: turn.agentId, message: turn.message })
         ownerTurns.push(turn.forOwner)
-        return turn
+        // A prepared turn holds the controller its Agent is registered with.
+        return { ...turn, controller: turn.claim?.controller ?? new AbortController() }
       },
       runAgentTurn: (turn: PreparedTurnInput) => {
         const plan = turnPlans.shift() ?? { frames: [{ kind: 'done', messages: [] }] }
@@ -1156,12 +1163,31 @@ describe('scheduler', () => {
     })
   })
 
-  test('a turn aborted by daemon shutdown is recorded as failed', async () => {
-    turnPlans.push({ abort: true, during: () => void scheduler.stopScheduler() })
+  test('a run the daemon stop cut short still runs: the next start goes on with it, or fails it', async () => {
+    // The daemon's stop: no new run starts, and every turn that runs is cut short.
+    turnPlans.push({
+      during: () => {
+        void scheduler.stopScheduler()
+        void stopAgentTurns()
+      },
+    })
     const { dispatch } = materialize()
 
-    await scheduler._tickOnce()
+    try {
+      await scheduler._tickOnce()
+    } finally {
+      _resetAgentTurnsForTest()
+    }
 
+    // Nothing is said about it yet: the start that follows decides (lib/cut-turns.ts).
+    expect(triggerDispatchRepo.get(env.db, dispatch.id)).toMatchObject({
+      status: 'running',
+      error: null,
+    })
+    // One whose turn that start goes on with is left running; any other is failed there.
+    triggerDispatchRepo.failInterrupted(env.db, [dispatch.id])
+    expect(triggerDispatchRepo.get(env.db, dispatch.id)?.status).toBe('running')
+    triggerDispatchRepo.failInterrupted(env.db)
     expect(triggerDispatchRepo.get(env.db, dispatch.id)).toMatchObject({
       status: 'failed',
       error: triggerDispatchRepo.INTERRUPTED,

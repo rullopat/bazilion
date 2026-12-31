@@ -8,6 +8,7 @@ import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { McpServer } from '@bazilion/api-types'
 import type { McpOutputSaver } from '@earendil-works/pi-mcp'
+import { stepDigest } from '../../core/cut-turns.ts'
 import {
   type BazilionDb,
   mcpServerRepo,
@@ -76,6 +77,8 @@ export type McpApprovalGate = (request: {
   tool: string
   /** The tool's server and its name there, which Always sets to ask no more. */
   mcpTool: { serverId: string; name: string }
+  /** A digest of the whole call, which `command` shows only the start of when it is long. */
+  call: string
   /** Ends the wait: the turn stopped, or the worker that asked is gone. */
   signal?: AbortSignal
 }) => BashApprovalHandle
@@ -161,6 +164,7 @@ export async function resolveMcpForTurn(
           command: toolCallSummary(toolName, args),
           tool: `${server.name} · ${toolName}`,
           mcpTool: { serverId: server.id, name: toolName },
+          call: stepDigest(`${server.id}\n${toolName}`, JSON.stringify(args)),
           ...(callSignal ? { signal: callSignal } : {}),
         })
         options?.onApproval?.(handle.approval)

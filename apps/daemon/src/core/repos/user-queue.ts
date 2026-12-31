@@ -51,6 +51,11 @@ export interface QueueInput {
   attachments: Attachment[]
   /** A Telegram message: its chat:message key (so a redelivered update is queued once) and origin. */
   telegram?: { key: string; origin: unknown }
+  /**
+   * Taken already: told to a turn that ended before the Agent read it (BAZ-159). Its sender was
+   * told it was taken, so it is kept whatever waits here already.
+   */
+  taken?: boolean
 }
 
 /** A claimed item with everything its turn needs. */
@@ -193,9 +198,11 @@ export function add(db: BazilionDb, input: QueueInput): UserQueueItem {
           "SELECT count(*) AS n FROM user_queue_items WHERE agent_id = ? AND status IN ('pending','running')",
         )
         .get(input.agentId)?.n ?? 0
-    if (open >= QUEUE_LIMITS.perAgent)
-      throw new QueueCapacityError('The queue is full (20 follow-ups); wait or remove some')
-    assertHomeBytes(db, bytes)
+    if (!input.taken) {
+      if (open >= QUEUE_LIMITS.perAgent)
+        throw new QueueCapacityError('The queue is full (20 follow-ups); wait or remove some')
+      assertHomeBytes(db, bytes)
+    }
     const id = randomUUID()
     const now = Date.now()
     db.raw.run(
@@ -350,24 +357,47 @@ export function finish(
 
 export const INTERRUPTED_BY_RESTART = 'Interrupted by a daemon restart; not run again'
 
-/** At startup: items left running were interrupted. Fail them and pause their queues. */
-export function recoverInterrupted(db: BazilionDb): number {
+/**
+ * At startup: items left running were interrupted. Fail them and pause their queues. Those in
+ * `goingOn` stay as they are: their turn is gone on with (BAZ-162), and its end is the item's.
+ */
+export function recoverInterrupted(db: BazilionDb, goingOn: readonly string[] = []): number {
+  const others = `status = 'running' AND id NOT IN (${goingOn.map(() => '?').join(',')})`
   return db.raw.transaction(() => {
     const now = Date.now()
     for (const { agentId } of db.raw
-      .query<{ agentId: string }, []>(
-        "SELECT DISTINCT agent_id AS agentId FROM user_queue_items WHERE status = 'running'",
+      .query<{ agentId: string }, string[]>(
+        `SELECT DISTINCT agent_id AS agentId FROM user_queue_items WHERE ${others}`,
       )
-      .all())
+      .all(...goingOn))
       setPaused(db, agentId, true)
     return Number(
       db.raw.run(
         `UPDATE user_queue_items SET status = 'failed', diagnostic = ?, finished_at = ?, updated_at = ?
-        WHERE status = 'running'`,
-        [INTERRUPTED_BY_RESTART, now, now],
+        WHERE ${others}`,
+        [INTERRUPTED_BY_RESTART, now, now, ...goingOn],
       ).changes,
     )
   })()
+}
+
+/** A follow-up that runs, with what it was sent from: the one a turn that goes on ends. */
+export function running(
+  db: BazilionDb,
+  id: string,
+): { item: UserQueueItem; origin: unknown } | null {
+  const row = db.raw
+    .query<{ agentId: string; origin: string | null }, [string]>(
+      "SELECT agent_id AS agentId, origin_json AS origin FROM user_queue_items WHERE id = ? AND status = 'running'",
+    )
+    .get(id)
+  const item = row ? get(db, row.agentId, id) : null
+  if (!row || !item) return null
+  let origin: unknown = null
+  try {
+    origin = row.origin ? JSON.parse(row.origin) : null
+  } catch {}
+  return { item, origin }
 }
 
 /** Delete items that finished more than a week ago. */

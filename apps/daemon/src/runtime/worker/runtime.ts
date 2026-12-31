@@ -6,12 +6,13 @@ import type {
   BashApprovalMode,
   ChatFrame,
   ConversationTarget,
+  JoinedFrame,
   MemorySearchMethod,
   ResolvedAgent,
 } from '@bazilion/api-types'
 import type { QuietMail } from '../pi/message-notes.ts'
 import type { DockerTurn } from '../shell/tooling.ts'
-import type { AgentContact, InjectedMcpTool, WorkerHostName } from './ipc-protocol.ts'
+import type { AgentContact, InjectedMcpTool, Shown, WorkerHostName } from './ipc-protocol.ts'
 
 const REDACTED_VALUE = '[REDACTED]'
 
@@ -78,8 +79,20 @@ export interface AgentSecretUse {
 /** The spec plus the daemon hosts serving this worker, so it offers only tools that work. */
 export type WorkerInput = AgentTurnWorkerSpec & { hosts: WorkerHostName[] }
 
+/**
+ * The turn so far, which a reader that joins it asked for (`WorkerAsks.snapshot`): a `joined`
+ * frame without the turn it is of, which the daemon knows, and with what the reader shows once
+ * it has taken it (`shown`), so that the turn's last frame is cut for it too.
+ */
+export type SnapshotFrame = Omit<JoinedFrame, 'kind' | 'turn'> & {
+  kind: 'snapshot'
+  /** The asking's id. */
+  id: string
+  shown: Shown | null
+}
+
 /** A worker's stdout line. */
-export type WorkerFrame = ChatFrame
+export type WorkerFrame = ChatFrame | SnapshotFrame
 
 /** The daemon wrote the input itself; the worker checks only that it is one it knows. */
 export function parseWorkerInput(value: unknown): WorkerInput {

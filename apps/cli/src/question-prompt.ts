@@ -90,13 +90,20 @@ async function promptItem(
   return null
 }
 
+/** How often a prompt asks whether its card still waits. */
+const STILL_OPEN_EVERY_MS = 2_000
+
 /**
- * Uses the chat's sole readline owner. Expiry/EOF never becomes an implicit answer. An action does
- * not hold the turn: it is shown with the command that answers it, and nothing is asked here.
+ * Uses the chat's sole readline owner. A card waits for an answer as long as it takes: the prompt
+ * ends when one is typed, or when `stillOpen` says the card no longer waits (answered from the web
+ * UI or Telegram, or its turn stopped). That, or the end of the input, never becomes an implicit
+ * answer. An action does not hold the turn: it is shown with the command that answers it, and
+ * nothing is asked here.
  */
 export async function promptForQuestion(
   item: AgentQuestion,
   prompt: QuestionPrompt,
+  stillOpen?: () => Promise<boolean>,
 ): Promise<AgentQuestionAnswer | null> {
   if (item.question.secret) {
     prompt.write(`Secret request ${item.id}`)
@@ -114,10 +121,24 @@ export async function promptForQuestion(
     )
     return null
   }
-  if (item.expiresAt === null || item.expiresAt <= Date.now()) return null
   const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), Math.max(1, item.expiresAt - Date.now()))
-  timer.unref()
+  let asking = false
+  const timer = stillOpen
+    ? setInterval(() => {
+        if (asking) return
+        asking = true
+        // A check that fails says nothing: the next one asks again.
+        stillOpen()
+          .then((open) => {
+            if (!open) controller.abort()
+          })
+          .catch(() => {})
+          .finally(() => {
+            asking = false
+          })
+      }, STILL_OPEN_EVERY_MS)
+    : undefined
+  timer?.unref()
   try {
     prompt.write(`Question ${item.id}`)
     const items = item.question.questions ?? []
@@ -134,9 +155,13 @@ export async function promptForQuestion(
     }
     return { kind: 'answers', answers }
   } catch {
-    prompt.write('Question prompt closed or expired. No answer was submitted.')
+    prompt.write(
+      controller.signal.aborted
+        ? 'The question no longer waits: it was answered elsewhere, or its turn ended.'
+        : 'Question prompt closed. No answer was submitted.',
+    )
     return null
   } finally {
-    clearTimeout(timer)
+    clearInterval(timer)
   }
 }

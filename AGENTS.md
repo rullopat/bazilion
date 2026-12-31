@@ -123,6 +123,79 @@ Paths in this section are relative to `apps/daemon/`.
   (`expandTilde`). How long a provider keeps a conversation cached is asked for request by request
   (`src/runtime/pi/prompt-cache.ts`), and only of the models the provider table names
   (`hourCache`): Pi's `cacheRetention: 'long'` sends others a field of OpenAI's.
+- A turn is the daemon's, not its client's (`src/lib/running-turns.ts`: each Agent's own running
+  turn, never a helper's run). Readers join it while it runs (`GET /api/agents/:id/turn`,
+  `bazilion agent watch`, the web chat on the word of `GET …/queue`, which names the turn): the
+  daemon asks the worker for a `snapshot`, and the worker writes it among the turn's frames, so
+  that a reader knows which frames it already holds. Keep it there: nothing else says what a
+  reader missed. A snapshot is what the conversation saved after what the reader shows
+  (`afterKnown` in `src/runtime/pi/shown.ts`) and what is in no saved message yet
+  (`src/runtime/pi/live-tail.ts`); an event whose state no saved message holds belongs in that
+  tail, or a reader that joins late never has it. A message is told to a running turn
+  (`POST /api/agents/:id/tell`, `bazilion agent tell`, the web's **Tell now**): the worker hands
+  it to Pi's `steer`, so the Agent reads it after the step it is at. Both are asked of the
+  worker by the daemon (`WorkerAsks` in `src/runtime/worker/ipc-protocol.ts`), the other way
+  round from `RpcMethods`. Only a turn of the message's own conversation is told, and what a
+  turn took and never read becomes a follow-up in that conversation when it ends
+  (`TurnHandle.ends`), whatever the queue's limits (`taken`), since its sender was told it was
+  taken: keep both, so that a told message does not end with its turn and is never read in
+  another conversation.
+- What an Agent asks the owner waits until it is answered or its turn is stopped, with no time
+  limit: a command or a tool to allow (`CommandApprovalRegistry` in `src/lib/bash-approval.ts`),
+  a card of questions, an action and a secret request (`QuestionRegistry` in
+  `src/lib/questions.ts`). Add no clock to any of them. Each is kept in the home meanwhile
+  (`AskStore`; `asksInHome` writes `waiting_asks`), and one that cannot be written there waits in
+  the daemon's memory and does not fail its turn. Its two ends are told apart by `isStopping()`:
+  a stop of the daemon ends the turn's side of an ask and leaves the row for the next start, a
+  Stop by the owner removes it. A start puts back (`restore`) what a turn it goes on with had
+  asked, and the actions and secret requests, which hold no turn; it sends no frame for them.
+  The stop took the buttons off what a turn had posted in its Agent's Telegram topic, so that
+  is posted there again once the bot runs (`src/lib/telegram/waiting.ts`), while an action and
+  a secret request keep the message they have. Attention lists what waits by how long it has
+  waited. A backup holds none of it, nor the turns written down (`leaveRunningWorkOut` in
+  `src/lib/backup.ts`): work in progress is the running daemon's, not a restored home's.
+- A turn is written down while it runs (`running_turns`, by `runAgentTurn`; `KeptTurn` in
+  `src/core/repos/runningTurns.ts` is all that a turn going on with it needs), from the moment
+  its own message is saved in its conversation, so a row that a start finds is a turn the last
+  stop cut short with something to go on with. A helper's run is not written down, since a
+  stop ends it for good, nor a turn on a teammate's message, whose mail a start gives again: a
+  new origin of turns says in `keptOf` (`src/lib/agent-turn.ts`) which it is. `keepCutTurns`
+  (`src/core/cut-turns.ts`) runs at bootstrap, before follow-ups and schedule runs left
+  `running` are failed as interrupted, and names those that stay open; `holdCutTurns`
+  (`src/lib/cut-turns.ts`) runs before the scheduler and the queue pump, holds each turn's Agent
+  as a running turn does, and goes on with it under the same id in the same conversation, told
+  Bazilion's word about the cut (`goingOnMessage`) in place of a message. One that waited for
+  the owner goes on when the last thing it asked is answered, and Stop ends it meanwhile. Keep
+  these: a turn that already went on and is cut again before a step of its own ended (`resumed`
+  without `progressed`), or cut at the tool call it was cut at before (`steps_json` against
+  `cut_json`, each call by its `stepDigest` and never by its text), is never taken up again,
+  since whatever stops the daemon may be its doing, unless it waits for the owner, which does
+  nothing until they answer; what the owner allowed while its turn was away passes once, for
+  that turn and exactly that command or call (`allowOnce`, `takePass`), and an unused pass
+  goes with the turn; and the daemon's stop leaves the row, the follow-up or the run, and what
+  was asked as they are, so nothing that ends a turn may settle them while `isStopping()`, and
+  nothing is answered then. How a turn was ended is said once, when it has unwound
+  (`PreparedAgentTurn.halted`, `haltOf`): whoever settles its work asks that, not the clock.
+- A long conversation's summary is made ahead of time (`src/lib/summaries-ahead.ts`; the
+  `BAZILION_SUMMARIES_AHEAD` setting, on unless switched off): right after a turn of an Agent's own
+  that ran to its end, when one more as long as the longest since the latest compaction would get to
+  where Pi compacts (`nearsCompaction` in `src/runtime/pi/compaction.ts`, from the token counts the
+  conversation's index keeps: a model that reports none gets no summary ahead) and nothing is about
+  to start a turn of the Agent. The module holds the Agent for it as a turn does, as work that gives
+  way (`YieldingHold` in `src/lib/agent-cancel.ts`): a turn finds the Agent busy and waits; Stop
+  ends the summary; a change of the owner's (`runAgentLifecycleMutation`) takes the hold and ends
+  it; an update does not wait for it. Pi's own `compact()` writes it on a copy of the conversation
+  held in memory (`copy` in `createBazilionSession`), which touches no file, makes no folder and
+  loads no model. It is appended to the real file in one synchronous step, only while the module
+  still holds the Agent (`ownsActiveAgent`), and only when the file's latest compaction is still the
+  one the summary was made after and the entry it keeps from is still in the branch. Keep these: a
+  summary never writes a conversation anything else may be writing, and what was given up writes
+  nothing. Which providers' models are at work is said where the work starts (`modelWorkStarts` in
+  `src/lib/model-work.ts`: a turn or helper, its fallback once that takes over, a compaction): a
+  provider with `local` starts a summary only while nothing else is at work on it and its server has
+  the model loaded (llama-swap, whose list states a window loaded or not, is asked which models run:
+  `answersLoaded`), and work that starts there ends it. A summary that was ended is never started
+  again by itself: the conversation's next turn asks. Nothing of it is kept in the home.
 - Only the daemon imports daemon code at runtime. Exceptions: the CLI's offline commands
   (`backup restore`, `uninstall`), its updater and client, which read `daemon.pid` and
   `daemon.port` (`src/lib/daemon-liveness.ts`), its handling of the processes it starts and the
@@ -231,7 +304,9 @@ Paths in this section are relative to `apps/daemon/`.
   every file it cannot read, also when nobody reads the archive, and an unheard one ends the daemon.
   Whoever reads an archive to its end asks `backupArchiveFailure` before keeping it.
 - Updating (`docs/upgrades.md`): the daemon knows which release is out and waits for running
-  turns (`src/lib/update.ts`), then writes `update.json` in the home and exits with
+  turns (`src/lib/update.ts`), all but one that only waits for the owner
+  (`turnsWaitingForOwner`), whose answer goes on with it afterwards, then writes `update.json`
+  in the home and exits with
   `UPDATE_EXIT_CODE`. The `bazilion dashboard` that started it has npm install the release
   beside the running one, swaps them, starts it and puts the previous release (and the database
   from before an upgrade) back when it does not answer. That code runs while its own package is

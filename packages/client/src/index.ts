@@ -20,6 +20,9 @@ import type {
   ReviewFeedbackResponse,
   TeamCodingEnvironment,
   TeamReviewResponse,
+  TellRequest,
+  TellResponse,
+  TurnFrame,
   UserQueueItem,
   UserQueueListResponse,
 } from '@bazilion/api-types'
@@ -85,7 +88,12 @@ export function createClient(cfg: ClientConfig) {
   async function* stream<T>(method: string, path: string, body?: unknown): AsyncGenerator<T> {
     const res = await send(method, path, body)
     if (!res.ok || !res.body) throw await failure(res)
-    const reader = res.body.getReader()
+    yield* lines<T>(res.body)
+  }
+
+  /** The values of an NDJSON body, one per line, as they arrive. */
+  async function* lines<T>(body: ReadableStream<Uint8Array>): AsyncGenerator<T> {
+    const reader = body.getReader()
     const decoder = new TextDecoder()
     let buffer = ''
     while (true) {
@@ -207,6 +215,26 @@ export function createClient(cfg: ClientConfig) {
         pause: (paused: boolean) =>
           request<{ paused: boolean }>('POST', `${base}/control`, { paused }),
       }
+    },
+    /**
+     * Tell the working Agent something now (BAZ-159): it reads the message after the step it is
+     * at. A message no turn takes waits as a follow-up, and the answer says which it was.
+     */
+    tell: (agentId: string, input: TellRequest) =>
+      request<TellResponse>('POST', `/api/agents/${encodeURIComponent(agentId)}/tell`, input),
+    /**
+     * The Agent's running turn as it goes on (BAZ-160): what is on its way, then its frames to
+     * the last. Null when no turn runs in the conversation (the selected one unless named).
+     */
+    turn: async (
+      agentId: string,
+      options: { conversationId?: string } = {},
+    ): Promise<AsyncGenerator<TurnFrame> | null> => {
+      const query = new URLSearchParams({ live: 'only' })
+      if (options.conversationId) query.set('conversation', options.conversationId)
+      const res = await send('GET', `/api/agents/${encodeURIComponent(agentId)}/turn?${query}`)
+      if (!res.ok) throw await failure(res)
+      return res.status === 204 || !res.body ? null : lines<TurnFrame>(res.body)
     },
     /**
      * Managed browser controls. Status never launches; stop keeps the

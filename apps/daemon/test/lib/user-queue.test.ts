@@ -171,13 +171,27 @@ test('Stop pauses the queue only when follow-ups are waiting', async () => {
   expect(await drainUserQueueHead(agentId)).toBe(false)
 })
 
+test('Stop ends a summary made ahead of time without pausing the follow-ups behind it', async () => {
+  // Nobody's turn: what waited behind it is what its owner wants next.
+  registerAgent(agentId, new AbortController(), { hold: { busy: 'summarizing its conversation' } })
+  await add('waiting')
+  expect(stopAgentTurn(env.db, agentId)).toEqual({ cancelled: true, queuePaused: false })
+  expect(queue.isPaused(env.db, agentId)).toBe(false)
+  unregisterAgent(agentId)
+  // A queue the owner had paused stays paused.
+  queue.setPaused(env.db, agentId, true)
+  registerAgent(agentId, new AbortController(), { hold: { busy: 'summarizing its conversation' } })
+  expect(stopAgentTurn(env.db, agentId)).toEqual({ cancelled: true, queuePaused: true })
+  unregisterAgent(agentId)
+})
+
 test('Stop cancels a running follow-up and pauses the ones still waiting', async () => {
   const running = await add('running')
   const waiting = await add('waiting')
   const controller = new AbortController()
   mocks.prepare.mockImplementationOnce(async () => {
     registerAgent(agentId, controller)
-    return {}
+    return { controller }
   })
   mocks.run.mockImplementationOnce(async function* () {
     await new Promise((resolve) => controller.signal.addEventListener('abort', resolve))

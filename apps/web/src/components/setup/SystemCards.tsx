@@ -1,11 +1,12 @@
 // What the System page opens: the release it runs and updating to a newer one, whether the
-// installation is in order, a backup of everything, by hand and on a schedule, and the developer
-// tools.
+// installation is in order, a backup of everything, by hand and on a schedule, when long
+// conversations are summarized, and the developer tools.
 
 import {
   type BackupStatus,
   RECORD_REQUESTS_SETTING,
   type ServiceCard,
+  SUMMARIES_AHEAD_SETTING,
   type UpdateStatus,
   updateWaitsFor,
 } from '@bazilion/api-types'
@@ -14,6 +15,7 @@ import {
   ArrowUpCircle,
   Download,
   HeartPulse,
+  ListCollapse,
   Lock,
   RefreshCw,
   ScanSearch,
@@ -531,6 +533,89 @@ export function DeveloperCard({
               )
             }
             checked={recording}
+            disabled={busy || field.environment === true}
+            onChange={(next) => void turn(next)}
+          />
+        </div>
+      </CardRow>
+    </SetupCard>
+  )
+}
+
+/** The System page's card of long conversations (`conversations` in the daemon's services). */
+export const CONVERSATIONS_CARD = 'conversations'
+
+/** Whether summaries are made ahead of time now, as the daemon reads the setting. */
+export function summarizesAhead(card: ServiceCard): boolean {
+  const field = card.fields.find((entry) => entry.envVar === SUMMARIES_AHEAD_SETTING)
+  return field?.input.type === 'switch' ? field.effective === field.input.on : true
+}
+
+/**
+ * Long conversations (BAZ-163): a conversation that nears its model's window is summarized, and
+ * goes on from the summary. While this is on, the summary is made between two turns, before one
+ * has to stop in the middle of its work for it. Saved as soon as it is switched.
+ */
+export function ConversationsCard({
+  settings,
+  onSaved,
+}: {
+  /** The card's settings, as the daemon lists them with the tools. */
+  settings: ServiceCard
+  /** Called after a save; resolves once the page has the new state. */
+  onSaved: () => Promise<void>
+}) {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const field = settings.fields.find((entry) => entry.envVar === SUMMARIES_AHEAD_SETTING)
+  if (field?.input.type !== 'switch') return null
+  const { on, off } = field.input
+  const ahead = summarizesAhead(settings)
+
+  async function turn(next: boolean) {
+    setBusy(true)
+    setError(null)
+    try {
+      await api(`/api/config/fields/${SUMMARIES_AHEAD_SETTING}`, {
+        method: 'PUT',
+        body: { value: next ? on : off },
+      })
+      await onSaved()
+    } catch (cause) {
+      setError(errorMessage(cause))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <SetupCard
+      labelledBy="system-conversations"
+      icon={<ListCollapse className="size-5" />}
+      title="Long conversations"
+      description="A conversation that nears the end of its model’s window is summarized, and goes on from the summary and its latest messages. Everything said before stays in the conversation for you, and for the Agent’s memory search."
+      action={
+        <Chip tone={ahead ? 'success' : 'neutral'}>{ahead ? 'Ahead of time' : 'When full'}</Chip>
+      }
+    >
+      {error && (
+        <CardBody>
+          <Problem>{error}</Problem>
+        </CardBody>
+      )}
+      <CardRow className="py-4">
+        <div className="min-w-0 flex-1">
+          <SwitchRow
+            label={field.label}
+            description="On: the summary is made right after a turn, once the next one is likely to fill the window, and that turn starts from it. The Agent shows as working meanwhile: a message you send then waits for it, and Stop ends it. A model on your own server writes it only while nothing else works on that server, and gives way to what starts there. Off: it is made when a turn gets there, and that turn waits meanwhile."
+            notes={
+              field.environment && (
+                <div className="text-sm text-muted-foreground">
+                  Set by <code>{SUMMARIES_AHEAD_SETTING}</code> in the daemon’s environment.
+                </div>
+              )
+            }
+            checked={ahead}
             disabled={busy || field.environment === true}
             onChange={(next) => void turn(next)}
           />

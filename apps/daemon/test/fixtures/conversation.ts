@@ -7,6 +7,9 @@ import type { BazilionDb } from '../../src/core/db/client.ts'
 import type { Paths } from '../../src/core/paths.ts'
 import * as conversations from '../../src/core/repos/conversations.ts'
 
+/** What a seeded reply with `tokens` says it wrote itself. */
+export const REPLY_TOKENS = 100
+
 export function seedConversationTarget(directory: string, cwd: string): ConversationTarget {
   mkdirSync(directory, { recursive: true })
   const id = randomUUID()
@@ -29,13 +32,16 @@ export function seedRegisteredConversation(
 
 /**
  * Append synthetic user/assistant messages to an Agent's existing conversation file through
- * Pi's own SessionManager, so reads round-trip through the real JSONL format.
+ * Pi's own SessionManager, so reads round-trip through the real JSONL format. `tokens` is what
+ * the model said it read and wrote for a reply, as a provider reports it: how full its window is.
  */
 export function seedSessionMessages(
   agent: ResolvedAgent,
   paths: Paths,
-  messages: Array<{ role: 'user' | 'assistant'; text: string }>,
+  messages: Array<{ role: 'user' | 'assistant'; text: string; tokens?: number }>,
   conversation: ConversationTarget,
+  /** The model the replies are written by, as Pi records it. */
+  by: { provider: string; model: string } = { provider: 'lmstudio', model: 'test-model' },
 ): void {
   const cwd = agent.team.path
   mkdirSync(cwd, { recursive: true })
@@ -56,14 +62,14 @@ export function seedSessionMessages(
         role: 'assistant',
         content: [{ type: 'text', text: m.text }],
         api: 'openai-completions',
-        provider: 'lmstudio',
-        model: 'test-model',
+        provider: by.provider,
+        model: by.model,
         usage: {
-          input: 0,
-          output: 0,
+          input: Math.max(0, (m.tokens ?? 0) - REPLY_TOKENS),
+          output: m.tokens ? REPLY_TOKENS : 0,
           cacheRead: 0,
           cacheWrite: 0,
-          totalTokens: 0,
+          totalTokens: m.tokens ?? 0,
           cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
         },
         stopReason: 'stop',

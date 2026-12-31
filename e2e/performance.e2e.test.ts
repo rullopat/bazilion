@@ -617,9 +617,20 @@ test('a turn run elsewhere sends the open conversation only what it adds, and it
   ).messages.length
   const received: number[] = []
   page.on('response', async (response) => {
-    if (!response.url().includes('/sessions/messages')) return
-    const body = (await response.json().catch(() => null)) as { messages?: unknown[] } | null
-    if (body?.messages) received.push(body.messages.length)
+    const url = response.url()
+    if (url.includes('/sessions/messages')) {
+      const body = (await response.json().catch(() => null)) as { messages?: unknown[] } | null
+      if (body?.messages) received.push(body.messages.length)
+    } else if (/\/api\/agents\/[^/]+\/turn\?/.test(url)) {
+      // The turn joined while it runs (BAZ-160): what it saved since the messages on screen,
+      // then its last frame.
+      const frames = await response.text().catch(() => '')
+      for (const line of frames.split('\n')) {
+        if (!line.trim()) continue
+        const frame = JSON.parse(line) as { messages?: unknown[] }
+        if (frame.messages) received.push(frame.messages.length)
+      }
+    }
   })
   await instance.chat(agent.id, 'Please work on it elsewhere')
   await pw(log.getByText('Done elsewhere.')).toBeVisible({ timeout: 20_000 })

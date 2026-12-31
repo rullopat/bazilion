@@ -9,7 +9,6 @@ import { memo, useCallback, useEffect, useState } from 'react'
 import { useActivityRefresh, useAgentActivity } from '../../lib/activity'
 import { ApiError, api, errorMessage } from '../../lib/api'
 import { useKeptList } from '../../lib/kept'
-import { useHydrated } from '../../lib/use-resource'
 import { Button } from '../Button'
 
 /**
@@ -125,15 +124,12 @@ function Waiting({ agentName }: { agentName: string }) {
   )
 }
 
-function Footer({ item, error }: { item: AgentQuestion; error: string }) {
-  const hydrated = useHydrated()
+function Footer({ error }: { error: string }) {
   return (
     <>
       <p className="m-0 mt-2 text-xs text-mocha">
-        {hydrated && item.expiresAt !== null
-          ? `Waiting until ${new Date(item.expiresAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}. `
-          : ''}
-        An answer is information only; it grants no permission.
+        It waits for your answer as long as it takes. An answer is information only; it grants no
+        permission.
       </p>
       {error && (
         <p role="alert" className="m-0 mt-2 text-sm text-danger">
@@ -247,7 +243,7 @@ function SingleQuestionCard({
           </Button>
         </form>
       </fieldset>
-      <Footer item={item} error={error} />
+      <Footer error={error} />
     </article>
   )
 }
@@ -404,7 +400,7 @@ function QuestionsCard({ item, agentName }: { item: AgentQuestion; agentName: st
           </Button>
         </div>
       </fieldset>
-      <Footer item={item} error={error} />
+      <Footer error={error} />
     </article>
   )
 }

@@ -48,7 +48,7 @@ import {
 import * as conversations from '../core/repos/conversations.ts'
 import { forgetTurnFailure, rememberTurnFailure } from '../core/turn-failures.ts'
 import { resolveShellSecurityConfig } from '../runtime/shell/security.ts'
-import { isActiveAgent, isStopping, registerAgent, unregisterAgent } from './agent-cancel.ts'
+import { haltOfSignal, isActiveAgent, registerAgent, unregisterAgent } from './agent-cancel.ts'
 import { selectCausalParent } from './agent-loop-guard.ts'
 import { prepareAgentTurn, runAgentTurn } from './agent-turn.ts'
 import { openRequestConversation, readableConversation } from './conversation-target.ts'
@@ -61,6 +61,7 @@ import { repliesToOwnerWork } from './owner-work.ts'
 import { forgetWokenTurn, noteWokenTurn } from './request-states.ts'
 import { floorToMinute } from './trigger-timing.ts'
 import { followTurn, turnFailureReason } from './turn-outcome.ts'
+import { haltOf, type PreparedAgentTurn } from './turn-preparation.ts'
 import { agentsWithWakes, queueWake, returnWakes, takeWakes, wakeMessage } from './wakes.ts'
 
 const SCHEDULER_KEY = Symbol.for('bazilion.scheduler')
@@ -163,8 +164,9 @@ async function fireTrigger(dispatch: TriggerDispatch): Promise<void> {
 
     const outcome = followTurn()
     let failure: string | null = null
+    let preparedTurn: PreparedAgentTurn | undefined
     try {
-      const preparedTurn = await prepareAgentTurn({
+      preparedTurn = await prepareAgentTurn({
         origin: 'trigger',
         attemptId: `${t.id}:${dispatch.scheduledAt}`,
         agentId: t.agentId,
@@ -174,6 +176,8 @@ async function fireTrigger(dispatch: TriggerDispatch): Promise<void> {
         claim: { controller },
         // Its end is told to the owner's devices, and so is the end of what it starts.
         forOwner: t.notify,
+        // The run ends with its turn, or with the one that goes on with it after a restart.
+        work: { dispatch: dispatch.id },
       })
       // Drain the turn; we don't stream to anyone. The dispatch row carries the
       // outcome, while pi's session JSONL remains the transcript.
@@ -199,10 +203,12 @@ async function fireTrigger(dispatch: TriggerDispatch): Promise<void> {
       )
       failure = turnFailureReason(err)
     } finally {
-      if (!controller.signal.aborted) {
+      const halted = preparedTurn ? haltOf(preparedTurn) : haltOfSignal(controller.signal)
+      if (halted === null) {
         triggerDispatchRepo.finish(ctx.db, dispatch.id, failure ? 'failed' : 'succeeded', failure)
-      } else if (s.stopped) {
-        triggerDispatchRepo.finish(ctx.db, dispatch.id, 'failed', triggerDispatchRepo.INTERRUPTED)
+      } else if (halted === 'cut') {
+        // The daemon's stop cut the turn short: the run still runs, and the next start goes on
+        // with its turn (lib/cut-turns.ts) or, when it does not, fails the run as interrupted.
       } else {
         triggerDispatchRepo.finish(ctx.db, dispatch.id, 'cancelled', 'agent turn cancelled')
       }
@@ -465,9 +471,10 @@ async function fireInboxWake(agentId: string): Promise<void> {
       endExchangeTurn(agentId)
     }
     // Cut short by the daemon stopping, the turn gave its mail back for the next start.
-    if (controller.signal.aborted && isStopping()) return
+    const halted = haltOf(preparedTurn)
+    if (halted === 'cut') return
     // Stopped by the operator (or the Agent archived): cancelled, not failed.
-    if (failure && !controller.signal.aborted) {
+    if (failure && halted === null) {
       console.warn(JSON.stringify({ event: 'inbox_wake_failed', agentId, failure: 'turn_failed' }))
       // The mail was read by a turn that failed: Attention says so, as for a failed follow-up.
       rememberTurnFailure({
@@ -566,7 +573,8 @@ async function fireWake(agentId: string): Promise<void> {
     } catch (error) {
       failure = turnFailureReason(outcome.failure ?? error)
     }
-    if (failure && !controller.signal.aborted) {
+    // One the daemon's stop cut short goes on at the next start, and one stopped is no failure.
+    if (failure && haltOf(preparedTurn) === null) {
       rememberTurnFailure({
         id: attemptId,
         agentId,

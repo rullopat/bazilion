@@ -521,15 +521,17 @@ function MessageBubble({
       return (
         <div
           data-message=""
-          // The timeline has a mark for each of the reader's own messages.
-          data-mark="turn"
-          data-mark-at={entry.at}
+          // The timeline has a mark for each of the reader's own messages: one told to the
+          // working Agent gets its mark where the Agent reads it.
+          {...(entry.told !== undefined
+            ? { 'data-told': 'waiting' }
+            : { 'data-mark': 'turn', 'data-mark-at': entry.at })}
           className={`group relative my-3 flex flex-col items-end ${dropClass}`}
         >
           <span className="sr-only">you</span>
-          {entry.images && entry.images.length > 0 && (
+          {drawable(entry.images).length > 0 && (
             <div className="mb-1 flex max-w-[85%] flex-wrap justify-end gap-1">
-              {entry.images.map((image, index) => (
+              {drawable(entry.images).map((image, index) => (
                 <img
                   // biome-ignore lint/suspicious/noArrayIndexKey: a message's images never reorder.
                   key={index}
@@ -541,6 +543,13 @@ function MessageBubble({
               ))}
             </div>
           )}
+          {undrawn(entry.images) > 0 && (
+            <p className="m-0 mb-1 text-xs text-mocha">
+              {undrawn(entry.images) === 1
+                ? 'With a picture'
+                : `With ${undrawn(entry.images)} pictures`}
+            </p>
+          )}
           {entry.files && entry.files.length > 0 && (
             <div className="mb-1 flex max-w-[85%] flex-wrap justify-end gap-1.5">
               {entry.files.map((file, index) => (
@@ -550,6 +559,12 @@ function MessageBubble({
             </div>
           )}
           {entry.content && <UserText content={entry.content} />}
+          {entry.told !== undefined && (
+            <p role="status" className="m-0 mt-1 max-w-[85%] text-right text-xs text-mocha">
+              The Agent reads this after the step it is at. If the turn ends first, it is sent as a
+              follow-up.
+            </p>
+          )}
           {(onEdit || (entry.at && markdownReady)) && (
             <div className="mt-1 flex items-center gap-2">
               {onEdit && (
@@ -1074,6 +1089,16 @@ const EarlierMessages = memo(function EarlierMessages({
  * Where a picture of the conversation is shown from: its bytes while a turn runs, the daemon's
  * address for it in the conversation's history.
  */
+/** The pictures that can be drawn: those with their bytes, or with where the daemon serves them. */
+function drawable(images: readonly ToolResultImage[] | undefined): readonly ToolResultImage[] {
+  return (images ?? []).filter((image) => image.url || image.data)
+}
+
+/** How many pictures are told of without anything to draw: of a message not saved yet. */
+function undrawn(images: readonly ToolResultImage[] | undefined): number {
+  return (images?.length ?? 0) - drawable(images).length
+}
+
 function imageSource(image: ToolResultImage): string {
   return image.url ?? `data:${image.mimeType};base64,${image.data ?? ''}`
 }

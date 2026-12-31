@@ -267,6 +267,20 @@ function AgentChat({
     }
   }
 
+  /** What is typed waits for the turn to end, when its writer would rather not tell it now. */
+  async function queue() {
+    const draft: Draft = { text: input, attachments }
+    if (!draft.text.trim() && draft.attachments.length === 0) return
+    setInput('')
+    setAttachments([])
+    const restore = await chat.enqueue(draft)
+    refreshActivity()
+    if (restore) {
+      setInput((current) => current || restore.text)
+      setAttachments((current) => (current.length > 0 ? current : restore.attachments))
+    }
+  }
+
   function edit() {
     const text = chat.startEdit()
     if (text === null) return
@@ -314,12 +328,13 @@ function AgentChat({
   const bar = useMemo(
     () =>
       header?.({
-        agentBusy: chat.agentBusy,
+        // A summary made ahead of time holds nothing back: a new conversation takes its place.
+        agentBusy: chat.agentBusy && !chat.summarizing,
         reload,
         conversationsOpen,
         setConversationsOpen,
       }),
-    [header, chat.agentBusy, reload, conversationsOpen],
+    [header, chat.agentBusy, chat.summarizing, reload, conversationsOpen],
   )
 
   const empty =
@@ -461,6 +476,8 @@ function AgentChat({
           beforeEdit.current = ''
         }}
         agentBusy={chat.agentBusy}
+        tellable={chat.tellable && !chat.editing}
+        onQueue={() => void queue()}
         onStop={() => void chat.stop()}
         inputRef={inputRef}
         dictation={workspace?.speech.transcription ?? false}

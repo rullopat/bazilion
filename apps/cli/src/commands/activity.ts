@@ -14,6 +14,7 @@ export function activityState(activity: AgentActivity): string {
     return `waiting for you: ${activity.approvals} command${activity.approvals === 1 ? '' : 's'} to approve`
   }
   if (activity.working) {
+    if (activity.summarizing) return 'working: summarizing its conversation'
     if (!activity.step) return 'working'
     return activity.step.target
       ? `working: ${activity.step.tool} ${activity.step.target}`

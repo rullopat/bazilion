@@ -21,10 +21,13 @@ import { MODEL_PICTURE_TYPES } from '../runtime/tools/pictures.ts'
 import type { RepositoryInstructions, TurnFallback } from '../runtime/worker/runtime.ts'
 import {
   AgentTurnActiveError,
+  type Halt,
+  haltOfSignal,
   isActiveAgent,
   ownsActiveAgent,
   registerAgent,
   unregisterAgent,
+  yieldingHold,
 } from './agent-cancel.ts'
 import { assertProviderReady } from './api-key.ts'
 import { saveInputFiles } from './attachments.ts'
@@ -51,6 +54,16 @@ export type TurnRequest = {
   attachments: readonly Attachment[]
   /** The peer message an inbox wake answers, carried onto the messages the turn sends. */
   causalParentMessageId?: string | null
+  /**
+   * The work that ends with the turn: a follow-up of the queue, a schedule's run. A turn that
+   * goes on with this one after a stop of the daemon ends it in its place (BAZ-162).
+   */
+  work?: { followUp: string } | { dispatch: string }
+  /**
+   * The turn goes on with one that a stop of the daemon cut short: it keeps that turn's id,
+   * arrives registered as it, and its message is Bazilion's word about the cut, not the owner's.
+   */
+  resumes?: TurnClaim
 } & (
   | {
       /** Web or CLI chat, or a follow-up queued from them. */
@@ -120,12 +133,26 @@ export interface PreparedAgentTurn {
    */
   bashApprovalMode: BashApprovalMode
   controller: AbortController
+  /**
+   * How the turn was ended from outside, said once it has unwound (`runAgentTurn`): `cut` by the
+   * daemon's stop, `stopped` by somebody, null for one that ran to its end. Read with `haltOf`.
+   */
+  halted?: Halt | null
+}
+
+/**
+ * How a turn was ended from outside, for whoever settles the work it did: cut by the daemon's
+ * stop (the work stays open for the next start), stopped by somebody (cancelled), or neither.
+ * A turn that ran says so itself; one that never ran is read from its signal.
+ */
+export function haltOf(turn: PreparedAgentTurn): Halt | null {
+  return turn.halted !== undefined ? turn.halted : haltOfSignal(turn.controller.signal)
 }
 
 export async function prepareAgentTurn(request: TurnRequest): Promise<PreparedAgentTurn> {
   const { db, paths, authToken } = getCtx()
   const { agentId } = request
-  const claim = 'claim' in request ? request.claim : undefined
+  const claim = request.resumes ?? ('claim' in request ? request.claim : undefined)
   const helper = request.origin === 'helper' ? request.helper : undefined
   const controller = claim?.controller ?? helper?.controller ?? new AbortController()
   let registered = claim !== undefined
@@ -133,7 +160,8 @@ export async function prepareAgentTurn(request: TurnRequest): Promise<PreparedAg
     // A scheduler turn arrives registered. Any other refuses a busy Agent before it registers,
     // so a waiting Telegram message or follow-up can run later.
     // A helper runs beside the Agent's own turn.
-    if (!claim && !helper && isActiveAgent(agentId)) throw new AgentTurnActiveError(agentId)
+    if (!claim && !helper && isActiveAgent(agentId))
+      throw new AgentTurnActiveError(agentId, yieldingHold(agentId)?.busy)
     const resolved = resolveAgent(db, paths, agentId)
     // An archived Agent runs no turns, whoever asks: restored, it does again.
     if (resolved.agent.status === 'archived') {
@@ -157,7 +185,7 @@ export async function prepareAgentTurn(request: TurnRequest): Promise<PreparedAg
       registered = true
     }
     // The operator's first message names a conversation that still has its numbered title.
-    if (request.origin === 'http' || request.origin === 'telegram') {
+    if ((request.origin === 'http' || request.origin === 'telegram') && !request.resumes) {
       titleConversationFromMessage(db, paths, agentId, conversation.id, request.message)
     }
 
@@ -169,28 +197,16 @@ export async function prepareAgentTurn(request: TurnRequest): Promise<PreparedAg
         ? dockerTurn(db, paths, agent, env)
         : undefined
     const repositoryInstructions = loadRepositoryInstructions(agent.team.path, docker?.cwd ?? '.')
-    // Pictures a model reads go to it as pictures; any other file (an SVG, a HEIC photo, a PDF)
-    // is saved among the Agent's uploads, where its tools open it and the chat shows it.
-    const images = request.attachments.filter((file) => MODEL_PICTURE_TYPES.has(file.mimeType))
-    const documents = request.attachments.filter((file) => !MODEL_PICTURE_TYPES.has(file.mimeType))
-    const fileNote = saveInputFiles(
-      agent.agent.dir,
-      documents,
-      docker ? { referenceDir: SANDBOX_INPUTS_DIR } : {},
-    )
-    // Audio you sent comes with its words when a Transcription model is chosen; the file is
-    // saved above all the same.
-    const transcripts = await transcriptNotes(
-      agentAbility(db, agentId, 'transcription', env),
+    const { message, images } = await messageForTurn(agent, request, {
       env,
-      documents,
-      { signal: controller.signal },
-    )
+      docker: docker !== undefined,
+      signal: controller.signal,
+    })
     return {
       request,
       agent,
       conversation,
-      message: [request.message, transcripts, fileNote].filter(Boolean).join('\n\n'),
+      message,
       images,
       ...(docker ? { docker } : {}),
       ...(fallback ? { fallback } : {}),
@@ -209,6 +225,44 @@ export async function prepareAgentTurn(request: TurnRequest): Promise<PreparedAg
   } catch (error) {
     if (registered) unregisterAgent(agentId)
     throw error
+  }
+}
+
+/**
+ * A message of the owner's as a turn is given it: its words, with a note for each file saved for
+ * the Agent's tools and the words of any audio, and its pictures apart. So it is for the message
+ * that starts a turn and for one told to a turn that runs (BAZ-159).
+ */
+export async function messageForTurn(
+  agent: ResolvedAgent,
+  input: { message: string; attachments: readonly Attachment[] },
+  options: {
+    env: NodeJS.ProcessEnv
+    /** Commands run in Docker: the files are named where the container has them. */
+    docker: boolean
+    signal?: AbortSignal
+  },
+): Promise<{ message: string; images: Attachment[] }> {
+  // Pictures a model reads go to it as pictures; any other file (an SVG, a HEIC photo, a PDF)
+  // is saved among the Agent's uploads, where its tools open it and the chat shows it.
+  const images = input.attachments.filter((file) => MODEL_PICTURE_TYPES.has(file.mimeType))
+  const documents = input.attachments.filter((file) => !MODEL_PICTURE_TYPES.has(file.mimeType))
+  const fileNote = saveInputFiles(
+    agent.agent.dir,
+    documents,
+    options.docker ? { referenceDir: SANDBOX_INPUTS_DIR } : {},
+  )
+  // Audio you sent comes with its words when a Transcription model is chosen; the file is
+  // saved above all the same.
+  const transcripts = await transcriptNotes(
+    agentAbility(getCtx().db, agent.agent.id, 'transcription', options.env),
+    options.env,
+    documents,
+    options.signal ? { signal: options.signal } : {},
+  )
+  return {
+    message: [input.message, transcripts, fileNote].filter(Boolean).join('\n\n'),
+    images,
   }
 }
 

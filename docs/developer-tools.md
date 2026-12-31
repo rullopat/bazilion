@@ -26,7 +26,8 @@ token, also one refreshed during the turn) are replaced by `[REDACTED]` before a
 Anything else the conversation holds is kept as the provider got it.
 
 Not recorded: the request that summarizes a conversation when it nears the model's window
-(during a turn or with `/compact`), the review model's verdict on a command, and the requests of
+(during a turn, ahead of time or with `/compact`), the review model's verdict on a command, and
+the requests of
 image, video, speech and search tools. A helper's requests are recorded in its own conversation.
 
 ## Where

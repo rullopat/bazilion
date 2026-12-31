@@ -27,7 +27,7 @@ async function waiting(client: Client, agent?: string): Promise<CommandApproval[
   return body.approvals
 }
 
-const GONE = 'it was decided elsewhere, or it expired (bazilion approval list)'
+const GONE = 'it was decided elsewhere, or its turn was stopped (bazilion approval list)'
 
 /** The waiting approval that an id, or the beginning of one, names. */
 export function approvalNamed(approvals: CommandApproval[], ref: string): CommandApproval {
@@ -120,8 +120,8 @@ const listCmd = defineCommand({
           ? 'a tool call'
           : 'a shell command'
       const agent = terminalSafe(names.get(approval.agentId) ?? approval.agentId.slice(0, 8))
-      const expires = new Date(approval.expiresAt).toLocaleTimeString()
-      console.log(`${approval.id.slice(0, 8)} · ${agent} · ${kind} · expires ${expires}`)
+      const since = new Date(approval.createdAt).toLocaleString()
+      console.log(`${approval.id.slice(0, 8)} · ${agent} · ${kind} · waiting since ${since}`)
       for (const line of approvalLines(approval)) console.log(`  ${line}`)
       const review = reviewLine(approval)
       if (review) console.log(`  ${review}`)

@@ -1,4 +1,5 @@
 import type { Attachment } from './chat.ts'
+import type { RunningTurn } from './turns.ts'
 
 export type UserQueueStatus = 'pending' | 'running' | 'completed' | 'failed' | 'cancelled'
 
@@ -32,6 +33,13 @@ export interface UserQueueListResponse {
   paused: boolean
   /** The Agent is running a turn (a follow-up, a chat, Telegram or a schedule); Stop cancels it. */
   turnActive: boolean
+  /** That turn, when it is the Agent's own (not a helper's): a reader can join it (BAZ-160). */
+  turn?: RunningTurn
+  /**
+   * What the Agent is busy with is no turn: its conversation is being summarized ahead of time
+   * (BAZ-163). Stop ends that, and so does a change to the Agent, which is not refused for it.
+   */
+  summarizing?: true
   items: UserQueueItem[]
 }
 

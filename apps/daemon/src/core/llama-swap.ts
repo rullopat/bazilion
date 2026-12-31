@@ -78,10 +78,12 @@ export interface SortedModel {
   selector?: true
   /**
    * A selector of chat models: the models it stands for, by their ids, in its order. llama-swap
-   * chooses one of them at each request, so one that is loaded answers where another would be
-   * loaded first. What it reads and how much is what every one of them does.
+   * chooses one of them at each request, by the selector's strategy. What it reads and how much
+   * is what every one of them does.
    */
   oneOf?: string[]
+  /** How such a selector chooses, as llama-swap names it: `fit`, `warm`, `pin` or `spillover`. */
+  strategy?: string
   /** What a selector is called and says of itself, as its configuration has them. */
   name?: string
   description?: string
@@ -114,6 +116,8 @@ interface ListedEntry {
       aliases?: unknown
       /** A selector's models, by id or alias, in the order it prefers them. */
       targets?: unknown
+      /** How a selector chooses one of them at a request. */
+      strategy?: unknown
       multi_gufo?: { modality?: unknown; route?: unknown; also?: unknown; voices?: unknown }
     }
   }
@@ -256,6 +260,7 @@ function selectorModel(raw: ListedEntry, id: string, models: readonly SortedMode
   const targets = [...new Set(named.flatMap((model) => (model ? [model] : [])))]
   const name = words(raw.name)
   const description = words(raw.description)
+  const strategy = words(raw.meta?.llamaswap?.strategy)
   const base: SortedModel = {
     id,
     selector: true,
@@ -278,6 +283,7 @@ function selectorModel(raw: ListedEntry, id: string, models: readonly SortedMode
     ...base,
     kind: 'chat',
     oneOf: targets.map((model) => model.id),
+    ...(strategy ? { strategy } : {}),
     ...(windows.length === targets.length ? { window: Math.min(...windows) } : {}),
     ...(reads.length === targets.length ? { images: reads.every(Boolean) } : {}),
     ...(reasoning ? { reasoning } : {}),
@@ -369,6 +375,28 @@ export function isSwapListing(body: unknown): boolean {
 /** The model a name means, by its id or one of its aliases (llama-swap takes either). */
 export function findListed(models: readonly SortedModel[], name: string): SortedModel | undefined {
   return models.find((model) => model.id === name || model.aliases.includes(name))
+}
+
+/**
+ * Whether a request for the model is answered by one that is ready, so that it loads nothing and
+ * puts nothing away: the model itself, or, for a selector of chat models, the one its strategy
+ * takes. `fit` and `warm` take a ready model before any other, `pin` always the first. Of any
+ * other it is not known (`spillover` goes by how busy each one is), which is a no: nothing is
+ * loaded on a guess.
+ */
+export function answeredByReady(model: SortedModel, ready: ReadonlySet<string>): boolean {
+  if (!model.selector) return ready.has(model.id)
+  const models = model.oneOf ?? []
+  const [first] = models
+  switch (model.strategy) {
+    case 'fit':
+    case 'warm':
+      return models.some((id) => ready.has(id))
+    case 'pin':
+      return first !== undefined && ready.has(first)
+    default:
+      return false
+  }
 }
 
 /** Whether a model goes under a media setting: a speech model needs a voice to be named. */

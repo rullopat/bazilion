@@ -309,6 +309,61 @@ export type IpcReply =
   | { type: 'rpc-reply'; id: string; ok: false; error: string }
 
 /**
+ * What the daemon asks of a running turn's worker, the other way round: `{type: 'ask', id,
+ * method, args}`, answered `{type: 'answer', id, ok, result | error}`.
+ */
+export interface WorkerAsks {
+  /**
+   * A message of the owner's for the work in progress (BAZ-159). `taken` is false once the turn
+   * takes no more: it is then a follow-up.
+   */
+  tell: {
+    args: { id: string; text: string; images?: Array<{ data: string; mimeType: string }> }
+    result: { taken: boolean }
+  }
+  /**
+   * The turn so far, for a reader that joins it (BAZ-160). The answer says only that it was
+   * heard: the turn itself comes as a `snapshot` frame among the worker's others, so that the
+   * reader knows which frames it already holds.
+   */
+  snapshot: { args: { id: string; known: Shown | null | 'saved' }; result: null }
+}
+
+export type WorkerAskMethod = keyof WorkerAsks
+
+export type WorkerAsk = {
+  [M in WorkerAskMethod]: { type: 'ask'; id: string; method: M; args: WorkerAsks[M]['args'] }
+}[WorkerAskMethod]
+
+export type WorkerAnswer =
+  | { type: 'answer'; id: string; ok: true; result: unknown }
+  | { type: 'answer'; id: string; ok: false; error: string }
+
+/** Asks a turn's worker; rejects when the worker is gone or refuses. */
+export type AskWorker = <M extends WorkerAskMethod>(
+  method: M,
+  args: WorkerAsks[M]['args'],
+) => Promise<WorkerAsks[M]['result']>
+
+/** The messages a reader shows: how many the conversation holds up to its last, written `at`. */
+export interface Shown {
+  count: number
+  at: number | null
+}
+
+export function isWorkerAsk(message: unknown): message is WorkerAsk {
+  if (!message || typeof message !== 'object') return false
+  const m = message as Record<string, unknown>
+  return m.type === 'ask' && typeof m.id === 'string' && typeof m.method === 'string'
+}
+
+export function isWorkerAnswer(message: unknown): message is WorkerAnswer {
+  if (!message || typeof message !== 'object') return false
+  const m = message as Record<string, unknown>
+  return m.type === 'answer' && typeof m.id === 'string' && typeof m.ok === 'boolean'
+}
+
+/**
  * A message the turn's Agent sends: the daemon knows which Agent that is, so nothing here says
  * who sends it. `files` are the copies the worker made of the files it names, as deliver_file
  * makes them.
@@ -354,6 +409,8 @@ export interface BashApprovalArgs {
   tool?: string
   /** That tool's server and its name there. */
   mcpTool?: { serverId: string; name: string }
+  /** A digest of that tool's whole call: `command` is cut where it is long. */
+  call?: string
 }
 
 /**

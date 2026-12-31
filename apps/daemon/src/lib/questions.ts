@@ -9,12 +9,12 @@ import type {
   AgentQuestionToolResult,
 } from '@bazilion/api-types'
 import { setAgentSecret } from '../core/agent-secrets.ts'
+import { isStopping } from './agent-cancel.ts'
+import { type AskStore, asksInHome } from './bash-approval.ts'
 import { getCtx } from './ctx.ts'
 import { signalLiveChange } from './live-signal.ts'
 import { queueWake } from './wakes.ts'
 
-/** How long `ask_user` waits for the owner before the turn continues without an answer. */
-const QUESTION_WAIT_MS = 5 * 60_000
 export const QUESTION_LIMITS = Object.freeze({
   promptChars: 2000,
   labelChars: 120,
@@ -161,14 +161,18 @@ export function parseQuestionAnswer(
   }
 }
 
-type Outcome =
+/** How a card ends: answered, skipped by the owner, or its turn stopped. */
+export type QuestionOutcome =
   | { kind: 'answer'; answers: AgentQuestionItemAnswer[] }
-  | { kind: 'no_answer'; reason: 'skipped' | 'expired' | 'cancelled' }
+  | { kind: 'no_answer'; reason: 'skipped' | 'cancelled' }
+type Outcome = QuestionOutcome
 
 interface Pending {
   question: AgentQuestion
   result: Promise<AgentQuestionToolResult>
   finish(outcome: Outcome): boolean
+  /** For a card that was put back: stop waiting for it, and keep it in the home. */
+  leave?: () => void
 }
 
 /** What the Agent is told when the owner answers its action, in a turn of its own. */
@@ -257,19 +261,92 @@ const storeInHome: SecretStore = (agentId, secret, value) => {
 }
 
 /**
- * Process-local questions, like shell approvals: an Agent's `ask_user` card waits here until the
- * owner answers from web, CLI or Telegram, the card expires, or the turn ends; the first complete
- * answer wins. An action does not hold the turn: it waits until the owner answers it, and the
- * answer wakes the Agent. Outcomes live in the conversation transcript as the tool result.
+ * What Agents ask the owner, like the commands that wait for them: an `ask_user` card waits here
+ * until the owner answers from web, CLI or Telegram or its turn is stopped, however long that
+ * takes (BAZ-161); the first complete answer wins. An action or a secret request does not hold
+ * the turn: it waits until the owner answers it, and the answer wakes the Agent. Each is kept in
+ * the home, and a start puts them back (`restore`). Outcomes live in the conversation transcript
+ * as the tool result.
  */
 export class QuestionRegistry {
   readonly #pending = new Map<string, Pending>()
-  readonly #waitMs: number
   readonly #storeSecret: SecretStore
+  readonly #store: AskStore<AgentQuestion> | undefined
 
-  constructor(waitMs = QUESTION_WAIT_MS, storeSecret: SecretStore = storeInHome) {
-    this.#waitMs = waitMs
+  constructor(storeSecret: SecretStore = storeInHome, store?: AskStore<AgentQuestion>) {
     this.#storeSecret = storeSecret
+    this.#store = store
+  }
+
+  /** An action or a secret request: it waits until the owner answers it, whatever its turn does. */
+  #outlives(question: AgentQuestion): AgentQuestion {
+    this.#pending.set(question.id, {
+      question,
+      result: Promise.resolve<AgentQuestionToolResult>({
+        questionId: question.id,
+        question: question.question,
+        kind: 'action_asked',
+      }),
+      finish: () => {
+        if (!this.#pending.delete(question.id)) return false
+        this.#store?.remove(question.id)
+        return true
+      },
+    })
+    return question
+  }
+
+  /**
+   * Put back what waited when the daemon stopped. An action or a secret request waits as it did.
+   * A card's turn is gone: `answered` is told what the owner answers, for the turn that goes on
+   * with that one.
+   */
+  restore(question: AgentQuestion, answered?: (outcome: QuestionOutcome) => void): void {
+    if (this.#pending.has(question.id)) return
+    if (question.question.action || question.question.secret) {
+      this.#outlives(question)
+      signalLiveChange()
+      return
+    }
+    const { promise, resolve } = Promise.withResolvers<AgentQuestionToolResult>()
+    this.#pending.set(question.id, {
+      question,
+      result: promise,
+      finish: (outcome) => {
+        if (!this.#pending.delete(question.id)) return false
+        this.#store?.remove(question.id)
+        resolve({ questionId: question.id, question: question.question, ...outcome })
+        answered?.(outcome)
+        signalLiveChange()
+        return true
+      },
+      leave: () => {
+        this.#pending.delete(question.id)
+        resolve({
+          questionId: question.id,
+          question: question.question,
+          kind: 'no_answer',
+          reason: 'cancelled',
+        })
+        signalLiveChange()
+      },
+    })
+    signalLiveChange()
+  }
+
+  /**
+   * The daemon stops: a card that was put back waits in the home alone, for the next start, and
+   * whoever follows it is told it was not answered. The turn it is for is told nothing.
+   */
+  leave(id: string): void {
+    this.#pending.get(id)?.leave?.()
+  }
+
+  /** Stop waiting for a card that was put back, with nobody told: the owner stopped its turn. */
+  drop(id: string): void {
+    if (!this.#pending.delete(id)) return
+    this.#store?.remove(id)
+    signalLiveChange()
   }
 
   /**
@@ -284,23 +361,14 @@ export class QuestionRegistry {
       (question) => question.question.secret?.name === secret.name,
     )
     if (waiting) return waiting
-    const question: AgentQuestion = {
+    const question = this.#outlives({
       id: randomUUID(),
       agentId: context.agentId,
       conversationId: context.conversationId,
       question: { secret },
       createdAt: Date.now(),
-      expiresAt: null,
-    }
-    this.#pending.set(question.id, {
-      question,
-      result: Promise.resolve<AgentQuestionToolResult>({
-        questionId: question.id,
-        question: question.question,
-        kind: 'action_asked',
-      }),
-      finish: () => this.#pending.delete(question.id),
     })
+    this.#store?.save(question)
     signalLiveChange()
     return question
   }
@@ -319,9 +387,12 @@ export class QuestionRegistry {
     }
   }
 
-  /** Register a card or an action. A card's `result` settles on its answer, the timeout or `signal`. */
+  /**
+   * Register a card or an action. A card's `result` settles on its answer or on `signal`, its
+   * turn's stop: it waits for the owner as long as it takes. `turnId` is the turn that waits.
+   */
   ask(
-    context: { agentId: string; conversationId: string },
+    context: { agentId: string; conversationId: string; turnId?: string },
     input: unknown,
     signal?: AbortSignal,
   ): { question: AgentQuestion; result: Promise<AgentQuestionToolResult> } {
@@ -329,27 +400,20 @@ export class QuestionRegistry {
     if (signal?.aborted) throw new Error('The turn has ended')
     const now = Date.now()
     if (asked.action) {
-      // It outlives the turn: no timer, and the turn's end does not cancel it.
-      const question: AgentQuestion = {
+      // It outlives the turn: the turn's end does not cancel it.
+      const question = this.#outlives({
         id: randomUUID(),
         agentId: context.agentId,
         conversationId: context.conversationId,
         question: asked,
         createdAt: now,
-        expiresAt: null,
-      }
-      const result = Promise.resolve<AgentQuestionToolResult>({
-        questionId: question.id,
-        question: asked,
-        kind: 'action_asked',
       })
-      this.#pending.set(question.id, {
-        question,
-        result,
-        finish: () => this.#pending.delete(question.id),
-      })
+      this.#store?.save(question)
       signalLiveChange()
-      return { question, result }
+      return {
+        question,
+        result: this.#pending.get(question.id)?.result as Promise<AgentQuestionToolResult>,
+      }
     }
     if (this.list(context.agentId).some((waiting) => !waiting.question.action))
       throw new Error('Another question from this Agent is still waiting for an answer')
@@ -357,23 +421,24 @@ export class QuestionRegistry {
       id: randomUUID(),
       agentId: context.agentId,
       conversationId: context.conversationId,
+      ...(context.turnId ? { turnId: context.turnId } : {}),
       question: asked,
       createdAt: now,
-      expiresAt: now + this.#waitMs,
     }
     const { promise, resolve } = Promise.withResolvers<AgentQuestionToolResult>()
     const cancel = () => finish({ kind: 'no_answer', reason: 'cancelled' })
-    const timer = setTimeout(() => finish({ kind: 'no_answer', reason: 'expired' }), this.#waitMs)
-    timer.unref()
     const finish = (outcome: Outcome): boolean => {
       if (!this.#pending.delete(question.id)) return false
-      clearTimeout(timer)
       signal?.removeEventListener('abort', cancel)
+      // A turn the daemon's stop cuts short leaves its card waiting: the next start has it.
+      const cut = outcome.kind === 'no_answer' && outcome.reason === 'cancelled' && isStopping()
+      if (!cut) this.#store?.remove(question.id)
       resolve({ questionId: question.id, question: asked, ...outcome })
       signalLiveChange()
       return true
     }
     this.#pending.set(question.id, { question, result: promise, finish })
+    this.#store?.save(question)
     signalLiveChange()
     signal?.addEventListener('abort', cancel, { once: true })
     return { question, result: promise }
@@ -396,6 +461,9 @@ export class QuestionRegistry {
 
   /** Answer a waiting card or action. False when it is no longer waiting; throws on an invalid answer. */
   answer(agentId: string, id: string, value: unknown): boolean {
+    // Nothing is answered while the daemon stops: an answer would wake nobody, and what waits
+    // is the next start's to ask again.
+    if (isStopping()) return false
     const entry = this.#pending.get(id)
     if (!entry || entry.question.agentId !== agentId) return false
     const answer = parseQuestionAnswer(value, entry.question.question)
@@ -432,6 +500,7 @@ export class QuestionRegistry {
    * each has an answer. False when it is no longer waiting.
    */
   answerOne(agentId: string, id: string, index: number, value: unknown): boolean {
+    if (isStopping()) return false
     const entry = this.#pending.get(id)
     const items = entry?.question.question.questions
     if (!entry || entry.question.agentId !== agentId || !items) return false
@@ -443,9 +512,14 @@ export class QuestionRegistry {
     if (answered.every((answer) => answer !== null)) {
       return entry.finish({ kind: 'answer', answers: answered as AgentQuestionItemAnswer[] })
     }
+    // What is answered so far is kept with the card.
+    this.#store?.save(entry.question)
     signalLiveChange()
     return true
   }
 }
 
-export const questionRegistry = new QuestionRegistry()
+export const questionRegistry = new QuestionRegistry(
+  storeInHome,
+  asksInHome<AgentQuestion>('question'),
+)

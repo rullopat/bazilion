@@ -43,12 +43,51 @@ const WRITTEN_OUT = [
   'That is the whole plan.',
 ].join('\n\n')
 
+/** How many minutes the stand-in reads out, a line each, before it says that was the last. */
+export const MINUTES = 200
+
 /** Bazilion with the Paperboat demo and a browser, for the tests of the file that calls this. */
 export function startWeb(): void {
   beforeAll(async () => {
     let known: Partial<DemoIds> = {}
     model = await startModelServer(
       [
+        // The summary Pi asks for when it compacts a conversation. First of all: the request
+        // holds the conversation it is of, with words the scripts below answer to. One
+        // conversation's takes a while, so that its page is seen while it is made (BAZ-163).
+        {
+          match:
+            /take stock of the first half[\s\S]*The messages above are a conversation to summarize/i,
+          steps: () => [
+            {
+              text: '## Goal\nCount the year, a half at a time.\n\n## Progress\n### Done\n- The first half is counted.',
+              delay: 4000,
+            },
+          ],
+        },
+        {
+          match: /The messages above are a conversation to summarize/,
+          steps: () => [
+            {
+              text: '## Goal\nCount the year, a half at a time.\n\n## Progress\n### Done\n- The first half is counted.',
+            },
+          ],
+        },
+        // Replies that say how full the model's window is by then, of the stand-in's 32,768
+        // tokens: after the second, a turn as long again would get to where a conversation is
+        // compacted, so its summary is made ahead of time (BAZ-163).
+        {
+          match: /take stock of the first half/i,
+          steps: () => [{ text: 'The first half is counted.', tokens: 11_000 }],
+        },
+        {
+          match: /take stock of the second half/i,
+          steps: () => [{ text: 'The second half is counted.', tokens: 22_000 }],
+        },
+        {
+          match: /and what does the year come to/i,
+          steps: () => [{ text: 'The year comes to twelve good months.', tokens: 9_000 }],
+        },
         // Written a few lines at a time, as a model's words reach a page: it draws them as they
         // come, and each piece makes the conversation taller by more than counts as its end.
         {
@@ -148,6 +187,41 @@ export function startWeb(): void {
             { text: 'All the notes are done.', delay: 400 },
           ],
         },
+        // A reply written for a good while, a numbered line at a time: a page that joins it can
+        // be seen to hold it as far as it is written (BAZ-160).
+        {
+          match: /read the minutes aloud/i,
+          steps: () => [
+            {
+              text: [
+                ...Array.from(
+                  { length: MINUTES },
+                  (_, index) => `Minute ${index + 1}: nothing to report here.`,
+                ),
+                'That was the last minute.',
+              ].join('\n\n'),
+              every: 50,
+              // A line to a piece: its six words, and the two line ends after them.
+              words: 7,
+            },
+          ],
+        },
+        // Steps that take a while, so that the Agent is told something between two of them
+        // (BAZ-159), and what it answers to what it was told.
+        {
+          match: /file the receipts one by one/i,
+          steps: () => [
+            ...Array.from({ length: 12 }, (_, index) => ({
+              tools: [{ name: 'bash', args: { command: `echo receipt ${index + 1}` } }],
+              delay: 500,
+            })),
+            { text: 'All twelve receipts are filed.', delay: 500 },
+          ],
+        },
+        {
+          match: /leave the rest for monday/i,
+          steps: () => [{ text: 'Stopped there: the rest waits until Monday.' }],
+        },
         // A turn that takes a while, so the next message is queued as a follow-up.
         {
           match: /think the week over first/i,
@@ -156,6 +230,15 @@ export function startWeb(): void {
         // A command the classifier flags (an environment dump): it waits to be allowed.
         {
           match: /count the shell's variables/i,
+          steps: () => [
+            { tools: [{ name: 'bash', args: { command: 'env | wc -l' } }] },
+            { text: 'Counted the variables.' },
+          ],
+        },
+        // Told that Bazilion started again and that the command was allowed meanwhile (BAZ-162),
+        // it does what it is told: the same command again.
+        {
+          match: /Bazilion started again[\s\S]*env \| wc -l\nThey allowed it\./,
           steps: () => [
             { tools: [{ name: 'bash', args: { command: 'env | wc -l' } }] },
             { text: 'Counted the variables.' },
@@ -299,7 +382,9 @@ export const SETUP_PAGES = [
     (open) => `/config/you?open=${open}`,
   ),
   '/config/system',
-  ...['version', 'health', 'backup', 'developer'].map((open) => `/config/system?open=${open}`),
+  ...['version', 'health', 'backup', 'conversations', 'developer'].map(
+    (open) => `/config/system?open=${open}`,
+  ),
 ]
 
 /**

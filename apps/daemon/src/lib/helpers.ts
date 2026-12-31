@@ -308,6 +308,13 @@ export function runningHelpersTotal(): number {
   return count
 }
 
+/** The running helpers of every Agent: whose each is, and the model it was given, if any. */
+export function runningHelperModels(): Array<{ agentId: string; model: string | null }> {
+  return [...helpers.values()]
+    .filter((entry) => entry.helper.status === 'running')
+    .map((entry) => ({ agentId: entry.helper.agentId, model: entry.helper.model }))
+}
+
 /** A turn that may start helpers begins: until it ends, their answers are its to wait for. */
 export function turnOpened(turnId: string): void {
   openTurns.add(turnId)

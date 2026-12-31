@@ -14,9 +14,23 @@ import { signalLiveChange } from './live-signal.ts'
 
 const REGISTRY_KEY = Symbol.for('bazilion.agent-cancel.registry')
 
+/**
+ * Work that holds an Agent and gives way: nobody asked for it (a summary made ahead of time),
+ * so a change the owner makes to the Agent takes its place and ends it. A turn does not: it
+ * finds the Agent busy, with `busy` as the reason, and waits as it would behind another turn.
+ */
+export interface YieldingHold {
+  /** What the Agent is busy with, as a refusal says it: "summarizing its conversation". */
+  busy: string
+}
+
 interface Registry {
   active: Map<string, AbortController>
+  /** The holds that give way, by their controller. */
+  yielding: WeakMap<AbortController, YieldingHold>
   idleWaiters: Map<string, Set<() => void>>
+  /** The turns the daemon's stop cut short: their signals, which nothing else had aborted. */
+  cut: WeakSet<AbortSignal>
   stopping?: boolean
   stopped?: Promise<void>
 }
@@ -24,8 +38,8 @@ interface Registry {
 export class AgentTurnActiveError extends DomainError {
   readonly agentId: string
 
-  constructor(agentId: string) {
-    super(409, 'The Agent is busy with another turn.', 'agent_turn_active')
+  constructor(agentId: string, busy = 'with another turn') {
+    super(409, `The Agent is busy ${busy}.`, 'agent_turn_active')
     this.agentId = agentId
   }
 }
@@ -34,7 +48,12 @@ function registry(): Registry {
   const g = globalThis as unknown as Record<symbol, Registry | undefined>
   let r = g[REGISTRY_KEY]
   if (!r) {
-    r = { active: new Map(), idleWaiters: new Map() }
+    r = {
+      active: new Map(),
+      yielding: new WeakMap(),
+      idleWaiters: new Map(),
+      cut: new WeakSet(),
+    }
     g[REGISTRY_KEY] = r
   }
   return r
@@ -42,13 +61,41 @@ function registry(): Registry {
 
 const SHUTTING_DOWN = 'daemon_shutting_down'
 
-export function registerAgent(agentId: string, controller: AbortController): void {
-  if (registry().stopping) throw new Error(SHUTTING_DOWN)
-  if (registry().active.has(agentId)) {
-    throw new AgentTurnActiveError(agentId)
-  }
-  registry().active.set(agentId, controller)
+/**
+ * Hold the Agent for a turn, or for a change that counts as one. `hold` marks work that gives
+ * way; `takes` is said by a change of the owner's, which ends such work and holds the Agent in
+ * its place, at once: what gave way finds it is no longer the holder (`ownsActiveAgent`) and
+ * touches nothing more.
+ */
+export function registerAgent(
+  agentId: string,
+  controller: AbortController,
+  options: { hold?: YieldingHold; takes?: boolean } = {},
+): void {
+  const state = registry()
+  if (state.stopping) throw new Error(SHUTTING_DOWN)
+  const holder = state.active.get(agentId)
+  const yields = holder ? state.yielding.get(holder) : undefined
+  if (holder && !(yields && options.takes)) throw new AgentTurnActiveError(agentId, yields?.busy)
+  state.active.set(agentId, controller)
+  if (options.hold) state.yielding.set(controller, options.hold)
+  // What gave way hears it here, with the Agent already another's.
+  holder?.abort()
   signalLiveChange()
+}
+
+/** What the Agent is held by, when that is work that gives way; undefined otherwise. */
+export function yieldingHold(agentId: string): YieldingHold | undefined {
+  const holder = registry().active.get(agentId)
+  return holder ? registry().yielding.get(holder) : undefined
+}
+
+/** How many Agents are held by work that gives way: nothing waits for it to end. */
+export function yieldingHoldCount(): number {
+  const state = registry()
+  let count = 0
+  for (const holder of state.active.values()) if (state.yielding.has(holder)) count++
+  return count
 }
 
 export function unregisterAgent(agentId: string): void {
@@ -58,6 +105,11 @@ export function unregisterAgent(agentId: string): void {
   state.idleWaiters.delete(agentId)
   for (const resolve of waiters ?? []) resolve()
   signalLiveChange()
+}
+
+/** Let go of the Agent, when this controller is still what holds it. */
+export function releaseAgent(agentId: string, controller: AbortController): void {
+  if (ownsActiveAgent(agentId, controller)) unregisterAgent(agentId)
 }
 
 /** Returns true if the agent had an active turn that was aborted, false otherwise. */
@@ -93,8 +145,30 @@ export function stopAgentTurns(): Promise<void> {
   const active = [...state.active]
   // Install waiters before abort: a synchronous abort handler may release its registration.
   state.stopped = Promise.all(active.map(([agentId]) => waitForAgentIdle(agentId))).then(() => {})
-  for (const [, controller] of active) controller.abort()
+  for (const [, controller] of active) {
+    // One the owner stopped a moment ago, and that still unwinds, is theirs to have stopped.
+    if (!controller.signal.aborted) state.cut.add(controller.signal)
+    controller.abort()
+  }
   return state.stopped
+}
+
+/**
+ * Whether it was the daemon's stop that cut this turn short, and nobody's Stop before it. Said of
+ * the turn, not of the moment: `isStopping()` asked while a turn unwinds answers for a stop that
+ * came after the turn was stopped, or after it ended.
+ */
+export function wasCutByStop(signal: AbortSignal): boolean {
+  return registry().cut.has(signal)
+}
+
+/** How a turn was ended from outside: cut by the daemon's stop, or stopped by somebody. */
+export type Halt = 'cut' | 'stopped'
+
+/** How the turn of this signal was ended from outside, if it was. */
+export function haltOfSignal(signal: AbortSignal): Halt | null {
+  if (!signal.aborted) return null
+  return wasCutByStop(signal) ? 'cut' : 'stopped'
 }
 
 /** Resolve when an existing cross-source turn releases this Agent. */
@@ -117,7 +191,8 @@ export async function runAgentLifecycleMutation<T>(
   agentId: string,
   mutation: () => T | Promise<T>,
 ): Promise<T> {
-  registerAgent(agentId, new AbortController())
+  // What the owner changes comes before work nobody asked for.
+  registerAgent(agentId, new AbortController(), { takes: true })
   try {
     return await mutation()
   } finally {
@@ -129,7 +204,11 @@ export function isAgentTurnActiveError(error: unknown, agentId: string): boolean
   return error instanceof AgentTurnActiveError && error.agentId === agentId
 }
 
-/** Whether the daemon has begun to stop: turns cut short now were not stopped by anyone. */
+/**
+ * Whether the daemon has begun to stop. What hears a turn's signal at the moment it is aborted
+ * tells the daemon's stop from the owner's Stop by this; what asks later, once the turn has
+ * unwound, asks `wasCutByStop`.
+ */
 export function isStopping(): boolean {
   return registry().stopping === true
 }

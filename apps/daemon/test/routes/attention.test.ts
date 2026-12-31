@@ -216,7 +216,7 @@ test('a question or a command an Agent waits on comes first, and is answered, no
       items: { kind: string }[]
     }
     const [first, second] = list.items
-    // Both wait five minutes; the question was asked first, so it stops waiting first.
+    // The one that has waited longest is first: the question was asked first.
     expect(first).toMatchObject({
       key: `agent_question:${question.id}`,
       kind: 'agent_question',
@@ -228,8 +228,9 @@ test('a question or a command an Agent waits on comes first, and is answered, no
       href: '/?agent=agent',
       acknowledgeable: false,
       acknowledgedAt: null,
-      expiresAt: question.expiresAt,
     })
+    // What waits has no time at which it stops waiting.
+    expect(first).not.toHaveProperty('expiresAt')
     expect(second).toMatchObject({
       key: 'command_approval:approval',
       kind: 'command_approval',

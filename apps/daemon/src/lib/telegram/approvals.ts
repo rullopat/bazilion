@@ -3,7 +3,8 @@
 // (the operator has likely stepped away). It has Allow, Deny and, for a single simple command or
 // an MCP tool, Always: a rule for the command's suggested prefix, or the tool asking no more. Only
 // the paired owner can decide; other allowed members are refused. Once it settles, here or in the
-// web UI or by timing out, the buttons are replaced by the outcome.
+// web UI, the buttons are replaced by the outcome. It waits as long as it takes: one that waited
+// when the daemon stopped is asked again here once the bot runs (waiting.ts).
 
 import type { CommandApproval } from '@bazilion/api-types'
 import type { InlineKeyboardMarkup } from 'grammy/types'
@@ -14,7 +15,7 @@ import * as acl from '../../core/repos/telegram-acl.ts'
 import { commandApprovalRegistry } from '../bash-approval.ts'
 import { getCtx } from '../ctx.ts'
 import { stopAsking } from '../mcp/settings.ts'
-import { telegramLive } from './live.ts'
+import { telegramLive, unansweredLine } from './live.ts'
 import { clip } from './markdown.ts'
 import { enqueueOutbound } from './outbound-queue.ts'
 
@@ -54,10 +55,8 @@ function outcomeLine(approval: CommandApproval): string {
     }
     case 'denied':
       return 'Denied.'
-    case 'expired':
-      return 'No answer in time: denied.'
     default:
-      return 'The turn ended before an answer.'
+      return unansweredLine()
   }
 }
 

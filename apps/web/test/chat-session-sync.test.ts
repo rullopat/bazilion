@@ -26,6 +26,7 @@ const idle: AgentActivity = {
   teamId: 'launch',
   working: false,
   step: null,
+  summarizing: false,
   questions: 0,
   approvals: 0,
   queuePaused: false,

@@ -162,16 +162,24 @@ follow-up you queued waits too: its card shows in the open conversation, and in 
 any terminal, `bazilion approval` lists what waits, of every Agent, and answers it:
 
 ```sh
-bazilion approval list [--agent <agent>]     # the id's first 8 characters, the command, its risks
+bazilion approval list [--agent <agent>]     # each id's first 8 characters, since when it waits, its risks
 bazilion approval allow <id>                 # once; the id or its beginning
 bazilion approval allow <id> --always        # and keep a rule (see below)
 bazilion approval allow <id> --prefix "git push origin"   # a rule for other words
 bazilion approval deny <id>
 ```
 
-An unanswered request is denied after five minutes. Turns with nobody to ask (schedules, inbox
-wakes, piped CLI) deny flagged commands. Paths inside the Team (or under `/workspace` in Docker)
-count as local.
+A request waits for your answer as long as it takes: nothing is denied because time passed.
+**Stop** ends the turn, and the request with it. It is kept in the home while it waits, so it
+is still there after Bazilion restarts or updates, on its card, in Attention and for `bazilion
+approval`, and its Agent is held for it as before. Allowed then, the command has not run: the
+turn goes on, is told that you allowed it, and runs it again as it was without asking a second
+time; refused, it is told that and goes on without it
+([agent engine](agent-engine.md#what-a-start-goes-on-with)). In the Agent's Telegram topic it
+is posted again once Bazilion has started. An answer sent while Bazilion is stopping is not
+taken: the request is there again after the start. Turns with nobody to ask (schedules,
+inbox wakes, piped CLI) deny flagged commands. Paths inside the Team (or under `/workspace` in
+Docker) count as local.
 
 **Always for this Agent** (on the card; `a` in a terminal chat; `--always` or `--prefix` with
 `bazilion approval allow`; **Always** on Telegram) allows the

@@ -27,7 +27,6 @@ const pendingApproval: CommandApproval = {
   ],
   status: 'pending',
   createdAt: Date.UTC(2026, 7, 2, 11, 58),
-  expiresAt: Date.UTC(2026, 7, 2, 12, 0),
 }
 
 describe('inline shell command approval', () => {
@@ -103,6 +102,9 @@ describe('inline shell command approval', () => {
     expect(html).not.toContain('<img')
     expect(html).toContain('Recursively changes or deletes a broad filesystem target.')
     expect(html).toContain('broad-destructive-operation')
+    // It names no time at which it would stop waiting: there is none.
+    expect(html).toContain('It waits for your answer as long as it takes.')
+    expect(html).not.toContain('expires')
     expect(html).toContain('Deny blocks only this command; Stop ends the whole turn.')
     expect(html).toContain('>Deny</button>')
     expect(html).toContain('>Allow once</button>')
@@ -132,6 +134,7 @@ describe('inline shell command approval', () => {
     expect(decided).not.toContain('>Always allow this tool</button>')
   })
 
+  // An approval no longer expires; a conversation from before 0.104.0 can still hold one that did.
   test('renders terminal outcome without actionable controls', () => {
     const html = renderToStaticMarkup(
       createElement(CommandApprovalCard, {

@@ -1,6 +1,8 @@
 // One Agent's chat: the persisted history, the streaming turn, follow-ups, shell approvals and
 // slash commands. The pane remounts per Agent, so the Agent never changes under this hook.
 // Keeping level with the daemon is useSessionSync's; shell approvals are useCommandApprovals'.
+// A turn started elsewhere (another page, a terminal, Telegram, a schedule) is joined while it
+// runs (BAZ-160), and what is sent while the Agent works is told to it at once (BAZ-159).
 
 import type {
   Attachment,
@@ -9,7 +11,10 @@ import type {
   ContextUse,
   EarlierPart,
   ProviderMessage,
+  RunningTurn,
   SessionHeadResponse,
+  TellResponse,
+  TurnFrame,
 } from '@bazilion/api-types'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ApiError, api, apiFetch, errorMessage } from '../../lib/api'
@@ -79,12 +84,17 @@ export function useChatSession({
   const [notes, setNotes] = useState<SystemNote[]>([])
   const [thinking, setThinking] = useState(false)
   const [streaming, setStreaming] = useState(false)
+  // The conversation is being summarized at this tab's asking: no turn runs, though it is busy.
+  const [compacting, setCompacting] = useState(false)
   const [editing, setEditing] = useState(false)
   const [questionsKey, setQuestionsKey] = useState(0)
   // Counts the loads that brought what another source added, so the pane can mark it.
   const [arrival, setArrival] = useState(0)
 
   const abortRef = useRef<AbortController | null>(null)
+  // The message this tab sent stands in the turn already (`draftEntry`): the turn telling of
+  // its own first message adds nothing.
+  const ownMessageRef = useRef(false)
   const noteIdRef = useRef(0)
   // Notes are about the conversation they were made in: another one on screen starts without them.
   const conversationRef = useRef(initialSessionHead?.conversationId ?? null)
@@ -165,6 +175,20 @@ export function useChatSession({
   }, [recoveredTurn, streaming, sync.queue, setRecoveredTurn])
   // A turn from elsewhere (a follow-up, Telegram, a schedule) can be stopped from here too.
   const agentBusy = turnBusy || Boolean(sync.queue?.turnActive)
+  // What it is busy with is no turn: its conversation is summarized ahead of time. A message
+  // waits behind that as behind a turn; a change to the conversation takes its place.
+  const summarizing = !turnBusy && Boolean(sync.queue?.summarizing)
+  // What is sent while the Agent works is told to its turn when that is the conversation on
+  // screen's: this tab holds its stream, or the daemon names it. A page that shows no
+  // conversation shows no turn's: one of a conversation nobody selected is not this page's.
+  const elsewhere = sync.queue?.turn
+  const shownConversation = sync.conversationId
+  const tellable =
+    (streaming && !compacting) ||
+    (agentBusy &&
+      elsewhere !== undefined &&
+      shownConversation !== null &&
+      elsewhere.conversationId === shownConversation)
 
   function lastUserMessage(): number {
     return messages.findLastIndex((message) => message.role === 'user')
@@ -207,9 +231,101 @@ export function useChatSession({
       setThinking(false)
     } else if (event.type === 'tool_result' || event.type === 'tool_error') {
       setThinking(true)
+    } else if (event.type === 'user_message' && !event.told) {
+      if (ownMessageRef.current) {
+        ownMessageRef.current = false
+        return
+      }
+      // The message of a turn started elsewhere: marked for a moment, as what another source
+      // adds to the conversation is.
+      setArrival((count) => count + 1)
     }
     setLive((entries) => applyEvent(entries, event))
   }
+
+  /**
+   * Join a turn that runs without this tab: what it saved since the messages on screen, what is
+   * on its way, then each of its frames, as the page that started it has them.
+   */
+  async function follow(turn: RunningTurn) {
+    const abort = new AbortController()
+    abortRef.current = abort
+    // At once: the conversation is not loaded again under the turn from here on.
+    streamingRef.current = true
+    setStreaming(true)
+    ownMessageRef.current = false
+    let finished = false
+    let joined = false
+    try {
+      const known = lastOf(heldRef.current)
+      const after = known.count > 0 ? `&after=${known.count}&at=${known.at ?? ''}` : ''
+      const response = await apiFetch(
+        `${base}/turn?conversation=${encodeURIComponent(turn.conversationId)}${after}`,
+        { signal: abort.signal },
+      )
+      // 204: it ended meanwhile, and the conversation says how.
+      if (response.status === 200 && response.body) {
+        for await (const frame of readFrames<TurnFrame>(response.body)) {
+          if (frame.kind !== 'joined') {
+            if (frame.kind !== 'event') finished = true
+            handleFrame(frame)
+            continue
+          }
+          joined = true
+          hold(taken(heldRef.current, frame))
+          // What it saved before this tab joined (the message it answers, as a rule) is marked
+          // for a moment, as what another source adds is.
+          if (frame.messages.length > 0) setArrival((count) => count + 1)
+          setCompactions(frame.compactions ?? [])
+          if (frame.context) setContext(frame.context)
+          // A command of the turn that waits for an answer keeps its card.
+          setLive((entries) =>
+            frame.live.reduce(
+              applyEvent,
+              entries.filter(
+                (entry) => entry.type === 'command_approval' && entry.approval.status === 'pending',
+              ),
+            ),
+          )
+          setThinking(frame.live.every((event) => event.type !== 'assistant_delta'))
+          setQuestionsKey((key) => key + 1)
+        }
+      }
+    } catch {
+      // The connection went: the queue says whether the turn still runs, and it is joined again.
+    } finally {
+      if (abortRef.current === abort) {
+        setThinking(false)
+        streamingRef.current = false
+        setStreaming(false)
+        abortRef.current = null
+        if (!abort.signal.aborted) {
+          // Not seen to its end: what it saved meanwhile is in the conversation.
+          if (!finished) {
+            if (joined)
+              setLive((entries) => entries.filter((entry) => entry.type === 'command_approval'))
+            await sync.refreshHistory(joined)
+          } else await sync.refreshKnownHead()
+          void sync.refreshQueue()
+          setQuestionsKey((key) => key + 1)
+        }
+      }
+    }
+  }
+
+  // A turn runs in the conversation on screen and this tab holds no stream of it: joined. The
+  // queue is read again whenever the Agent starts or stops working, and after a stream that
+  // broke, which is what asks again here.
+  const runningElsewhere = sync.queue?.turn
+  const followRef = useRef(follow)
+  followRef.current = follow
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `sync.queue` and the conversation on screen are what ask; the rest is read from refs.
+  useEffect(() => {
+    if (!runningElsewhere || streamingRef.current || editing) return
+    // A page that shows no conversation, or another one, has no turn of this one to show.
+    if (runningElsewhere.conversationId !== sync.knownConversationId()) return
+    void followRef.current(runningElsewhere)
+  }, [sync.queue, editing, sync.conversationId])
 
   /**
    * Send a message (a slash command, a follow-up while the Agent is busy, or a new turn). Returns
@@ -229,6 +345,7 @@ export function useChatSession({
           if (compacting) setEditing(false)
           // At once: the conversation is loaded again before the next render would say so.
           streamingRef.current = compacting
+          setCompacting(compacting)
           setStreaming(compacting)
           setThinking(compacting)
         },
@@ -240,10 +357,14 @@ export function useChatSession({
         ? { text: ran.keep, attachments: draft.attachments }
         : null
     }
-    if (turnBusy) {
-      if (!editing) return sync.enqueue(draft)
-      pushNote('Wait for the current turn to finish before replacing the last message.')
-      return draft
+    if (agentBusy && !(editing && summarizing)) {
+      if (editing) {
+        pushNote('Wait for the current turn to finish before replacing the last message.')
+        return draft
+      }
+      // The turn on screen is told at once; a turn of another conversation is not this
+      // message's, which waits for it to end.
+      return tellable ? tell(draft) : sync.enqueue(draft)
     }
     if (editing && sync.behind) {
       // Messages came while the edit was open: replacing the last turn now would cut them off.
@@ -275,6 +396,7 @@ export function useChatSession({
     const known = lastOf(heldRef.current)
 
     setLive([draftEntry(draft.text, draft.attachments)])
+    ownMessageRef.current = true
     setRecoveredTurn(false)
     resetApprovals()
     approvalTurnRef.current = false
@@ -326,6 +448,30 @@ export function useChatSession({
       }
     }
     return restore
+  }
+
+  /**
+   * Tell the working Agent now: it reads the message after the step it is at, and every page
+   * that shows the turn shows it wait. A turn that takes no more leaves it a follow-up.
+   */
+  async function tell(draft: Draft): Promise<Draft | null> {
+    try {
+      const answer = await api<TellResponse>(`${base}/tell`, {
+        body: {
+          message: draft.text,
+          attachments: draft.attachments,
+          conversationId: sync.knownConversationId() ?? undefined,
+        },
+      })
+      if (!answer.told) {
+        pushNote('The turn was ending, so your message waits as a follow-up and is sent next.')
+      }
+      void sync.refreshQueue()
+      return null
+    } catch (error) {
+      pushNote(`The message was not sent: ${errorMessage(error)}. Your draft is kept.`)
+      return draft
+    }
   }
 
   /** Stop the running turn, wherever it came from. */
@@ -412,6 +558,12 @@ export function useChatSession({
     thinking,
     turnBusy,
     agentBusy,
+    /** Busy with a summary made ahead of time, which a change to the conversation ends. */
+    summarizing,
+    /** The Agent works on the conversation on screen: what is sent is told to it at once. */
+    tellable,
+    /** Queue a draft as a follow-up, which is sent once the turn is over. */
+    enqueue: sync.enqueue,
     /** How full the model's window is; null before the daemon has said. */
     context,
     editing,

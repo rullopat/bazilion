@@ -28,7 +28,9 @@ bazilion schedule rm <id>                   # asks first (--yes to skip)
 A cron expression has five fields (minute, hour, day of the month, month, day of the week) and is
 read on this computer's clock, as `--at` is. A run whose Agent is busy waits for it; a run is never
 made twice, and one missed while Bazilion was stopped is not made up, except the last of an
-interval or a one-time schedule, which runs at the next start. A run that fails shows in
+interval or a one-time schedule, which runs at the next start. A run that a stop of Bazilion cut
+short goes on when it starts again ([upgrades](upgrades.md#what-a-stop-does-to-running-work)).
+A run that fails shows in
 [Attention](attention-notifications.md), where **Try again** runs it once more now, in the
 conversation it ran in. By default your devices are notified when each run ends
 ([phone and tablet](phone.md)); a quiet schedule notifies nobody.

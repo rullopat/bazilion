@@ -7,7 +7,6 @@ import type {
   ChatCompactRequest,
   ChatCompactResponse,
   ChatContextResponse,
-  ChatFrame,
   ChatRequest,
   ContextFileEntry,
   ContextSkillEntry,
@@ -39,6 +38,8 @@ import { abilityReady } from '../lib/media/fallback.ts'
 import { conversationChanged } from '../lib/memory/conversations.ts'
 import { teamMemory } from '../lib/memory/service.ts'
 import { createDbMessagingHost } from '../lib/messaging-host.ts'
+import { credentialCheck } from '../lib/middleware-auth.ts'
+import { modelWorkStarts } from '../lib/model-work.ts'
 import { loadRepositoryInstructions } from '../lib/repository-instructions.ts'
 import { agentContacts } from '../lib/team-host.ts'
 import { telegramLive } from '../lib/telegram/live.ts'
@@ -61,9 +62,12 @@ import {
   type PromptSection,
   piMessagesToProviderView,
 } from '../runtime/index.ts'
+import { afterKnown, shownToClient } from '../runtime/pi/shown.ts'
 import { resolveShellSecurityConfig } from '../runtime/shell/security.ts'
+import type { Shown } from '../runtime/worker/ipc-protocol.ts'
 import { envSecretValues } from '../runtime/worker/runtime.ts'
 import { jsonBody, newRouter, routeAgent } from './http.ts'
+import { keepAwake } from './turn-stream.ts'
 
 export const agentChatRouter = newRouter()
 
@@ -173,51 +177,9 @@ function knownQuery(after: string | undefined, at: string | undefined): unknown 
   return after === undefined || at === undefined ? null : { count: Number(after), at: Number(at) }
 }
 
-/**
- * The messages a request says its client shows, when it says it well. `at` is null when the
- * client could not say when the last of them was written.
- */
-export function shownToClient(known: unknown): { count: number; at: number | null } | null {
-  if (!known || typeof known !== 'object') return null
-  const { count, at } = known as { count?: unknown; at?: unknown }
-  return typeof count === 'number' &&
-    Number.isInteger(count) &&
-    count > 0 &&
-    (typeof at === 'number' || at === null)
-    ? { count, at }
-    : null
-}
-
 /** The same, for reading what follows them: only a client that says when can be given that. */
-function shownAt(known: { count: number; at: number | null } | null) {
+function shownAt(known: Shown | null) {
   return known && known.at !== null ? { count: known.count, at: known.at } : null
-}
-
-/**
- * A turn's last frame as its client is to have it. The worker sends the whole conversation, with
- * where its earlier parts are (`earlier`). A client that named the messages it shows (`known`)
- * is sent what follows them, when they are still the conversation's (the last of them written
- * at `known.at`): a long conversation is not sent whole again at the end of each turn. When they
- * are not (the transcript was cut or written anew), or when it could not say when the last was
- * written (`at` null), it is given the conversation as its reader opens it: from its latest
- * compaction on, with the earlier parts. A client that named none is given the conversation
- * whole, as before.
- */
-export function afterKnown(
-  frame: ChatFrame,
-  known: { count: number; at: number | null } | null,
-): ChatFrame {
-  if (frame.kind !== 'done') return frame
-  const { earlier, ...rest } = frame
-  // Whole: the frame itself when it says nothing of parts.
-  const whole = earlier ? rest : frame
-  if (!known) return whole
-  const last = whole.messages[known.count - 1]
-  if (last && known.at !== null && last.at === known.at) {
-    return { ...whole, messages: whole.messages.slice(known.count), from: known.count }
-  }
-  const start = earlier?.at(-1)?.to ?? 0
-  return earlier && start > 0 ? { ...whole, messages: whole.messages.slice(start), earlier } : whole
 }
 
 function unavailableHead(
@@ -265,12 +227,19 @@ agentChatRouter.post('/:id/chat', async (c) => {
     bashApprovalMode: bashApprovalMode ?? 'auto_deny',
     ...(questionMode ? { questionMode } : {}),
   })
-  const stream = new ReadableStream({
+  const stillValid = credentialCheck(c)
+  const stream = new ReadableStream<Uint8Array>({
     async start(controller) {
       const encoder = new TextEncoder()
       // Flush the response headers before the first provider frame. NDJSON consumers already
       // ignore blank lines.
       controller.enqueue(encoder.encode('\n'))
+      // A reader that may read no more gets no more: its stream ends, and the turn goes on.
+      const asleep = keepAwake(controller, stillValid, () => {
+        try {
+          controller.close()
+        } catch {}
+      })
       try {
         for await (const frame of runAgentTurn(preparedTurn)) {
           try {
@@ -285,6 +254,7 @@ agentChatRouter.post('/:id/chat', async (c) => {
           controller.enqueue(encoder.encode(`${JSON.stringify({ kind: 'fatal', error })}\n`))
         } catch {}
       }
+      asleep()
       try {
         controller.close()
       } catch {}
@@ -341,6 +311,8 @@ agentChatRouter.post('/:id/chat/compact', async (c) => {
       messagingHost: createDbMessagingHost(db, { agentId: resolved.agent.id }),
       ...(await resolveAgentApiKey(db, authToken, resolved, c.req.raw.signal)),
     })
+    // A summary being made ahead on the same server of the owner's gives way to this one.
+    const workEnds = modelWorkStarts([resolved.model])
     try {
       const sessionManager = handle.session.sessionManager
       const entriesBefore = sessionManager.getEntries().length
@@ -364,6 +336,7 @@ agentChatRouter.post('/:id/chat/compact', async (c) => {
     } catch (err) {
       return c.json({ error: (err as Error).message }, 502)
     } finally {
+      workEnds()
       handle.dispose()
       // The messages the summary stands for are found by the Agent's memory search in this
       // conversation too, from now on.

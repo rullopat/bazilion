@@ -116,12 +116,19 @@ export function finish(
   )
 }
 
-/** Boot sweep: a run still marked running was interrupted by a daemon stop. */
-export function failInterrupted(db: BazilionDb, now = Date.now()): void {
+/**
+ * Boot sweep: a run still marked running was interrupted by a daemon stop. Those in `goingOn`
+ * stay as they are: their turn is gone on with (BAZ-162), and its end is the run's.
+ */
+export function failInterrupted(
+  db: BazilionDb,
+  goingOn: readonly string[] = [],
+  now = Date.now(),
+): void {
   db.raw.run(
     `UPDATE trigger_dispatches SET status = 'failed', finished_at = ?, error = ?
-     WHERE status = 'running'`,
-    [now, INTERRUPTED],
+     WHERE status = 'running' AND id NOT IN (${goingOn.map(() => '?').join(',')})`,
+    [now, INTERRUPTED, ...goingOn],
   )
 }
 

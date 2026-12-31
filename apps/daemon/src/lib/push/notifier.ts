@@ -139,7 +139,7 @@ export function releaseHeld(db: BazilionDb, now = Date.now()): void {
     if (entry.kind === 'turn_end') send(db, entry.message, entry.delivery)
     else {
       const item = waiting.get(entry.key)
-      if (item) send(db, waitingMessage(item), { ttlSeconds: waitingSeconds(item, now) })
+      if (item) send(db, waitingMessage(item), { ttlSeconds: KEEP_SECONDS })
     }
   }
 }
@@ -151,13 +151,6 @@ function waitingMessage(item: AttentionItem): PushMessage {
     tag: item.key,
     url: item.href,
   }
-}
-
-/** A waiting item is kept for a device that is off until it stops waiting. */
-function waitingSeconds(item: AttentionItem, now: number): number {
-  return item.expiresAt === undefined
-    ? KEEP_SECONDS
-    : Math.min(KEEP_SECONDS, Math.max(0, Math.ceil((item.expiresAt - now) / 1000)))
 }
 
 export interface TurnEnd {
@@ -260,7 +253,7 @@ export function startPushNotifier(
     const now = Date.now()
     for (const item of fresh) {
       if (someoneLooking(now)) held().push({ kind: 'waiting', at: now, key: item.key })
-      else send(db, waitingMessage(item), { ttlSeconds: waitingSeconds(item, now) })
+      else send(db, waitingMessage(item), { ttlSeconds: KEEP_SECONDS })
     }
   }
   const unsignal = onLiveChange(() => {

@@ -348,7 +348,7 @@ test('a waiting command is listed by `approval list` and allowed once by the beg
       const listed = await server.cli(['approval', 'list'])
       expect(listed.exitCode).toBe(0)
       expect(listed.stdout).toContain(`${short} · `)
-      expect(listed.stdout).toContain('· a shell command · expires ')
+      expect(listed.stdout).toContain('· a shell command · waiting since ')
       expect(listed.stdout).toContain('approval-allow-proof.txt')
       expect(listed.stdout).toContain('risks:')
       // Joined to another command, it can only be allowed once.

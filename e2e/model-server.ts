@@ -25,6 +25,11 @@ export interface Step {
   words?: number
   /** Refuse the request instead, with this status and message, as a provider's error says it. */
   refuse?: { status: number; message: string }
+  /**
+   * How many tokens the request was, as the server reports it with this reply: how full the
+   * model's window is by then. Without it every request is the same small size.
+   */
+  tokens?: number
 }
 
 export interface Script {
@@ -176,9 +181,10 @@ export async function startModelServer(
         })
       })
       out += chunk({}, tools.length > 0 ? 'tool_calls' : 'stop')
+      const prompt = reply.tokens ?? 1200
       const usage = cache
         ? cachedUsage(body, previous)
-        : { prompt_tokens: 1200, completion_tokens: 180, total_tokens: 1380 }
+        : { prompt_tokens: prompt, completion_tokens: 180, total_tokens: prompt + 180 }
       out += `data: ${JSON.stringify({ id: 'stand-in', object: 'chat.completion.chunk', model: body.model, choices: [], usage })}\n\n`
       const send = () => {
         if (response.destroyed) return
