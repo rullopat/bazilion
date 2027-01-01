@@ -1,5 +1,17 @@
 # bazilion
 
+## 0.106.0
+
+### Minor Changes
+
+- [#297](https://github.com/rullopat/bazilion/pull/297) [`567f7b7`](https://github.com/rullopat/bazilion/commit/567f7b71bc9174dda533b786e8bdb7dd617d2fe4) Thanks [@rullopat](https://github.com/rullopat)! - A Team stands out in the list. In the list on the left a Team's line was hard to tell from the Agents under it: text of the same size in a lighter colour, and hardly any room between one Team's last Agent and the next Team, so that a folded Team read as an Agent without a picture. Every Team is now a band in the page's colour with its name in bold and room above it, and its Agents are the rows under it. The band of the Team you are in has an outline, and it is tinted as an open Agent's row is while the Team's own page is what is open. The rows keep their height: the list holds as many Agents as before.
+
+- [#297](https://github.com/rullopat/bazilion/pull/297) [`567f7b7`](https://github.com/rullopat/bazilion/commit/567f7b71bc9174dda533b786e8bdb7dd617d2fe4) Thanks [@rullopat](https://github.com/rullopat)! - Delete a Team with its Agents. A Team could be removed only once it had no Agents: each had to be moved or deleted first, the archived ones too. Now **Delete…** in a Team's menu in the list, under its settings and in Manage → Teams deletes it with the Agents it has, after a question that names each of them and says what goes: their conversations, messages, schedules and private files, and the Team's notes about you, its memory, the files saved for it and its folder in the Bazilion home (a project folder it links to is kept). None of it can be undone. Only the Agents you were shown are deleted: when one joined or left the Team meanwhile, nothing goes, and the question lists them again. Nothing goes either while one of them is working: the refusal names it, and you stop it or wait. From a terminal, `bazilion team rm <team> --with-agents` asks the same with their names; without the flag a Team that has Agents is refused as before. For scripts of your own: `DELETE /api/teams/:id` takes `agents`, the ids of all the Agents that go with the Team. Fixed with it: an Agent that is deleted has its background jobs stopped with it, which ran on until Bazilion next stopped.
+
+### Patch Changes
+
+- [#297](https://github.com/rullopat/bazilion/pull/297) [`567f7b7`](https://github.com/rullopat/bazilion/commit/567f7b71bc9174dda533b786e8bdb7dd617d2fe4) Thanks [@rullopat](https://github.com/rullopat)! - The message box keeps its room and its shape. While an Agent worked, **Tell now**, **Queue follow-up** and **Stop** stood beside the message box, and beside an open side panel they left it a few words wide: what was written there wrapped into a tall, narrow column. The box then kept that height once the turn was over and the buttons were gone, and after the side panel was closed too, until the next key was typed. The buttons now go under the box when they would leave it too little room, as they do on a phone, and stay beside it where the row holds everything. And the box is as tall as its text needs at the width it has, whatever changed that width: a turn that starts or ends, the side panel, the window.
+
 ## 0.105.0
 
 ### Minor Changes
