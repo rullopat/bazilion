@@ -889,7 +889,7 @@ test('a Team is deleted with its Agents from the list: they are named first, and
     await dialog.getByRole('button', { name: 'Delete the Team and its 3 Agents' }).click()
     const again = page.getByRole('dialog', { name: 'Delete Trial and its 4 Agents?' })
     await pw(again.getByRole('alert')).toHaveText(
-      'The Agents of Trial are no longer the ones named. Look at the Team again, then delete it.',
+      'The Agents of Trial changed while this was open, so nothing was deleted. The list above shows them as they are now.',
     )
     await pw(again.getByRole('list', { name: 'Agents of Trial' }).getByRole('listitem')).toHaveText(
       [/Ada$/, /Bo$/, /Cy\s*archived$/, /Dee$/],

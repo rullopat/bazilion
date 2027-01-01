@@ -41,10 +41,15 @@ export function DeleteTeamDialog({
       await onDeleted(team)
       onClose()
     } catch (cause) {
-      setError(errorMessage(cause))
-      setBusy(false)
       // Its Agents are other ones now: show them as they are before anything is asked again.
-      if (cause instanceof ApiError && cause.code === 'team_agents_changed') void all.reload()
+      const changed = cause instanceof ApiError && cause.code === 'team_agents_changed'
+      setError(
+        changed
+          ? `The Agents of ${team.name} changed while this was open, so nothing was deleted. The list above shows them as they are now.`
+          : errorMessage(cause),
+      )
+      setBusy(false)
+      if (changed) void all.reload()
     }
   }
 
