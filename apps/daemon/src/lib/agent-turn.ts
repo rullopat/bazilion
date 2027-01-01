@@ -4,7 +4,7 @@
 
 import { randomUUID } from 'node:crypto'
 import { join, posix } from 'node:path'
-import type { ChatFrame } from '@bazilion/api-types'
+import type { CallModel, ChatFrame } from '@bazilion/api-types'
 import { agentAbility } from '../core/ability-models.ts'
 import { agentSecretValues, listAgentSecrets, usableSecretName } from '../core/agent-secrets.ts'
 import { stepDigest } from '../core/cut-turns.ts'
@@ -42,7 +42,7 @@ import type {
   WorkerHosts,
 } from '../runtime/worker/ipc-protocol.ts'
 import { envSecretValues, secretForms } from '../runtime/worker/runtime.ts'
-import { noteTurnEnd, noteTurnFrame } from './activity.ts'
+import { noteCallModel, noteTurnEnd, noteTurnFrame } from './activity.ts'
 import { wasCutByStop } from './agent-cancel.ts'
 import { requestAgentSecret } from './agent-secrets.ts'
 import { resolveAgentApiKey } from './api-key.ts'
@@ -591,6 +591,14 @@ function turnHosts(
   const homeConversation = helperOf?.parentConversationId ?? conversation.id
   const forOwner = worksForTheOwner(turn)
   const secretsEnv = () => mergeSecretsIntoEnv(db, authToken)
+  // The model a call of the Agent's own turn asks is said on its line (BAZ-164); a helper's
+  // run has no line.
+  const callModel = helperOf
+    ? {}
+    : {
+        asks: (callId: string, asks: CallModel | null) =>
+          noteCallModel(agent.agent.id, callId, asks),
+      }
   // The container the turn's commands run in, built from what the daemon knows of the turn.
   const sandbox = () => {
     const docker = turn.docker
@@ -687,6 +695,7 @@ function turnHosts(
           signal,
           env: secretsEnv,
           readReference: (path) => readAgentFile(path, MAX_PICTURE_BYTES),
+          ...callModel,
           codex: {
             connected: () => hasCredentials(db, authToken),
             accessToken: (wait) => loadAccessToken(db, authToken, wait),
@@ -773,6 +782,7 @@ function turnHosts(
       signal,
       env: secretsEnv,
       readFile: readAgentFile,
+      ...callModel,
     }),
     // Its schedules: what it adds runs in this conversation, in any kind of turn.
     scheduleHost: createScheduleHost({

@@ -9,6 +9,7 @@ import {
   type CommandApproval,
   type CommandApprovalDecisionRequest,
   fallbackLine,
+  type ModelStep,
   picturesUnreadLine,
   type ResolvedAgent,
   type SessionEvent,
@@ -21,11 +22,17 @@ import { agentArg, apiPath, loadAttachments, printJson, terminalSafe } from '../
 import { exitCodeForError, printError } from '../errors.ts'
 import { promptForQuestion, type QuestionPrompt } from '../question-prompt.ts'
 import { saveNewFile } from '../save-file.ts'
+import { modelLine } from './activity.ts'
 
 export interface PrintState {
   inDeltaStream: boolean
   /** Per running tool call: the complete lines of its live output already printed. */
   progress: Map<string, string>
+  /**
+   * What the model is at is on the terminal's last line (BAZ-164): the next thing printed is
+   * written over it.
+   */
+  status?: boolean
 }
 
 /**
@@ -163,23 +170,53 @@ function approvalOutcome(approval: CommandApproval): string | undefined {
   return outcome && `${approval.tool ? 'tool call' : 'shell command'} ${outcome}`
 }
 
+/** Take the line that says what the model is at off the terminal. */
+function clearStatus(state: PrintState): void {
+  if (!state.status) return
+  process.stdout.write('\r\x1b[2K')
+  state.status = false
+}
+
 function closeDeltaLine(state: PrintState): void {
+  clearStatus(state)
   if (!state.inDeltaStream) return
   process.stdout.write('\n')
   state.inDeltaStream = false
 }
 
+/**
+ * Say what the model is at on a line the next output is written over: on a terminal only, since
+ * what is piped or kept in a file is what the turn did, not what it was at meanwhile. The words
+ * of a reply say for themselves that it is being written.
+ */
+function printStatus(step: ModelStep, state: PrintState): void {
+  if (!process.stdout.isTTY || step.at === 'writing') return
+  closeDeltaLine(state)
+  // One line, whatever the terminal's width: a line that wraps is not written over whole.
+  const room = Math.max(1, (process.stdout.columns ?? 80) - 5)
+  const line = terminalSafe(modelLine(step), true)
+  process.stdout.write(`  … ${line.length > room ? `${line.slice(0, room - 1)}…` : line}`)
+  state.status = true
+}
+
 /** Print one chat event. Tool output is shown terminal-safe: it may carry escape sequences. */
 export function printEvent(e: SessionEvent, state: PrintState): void {
   switch (e.type) {
+    case 'model':
+      printStatus(e.step, state)
+      break
     case 'assistant_delta':
+      clearStatus(state)
       process.stdout.write(e.delta)
       state.inDeltaStream = true
       break
     case 'assistant_message':
       // Streamed deltas already printed the text.
       if (state.inDeltaStream) closeDeltaLine(state)
-      else console.log(e.text)
+      else {
+        clearStatus(state)
+        console.log(e.text)
+      }
       break
     case 'tool_call':
       closeDeltaLine(state)
@@ -195,10 +232,12 @@ export function printEvent(e: SessionEvent, state: PrintState): void {
       break
     }
     case 'tool_result':
+      clearStatus(state)
       state.progress.delete(e.id)
       console.log(`  [result: ${terminalSafe(e.result.split('\n')[0]?.slice(0, 100) ?? '', true)}]`)
       break
     case 'tool_error':
+      clearStatus(state)
       state.progress.delete(e.id)
       console.log(`  [tool error: ${e.name} — ${terminalSafe(e.error, true)}]`)
       break

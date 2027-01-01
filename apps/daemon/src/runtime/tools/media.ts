@@ -186,7 +186,10 @@ export function transcribeTool(host: TranscriptionHost): ToolHandler {
       const path = typeof args.path === 'string' ? args.path.trim() : ''
       if (!path) throw new Error('transcribe: path is required')
       await sayLoading(host, context)
-      const output = await host.transcribe({ path }, context?.signal)
+      const output = await host.transcribe(
+        { path, ...(context?.toolCallId ? { toolCallId: context.toolCallId } : {}) },
+        context?.signal,
+      )
       if (!output.text.trim()) return `${output.model} heard no words in ${path}.`
       return `Transcribed ${path} with ${output.model}:${output.note ? ` ${output.note}` : ''}\n\n${output.timed ?? output.text}`
     },

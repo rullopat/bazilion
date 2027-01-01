@@ -7,13 +7,14 @@ import {
   teamLine,
   teamSummary,
   turnsEndedBetween,
+  waitedOn,
 } from '../src/lib/activity.tsx'
 
 const idle: AgentActivity = {
   agentId: 'a1',
   teamId: 'launch',
   working: false,
-  step: null,
+  now: null,
   summarizing: false,
   questions: 0,
   approvals: 0,
@@ -38,19 +39,112 @@ test("an Agent's line says what needs the operator first, then the work, then wh
   )
   expect(
     agentState(
-      { ...idle, working: true, step: { tool: 'write', target: 'site/theme.js' } },
+      { ...idle, working: true, now: { at: 'tool', tool: 'write', target: 'site/theme.js' } },
       undefined,
     ),
   ).toEqual({ kind: 'working', text: 'Working: writing theme.js' })
   expect(
     agentState(
-      { ...idle, working: true, step: { tool: 'send_message', target: 'a2' } },
+      { ...idle, working: true, now: { at: 'tool', tool: 'send_message', target: 'a2' } },
       undefined,
       (id) => (id === 'a2' ? 'Pixel' : undefined),
     ).text,
   ).toBe('Working: messaging Pixel')
   expect(agentState({ ...idle, working: true }, undefined).text).toBe('Working')
   expect(agentState({ ...idle, queuePaused: true }, undefined).kind).toBe('paused')
+})
+
+test('a working Agent’s line says what its model is at (BAZ-164)', () => {
+  const at = (now: AgentActivity['now']) =>
+    agentState({ ...idle, working: true, now }, undefined, (id) =>
+      id === 'a2' ? 'Pixel' : undefined,
+    ).text
+  const model = { provider: 'llama-swap', model: 'small' }
+  expect(at({ at: 'asked', model, waited: 0 })).toBe('Working: waiting for small')
+  expect(at({ at: 'asked', model, waited: 12 })).toBe('Working: waiting for small, 12 s')
+  expect(at({ at: 'loading', model: 'small-q4', stage: 'Loading weights', waited: 45 })).toBe(
+    'Working: loading small-q4: loading weights, 45 s',
+  )
+  expect(at({ at: 'reading', total: 213_000, cached: 195_000, read: 204_000, ms: 3_000 })).toBe(
+    'Working: reading 18k tokens, 50%, about 3 s left',
+  )
+  expect(at({ at: 'thinking' })).toBe('Working: thinking')
+  expect(at({ at: 'writing' })).toBe('Working: writing its reply')
+  expect(at({ at: 'again', attempt: 1, of: 2 })).toBe(
+    'Working: asking again after a failure (1 of 2)',
+  )
+  expect(at({ at: 'summary' })).toBe('Working: summarizing the conversation')
+  // A call being written: a script and a command are written, any other reads as what it does.
+  expect(at({ at: 'calling', tool: 'codemode' })).toBe('Working: writing a script')
+  expect(at({ at: 'calling', tool: 'codemode', target: 'Compare the three offers' })).toBe(
+    'Working: writing the script “Compare the three offers”',
+  )
+  expect(at({ at: 'calling', tool: 'bash', target: 'pnpm test' })).toBe(
+    'Working: writing a command',
+  )
+  expect(at({ at: 'calling', tool: 'write', target: 'site/theme.js' })).toBe(
+    'Working: writing theme.js',
+  )
+  expect(at({ at: 'calling', tool: 'send_message', target: 'a2' })).toBe('Working: messaging Pixel')
+})
+
+test('a running script is named by what it is for, with the call it is making (BAZ-164)', () => {
+  const at = (now: AgentActivity['now']) =>
+    agentState({ ...idle, working: true, now }, undefined, (id) =>
+      id === 'a2' ? 'Pixel' : undefined,
+    ).text
+  expect(at({ at: 'tool', tool: 'codemode', target: null })).toBe('Working: running a script')
+  expect(at({ at: 'tool', tool: 'codemode', target: 'Compare the three offers' })).toBe(
+    'Working: running the script “Compare the three offers”',
+  )
+  expect(
+    at({
+      at: 'tool',
+      tool: 'codemode',
+      target: 'Compare the three offers',
+      inside: { tool: 'web_fetch', target: 'https://example.com/offers/spring' },
+    }),
+  ).toBe('Working: running the script “Compare the three offers”, reading example.com')
+  expect(
+    at({
+      at: 'tool',
+      tool: 'codemode',
+      target: null,
+      inside: { tool: 'send_message', target: 'a2' },
+    }),
+  ).toBe('Working: running a script, messaging Pixel')
+})
+
+test('a call that asks a model of its own names it, and its load while it is loaded first (BAZ-164)', () => {
+  const at = (now: AgentActivity['now']) =>
+    agentState({ ...idle, working: true, now }, undefined).text
+  expect(
+    at({ at: 'tool', tool: 'image_generate', target: null, asks: { model: 'qwen-image-2' } }),
+  ).toBe('Working: drawing an image with qwen-image-2')
+  expect(
+    at({
+      at: 'tool',
+      tool: 'image_generate',
+      target: null,
+      asks: { model: 'qwen-image-2', loading: { stage: 'Loading weights' } },
+    }),
+  ).toBe('Working: loading qwen-image-2: loading weights')
+  expect(
+    at({
+      at: 'tool',
+      tool: 'transcribe',
+      target: 'calls/meeting.m4a',
+      asks: { model: 'Whisper Large v3 Turbo', loading: {} },
+    }),
+  ).toBe('Working: loading Whisper Large v3 Turbo')
+  expect(
+    at({
+      at: 'tool',
+      tool: 'transcribe',
+      target: 'calls/meeting.m4a',
+      asks: { model: 'Whisper Large v3 Turbo' },
+    }),
+  ).toBe('Working: transcribing meeting.m4a with Whisper Large v3 Turbo')
 })
 
 test('an Agent whose conversation is being summarized ahead of time is at work on that', () => {
@@ -63,6 +157,44 @@ test('an Agent whose conversation is being summarized ahead of time is at work o
   expect(
     agentState({ ...idle, working: true, summarizing: true, questions: 1 }, undefined).kind,
   ).toBe('needs')
+})
+
+test('a page counts the wait for a model on from what the feed last said, by whole seconds', () => {
+  const model = { provider: 'llama-swap', model: 'qwen4-35b' }
+  const asked: AgentActivity = {
+    ...idle,
+    working: true,
+    now: { at: 'asked', model, waited: 4 },
+  }
+  const line = (activity: AgentActivity) => agentState(activity, undefined).text
+  expect(line(asked)).toBe('Working: waiting for qwen4-35b, 4 s')
+  // Less than a second later it is the reading itself, so nothing reads it as a change.
+  expect(waitedOn(asked, 0)).toBe(asked)
+  expect(waitedOn(asked, 999)).toBe(asked)
+  expect(line(waitedOn(asked, 1_000))).toBe('Working: waiting for qwen4-35b, 5 s')
+  expect(line(waitedOn(asked, 57_400))).toBe('Working: waiting for qwen4-35b, 1 min 1 s')
+  // A reading that came after the clock last moved has waited no longer than it says.
+  expect(waitedOn(asked, -300)).toBe(asked)
+  // A load is part of the same wait.
+  const loading: AgentActivity = {
+    ...idle,
+    working: true,
+    now: { at: 'loading', model: 'qwen4-35b', stage: 'Loading weights', waited: 9 },
+  }
+  expect(line(waitedOn(loading, 2_500))).toBe('Working: loading qwen4-35b: loading weights, 11 s')
+  // Nothing else counts: a model that answers, a call that runs, an Agent at rest.
+  const reading: AgentActivity = {
+    ...idle,
+    working: true,
+    now: { at: 'reading', total: 9_000, cached: 1_000, read: 5_000, ms: 4_000 },
+  }
+  const calling: AgentActivity = {
+    ...idle,
+    working: true,
+    now: { at: 'tool', tool: 'bash', target: 'pnpm test' },
+  }
+  for (const other of [reading, calling, idle, { ...asked, now: { at: 'asked', model } as const }])
+    expect(waitedOn(other, 60_000)).toBe(other)
 })
 
 test('what is new is measured against what the operator last saw', () => {

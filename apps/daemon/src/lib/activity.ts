@@ -1,11 +1,21 @@
-// The activity feed: for every Agent, whether a turn runs and what its latest tool call is, what
-// waits for the operator, and what it has produced. The workspace polls it instead of asking each
-// Agent's queue. A running turn's step lives in memory only.
+// The activity feed: for every Agent, whether a turn runs and what it is at (its model asked,
+// reading, thinking or writing, or the call that runs: BAZ-164), what waits for the operator, and
+// what it has produced. The workspace polls it instead of asking each Agent's queue. What a
+// running turn is at lives in memory only.
 
 import { createHash } from 'node:crypto'
 import { statSync } from 'node:fs'
 import { join } from 'node:path'
-import type { ActivityStep, AgentActivity, ChatFrame } from '@bazilion/api-types'
+import {
+  type ActivityNow,
+  type AgentActivity,
+  type CallModel,
+  type ChatFrame,
+  type ReplyModel,
+  scriptTitle,
+  stepTarget,
+  type ToolStep,
+} from '@bazilion/api-types'
 import type { BazilionDb } from '../core/db/client.ts'
 import type { Paths } from '../core/paths.ts'
 import * as agentRepo from '../core/repos/agents.ts'
@@ -16,56 +26,172 @@ import { isActiveAgent } from './agent-cancel.ts'
 import { commandApprovalRegistry } from './bash-approval.ts'
 import { runningHelperCount } from './helpers.ts'
 import { runningJobCount } from './jobs.ts'
-import { signalLiveChange } from './live-signal.ts'
+import { signalActivityChange, signalLiveChange } from './live-signal.ts'
 import { questionRegistry } from './questions.ts'
 import { summarizing } from './summaries-ahead.ts'
 
-const TARGET_CHARS = 160
-/** The argument that says what a tool call works on, first match wins. */
-const TARGET_KEYS = ['path', 'command', 'url', 'query', 'to', 'key', 'file'] as const
+/** What a running turn is at, as its frames said it. */
+interface Following {
+  /** The latest its frames said; null until the first of them that says. */
+  now: ActivityNow | null
+  /** When its model was asked, while nothing of the reply has come: the wait counts from there. */
+  askedAt: number | null
+  /** The model that wait is for. */
+  asked: ReplyModel | null
+  /** The calls that run, in the order they started: the latest is the one the turn is at. */
+  running: Map<string, ToolStep & { inside?: ToolStep }>
+  /** The model each call asks, for a call with one of its own: said by the host that asks it. */
+  asks: Map<string, CallModel>
+}
 
 // Pinned to globalThis like the turn registry, so a split bundle still has one map.
-const STEPS_KEY = Symbol.for('bazilion.activity.steps')
+const TURNS_KEY = Symbol.for('bazilion.activity.turns')
 
-function steps(): Map<string, ActivityStep> {
-  const holder = globalThis as unknown as Record<symbol, Map<string, ActivityStep> | undefined>
-  let map = holder[STEPS_KEY]
+function turns(): Map<string, Following> {
+  const holder = globalThis as unknown as Record<symbol, Map<string, Following> | undefined>
+  let map = holder[TURNS_KEY]
   if (!map) {
     map = new Map()
-    holder[STEPS_KEY] = map
+    holder[TURNS_KEY] = map
   }
   return map
 }
 
-/** What a tool call works on, from its JSON arguments. */
-export function stepTarget(rawArguments: string): string | null {
-  let args: unknown
+function following(agentId: string): Following {
+  let turn = turns().get(agentId)
+  if (!turn) {
+    turn = { now: null, askedAt: null, asked: null, running: new Map(), asks: new Map() }
+    turns().set(agentId, turn)
+  }
+  return turn
+}
+
+/** What a call works on: a script by what it says it is for, any other by its arguments. */
+function targetOf(tool: string, rawArguments: string): string | null {
+  if (tool !== 'codemode') return stepTarget(rawArguments)
   try {
-    args = JSON.parse(rawArguments)
+    const code = (JSON.parse(rawArguments) as { code?: unknown } | null)?.code
+    return typeof code === 'string' ? scriptTitle(code) : null
   } catch {
     return null
   }
-  if (!args || typeof args !== 'object') return null
-  for (const key of TARGET_KEYS) {
-    const value = (args as Record<string, unknown>)[key]
-    if (typeof value === 'string' && value.trim()) {
-      const line = value.trim().split('\n')[0] ?? ''
-      return line.length > TARGET_CHARS ? `${line.slice(0, TARGET_CHARS - 1)}…` : line
-    }
-  }
-  return null
 }
 
-/** Follow a running turn's frames: its latest tool call is the Agent's current step. */
-export function noteTurnFrame(agentId: string, frame: ChatFrame): void {
-  if (frame.kind !== 'event' || frame.event.type !== 'tool_call') return
-  steps().set(agentId, { tool: frame.event.name, target: stepTarget(frame.event.arguments) })
-  signalLiveChange()
+const sameStep = (a: ToolStep | undefined, b: ToolStep | undefined) =>
+  a?.tool === b?.tool && a?.target === b?.target
+
+const sameModel = (a: ReplyModel | null, b: ReplyModel) =>
+  a?.provider === b.provider && a?.model === b.model
+
+/**
+ * Follow a running turn's frames: what its model is at, and the call that runs. A signal for
+ * the live feed follows each change; only a call that starts is one everything else that
+ * listens hears too, as before.
+ */
+export function noteTurnFrame(agentId: string, frame: ChatFrame, at = Date.now()): void {
+  if (frame.kind !== 'event') return
+  const event = frame.event
+  switch (event.type) {
+    case 'model': {
+      const turn = following(agentId)
+      const step = event.step
+      if (step.at === 'asked') {
+        // A load is part of the wait that started when the model was asked: once it has
+        // ended, the same model is waited for as before, from the same moment.
+        const goesOn =
+          turn.now?.at === 'loading' && turn.askedAt !== null && sameModel(turn.asked, step.model)
+        if (!goesOn) turn.askedAt = at
+        turn.asked = step.model
+      } else if (step.at !== 'loading') turn.askedAt = null
+      turn.now = step
+      signalActivityChange()
+      return
+    }
+    case 'tool_call': {
+      const turn = following(agentId)
+      const step = { tool: event.name, target: targetOf(event.name, event.arguments) }
+      turn.running.set(event.id, step)
+      turn.askedAt = null
+      turn.now = { at: 'tool', ...step }
+      signalLiveChange()
+      return
+    }
+    case 'tool_progress': {
+      // The call a script is making now.
+      const turn = turns().get(agentId)
+      const call = turn?.running.get(event.id)
+      if (!turn || !call || !event.calls) return
+      const made = event.calls.findLast((entry) => entry.status === 'running')
+      const inside = made ? { tool: made.name, target: made.target ?? null } : undefined
+      if (sameStep(call.inside, inside)) return
+      if (inside) call.inside = inside
+      else delete call.inside
+      if ([...turn.running.keys()].at(-1) !== event.id) return
+      turn.now = { at: 'tool', ...call }
+      signalActivityChange()
+      return
+    }
+    case 'tool_result':
+    case 'tool_error': {
+      const turn = turns().get(agentId)
+      turn?.asks.delete(event.id)
+      if (!turn?.running.delete(event.id)) return
+      // A call made beside it still runs: the turn is at that one. After the last, what the
+      // turn says next is what it is at.
+      const still = [...turn.running.values()].at(-1)
+      if (!still) return
+      turn.now = { at: 'tool', ...still }
+      signalActivityChange()
+      return
+    }
+    case 'compaction': {
+      const turn = following(agentId)
+      turn.askedAt = null
+      turn.now = event.state === 'running' ? { at: 'summary' } : null
+      signalActivityChange()
+      return
+    }
+    default:
+      return
+  }
 }
 
 export function noteTurnEnd(agentId: string): void {
-  steps().delete(agentId)
+  turns().delete(agentId)
   signalLiveChange()
+}
+
+/**
+ * The model a running call of the Agent's own turn asks, said by the host that asks it (a
+ * picture's, a voice's: `lib/call-model.ts`); null once the call has its answer. The host hears
+ * of the call over the worker's channel and the feed of it in the turn's frames, so one may
+ * come before the other: what is said waits here for its call.
+ */
+export function noteCallModel(agentId: string, callId: string, asks: CallModel | null): void {
+  const turn = turns().get(agentId)
+  // No turn of the Agent's own is followed: nothing would show it.
+  if (!turn) return
+  if (asks) turn.asks.set(callId, asks)
+  else if (!turn.asks.delete(callId)) return
+  signalActivityChange()
+}
+
+/**
+ * What a working Agent's turn is at now: with how long its model has been waited for, and with
+ * the model its running call asks.
+ */
+function nowOf(agentId: string, at: number): ActivityNow | null {
+  const turn = turns().get(agentId)
+  if (!turn?.now) return null
+  const now = turn.now
+  if (now.at === 'tool') {
+    // The call the turn is at is the latest that still runs.
+    const running = [...turn.running.keys()].at(-1)
+    const asks = running === undefined ? undefined : turn.asks.get(running)
+    return asks ? { ...now, asks } : now
+  }
+  if ((now.at !== 'asked' && now.at !== 'loading') || turn.askedAt === null) return now
+  return { ...now, waited: Math.max(0, Math.floor((at - turn.askedAt) / 1000)) }
 }
 
 /** When the Agent's selected conversation last changed; null before its first turn. */
@@ -120,7 +246,7 @@ export function rosterRevision(db: BazilionDb, paths: Paths): string {
 }
 
 /** One entry per Agent that is not archived. */
-export function readActivity(db: BazilionDb, paths: Paths): AgentActivity[] {
+export function readActivity(db: BazilionDb, paths: Paths, at = Date.now()): AgentActivity[] {
   const saved = results.summaryByAgent(db)
   const questions = questionRegistry.list()
   const approvals = commandApprovalRegistry.list()
@@ -132,7 +258,7 @@ export function readActivity(db: BazilionDb, paths: Paths): AgentActivity[] {
       agentId: agent.id,
       teamId: agent.teamId,
       working,
-      step: working ? (steps().get(agent.id) ?? null) : null,
+      now: working ? nowOf(agent.id, at) : null,
       summarizing: summarizing(agent.id),
       questions: questions.filter((question) => question.agentId === agent.id).length,
       approvals: approvals.filter((approval) => approval.agentId === agent.id).length,

@@ -61,7 +61,9 @@ on 2026-12-31: a message told to a working Agent, which reads it after the step 
 (BAZ-159); a reply in progress on every page that shows its conversation, wherever the turn
 started (BAZ-160); approvals and questions that wait as long as it takes, a restart included
 (BAZ-161); a turn that a stop of Bazilion cut short and the next start goes on with (BAZ-162);
-and a long conversation's summary made ahead of time, between two turns (BAZ-163).
+and a long conversation's summary made ahead of time, between two turns (BAZ-163). 0.105.0 says
+what a working Agent is at, drafted and built on 2027-01-01: what its model is doing, with how
+far a server of one's own has read what it was sent, and what a script is for (BAZ-164).
 
 | ID | Story | Release |
 | --- | --- | --- |
@@ -193,3 +195,4 @@ and a long conversation's summary made ahead of time, between two turns (BAZ-163
 | [BAZ-161](done/BAZ-161-what-waits-for-you-waits.md) | What waits for you waits as long as it takes | 0.104.0 | [questions](../questions.md#through-a-restart), [coding](../coding-environments.md#dangerous-command-approval), [attention](../attention-notifications.md) |
 | [BAZ-162](done/BAZ-162-a-cut-off-turn-goes-on-by-itself.md) | A cut-off turn goes on by itself | 0.104.0 | [upgrades](../upgrades.md#what-a-stop-does-to-running-work), [agent engine](../agent-engine.md#what-a-start-goes-on-with) |
 | [BAZ-163](done/BAZ-163-summaries-made-ahead-of-time.md) | Summaries made ahead of time | 0.104.0 | [conversations](../conversations.md#summaries-ahead-of-time) |
+| [BAZ-164](done/BAZ-164-what-an-agent-is-doing.md) | What an Agent is doing | 0.105.0 | [workspace](../workspace.md#what-an-agent-is-doing), [agent engine](../agent-engine.md#while-a-turn-runs) |

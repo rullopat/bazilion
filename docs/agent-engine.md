@@ -273,6 +273,33 @@ that reach a turn while it runs.
   of the selected one. Only a turn of the conversation the message names is told
   ([follow-up queue](follow-up-queue.md#tell-a-working-agent-now)).
 
+**What the turn is at** (BAZ-164) is said as it changes, at no cost in tokens or requests to a
+model ([workspace](workspace.md#what-an-agent-is-doing)):
+
+- **Its model** (`runtime/pi/model-steps.ts`, in the worker). Pi says when a request starts
+  (`asked`, by the model's name), when the reply thinks, writes and writes a call (with what the
+  call works on once the model has written that whole: a script's first line, a path), and when
+  a failed request is made again. A provider whose servers say how far they have read
+  (`local.reading` in `core/providers.ts`: llama.cpp and llama-swap) is asked to with
+  `return_progress`, added to the request before what records it as sent, and each chunk's
+  `prompt_progress` is a `reading` step, said when its whole percent changes. While a request to
+  llama-swap has had nothing back, its status stream (`GET /api/events`, `swap-loading.ts`)
+  says whether a model that can answer it is starting, and where its server says the load is;
+  only its models' states are read of that stream, and the first chunk of the reply ends it.
+- **On the wire** each step is a `model` event among the turn's frames. The live tail keeps the
+  latest until the reply ends, for a reader that joins; the conversation's own view of a turn
+  takes nothing from it, and Telegram is sent none of it.
+- **In the daemon** `lib/activity.ts` follows the frames of each Agent's own turn (never a
+  helper's): the model's step with how long it has been waited for, the call that runs, a
+  script's own call from the record Pi keeps of them, a summary in progress. A call that asks a
+  model of its own says so from its host (`lib/call-model.ts`: a picture, sound, speech, a
+  transcription the turn waits for), by the call's id, with its fallback once that has stepped
+  in and a llama-swap server's load of it. `GET /api/activity` gives it as `now`, and the live
+  feed looks at the activity alone when it changes (`signalActivityChange`), so that what waits
+  for a turn's end is not woken several times a second. The seconds a model has been waited
+  for are the daemon's when it is asked; the feed sends nothing for one that passed, and a
+  page counts on from what it was last sent.
+
 ## 5. Tools
 
 `runtime/pi/tools.ts:createBazilionCustomTools` builds Bazilion's tools and adapts each to Pi:
@@ -460,9 +487,15 @@ Pi extensions (`runtime/pi/tool-reach.ts`); nothing is discovered from disk.
   `load`. Only what the script prints or returns reaches the model. `ask_user`, `secret_request`,
   `browser_use` and `tool_search` are the model's own and cannot be called from a script.
 - Calls a script makes go through the same checks as the model's: a dangerous command or a tool
-  that asks first waits for you. The conversation shows the script as one step, **Ran a script**,
-  with the calls it made and their state, live and afterwards, and the files and pictures they
-  saved; the calls are not steps of their own.
+  that asks first waits for you. The conversation shows the script as one step with the calls
+  it made, what each worked on and their state, live and afterwards, and the files and pictures
+  they saved; the calls are not steps of their own.
+- A script says what it is for in its first line, a `//` comment the tool's description asks for
+  (`SCRIPT_TITLE_RULE`), and its step is captioned with it (`scriptTitle`): **Ran the script**
+  `Compare the three offers`. A comment and not an argument: the models that write a script as
+  raw text (OpenAI's, by a grammar) give the tool one argument, the code, and Pi refuses the
+  tool a second required one for them. A script without the line is captioned with the tools
+  it called.
 - Scripts get no `models` (Pi's classifiers and image models). A long output is cut, and the
   whole of it written to a file in the system's temporary folder, as a long command output is;
   a Docker turn cannot read it.

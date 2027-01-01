@@ -7,6 +7,7 @@ import type { CompactionMark, ContextUse, EarlierPart } from './chat.ts'
 import type { AgentFile, SentFile } from './files.ts'
 import type { AgentQuestion } from './questions.ts'
 import type { ResultReference } from './results.ts'
+import type { ModelStep } from './working.ts'
 
 export type Role = 'system' | 'user' | 'assistant' | 'tool'
 
@@ -66,6 +67,8 @@ export interface ToolCall {
 export interface ScriptCall {
   name: string
   status: 'ok' | 'error' | 'cancelled' | 'running' | 'unfinished'
+  /** What the call works on (a path, a URL, a query), from the start of its arguments (BAZ-164). */
+  target?: string
 }
 
 export interface ProviderMessage {
@@ -278,6 +281,8 @@ export type SessionEvent =
       id: string
       name: string
       output: string
+      /** A codemode script's calls so far, in order: what `output` lists, each with its target. */
+      calls?: ScriptCall[]
     }
   /**
    * The turn could not go on. `failure` is there when the model's provider refused a reply:
@@ -296,6 +301,12 @@ export type SessionEvent =
    * are being summarized (`running`), then were (`done`), or could not be (`failed`).
    */
   | { type: 'compaction'; state: 'running' | 'done' | 'failed'; error?: string }
+  /**
+   * What the turn's model is at (BAZ-164), said each time that changes: asked, reading, thinking,
+   * writing. It says nothing of the conversation, which no reader keeps it in: a reader shows
+   * the latest one while the reply is on its way.
+   */
+  | { type: 'model'; step: ModelStep }
 
 /**
  * The wire envelope the worker emits on stdout (NDJSON, one per line) and

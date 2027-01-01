@@ -2,7 +2,10 @@
 // multi-gufo stack (every model's kind and routes, loaded or not, and the selectors a test gives
 // it), `/running`, a chat that says which model answers, Gufo's media routes, each answering as
 // Gufo's documentation says, and the embeddings and reranking memory search asks for. It records
-// what it was sent.
+// what it was sent. For what an Agent is at (BAZ-164) it has llama-swap's status stream
+// (`/api/events`: each model's state, with its load while it starts) and Gufo's word on how far
+// a chat request has been read (`prompt_progress`, for a request that asks with
+// `return_progress`).
 import { type MockServer, startMockServer } from '../runtime/mock-server.ts'
 
 export const PNG = Buffer.from(
@@ -225,7 +228,32 @@ export interface SwapStandIn {
   running: string[] | null
   /** How many looks at a job say it is still running before it is done. */
   looks: number
+  /**
+   * The statuses of its models that `/api/events` sends, one after the other, as llama-swap
+   * sends one at each change; null: it has no such stream (a build before it). A chat waits
+   * until they were sent, as a request waits for its model's load.
+   */
+  loads: StatusModel[][] | null
+  /** How far a chat has been read, said before its first word to a request that asks. */
+  reads: PromptProgress[]
   stop(): Promise<void>
+}
+
+/** A model in llama-swap's status: its state, and where its load is while it starts. */
+export interface StatusModel {
+  id: string
+  state: 'stopped' | 'starting' | 'ready' | 'stopping' | 'shutdown'
+  aliases?: string[]
+  loadingProgress?: number
+  loadingMessage?: string
+}
+
+/** Gufo's `prompt_progress`: `processed` counts the cached tokens too. */
+export interface PromptProgress {
+  total: number
+  cache: number
+  processed: number
+  time_ms: number
 }
 
 export async function startSwap(): Promise<SwapStandIn> {
@@ -235,7 +263,14 @@ export async function startSwap(): Promise<SwapStandIn> {
     received: [],
     running: [],
     looks: 1,
+    loads: null,
+    reads: [],
   }
+  // Settled once the status stream was asked for: a chat that waits for a load waits for it.
+  let watched: () => void = () => {}
+  const watching = new Promise<void>((resolve) => {
+    watched = resolve
+  })
   const jobs = new Map<string, { looked: number; content: Buffer }>()
   const job = (route: string, content: Buffer) => {
     const id = `job-${jobs.size + 1}`
@@ -264,7 +299,23 @@ export async function startSwap(): Promise<SwapStandIn> {
         running: state.running.map((model) => ({ model, state: 'ready' })),
       })
     }
+    if (path === '/api/events') {
+      if (!state.loads) return new Response('not found', { status: 404 })
+      // What llama-swap's own page reads: other kinds of message beside the models' status.
+      const message = (type: string, data: unknown) =>
+        `event:message\ndata:${JSON.stringify({ type, data: JSON.stringify(data) })}\n\n`
+      const sent =
+        message('uiConfig', { title: 'llama-swap' }) +
+        state.loads.map((models) => message('modelStatus', models)).join('')
+      watched()
+      return new Response(sent, { headers: { 'content-type': 'text/event-stream' } })
+    }
     if (request.method === 'POST' && path === '/v1/chat/completions') {
+      // The model is loaded first: the request is held until then, as llama-swap holds it.
+      if (state.loads?.length) {
+        await watching
+        await new Promise((resolve) => setTimeout(resolve, 50))
+      }
       // A selector is answered by one of its models, a loaded one before the first, under that
       // model's own name; any other name is answered under the name asked.
       const asked = String(received.json?.model ?? '')
@@ -283,7 +334,23 @@ export async function startSwap(): Promise<SwapStandIn> {
           model,
           choices: [{ index: 0, delta, finish_reason: finish }],
         })}\n\n`
+      // How far it has read, before the first word, to a request that asks (Gufo's chunks: an
+      // empty delta and `prompt_progress`).
+      const read =
+        received.json?.return_progress === true
+          ? state.reads.map(
+              (prompt_progress) =>
+                `data: ${JSON.stringify({
+                  id: 'chatcmpl-stand-in',
+                  object: 'chat.completion.chunk',
+                  model,
+                  choices: [{ index: 0, delta: {}, finish_reason: null }],
+                  prompt_progress,
+                })}\n\n`,
+            )
+          : []
       const chunks = [
+        ...read,
         chunk({ role: 'assistant' }, null),
         chunk({ content: `Here, ${model}.` }, null),
         chunk({}, 'stop'),

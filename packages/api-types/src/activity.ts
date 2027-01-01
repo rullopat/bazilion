@@ -1,21 +1,18 @@
 // Wire shapes of the activity feed (`GET /api/activity`): what every Agent is doing right now
 // and what it has produced, in one response the workspace polls.
 
-/** The latest tool call of a running turn. */
-export interface ActivityStep {
-  /** Tool name, e.g. `write`, `bash`, `browser_navigate`. */
-  tool: string
-  /** What the call works on (a path, a command, a URL, a recipient Agent id); null when unknown. */
-  target: string | null
-}
+import type { ActivityNow } from './working.ts'
 
 export interface AgentActivity {
   agentId: string
   teamId: string
   /** A turn is running: a chat, a follow-up, Telegram, a schedule or an inbox wake. */
   working: boolean
-  /** The running turn's latest tool call; null while idle or before the first call. */
-  step: ActivityStep | null
+  /**
+   * What the running turn is at (BAZ-164): its model asked, reading, thinking or writing, or the
+   * call that runs. Null while idle, and for the moment before a turn's model is first asked.
+   */
+  now: ActivityNow | null
   /** What it works on is a summary of its conversation made ahead of time, not a turn. */
   summarizing: boolean
   /** Questions (`ask_user`) waiting for the operator. */

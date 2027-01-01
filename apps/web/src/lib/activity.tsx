@@ -2,7 +2,12 @@
 // it (lib/live.tsx); while that is down, /api/activity is asked every few seconds instead. "New
 // since you last looked" is remembered in this browser.
 
-import type { ActivityResponse, AgentActivity } from '@bazilion/api-types'
+import {
+  type ActivityNow,
+  type ActivityResponse,
+  type AgentActivity,
+  modelStepLine,
+} from '@bazilion/api-types'
 import {
   createContext,
   type ReactNode,
@@ -17,7 +22,7 @@ import {
 } from 'react'
 import { api } from './api'
 import { useLive } from './live'
-import { describeStep } from './tool-steps'
+import { describeStep, writingCall } from './tool-steps'
 
 const POLL_MS = 3_000
 const SEEN_KEY = 'bz_seen'
@@ -38,6 +43,75 @@ export interface Seen {
 const plural = (count: number, one: string, many = `${one}s`) =>
   `${count} ${count === 1 ? one : many}`
 
+type NameOf = (agentId: string) => string | undefined
+
+/** A call's arguments as far as a running turn reports them: what it works on, under each name. */
+const argsOf = (target: string | null) =>
+  target
+    ? {
+        path: target,
+        command: target,
+        url: target,
+        query: target,
+        key: target,
+        file: target,
+        title: target,
+      }
+    : null
+
+/** A call that runs, in words: a message by whom it goes to. */
+function callDoing(tool: string, target: string | null, nameOf: NameOf): string {
+  if (tool === 'send_message')
+    return `messaging ${(target ? nameOf(target) : undefined) ?? 'a teammate'}`
+  return describeStep(tool, argsOf(target)).doing
+}
+
+/**
+ * What a running turn is at, as it follows "Working:" (BAZ-164): its model asked, reading,
+ * thinking or writing, or the call that runs, with the call a script is making.
+ */
+export function workingOn(now: ActivityNow, nameOf: NameOf = () => undefined): string {
+  if (now.at === 'summary') return 'summarizing the conversation'
+  if (now.at === 'tool') {
+    // Its own model is loaded first: that is what it waits for, as a reply waits for its model.
+    if (now.asks?.loading)
+      return modelStepLine({ at: 'loading', model: now.asks.model, ...now.asks.loading }, () => '')
+    const doing = callDoing(now.tool, now.target, nameOf)
+    if (now.asks) return `${doing} with ${now.asks.model}`
+    return now.inside ? `${doing}, ${callDoing(now.inside.tool, now.inside.target, nameOf)}` : doing
+  }
+  return modelStepLine(now, (tool, target) =>
+    tool === 'send_message' ? callDoing(tool, target, nameOf) : writingCall(tool, argsOf(target)),
+  )
+}
+
+/**
+ * An Agent's activity with the wait for its model counted on by `elapsedMs`, this page's own
+ * time since the feed sent it (BAZ-164): the feed says how long the model had been waited for
+ * at that moment, and sends nothing again for a second that passed.
+ */
+export function waitedOn(activity: AgentActivity, elapsedMs: number): AgentActivity {
+  const now = activity.now
+  if (!now || !('waited' in now) || now.waited === undefined) return activity
+  const more = Math.floor(Math.max(0, elapsedMs) / 1000)
+  return more === 0 ? activity : { ...activity, now: { ...now, waited: now.waited + more } }
+}
+
+/** Whether the feed says how long a model has been waited for: all that a page counts on. */
+const saysTheWait = (activity: AgentActivity) =>
+  activity.now !== null && 'waited' in activity.now && activity.now.waited !== undefined
+
+/**
+ * When each reading of an Agent's activity came, by this device's clock: the one that goes on
+ * while a laptop sleeps.
+ */
+const receivedAt = new WeakMap<AgentActivity, number>()
+
+function received(activities: readonly AgentActivity[]): void {
+  const at = Date.now()
+  for (const activity of activities) if (!receivedAt.has(activity)) receivedAt.set(activity, at)
+}
+
 /**
  * One line for an Agent. What needs the operator comes first, then work in progress, then what
  * is new since they last looked.
@@ -45,7 +119,7 @@ const plural = (count: number, one: string, many = `${one}s`) =>
 export function agentState(
   activity: AgentActivity | undefined,
   seen: Seen | undefined,
-  nameOf: (agentId: string) => string | undefined = () => undefined,
+  nameOf: NameOf = () => undefined,
 ): AgentState {
   if (!activity) return { kind: 'idle', text: 'Idle' }
   // One phrase wherever an Agent is blocked on the operator: "Waiting for you".
@@ -65,17 +139,8 @@ export function agentState(
     // No turn: its conversation is summarized ahead of the turn that would have had to wait.
     if (activity.summarizing)
       return { kind: 'working', text: 'Working: summarizing the conversation' }
-    const step = activity.step
-    if (!step) return { kind: 'working', text: 'Working' }
-    if (step.tool === 'send_message') {
-      const name = step.target ? nameOf(step.target) : undefined
-      return { kind: 'working', text: `Working: messaging ${name ?? 'a teammate'}` }
-    }
-    const target = step.target
-    const args = target
-      ? { path: target, command: target, url: target, query: target, key: target, file: target }
-      : null
-    return { kind: 'working', text: `Working: ${describeStep(step.tool, args).doing}` }
+    if (!activity.now) return { kind: 'working', text: 'Working' }
+    return { kind: 'working', text: `Working: ${workingOn(activity.now, nameOf)}` }
   }
   if (activity.queuePaused) return { kind: 'paused', text: 'Follow-ups paused' }
   if (seen) {
@@ -302,7 +367,12 @@ export function ActivityProvider({
   names: ReadonlyMap<string, string>
   children: ReactNode
 }) {
-  const [agents, setAgents] = useState(initial)
+  const [agents, setAgents] = useState(() => {
+    received(initial)
+    return initial
+  })
+  // The time as of the last second this page counted: 0 until it counts, as when it was drawn.
+  const [clock, setClock] = useState(0)
   const [seen, setSeen] = useState<Record<string, Seen> | null>(null)
   const [turnsEnded, setTurnsEnded] = useState(0)
   const [endedOf, setEndedOf] = useState<ReadonlyMap<string, number>>(() => new Map())
@@ -327,6 +397,7 @@ export function ActivityProvider({
     if (!changed) return
     const ended = turnsEndedBetween(before, next)
     lastRef.current = next
+    received(next)
     setAgents(next)
     if (ended.length === 0) return
     setTurnsEnded((count) => count + 1)
@@ -366,6 +437,14 @@ export function ActivityProvider({
     }
   }, [refresh, live.connected])
 
+  // While a model is waited for, the seconds are counted here: the feed sends none of them.
+  const counting = agents.some(saysTheWait)
+  useEffect(() => {
+    if (!counting) return
+    const timer = setInterval(() => setClock(Date.now()), 1000)
+    return () => clearInterval(timer)
+  }, [counting])
+
   // What this browser remembers is read after hydration, so the first paint matches the server.
   useEffect(() => setSeen(readSeen()), [])
 
@@ -392,11 +471,14 @@ export function ActivityProvider({
 
   const value = useMemo<ActivityValue>(() => {
     const byAgent = new Map(agents.map((activity) => [activity.agentId, activity]))
+    // A reading that came after the clock last moved has waited no longer than it says.
+    const counted = (activity: AgentActivity | undefined) =>
+      activity && waitedOn(activity, clock - (receivedAt.get(activity) ?? clock))
     return {
       byAgent,
       stateOf: (agentId) =>
         agentState(
-          byAgent.get(agentId),
+          counted(byAgent.get(agentId)),
           agentId === openAgentId ? undefined : seen?.[agentId],
           (id) => names.get(id),
         ),
@@ -404,7 +486,7 @@ export function ActivityProvider({
       turnsEndedOf: (agentId) => endedOf.get(agentId) ?? 0,
       refresh,
     }
-  }, [agents, seen, openAgentId, names, turnsEnded, endedOf, refresh])
+  }, [agents, clock, seen, openAgentId, names, turnsEnded, endedOf, refresh])
 
   const [store] = useState(() => createActivityStore(value))
   useLayoutEffect(() => store.set(value), [store, value])

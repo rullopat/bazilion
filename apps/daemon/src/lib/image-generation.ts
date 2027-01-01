@@ -12,6 +12,7 @@ import type {
   ImageGenerationInput,
   ImageGenerationOutput,
 } from '../runtime/worker/ipc-protocol.ts'
+import { askedOf, askingModel, type SaysCallModel } from './call-model.ts'
 import { loadingNote, routeOf, swapFetch, swapModel } from './llama-swap.ts'
 import { makeInBackground } from './media/background.ts'
 import {
@@ -84,6 +85,11 @@ export interface ImageHostOptions {
   readReference?: (path: string) => Buffer
   /** Tests replace the network. */
   fetch?: typeof fetch
+  /**
+   * Says which model a call of the turn asks while it waits for it (BAZ-164); absent for a
+   * helper, whose calls nothing shows.
+   */
+  asks?: SaysCallModel
 }
 
 /** A picture to start from, checked to be an image the models take. */
@@ -312,7 +318,8 @@ export function createImageGenerationHost(opts: ImageHostOptions): ImageGenerati
       )
       if ('reason' in pair) throw new Error(pair.reason)
       if (!input.background) {
-        return generateAndSave(pair, prompt, references, input, opts.signal, opts)
+        // The turn waits for it, so its line names the model meanwhile.
+        return generateAndSave(pair, prompt, references, input, opts.signal, opts, opts.asks)
       }
       // In the background: the turn goes on, and the end of the turn does not stop it. Like a
       // video, it is recorded until its Agent is told, ends when the daemon stops, and an update
@@ -387,12 +394,21 @@ async function generateAndSave(
   input: ImageGenerationInput,
   signal: AbortSignal,
   opts: ImageHostOptions,
+  says?: SaysCallModel,
 ): Promise<ImageGenerationOutput> {
   const {
     made: decoded,
     route,
     instead,
-  } = await inTurn(pair, (chosen) => drawn(chosen, prompt, references, signal, opts))
+  } = await inTurn(pair, (chosen) =>
+    askingModel(
+      says,
+      input.toolCallId,
+      askedOf(chosen.modelId, chosen),
+      () => drawn(chosen, prompt, references, signal, opts),
+      opts.fetch,
+    ),
+  )
   const stem = (input.name ?? 'generated-image').replace(/\.(png|jpe?g|webp)$/i, '')
   // All images of the call are saved, or none (a disk that is full).
   const saved = results.publishAll(

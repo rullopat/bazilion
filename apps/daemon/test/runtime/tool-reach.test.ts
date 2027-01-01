@@ -25,7 +25,7 @@ import {
   createBazilionSession,
   describeTurn,
 } from '../../src/runtime/pi/session.ts'
-import { reachToolDescriptions } from '../../src/runtime/pi/tool-reach.ts'
+import { reachToolDescriptions, SCRIPT_TITLE_RULE } from '../../src/runtime/pi/tool-reach.ts'
 import type {
   BrowserHost,
   InjectedMcpTool,
@@ -215,10 +215,17 @@ test('a search loads a tool for the rest of the conversation; a script calls too
     expect(ran?.content).toContain('lookup found the page / ask_user refused')
     // The file a call inside the script saved is shown with the script's step.
     expect(ran?.results).toEqual([{ resultId: RESULT_ID }])
+    // Each call with what it worked on, where its arguments say (BAZ-164).
     expect(ran?.calls).toEqual([
       { name: 'mcp__docs__lookup', status: 'ok' },
-      { name: 'deliver_file', status: 'ok' },
+      { name: 'deliver_file', status: 'ok', target: 'report.md' },
     ])
+    // While the script ran, its step was told the calls made so far, the same way.
+    const told = frames.flatMap((frame) =>
+      frame.type === 'tool_progress' && frame.calls ? [frame.calls] : [],
+    )
+    expect(told.at(-1)?.map((call) => call.name)).toContain('deliver_file')
+    expect(told.flat().find((call) => call.name === 'deliver_file')?.target).toBe('report.md')
     expect(view.every((message) => typeof message.at === 'number')).toBe(true)
 
     // The script's own calls never show as steps of their own.
@@ -300,6 +307,22 @@ test('codemode says where its reference is from ~, and not at all in Docker, whi
   expect(path).toBeDefined()
   expect(existsSync(expandTilde(path ?? ''))).toBe(true)
   expect(said(true)).toBe(said(false).replace(reference, ''))
+})
+
+test('codemode asks for a first line that says what the script is for, once and in Docker too (BAZ-164)', () => {
+  ownerHome(resolve(import.meta.dirname, '../../../..'))
+  for (const docker of [false, true]) {
+    const said = reachToolDescriptions(false, docker)[0]
+    expect(said?.description.split(SCRIPT_TITLE_RULE)).toHaveLength(2)
+    // A line of what it is told about scripts, before where their reference is.
+    expect(said?.description.split('\n')).toContain(SCRIPT_TITLE_RULE)
+    // The script stays the tool's one argument: the models that write it as raw text give no
+    // other.
+    expect(said?.parameters).toMatchObject({ required: ['code'] })
+    const parameters = (said?.parameters ?? {}) as { properties?: object }
+    expect(Object.keys(parameters.properties ?? {})).toEqual(['code'])
+  }
+  expect(SCRIPT_TITLE_RULE).toContain('`//` comment')
 })
 
 test('a script’s call resolves as its tool declares, with credentials taken out', async () => {

@@ -23,8 +23,8 @@ Teams have no pages of their own: what used to be the Agent and Team pages is he
   conversation.
 - **The list on the left** shows every Team with its Agents. Under an Agent's name, one line says
   what it is doing: `Waiting for you: a question`, `Waiting for you: a command to approve`,
-  `Working: writing theme.js`, `Follow-ups paused`, `2 new files` or `New activity`. An idle Agent
-  has its name alone. A Team's header sums its Agents up (`1 waiting · 2 working`), or says how
+  `Working: writing theme.js` ([what it is at](#what-an-agent-is-doing)), `Follow-ups paused`,
+  `2 new files` or `New activity`. An idle Agent has its name alone. A Team's header sums its Agents up (`1 waiting · 2 working`), or says how
   many there are (`4 Agents`) while none waits, works or has news. **New** spawns an Agent or a
   Team template, or registers a Team; the menu beside an Agent renames or archives it, and the
   menu beside a Team opens its **Team settings** in the side panel.
@@ -41,8 +41,11 @@ Teams have no pages of their own: what used to be the Agent and Team pages is he
   under it (point at it for the whole date), and a line before the first message of each day
   says **Today**, **Yesterday**, the weekday within the last week or the date, in your browser's
   language and time zone. Tool calls read as steps (`Ran`, `Read`, `Wrote` with the lines added
-  and removed); click one for its input and output. A script the Agent ran (**Ran a script**)
-  lists the calls it made, ✓ for each that worked, before what it returned. A message to a
+  and removed); click one for its input and output. A script the Agent ran is captioned with
+  what its first line says it is for (**Ran the script** `Compare the three offers`), or with
+  the tools it called when it says nothing (**Ran a script that called** `web_fetch ×3`);
+  opened, it lists the calls it made, ✓ for each that worked, with what each worked on, before
+  what it returned. A message to a
   teammate is a hand-off card with what that teammate is doing now, or `not sent` when the call
   failed. Files an Agent delivers show
   where they were delivered as what they are, and open in the [viewer](results.md#the-viewer); so
@@ -278,6 +281,41 @@ Everything on screen is in the query string of `/`, so a link lands on the same 
 list and leaves the Agent out of the address, with what was about it (its conversation, tab and
 sheet).
 
+## What an Agent is doing
+
+While an Agent works, the green line under its conversation (`Scout is working: …`) and the one
+under its name in the list (`Working: …`) say what it is at, and change as it goes on:
+
+| The line | What it means |
+| --- | --- |
+| `waiting for qwen4-35b, 12 s` | Its model was asked and has said nothing yet, for that long. |
+| `loading qwen4-35b: loading weights, 45 s` | A llama-swap server loads the model first; the stage is the server's own word. |
+| `reading 18k tokens, 45%, about 40 s left` | A llama.cpp or llama-swap server reads what it was sent: how much of it is new to it, how far it is, and how long the rest takes at that pace. |
+| `thinking`, `writing its reply` | The model reasons, then writes. |
+| `writing a script`, `writing the script “Compare the three offers”`, `writing a command`, `writing theme.js` | The model writes a call; a long file or script takes a while. |
+| `running a command`, `running the script “Compare the three offers”, reading example.com` | The call runs; a script says which of its own calls it is at. |
+| `drawing an image with gpt-image-2`, `loading qwen-image-2: loading weights` | A picture, music, a voice or a transcription asks a model of its own: that model, its fallback once that has stepped in, and its load on a llama-swap server. |
+| `asking again after a failure (1 of 2)` | The provider failed and the request is made again. |
+| `summarizing the conversation` | Older messages are summarized to make room. |
+
+Under a conversation the line shows while the model is waited for, reads, thinks or writes a
+call; while a step runs, the step itself says so, with what it prints. The list says all of it.
+
+Every provider's model is waited for by name, with the seconds, and says when it thinks, writes
+and calls. How far a request has been read is said by the servers that report it when asked:
+llama.cpp's `llama-server` and llama-swap in front of it or of Gufo. LM Studio, Ollama and the
+hosted providers say nothing before their first word, so the line stays at `waiting for …`
+meanwhile. None of it costs a token or a request to a model: it is what the provider and the
+server send anyway. An Agent is asked to start each script with a comment that says what it is
+for, a few words it writes with the script; a script without one is captioned with what it
+called.
+
+`bazilion activity` prints the same (`working: reading 18k tokens, 45%, about 40 s left`), a
+call by its tool's name (`working: bash pnpm test`, and
+`working: codemode Compare the three offers > web_fetch https://example.com` for a script's own
+call). In a terminal, `bazilion agent chat` and `bazilion agent watch` show it as a line that
+the next output takes the place of; what is piped or kept in a file holds none of it.
+
 ## What "new" means
 
 `2 new files` and `New activity` compare an Agent with what this browser last saw of it: opening
@@ -291,9 +329,12 @@ bazilion activity [--team <team>] [--json]     # every Agent's state, as the lis
 bazilion team messages <team> [--limit 50]     # what a Team's Agents said to each other
 ```
 
-`GET /api/activity` returns one entry per Agent that is not archived: whether a turn runs and its
-latest tool call, how many questions and shell approvals wait, how many follow-ups wait and
-whether its queue is paused, when its conversation last changed and how many files it has saved.
+`GET /api/activity` returns one entry per Agent that is not archived: whether a turn runs and
+what it is at (`now`: its model asked, loading, reading, thinking or writing, or the call that
+runs), how many questions and shell approvals wait, how many follow-ups wait and whether its
+queue is paused, when its conversation last changed and how many files it has saved.
 The web UI gets the same entries pushed over `GET /api/events` (see [Live](#live)) and reads
-this route every three seconds only while that stream is down. `GET /api/teams/:id/messages?limit=100` lists the
+this route every three seconds only while that stream is down. A model that is waited for comes
+with the seconds it has been waited for by then (`waited`); the stream sends nothing for a
+second that passed, so a reader of it counts them on. `GET /api/teams/:id/messages?limit=100` lists the
 messages a Team's Agents sent and received, newest first, and marks nothing read.

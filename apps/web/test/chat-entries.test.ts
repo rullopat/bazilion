@@ -8,6 +8,7 @@ import {
   type RenderEntry,
   readFrames,
   upsertToolProgress,
+  waitsForModel,
 } from '../src/components/chat/entries.ts'
 
 test('live tool output sits under its call line and each update replaces the last', () => {
@@ -465,6 +466,98 @@ test('a script lists the calls it made before what it returned, live and saved (
   ])
   const box = saved.find((entry) => entry.type === 'tool')
   expect(box?.type === 'tool' && box.items[1]?.body).toBe('✓ mcp__docs__lookup\n✗ bash\n\nout')
+})
+
+test('a script’s step keeps its calls by themselves, while it runs and once it has ended (BAZ-164)', () => {
+  const running = [
+    { name: 'web_fetch', status: 'running' as const, target: 'https://example.com/a' },
+  ]
+  const made = [
+    { name: 'web_fetch', status: 'ok' as const, target: 'https://example.com/a' },
+    { name: 'memory_search', status: 'ok' as const, target: 'offers' },
+  ]
+  let entries: RenderEntry[] = []
+  entries = applyEvent(entries, { type: 'tool_call', id: 's1', name: 'codemode', arguments: '{}' })
+  entries = applyEvent(entries, {
+    type: 'tool_progress',
+    id: 's1',
+    name: 'codemode',
+    output: '… web_fetch https://example.com/a',
+    calls: running,
+  })
+  const during = entries.find((entry) => entry.type === 'tool')
+  expect(during?.type === 'tool' && pairSteps(during.items)).toMatchObject([
+    { status: 'running', output: '… web_fetch https://example.com/a', calls: running },
+  ])
+  entries = applyEvent(entries, {
+    type: 'tool_result',
+    id: 's1',
+    name: 'codemode',
+    result: 'out',
+    calls: made,
+  })
+  const after = entries.find((entry) => entry.type === 'tool')
+  expect(after?.type === 'tool' && pairSteps(after.items)).toMatchObject([
+    {
+      status: 'done',
+      output: '✓ web_fetch https://example.com/a\n✓ memory_search offers\n\nout',
+      calls: made,
+    },
+  ])
+  // Saved, the step holds the same.
+  const saved = projectMessages([
+    {
+      role: 'assistant',
+      content: '',
+      toolCalls: [{ id: 's1', name: 'codemode', arguments: '{}' }],
+    },
+    { role: 'tool', content: 'out', toolCallId: 's1', toolName: 'codemode', calls: made },
+  ])
+  const box = saved.find((entry) => entry.type === 'tool')
+  expect(box?.type === 'tool' && pairSteps(box.items)[0]?.calls).toEqual(made)
+  // A step of another tool has none.
+  const plain = applyEvent([], { type: 'tool_call', id: 'b', name: 'bash', arguments: '{}' })
+  const bash = plain.find((entry) => entry.type === 'tool')
+  expect(bash?.type === 'tool' && 'calls' in (pairSteps(bash.items)[0] ?? {})).toBe(false)
+})
+
+test('what the model is at changes nothing of the conversation (BAZ-164)', () => {
+  const entries: RenderEntry[] = [{ type: 'user', content: 'hi' }]
+  for (const step of [
+    { at: 'asked', model: { model: 'small' } },
+    { at: 'reading', total: 9000, cached: 1000, read: 5000, ms: 2000 },
+    { at: 'thinking' },
+    { at: 'writing' },
+  ] as const)
+    expect(applyEvent(entries, { type: 'model', step })).toBe(entries)
+})
+
+test('a page that joins a turn says what the model is at, unless its reply is being written (BAZ-164)', () => {
+  // Nothing on its way, or only steps: the model is waited for.
+  expect(waitsForModel([])).toBe(true)
+  expect(waitsForModel([{ type: 'tool_progress', id: 'a', name: 'bash', output: 'one\n' }])).toBe(
+    true,
+  )
+  // A reply in view needs no line.
+  expect(waitsForModel([{ type: 'assistant_delta', delta: 'Looking' }])).toBe(false)
+  expect(
+    waitsForModel([
+      { type: 'model', step: { at: 'writing' } },
+      { type: 'assistant_delta', delta: 'Looking' },
+    ]),
+  ).toBe(false)
+  // A call written after a few words shows nowhere until it is whole: the line says so.
+  expect(
+    waitsForModel([
+      { type: 'model', step: { at: 'calling', tool: 'codemode' } },
+      { type: 'assistant_delta', delta: 'I will compare them.' },
+    ]),
+  ).toBe(true)
+  expect(
+    waitsForModel([
+      { type: 'model', step: { at: 'reading', total: 9, cached: 1, read: 4, ms: 2 } },
+    ]),
+  ).toBe(true)
 })
 
 test('saved messages keep the time they were written (BAZ-101)', () => {

@@ -4,7 +4,10 @@ import {
   describeStep,
   lineChange,
   parseArgs,
+  scriptCallsSummary,
+  scriptCallsText,
   summarizeSteps,
+  writingCall,
 } from '../src/lib/tool-steps.ts'
 
 test('a tool call reads as what was done and to what', () => {
@@ -130,4 +133,83 @@ test('a skill an Agent wrote is a step with its name', () => {
     doing: 'writing a skill',
     target: null,
   })
+})
+
+test('a script is captioned with what its first line says it is for (BAZ-164)', () => {
+  const code = '// Compare the three offers\nconst pages = await tools.web_fetch({ url })'
+  expect(describeStep('codemode', { code })).toMatchObject({
+    verb: 'Ran the script',
+    target: 'Compare the three offers',
+    doing: 'running the script “Compare the three offers”',
+    icon: 'terminal',
+    kind: 'command',
+  })
+  // A running turn reports that line alone.
+  expect(describeStep('codemode', { title: 'Compare the three offers' }).doing).toBe(
+    'running the script “Compare the three offers”',
+  )
+  // A script that says nothing of itself is a script, as before.
+  for (const args of [{ code: 'return 1' }, {}, null])
+    expect(describeStep('codemode', args)).toMatchObject({
+      verb: 'Ran a script',
+      target: null,
+      doing: 'running a script',
+    })
+  // The line Pi reads for a script's limits is not what the script is for.
+  expect(
+    describeStep('codemode', { code: '// @options: {"timeout_ms": 60000}\nreturn 1' }).target,
+  ).toBeNull()
+  const long = describeStep('codemode', { code: `// ${'word '.repeat(60)}\nreturn 1` })
+  expect(long.target?.length).toBeLessThanOrEqual(96)
+})
+
+test('a script’s calls are listed with what each worked on, and summed up by tool', () => {
+  const calls = [
+    { name: 'web_fetch', status: 'ok' as const, target: 'https://example.com/a' },
+    { name: 'web_fetch', status: 'error' as const, target: 'https://example.com/b' },
+    { name: 'memory_search', status: 'running' as const },
+    { name: 'web_fetch', status: 'ok' as const },
+  ]
+  expect(scriptCallsText(calls)).toBe(
+    '✓ web_fetch https://example.com/a\n✗ web_fetch https://example.com/b\n… memory_search\n✓ web_fetch',
+  )
+  // In the order it first called each: what captions a script that does not say what it is for.
+  expect(scriptCallsSummary(calls)).toBe('web_fetch ×3, memory_search')
+  expect(scriptCallsSummary([{ name: 'bash', status: 'ok' }])).toBe('bash')
+  expect(scriptCallsSummary([])).toBeNull()
+})
+
+test('a call the model is writing reads as what is being written', () => {
+  expect(writingCall('codemode', null)).toBe('writing a script')
+  expect(writingCall('codemode', { title: 'Compare the three offers' })).toBe(
+    'writing the script “Compare the three offers”',
+  )
+  expect(writingCall('bash', { command: 'pnpm test' })).toBe('writing a command')
+  // Any other call reads as what it will do.
+  expect(writingCall('write', { path: 'notes/plan.md' })).toBe('writing plan.md')
+  expect(writingCall('web_fetch', { url: 'https://example.com/docs' })).toBe(
+    describeStep('web_fetch', { url: 'https://example.com/docs' }).doing,
+  )
+})
+
+test('what a model of its own makes reads as what is made', () => {
+  expect(describeStep('video_generate', { prompt: 'Waves' })).toMatchObject({
+    doing: 'making a video',
+    verb: 'Made a video',
+  })
+  expect(describeStep('audio_generate', { kind: 'music', prompt: 'x' }).doing).toBe('making music')
+  expect(describeStep('audio_generate', { kind: 'sound', prompt: 'x' })).toMatchObject({
+    doing: 'making a sound',
+    verb: 'Made a sound',
+  })
+  expect(describeStep('speak', { text: 'Hello' })).toMatchObject({
+    doing: 'reading a text out',
+    verb: 'Read a text out',
+  })
+  expect(describeStep('transcribe', { path: 'calls/meeting.m4a' })).toMatchObject({
+    doing: 'transcribing meeting.m4a',
+    verb: 'Transcribed',
+    target: 'calls/meeting.m4a',
+  })
+  expect(describeStep('transcribe', null).doing).toBe('transcribing a recording')
 })

@@ -19,16 +19,15 @@
 // Tool output (live progress, results, errors and history) is redacted here, in one place, with
 // the session's credential values.
 //
-// Not surfaced (intentional):
+// Not surfaced here (intentional):
 //   - agent_start / agent_end      — run-row lifecycle, not chat events
-//   - turn_start / turn_end        — too chatty, nothing to render
-//   - message_start (assistant)    — text will come via updates + end
-//   - message_update (non-text)    — thinking deltas etc; left for a later
-//                                    pass when UIs render thinking blocks
-//   - queue_update / compaction_*  — session meta, not assistant output
-//   - auto_retry_*                 — silently retried, user sees only the
-//                                    eventual success or failure (the worker holds
-//                                    a refused reply until Pi will not try again)
+//   - turn_start / turn_end        — nothing of the conversation; what the model is at while a
+//   - message_start (assistant)      reply is on its way (asked, reading, thinking, writing a
+//   - message_update (non-text)      call) is said by `model-steps.ts` as `model` events
+//   - queue_update                 — session meta, not assistant output
+//   - auto_retry_*                 — retried, said as a `model` step; the user sees the failure
+//                                    only when it is the turn's (the worker holds a refused
+//                                    reply until Pi will not try again)
 
 import {
   type AgentFile,
@@ -37,6 +36,7 @@ import {
   replyFailureLine,
   type ScriptCall,
   type SessionEvent,
+  stepTarget,
   type ToolCall,
   type ToolResultImage,
 } from '@bazilion/api-types'
@@ -122,19 +122,27 @@ export function translatePiEvent(
       if (isNested(e)) return []
       // Cumulative partial results (Pi's bash streams its output so far): each update replaces
       // the previous one for the same call. A script's are the calls it has made so far.
-      const calls = scriptCalls(e.partialResult)
+      const calls = scriptCalls(e.partialResult, secrets)
       const output = progressTail(
         calls ? callsText(calls) : extractToolResultText(e.partialResult),
         secrets,
       )
       if (!output) return []
-      return [{ type: 'tool_progress', id: e.toolCallId, name: e.toolName, output }]
+      return [
+        {
+          type: 'tool_progress',
+          id: e.toolCallId,
+          name: e.toolName,
+          output,
+          ...(calls && calls.length > 0 ? { calls } : {}),
+        },
+      ]
     }
 
     case 'tool_execution_end': {
       if (isNested(e)) return []
       const text = redactExactValues(extractToolResultText(e.result), secrets)
-      const calls = scriptCalls(e.result)
+      const calls = scriptCalls(e.result, secrets)
       const made = calls && calls.length > 0 ? { calls } : {}
       if (e.isError) {
         return [{ type: 'tool_error', id: e.toolCallId, name: e.toolName, error: text, ...made }]
@@ -251,22 +259,32 @@ const CALL_STATES = new Set<ScriptCall['status']>([
   'unfinished',
 ])
 
-/** The calls a codemode script made, from its partial or final result's details. */
-export function scriptCalls(result: unknown): ScriptCall[] | null {
+/**
+ * The calls a codemode script made, from its partial or final result's details: each with what
+ * it works on, read from the start of its arguments that Pi keeps, without the turn's
+ * credentials.
+ */
+export function scriptCalls(result: unknown, secrets: readonly string[] = []): ScriptCall[] | null {
   const calls = (result as { details?: { calls?: unknown } } | undefined)?.details?.calls
   if (!Array.isArray(calls)) return null
   return calls.flatMap((call) => {
-    const { name, status } = (call ?? {}) as { name?: unknown; status?: unknown }
-    return typeof name === 'string' && CALL_STATES.has(status as ScriptCall['status'])
-      ? [{ name, status: status as ScriptCall['status'] }]
-      : []
+    const { name, status, args } = (call ?? {}) as {
+      name?: unknown
+      status?: unknown
+      args?: unknown
+    }
+    if (typeof name !== 'string' || !CALL_STATES.has(status as ScriptCall['status'])) return []
+    const target = typeof args === 'string' ? stepTarget(redactExactValues(args, secrets)) : null
+    return [{ name, status: status as ScriptCall['status'], ...(target ? { target } : {}) }]
   })
 }
 
-/** "✓ memory_search" per line: a script's calls as its live output. */
+/** "✓ memory_search offers" per line: a script's calls as its live output. */
 function callsText(calls: readonly ScriptCall[]): string {
   const mark = { ok: '✓', error: '✗', cancelled: '–', running: '…', unfinished: '…' }
-  return calls.map((call) => `${mark[call.status]} ${call.name}`).join('\n')
+  return calls
+    .map((call) => `${mark[call.status]} ${call.name}${call.target ? ` ${call.target}` : ''}`)
+    .join('\n')
 }
 
 /** Flatten `AgentToolResult.content` blocks into a single string — matches the
@@ -446,7 +464,7 @@ export function piMessagesToProviderView(
           isError?: boolean
         }
         const images = extractToolResultImages({ content: tr.content }, imageUrl)
-        const calls = scriptCalls(m)
+        const calls = scriptCalls(m, secrets)
         out.push({
           role: 'tool',
           content: redactExactValues(stringifyContent(tr.content), secrets),

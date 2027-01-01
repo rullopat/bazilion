@@ -244,6 +244,64 @@ export function startWeb(): void {
             { text: 'Counted the variables.' },
           ],
         },
+        // What an Agent is at (BAZ-164): a model that takes a while to answer, says a few words
+        // and takes a while to write a script, which says what it is for and makes a call that
+        // takes a while.
+        {
+          match: /compare the offers with a script/i,
+          steps: () => [
+            {
+              delay: 3_000,
+              text: 'I will compare them in one script.',
+              writes: { pieces: 12, every: 300 },
+              tools: [
+                {
+                  name: 'codemode',
+                  args: {
+                    code: [
+                      '// Compare the three offers',
+                      'await tools.bash({ command: "sleep 3 && echo spring" })',
+                      'return "spring is the best of the three"',
+                    ].join('\n'),
+                  },
+                },
+              ],
+            },
+            { text: 'The spring offer is the best of the three.', delay: 300 },
+          ],
+        },
+        // A script that does not say what it is for.
+        {
+          match: /add the two lists with a script/i,
+          steps: () => [
+            {
+              tools: [
+                {
+                  name: 'codemode',
+                  args: {
+                    code: [
+                      'await tools.bash({ command: "echo one" })',
+                      'await tools.bash({ command: "echo two" })',
+                      'return "added"',
+                    ].join('\n'),
+                  },
+                },
+              ],
+            },
+            { text: 'Both lists are added.' },
+          ],
+        },
+        // A request its server reads for a while, saying how far it is: a llama.cpp server
+        // does, to a request that asks.
+        {
+          match: /read the long brief/i,
+          steps: () => [
+            {
+              text: 'The brief is read.',
+              reads: { total: 9_000, cache: 1_000, pieces: 24, every: 250 },
+            },
+          ],
+        },
         ...demoScripts(() => known),
       ],
       { model: DEMO_MODEL },

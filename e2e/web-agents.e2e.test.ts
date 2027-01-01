@@ -182,13 +182,18 @@ test('an Agent finds a connection’s tools when it needs them, runs one script 
     await pw(
       log.getByRole('button', { name: /Searched tools for release notes lookup/ }),
     ).toBeVisible()
-    const script = log.getByRole('button', { name: /Ran a script/ })
+    // It does not say what it is for, so it is captioned with what it called (BAZ-164).
+    const script = log.getByRole('button', {
+      name: /^Ran a script that called mcp__releases__release_list, mcp__releases__release_lookup/,
+    })
     await script.click()
     await pw(log).toContainText('✓ mcp__releases__release_list')
     await pw(log).toContainText('✓ mcp__releases__release_lookup')
     await pw(log).toContainText('Paperboat 2.4 (2026-11-20): dark mode')
     // The calls inside the script are not steps of their own.
-    await pw(log.getByRole('button', { name: /mcp__releases__release_lookup/ })).toHaveCount(0)
+    await pw(log.getByRole('button', { name: /^Used mcp__releases__release_lookup/ })).toHaveCount(
+      0,
+    )
 
     // A line for the day, and the time under each message (BAZ-101), the same after a reload.
     for (const reload of [false, true]) {

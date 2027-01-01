@@ -178,3 +178,27 @@ test('what is on its way is given in the order a reader draws it: what waits, th
   // Asking changes nothing: every reader that joins is given the same.
   expect(tail.events()).toEqual(tail.events())
 })
+
+test('what the model is at is on its way until its reply has ended (BAZ-164)', () => {
+  const asked: SessionEvent = { type: 'model', step: { at: 'asked', model: { model: 'small' } } }
+  const reading: SessionEvent = {
+    type: 'model',
+    step: { at: 'reading', total: 9000, cached: 1000, read: 5000, ms: 2000 },
+  }
+  // A reader that joins while the model reads is told so: only the latest of what it is at.
+  const tail = after(asked, reading)
+  expect(tail.events()).toEqual([reading])
+  // Writing: the step, then the words so far.
+  tail.see({ type: 'model', step: { at: 'writing' } })
+  tail.see(delta('Look'))
+  expect(tail.events()).toEqual([{ type: 'model', step: { at: 'writing' } }, delta('Look')])
+  // The reply ended in a saved message, a call or a failure: the model is at nothing.
+  tail.see({ type: 'assistant_message', text: 'Look' })
+  expect(tail.events()).toEqual([])
+  const called = after(asked, { type: 'model', step: { at: 'calling', tool: 'bash' } }, call('a'))
+  expect(called.events()).toEqual([])
+  expect(called.events({ calls: true })).toEqual([call('a')])
+  const failed = after(asked)
+  failed.see({ type: 'error', error: 'overloaded' })
+  expect(failed.events()).toEqual([])
+})

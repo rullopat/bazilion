@@ -219,19 +219,35 @@ function expandedLength(schema: unknown): number {
 const SCRIPT_REFERENCE = join(getDocsPath(), 'codemode.md')
 
 /**
- * Pi's `codemode`, with the path of its reference told as the Agent's other folders are
- * (`home-path.ts`), and without that line in Docker, where none of the Agent's tools reach it.
- * Scripts get no `models` (Pi's classifiers and image models): Bazilion has its own image tools,
- * and its credentials are only the turn's chat model.
+ * What an Agent is asked of every script (BAZ-164): a first line that says what the script is
+ * for, which its step is captioned with (`scriptTitle`). A comment and not an argument of the
+ * tool: the models that write a script as raw text (`constrainedSampling`) give it one argument,
+ * the code, and Pi refuses the tool a second required one for them.
+ */
+export const SCRIPT_TITLE_RULE =
+  'Start every script with a one-line `//` comment that says in a few plain words what it is for, like `// Compare the three offers` (after the `// @options:` line when there is one): the user reads it as the caption of the step.'
+
+/**
+ * Pi's `codemode`, with how a script starts, and with the path of its reference told as the
+ * Agent's other folders are (`home-path.ts`): the last line, left out in Docker, where none of
+ * the Agent's tools reach it. Scripts get no `models` (Pi's classifiers and image models):
+ * Bazilion has its own image tools, and its credentials are only the turn's chat model.
  */
 function scripts(docker: boolean): ExtensionFactory {
-  const told = (description: string) =>
-    docker
-      ? description
-          .split('\n')
-          .filter((line) => !line.includes(SCRIPT_REFERENCE))
-          .join('\n')
-      : description.replaceAll(SCRIPT_REFERENCE, tildePath(SCRIPT_REFERENCE))
+  const told = (description: string) => {
+    const lines = description.split('\n')
+    const reference = lines.findIndex((line) => line.includes(SCRIPT_REFERENCE))
+    if (reference < 0) return [...lines, SCRIPT_TITLE_RULE].join('\n')
+    return [
+      ...lines.slice(0, reference),
+      SCRIPT_TITLE_RULE,
+      ...(docker
+        ? lines.slice(reference + 1)
+        : lines
+            .slice(reference)
+            .map((line) => line.replaceAll(SCRIPT_REFERENCE, tildePath(SCRIPT_REFERENCE)))),
+    ].join('\n')
+  }
   return (pi) =>
     createCodemodeExtension({ mode: 'on', models: false })(
       Object.create(pi, {

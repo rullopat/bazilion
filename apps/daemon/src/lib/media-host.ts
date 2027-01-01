@@ -19,6 +19,7 @@ import type {
   VideoHost,
   WorkerHosts,
 } from '../runtime/worker/ipc-protocol.ts'
+import { askedOf, askingModel, type SaysCallModel } from './call-model.ts'
 import { loadingNote } from './llama-swap.ts'
 import { checkAudioRequest, generateAudio } from './media/audio.ts'
 import { makeInBackground } from './media/background.ts'
@@ -51,6 +52,11 @@ export interface MediaHostOptions {
   /** Tests replace the network, and the wait between looks at a video job. */
   fetch?: Fetch
   pause?: (ms: number, signal?: AbortSignal) => Promise<void>
+  /**
+   * Says which model a call of the turn asks while it waits for it (BAZ-164); absent for a
+   * helper, whose calls nothing shows.
+   */
+  asks?: SaysCallModel
 }
 
 function checkPrompt(prompt: unknown, tool: string): string {
@@ -205,13 +211,21 @@ export function createAudioHost(opts: MediaHostOptions): AudioHost {
       }
       checkAudioRequest(pair.first.route, request)
       const what = input.kind === 'sound' ? 'sound' : 'music'
-      const make = async (callSignal?: AbortSignal) => {
+      // `says`: the turn waits for it, so its line names the model meanwhile.
+      const make = async (callSignal?: AbortSignal, says?: SaysCallModel) => {
         const { made, route, instead } = await inTurn(pair, (chosen) =>
-          generateAudio(chosen, request, {
-            ...(opts.fetch ? { fetch: opts.fetch } : {}),
-            ...(callSignal ? { signal: callSignal } : {}),
-            ...(opts.pause ? { pause: opts.pause } : {}),
-          }),
+          askingModel(
+            says,
+            input.toolCallId,
+            askedOf(chosen.route.model, chosen),
+            () =>
+              generateAudio(chosen, request, {
+                ...(opts.fetch ? { fetch: opts.fetch } : {}),
+                ...(callSignal ? { signal: callSignal } : {}),
+                ...(opts.pause ? { pause: opts.pause } : {}),
+              }),
+            opts.fetch,
+          ),
         )
         const { model } = route.route
         return {
@@ -222,11 +236,11 @@ export function createAudioHost(opts: MediaHostOptions): AudioHost {
         }
       }
       if (!input.background) {
-        return make(signal ? AbortSignal.any([opts.signal, signal]) : opts.signal)
+        return make(signal ? AbortSignal.any([opts.signal, signal]) : opts.signal, opts.asks)
       }
       // In the background: the turn goes on, and the end of the turn does not stop it.
       const { model } = pair.first.route
-      inBackground(opts, { toolCallId: input.toolCallId, what, model }, make)
+      inBackground(opts, { toolCallId: input.toolCallId, what, model }, (stop) => make(stop))
       return { model, files: [], pending: true }
     },
   }
@@ -243,15 +257,22 @@ export function createSpeechHost(opts: MediaHostOptions): SpeechHost {
       const pair = routePair(modelsFor(opts, 'speech', env), (model) => speechRoute(env, model))
       if ('reason' in pair) throw new Error(pair.reason)
       const { made, route, instead } = await inTurn(pair, (chosen, isFallback) =>
-        // A voice named for the chosen model is none of its fallback's.
-        synthesize(
-          chosen,
-          text,
-          (isFallback ? undefined : input.voice) ?? voiceFor(chosen.route.id, env),
-          {
-            ...(opts.fetch ? { fetch: opts.fetch } : {}),
-            signal: signal ? AbortSignal.any([opts.signal, signal]) : opts.signal,
-          },
+        askingModel(
+          opts.asks,
+          input.toolCallId,
+          askedOf(chosen.route.model, chosen),
+          () =>
+            // A voice named for the chosen model is none of its fallback's.
+            synthesize(
+              chosen,
+              text,
+              (isFallback ? undefined : input.voice) ?? voiceFor(chosen.route.id, env),
+              {
+                ...(opts.fetch ? { fetch: opts.fetch } : {}),
+                signal: signal ? AbortSignal.any([opts.signal, signal]) : opts.signal,
+              },
+            ),
+          opts.fetch,
         ),
       )
       const { model } = route.route
@@ -295,14 +316,21 @@ export function createTranscriptionHost(opts: MediaHostOptions): TranscriptionHo
           throw tooLarge(chosen.maxBytes)
         const type = mediaType(bytes)
         if (!type) throw new Error(`${input.path} is not an audio or video file this can read`)
-        return transcribeAudio(
-          chosen,
-          { bytes, mimeType: type.mimeType, name: `audio.${type.extension}` },
-          {
-            timed: true,
-            signal: signal ? AbortSignal.any([opts.signal, signal]) : opts.signal,
-            ...(opts.fetch ? { fetchImpl: opts.fetch } : {}),
-          },
+        return askingModel(
+          opts.asks,
+          input.toolCallId,
+          askedOf(chosen.server ? chosen.modelId : chosen.label, chosen),
+          () =>
+            transcribeAudio(
+              chosen,
+              { bytes, mimeType: type.mimeType, name: `audio.${type.extension}` },
+              {
+                timed: true,
+                signal: signal ? AbortSignal.any([opts.signal, signal]) : opts.signal,
+                ...(opts.fetch ? { fetchImpl: opts.fetch } : {}),
+              },
+            ),
+          opts.fetch,
         )
       })
       return {

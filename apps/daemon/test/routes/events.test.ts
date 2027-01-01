@@ -181,6 +181,56 @@ test('a change of the lists that is undone at once still tells the pages: they m
   await vi.waitFor(() => expect(liveFeed().listeners).toBe(0))
 })
 
+test('a model that is waited for is said once: a second that passed is no change to send', async () => {
+  await fixture()
+  const { liveFeed } = await import('../../src/lib/live.ts')
+  const { noteTurnEnd, noteTurnFrame } = await import('../../src/lib/activity.ts')
+  const { registerAgent, unregisterAgent } = await import('../../src/lib/agent-cancel.ts')
+  const model = { provider: 'llama-swap', model: 'qwen4-35b' }
+  vi.useFakeTimers()
+  try {
+    const sent: LiveEvent[] = []
+    const stop = liveFeed().subscribe((event) => sent.push(event))
+    const nows = () =>
+      sent.flatMap((event) => (event.type === 'activity' ? [event.agents[0]?.now] : []))
+    registerAgent('agent', new AbortController())
+    vi.advanceTimersByTime(50)
+    sent.length = 0
+
+    noteTurnFrame('agent', {
+      kind: 'event',
+      event: { type: 'model', step: { at: 'asked', model } },
+    })
+    vi.advanceTimersByTime(50)
+    expect(nows()).toEqual([{ at: 'asked', model, waited: 0 }])
+    // The feed looks every second, and the wait is all that has grown: a page counts it on.
+    vi.advanceTimersByTime(7_000)
+    expect(nows()).toHaveLength(1)
+    // What changes next is sent with the seconds waited by then.
+    const loading = { at: 'loading', model: 'qwen4-35b', stage: 'Loading weights' } as const
+    noteTurnFrame('agent', { kind: 'event', event: { type: 'model', step: loading } })
+    vi.advanceTimersByTime(50)
+    expect(nows()).toEqual([
+      { at: 'asked', model, waited: 0 },
+      { ...loading, waited: 7 },
+    ])
+    // A page that connects meanwhile is told how long it has been by then.
+    vi.advanceTimersByTime(5_000)
+    const late: LiveEvent[] = []
+    const leave = liveFeed().subscribe((event) => late.push(event))
+    const first = late.find((event) => event.type === 'activity')
+    expect(first?.type === 'activity' && first.agents[0]?.now).toEqual({ ...loading, waited: 12 })
+    expect(nows()).toHaveLength(2)
+
+    leave()
+    noteTurnEnd('agent')
+    unregisterAgent('agent')
+    stop()
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
 test('a revoked token ends the stream', async () => {
   const { app } = await fixture()
   const { getCtx } = await import('../../src/lib/ctx.ts')

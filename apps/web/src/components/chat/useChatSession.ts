@@ -27,6 +27,7 @@ import {
   projectMessages,
   type RenderEntry,
   readFrames,
+  waitsForModel,
 } from './entries'
 import { countOf, fits, type Held, lastOf, opened, taken } from './parts'
 import { parseSlashCommand, runSlashCommand } from './slash-commands'
@@ -231,6 +232,10 @@ export function useChatSession({
       setThinking(false)
     } else if (event.type === 'tool_result' || event.type === 'tool_error') {
       setThinking(true)
+    } else if (event.type === 'model') {
+      // What the model is at is said under the conversation (BAZ-164), except while its reply is
+      // written there: a call it writes after a few words shows nowhere until it is whole.
+      setThinking(event.step.at !== 'writing')
     } else if (event.type === 'user_message' && !event.told) {
       if (ownMessageRef.current) {
         ownMessageRef.current = false
@@ -287,7 +292,7 @@ export function useChatSession({
               ),
             ),
           )
-          setThinking(frame.live.every((event) => event.type !== 'assistant_delta'))
+          setThinking(waitsForModel(frame.live))
           setQuestionsKey((key) => key + 1)
         }
       }

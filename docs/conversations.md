@@ -130,7 +130,9 @@ they come: a message of yours is a line that starts with `>`, one told to the tu
 `[told, waiting for the current step: …]` and then `[told: …]` once the Agent has read it, a
 command that waits is printed with `bazilion approval allow|deny <id>`, and a question with
 `bazilion question list <agent>`. When no turn runs there it says so and ends.
-`bazilion agent chat` streams the turn it starts, as before.
+`bazilion agent chat` streams the turn it starts, as before. On a terminal both say
+[what the model is at](workspace.md#what-an-agent-is-doing) meanwhile (`… reading 18k tokens,
+45%, about 40 s left`), on a line that the next output takes the place of.
 
 A turn can say nothing for a long while: it waits for you, or runs a command that prints
 nothing. Its stream is kept open meanwhile, on a page and in a terminal alike. A device whose

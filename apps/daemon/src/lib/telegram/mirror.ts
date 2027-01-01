@@ -448,6 +448,8 @@ function renderFrame(frame: ChatFrame, mode: TelegramMirrorMode): string | null 
     case 'user_message':
     case 'told':
     case 'assistant_delta':
+    // What the model is at changes many times in a turn: a topic is sent none of it.
+    case 'model':
       return null
   }
 }

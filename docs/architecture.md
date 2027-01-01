@@ -182,12 +182,16 @@ token over IPC.
   turn. See [results](results.md).
 - **Code changes.** Tool output streams live; Git is read through one read-only capture for the
   Changes views. See [change review](change-review.md).
-- **Activity.** `GET /api/activity` says, per Agent, whether a turn runs and its latest tool
-  call, and what waits for you. A running turn's step is kept in memory only.
+- **Activity.** `GET /api/activity` says, per Agent, whether a turn runs and what it is at (its
+  model asked, loading, reading, thinking or writing, or the call that runs, with the model a
+  call asks when it has one of its own), and what waits for you. What a running turn is at is
+  kept in memory only ([agent engine](agent-engine.md#while-a-turn-runs)).
 - **Live feed.** `GET /api/events` (server-sent events, `lib/live.ts`) pushes the activity feed
   and what is open in Attention when they change: the question and approval registries, turn
-  start and end and acknowledgements signal at once (`lib/live-signal.ts`), and a check every
-  second catches the rest. It runs only while someone is connected. The
+  start and end and acknowledgements signal at once (`lib/live-signal.ts`), what a working
+  Agent is at has the activity alone looked at again, and a check every second catches the
+  rest. How long a model has been waited for is sent as it is then and is no change by itself:
+  a page counts the seconds on. It runs only while someone is connected. The
   [web workspace](workspace.md) reads it instead of polling.
 
 ## Not built

@@ -1,7 +1,7 @@
 // Tool calls in words: what a running turn is doing (the rail) and what a finished step did (the
 // transcript). Pure functions over a tool's name and arguments, so both read the same way.
 
-import type { ScriptCall } from '@bazilion/api-types'
+import { type ScriptCall, scriptTitle } from '@bazilion/api-types'
 
 export type StepIcon =
   | 'terminal'
@@ -188,6 +188,41 @@ export function describeStep(tool: string, args: Record<string, unknown> | null)
         target: null,
         icon: 'image',
         kind: 'deliver',
+      }
+    // The other things a model of its own makes (BAZ-095, BAZ-096).
+    case 'video_generate':
+      return {
+        doing: 'making a video',
+        verb: 'Made a video',
+        target: null,
+        icon: 'image',
+        kind: 'deliver',
+      }
+    case 'audio_generate': {
+      const sound = args?.kind === 'sound'
+      return {
+        doing: sound ? 'making a sound' : 'making music',
+        verb: sound ? 'Made a sound' : 'Made music',
+        target: null,
+        icon: 'file',
+        kind: 'deliver',
+      }
+    }
+    case 'speak':
+      return {
+        doing: 'reading a text out',
+        verb: 'Read a text out',
+        target: null,
+        icon: 'file',
+        kind: 'deliver',
+      }
+    case 'transcribe':
+      return {
+        doing: path ? `transcribing ${file}` : 'transcribing a recording',
+        verb: 'Transcribed',
+        target: path,
+        icon: 'read',
+        kind: 'read',
       }
     case 'memory_write':
       return {
@@ -376,15 +411,20 @@ export function describeStep(tool: string, args: Record<string, unknown> | null)
         kind: 'web',
       }
     }
-    case 'codemode':
-      // A script that calls the Agent's tools (BAZ-100); the calls it made show under it.
+    case 'codemode': {
+      // A script that calls the Agent's tools (BAZ-100); the calls it made show under it. It is
+      // captioned with what its first line says it is for (BAZ-164): `title` where a running
+      // turn reports that line alone.
+      const title = str(args?.title) ?? (str(args?.code) ? scriptTitle(String(args?.code)) : null)
+      const named = title ? clip(title) : null
       return {
-        doing: 'running a script',
-        verb: 'Ran a script',
-        target: null,
+        doing: named ? `running the script “${named}”` : 'running a script',
+        verb: named ? 'Ran the script' : 'Ran a script',
+        target: named,
         icon: 'terminal',
         kind: 'command',
       }
+    }
     case 'tool_search':
       return {
         doing: 'searching its tools',
@@ -434,9 +474,35 @@ const CALL_MARK: Record<ScriptCall['status'], string> = {
   unfinished: '…',
 }
 
-/** "✓ memory_search" per line: the calls a script made, as its step lists them. */
+/** "✓ memory_search offers" per line: the calls a script made, each with what it works on. */
 export function scriptCallsText(calls: readonly ScriptCall[]): string {
-  return calls.map((call) => `${CALL_MARK[call.status]} ${call.name}`).join('\n')
+  return calls
+    .map((call) => `${CALL_MARK[call.status]} ${call.name}${call.target ? ` ${call.target}` : ''}`)
+    .join('\n')
+}
+
+/**
+ * "web_fetch ×3, memory_search": the tools a script called, in the order it first called each,
+ * for a script that does not say what it is for (BAZ-164).
+ */
+export function scriptCallsSummary(calls: readonly ScriptCall[]): string | null {
+  const counts = new Map<string, number>()
+  for (const call of calls) counts.set(call.name, (counts.get(call.name) ?? 0) + 1)
+  if (counts.size === 0) return null
+  return clip(
+    [...counts].map(([name, count]) => (count > 1 ? `${name} ×${count}` : name)).join(', '),
+  )
+}
+
+/**
+ * What the model is writing a call of, in words (BAZ-164): a script and a command are written
+ * before they run, any other call reads as what it will do.
+ */
+export function writingCall(tool: string, args: Record<string, unknown> | null): string {
+  if (tool === 'bash') return 'writing a command'
+  if (tool !== 'codemode') return describeStep(tool, args).doing
+  const title = str(args?.title)
+  return title ? `writing the script “${clip(title)}”` : 'writing a script'
 }
 
 const KIND_LABEL: Record<StepKind, [one: string, many: string]> = {
