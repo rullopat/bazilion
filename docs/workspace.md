@@ -71,8 +71,9 @@ Teams have no pages of their own: what used to be the Agent and Team pages is he
   conversation, **Send** is **Tell now**: the Agent reads what you send after the step it is
   at, and **Queue follow-up** beside it keeps the message for after the turn
   ([follow-up queue](follow-up-queue.md#tell-a-working-agent-now)). Beside the message box,
-  before **Send**, a meter says how full the model's window is (`41k / 272k`, amber past 80%;
-  just the window until the first reply after a summary); its figures are never cut. The box
+  before **Send**, a meter says how full the model's window is: its figures (`41k / 272k`; just
+  the window until the first reply after a summary) over a bar as wide as they are, amber past
+  80%. The figures are never cut. The box
   keeps the room to write in: where the row does not hold both (a phone, or a working Agent's
   three buttons beside an open side panel), the meter and the buttons go under the box. It is
   as tall as what is written in it needs at the width it has, up to a few lines, also when that
