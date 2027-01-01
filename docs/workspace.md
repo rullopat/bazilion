@@ -72,8 +72,11 @@ Teams have no pages of their own: what used to be the Agent and Team pages is he
   at, and **Queue follow-up** beside it keeps the message for after the turn
   ([follow-up queue](follow-up-queue.md#tell-a-working-agent-now)). Beside the message box,
   before **Send**, a meter says how full the model's window is (`41k / 272k`, amber past 80%;
-  just the window until the first reply after a summary); its figures are never cut: on a phone
-  the meter and **Send** go under the box.
+  just the window until the first reply after a summary); its figures are never cut. The box
+  keeps the room to write in: where the row does not hold both (a phone, or a working Agent's
+  three buttons beside an open side panel), the meter and the buttons go under the box. It is
+  as tall as what is written in it needs at the width it has, up to a few lines, also when that
+  width changes under a draft: a turn that starts or ends, the side panel, the window.
 - **The bar above it** names the Agent, its Team and its model, and holds the conversation menu:
   read an earlier conversation, continue it, start a new one, rename one, and **Requests to the
   model** while Developer tools are on or the conversation has some recorded. It lists the newest

@@ -157,6 +157,93 @@ test('what is sent while the Agent works is told to it at once: it waits in sigh
   })
 })
 
+test('the message box keeps its room beside a running turn’s buttons, and is as tall as its text needs at the width it has', async () => {
+  await withWriter(
+    'Drafter',
+    async ({ session, page, say }) => {
+      const agent = new URL(page.url()).searchParams.get('agent')
+      await session.go(`/?agent=${agent}&panel=team`)
+      const field = page.getByPlaceholder('Message Drafter')
+      const box = async (of: typeof field) => {
+        const found = await of.boundingBox()
+        if (!found) throw new Error('not drawn')
+        return found
+      }
+      const height = async () => Math.round((await box(field)).height)
+      const width = async () => Math.round((await box(field)).width)
+      /** Whether a button of the row stands under the field, and not beside it. */
+      const under = async (name: string) =>
+        (await box(page.getByRole('button', { name, exact: true }))).y >=
+        (await box(field)).y + (await box(field)).height
+      /** The height the field takes when its text is typed at the width it has now. */
+      const typedAfresh = async (text: string) => {
+        await field.fill('')
+        await field.fill(text)
+        return height()
+      }
+      const draft =
+        'And compare the yearly plans too, please: what each costs for a team of five, and what is left out of the cheapest one.'
+
+      // Nobody works, the side panel is open: one row, Send beside the field.
+      await pw(page.getByRole('button', { name: 'Send', exact: true })).toBeVisible()
+      expect(await under('Send')).toBe(false)
+      const beside = await width()
+      const oneLine = await height()
+
+      // A turn brings three buttons. In a column this narrow they would leave the field a few
+      // words: they go under it, and the field has the row.
+      await say('Find out what our competitors charge.')
+      await pw(page.getByRole('button', { name: 'Stop response' })).toBeVisible({ timeout: 10_000 })
+      for (const name of ['Tell now', 'Queue follow-up', 'Stop response']) {
+        expect(await under(name), `${name} under the field`).toBe(true)
+      }
+      expect(await width()).toBeGreaterThan(beside)
+      expect(await height()).toBe(oneLine)
+
+      // What is written meanwhile takes the lines it needs there.
+      await field.fill(draft)
+      const whileItRuns = await height()
+      expect(whileItRuns).toBeGreaterThan(oneLine)
+
+      // The turn ends with the draft still there: Send is beside a narrower field again, and the
+      // field is as tall as that text needs at that width, with no key typed.
+      await page.getByRole('button', { name: 'Stop response' }).click()
+      await pw(page.getByRole('button', { name: 'Send', exact: true })).toBeVisible({
+        timeout: 10_000,
+      })
+      await pw.poll(width).toBe(beside)
+      expect(await under('Send')).toBe(false)
+      await pw.poll(height).toBeGreaterThan(whileItRuns)
+      const narrow = await height()
+      expect(await typedAfresh(draft)).toBe(narrow)
+
+      // The side panel closes: the field has twice the width, and gives back the lines it no
+      // longer needs. Open again, it takes them back.
+      await page.getByRole('link', { name: 'Hide the side panel' }).click()
+      await pw.poll(width).toBeGreaterThan(beside * 2)
+      await pw.poll(height).toBeLessThan(narrow)
+      const wide = await height()
+      expect(await typedAfresh(draft)).toBe(wide)
+      await page.getByRole('link', { name: 'Show the side panel' }).click()
+      await pw.poll(width).toBe(beside)
+      await pw.poll(height).toBe(narrow)
+
+      // With room for everything, a turn's buttons stay beside the field, as Send does.
+      await page.getByRole('link', { name: 'Hide the side panel' }).click()
+      await pw.poll(height).toBe(wide)
+      await field.fill('')
+      await say('Find out what our competitors charge.')
+      await pw(page.getByRole('button', { name: 'Stop response' })).toBeVisible({ timeout: 10_000 })
+      for (const name of ['Tell now', 'Queue follow-up', 'Stop response']) {
+        expect(await under(name), `${name} beside the field`).toBe(false)
+      }
+      expect(await height()).toBe(oneLine)
+      expect(session.problems).toEqual([])
+    },
+    { width: 1280, height: 800 },
+  )
+})
+
 test('a command that waits to be allowed is still asked after a restart, and allowed, its turn goes on by itself', async () => {
   await instance.api('/api/config/fields/BAZILION_BASH_APPROVAL', {
     method: 'PUT',
