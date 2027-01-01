@@ -7,6 +7,7 @@ import {
   listJobs,
   recoverJobs,
   runningJobCount,
+  stopAgentJobs,
   stopAllJobs,
   stopJob,
 } from '../../src/lib/jobs.ts'
@@ -179,6 +180,21 @@ test('a job stopped by the owner wakes its Agent; another Agent cannot reach it'
   await stopJob(env.paths, job.id, 'owner')
   expect(listJobs(env.paths, 'a1')[0]).toMatchObject({ status: 'stopped', stoppedBy: 'owner' })
   expect(takeWakes('a1')[0]?.summary).toBe(`Background job ${job.id} was stopped by the user`)
+})
+
+test("an Agent's running jobs are stopped together, and another Agent's are left running", async () => {
+  const first = await host('a1').start({ command: 'sleep 30' })
+  const second = await host('a1').start({ command: 'sleep 30' })
+  const other = await host('a2').start({ command: 'sleep 30' })
+  await stopAgentJobs(env.paths, 'a1')
+  expect(runningJobCount('a1')).toBe(0)
+  for (const { job } of [first, second]) {
+    expect(jobDetail(env.paths, job.id)).toMatchObject({ status: 'stopped', stoppedBy: 'owner' })
+  }
+  expect(runningJobCount('a2')).toBe(1)
+  expect(jobDetail(env.paths, other.job.id)?.status).toBe('running')
+  // An Agent without jobs has nothing to stop.
+  await stopAgentJobs(env.paths, 'nobody')
 })
 
 test('at startup a job a previous daemon left is stopped and its Agent is told', () => {

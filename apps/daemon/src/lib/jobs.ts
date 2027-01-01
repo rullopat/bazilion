@@ -550,6 +550,12 @@ export function createJobHost(turn: JobTurn): JobHost {
   }
 }
 
+/** The Agent's running jobs, stopped: the Agent is deleted, and nothing of it runs on. */
+export async function stopAgentJobs(paths: Paths, agentId: string): Promise<void> {
+  const ids = [...live().entries()].filter(([, job]) => job.agentId === agentId).map(([id]) => id)
+  await Promise.all(ids.map((id) => stopJob(paths, id, 'owner', agentId).catch(() => undefined)))
+}
+
 /** Every running job of this daemon, stopped (the daemon is stopping). */
 export async function stopAllJobs(paths: Paths): Promise<void> {
   await Promise.all(

@@ -1,7 +1,7 @@
 // The workspace's left side: Teams with their Agents, each Agent with what it is doing right
 // now. In a full-width view it folds to a column of avatars (SlimRail).
 
-import { type Agent, DEFAULT_PROFILE_ID } from '@bazilion/api-types'
+import { type Agent, DEFAULT_PROFILE_ID, type Team } from '@bazilion/api-types'
 import { useRouter } from '@tanstack/react-router'
 import { UsersRound } from 'lucide-react'
 import { useCallback, useMemo, useRef, useState } from 'react'
@@ -13,6 +13,7 @@ import { Dialog } from '../../Dialog'
 import { SpawnDialog } from '../../SpawnDialog'
 import { SpawnTeamModal } from '../../SpawnTeamModal'
 import { TeamForm } from '../../TeamForm'
+import { DeleteTeamDialog } from '../../team/DeleteTeamDialog'
 import { useWorkspace } from '../context'
 import { NewMenu } from './NewMenu'
 import { isGroupOpen, writeOpenGroupsCookie } from './open-groups'
@@ -30,6 +31,7 @@ export function Rail({ initialOpenGroups }: { initialOpenGroups: Record<string, 
   const [createTeamBusy, setCreateTeamBusy] = useState(false)
   const [renameTarget, setRenameTarget] = useState<Agent | null>(null)
   const [archiveTarget, setArchiveTarget] = useState<Agent | null>(null)
+  const [deleteTarget, setDeleteTarget] = useState<Team | null>(null)
   const [openGroups, setOpenGroups] = useState(initialOpenGroups)
   const newButton = useRef<HTMLButtonElement | null>(null)
   const refocusNewButton = () => window.requestAnimationFrame(() => newButton.current?.focus())
@@ -142,6 +144,7 @@ export function Rail({ initialOpenGroups }: { initialOpenGroups: Record<string, 
               actions={order.actions}
               onRename={setRenameTarget}
               onArchive={setArchiveTarget}
+              onDelete={setDeleteTarget}
             />
           )
         })}
@@ -203,6 +206,17 @@ export function Rail({ initialOpenGroups }: { initialOpenGroups: Record<string, 
           agent={renameTarget}
           onClose={() => setRenameTarget(null)}
           onRenamed={() => router.invalidate()}
+        />
+      )}
+      {deleteTarget && (
+        <DeleteTeamDialog
+          team={deleteTarget}
+          onClose={() => setDeleteTarget(null)}
+          onDeleted={async (team) => {
+            // The Team in view is gone, and whatever of it was open with it.
+            if (team.id === inView?.id) await router.navigate({ to: '/', search: {} })
+            else await router.invalidate()
+          }}
         />
       )}
       <ConfirmDialog

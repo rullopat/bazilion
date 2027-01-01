@@ -1,10 +1,10 @@
 // A Team's settings that are set once and left: its name, where its files are and how its
-// commands run in Docker, the names of its Telegram topics, and a copy of the Team as a reusable
-// template.
+// commands run in Docker, the names of its Telegram topics, a copy of the Team as a reusable
+// template, and deleting it.
 
 import { builtInTopicNameFormat, renderTopicNameFormat, type Team } from '@bazilion/api-types'
 import { Link, useRouter } from '@tanstack/react-router'
-import { FolderOpen, LayoutTemplate, MessagesSquare } from 'lucide-react'
+import { FolderOpen, LayoutTemplate, MessagesSquare, Trash2 } from 'lucide-react'
 import { type FormEvent, useState } from 'react'
 import { api, errorMessage } from '../../lib/api'
 import { Button } from '../Button'
@@ -13,6 +13,7 @@ import { CopyButton } from '../CopyButton'
 import { UnsavedChangesGuard } from '../UnsavedChangesGuard'
 import { SaveBar, saveStatus, TextField } from '../ui/form'
 import { CardForm, Fact, Facts, SetupCard } from '../ui/parts'
+import { DeleteTeamDialog } from './DeleteTeamDialog'
 import { TeamName } from './TeamName'
 
 export function TeamSettings({ team, sampleAgent }: { team: Team; sampleAgent: string }) {
@@ -37,6 +38,7 @@ export function TeamSettings({ team, sampleAgent }: { team: Team; sampleAgent: s
       </SetupCard>
       <TopicNames team={team} sampleAgent={sampleAgent} />
       <SaveAsTemplate team={team} />
+      <DeleteTeam team={team} />
     </div>
   )
 }
@@ -150,5 +152,32 @@ function SaveAsTemplate({ team }: { team: Team }) {
         </Link>
       }
     />
+  )
+}
+
+function DeleteTeam({ team }: { team: Team }) {
+  const router = useRouter()
+  const [asking, setAsking] = useState(false)
+  return (
+    <SetupCard
+      labelledBy="team-delete"
+      icon={<Trash2 className="size-5" />}
+      title="Delete this Team"
+      description="With its Agents, its notes about you, its memory and its folder. You are shown what goes before anything does."
+      action={
+        <Button variant="danger" onClick={() => setAsking(true)}>
+          Delete…
+        </Button>
+      }
+    >
+      {asking && (
+        <DeleteTeamDialog
+          team={team}
+          onClose={() => setAsking(false)}
+          // Its page is no more: the overview is where nothing of it is.
+          onDeleted={() => router.navigate({ to: '/', search: {} })}
+        />
+      )}
+    </SetupCard>
   )
 }

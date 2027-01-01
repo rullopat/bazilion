@@ -82,7 +82,7 @@ export {
   writeAgentSkill,
   writeSkillFile,
 } from './skills/write.ts'
-export { deleteTeam } from './team/delete.ts'
+export { deleteTeam, namesInWords, teamAgents, teamDeleteAgents } from './team/delete.ts'
 export { renameTeam } from './team/name.ts'
 export { registerTeam } from './team/register.ts'
 export { mayMessage, messageReach } from './team-policy/authorization.ts'

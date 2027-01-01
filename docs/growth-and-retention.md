@@ -22,7 +22,8 @@ Inspect sizes with `du -sh ~/.bazilion/* ~/.bazilion/agents/*`, and the database
 `sqlite3 ~/.bazilion/bazilion.db "SELECT name, SUM(pgsize) FROM dbstat GROUP BY name ORDER BY 2 DESC"`.
 
 To reclaim space: delete an Agent you no longer need (`bazilion agent rm`, which removes its
-directory and sessions), reset its browser (`bazilion agent browser reset`), or delete results. A
+directory and sessions) or a whole Team with its Agents (`bazilion team rm <team> --with-agents`),
+reset an Agent's browser (`bazilion agent browser reset`), or delete results. A
 conversation's recorded requests go with `bazilion conversation requests rm <agent> <id>`. The
 memory search index, `memory/.search.sqlite` in the home, can be deleted while Bazilion is stopped;
 the next start makes it again from the Markdown notes, and has them embedded again. Do not delete

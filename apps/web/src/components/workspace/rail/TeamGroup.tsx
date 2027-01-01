@@ -1,9 +1,18 @@
-// One Team in the rail: its name, which opens the Team, what its Agents are doing, an arrow that
-// folds them away, then a row per Agent.
+// One Team in the rail: a band with its name, which opens the Team, what its Agents are doing and
+// an arrow that folds them away, then a row per Agent. The band is what tells a Team from the
+// Agents under it at a glance: it has the page's own colour, and an Agent's row has none.
 
 import type { Agent, Team } from '@bazilion/api-types'
 import { Link } from '@tanstack/react-router'
-import { ArrowDown, ArrowUp, ChevronRight, Ellipsis, GripVertical, Settings2 } from 'lucide-react'
+import {
+  ArrowDown,
+  ArrowUp,
+  ChevronRight,
+  Ellipsis,
+  GripVertical,
+  Settings2,
+  Trash2,
+} from 'lucide-react'
 import { DropdownMenu } from 'radix-ui'
 import { memo, useMemo } from 'react'
 import { teamLine, useAgentStates } from '../../../lib/activity'
@@ -31,6 +40,7 @@ export const TeamGroup = memo(function TeamGroup({
   actions,
   onRename,
   onArchive,
+  onDelete,
 }: {
   team: Team
   members: Agent[]
@@ -51,6 +61,8 @@ export const TeamGroup = memo(function TeamGroup({
   actions: RailActions
   onRename: (agent: Agent) => void
   onArchive: (agent: Agent) => void
+  /** Delete the Team: asked first, with what goes with it. */
+  onDelete: (team: Team) => void
 }) {
   const ids = useMemo(() => members.map((agent) => agent.id), [members])
   const line = teamLine(useAgentStates(ids))
@@ -58,9 +70,11 @@ export const TeamGroup = memo(function TeamGroup({
   const focus = useMenuFocus({ modal: false })
   // Its Agents, for the fold's button to name.
   const fold = `rail-team-${team.id}`
+  // The Team's own page is what is open: its band is then marked as an open Agent's row is.
+  const page = current && openAgentId === null
   return (
     <div
-      className={`group/team relative mb-0.5 rounded-full last:mb-0 ${mark ? DROP_MARK_CLASS[mark] : ''}`}
+      className={`group/team relative mb-2 rounded-full last:mb-0 ${mark ? DROP_MARK_CLASS[mark] : ''}`}
       {...actions.dropTarget(team.id)}
     >
       {/* Dragging the Team's line moves the Team; the grip says so when pointed at. */}
@@ -69,8 +83,12 @@ export const TeamGroup = memo(function TeamGroup({
         className="pointer-events-none absolute -left-1.5 top-2.5 size-3.5 text-muted-foreground opacity-0 transition-opacity group-hover/team:opacity-100"
       />
       <div
-        className={`flex min-h-8 items-center rounded-full text-sm transition-colors hover:bg-accent/60 [@media(hover:none)]:min-h-9 ${
-          current ? 'bg-muted' : ''
+        className={`flex min-h-8 items-center rounded-full border text-sm transition-colors hover:bg-accent/60 [@media(hover:none)]:min-h-9 ${
+          page
+            ? 'border-primary/20 bg-accent'
+            : current
+              ? 'border-border bg-background'
+              : 'border-transparent bg-background'
         }`}
       >
         {/* The arrow folds the Team's Agents away and back. The name is the way into the Team,
@@ -93,12 +111,12 @@ export const TeamGroup = memo(function TeamGroup({
           {...actions.dragSource({ kind: 'team', id: team.id })}
           search={{ team: team.id }}
           keep={KEEP_PANEL}
-          aria-current={current && openAgentId === null ? 'page' : undefined}
-          className={`flex min-h-8 min-w-0 flex-1 items-center gap-1.5 py-0.5 pr-3 group-hover/team:pr-9 group-has-[button:focus-visible]/team:pr-9 group-has-[[data-state=open]]/team:pr-9 [@media(hover:none)]:min-h-9 [@media(hover:none)]:pr-9 ${
-            current ? 'text-foreground' : 'text-mocha hover:text-foreground'
+          aria-current={page ? 'page' : undefined}
+          className={`flex min-w-0 flex-1 items-center gap-1.5 self-stretch py-0.5 pr-3 group-hover/team:pr-9 group-has-[button:focus-visible]/team:pr-9 group-has-[[data-state=open]]/team:pr-9 [@media(hover:none)]:pr-9 ${
+            page ? 'text-accent-foreground' : 'text-foreground'
           }`}
         >
-          <span className="min-w-0 flex-1 truncate font-semibold">{team.name}</span>
+          <span className="min-w-0 flex-1 truncate font-bold">{team.name}</span>
           <span className="shrink-0 text-xs text-muted-foreground">
             <span aria-hidden="true">{line.shown}</span>
             <span className="sr-only">{line.spoken}</span>
@@ -165,6 +183,13 @@ export const TeamGroup = memo(function TeamGroup({
             >
               <ArrowDown className="size-3.5" aria-hidden="true" />
               Move down
+            </DropdownMenu.Item>
+            <DropdownMenu.Item
+              className={`${MENU_ITEM} text-danger data-[highlighted]:text-danger`}
+              onSelect={() => onDelete(team)}
+            >
+              <Trash2 className="size-3.5" aria-hidden="true" />
+              Delete…
             </DropdownMenu.Item>
           </DropdownMenu.Content>
         </DropdownMenu.Portal>

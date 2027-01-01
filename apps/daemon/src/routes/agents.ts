@@ -17,7 +17,6 @@ import {
   abilityModelRepo,
   agentRepo,
   archiveAgent,
-  deleteAgent,
   loadIdentityFromFile,
   messageRepo,
   moveAgent,
@@ -27,10 +26,10 @@ import {
   unarchiveAgent,
 } from '../core/index.ts'
 import { runAgentLifecycleMutation } from '../lib/agent-cancel.ts'
-import { closeBrowserSession, removeBrowserProfile } from '../lib/browser/pool.ts'
+import { closeBrowserSession } from '../lib/browser/pool.ts'
 import { getCtx } from '../lib/ctx.ts'
+import { deleteAgentForGood } from '../lib/deletion.ts'
 import { stopAgentHelpers } from '../lib/helpers.ts'
-import { forgetAgentConversations } from '../lib/memory/conversations.ts'
 import { notifyDirectoryDirty } from '../lib/telegram/directory.ts'
 import { syncAgentTopicIcon } from '../lib/telegram/topic-rename.ts'
 import { jsonBody, newRouter, routeAgent } from './http.ts'
@@ -159,22 +158,7 @@ agentsRouter.patch('/:id', async (c) => {
 agentsRouter.delete('/:id', async (c) => {
   const { db, paths } = getCtx()
   const { id } = routeAgent(c)
-  // Its helpers stop only once the Agent is free: a busy Agent is refused with them untouched.
-  await runAgentLifecycleMutation(id, async () => {
-    await stopAgentHelpers(id)
-    deleteAgent(db, id)
-  })
-  notifyDirectoryDirty()
-  // What its conversations said leaves the home's search index too.
-  await forgetAgentConversations(db, paths, id).catch((error) =>
-    console.warn(
-      `memory: the conversations of deleted agent ${id} stay in the index: ${(error as Error).message}`,
-    ),
-  )
-  // The agent's browser and profile go with it.
-  await removeBrowserProfile(id, paths).catch((error) =>
-    console.warn(`browser: could not remove the profile of deleted agent ${id}:`, error),
-  )
+  await deleteAgentForGood(db, paths, id)
   return c.body(null, 204)
 })
 

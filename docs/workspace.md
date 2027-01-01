@@ -21,13 +21,16 @@ Teams have no pages of their own: what used to be the Agent and Team pages is he
   Team without Agents says what a Team is for and offers **Add an Agent**; its views wait until
   it has Agents. The button at its top right shows or hides the side panel, as above a
   conversation.
-- **The list on the left** shows every Team with its Agents. Under an Agent's name, one line says
-  what it is doing: `Waiting for you: a question`, `Waiting for you: a command to approve`,
+- **The list on the left** shows every Team with its Agents: a Team is a band with its name in
+  bold, its Agents the rows under it, each with its picture. The band of the Team in view has an
+  outline, and is tinted, as an open Agent's row is, while the Team's own page is what is open.
+  Under an Agent's name, one line says what it is doing: `Waiting for you: a question`, `Waiting for you: a command to approve`,
   `Working: writing theme.js` ([what it is at](#what-an-agent-is-doing)), `Follow-ups paused`,
   `2 new files` or `New activity`. An idle Agent has its name alone. A Team's header sums its Agents up (`1 waiting · 2 working`), or says how
   many there are (`4 Agents`) while none waits, works or has news. **New** spawns an Agent or a
   Team template, or registers a Team; the menu beside an Agent renames or archives it, and the
-  menu beside a Team opens its **Team settings** in the side panel.
+  menu beside a Team opens its **Team settings** in the side panel or deletes it, with the Agents
+  it has, after saying what goes ([Teams](manage.md#teams)).
   Teams and their Agents are in your order: drag a Team by its name, or an Agent within its
   Team, or use **Move up** and **Move down** in the Team's and the Agent's menus. A new Team goes
   at the end, a new Agent at the end of its Team. The order is kept in Bazilion, so every browser,
@@ -99,8 +102,8 @@ Teams have no pages of their own: what used to be the Agent and Team pages is he
   and the Files gallery ([results](results.md)).
 - **Sheets** open over the workspace for the deeper pages: an Agent's schedules, mailbox,
   jobs, helpers, skills, secrets, Telegram topic, browser and requests to the model; a Team's notes about you,
-  memory and settings (its name, which **Rename** changes, its folder, its Telegram topic names
-  and **Save as a Team template**).
+  memory and settings (its name, which **Rename** changes, its folder, its Telegram topic names,
+  **Save as a Team template** and **Delete this Team**).
   They are built from the same cards and fields as Setup and Manage.
 
 On a narrow screen the list, the conversation and the panel take turns: pick an Agent to see its

@@ -63,7 +63,9 @@ started (BAZ-160); approvals and questions that wait as long as it takes, a rest
 (BAZ-161); a turn that a stop of Bazilion cut short and the next start goes on with (BAZ-162);
 and a long conversation's summary made ahead of time, between two turns (BAZ-163). 0.105.0 says
 what a working Agent is at, drafted and built on 2027-01-01: what its model is doing, with how
-far a server of one's own has read what it was sent, and what a script is for (BAZ-164).
+far a server of one's own has read what it was sent, and what a script is for (BAZ-164). 0.106.0,
+of the same day, deletes a Team with the Agents it has, after saying what goes (BAZ-165), and
+sets a Team apart from its Agents in the list (BAZ-166).
 
 | ID | Story | Release |
 | --- | --- | --- |
@@ -196,3 +198,5 @@ far a server of one's own has read what it was sent, and what a script is for (B
 | [BAZ-162](done/BAZ-162-a-cut-off-turn-goes-on-by-itself.md) | A cut-off turn goes on by itself | 0.104.0 | [upgrades](../upgrades.md#what-a-stop-does-to-running-work), [agent engine](../agent-engine.md#what-a-start-goes-on-with) |
 | [BAZ-163](done/BAZ-163-summaries-made-ahead-of-time.md) | Summaries made ahead of time | 0.104.0 | [conversations](../conversations.md#summaries-ahead-of-time) |
 | [BAZ-164](done/BAZ-164-what-an-agent-is-doing.md) | What an Agent is doing | 0.105.0 | [workspace](../workspace.md#what-an-agent-is-doing), [agent engine](../agent-engine.md#while-a-turn-runs) |
+| [BAZ-165](done/BAZ-165-delete-a-team-with-its-agents.md) | Delete a Team with its Agents | 0.106.0 | [manage](../manage.md#teams) |
+| [BAZ-166](done/BAZ-166-a-team-stands-out-in-the-list.md) | A Team stands out in the list | 0.106.0 | [workspace](../workspace.md) |

@@ -38,6 +38,76 @@ test('team add + list + rm (slug-only, real dir under teams/)', async () => {
   expect(r.stdout).toContain('default')
 })
 
+test('team rm deletes a Team that has Agents only with --with-agents, and then all of them', async () => {
+  expect(
+    (await server.cli(['agent-template', 'create', 'p', '--model', 'anthropic:claude-opus-4-6']))
+      .exitCode,
+  ).toBe(0)
+  await server.cli(['team', 'add', 'launch', '--name', 'Launch'])
+  await server.cli(['team', 'add', 'other'])
+  const ids: string[] = []
+  for (const [name, team] of [
+    ['Mira', 'launch'],
+    ['Dev', 'launch'],
+    ['Quill', 'launch'],
+    ['Otto', 'other'],
+  ]) {
+    const spawned = await server.cli([
+      'agent',
+      'spawn',
+      '--template',
+      'p',
+      '--name',
+      name ?? '',
+      '--team',
+      team ?? '',
+    ])
+    expect(spawned.exitCode, spawned.stderr).toBe(0)
+    ids.push(/[0-9a-f]{8}-[0-9a-f-]{27}/.exec(spawned.stdout)?.[0] ?? '')
+  }
+  const [mira, dev, quill, otto] = ids as [string, string, string, string]
+  // An archived Agent is the Team's too.
+  expect((await server.cli(['agent', 'archive', quill])).exitCode).toBe(0)
+  const folders = [mira, dev, quill].map((id) => join(server.home, 'agents', id))
+  for (const folder of folders) expect(existsSync(folder)).toBe(true)
+
+  // Without the flag nothing goes, and the refusal says who is in it and how to go on.
+  let r = await server.cli(['team', 'rm', 'launch', '--yes'])
+  expect(r.exitCode).toBe(2)
+  expect(r.stderr).toContain(
+    'Team launch still has 3 Agents: Mira, Dev, Quill. To delete them with the Team: bazilion team rm launch --with-agents',
+  )
+  expect((await server.cli(['team', 'list'])).stdout).toContain('launch')
+  for (const folder of folders) expect(existsSync(folder)).toBe(true)
+
+  // It asks first, and there is no terminal here to ask.
+  r = await server.cli(['team', 'rm', 'launch', '--with-agents'])
+  expect(r.exitCode).toBe(2)
+  expect(r.stderr).toContain('pass --yes')
+  for (const folder of folders) expect(existsSync(folder)).toBe(true)
+
+  r = await server.cli(['team', 'rm', 'launch', '--with-agents', '--yes'])
+  expect(r.exitCode, r.stderr).toBe(0)
+  expect(r.stdout).toContain('removed team launch and its 3 Agents')
+  expect((await server.cli(['team', 'list'])).stdout).not.toContain('launch')
+  for (const folder of folders) expect(existsSync(folder)).toBe(false)
+  expect(existsSync(join(server.home, 'teams', 'launch'))).toBe(false)
+  expect(existsSync(join(server.home, 'memory', 'launch'))).toBe(false)
+  // The other Team and its Agent are as they were.
+  const left = await server.cli(['agent', 'list', '--all'])
+  expect(left.stdout).toContain('Otto')
+  for (const name of ['Mira', 'Dev', 'Quill']) expect(left.stdout).not.toContain(name)
+  expect(existsSync(join(server.home, 'agents', otto))).toBe(true)
+
+  // The flag on a Team without Agents changes nothing about deleting it.
+  r = await server.cli(['agent', 'rm', otto, '--yes'])
+  expect(r.exitCode, r.stderr).toBe(0)
+  r = await server.cli(['team', 'rm', 'other', '--with-agents', '--yes'])
+  expect(r.exitCode, r.stderr).toBe(0)
+  expect(r.stdout).toContain('removed team other')
+  expect(r.stdout).not.toContain('Agent')
+})
+
 test('team edit renames a Team; its slug stays, and a name another Team has is refused', async () => {
   expect((await server.cli(['team', 'add', 'launch', '--name', 'Launch'])).exitCode).toBe(0)
   let r = await server.cli(['team', 'edit', 'launch', '--name', 'Launch crew'])

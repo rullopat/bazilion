@@ -174,12 +174,6 @@ export function policyLabel(mode: Team['policyMode']): Label {
   return { label: MODE_NAME[mode], tone: 'neutral' }
 }
 
-/** Why a Team cannot be removed, or null when it can. */
-export function teamRemoveBlocker(members: number): string | null {
-  if (members === 0) return null
-  return `Move or delete its ${count(members, 'Agent')} first.`
-}
-
 // ---------------------------------------------------------------------------------------------
 // Agent templates
 
