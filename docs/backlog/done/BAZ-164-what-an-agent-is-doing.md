@@ -57,4 +57,4 @@ that waits behind another Agent's on the same server.
   stand-ins for llama.cpp, LM Studio and llama-swap. `test/routes/activity.test.ts`,
   `test/lib/call-model.test.ts`: what the daemon gives. `apps/cli/test/chat-progress.test.ts`.
 - `e2e/web-working.e2e.test.ts`: in a browser, a model waited for, a script written and run, a
-  script without a first line, and the percentage on a llama.cpp server.
+  script without a first line, the percentage on llama.cpp, a load then a reading on llama-swap.
