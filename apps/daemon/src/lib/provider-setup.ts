@@ -56,7 +56,7 @@ import {
   offeredFor,
   reasoningFacts,
   type SortedModel,
-  settingFor,
+  settingsFor,
   swapModelOf,
   swapRoute,
 } from '../core/llama-swap.ts'
@@ -345,6 +345,12 @@ export async function modelsOverview(ctx: SetupCtx): Promise<ModelsResponse> {
       ),
       voice: snap.env.BAZILION_SPEECH_VOICE?.trim() || null,
     },
+    // What only a model of the owner's own server does (BAZ-167): no hosted route to list.
+    'voice-design': ability('voice-design', []),
+    'voice-cloning': ability('voice-cloning', []),
+    svg: ability('svg', []),
+    decisions: ability('decisions', []),
+    moderation: ability('moderation', []),
   }
 }
 
@@ -600,8 +606,7 @@ export async function providerCatalog(
       ? {
           others: sorted.flatMap((model) => {
             if (!model.kind || model.kind === 'chat') return []
-            const setting = settingFor(model)
-            return [{ id: model.id, kind: model.kind, ...(setting ? { setting } : {}) }]
+            return [{ id: model.id, kind: model.kind, settings: settingsFor(model) }]
           }),
         }
       : {}),

@@ -1,5 +1,7 @@
-// The page of an ability a media model does (images, video, music and sound, transcription,
-// speech): the default and the one behind it, the models there are, and who chose apart.
+// The page of an ability a model of its own does (images, video, music and sound, transcription,
+// speech, and the ones only a model server of yours does: a voice described or cloned, a picture
+// as SVG, decisions, moderation): the default and the one behind it, the models there are, and
+// who chose apart.
 
 import type {
   AbilityEntry,
@@ -223,9 +225,20 @@ function DefaultCard({
     >
       <CardForm onSubmit={save}>
         {!ready && entry.selected === OFF ? (
-          <Notice tone="neutral" title="None of your accounts can do this yet.">
-            Connect one of the accounts below.
-          </Notice>
+          entry.routes.length > 0 ? (
+            <Notice tone="neutral" title="None of your accounts can do this yet.">
+              Connect one of the accounts below.
+            </Notice>
+          ) : (
+            // Nothing hosted does it: only a model of the owner's own server.
+            <Notice tone="neutral" title="None of your accounts has a model for this.">
+              A llama-swap server of your own gives one. Connect it under{' '}
+              <Link to="/config/accounts" className="underline underline-offset-2">
+                Accounts and apps
+              </Link>
+              , or add such a model to the server you connected.
+            </Notice>
+          )
         ) : (
           <>
             <MediaChoice
@@ -272,6 +285,8 @@ function ModelsCard({ ability, entry }: { ability: MediaAbility; entry: AbilityE
   for (const route of entry.routes) {
     if (!route.ready) others.set(route.provider, [...(others.get(route.provider) ?? []), route])
   }
+  // Nothing to choose from and no account that would give one: no empty list.
+  if (entry.routes.length === 0) return null
   return (
     <SetupCard
       labelledBy="ability-models"

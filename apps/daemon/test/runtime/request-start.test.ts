@@ -635,10 +635,17 @@ function agentSetup(env: Record<string, string> = {}) {
     secretHost: { list: unused, request: unused },
     helperHost: { start: unused, wait: unused, stop: unused },
     workspaceHost: { show: unused },
-    videoHost: { generate: unused },
-    audioHost: { generate: unused },
-    speechHost: { speak: unused },
-    transcriptionHost: { transcribe: unused },
+    mediaHosts: {
+      videoHost: { generate: unused },
+      audioHost: { generate: unused },
+      speechHost: { speak: unused },
+      voiceDesignHost: { speak: unused },
+      voiceCloningHost: { speak: unused },
+      transcriptionHost: { transcribe: unused },
+      svgHost: { trace: unused },
+      decisionHost: { decide: unused },
+      moderationHost: { moderate: unused },
+    },
     contacts: [
       {
         id: 'agent-2',

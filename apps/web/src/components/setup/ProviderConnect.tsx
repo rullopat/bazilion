@@ -9,7 +9,7 @@ import type {
 } from '@bazilion/api-types'
 import { ChevronRight, Images, X } from 'lucide-react'
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ABILITY_NAMES, andList } from '../../lib/abilities'
+import { abilityWords, andList } from '../../lib/abilities'
 import { api, errorMessage } from '../../lib/api'
 import { cheapest, initialPicks, matchesModel, modelName } from '../../lib/model-facts'
 import { useResource } from '../../lib/use-resource'
@@ -410,8 +410,7 @@ export function ProviderConnect({
               : provider.connect === 'local'
                 ? 'The same server'
                 : 'The same key'}{' '}
-            can also be used for{' '}
-            {andList(more.map((ability) => ABILITY_NAMES[ability].toLowerCase()))}.
+            can also be used for {andList(more.map(abilityWords))}.
           </span>
         </p>
       )}

@@ -366,7 +366,7 @@ test('a llama-swap model not loaded yet is said under the tool before it is call
   // The tool shows it as the call's live output, then makes the call.
   const shown: string[] = []
   const speak = vi.fn(async () => ({ model: 'speech', files: [] }))
-  await speakTool({ ...host, speak }).invoke(
+  await speakTool({ speech: { ...host, speak } }).invoke(
     { text: 'Hello' },
     { toolCallId: 'call-1', progress: (text) => shown.push(text) },
   )

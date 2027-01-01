@@ -15,14 +15,19 @@ import { createServerFn } from '@tanstack/react-start'
 import {
   AppWindow,
   AudioLines,
+  AudioWaveform,
   Brain,
   Clapperboard,
   FileText,
   Images,
   type LucideIcon,
   MessageSquare,
+  MicVocal,
   Music,
+  Scale,
   Search,
+  Shapes,
+  ShieldCheck,
   Speech,
   SquareTerminal,
 } from 'lucide-react'
@@ -39,7 +44,7 @@ import { MemorySearchCard } from '../../components/setup/MemorySearchCard'
 import { ReviewModelCard } from '../../components/setup/ReviewModelCard'
 import { ToolCard, toolStatus } from '../../components/setup/ToolCard'
 import { IconTile, Notice, OpenList, OpenRow } from '../../components/ui/parts'
-import { chatState, isMediaAbility, MEDIA, mediaState } from '../../lib/abilities'
+import { abilityListed, chatState, isMediaAbility, MEDIA, mediaState } from '../../lib/abilities'
 import { daemonClient } from '../../lib/daemon-client'
 
 /** The abilities a tool of Bazilion's does, by the id of its settings. */
@@ -62,19 +67,24 @@ const ICONS: Record<AbilityId, LucideIcon> = {
   audio: Music,
   transcription: AudioLines,
   speech: Speech,
+  'voice-design': AudioWaveform,
+  'voice-cloning': MicVocal,
+  svg: Shapes,
+  decisions: Scale,
+  moderation: ShieldCheck,
 }
 
 const GROUPS: readonly { id: string; title: string; abilities: readonly AbilityId[] }[] = [
   {
     id: 'abilities-think',
     title: 'Think and act',
-    abilities: ['chat', ...TOOLS],
+    abilities: ['chat', ...TOOLS, 'decisions', 'moderation'],
   },
-  { id: 'abilities-make', title: 'Make', abilities: ['images', 'video', 'audio'] },
+  { id: 'abilities-make', title: 'Make', abilities: ['images', 'svg', 'video', 'audio'] },
   {
     id: 'abilities-listen',
     title: 'Listen and speak',
-    abilities: ['transcription', 'speech'],
+    abilities: ['transcription', 'speech', 'voice-design', 'voice-cloning'],
   },
 ]
 
@@ -162,7 +172,9 @@ function AbilitiesPage() {
 
   const line = (id: AbilityId) => {
     if (id === 'chat') return { title: 'Chat', ...chatState(models) }
-    if (isMediaAbility(id)) return { title: MEDIA[id].name, ...mediaState(models[id]) }
+    // An ability no connected account has a model for, with none chosen, has no line.
+    if (isMediaAbility(id))
+      return abilityListed(models[id]) ? { title: MEDIA[id].name, ...mediaState(models[id]) } : null
     const card = tools.find((tool) => tool.id === id)
     return card
       ? { title: card.displayName, text: card.state?.label ?? '', status: toolStatus(card) }

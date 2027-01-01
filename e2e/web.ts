@@ -302,6 +302,47 @@ export function startWeb(): void {
             },
           ],
         },
+        // What only models of a server of one's own do (BAZ-167), a call a step: a text said in
+        // the voice of a recording and in one described, a picture as SVG, a question and a check.
+        {
+          match: /use the models of my own server/i,
+          steps: () => [
+            {
+              tools: [
+                {
+                  name: 'speak',
+                  args: {
+                    text: 'Good morning, everyone.',
+                    like: 'voice.wav',
+                    like_text: 'Testing, one, two, three.',
+                  },
+                },
+              ],
+            },
+            {
+              tools: [
+                {
+                  name: 'speak',
+                  args: { text: 'Good evening.', describe: 'An old man with a low, warm voice.' },
+                },
+              ],
+            },
+            { tools: [{ name: 'picture_to_svg', args: { path: 'logo.png' } }] },
+            {
+              tools: [
+                {
+                  name: 'decide',
+                  args: {
+                    about: 'The parcel arrived two days after the date on the order.',
+                    questions: [{ id: 'late', type: 'noul', question: 'Was the parcel late?' }],
+                  },
+                },
+              ],
+            },
+            { tools: [{ name: 'moderate', args: { text: 'See you at the harbour at six.' } }] },
+            { text: 'All five are done.' },
+          ],
+        },
         ...demoScripts(() => known),
       ],
       { model: DEMO_MODEL },
@@ -427,6 +468,8 @@ export const SETUP_PAGES = [
     'audio',
     'transcription',
     'speech',
+    // One that only a model server of one's own does, as it is without one (BAZ-167).
+    'voice-cloning',
   ].map((open) => `/config?open=${open}`),
   '/config/accounts',
   '/config/accounts?open=lmstudio',

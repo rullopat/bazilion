@@ -1,7 +1,7 @@
 import type { Ability, LocalProvidersResponse, ProviderConfigEntry } from '@bazilion/api-types'
 import { Check, ChevronRight } from 'lucide-react'
 import { useMemo, useState } from 'react'
-import { ABILITY_NAMES, andList } from '../../lib/abilities'
+import { ABILITY_NAMES, abilityWords, andList } from '../../lib/abilities'
 import { api } from '../../lib/api'
 import { providerStatus } from '../../lib/model-facts'
 import { useResource } from '../../lib/use-resource'
@@ -287,12 +287,7 @@ export function ConnectedSummary({ result }: { result: Connected }) {
               {entry.model} was left out: this account cannot use it.
             </li>
           ))}
-          {more.length > 0 && (
-            <li>
-              It can also be chosen for{' '}
-              {andList(more.map((ability) => ABILITY_NAMES[ability].toLowerCase()))}.
-            </li>
-          )}
+          {more.length > 0 && <li>It can also be chosen for {andList(more.map(abilityWords))}.</li>}
           {movedTemplates.map((template) => (
             <li key={template.id}>
               The {template.name} template now uses {template.model}.

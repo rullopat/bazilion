@@ -29,6 +29,7 @@ import { createProcessIpcClient, type WorkerIpcCall } from './ipc-client.ts'
 import {
   isWorkerAsk,
   type MediaOutput,
+  mediaHostsOf,
   type Shown,
   type WorkerAnswer,
   type WorkerAsk,
@@ -230,27 +231,59 @@ async function openAgentTurn(
     workspaceHost: served.has('workspaceHost')
       ? { show: (action) => call('workspaceShow', { action }) }
       : undefined,
-    videoHost: served.has('videoHost')
-      ? { generate: (args) => call('generateVideo', args) }
-      : undefined,
-    audioHost: served.has('audioHost')
-      ? {
-          loading: () => call('mediaLoading', { what: 'audio' }),
-          generate: async (args) => shown(await call('generateAudio', args)),
-        }
-      : undefined,
-    speechHost: served.has('speechHost')
-      ? {
-          loading: () => call('mediaLoading', { what: 'speech' }),
-          speak: async (args) => shown(await call('speak', args)),
-        }
-      : undefined,
-    transcriptionHost: served.has('transcriptionHost')
-      ? {
-          loading: () => call('mediaLoading', { what: 'transcription' }),
-          transcribe: (args) => call('transcribeFile', args),
-        }
-      : undefined,
+    mediaHosts: mediaHostsOf({
+      videoHost: served.has('videoHost')
+        ? { generate: (args) => call('generateVideo', args) }
+        : undefined,
+      audioHost: served.has('audioHost')
+        ? {
+            loading: () => call('mediaLoading', { what: 'audio' }),
+            generate: async (args) => shown(await call('generateAudio', args)),
+          }
+        : undefined,
+      speechHost: served.has('speechHost')
+        ? {
+            loading: () => call('mediaLoading', { what: 'speech' }),
+            speak: async (args) => shown(await call('speak', args)),
+          }
+        : undefined,
+      voiceDesignHost: served.has('voiceDesignHost')
+        ? {
+            loading: () => call('mediaLoading', { what: 'voice-design' }),
+            speak: async (args) => shown(await call('speakDescribed', args)),
+          }
+        : undefined,
+      voiceCloningHost: served.has('voiceCloningHost')
+        ? {
+            loading: () => call('mediaLoading', { what: 'voice-cloning' }),
+            speak: async (args) => shown(await call('speakLike', args)),
+          }
+        : undefined,
+      transcriptionHost: served.has('transcriptionHost')
+        ? {
+            loading: () => call('mediaLoading', { what: 'transcription' }),
+            transcribe: (args) => call('transcribeFile', args),
+          }
+        : undefined,
+      svgHost: served.has('svgHost')
+        ? {
+            loading: () => call('mediaLoading', { what: 'svg' }),
+            trace: async (args) => shown(await call('pictureToSvg', args)),
+          }
+        : undefined,
+      decisionHost: served.has('decisionHost')
+        ? {
+            loading: () => call('mediaLoading', { what: 'decisions' }),
+            decide: (args) => call('decide', args),
+          }
+        : undefined,
+      moderationHost: served.has('moderationHost')
+        ? {
+            loading: () => call('mediaLoading', { what: 'moderation' }),
+            moderate: (args) => call('moderate', args),
+          }
+        : undefined,
+    }),
     skillHost: served.has('skillHost') ? { write: (args) => call('skillWrite', args) } : undefined,
     scheduleHost: served.has('scheduleHost')
       ? {

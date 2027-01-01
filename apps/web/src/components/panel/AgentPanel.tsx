@@ -233,7 +233,6 @@ export function AgentPanel({ agent: resolved }: { agent: ResolvedAgent }) {
       <PanelHeading>Model</PanelHeading>
       <AgentModel agent={resolved} />
 
-      <PanelHeading>Pictures, sound and speech</PanelHeading>
       <AgentAbilities key={agent.id} agent={resolved} />
 
       <PanelHeading>More about this Agent</PanelHeading>

@@ -12,7 +12,7 @@ import {
   modelKind,
   offeredFor,
   reasoningFacts,
-  settingFor,
+  settingsFor,
   sortListing,
 } from '../../src/core/llama-swap.ts'
 import { audioRoute, speechRoute, videoRoute } from '../../src/core/media-routes.ts'
@@ -60,13 +60,17 @@ test('each model goes to what its listing says it makes, never by its name', () 
     ['qwen-image-2.1-turbo', 'images'],
     ['qwen3-tts-customvoice', 'speech'],
     ['qwen3-tts-voicedesign', 'speech'],
+    ['qwen3-tts-base', 'speech'],
     ['qwen3-asr', 'transcription'],
     ['minimax-h3', 'video'],
     ['yue2-3b', 'audio'],
     ['embeddinggemma-2', 'embeddings'],
     ['qwen3-reranker-0.6b', 'reranking'],
-    // Safety verdicts are none of Bazilion's kinds.
-    ['qwen3guard-gen-4b', null],
+    // A decision model is sorted by what its listing says it is for (BAZ-167).
+    ['qwen3guard-gen-4b', 'moderation'],
+    ['pplx-decider-flash-v1.3', 'decisions'],
+    // A text model with a task of its own is no chat model.
+    ['unlimited-svg', 'svg'],
   ])
   // A chat model's window is in the listing, loaded or not; its other names are its aliases.
   expect(sorted.slice(0, 2).map((model) => [model.window, model.aliases])).toEqual([
@@ -78,18 +82,28 @@ test('each model goes to what its listing says it makes, never by its name', () 
   const speech = sorted.filter((model) => offeredFor(model, 'speech')).map((model) => model.id)
   expect(speech).toEqual(['qwen3-tts-customvoice'])
   expect(sorted.find((model) => model.id === 'qwen3-tts-voicedesign')?.voices).toEqual([])
-  expect(sorted.map((model) => settingFor(model) ?? null)).toEqual([
-    null,
-    null,
-    'BAZILION_IMAGE_MODEL',
-    'BAZILION_SPEECH_MODEL',
-    null,
-    'BAZILION_TRANSCRIPTION_MODEL',
-    'BAZILION_VIDEO_MODEL',
-    'BAZILION_AUDIO_MODEL',
-    'BAZILION_MEMORY_EMBEDDINGS',
-    'BAZILION_MEMORY_RERANKER',
-    null,
+  // Those go where their way of speaking is asked for: Voice design, Voice cloning (BAZ-167).
+  expect(sorted.map((model) => settingsFor(model))).toEqual([
+    [],
+    [],
+    ['BAZILION_IMAGE_MODEL'],
+    ['BAZILION_SPEECH_MODEL'],
+    ['BAZILION_VOICE_DESIGN_MODEL'],
+    ['BAZILION_VOICE_CLONING_MODEL'],
+    ['BAZILION_TRANSCRIPTION_MODEL'],
+    ['BAZILION_VIDEO_MODEL'],
+    ['BAZILION_AUDIO_MODEL'],
+    ['BAZILION_MEMORY_EMBEDDINGS'],
+    ['BAZILION_MEMORY_RERANKER'],
+    ['BAZILION_MODERATION_MODEL'],
+    ['BAZILION_DECISIONS_MODEL'],
+    ['BAZILION_SVG_MODEL'],
+  ])
+  expect(sorted.find((model) => model.id === 'pplx-decider-flash-v1.3')?.questions).toEqual([
+    'noul',
+    'choice',
+    'score',
+    'locate',
   ])
   // The chat model a new connection starts with: `chat`, which follows the model the stack gives
   // that name; else the first chat model.

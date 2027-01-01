@@ -1,11 +1,22 @@
-// The daemon side of the media tools (BAZ-095, BAZ-096): it calls the chosen model with the keys
-// it holds, saves what the model made as a result in the turn's conversation, and wakes the Agent
-// when something made in the background is ready.
+// The daemon side of the media tools (BAZ-095, BAZ-096, BAZ-167): it calls the chosen model with
+// the keys it holds, saves what the model made as a result in the turn's conversation, and wakes
+// the Agent when something made in the background is ready.
 
 import type { MediaAbility } from '@bazilion/api-types'
 import { agentAbility, voiceFor } from '../core/ability-models.ts'
 import type { BazilionDb } from '../core/db/client.ts'
-import { audioRoute, speechRoute, videoRoute } from '../core/media-routes.ts'
+import {
+  audioRoute,
+  type ChosenRoute,
+  decisionRoute,
+  type MediaRouteDef,
+  moderationRoute,
+  speechRoute,
+  svgRoute,
+  videoRoute,
+  voiceCloningRoute,
+  voiceDesignRoute,
+} from '../core/media-routes.ts'
 import type { Paths } from '../core/paths.ts'
 import * as results from '../core/repos/results.ts'
 import { transcriptionRoute } from '../core/transcription-config.ts'
@@ -13,19 +24,33 @@ import { ContainedFileError } from '../runtime/safe-files.ts'
 import { MAX_PICTURE_BYTES, pictureType } from '../runtime/tools/pictures.ts'
 import type {
   AudioHost,
+  DecisionHost,
+  MediaHosts,
   MediaOutput,
+  ModerationHost,
   SpeechHost,
+  SvgHost,
   TranscriptionHost,
   VideoHost,
-  WorkerHosts,
+  VoiceCloningHost,
+  VoiceDesignHost,
 } from '../runtime/worker/ipc-protocol.ts'
 import { askedOf, askingModel, type SaysCallModel } from './call-model.ts'
 import { loadingNote } from './llama-swap.ts'
 import { checkAudioRequest, generateAudio } from './media/audio.ts'
 import { makeInBackground } from './media/background.ts'
-import { abilityReady, CannotTake, insteadNote, inTurn, routePair } from './media/fallback.ts'
+import { decide, moderate } from './media/decisions.ts'
+import {
+  abilityReady,
+  CannotTake,
+  insteadNote,
+  inTurn,
+  type Pair,
+  routePair,
+} from './media/fallback.ts'
 import { type Fetch, mediaType } from './media/http.ts'
-import { synthesize } from './media/speech.ts'
+import { isWav, type Spoken, speakDescribed, speakLike, synthesize } from './media/speech.ts'
+import { pictureToSvg } from './media/svg.ts'
 import { checkVideoRequest, generateVideo } from './media/video.ts'
 import { timedText, transcribeAudio } from './transcription.ts'
 
@@ -246,41 +271,112 @@ export function createAudioHost(opts: MediaHostOptions): AudioHost {
   }
 }
 
+/** What a turn's call and the turn itself stop: either ends the request. */
+const stops = (opts: MediaHostOptions, signal?: AbortSignal) =>
+  signal ? AbortSignal.any([opts.signal, signal]) : opts.signal
+
+/** What a call to a provider takes besides what it asks: the turn's stop, a test's network. */
+const asking = (opts: MediaHostOptions, signal?: AbortSignal) => ({
+  ...(opts.fetch ? { fetch: opts.fetch } : {}),
+  signal: stops(opts, signal),
+})
+
+type ReadyRoute = Extract<ChosenRoute<MediaRouteDef>, { ready: true }>
+
+/**
+ * What one `speak` call saves, whichever way it was told its voice: the text said by the model of
+ * `pair` or its fallback, as a result of the call.
+ */
+async function spoken<R extends ReadyRoute>(
+  opts: MediaHostOptions,
+  pair: Pair<R | { ready: false; reason: string }> | { reason: string },
+  input: { toolCallId: string; text: string; name?: string },
+  say: (chosen: R, text: string, isFallback: boolean) => Promise<Spoken>,
+): Promise<MediaOutput> {
+  const text = typeof input.text === 'string' ? input.text.trim() : ''
+  if (!text) throw new Error('speak needs text to say')
+  const name = checkName(input.name)
+  if ('reason' in pair) throw new Error(pair.reason)
+  const { made, route, instead } = await inTurn(pair, (chosen, isFallback) =>
+    askingModel(
+      opts.asks,
+      input.toolCallId,
+      askedOf(chosen.route.model, chosen),
+      () => say(chosen as R, text, isFallback),
+      opts.fetch,
+    ),
+  )
+  const { model } = route.route
+  return {
+    model,
+    files: [save(opts, made, { toolCallId: input.toolCallId, name }, model, 'speech')],
+    ...noted(instead),
+  }
+}
+
 export function createSpeechHost(opts: MediaHostOptions): SpeechHost {
   return {
     loading: (signal) => loading(opts, 'speech', signal),
     async speak(input, signal) {
-      const text = typeof input.text === 'string' ? input.text.trim() : ''
-      if (!text) throw new Error('speak needs text to say')
-      const name = checkName(input.name)
       const env = opts.env()
-      const pair = routePair(modelsFor(opts, 'speech', env), (model) => speechRoute(env, model))
-      if ('reason' in pair) throw new Error(pair.reason)
-      const { made, route, instead } = await inTurn(pair, (chosen, isFallback) =>
-        askingModel(
-          opts.asks,
-          input.toolCallId,
-          askedOf(chosen.route.model, chosen),
-          () =>
-            // A voice named for the chosen model is none of its fallback's.
-            synthesize(
-              chosen,
-              text,
-              (isFallback ? undefined : input.voice) ?? voiceFor(chosen.route.id, env),
-              {
-                ...(opts.fetch ? { fetch: opts.fetch } : {}),
-                signal: signal ? AbortSignal.any([opts.signal, signal]) : opts.signal,
-              },
-            ),
-          opts.fetch,
-        ),
+      return spoken(
+        opts,
+        routePair(modelsFor(opts, 'speech', env), (model) => speechRoute(env, model)),
+        input,
+        // A voice named for the chosen model is none of its fallback's.
+        (chosen, text, isFallback) =>
+          synthesize(
+            chosen,
+            text,
+            (isFallback ? undefined : input.voice) ?? voiceFor(chosen.route.id, env),
+            asking(opts, signal),
+          ),
       )
-      const { model } = route.route
-      return {
-        model,
-        files: [save(opts, made, { toolCallId: input.toolCallId, name }, model, 'speech')],
-        ...noted(instead),
-      }
+    },
+  }
+}
+
+/** `speak` in a voice the Agent describes (BAZ-167). */
+export function createVoiceDesignHost(opts: MediaHostOptions): VoiceDesignHost {
+  return {
+    loading: (signal) => loading(opts, 'voice-design', signal),
+    async speak(input, signal) {
+      const describe = typeof input.describe === 'string' ? input.describe.trim() : ''
+      if (!describe) throw new Error('speak needs the voice described in words')
+      const env = opts.env()
+      return spoken(
+        opts,
+        routePair(modelsFor(opts, 'voice-design', env), (model) => voiceDesignRoute(env, model)),
+        input,
+        (chosen, text) => speakDescribed(chosen, text, describe, asking(opts, signal)),
+      )
+    },
+  }
+}
+
+/** `speak` in the voice of a recording the Agent has (BAZ-167). */
+export function createVoiceCloningHost(opts: MediaHostOptions): VoiceCloningHost {
+  return {
+    loading: (signal) => loading(opts, 'voice-cloning', signal),
+    async speak(input, signal) {
+      const path = typeof input.like === 'string' ? input.like.trim() : ''
+      if (!path) throw new Error('speak needs the recording of the voice')
+      const env = opts.env()
+      const pair = routePair(modelsFor(opts, 'voice-cloning', env), (model) =>
+        voiceCloningRoute(env, model),
+      )
+      if ('reason' in pair) throw new Error(pair.reason)
+      // Read once, before any model is asked or loaded: a file that is no recording a model
+      // takes is said at once.
+      const wav = opts.readFile(path)
+      if (!isWav(wav))
+        throw new Error(
+          `${path} is not a WAV file, which is the only form a voice is cloned from. Convert the recording to WAV first (with ffmpeg, for one) and call again`,
+        )
+      const words = typeof input.likeText === 'string' ? input.likeText.trim() : ''
+      return spoken(opts, pair, input, (chosen, text) =>
+        speakLike(chosen, text, { wav, ...(words ? { words } : {}) }, asking(opts, signal)),
+      )
     },
   }
 }
@@ -343,10 +439,113 @@ export function createTranscriptionHost(opts: MediaHostOptions): TranscriptionHo
   }
 }
 
+/** A name for the drawing of a picture: the picture's own, when it is a plain file name. */
+function drawingName(path: string): string {
+  const stem = (path.split(/[\\/]/).pop() ?? '').replace(/\.[a-z0-9]{2,4}$/i, '')
+  return SAFE_NAME.test(stem) ? stem : 'drawing'
+}
+
+/** `picture_to_svg` (BAZ-167): the drawing is saved as a result, shown as an SVG is. */
+export function createSvgHost(opts: MediaHostOptions): SvgHost {
+  return {
+    loading: (signal) => loading(opts, 'svg', signal),
+    async trace(input, signal) {
+      const path = typeof input.path === 'string' ? input.path.trim() : ''
+      if (!path) throw new Error('picture_to_svg needs a picture')
+      const name = checkName(input.name)
+      const env = opts.env()
+      const pair = routePair(modelsFor(opts, 'svg', env), (model) => svgRoute(env, model))
+      if ('reason' in pair) throw new Error(pair.reason)
+      const picture = readPicture(opts, path)
+      const { made, route, instead } = await inTurn(pair, (chosen) =>
+        askingModel(
+          opts.asks,
+          input.toolCallId,
+          askedOf(chosen.route.model, chosen),
+          () => pictureToSvg(chosen, picture, asking(opts, signal)),
+          opts.fetch,
+        ),
+      )
+      const { model } = route.route
+      const file = { bytes: Buffer.from(made, 'utf8'), mimeType: 'image/svg+xml', extension: 'svg' }
+      return {
+        model,
+        files: [save(opts, file, { toolCallId: input.toolCallId, name }, model, drawingName(path))],
+        ...noted(instead),
+      }
+    },
+  }
+}
+
+/** `decide` (BAZ-167): the chosen decision model's answers, as it gives them. */
+export function createDecisionHost(opts: MediaHostOptions): DecisionHost {
+  return {
+    loading: (signal) => loading(opts, 'decisions', signal),
+    async decide(input, signal) {
+      const questions = Array.isArray(input.questions) ? input.questions : []
+      if (
+        questions.length === 0 ||
+        questions.some(
+          (each) =>
+            typeof each?.id !== 'string' ||
+            typeof each.type !== 'string' ||
+            typeof each.question !== 'string',
+        )
+      )
+        throw new Error('decide needs questions, each with an id, a type and a question')
+      const env = opts.env()
+      const pair = routePair(modelsFor(opts, 'decisions', env), (model) =>
+        decisionRoute(env, model),
+      )
+      if ('reason' in pair) throw new Error(pair.reason)
+      const request = {
+        about: typeof input.about === 'string' ? input.about : '',
+        questions,
+        pictures: (input.images ?? []).map((path) => readPicture(opts, path)),
+      }
+      const { made, route, instead } = await inTurn(pair, (chosen) =>
+        askingModel(
+          opts.asks,
+          input.toolCallId,
+          askedOf(chosen.route.model, chosen),
+          () => decide(chosen, request, asking(opts, signal)),
+          opts.fetch,
+        ),
+      )
+      return { model: route.route.model, answers: made, ...noted(instead) }
+    },
+  }
+}
+
+/** `moderate` (BAZ-167): the chosen safety model's verdict on a text. */
+export function createModerationHost(opts: MediaHostOptions): ModerationHost {
+  return {
+    loading: (signal) => loading(opts, 'moderation', signal),
+    async moderate(input, signal) {
+      const text = typeof input.text === 'string' ? input.text : ''
+      if (!text.trim()) throw new Error('moderate needs a text to rate')
+      const replyTo = typeof input.replyTo === 'string' ? input.replyTo.trim() : ''
+      const env = opts.env()
+      const pair = routePair(modelsFor(opts, 'moderation', env), (model) =>
+        moderationRoute(env, model),
+      )
+      if ('reason' in pair) throw new Error(pair.reason)
+      const { made, route, instead } = await inTurn(pair, (chosen) =>
+        askingModel(
+          opts.asks,
+          input.toolCallId,
+          askedOf(chosen.route.model, chosen),
+          () => moderate(chosen, { text, ...(replyTo ? { replyTo } : {}) }, asking(opts, signal)),
+          opts.fetch,
+        ),
+      )
+      return { model: route.route.model, ...made, ...noted(instead) }
+    },
+  }
+}
+
 /** The media hosts a turn gets: each only while its model, or its fallback, can work. */
-export function mediaHosts(
-  opts: MediaHostOptions,
-): Pick<WorkerHosts, 'videoHost' | 'audioHost' | 'speechHost' | 'transcriptionHost'> {
+export function mediaHosts(opts: MediaHostOptions): MediaHosts {
   const env = opts.env()
   // None of these runs on the ChatGPT sign-in.
   const ready = (ability: MediaAbility) =>
@@ -355,6 +554,11 @@ export function mediaHosts(
     ...(ready('video') ? { videoHost: createVideoHost(opts) } : {}),
     ...(ready('audio') ? { audioHost: createAudioHost(opts) } : {}),
     ...(ready('speech') ? { speechHost: createSpeechHost(opts) } : {}),
+    ...(ready('voice-design') ? { voiceDesignHost: createVoiceDesignHost(opts) } : {}),
+    ...(ready('voice-cloning') ? { voiceCloningHost: createVoiceCloningHost(opts) } : {}),
     ...(ready('transcription') ? { transcriptionHost: createTranscriptionHost(opts) } : {}),
+    ...(ready('svg') ? { svgHost: createSvgHost(opts) } : {}),
+    ...(ready('decisions') ? { decisionHost: createDecisionHost(opts) } : {}),
+    ...(ready('moderation') ? { moderationHost: createModerationHost(opts) } : {}),
   }
 }

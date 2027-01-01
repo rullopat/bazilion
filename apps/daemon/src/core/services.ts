@@ -137,6 +137,39 @@ const fallbackField = (
     'Steps in when the model cannot take a request: a usage limit, an outage, a sign-in that ran out. Not when what was asked for is refused, nor once something was started.',
 })
 
+/**
+ * An ability only a model of the owner's own server does (BAZ-167): its model and its fallback,
+ * each `off` or one the llama-swap server lists for it.
+ */
+const listedAbility = (
+  id: string,
+  displayName: string,
+  hint: string,
+  settings: { model: string; fallback: string },
+  description: string,
+): ServiceDef => ({
+  id,
+  displayName,
+  // Chosen under its name in Setup; the fields are here for `bazilion config`.
+  category: 'function',
+  hint,
+  fields: [
+    {
+      envVar: settings.model,
+      kind: 'config',
+      label: `${displayName} model`,
+      input: {
+        type: 'choice',
+        default: 'off',
+        options: [{ value: 'off', label: 'Off' }],
+        listed: LLAMA_SWAP,
+      },
+      description,
+    },
+    fallbackField(settings.fallback, `${displayName} fallback`, []),
+  ],
+})
+
 /** A search service's own setting is asked for while a search uses it, first or as the fallback. */
 const searchesWith = (service: string) => [
   { envVar: 'BAZILION_WEB_SEARCH', is: [service] },
@@ -306,6 +339,42 @@ export const SERVICES: ServiceDef[] = [
       ),
     ],
   },
+
+  listedAbility(
+    'voice-design',
+    'Voice design',
+    'The speak tool, in a voice the Agent describes in words.',
+    { model: 'BAZILION_VOICE_DESIGN_MODEL', fallback: 'BAZILION_VOICE_DESIGN_FALLBACK_MODEL' },
+    'Off by default. A speech model of your llama-swap server that takes a description of the voice.',
+  ),
+  listedAbility(
+    'voice-cloning',
+    'Voice cloning',
+    'The speak tool, in the voice of a recording the Agent has.',
+    { model: 'BAZILION_VOICE_CLONING_MODEL', fallback: 'BAZILION_VOICE_CLONING_FALLBACK_MODEL' },
+    'Off by default. A speech model of your llama-swap server that takes a recording of the voice.',
+  ),
+  listedAbility(
+    'picture-to-svg',
+    'Picture to SVG',
+    'The picture_to_svg tool: a picture drawn again as an SVG, saved to Team Results.',
+    { model: 'BAZILION_SVG_MODEL', fallback: 'BAZILION_SVG_FALLBACK_MODEL' },
+    'Off by default. A model of your llama-swap server that writes a picture as SVG.',
+  ),
+  listedAbility(
+    'decisions',
+    'Decisions',
+    'The decide tool: yes or no, a choice or a score, each with how sure the model is.',
+    { model: 'BAZILION_DECISIONS_MODEL', fallback: 'BAZILION_DECISIONS_FALLBACK_MODEL' },
+    'Off by default. A decision model of your llama-swap server that answers questions.',
+  ),
+  listedAbility(
+    'moderation',
+    'Moderation',
+    'The moderate tool: whether a text is safe, and what is wrong with it when it is not.',
+    { model: 'BAZILION_MODERATION_MODEL', fallback: 'BAZILION_MODERATION_FALLBACK_MODEL' },
+    'Off by default. A decision model of your llama-swap server that gives safety verdicts.',
+  ),
 
   {
     id: 'fallback',

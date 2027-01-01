@@ -2,17 +2,23 @@ import type {
   AbilityEntry,
   AgentRef,
   ChatModelEntry,
+  MediaAbility,
   MediaRouteEntry,
   ModelsResponse,
 } from '@bazilion/api-types'
 import { expect, test } from 'vitest'
 import {
+  abilityListed,
+  abilityWords,
   accountsFor,
   andList,
+  CHOICE_GROUPS,
   chatShares,
   chatState,
   fallbackConcerns,
   followed,
+  MEDIA,
+  MEDIA_ORDER,
   mediaState,
   orList,
   pairNote,
@@ -163,6 +169,52 @@ test('an ability’s line says what does it, what stands behind it and who chose
   expect(line({ selected: 'off', routes: IMAGES.routes.filter((each) => !each.ready) })).toEqual([
     'Needs Google Gemini',
     'Off',
+  ])
+  // An ability no account offers a model for (BAZ-167) names none to connect.
+  expect(line({ selected: 'off', routes: [] })).toEqual([
+    'No connected account has a model for it',
+    'Off',
+  ])
+})
+
+test('an ability only a server of one’s own does is listed once there is a model for it', () => {
+  const none: AbilityEntry = { selected: 'off', fallback: 'off', routes: [], chosenBy: [] }
+  expect(abilityListed(none)).toBe(false)
+  // Its server lists one; or one was chosen and the server is away; or somebody chose apart.
+  expect(abilityListed({ ...none, routes: [route('llama-swap:svg', 'llama-swap', true)] })).toBe(
+    true,
+  )
+  expect(abilityListed({ ...none, selected: 'llama-swap:svg' })).toBe(true)
+  expect(abilityListed({ ...none, chosenBy: [chosen('Lena', 'llama-swap:svg')] })).toBe(true)
+  // The abilities hosted accounts give are always listed: one of them could be connected.
+  expect(abilityListed({ ...IMAGES, selected: 'off' })).toBe(true)
+  // Each is in one group of an Agent's or a template's own choices, in the order of the pages.
+  expect(CHOICE_GROUPS.flatMap((group) => group.abilities)).toEqual(MEDIA_ORDER)
+  expect(CHOICE_GROUPS.map((group) => [group.title, group.abilities.length])).toEqual([
+    ['Pictures, sound and speech', 8],
+    ['Decisions and moderation', 2],
+  ])
+  // Every ability has a name, a setting and its fallback, and a place in the order.
+  expect(MEDIA_ORDER).toHaveLength(Object.keys(MEDIA).length)
+  expect(MEDIA_ORDER.map((ability) => MEDIA[ability].name)).toEqual([
+    'Images',
+    'Picture to SVG',
+    'Video',
+    'Music and sound',
+    'Transcription',
+    'Speech',
+    'Voice design',
+    'Voice cloning',
+    'Decisions',
+    'Moderation',
+  ])
+  expect(
+    new Set(MEDIA_ORDER.flatMap((id) => [MEDIA[id].field, MEDIA[id].fallbackField])).size,
+  ).toBe(2 * MEDIA_ORDER.length)
+  expect(['audio', 'svg', 'voice-cloning'].map((id) => abilityWords(id as MediaAbility))).toEqual([
+    'music and sound',
+    'picture to SVG',
+    'voice cloning',
   ])
 })
 

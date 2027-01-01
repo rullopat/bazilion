@@ -6,7 +6,16 @@
 import type { MediaAbility } from '@bazilion/api-types'
 import type { AbilityModels } from '../../core/ability-models.ts'
 import { imageRoute } from '../../core/image-generation-config.ts'
-import { audioRoute, speechRoute, videoRoute } from '../../core/media-routes.ts'
+import {
+  audioRoute,
+  decisionRoute,
+  moderationRoute,
+  speechRoute,
+  svgRoute,
+  videoRoute,
+  voiceCloningRoute,
+  voiceDesignRoute,
+} from '../../core/media-routes.ts'
 import { classifyProviderFailure } from '../../core/provider-failure-kind.ts'
 import { transcriptionRoute } from '../../core/transcription-config.ts'
 
@@ -138,6 +147,16 @@ export function abilityReady(
         return transcriptionRoute(env, model)
       case 'speech':
         return speechRoute(env, model)
+      case 'voice-design':
+        return voiceDesignRoute(env, model)
+      case 'voice-cloning':
+        return voiceCloningRoute(env, model)
+      case 'svg':
+        return svgRoute(env, model)
+      case 'decisions':
+        return decisionRoute(env, model)
+      case 'moderation':
+        return moderationRoute(env, model)
     }
   }
   return route(models.model).ready || route(models.fallback).ready

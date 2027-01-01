@@ -15,7 +15,7 @@ import { modelName } from '../../lib/model-facts'
 import { Button } from '../Button'
 import { ModelMenu } from '../ModelMenu'
 import { ReasoningField } from '../ReasoningField'
-import { type Abilities, AbilityRows, abilityChanges, abilityDrafts } from '../setup/AbilityRows'
+import { type Abilities, AbilityGroups, abilityChanges, abilityDrafts } from '../setup/AbilityRows'
 import { FileTabs } from '../ui/FileTabs'
 import { FieldGroup, SaveBar, saveStatus, TextField } from '../ui/form'
 import { MarkdownEditor } from '../ui/MarkdownEditor'
@@ -199,18 +199,17 @@ export function TemplateSettingsCard({
             }}
           />
         </div>
-        <FieldGroup label="Pictures, sound and speech">
-          <AbilityRows
-            abilities={abilities}
-            value={others}
-            whose="its Agents"
-            disabled={busy}
-            onChange={(ability, value) => {
-              touched()
-              setOthers((current) => ({ ...current, [ability]: value }))
-            }}
-          />
-        </FieldGroup>
+        <AbilityGroups
+          abilities={abilities}
+          value={others}
+          whose="its Agents"
+          disabled={busy}
+          onChange={(ability, value) => {
+            touched()
+            setOthers((current) => ({ ...current, [ability]: value }))
+          }}
+          group={(title, rows) => <FieldGroup label={title}>{rows}</FieldGroup>}
+        />
         <SkillsChoice
           mode={mode}
           picked={picked}

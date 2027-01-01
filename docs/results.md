@@ -2,7 +2,8 @@
 
 When an Agent delivers a file (`deliver_file`), generates an image
 ([`image_generate`](image-generation.md)), a video or a sound ([video and sound](video-and-sound.md)),
-speech ([`speak`](speech.md)) or a page (`canvas`), the daemon saves a copy in the home
+speech ([`speak`](speech.md)), a picture as SVG
+([`picture_to_svg`](more-kinds-of-models.md)) or a page (`canvas`), the daemon saves a copy in the home
 (`results/<id>`, recorded in the database). That copy is a result: it stays downloadable after the
 turn, a reload or a restart, and changing or deleting the workspace file does not change it.
 `deliver_file` copies a file of any size a piece at a time, as it is when the tool reads it.

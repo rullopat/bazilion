@@ -6,13 +6,14 @@ import { join } from 'node:path'
 import { expect as pw } from '@playwright/test'
 import type { Locator } from 'playwright'
 import { expect, test } from 'vitest'
-import { selector, startSwap } from '../apps/daemon/test/lib/llama-swap-server.ts'
+import { PNG, selector, startSwap, WAV } from '../apps/daemon/test/lib/llama-swap-server.ts'
 import { accessibilityProblems } from './accessibility.ts'
 import { signIn } from './browser.ts'
 import { startInstance } from './instance.ts'
 import {
   ANIMATIONS_OVER,
   browser,
+  ids,
   instance,
   model,
   open,
@@ -191,8 +192,9 @@ test('llama-swap’s models are offered on the page of what they make, and its o
       'The server also lists 1 model that is not in Chat: qwen4-35b-1m. Choose models to add it.',
     )
     await pw(sheet).toContainText(
-      'Its other models are chosen elsewhere: qwen-image-2.1-turbo under Images; qwen3-tts-customvoice under Speech; qwen3-asr under Transcription; minimax-h3 under Video; yue2-3b under Music and sound; embeddinggemma-2 and qwen3-reranker-0.6b under Memory search. Bazilion does not use qwen3-tts-voicedesign.',
+      'Its other models are chosen elsewhere: qwen-image-2.1-turbo under Images; qwen3-tts-customvoice under Speech; qwen3-tts-voicedesign under Voice design; qwen3-tts-base under Voice cloning; qwen3-asr under Transcription; minimax-h3 under Video; yue2-3b under Music and sound; embeddinggemma-2 and qwen3-reranker-0.6b under Memory search; qwen3guard-gen-4b under Moderation; pplx-decider-flash-v1.3 under Decisions; unlimited-svg under Picture to SVG.',
     )
+    await pw(sheet).not.toContainText('Bazilion does not use')
 
     // Its chat model's own reasoning levels are the ones offered; the level a template already has
     // stays in the list, with the one the model answers at.
@@ -235,6 +237,248 @@ test('llama-swap’s models are offered on the page of what they make, and its o
   } finally {
     // Removing it takes its models out of the settings that chose them.
     await instance.api('/api/config/providers/llama-swap', { method: 'DELETE' })
+    await swap.stop()
+  }
+})
+
+test('what only a server of one’s own does has its line once the server lists a model for it', async () => {
+  const swap = await startSwap()
+  const session = await open()
+  const { page } = session
+  const group = (title: string) => page.getByRole('region', { name: title }).getByRole('link')
+  const titles = async (title: string) =>
+    (await group(title).allInnerTexts()).map((text) => text.split('\n')[0])
+  // An Agent's own models, in its tab: the lines under one heading there.
+  const own = async (heading: string) => {
+    const lines = page
+      .getByRole('heading', { name: heading })
+      .locator('xpath=following-sibling::ul[1]')
+      .getByRole('listitem')
+    return (await lines.allInnerTexts()).map((text) => text.split('\n')[0])
+  }
+  const others = page.getByRole('heading', { name: 'Decisions and moderation' })
+  try {
+    // No connected account has such a model: the page lists what it always did.
+    await session.go('/config')
+    await pw(group('Make')).toHaveCount(3)
+    expect(await titles('Think and act')).toEqual([
+      'Chat',
+      'Web search',
+      'Web pages',
+      'Browser',
+      'Commands',
+      'Memory search',
+    ])
+    expect(await titles('Make')).toEqual(['Images', 'Video', 'Music and sound'])
+    expect(await titles('Listen and speak')).toEqual(['Transcription', 'Speech'])
+    // Its page, opened by its address all the same, says where such a model comes from.
+    await session.go('/config?open=voice-cloning')
+    const none = page.getByRole('region', { name: 'For every Agent' })
+    await pw(none).toContainText('None of your accounts has a model for this.')
+    await pw(none).toContainText('A llama-swap server of your own gives one.')
+    await pw(none.getByRole('combobox')).toHaveCount(0)
+    // An Agent's own models are the one group they were.
+    await session.go(`/?agent=${ids.mira}&panel=agent`)
+    await pw(page.getByRole('button', { name: /^Speech/ })).toBeVisible()
+    expect(await own('Pictures, sound and speech')).toEqual([
+      'Images',
+      'Video',
+      'Music and sound',
+      'Transcription',
+      'Speech',
+    ])
+    await pw(others).toHaveCount(0)
+
+    await instance.api('/api/config/providers/llama-swap/connect', {
+      method: 'POST',
+      body: { fields: { LLAMA_SWAP_URL: swap.url }, models: ['chat'], test: false },
+    })
+    await session.go('/config')
+    await pw(group('Make')).toHaveCount(4)
+    expect(await titles('Think and act')).toEqual([
+      'Chat',
+      'Web search',
+      'Web pages',
+      'Browser',
+      'Commands',
+      'Memory search',
+      'Decisions',
+      'Moderation',
+    ])
+    expect(await titles('Make')).toEqual(['Images', 'Picture to SVG', 'Video', 'Music and sound'])
+    expect(await titles('Listen and speak')).toEqual([
+      'Transcription',
+      'Speech',
+      'Voice design',
+      'Voice cloning',
+    ])
+    const line = page.getByRole('link', { name: /^Voice cloning/ })
+    await pw(line).toContainText('No model chosen')
+    await pw(line).toContainText('Off')
+    await page.evaluate(ANIMATIONS_OVER)
+    expect(await accessibilityProblems(page, 'abilities of a server of one’s own')).toEqual([])
+
+    // Each has the menus every ability has, with the models the server lists for it alone: a
+    // speech model that takes a recording, under its own name and the one the server gives it.
+    await line.click()
+    const card = page.getByRole('region', { name: 'For every Agent' })
+    await card.getByRole('combobox', { name: 'Default model' }).click()
+    await pw(page.getByRole('option').filter({ hasText: 'llama-swap' })).toHaveText([
+      /^qwen3-tts-base\s*llama-swap$/,
+      /^speech-clone\s*llama-swap$/,
+    ])
+    await page.getByRole('option', { name: /^qwen3-tts-base/ }).click()
+    await card.getByRole('button', { name: 'Save' }).click()
+    await pw(card.getByRole('button', { name: 'Save' })).toBeDisabled()
+    await page.evaluate(ANIMATIONS_OVER)
+    expect(await accessibilityProblems(page, 'voice cloning with a model')).toEqual([])
+    const models = await instance.api<Record<string, { selected: string }>>('/api/config/models')
+    expect(models['voice-cloning']?.selected).toBe('llama-swap:qwen3-tts-base')
+    await session.go('/config')
+    await pw(line).toContainText('qwen3-tts-base')
+    await pw(line).toContainText('On')
+
+    // The others, each with the model of its kind and no other, under both of its names.
+    for (const [ability, model, alias] of [
+      ['voice-design', 'qwen3-tts-voicedesign', 'speech-design'],
+      ['svg', 'unlimited-svg', 'svg'],
+      ['decisions', 'pplx-decider-flash-v1.3', 'decide'],
+      ['moderation', 'qwen3guard-gen-4b', 'guard'],
+    ] as const) {
+      await session.go(`/config?open=${ability}`)
+      await pw(
+        page.getByRole('list', { name: 'Models you can choose from' }).getByRole('listitem'),
+      ).toHaveText([new RegExp(`^${model.replaceAll('.', '\\.')}`), new RegExp(`^${alias}`)])
+    }
+
+    // An Agent's own models for them: the voices and the drawing among the pictures, sound and
+    // speech, what decides and what checks in a group of their own.
+    await session.go(`/?agent=${ids.mira}&panel=agent`)
+    await pw(others).toBeVisible()
+    expect(await own('Pictures, sound and speech')).toEqual([
+      'Images',
+      'Picture to SVG',
+      'Video',
+      'Music and sound',
+      'Transcription',
+      'Speech',
+      'Voice design',
+      'Voice cloning',
+    ])
+    expect(await own('Decisions and moderation')).toEqual(['Decisions', 'Moderation'])
+    await page.evaluate(ANIMATIONS_OVER)
+    expect(await accessibilityProblems(page, 'an Agent’s own models in two groups')).toEqual([])
+    expect(session.problems).toEqual([])
+  } finally {
+    // Without its server a model of its own is chosen no longer, and the lines go with it.
+    await instance.api('/api/config/providers/llama-swap', { method: 'DELETE' })
+    await swap.stop()
+  }
+  await session.go('/config')
+  await pw(group('Make')).toHaveCount(3)
+  expect(await titles('Listen and speak')).toEqual(['Transcription', 'Speech'])
+  await session.go(`/?agent=${ids.mira}&panel=agent`)
+  await pw(page.getByRole('button', { name: /^Speech/ })).toBeVisible()
+  await pw(others).toHaveCount(0)
+  expect(session.problems).toEqual([])
+})
+
+test('an Agent says a text in a recording’s voice and a described one, draws a picture as SVG and asks the small models', async () => {
+  const swap = await startSwap()
+  await instance.api('/api/teams', { body: { id: 'studio', name: 'Studio' } })
+  // Its recording and its picture, in the Team's folder of this scratch home.
+  const folder = join(instance.home, 'teams', 'studio')
+  writeFileSync(join(folder, 'voice.wav'), WAV)
+  writeFileSync(join(folder, 'logo.png'), PNG)
+  const { agent } = await instance.api<{ agent: { id: string } }>('/api/agents', {
+    body: { profileId: 'default', name: 'Echo', teamId: 'studio' },
+  })
+  try {
+    await instance.api('/api/config/providers/llama-swap/connect', {
+      method: 'POST',
+      body: { fields: { LLAMA_SWAP_URL: swap.url }, models: ['chat'], test: false },
+    })
+    await instance.api('/api/config/fields', {
+      method: 'PUT',
+      body: {
+        values: {
+          BAZILION_VOICE_CLONING_MODEL: 'llama-swap:speech-clone',
+          BAZILION_VOICE_DESIGN_MODEL: 'llama-swap:speech-design',
+          BAZILION_SVG_MODEL: 'llama-swap:svg',
+          BAZILION_DECISIONS_MODEL: 'llama-swap:decide',
+          BAZILION_MODERATION_MODEL: 'llama-swap:guard',
+        },
+      },
+    })
+    const session = await open()
+    const { page } = session
+    await session.go(`/?agent=${agent.id}`, 1500)
+    const log = page.getByRole('log', { name: 'Conversation with Echo' })
+    const composer = page.getByPlaceholder('Message Echo')
+    await composer.fill('Use the models of my own server.')
+    await composer.press('Enter')
+    await pw(log.getByText('All five are done.')).toBeVisible({ timeout: 30_000 })
+
+    // Each call is a step that says what it did, and none failed.
+    for (const caption of [
+      /^Read a text out in the voice of voice\.wav/,
+      /^Read a text out in a voice it described/,
+      /^Made an SVG of logo\.png/,
+      /^Asked a decision model 1 question/,
+      /^Checked whether a text is safe/,
+    ])
+      await pw(log.getByRole('button', { name: caption })).toBeVisible()
+    await pw(log.getByText('failed', { exact: true })).toHaveCount(0)
+
+    // What the server was sent: the recording with its words and no voice by name, the voice in
+    // words, the picture alone, the question by its id, the text to rate.
+    const sent = (path: string) =>
+      swap.received.filter((request) => request.path === path).map((request) => request.json)
+    expect(sent('/v1/audio/speech')).toEqual([
+      {
+        model: 'qwen3-tts-base',
+        input: 'Good morning, everyone.',
+        response_format: 'wav',
+        reference_audio: `data:audio/wav;base64,${WAV.toString('base64')}`,
+        reference_text: 'Testing, one, two, three.',
+      },
+      {
+        model: 'qwen3-tts-voicedesign',
+        input: 'Good evening.',
+        response_format: 'wav',
+        voice: 'voice-design',
+        instructions: 'An old man with a low, warm voice.',
+      },
+    ])
+    expect(sent('/v1/systemone')).toEqual([
+      {
+        model: 'pplx-decider-flash-v1.3',
+        state: 'The parcel arrived two days after the date on the order.',
+        questions: { late: { type: 'noul', instructions: 'Was the parcel late?' } },
+      },
+      { model: 'qwen3guard-gen-4b', input: ['See you at the harbour at six.'] },
+    ])
+
+    // What was made is saved: two recordings and the drawing, which the conversation shows.
+    const { results } = await instance.api<{
+      results: { name: string; mimeType: string; model: string | null }[]
+    }>(`/api/results?agentId=${agent.id}`)
+    expect(results.map(({ name, mimeType, model }) => [name, mimeType, model]).sort()).toEqual([
+      ['logo.svg', 'image/svg+xml', 'svg'],
+      ['speech.wav', 'audio/wav', 'speech-clone'],
+      ['speech.wav', 'audio/wav', 'speech-design'],
+    ])
+    await pw(log.getByRole('img', { name: /logo\.svg/ })).toBeVisible()
+    await page.evaluate(ANIMATIONS_OVER)
+    expect(await accessibilityProblems(page, 'a turn with the models of one’s own server')).toEqual(
+      [],
+    )
+    expect(session.problems).toEqual([])
+  } finally {
+    await instance.api('/api/config/providers/llama-swap', { method: 'DELETE' })
+    await instance
+      .api('/api/teams/studio', { method: 'DELETE', body: { agents: [agent.id] } })
+      .catch(() => {})
     await swap.stop()
   }
 })

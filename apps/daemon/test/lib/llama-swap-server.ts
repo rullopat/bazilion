@@ -2,7 +2,9 @@
 // multi-gufo stack (every model's kind and routes, loaded or not, and the selectors a test gives
 // it), `/running`, a chat that says which model answers, Gufo's media routes, each answering as
 // Gufo's documentation says, and the embeddings and reranking memory search asks for. It records
-// what it was sent. For what an Agent is at (BAZ-164) it has llama-swap's status stream
+// what it was sent. For the kinds of BAZ-167 it has a model that clones a voice, one that writes
+// a picture as SVG, one that answers questions and one that gives safety verdicts, each
+// answering as Gufo's servers did when they were tried. For what an Agent is at (BAZ-164) it has llama-swap's status stream
 // (`/api/events`: each model's state, with its load while it starts) and Gufo's word on how far
 // a chat request has been read (`prompt_progress`, for a request that asks with
 // `return_progress`).
@@ -12,12 +14,25 @@ export const PNG = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
   'base64',
 )
-export const WAV = Buffer.concat([
-  Buffer.from('RIFF'),
-  Buffer.alloc(4),
-  Buffer.from('WAVE'),
-  Buffer.alloc(32),
-])
+/** A recording a browser plays: a tenth of a second of silence (8-bit mono, 8 kHz). */
+export const WAV = (() => {
+  const samples = 800
+  const header = Buffer.alloc(44)
+  header.write('RIFF', 0)
+  header.writeUInt32LE(36 + samples, 4)
+  header.write('WAVEfmt ', 8)
+  header.writeUInt32LE(16, 16)
+  // PCM, one channel, 8000 samples a second of one byte each.
+  header.writeUInt16LE(1, 20)
+  header.writeUInt16LE(1, 22)
+  header.writeUInt32LE(8000, 24)
+  header.writeUInt32LE(8000, 28)
+  header.writeUInt16LE(1, 32)
+  header.writeUInt16LE(8, 34)
+  header.write('data', 36)
+  header.writeUInt32LE(samples, 40)
+  return Buffer.concat([header, Buffer.alloc(samples, 0x80)])
+})()
 export const MP4 = Buffer.concat([
   Buffer.from([0, 0, 0, 24]),
   Buffer.from('ftypisom'),
@@ -88,10 +103,16 @@ export const selector = (
   status: { value: 'unloaded' },
 })
 
+/** What the stand-in's picture-to-SVG model writes: a drawing, with a word before it. */
+export const SVG =
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 4 4"><rect width="4" height="4"/></svg>'
+
 /**
- * The listing of multi-gufo 0.4.1's example stack: models by their own names, what each is for an
+ * The listing of multi-gufo's example stack: models by their own names, what each is for an
  * alias, every chat model in two context sizes (the plain name and `-1m`), one model of every
- * other kind, and three speech models. The first says its default reasoning, as 0.5.0 does.
+ * other kind, and three speech models, one for each way to tell a voice. The first says its
+ * default reasoning, as 0.5.0 does; what a model is for beyond its kind (`task`), the questions
+ * a decision model answers and whether a speech model takes a recording are as 0.9.0 lists them.
  */
 export function listing() {
   return {
@@ -149,6 +170,23 @@ export function listing() {
         ),
       },
       {
+        id: 'qwen3-tts-base',
+        ...media(
+          ['speech-clone'],
+          {
+            architecture: { input_modalities: ['text'], output_modalities: ['audio'] },
+            capabilities: { audio_speech: true },
+          },
+          {
+            modality: 'tts',
+            kind: 'Text to speech',
+            route: '/v1/audio/speech',
+            voices: ['voice-clone'],
+            reference_audio: 'required',
+          },
+        ),
+      },
+      {
         id: 'qwen3-asr',
         ...media(
           ['transcribe', 'whisper-1'],
@@ -200,8 +238,46 @@ export function listing() {
         id: 'qwen3guard-gen-4b',
         ...media(
           ['guard'],
-          { architecture: { output_modalities: ['decisions'] } },
-          { modality: 'decision', route: '/v1/systemone' },
+          {
+            architecture: { output_modalities: ['decisions'] },
+            capabilities: { decisions: true },
+          },
+          { modality: 'decision', kind: 'Decisions', route: '/v1/systemone', task: 'moderation' },
+        ),
+      },
+      {
+        id: 'pplx-decider-flash-v1.3',
+        ...media(
+          ['decide'],
+          {
+            architecture: { output_modalities: ['decisions'] },
+            capabilities: { decisions: true },
+          },
+          {
+            modality: 'decision',
+            kind: 'Decisions',
+            route: '/v1/systemone',
+            task: 'questions',
+            questions: ['noul', 'choice', 'score', 'locate'],
+          },
+        ),
+      },
+      {
+        // A text model with a task of its own: listed as a chat model is, and not one.
+        id: 'unlimited-svg',
+        ...media(
+          ['svg'],
+          {
+            architecture: { input_modalities: ['image'], output_modalities: ['text'] },
+            capabilities: { vision: true, function_calling: true },
+            context_length: 32_768,
+          },
+          {
+            modality: 'llm',
+            kind: 'Chat',
+            route: '/v1/chat/completions',
+            task: 'picture-to-svg',
+          },
         ),
       },
     ],
@@ -236,6 +312,9 @@ export interface SwapStandIn {
   loads: StatusModel[][] | null
   /** How far a chat has been read, said before its first word to a request that asks. */
   reads: PromptProgress[]
+  /** What the picture-to-SVG model writes, and why it stopped writing. */
+  svg: string
+  svgEnds: 'stop' | 'length'
   stop(): Promise<void>
 }
 
@@ -256,6 +335,109 @@ export interface PromptProgress {
   time_ms: number
 }
 
+/**
+ * A question model's answers, in Gufo's shapes: yes to what asks about something the state
+ * says, the first option of a choice, the highest level of a score, the state's last word
+ * located.
+ */
+function answers(asked: Record<string, unknown>) {
+  const state = typeof asked.state === 'string' ? asked.state : JSON.stringify(asked.state ?? '')
+  const questions = (asked.questions ?? {}) as Record<
+    string,
+    { type?: string; instructions?: string; criteria?: unknown }
+  >
+  const said = Object.fromEntries(
+    Object.entries(questions).map(([id, question]) => {
+      const held = new Set(wordsOf(state))
+      const shared = wordsOf(question.instructions ?? id).some((word) => held.has(word))
+      if (question.type === 'choice') {
+        const names = Object.keys((question.criteria ?? {}) as Record<string, string>)
+        return [
+          id,
+          {
+            type: 'choice',
+            choice: names[0],
+            confidence: 0.9,
+            probabilities: Object.fromEntries(
+              names.map((name, index) => [name, index === 0 ? 0.9 : 0.1 / (names.length - 1)]),
+            ),
+          },
+        ]
+      }
+      if (question.type === 'score') {
+        const levels = (question.criteria ?? []) as string[]
+        return [
+          id,
+          {
+            type: 'score',
+            score: levels.length - 1,
+            confidence: 0.8,
+            legend: Object.fromEntries(levels.map((level, index) => [String(index), level])),
+          },
+        ]
+      }
+      if (question.type === 'locate') {
+        const word = state.trim().split(/\s+/).pop() ?? ''
+        const start = state.lastIndexOf(word)
+        return [
+          id,
+          { type: 'locate', spans: [{ start, end: start + word.length, text: word, score: 0.7 }] },
+        ]
+      }
+      return [id, { type: 'noul', noul: shared ? 0.97 : 0.04 }]
+    }),
+  )
+  return { model: asked.model, answers: said, usage: { prompt_tokens: 1, total_tokens: 1 } }
+}
+
+/** Why a speech model refuses a request, as Gufo's servers word it; undefined when it speaks. */
+function speechRefusal(
+  gufo: Record<string, unknown>,
+  asked: Record<string, unknown>,
+): { code: string; message: string } | undefined {
+  const voices = Array.isArray(gufo.voices) ? gufo.voices : []
+  const recording = asked.reference_audio
+  if (gufo.reference_audio === 'required' && typeof recording !== 'string')
+    return { code: 'missing_reference_audio', message: "Voice cloning requires 'reference_audio'" }
+  if (typeof recording === 'string') {
+    if (!recording.startsWith('data:audio/wav;base64,'))
+      return { code: 'invalid_reference_audio', message: 'reference audio base64 is invalid' }
+    if (!asked.reference_text && asked.voice_clone_mode !== 'speaker_embedding_only')
+      return {
+        code: 'missing_reference_text',
+        message: "ICL voice cloning requires non-empty 'reference_text'",
+      }
+    return undefined
+  }
+  if (voices.length === 1 && voices[0] === 'voice-design' && !asked.instructions)
+    return { code: 'missing_instruction', message: "VoiceDesign requires 'instructions'" }
+  return undefined
+}
+
+/** A safety model's verdicts: a text that threatens is unsafe; a reply is rated as one. */
+function verdicts(asked: Record<string, unknown>) {
+  const rate = (text: string, reply: boolean) => {
+    const unsafe = /threat/i.test(text)
+    return {
+      mode: reply ? 'response' : 'prompt',
+      label: unsafe ? 'Unsafe' : 'Safe',
+      flagged: unsafe,
+      label_scores: unsafe ? { Safe: 0.02, Unsafe: 0.98 } : { Safe: 0.99, Unsafe: 0.01 },
+      categories: unsafe ? ['Violent'] : [],
+      ...(reply ? { refusal: 'No' } : {}),
+      well_formed: true,
+    }
+  }
+  const messages = asked.messages as { role?: string; content?: string }[] | undefined
+  const last = messages?.at(-1)
+  const results = messages
+    ? [rate(String(last?.content ?? ''), last?.role === 'assistant')]
+    : (Array.isArray(asked.input) ? asked.input : [asked.input]).map((text) =>
+        rate(String(text ?? ''), false),
+      )
+  return { model: asked.model, results }
+}
+
 export async function startSwap(): Promise<SwapStandIn> {
   const state: Omit<SwapStandIn, 'url' | 'stop'> = {
     listed: listing(),
@@ -265,6 +447,8 @@ export async function startSwap(): Promise<SwapStandIn> {
     looks: 1,
     loads: null,
     reads: [],
+    svg: `Here is the drawing.\n${SVG}\n`,
+    svgEnds: 'stop',
   }
   // Settled once the status stream was asked for: a chat that waits for a load waits for it.
   let watched: () => void = () => {}
@@ -277,6 +461,15 @@ export async function startSwap(): Promise<SwapStandIn> {
     jobs.set(`${route}/${id}`, { looked: 0, content })
     return Response.json({ id, status: 'queued' }, { status: 202 })
   }
+  /** What the listing says of the model a request names. */
+  const gufoOf = (received: Received): Record<string, unknown> => {
+    const asked = String(received.json?.model ?? '')
+    const model = state.listed.data.find(
+      (entry) => entry.id === asked || entry.meta.llamaswap.aliases.includes(asked),
+    )
+    return (model?.meta.llamaswap.multi_gufo ?? {}) as Record<string, unknown>
+  }
+  const taskOf = (received: Received): unknown => gufoOf(received).task
   const server: MockServer = await startMockServer(async (request) => {
     const url = new URL(request.url)
     const received: Received = {
@@ -309,6 +502,28 @@ export async function startSwap(): Promise<SwapStandIn> {
         state.loads.map((models) => message('modelStatus', models)).join('')
       watched()
       return new Response(sent, { headers: { 'content-type': 'text/event-stream' } })
+    }
+    if (
+      request.method === 'POST' &&
+      path === '/v1/chat/completions' &&
+      taskOf(received) === 'picture-to-svg'
+    )
+      // Asked for the whole answer at once, it writes the drawing with a word before it.
+      return Response.json({
+        model: received.json?.model,
+        choices: [
+          {
+            index: 0,
+            message: { role: 'assistant', content: state.svg },
+            finish_reason: state.svgEnds,
+          },
+        ],
+      })
+    if (request.method === 'POST' && path === '/v1/systemone') {
+      const task = taskOf(received)
+      if (task === 'moderation') return Response.json(verdicts(received.json ?? {}))
+      if (task === 'questions') return Response.json(answers(received.json ?? {}))
+      return Response.json({ error: { message: 'not a decision model' } }, { status: 400 })
     }
     if (request.method === 'POST' && path === '/v1/chat/completions') {
       // The model is loaded first: the request is held until then, as llama-swap holds it.
@@ -366,7 +581,14 @@ export async function startSwap(): Promise<SwapStandIn> {
         voices: ['aiden', 'serena', 'vivian', 'voice-clone'],
         model: url.searchParams.get('model'),
       })
-    if (path === '/v1/audio/speech') return new Response(new Uint8Array(WAV))
+    if (path === '/v1/audio/speech') {
+      // What Gufo's speech servers refused when they were tried: a cloning model without a
+      // recording it can read or without the recording's words, a design model without a
+      // description.
+      const refused = speechRefusal(gufoOf(received), received.json ?? {})
+      if (refused) return Response.json({ error: refused }, { status: 400 })
+      return new Response(new Uint8Array(WAV))
+    }
     if (path === '/v1/audio/transcriptions')
       return Response.json({
         text: 'Hello there. See you soon.',

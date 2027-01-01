@@ -64,12 +64,14 @@ CREATE TABLE profile_triggers (
   created_at INTEGER NOT NULL
 );
 CREATE INDEX profile_triggers_profile ON profile_triggers(profile_id, created_at);
--- The model and the fallback a template chooses for a media ability (0.99.4): a `provider:model`,
--- `off` for none, or NULL to follow Setup. Its Agents follow it until they choose for themselves.
+-- The model and the fallback a template chooses for an ability other than chat (0.99.4; five more
+-- abilities in 0.107.0): a `provider:model`, `off` for none, or NULL to follow Setup. Its Agents
+-- follow it until they choose for themselves.
 CREATE TABLE profile_ability_models (
   profile_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
   ability TEXT NOT NULL
-    CHECK (ability IN ('images','video','audio','speech','transcription')),
+    CHECK (ability IN ('images','video','audio','speech','transcription',
+      'voice-design','voice-cloning','svg','decisions','moderation')),
   model TEXT,
   fallback_model TEXT,
   PRIMARY KEY (profile_id, ability)
@@ -100,7 +102,8 @@ CREATE UNIQUE INDEX idx_agents_telegram_topic_id
 CREATE TABLE agent_ability_models (
   agent_id TEXT NOT NULL REFERENCES agents(id) ON DELETE CASCADE,
   ability TEXT NOT NULL
-    CHECK (ability IN ('images','video','audio','speech','transcription')),
+    CHECK (ability IN ('images','video','audio','speech','transcription',
+      'voice-design','voice-cloning','svg','decisions','moderation')),
   model TEXT,
   fallback_model TEXT,
   PRIMARY KEY (agent_id, ability)

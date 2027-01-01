@@ -165,6 +165,26 @@ test('a local server that is off is not saved as connected', async () => {
 
 test('llama-swap connects with its `chat` model, and says which setting takes each of its other models', async () => {
   const swap = await startSwap()
+  // Two more models, as a server may list them: a speech model that speaks every way, and one
+  // of a server that does not say yet whether it takes a recording.
+  const more: unknown[] = swap.listed.data
+  const speech = (id: string, gufo: object) => ({
+    id,
+    architecture: { input_modalities: ['text'], output_modalities: ['audio'] },
+    capabilities: { audio_speech: true },
+    meta: {
+      llamaswap: {
+        type: 'model',
+        aliases: [],
+        multi_gufo: { modality: 'tts', route: '/v1/audio/speech', ...gufo },
+      },
+    },
+    status: { value: 'unloaded' },
+  })
+  more.push(
+    speech('voxcpm2', { voices: ['auto', 'voice-design'], reference_audio: 'optional' }),
+    speech('older-cloner', { voices: ['voice-clone'] }),
+  )
   try {
     const connected = await server.cli([
       'provider',
@@ -198,7 +218,30 @@ test('llama-swap connects with its `chat` model, and says which setting takes ea
     expect(shown.stdout).toMatch(
       /\n\s+qwen3-reranker-0.6b\s+memory search, reranked\s+bazilion config set BAZILION_MEMORY_RERANKER llama-swap:qwen3-reranker-0.6b\n/,
     )
-    expect(shown.stdout).toMatch(/\n\s+qwen3-tts-voicedesign\s+speech\s+\(not used by Bazilion\)/)
+    // What only a model server of one's own does has its settings too (BAZ-167), and a speech
+    // model has one for every way it speaks.
+    for (const [model, kind, setting] of [
+      ['qwen3-tts-voicedesign', 'speech', 'BAZILION_VOICE_DESIGN_MODEL'],
+      ['qwen3-tts-base', 'speech', 'BAZILION_VOICE_CLONING_MODEL'],
+      ['unlimited-svg', 'picture to SVG', 'BAZILION_SVG_MODEL'],
+      ['pplx-decider-flash-v1.3', 'decisions', 'BAZILION_DECISIONS_MODEL'],
+      ['qwen3guard-gen-4b', 'moderation', 'BAZILION_MODERATION_MODEL'],
+      ['voxcpm2', 'speech', 'BAZILION_SPEECH_MODEL'],
+      ['voxcpm2', 'speech', 'BAZILION_VOICE_DESIGN_MODEL'],
+      ['voxcpm2', 'speech', 'BAZILION_VOICE_CLONING_MODEL'],
+    ] as const) {
+      const row = shown.stdout
+        .split('\n')
+        .find((line) => line.endsWith(`bazilion config set ${setting} llama-swap:${model}`))
+      expect(row?.trim().split(/\s{2,}/), `${model} under ${setting}`).toEqual([
+        model,
+        kind,
+        `bazilion config set ${setting} llama-swap:${model}`,
+      ])
+    }
+    expect(shown.stdout).toMatch(/\n\s+older-cloner\s+speech\s+\(not used by Bazilion\)/)
+    // The picture-to-SVG model is listed as a chat model is, and is not offered as one.
+    expect(shown.stdout).not.toMatch(/## offered\n(?:.*\n)*?\s+unlimited-svg\s+33k/)
 
     // A selector (BAZ-158) is a chat model that says which models it stands for, with what all of
     // them have: the smaller window, and the reasoning levels they share.
