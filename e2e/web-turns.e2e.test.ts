@@ -157,6 +157,29 @@ test('what is sent while the Agent works is told to it at once: it waits in sigh
   })
 })
 
+/**
+ * The message box's height, and the height its text needs at the width the box has now: read on
+ * a copy of it, sized as the box is sized and held to the same least and most, so that the box
+ * itself is left as it is. Run in the page.
+ */
+const BOX_AND_ITS_TEXT = `(() => {
+  const field = document.querySelector('textarea[data-composer]')
+  const copy = field.cloneNode(true)
+  copy.removeAttribute('data-composer')
+  copy.value = field.value
+  Object.assign(copy.style, {
+    position: 'absolute',
+    visibility: 'hidden',
+    height: 'auto',
+    width: field.offsetWidth + 'px',
+  })
+  field.parentElement.append(copy)
+  copy.style.height = copy.scrollHeight + 'px'
+  const needs = copy.offsetHeight
+  copy.remove()
+  return { has: field.offsetHeight, needs }
+})()`
+
 test('the message box keeps its room beside a running turn’s buttons, and is as tall as its text needs at the width it has', async () => {
   await withWriter(
     'Drafter',
@@ -175,11 +198,13 @@ test('the message box keeps its room beside a running turn’s buttons, and is a
       const under = async (name: string) =>
         (await box(page.getByRole('button', { name, exact: true }))).y >=
         (await box(field)).y + (await box(field)).height
-      /** The height the field takes when its text is typed at the width it has now. */
-      const typedAfresh = async (text: string) => {
-        await field.fill('')
-        await field.fill(text)
-        return height()
+      /** How much taller the box is than its text needs at the width it has: 0 when it fits. */
+      const spare = async () => {
+        const { has, needs } = (await page.evaluate(BOX_AND_ITS_TEXT)) as {
+          has: number
+          needs: number
+        }
+        return has - needs
       }
       const draft =
         'And compare the yearly plans too, please: what each costs for a team of five, and what is left out of the cheapest one.'
@@ -189,6 +214,7 @@ test('the message box keeps its room beside a running turn’s buttons, and is a
       expect(await under('Send')).toBe(false)
       const beside = await width()
       const oneLine = await height()
+      expect(await spare()).toBe(0)
 
       // A turn brings three buttons. In a column this narrow they would leave the field a few
       // words: they go under it, and the field has the row.
@@ -197,36 +223,40 @@ test('the message box keeps its room beside a running turn’s buttons, and is a
       for (const name of ['Tell now', 'Queue follow-up', 'Stop response']) {
         expect(await under(name), `${name} under the field`).toBe(true)
       }
-      expect(await width()).toBeGreaterThan(beside)
+      const alone = await width()
+      expect(alone).toBeGreaterThan(beside)
       expect(await height()).toBe(oneLine)
 
       // What is written meanwhile takes the lines it needs there.
       await field.fill(draft)
       const whileItRuns = await height()
       expect(whileItRuns).toBeGreaterThan(oneLine)
+      expect(await spare()).toBe(0)
 
       // The turn ends with the draft still there: Send is beside a narrower field again, and the
-      // field is as tall as that text needs at that width, with no key typed.
+      // field is as tall as that text needs at that width, with no key typed. (How wide goes by
+      // the meter beside Send too, whose figures a turn changes.)
       await page.getByRole('button', { name: 'Stop response' }).click()
       await pw(page.getByRole('button', { name: 'Send', exact: true })).toBeVisible({
         timeout: 10_000,
       })
-      await pw.poll(width).toBe(beside)
+      await pw.poll(width).toBeLessThan(alone)
       expect(await under('Send')).toBe(false)
       await pw.poll(height).toBeGreaterThan(whileItRuns)
+      await pw.poll(spare).toBe(0)
       const narrow = await height()
-      expect(await typedAfresh(draft)).toBe(narrow)
 
       // The side panel closes: the field has twice the width, and gives back the lines it no
       // longer needs. Open again, it takes them back.
       await page.getByRole('link', { name: 'Hide the side panel' }).click()
       await pw.poll(width).toBeGreaterThan(beside * 2)
       await pw.poll(height).toBeLessThan(narrow)
+      await pw.poll(spare).toBe(0)
       const wide = await height()
-      expect(await typedAfresh(draft)).toBe(wide)
       await page.getByRole('link', { name: 'Show the side panel' }).click()
-      await pw.poll(width).toBe(beside)
-      await pw.poll(height).toBe(narrow)
+      await pw.poll(width).toBeLessThan(alone)
+      await pw.poll(height).toBeGreaterThan(wide)
+      await pw.poll(spare).toBe(0)
 
       // With room for everything, a turn's buttons stay beside the field, as Send does.
       await page.getByRole('link', { name: 'Hide the side panel' }).click()
@@ -238,6 +268,7 @@ test('the message box keeps its room beside a running turn’s buttons, and is a
         expect(await under(name), `${name} beside the field`).toBe(false)
       }
       expect(await height()).toBe(oneLine)
+      expect(await spare()).toBe(0)
       expect(session.problems).toEqual([])
     },
     { width: 1280, height: 800 },
