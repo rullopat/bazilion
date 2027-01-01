@@ -1,4 +1,10 @@
-import type { ActivityResponse, AgentActivity } from '@bazilion/api-types'
+import {
+  type ActivityResponse,
+  type AgentActivity,
+  type ModelStep,
+  type ScriptCall,
+  stepTarget,
+} from '@bazilion/api-types'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { createApp } from '../../src/app.ts'
 import { spawnAgent } from '../../src/core/agent/spawn.ts'
@@ -9,7 +15,7 @@ import * as providerState from '../../src/core/repos/providerState.ts'
 import * as results from '../../src/core/repos/results.ts'
 import * as queue from '../../src/core/repos/user-queue.ts'
 import * as webTokens from '../../src/core/repos/webTokens.ts'
-import { noteTurnEnd, noteTurnFrame, stepTarget } from '../../src/lib/activity.ts'
+import { noteCallModel, noteTurnEnd, noteTurnFrame, readActivity } from '../../src/lib/activity.ts'
 import { registerAgent, unregisterAgent } from '../../src/lib/agent-cancel.ts'
 import { startConversation } from '../../src/lib/conversation-target.ts'
 import { questionRegistry } from '../../src/lib/questions.ts'
@@ -53,7 +59,7 @@ test('an idle Agent with nothing produced reads as such; archived Agents are lef
       agentId,
       teamId: env.teamId,
       working: false,
-      step: null,
+      now: null,
       summarizing: false,
       questions: 0,
       approvals: 0,
@@ -68,24 +74,167 @@ test('an idle Agent with nothing produced reads as such; archived Agents are lef
   ])
 })
 
-test('a running turn shows its latest tool call, and nothing once it ends', async () => {
+test('a running turn shows the call that runs, and nothing once it ends', async () => {
   registerAgent(agentId, new AbortController())
-  expect(await activity()).toMatchObject([{ working: true, step: null }])
-  const call = (name: string, args: object) =>
+  expect(await activity()).toMatchObject([{ working: true, now: null }])
+  const call = (name: string, args: object, id = 'call') =>
     noteTurnFrame(agentId, {
       kind: 'event',
-      event: { type: 'tool_call', id: 'call', name, arguments: JSON.stringify(args) },
+      event: { type: 'tool_call', id, name, arguments: JSON.stringify(args) },
     })
   call('bash', { command: 'ls site' })
   call('write', { path: 'site/theme.js', content: 'const a = 1' })
-  // Frames that are not tool calls leave the step alone.
+  // Frames that say nothing of what the turn is at leave it alone.
   noteTurnFrame(agentId, { kind: 'event', event: { type: 'assistant_delta', delta: 'done' } })
   expect(await activity()).toMatchObject([
-    { working: true, step: { tool: 'write', target: 'site/theme.js' } },
+    { working: true, now: { at: 'tool', tool: 'write', target: 'site/theme.js' } },
   ])
   noteTurnEnd(agentId)
   unregisterAgent(agentId)
-  expect(await activity()).toMatchObject([{ working: false, step: null }])
+  expect(await activity()).toMatchObject([{ working: false, now: null }])
+})
+
+const model = (step: ModelStep, at?: number) =>
+  noteTurnFrame(agentId, { kind: 'event', event: { type: 'model', step } }, at)
+const nowAt = (at: number) => readActivity(env.db, env.paths, at)[0]?.now
+
+test('a turn says what its model is at, and how long it has waited for it', () => {
+  registerAgent(agentId, new AbortController())
+  const asked = { at: 'asked', model: { provider: 'llama-swap', model: 'small' } } as const
+  model(asked, 10_000)
+  expect(nowAt(10_400)).toEqual({ ...asked, waited: 0 })
+  expect(nowAt(22_900)).toEqual({ ...asked, waited: 12 })
+  // A load is part of the same wait, and so is the asking that follows it.
+  model({ at: 'loading', model: 'small-q4', stage: 'Loading weights' }, 15_000)
+  expect(nowAt(70_000)).toEqual({
+    at: 'loading',
+    model: 'small-q4',
+    stage: 'Loading weights',
+    waited: 60,
+  })
+  model(asked, 80_000)
+  expect(nowAt(81_000)).toEqual({ ...asked, waited: 71 })
+  // What came of the reply is no wait: it says how far it is by itself.
+  const reading = { at: 'reading', total: 9000, cached: 1000, read: 5000, ms: 2000 } as const
+  model(reading, 82_000)
+  expect(nowAt(90_000)).toEqual(reading)
+  model({ at: 'thinking' }, 91_000)
+  expect(nowAt(99_000)).toEqual({ at: 'thinking' })
+  // The next request is another wait, from its own start.
+  model(asked, 100_000)
+  expect(nowAt(103_000)).toEqual({ ...asked, waited: 3 })
+})
+
+test('a call that ended leaves the turn at what it says next, or at a call still running', () => {
+  registerAgent(agentId, new AbortController())
+  const call = (id: string, name: string, args: object) =>
+    noteTurnFrame(agentId, {
+      kind: 'event',
+      event: { type: 'tool_call', id, name, arguments: JSON.stringify(args) },
+    })
+  const ended = (id: string, name: string) =>
+    noteTurnFrame(agentId, {
+      kind: 'event',
+      event: { type: 'tool_result', id, name, result: 'ok' },
+    })
+  call('a', 'web_fetch', { url: 'https://example.com/a' })
+  call('b', 'web_fetch', { url: 'https://example.com/b' })
+  ended('b', 'web_fetch')
+  expect(nowAt(0)).toEqual({ at: 'tool', tool: 'web_fetch', target: 'https://example.com/a' })
+  ended('a', 'web_fetch')
+  // Nothing runs: the model is asked next, and says so.
+  model({ at: 'asked', model: { model: 'small' } }, 1_000)
+  expect(nowAt(1_000)).toMatchObject({ at: 'asked' })
+  model({ at: 'calling', tool: 'write', target: 'notes.md' }, 2_000)
+  expect(nowAt(2_000)).toEqual({ at: 'calling', tool: 'write', target: 'notes.md' })
+})
+
+test('a script is named by what it says it is for, with the call it is making', () => {
+  registerAgent(agentId, new AbortController())
+  const code = '// Compare the three offers\nconst pages = await tools.web_fetch({ url })'
+  noteTurnFrame(agentId, {
+    kind: 'event',
+    event: { type: 'tool_call', id: 's', name: 'codemode', arguments: JSON.stringify({ code }) },
+  })
+  expect(nowAt(0)).toEqual({ at: 'tool', tool: 'codemode', target: 'Compare the three offers' })
+  const progress = (calls: ScriptCall[]) =>
+    noteTurnFrame(agentId, {
+      kind: 'event',
+      event: { type: 'tool_progress', id: 's', name: 'codemode', output: '…', calls },
+    })
+  progress([
+    { name: 'web_fetch', status: 'ok', target: 'https://example.com/a' },
+    { name: 'web_fetch', status: 'running', target: 'https://example.com/b' },
+  ])
+  expect(nowAt(0)).toEqual({
+    at: 'tool',
+    tool: 'codemode',
+    target: 'Compare the three offers',
+    inside: { tool: 'web_fetch', target: 'https://example.com/b' },
+  })
+  progress([
+    { name: 'web_fetch', status: 'ok', target: 'https://example.com/a' },
+    { name: 'web_fetch', status: 'ok', target: 'https://example.com/b' },
+  ])
+  expect(nowAt(0)).toEqual({ at: 'tool', tool: 'codemode', target: 'Compare the three offers' })
+  // A script that says nothing of itself has no target.
+  noteTurnFrame(agentId, {
+    kind: 'event',
+    event: {
+      type: 'tool_call',
+      id: 't',
+      name: 'codemode',
+      arguments: JSON.stringify({ code: 'return 1' }),
+    },
+  })
+  expect(nowAt(0)).toEqual({ at: 'tool', tool: 'codemode', target: null })
+})
+
+test('a call that asks a model of its own names it, whichever is heard of first', () => {
+  registerAgent(agentId, new AbortController())
+  model({ at: 'asked', model: { model: 'small' } }, 0)
+  // The host hears of the call before the feed does: what it says waits for the call.
+  noteCallModel(agentId, 'p', { model: 'qwen-image-2', loading: { stage: 'Loading weights' } })
+  expect(nowAt(0)).toMatchObject({ at: 'asked' })
+  noteTurnFrame(agentId, {
+    kind: 'event',
+    event: { type: 'tool_call', id: 'p', name: 'image_generate', arguments: '{"prompt":"A fox"}' },
+  })
+  expect(nowAt(0)).toEqual({
+    at: 'tool',
+    tool: 'image_generate',
+    target: null,
+    asks: { model: 'qwen-image-2', loading: { stage: 'Loading weights' } },
+  })
+  noteCallModel(agentId, 'p', { model: 'image' })
+  expect(nowAt(0)).toMatchObject({ asks: { model: 'image' } })
+  // Another call's model is not this one's, and a call with its answer asks none.
+  noteCallModel(agentId, 'other', { model: 'tts' })
+  expect(nowAt(0)).toMatchObject({ asks: { model: 'image' } })
+  noteCallModel(agentId, 'p', null)
+  expect(nowAt(0)).toEqual({ at: 'tool', tool: 'image_generate', target: null })
+  // What a host says after the call ended, or of an Agent without a turn, is kept nowhere.
+  noteTurnFrame(agentId, {
+    kind: 'event',
+    event: { type: 'tool_result', id: 'p', name: 'image_generate', result: 'saved' },
+  })
+  noteTurnEnd(agentId)
+  unregisterAgent(agentId)
+  noteCallModel(agentId, 'late', { model: 'image' })
+  registerAgent(agentId, new AbortController())
+  noteTurnFrame(agentId, {
+    kind: 'event',
+    event: { type: 'tool_call', id: 'late', name: 'image_generate', arguments: '{}' },
+  })
+  expect(nowAt(0)).toEqual({ at: 'tool', tool: 'image_generate', target: null })
+})
+
+test('a summary within a turn is what the turn is at, until it ends', () => {
+  registerAgent(agentId, new AbortController())
+  noteTurnFrame(agentId, { kind: 'event', event: { type: 'compaction', state: 'running' } })
+  expect(nowAt(0)).toEqual({ at: 'summary' })
+  noteTurnFrame(agentId, { kind: 'event', event: { type: 'compaction', state: 'done' } })
+  expect(nowAt(0)).toBeNull()
 })
 
 test('questions, a paused queue, results and the last conversation change are counted', async () => {
@@ -145,4 +294,10 @@ test('a step names what its tool works on', () => {
   expect(stepTarget(JSON.stringify({ command: 'x'.repeat(400) }))).toHaveLength(160)
   expect(stepTarget('{"full_page":true}')).toBeNull()
   expect(stepTarget('not json')).toBeNull()
+  // A script's calls are kept by the start of their arguments, which may be cut short.
+  expect(stepTarget('{"url":"https://example.com/a","headers":{"accept":"text/h...')).toBe(
+    'https://example.com/a',
+  )
+  expect(stepTarget('{"query":"offers for the spring c...')).toBe('offers for the spring c…')
+  expect(stepTarget('{"command":"printf \\"a\\\\nb\\""}'.slice(0, 23))).toBe('printf "a…')
 })

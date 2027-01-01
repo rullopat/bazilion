@@ -84,6 +84,9 @@ async function startTurn(message: string) {
   return reading<ChatFrame>(response)
 }
 
+/** What a reader that joins while a reply is written is told the model is at. */
+const WRITING = { type: 'model', step: { at: 'writing' } }
+
 test('a second reader joins a running turn, and what the owner tells it reaches the Agent after its step', async () => {
   const bodies: string[] = []
   const first = holding(toolCall('bash', { command: 'echo step-one' }), bodies, 'Looking')
@@ -104,11 +107,12 @@ test('a second reader joins a running turn, and what the owner tells it reaches 
   const reader = reading<TurnFrame>(joinedResponse)
   const joined = await reader.until(kind('joined'), 'the turn so far')
   expect(joined.turn).toEqual(queue.turn)
-  // What is saved, then what is on its way: the reply as far as it was written.
+  // What is saved, then what is on its way: what the model is at (BAZ-164), and the reply as
+  // far as it was written.
   expect(joined.messages.map((message) => [message.role, message.content])).toEqual([
     ['user', 'Do the two steps.'],
   ])
-  expect(joined.live).toEqual([{ type: 'assistant_delta', delta: 'Looking' }])
+  expect(joined.live).toEqual([WRITING, { type: 'assistant_delta', delta: 'Looking' }])
 
   const told = await post('/tell', { message: 'Also mention blue.' })
   expect(told.status).toBe(200)
@@ -195,7 +199,7 @@ test('a reader that says what it shows is sent what follows, and one that joins 
   const all = await whole.until(kind('joined'), 'the turn so far')
   expect(all.messages.map((message) => message.role)).toEqual(['user', 'assistant', 'tool'])
   expect(all.from).toBeUndefined()
-  expect(all.live).toEqual([{ type: 'assistant_delta', delta: 'Nearly' }])
+  expect(all.live).toEqual([WRITING, { type: 'assistant_delta', delta: 'Nearly' }])
 
   // One that shows the first message is sent the rest.
   const at = all.messages[0]?.at
@@ -208,7 +212,7 @@ test('a reader that says what it shows is sent what follows, and one that joins 
   const live = reading<TurnFrame>(await fetch(api('/turn?live=only'), { headers: auth() }))
   const none = await live.until(kind('joined'), 'what is on its way')
   expect(none.messages).toEqual([])
-  expect(none.live).toEqual([{ type: 'assistant_delta', delta: 'Nearly' }])
+  expect(none.live).toEqual([WRITING, { type: 'assistant_delta', delta: 'Nearly' }])
 
   second.go()
   for (const stream of [whole, part, live]) {

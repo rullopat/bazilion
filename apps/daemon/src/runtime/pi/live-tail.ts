@@ -1,8 +1,8 @@
 // What a running turn has on its way that no saved message holds yet: the reply being written,
 // the steps running and what each has printed so far, the steps that ended and whose result is
-// not saved yet, and what the owner told it that the Agent has not read yet. A reader that joins
-// the turn (BAZ-160) is given the conversation as it is saved and this, and then holds what the
-// turn's own client holds.
+// not saved yet, what the owner told it that the Agent has not read yet, and what its model is
+// at while a reply is on its way (BAZ-164). A reader that joins the turn (BAZ-160) is given the
+// conversation as it is saved and this, and then holds what the turn's own client holds.
 
 import type { SessionEvent } from '@bazilion/api-types'
 
@@ -10,6 +10,7 @@ type Call = Extract<SessionEvent, { type: 'tool_call' }>
 type Progress = Extract<SessionEvent, { type: 'tool_progress' }>
 type Ended = Extract<SessionEvent, { type: 'tool_result' | 'tool_error' }>
 type Told = Extract<SessionEvent, { type: 'told' }>
+type AtModel = Extract<SessionEvent, { type: 'model' }>
 
 export interface LiveTail {
   /** Follow the turn's events, in the order its client is sent them. */
@@ -38,19 +39,26 @@ export function liveTail(): LiveTail {
   // Told to the turn, and not with the Agent yet.
   const told = new Map<string, Told>()
   let summarizing = false
+  // What the model is at, from the moment it is asked until its reply has ended.
+  let model: AtModel | null = null
   return {
     see(event) {
       switch (event.type) {
+        case 'model':
+          model = event
+          break
         case 'assistant_delta':
           writing += event.delta
           break
         case 'assistant_message':
         case 'error':
           writing = ''
+          model = null
           break
         case 'tool_call':
           // Calls come with the end of the reply that made them, after its text.
           writing = ''
+          model = null
           running.set(event.id, { call: event, progress: null })
           break
         case 'tool_progress': {
@@ -86,6 +94,7 @@ export function liveTail(): LiveTail {
         if (step.progress) events.push(step.progress)
       }
       if (summarizing) events.push({ type: 'compaction', state: 'running' })
+      if (model) events.push(model)
       if (writing) events.push({ type: 'assistant_delta', delta: writing })
       return events
     },

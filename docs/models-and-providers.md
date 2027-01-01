@@ -249,8 +249,12 @@ bazilion config set BAZILION_IMAGE_MODEL llama-swap:image
 bazilion provider models llama-swap chat,chat-1m   # both sizes in Chat
 ```
 
-A model is loaded when it is first asked, which takes from seconds to a few minutes: a tool says
-so under its call when llama-swap says the model is not loaded yet. Bazilion sets no time limit
+A model is loaded when it is first asked, which takes from seconds to a few minutes: the
+Agent's line says so meanwhile (`loading qwen4-35b: loading weights, 45 s`, from llama-swap's
+own status, with the stage its server reports), for its chat model and for the model of a
+picture, a voice or a transcription alike, and then how far the model has read what it was sent
+([what an Agent is doing](workspace.md#what-an-agent-is-doing)). A tool also says so under its
+call when llama-swap says the model is not loaded yet. Bazilion sets no time limit
 on a llama-swap request; stopping the turn ends it. What the server refuses (no room on the GPU,
 a length its video model does not take) reaches the Agent in its words. A model chosen and then
 no longer listed stays chosen, and the page says it is not listed now. Disconnecting

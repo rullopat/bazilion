@@ -163,6 +163,8 @@ export interface MediaOutput {
 /** `transcribe` (BAZ-096): an audio or video file of the Agent's, as a path it sees. */
 export interface TranscribeInput {
   path: string
+  /** The call that asks, so that what it waits for can be said of it. */
+  toolCallId?: string
 }
 
 export interface TranscribeOutput {

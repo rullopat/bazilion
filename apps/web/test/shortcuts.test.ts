@@ -8,7 +8,7 @@ const activity = (agentId: string, more: Partial<AgentActivity>): AgentActivity 
   agentId,
   teamId: 'launch',
   working: false,
-  step: null,
+  now: null,
   summarizing: false,
   questions: 0,
   approvals: 0,

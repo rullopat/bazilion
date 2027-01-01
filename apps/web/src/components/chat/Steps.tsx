@@ -28,6 +28,7 @@ import {
   lineChange,
   parseArgs,
   type StepIcon,
+  scriptCallsSummary,
   summarizeSteps,
 } from '../../lib/tool-steps'
 import { AgentAvatar } from '../AgentAvatar'
@@ -196,13 +197,21 @@ const sameStep = (a: { step: Step }, b: { step: Step }) =>
   a.step.name === b.step.name &&
   a.step.args === b.step.args &&
   a.step.status === b.step.status &&
-  a.step.output === b.step.output
+  a.step.output === b.step.output &&
+  a.step.calls === b.step.calls
 
 /** One step, drawn again only when it changes: a turn's other steps leave it alone. */
 const StepRow = memo(function StepRow({ step }: { step: Step }) {
   const [open, setOpen] = useState(false)
   const args = argsOf(step)
   const described = describeStep(step.name, args)
+  // A script that does not say what it is for is captioned with what it called (BAZ-164).
+  const called =
+    !described.target && step.name === 'codemode' && step.calls
+      ? scriptCallsSummary(step.calls)
+      : null
+  const verb = called ? 'Ran a script that called' : described.verb
+  const target = described.target ?? called
   const Icon = ICONS[described.icon]
   const change = step.status === 'done' ? lineChange(step.name, args) : null
   const running = step.status === 'running'
@@ -216,11 +225,11 @@ const StepRow = memo(function StepRow({ step }: { step: Step }) {
       >
         <Icon className="size-[15px] shrink-0 text-mocha" aria-hidden="true" />
         <span className="min-w-0 flex-1 truncate text-foreground">
-          {described.verb}
-          {described.target && (
+          {verb}
+          {target && (
             <>
               {' '}
-              <code className={CODE}>{described.target}</code>
+              <code className={CODE}>{target}</code>
             </>
           )}
         </span>

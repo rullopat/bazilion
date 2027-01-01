@@ -24,6 +24,7 @@ const SECONDS: Record<string, number> = {
   'web-teams.e2e.test.ts': 95,
   'web-turns.e2e.test.ts': 90,
   'web-upgrades.e2e.test.ts': 65,
+  'web-working.e2e.test.ts': 65,
 }
 const LONGEST = Math.max(...Object.values(SECONDS))
 

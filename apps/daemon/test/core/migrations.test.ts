@@ -1106,6 +1106,8 @@ const SHIPPED_MIGRATIONS: Record<string, string> = {
     '4b5b931a5d44ce95cea15732e5a90dad213f1a7021b7879e2ed525c52bcce1bf',
   // 0.103.0: the provider that was multi-gufo is llama-swap.
   '022-llama-swap.sql': 'cf68ccf015a32ad2e31510f90b7e8dbfa3d13ee4fe3a762a1e21fdfe9b6422d0',
+  // 0.104.0: what waits for the owner and the turns that run, kept through a stop.
+  '023-turns-that-last.sql': '680658dc77e4c1a502be30e63c08fcd4c4ffadc75e1f7cc10feb3799fdd8beab',
 }
 
 test('migrations that releases shipped are unchanged', () => {

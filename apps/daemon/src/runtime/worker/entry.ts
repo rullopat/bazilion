@@ -366,6 +366,8 @@ async function main(): Promise<void> {
     tail.see(event)
     emit({ kind: 'event', event })
   })
+  // What the model is at (BAZ-164): asked, reading, thinking, writing, each time that changes.
+  const stopSteps = handle.steps.listen((step) => events.send({ type: 'model', step }))
   // Messages told to the turn while it works (BAZ-159), until the Agent has each: Pi gives it
   // the oldest first.
   const told: Array<{ id: string; pictures: boolean }> = []
@@ -594,6 +596,7 @@ async function main(): Promise<void> {
     process.exitCode = 1
   } finally {
     unsubscribe()
+    stopSteps()
     events.stop()
     process.off('SIGTERM', onSignal)
     process.off('SIGINT', onSignal)

@@ -25,7 +25,7 @@ const idle: AgentActivity = {
   agentId: 'a1',
   teamId: 'launch',
   working: false,
-  step: null,
+  now: null,
   summarizing: false,
   questions: 0,
   approvals: 0,
@@ -74,7 +74,9 @@ test('an activity reading asks for the head, the queue, both, or nothing', () =>
   const working = { ...idle, working: true }
   // A turn from elsewhere saved a message: it shows while the turn runs.
   expect(activityReaction(working, { ...working, lastActivityAt: 2_000 })).toBe('head')
-  expect(activityReaction(working, { ...working, step: { tool: 'bash', target: 'ls' } })).toBe(null)
+  expect(
+    activityReaction(working, { ...working, now: { at: 'tool', tool: 'bash', target: 'ls' } }),
+  ).toBe(null)
 })
 
 test('a message being sent shows its text, its pictures and its other files by name and kind', () => {

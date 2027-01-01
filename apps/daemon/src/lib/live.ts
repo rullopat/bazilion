@@ -1,8 +1,10 @@
 // The live feed behind GET /api/events: the activity feed, what is open in Attention and which
 // release is out, pushed to every connected browser when they change. A change signal
-// (lib/live-signal.ts) has the feed look at all three at once; besides, the activity is looked at
+// (lib/live-signal.ts) has the feed look at all three at once, and one that says only what a
+// working Agent is at has it look at the activity alone; besides, the activity is looked at
 // every second (saved files, follow-ups) and the other two every five (recorded failures, an
-// update's outcome). It runs only while someone is connected.
+// update's outcome). How long a model has been waited for is sent as it is at that moment, and
+// is no change by itself: a page counts it on. It runs only while someone is connected.
 
 import { createHash } from 'node:crypto'
 import type { LiveActivityEvent, LiveAttentionEvent, LiveEvent } from '@bazilion/api-types'
@@ -10,7 +12,7 @@ import { projectAttention, summarizeAttention } from '../core/attention.ts'
 import { readActivity, rosterRevision } from './activity.ts'
 import { waitingAttention } from './attention-waiting.ts'
 import { getCtx } from './ctx.ts'
-import { onLiveChange } from './live-signal.ts'
+import { onActivityChange, onLiveChange } from './live-signal.ts'
 import { readLiveUpdate } from './update.ts'
 
 const CHECK_MS = 1_000
@@ -52,8 +54,11 @@ class LiveFeed {
   #last = new Map<LiveEvent['type'], string>()
   #timer: NodeJS.Timeout | undefined
   #settle: NodeJS.Timeout | undefined
+  /** The look that is waited for takes in Attention and the update too. */
+  #whole = false
   #ticks = 0
   #unsignal: (() => void) | undefined
+  #unsignalActivity: (() => void) | undefined
   /** The digest of the lists as last seen, and how often it was seen to change (`roster`). */
   #rosterSeen: string | undefined
   #rosterChanges = 0
@@ -111,11 +116,21 @@ class LiveFeed {
       } catch {
         // No home to ask (the daemon is stopping): the look that follows says so, or nothing does.
       }
-      this.#settle ??= setTimeout(() => {
-        this.#settle = undefined
-        this.#check(true)
-      }, SETTLE_MS)
+      this.#look(true)
     })
+    // What a working Agent is at changed, and nothing else (BAZ-164): the activity alone.
+    this.#unsignalActivity = onActivityChange(() => this.#look(false))
+  }
+
+  /** Look a moment later, once for several signals: at everything when one of them asks that. */
+  #look(whole: boolean): void {
+    this.#whole ||= whole
+    this.#settle ??= setTimeout(() => {
+      const attention = this.#whole
+      this.#settle = undefined
+      this.#whole = false
+      this.#check(attention)
+    }, SETTLE_MS)
   }
 
   #stop(): void {
@@ -123,8 +138,11 @@ class LiveFeed {
     clearTimeout(this.#settle)
     this.#timer = undefined
     this.#settle = undefined
+    this.#whole = false
     this.#unsignal?.()
     this.#unsignal = undefined
+    this.#unsignalActivity?.()
+    this.#unsignalActivity = undefined
     this.#last.clear()
   }
 
@@ -152,13 +170,18 @@ class LiveFeed {
   #check(attention: boolean): void {
     if (this.#listeners.size === 0) return
     for (const event of this.#read(attention)) {
-      const json = JSON.stringify(event)
+      // How long a model has been waited for grows by itself, and a page counts it on from what
+      // it was last sent (BAZ-164): a second that passed is no change to send.
+      const json = JSON.stringify(event, event.type === 'activity' ? notTheWait : undefined)
       if (this.#last.get(event.type) === json) continue
       this.#last.set(event.type, json)
       for (const listener of this.#listeners) listener(event)
     }
   }
 }
+
+/** An activity without how long its models have been waited for: what is compared for a change. */
+const notTheWait = (key: string, value: unknown) => (key === 'waited' ? undefined : value)
 
 const FEED_KEY = Symbol.for('bazilion.live.feed')
 

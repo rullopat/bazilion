@@ -1,9 +1,37 @@
-import type { ActivityResponse, Agent, AgentActivity } from '@bazilion/api-types'
+import {
+  type ActivityNow,
+  type ActivityResponse,
+  type Agent,
+  type AgentActivity,
+  type ModelStep,
+  modelStepLine,
+} from '@bazilion/api-types'
 import { defineCommand } from 'citty'
 import { createClient } from '../client.ts'
 import { jsonFlag, printJson, printRows, terminalSafe } from '../command-helpers.ts'
 
 // `bazilion activity`: what every Agent is doing and what waits for you, as the web's rail shows it.
+
+const called = (tool: string, target: string | null) => (target ? `${tool} ${target}` : tool)
+
+/** What a turn's model is at, in the web's words; a call it writes by the tool's name. */
+export function modelLine(step: ModelStep & { waited?: number }): string {
+  return modelStepLine(step, (tool, target) => `writing a call of ${called(tool, target)}`)
+}
+
+/**
+ * What a running turn is at (BAZ-164): its model in the web's words, a call by the tool's name
+ * and what it works on, a script's own call after it.
+ */
+export function nowLine(now: ActivityNow): string {
+  if (now.at === 'summary') return 'summarizing its conversation'
+  if (now.at !== 'tool') return modelLine(now)
+  // A call that asks a model of its own: that model, and its load while it is loaded first.
+  if (now.asks?.loading)
+    return `${called(now.tool, now.target)} > ${modelLine({ at: 'loading', model: now.asks.model, ...now.asks.loading })}`
+  const step = `${called(now.tool, now.target)}${now.asks ? ` with ${now.asks.model}` : ''}`
+  return now.inside ? `${step} > ${called(now.inside.tool, now.inside.target)}` : step
+}
 
 /** One line for an Agent's state; what needs the operator comes first. */
 export function activityState(activity: AgentActivity): string {
@@ -15,10 +43,7 @@ export function activityState(activity: AgentActivity): string {
   }
   if (activity.working) {
     if (activity.summarizing) return 'working: summarizing its conversation'
-    if (!activity.step) return 'working'
-    return activity.step.target
-      ? `working: ${activity.step.tool} ${activity.step.target}`
-      : `working: ${activity.step.tool}`
+    return activity.now ? `working: ${nowLine(activity.now)}` : 'working'
   }
   if (activity.queuePaused) return 'follow-ups paused'
   return 'idle'

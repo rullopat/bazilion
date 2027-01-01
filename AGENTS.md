@@ -140,6 +140,27 @@ Paths in this section are relative to `apps/daemon/`.
   (`TurnHandle.ends`), whatever the queue's limits (`taken`), since its sender was told it was
   taken: keep both, so that a told message does not end with its turn and is never read in
   another conversation.
+- What a working Agent is at is said while it is at it (`ActivityNow` in
+  `packages/api-types/src/working.ts`, `docs/workspace.md`), from what Pi, the provider and its
+  server send anyway: it costs no token and no request to a model, so keep it that way. The
+  worker says each change as a `model` event among the turn's frames
+  (`src/runtime/pi/model-steps.ts`: asked, loading, reading, thinking, writing, calling, again).
+  A server that says how far it has read a request is asked to in the request itself
+  (`local.reading` in the provider table: llama.cpp's `return_progress`), added before what
+  records the request as sent; a load is read from llama-swap's status stream
+  (`src/runtime/pi/swap-loading.ts`), its models' states alone and only while a request has had
+  nothing back: its `inflight` part holds other requests' headers, so never print or keep it.
+  The daemon follows the frames of each Agent's own turn, never a helper's (`noteTurnFrame` in
+  `src/lib/activity.ts`), and gives what it is at as `now`, with how long a model has been
+  waited for counted by its own clock; a call that asks a model of its own says which from its
+  host (`askingModel` in `src/lib/call-model.ts`), for a call the turn waits for and no other.
+  A change has the live feed look at the activity alone (`signalActivityChange`), since it
+  comes several times a second; a second that passed while a model is waited for is no change
+  to send, and a page counts it on (`waitedOn` in the web's `lib/activity.tsx`). A script is
+  captioned with its first `//` line (`scriptTitle`), asked for in the tool's description
+  (`SCRIPT_TITLE_RULE` in `src/runtime/pi/tool-reach.ts`) and never as a second argument: a
+  model that writes the script as raw text gives `codemode` the code alone, and Pi refuses the
+  tool another required field for it.
 - What an Agent asks the owner waits until it is answered or its turn is stopped, with no time
   limit: a command or a tool to allow (`CommandApprovalRegistry` in `src/lib/bash-approval.ts`),
   a card of questions, an action and a secret request (`QuestionRegistry` in

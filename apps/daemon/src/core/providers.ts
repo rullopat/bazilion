@@ -34,9 +34,11 @@ export interface ProviderDef {
   endpoint?: { env?: string; fallback?: string }
   /**
    * A server on the operator's machine: always available, models come only from it. `window`
-   * says where it reports the context window a model was loaded with.
+   * says where it reports the context window a model was loaded with. `reading`: it says how
+   * far it has read a request, before the first word of its reply, when the request asks
+   * (`return_progress`, as llama.cpp's server answers it: BAZ-164).
    */
-  local?: { key: string; authHeader: boolean; window: LocalWindowSource }
+  local?: { key: string; authHeader: boolean; window: LocalWindowSource; reading?: true }
   /**
    * Paid by a subscription, not per use: Usage counts its tokens apart and no cost for them, even
    * where Pi's catalog prices the model.
@@ -130,7 +132,7 @@ function localServer(
     urlEnv: string
     url: string
     keyEnv: string
-    local: { key: string; authHeader: boolean; window: LocalWindowSource }
+    local: { key: string; authHeader: boolean; window: LocalWindowSource; reading?: true }
     keyField: Omit<ServiceField, 'envVar' | 'kind'>
     embeddings?: ProviderDef['embeddings']
     reranking?: ProviderDef['reranking']
@@ -496,7 +498,7 @@ export const PROVIDERS: readonly ProviderDef[] = [
     urlEnv: 'LLAMACPP_URL',
     url: 'http://127.0.0.1:9931/v1',
     keyEnv: 'LLAMACPP_API_KEY',
-    local: { key: 'no-key', authHeader: true, window: 'llamacpp' },
+    local: { key: 'no-key', authHeader: true, window: 'llamacpp', reading: true },
     keyField: {
       label: 'API key (only if started with --api-key)',
       description:
@@ -517,8 +519,10 @@ export const PROVIDERS: readonly ProviderDef[] = [
     url: 'http://127.0.0.1:9931/v1',
     keyEnv: 'LLAMA_SWAP_API_KEY',
     // Its listing says each model's window, loaded or not; failing that, llama-swap passes
-    // /props?model=… on to the model's server, as llama-server answers it.
-    local: { key: 'no-key', authHeader: true, window: 'llama-swap' },
+    // /props?model=… on to the model's server, as llama-server answers it. A request passes
+    // through to the model's server, which says how far it has read where it is llama.cpp's
+    // or answers as it does (Gufo's); any other leaves the field it does not know alone.
+    local: { key: 'no-key', authHeader: true, window: 'llama-swap', reading: true },
     keyField: {
       label: 'API key (only if llama-swap asks for one)',
       description:

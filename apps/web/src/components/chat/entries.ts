@@ -10,6 +10,7 @@ import type {
   ProviderMessage,
   ReplyFailure,
   ReplyModel,
+  ScriptCall,
   SentFile,
   SessionEvent,
   ToolResultImage,
@@ -23,6 +24,8 @@ export interface ToolItem {
   id: string
   name: string
   body: string
+  /** A script's calls, so far or in all: what `body` lists first, each by itself (BAZ-164). */
+  calls?: ScriptCall[]
 }
 
 export type RenderEntry =
@@ -234,6 +237,7 @@ export function projectMessages(
         body: message.calls?.length
           ? `${scriptCallsText(message.calls)}\n\n${message.content}`
           : message.content,
+        ...(message.calls?.length ? { calls: message.calls } : {}),
       })
       for (const result of message.results ?? []) {
         entries.push({ type: 'result', resultId: result.resultId })
@@ -270,6 +274,8 @@ export interface Step {
   status: 'running' | 'done' | 'failed'
   /** The result or the error text; the live tail while it runs. */
   output: string
+  /** A script's calls, so far or in all. */
+  calls?: ScriptCall[]
 }
 
 /** The call each step was made from: what is read of a step's arguments is kept with its call. */
@@ -297,11 +303,9 @@ export function pairSteps(items: readonly ToolItem[]): Step[] {
       steps.push(step)
       byId.set(item.id, step)
     } else if (known) {
-      if (item.kind === 'progress') known.output = item.body
-      else {
-        known.status = item.kind === 'error' ? 'failed' : 'done'
-        known.output = item.body
-      }
+      if (item.kind !== 'progress') known.status = item.kind === 'error' ? 'failed' : 'done'
+      known.output = item.body
+      if (item.calls) known.calls = item.calls
     } else if (item.kind !== 'progress') {
       steps.push({
         id: item.id,
@@ -309,6 +313,7 @@ export function pairSteps(items: readonly ToolItem[]): Step[] {
         args: '',
         status: item.kind === 'error' ? 'failed' : 'done',
         output: item.body,
+        ...(item.calls ? { calls: item.calls } : {}),
       })
     }
   }
@@ -404,13 +409,14 @@ export function upsertCommandApprovalEntry(
 /** Insert or replace the live output tail of one running tool call, right after its call line. */
 export function upsertToolProgress(
   entries: RenderEntry[],
-  event: { id: string; name: string; output: string },
+  event: { id: string; name: string; output: string; calls?: ScriptCall[] },
 ): RenderEntry[] {
   const progress: ToolItem = {
     kind: 'progress',
     id: event.id,
     name: event.name,
     body: event.output,
+    ...(event.calls?.length ? { calls: event.calls } : {}),
   }
   for (let i = entries.length - 1; i >= 0; i--) {
     const entry = entries[i]
@@ -519,6 +525,17 @@ function waitingFrom(entries: readonly RenderEntry[]): number {
 }
 
 /**
+ * Whether the line under a conversation says what its Agent is at, for a page that joins the
+ * turn: what the model is at when the turn says so (all but its reply being written, which the
+ * page shows), else whether no reply is on its way.
+ */
+export function waitsForModel(live: readonly SessionEvent[]): boolean {
+  const at = live.find((event) => event.type === 'model')
+  if (at?.type === 'model') return at.step.at !== 'writing'
+  return live.every((event) => event.type !== 'assistant_delta')
+}
+
+/**
  * Fold one live event into the turn's entries. Events without a visible entry change nothing.
  * What was told to the working Agent and is not read yet stays last: the reply being written
  * and the steps go on above it, and it takes its place among them when the Agent has it.
@@ -581,10 +598,11 @@ function applyToTurn(entries: RenderEntry[], event: SessionEvent): RenderEntry[]
       )
       const text = event.type === 'tool_result' ? event.result : event.error
       const body = event.calls?.length ? `${scriptCallsText(event.calls)}\n\n${text}` : text
+      const made = event.calls?.length ? { calls: event.calls } : {}
       const item: ToolItem =
         event.type === 'tool_result'
-          ? { kind: 'result', id: event.id, name: event.name, body }
-          : { kind: 'error', id: event.id, name: event.name, body }
+          ? { kind: 'result', id: event.id, name: event.name, body, ...made }
+          : { kind: 'error', id: event.id, name: event.name, body, ...made }
       const next = endToolItem(cleared, item)
       return event.type === 'tool_result' && event.images?.length
         ? [...next, { type: 'images', images: event.images }]

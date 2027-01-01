@@ -30,6 +30,17 @@ export interface Step {
    * model's window is by then. Without it every request is the same small size.
    */
   tokens?: number
+  /**
+   * Write the reply's first tool call a piece at a time, `every` milliseconds apart, as a model
+   * writes a long one: its name first, then its arguments in `pieces` parts.
+   */
+  writes?: { pieces: number; every: number }
+  /**
+   * Say how far the request has been read before the first word, as a llama.cpp server does for
+   * a request that asks (`return_progress`): `pieces` times, `every` milliseconds apart, from
+   * what was cached to the whole of it.
+   */
+  reads?: { total: number; cache: number; pieces: number; every: number }
 }
 
 export interface Script {
@@ -131,6 +142,12 @@ export async function startModelServer(
       raw += chunk
     })
     request.on('end', () => {
+      // What a llama.cpp server says of the model it serves: the window it is loaded with.
+      if (request.method === 'GET' && request.url?.split('?')[0]?.endsWith('/props')) {
+        response.writeHead(200, { 'content-type': 'application/json' })
+        response.end(JSON.stringify({ default_generation_settings: { n_ctx: WINDOW } }))
+        return
+      }
       if (request.method !== 'POST' || !request.url?.endsWith('/chat/completions')) {
         response.writeHead(request.url?.endsWith('/models') ? 200 : 404, {
           'content-type': 'application/json',
@@ -155,6 +172,7 @@ export async function startModelServer(
         model: string
         tools?: unknown[]
         messages?: { role: string }[]
+        return_progress?: boolean
       }
       const reply = answer(scripts, body.messages ?? [], wakes)
       if (reply.refuse) {
@@ -166,19 +184,28 @@ export async function startModelServer(
         `data: ${JSON.stringify({ id: 'stand-in', object: 'chat.completion.chunk', model: body.model, choices: [{ index: 0, delta, finish_reason: finishReason }] })}\n\n`
       // A text that is written piece by piece starts empty: its pieces follow.
       const pieces = reply.every ? (reply.text ?? '').split(/(?<=\s)/) : []
-      let out = chunk({ role: 'assistant', content: pieces.length > 0 ? '' : (reply.text ?? '') })
+      const first = chunk({
+        role: 'assistant',
+        content: pieces.length > 0 ? '' : (reply.text ?? ''),
+      })
       const tools = reply.tools ?? []
-      tools.forEach((tool, index) => {
-        out += chunk({
+      const call = (index: number, name: string, args: string) =>
+        chunk({
           tool_calls: [
             {
               index,
               id: `call_${Date.now().toString(36)}_${index}_${Math.random().toString(36).slice(2, 8)}`,
               type: 'function',
-              function: { name: tool.name, arguments: JSON.stringify(tool.args) },
+              function: { name, arguments: args },
             },
           ],
         })
+      // A call written a piece at a time is sent apart from the others, before them.
+      const slow = reply.writes && tools[0] ? { ...reply.writes, tool: tools[0] } : null
+      let out = ''
+      tools.forEach((tool, index) => {
+        if (slow && index === 0) return
+        out += call(index, tool.name, JSON.stringify(tool.args))
       })
       out += chunk({}, tools.length > 0 ? 'tool_calls' : 'stop')
       const prompt = reply.tokens ?? 1200
@@ -186,34 +213,72 @@ export async function startModelServer(
         ? cachedUsage(body, previous)
         : { prompt_tokens: prompt, completion_tokens: 180, total_tokens: prompt + 180 }
       out += `data: ${JSON.stringify({ id: 'stand-in', object: 'chat.completion.chunk', model: body.model, choices: [], usage })}\n\n`
-      const send = () => {
-        if (response.destroyed) return
-        response.writeHead(200, { 'content-type': 'text/event-stream' })
-        if (pieces.length === 0) return response.end(`${out}data: [DONE]\n\n`)
-        // A few words to a piece, then the rest of the answer (its end, what it used).
+      // How far it has read, for a request that asks: a chunk with an empty delta each time.
+      const reads = body.return_progress === true ? reply.reads : undefined
+      const read = (piece: number) => {
+        if (!reads) return ''
+        const processed =
+          reads.cache + Math.round(((reads.total - reads.cache) * piece) / reads.pieces)
+        return `data: ${JSON.stringify({ id: 'stand-in', object: 'chat.completion.chunk', model: body.model, choices: [{ index: 0, delta: {}, finish_reason: null }], prompt_progress: { total: reads.total, cache: reads.cache, processed, time_ms: piece * reads.every } })}\n\n`
+      }
+      const wait = (ms: number | undefined, then: () => void) => {
+        const timer = setTimeout(() => {
+          held.delete(timer)
+          then()
+        }, ms)
+        held.add(timer)
+      }
+      // The text, a few words to a piece.
+      const words = (then: () => void) => {
         const size = reply.words ?? 3
-        const [first = '', ...rest] = out.split(/(?<=\n\n)/)
-        response.write(first)
         let next = 0
         const more = () => {
           if (response.destroyed) return
-          if (next >= pieces.length) return response.end(`${rest.join('')}data: [DONE]\n\n`)
+          if (next >= pieces.length) return then()
           response.write(chunk({ content: pieces.slice(next, next + size).join('') }))
           next += size
-          const timer = setTimeout(() => {
-            held.delete(timer)
-            more()
-          }, reply.every)
-          held.add(timer)
+          wait(reply.every, more)
         }
         more()
       }
+      // The call that is written a piece at a time: its name, then its arguments.
+      const written = (then: () => void) => {
+        if (!slow) return then()
+        const args = JSON.stringify(slow.tool.args)
+        const size = Math.ceil(args.length / slow.pieces)
+        response.write(call(0, slow.tool.name, ''))
+        let next = 0
+        const more = () => {
+          if (response.destroyed) return
+          if (next >= args.length) return then()
+          response.write(
+            chunk({
+              tool_calls: [{ index: 0, function: { arguments: args.slice(next, next + size) } }],
+            }),
+          )
+          next += size
+          wait(slow.every, more)
+        }
+        more()
+      }
+      const send = (piece = 0) => {
+        if (response.destroyed) return
+        if (piece === 0) response.writeHead(200, { 'content-type': 'text/event-stream' })
+        if (reads && piece <= reads.pieces) {
+          response.write(read(piece))
+          return wait(reads.every, () => send(piece + 1))
+        }
+        if (pieces.length === 0 && !slow) return response.end(`${first}${out}data: [DONE]\n\n`)
+        // Piece by piece, then the rest of the answer (its end, what it used).
+        response.write(first)
+        words(() =>
+          written(() => {
+            if (!response.destroyed) response.end(`${out}data: [DONE]\n\n`)
+          }),
+        )
+      }
       if (!reply.delay) return send()
-      const timer = setTimeout(() => {
-        held.delete(timer)
-        send()
-      }, reply.delay)
-      held.add(timer)
+      wait(reply.delay, send)
     })
   })
   await new Promise<void>((resolve) => server.listen(port, '127.0.0.1', resolve))

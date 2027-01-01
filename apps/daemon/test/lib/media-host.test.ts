@@ -250,6 +250,67 @@ test('music is saved and shown at once; speech in the voice chosen under Setup',
   expect(String(fetcher.mock.calls.at(-1)?.[0])).toContain('/v1/text-to-speech/voice-42?')
 })
 
+test('a call the turn waits for says which model it asks, and its fallback once that steps in (BAZ-164)', async () => {
+  config = {
+    BAZILION_SPEECH_MODEL: 'elevenlabs:eleven_v4',
+    BAZILION_SPEECH_VOICE: 'voice-42',
+    BAZILION_SPEECH_FALLBACK_MODEL: 'xai:tts',
+    BAZILION_AUDIO_MODEL: 'elevenlabs:music_v2_5',
+    XAI_API_KEY: 'xk',
+    ELEVENLABS_API_KEY: 'el',
+  }
+  const said: unknown[] = []
+  const asks = (callId: string, model: unknown) => said.push([callId, model])
+  const audio = async (input: Parameters<typeof fetch>[0]) =>
+    String(input).includes('/voices')
+      ? Response.json({ voices: [{ voice_id: 'ara', name: 'Ara' }] })
+      : new Response(new Uint8Array(MP3))
+  fetcher.mockImplementation(audio)
+  await createSpeechHost({ ...options(), asks }).speak({ toolCallId: 'call_a', text: 'Hello' })
+  // By the name Setup shows the model under.
+  expect(said).toEqual([
+    ['call_a', { model: 'Eleven v4' }],
+    ['call_a', null],
+  ])
+  // The first model cannot take it: the fallback is the one asked then.
+  said.length = 0
+  fetcher.mockImplementation(async (input) =>
+    String(input).includes('elevenlabs')
+      ? Response.json({ detail: 'quota exceeded' }, { status: 429 })
+      : audio(input),
+  )
+  await createSpeechHost({ ...options(), asks }).speak({ toolCallId: 'call_b', text: 'Hello' })
+  expect(said).toEqual([
+    ['call_b', { model: 'Eleven v4' }],
+    ['call_b', null],
+    ['call_b', { model: 'Grok Voice' }],
+    ['call_b', null],
+  ])
+  // Music the turn waits for says its model; made in the background, the turn goes on and
+  // nothing is said.
+  said.length = 0
+  fetcher.mockImplementation(audio)
+  await createAudioHost({ ...options(), asks }).generate({
+    toolCallId: 'call_c',
+    kind: 'music',
+    prompt: 'A calm piano loop',
+  })
+  expect(said).toEqual([
+    ['call_c', { model: 'ElevenLabs Music and Sound Effects' }],
+    ['call_c', null],
+  ])
+  said.length = 0
+  const pending = await createAudioHost({ ...options(), asks }).generate({
+    toolCallId: 'call_d',
+    kind: 'music',
+    prompt: 'A calm piano loop',
+    background: true,
+  })
+  expect(pending.pending).toBe(true)
+  await vi.waitFor(() => expect(takeWakes(agentId)).toHaveLength(1), { timeout: 2_000 })
+  expect(said).toEqual([])
+})
+
 test('a recording is transcribed with its times, up to what the model takes', async () => {
   config = { BAZILION_TRANSCRIPTION_MODEL: 'groq:whisper-large-v3-turbo', GROQ_API_KEY: 'gq' }
   files['talk.mp3'] = MP3

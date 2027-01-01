@@ -38,6 +38,7 @@ import {
 } from '@earendil-works/pi-coding-agent'
 import { tildePath } from '../../core/home-path.ts'
 import type { Paths } from '../../core/index.ts'
+import { LLAMA_SWAP, swapServer } from '../../core/llama-swap.ts'
 import { parseModelString, piProviderName, providerNameFromPi } from '../../core/providers.ts'
 import { resolveBrowserConfig } from '../../lib/browser/config.ts'
 import type { MemoryBackend } from '../memory/types.ts'
@@ -93,6 +94,7 @@ import { compactionFor } from './compaction.ts'
 import { markFallbackReplies } from './fallback.ts'
 import { branchOf, type ConversationHistory, contextUse, conversationHistory } from './history.ts'
 import { noteMessages, noteTurnMessage, type QuietMail, quietMailNote } from './message-notes.ts'
+import { followModel, type ModelSteps } from './model-steps.ts'
 import { cacheForAnHour } from './prompt-cache.ts'
 import { recordModelRequests } from './request-recorder.ts'
 import { requestsDir } from './request-store.ts'
@@ -222,6 +224,8 @@ export interface BazilionSessionHandle {
   fallback?: SessionFallback
   /** Why the turn's fallback could not be made ready, when it has one; it runs without it. */
   fallbackProblem?: string
+  /** What the session's model is at, said as it changes (BAZ-164). */
+  steps: ModelSteps
   /** Call when done — disposes listeners + closes the pi session. */
   dispose(): void
 }
@@ -392,6 +396,10 @@ async function openPiSession(spec: PiSessionSpec): Promise<BazilionSessionHandle
   redactToolResults(session, redactionSecrets)
   // Each message is given with when it was sent: the time is in no tool or prompt (#178).
   noteMessages(session)
+  // What the model is at, said as it changes (BAZ-164). It adds the field that asks a local
+  // server how far it has read, so it wraps the request before what records it as sent.
+  const onSwap = [spec.model, spec.fallback].find((model) => model?.providerName === LLAMA_SWAP)
+  const steps = followModel(session, onSwap ? { swap: swapServer(onSwap.env) } : {})
   const stopRecording = spec.recordRequests
     ? recordModelRequests(session, {
         dir: spec.recordRequests,
@@ -450,8 +458,11 @@ async function openPiSession(spec: PiSessionSpec): Promise<BazilionSessionHandle
         }
       : {}),
     ...(built.fallbackProblem ? { fallbackProblem: built.fallbackProblem } : {}),
+    steps,
     dispose: () => {
+      // The other way round from how they wrapped the request.
       stopRecording()
+      steps.stop()
       stopSurfacing()
       session.dispose()
     },
