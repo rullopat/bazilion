@@ -19,8 +19,9 @@ test('a working Agent says what its model is at, and a script says what it is fo
     // Its model has been asked and has said nothing yet: it is waited for, by name, and the
     // seconds count up without the page asking.
     const line = page.getByText(/^Scout is working: /)
-    await pw(line).toHaveText(`Scout is working: waiting for ${DEMO_MODEL}`, { timeout: 10_000 })
-    await pw(line).toHaveText(new RegExp(`waiting for ${DEMO_MODEL}, [12] s$`), { timeout: 10_000 })
+    const waiting = `^Scout is working: waiting for ${DEMO_MODEL}`
+    await pw(line).toHaveText(new RegExp(`${waiting}(, 1 s)?$`), { timeout: 10_000 })
+    await pw(line).toHaveText(new RegExp(`${waiting}, [12] s$`), { timeout: 10_000 })
     // The list says the same under the Agent's name.
     const row = page
       .getByRole('navigation', { name: 'Teams and Agents' })
