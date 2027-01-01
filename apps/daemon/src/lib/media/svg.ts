@@ -19,8 +19,11 @@ export interface SvgOptions {
  */
 export function svgIn(text: string): string | null {
   const from = text.search(/<svg[\s>]/i)
-  const to = text.toLowerCase().lastIndexOf('</svg>')
-  return from >= 0 && to > from ? text.slice(from, to + '</svg>'.length) : null
+  // Looked for in the text itself: a copy in lower case can be longer, and its places are not
+  // this one's.
+  let to = -1
+  for (const end of text.matchAll(/<\/svg>/gi)) to = end.index + end[0].length
+  return from >= 0 && to > from ? text.slice(from, to) : null
 }
 
 /** `picture` as an SVG document, written by the chosen model. */

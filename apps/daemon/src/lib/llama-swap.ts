@@ -47,8 +47,11 @@ export async function swapModel(
 ): Promise<SortedModel> {
   const model = findListed(await swapListing(server, options), modelId)
   if (!model) throw new CannotTake(`llama-swap does not list ${modelId} now`)
-  if (!offeredFor(model, kind))
-    throw new CannotTake(`llama-swap lists ${modelId}, but not as a ${KIND[kind]}`)
+  // Speech is asked of any speech model, as it was before a described and a cloned voice had
+  // settings of their own: Setup offers only one with a voice to name, and one set from a
+  // terminal whose listing names none says its voices itself. The rest goes by the listing.
+  const takes = kind === 'speech' ? model.kind === 'speech' : offeredFor(model, kind)
+  if (!takes) throw new CannotTake(`llama-swap lists ${modelId}, but not as a ${KIND[kind]}`)
   return model
 }
 
@@ -58,7 +61,7 @@ const KIND: Record<MediaKind, string> = {
   video: 'video model',
   audio: 'music and sound model',
   transcription: 'transcription model',
-  speech: 'speech model with a voice to name',
+  speech: 'speech model',
   'voice-design': 'speech model that takes a description of the voice',
   'voice-cloning': 'speech model that takes a recording of the voice',
   decisions: 'decision model that answers questions',

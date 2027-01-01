@@ -32,6 +32,15 @@ const REFUSES_CONTENT =
  */
 export function refusal(message: string, status: number | undefined, reason: string): Error {
   if (REFUSES_CONTENT.test(reason)) return new Error(message)
+  return failure(message, status, reason)
+}
+
+/**
+ * The same for a model whose answer is its verdict on what it was sent (a safety model, a
+ * decision model): it refuses nothing by failing, and its server's words about safety or
+ * moderation are about its task, so the status and the kind of failure alone decide.
+ */
+export function failure(message: string, status: number | undefined, reason: string): Error {
   const kind = classifyProviderFailure(status === undefined ? reason : `${status} ${reason}`)
   const down = status !== undefined && status >= 500 && !PASSED_ON.has(status)
   return down || kind === 'credentials' || kind === 'limit' || kind === 'model'

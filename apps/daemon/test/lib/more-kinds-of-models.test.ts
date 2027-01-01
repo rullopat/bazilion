@@ -20,10 +20,14 @@ import * as results from '../../src/core/repos/results.ts'
 import { resolveConversationTarget } from '../../src/lib/conversation-target.ts'
 import { decide, moderate } from '../../src/lib/media/decisions.ts'
 import { cannotTake } from '../../src/lib/media/fallback.ts'
+import type { Fetch } from '../../src/lib/media/http.ts'
+import { modelPicture } from '../../src/lib/media/pictures.ts'
 import { isWav, speakDescribed, speakLike } from '../../src/lib/media/speech.ts'
 import { pictureToSvg, svgIn } from '../../src/lib/media/svg.ts'
 import { mediaHosts } from '../../src/lib/media-host.ts'
+import { ContainedFileError } from '../../src/runtime/safe-files.ts'
 import { mediaTools } from '../../src/runtime/tools/media.ts'
+import { MAX_PICTURE_BYTES } from '../../src/runtime/tools/pictures.ts'
 import type { ToolOutput } from '../../src/runtime/tools/types.ts'
 import type { MediaHosts } from '../../src/runtime/worker/ipc-protocol.ts'
 import { makeTestEnv, type TestEnv } from '../core/helpers.ts'
@@ -37,6 +41,8 @@ let agentId: string
 let conversationId: string
 let config: Record<string, string>
 let files: Record<string, Buffer>
+/** The files read whole, as against by their first bytes. */
+let readWhole: string[]
 
 beforeEach(async () => {
   swap = await startSwap()
@@ -46,6 +52,7 @@ beforeEach(async () => {
   conversationId = resolveConversationTarget(env.db, env.paths, agentId).id
   config = { LLAMA_SWAP_URL: swap.url }
   files = { 'voice.wav': WAV, 'note.ogg': OGG, 'logo.png': PNG }
+  readWhole = []
 })
 afterEach(async () => {
   env.cleanup()
@@ -69,11 +76,17 @@ function options() {
     signal: new AbortController().signal,
     env: () => config,
     readFile: (path: string) => {
-      const bytes = files[path]
-      if (!bytes) throw new Error(`${path} is not in your workspace or uploads`)
-      return bytes
+      readWhole.push(path)
+      return fileOf(path)
     },
+    readStart: (path: string, bytes: number) => fileOf(path).subarray(0, bytes),
   }
+}
+
+function fileOf(path: string): Buffer {
+  const bytes = files[path]
+  if (!bytes) throw new Error(`${path} is not in your workspace or uploads`)
+  return bytes
 }
 
 /** The tools a turn has for `hosts`, by name; each answers with the text an Agent reads. */
@@ -280,6 +293,10 @@ test('a picture is written as SVG by a model asked with the picture alone and no
     '<svg viewBox="0 0 1 1"><g><svg/></g></svg>',
   )
   expect(svgIn('<svgs>no</svgs>')).toBeNull()
+  // Its end is found in the text as it is written: in lower case this one is longer.
+  expect(svgIn('```svg\n<svg><text>İSTANBUL İZMİR</text></svg>\n```')).toBe(
+    '<svg><text>İSTANBUL İZMİR</text></svg>',
+  )
 })
 
 test('questions go to the decision model as it takes them, and its answers come back as they are', async () => {
@@ -386,6 +403,70 @@ test('a text is rated by the safety model, alone or as the reply to a message', 
   await expect(moderate(wrong, { text: 'Hello.' })).rejects.toThrow(
     'llama-swap lists decide, but not as a decision model that gives safety verdicts',
   )
+})
+
+test('a picture past what the models take is refused in words an Agent can act on', async () => {
+  // Whichever reader refuses it, on the host or in a container, the Agent reads the same.
+  const refusing = (reason: 'too_large' | 'outside') => () => {
+    throw new ContainedFileError(reason)
+  }
+  expect(() => modelPicture('scan.png', refusing('too_large'))).toThrow(
+    'scan.png is larger than 25 MiB',
+  )
+  expect(() => modelPicture('scan.png', refusing('outside'))).toThrow(ContainedFileError)
+  expect(() => modelPicture('note.ogg', () => OGG)).toThrow(
+    'note.ogg is not a PNG, JPEG or WebP picture',
+  )
+  const limits: number[] = []
+  const read = (maxBytes: number) => {
+    limits.push(maxBytes)
+    return PNG
+  }
+  expect(modelPicture('logo.png', read)).toEqual({
+    bytes: PNG,
+    type: { mimeType: 'image/png', extension: 'png' },
+  })
+  expect(limits).toEqual([MAX_PICTURE_BYTES])
+  // The tools that read a picture say it that way too.
+  config = { ...config, BAZILION_SVG_MODEL: 'llama-swap:svg' }
+  const { picture_to_svg } = toolsOf(mediaHosts({ ...options(), readFile: refusing('too_large') }))
+  await expect(picture_to_svg?.invoke({ path: 'scan.png' }, 'call-1')).rejects.toThrow(
+    'scan.png is larger than 25 MiB',
+  )
+})
+
+test('a small model’s server that fails is one its fallback steps in for, whatever its words', async () => {
+  const chosen = ready(
+    moderationRoute({ ...config, BAZILION_MODERATION_MODEL: 'llama-swap:guard' }),
+  )
+  const answering =
+    (status: number, message: string): Fetch =>
+    (input, init) =>
+      String(input).endsWith('/v1/systemone')
+        ? Promise.resolve(Response.json({ error: { message } }, { status }))
+        : fetch(input, init)
+  // A safety model's answer is its verdict, and it refuses nothing by failing: what its server
+  // says of moderation is about its task, not about the text it was sent.
+  const down = await moderate(
+    chosen,
+    { text: 'Hello.' },
+    { fetch: answering(503, 'the moderation model could not be loaded') },
+  ).catch((error: unknown) => error)
+  expect(down).toMatchObject({
+    message:
+      "llama-swap's qwen3guard-gen-4b answered 503: the moderation model could not be loaded",
+  })
+  expect(cannotTake(down)).toBe(true)
+  // What it says of the request itself is for the Agent to read, and no other model is asked.
+  const refused = await moderate(
+    chosen,
+    { text: 'Hello.' },
+    { fetch: answering(400, 'the safety input is empty') },
+  ).catch((error: unknown) => error)
+  expect(refused).toMatchObject({
+    message: "llama-swap's qwen3guard-gen-4b answered 400: the safety input is empty",
+  })
+  expect(cannotTake(refused)).toBe(false)
 })
 
 test('a turn has the new tools only while their models are chosen, and speak only the ways that have one', () => {
@@ -509,8 +590,10 @@ test('a recording that is not WAV is refused before any model is asked, with wha
   ).rejects.toThrow(
     'note.ogg is not a WAV file, which is the only form a voice is cloned from. Convert the recording to WAV first',
   )
-  // Nothing was asked of the model, which would have been loaded for it.
+  // Nothing was asked of the model, which would have been loaded for it, and the file was told
+  // by its first bytes: a video named by mistake is not read into memory to say so.
   expect(sent('/v1/audio/speech')).toEqual([])
+  expect(readWhole).toEqual([])
   await expect(
     speak?.invoke({ text: 'Good morning.', like: 'missing.wav' }, 'call-2'),
   ).rejects.toThrow('missing.wav is not in your workspace or uploads')

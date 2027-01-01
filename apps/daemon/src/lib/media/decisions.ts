@@ -5,6 +5,7 @@
 
 import type { ChosenRoute, MediaRouteDef } from '../../core/media-routes.ts'
 import { routeOf, swapFetch, swapModel } from '../llama-swap.ts'
+import { failure } from './fallback.ts'
 import { type Fetch, okJson } from './http.ts'
 
 type Ready = Extract<ChosenRoute<MediaRouteDef>, { ready: true }>
@@ -82,6 +83,8 @@ async function decisionModel(
           ...withSignal,
         }),
         who,
+        // Its answer is its verdict: an error is its server's, whatever words it comes in.
+        failure,
       ),
   }
 }

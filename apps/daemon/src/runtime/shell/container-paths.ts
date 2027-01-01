@@ -21,6 +21,7 @@ import {
   copyContainedFile,
   isContained,
   readContainedFile,
+  readContainedStart,
   writeContainedFile,
 } from '../safe-files.ts'
 
@@ -129,6 +130,12 @@ export class ContainerPaths {
   readFile(containerPath: string, maxBytes?: number): Buffer {
     const { host, root } = this.resolve(containerPath, 'read')
     return readContainedFile(host, root, maxBytes ?? statSync(host).size)
+  }
+
+  /** The file's first `bytes`, fewer when it is shorter: what says which kind of file it is. */
+  readStart(containerPath: string, bytes: number): Buffer {
+    const { host, root } = this.resolve(containerPath, 'read')
+    return readContainedStart(host, root, bytes)
   }
 
   /** The file, copied whole to `destination`, a new file on the host outside the mounts. */

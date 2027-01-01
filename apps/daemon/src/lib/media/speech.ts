@@ -168,9 +168,9 @@ export async function listVoices(
 /**
  * A llama-swap speech model's voices: its server's own list (`GET /v1/audio/voices?model=`), else
  * the ones its listing names. That list loads nothing for a model whose listing states its
- * voices, and the model itself for one whose listing states none: only a model with a voice to
- * name is chosen for Speech, so only the first kind is asked here. Only named voices: one
- * described in words or cloned from a recording is another setting's.
+ * voices, which are the models Setup offers for Speech; for one set from a terminal whose listing
+ * states none, a server may load the model to say them. Only named voices: one described in
+ * words or cloned from a recording is another setting's.
  */
 async function swapVoices(chosen: Ready, options: SpeechOptions): Promise<SpeechVoice[]> {
   const { server } = chosen

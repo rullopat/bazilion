@@ -233,6 +233,41 @@ test('speech has the named voices of its model, and is read out as WAV', async (
   })
 })
 
+test('a speech model set from a terminal whose listing names no voice is asked as before', async () => {
+  // A server that says which of its models speak and not in which voices: Setup offers none of
+  // them for Speech, and one chosen by hand is asked all the same, with the voices its server
+  // answers with. A voice described or cloned has a setting of its own, which goes by the
+  // listing (BAZ-167).
+  const models: unknown[] = swap.listed.data
+  models.push({
+    id: 'older-speech',
+    architecture: { input_modalities: ['text'], output_modalities: ['audio'] },
+    capabilities: { audio_speech: true },
+    meta: {
+      llamaswap: {
+        type: 'model',
+        aliases: [],
+        multi_gufo: { modality: 'tts', kind: 'Text to speech', route: '/v1/audio/speech' },
+      },
+    },
+    status: { value: 'unloaded' },
+  })
+  const offered = sortListing(swap.listed).filter((model) => offeredFor(model, 'speech'))
+  expect(offered.map((model) => model.id)).toEqual(['qwen3-tts-customvoice'])
+  const chosen = ready(speechRoute({ ...env, BAZILION_SPEECH_MODEL: 'llama-swap:older-speech' }))
+  expect((await listVoices(chosen)).map((voice) => voice.id)).toEqual(['aiden', 'serena', 'vivian'])
+  expect(sent('/v1/audio/voices').at(-1)?.search).toBe('?model=older-speech')
+  expect(await synthesize(chosen, 'Good morning.', undefined)).toMatchObject({
+    mimeType: 'audio/wav',
+  })
+  expect(sent('/v1/audio/speech').at(-1)?.json).toEqual({
+    model: 'older-speech',
+    input: 'Good morning.',
+    voice: 'aiden',
+    response_format: 'wav',
+  })
+})
+
 test('a recording is transcribed with its times, as OpenAI asks for them', async () => {
   const route = ready(
     transcriptionRoute({ ...env, BAZILION_TRANSCRIPTION_MODEL: 'llama-swap:transcribe' }),

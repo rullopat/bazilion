@@ -55,6 +55,7 @@ function options() {
       if (maxBytes !== undefined && bytes.length > maxBytes) throw new Error('too large')
       return bytes
     },
+    readStart: (path: string, bytes: number) => (files[path] ?? Buffer.alloc(0)).subarray(0, bytes),
     fetch: fetcher,
     // No wait between looks at a job, but a turn of the event loop, and a stop ends it.
     pause: (_ms: number, signal?: AbortSignal) =>

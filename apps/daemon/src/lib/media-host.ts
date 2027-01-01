@@ -21,7 +21,6 @@ import type { Paths } from '../core/paths.ts'
 import * as results from '../core/repos/results.ts'
 import { transcriptionRoute } from '../core/transcription-config.ts'
 import { ContainedFileError } from '../runtime/safe-files.ts'
-import { MAX_PICTURE_BYTES, pictureType } from '../runtime/tools/pictures.ts'
 import type {
   AudioHost,
   DecisionHost,
@@ -48,7 +47,8 @@ import {
   type Pair,
   routePair,
 } from './media/fallback.ts'
-import { type Fetch, mediaType } from './media/http.ts'
+import { type Fetch, MEDIA_TYPE_BYTES, mediaType } from './media/http.ts'
+import { modelPicture } from './media/pictures.ts'
 import { isWav, type Spoken, speakDescribed, speakLike, synthesize } from './media/speech.ts'
 import { pictureToSvg } from './media/svg.ts'
 import { checkVideoRequest, generateVideo } from './media/video.ts'
@@ -74,6 +74,8 @@ export interface MediaHostOptions {
    * `maxBytes` when given; throws when it is not one the Agent may read.
    */
   readFile: (path: string, maxBytes?: number) => Buffer
+  /** The same file's first `bytes` alone, which say what kind of file it is. */
+  readStart: (path: string, bytes: number) => Buffer
   /** Tests replace the network, and the wait between looks at a video job. */
   fetch?: Fetch
   pause?: (ms: number, signal?: AbortSignal) => Promise<void>
@@ -153,10 +155,7 @@ function inBackground(
 }
 
 function readPicture(opts: MediaHostOptions, path: string): { bytes: Buffer; mimeType: string } {
-  const bytes = opts.readFile(path, MAX_PICTURE_BYTES)
-  const type = pictureType(bytes)
-  if (!type || type.mimeType === 'image/gif')
-    throw new Error(`${path} is not a PNG, JPEG or WebP picture`)
+  const { bytes, type } = modelPicture(path, (maxBytes) => opts.readFile(path, maxBytes))
   return { bytes, mimeType: type.mimeType }
 }
 
@@ -366,13 +365,15 @@ export function createVoiceCloningHost(opts: MediaHostOptions): VoiceCloningHost
         voiceCloningRoute(env, model),
       )
       if ('reason' in pair) throw new Error(pair.reason)
-      // Read once, before any model is asked or loaded: a file that is no recording a model
-      // takes is said at once.
-      const wav = opts.readFile(path)
-      if (!isWav(wav))
-        throw new Error(
+      // Before any model is asked or loaded, and by its first bytes before the rest is read: a
+      // file that is no recording a model takes is said at once, whatever its size.
+      const notWav = () =>
+        new Error(
           `${path} is not a WAV file, which is the only form a voice is cloned from. Convert the recording to WAV first (with ffmpeg, for one) and call again`,
         )
+      if (!isWav(opts.readStart(path, MEDIA_TYPE_BYTES))) throw notWav()
+      const wav = opts.readFile(path)
+      if (!isWav(wav)) throw notWav()
       const words = typeof input.likeText === 'string' ? input.likeText.trim() : ''
       return spoken(opts, pair, input, (chosen, text) =>
         speakLike(chosen, text, { wav, ...(words ? { words } : {}) }, asking(opts, signal)),

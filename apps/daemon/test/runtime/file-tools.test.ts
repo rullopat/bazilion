@@ -13,7 +13,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { ToolDefinition } from '@earendil-works/pi-coding-agent'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { ContainedFileError } from '../../src/runtime/safe-files.ts'
+import { ContainedFileError, startFromRoots } from '../../src/runtime/safe-files.ts'
+import { ContainerPaths } from '../../src/runtime/shell/container-paths.ts'
 import { createSessionShellTools } from '../../src/runtime/shell/tooling.ts'
 import { applyPatch, type PatchFiles } from '../../src/runtime/tools/apply-patch.ts'
 import { deliverFileTool } from '../../src/runtime/tools/deliver-file.ts'
@@ -414,6 +415,32 @@ test.each([
   const store = memoryFiles({ a: 'x\n' })
   expect(() => applyPatch(input, store)).toThrow(message)
   expect([...store.files.entries()]).toEqual([['a', 'x\n']])
+})
+
+test('a file’s first bytes are read alone, and only from the Agent’s own folders', () => {
+  const start = (path: string, bytes: number) =>
+    startFromRoots(path, [workspace, inputs], workspace, bytes)
+  expect(start('notes.txt', 5).toString()).toBe('first')
+  // A file shorter than what was asked for: all of it.
+  expect(start(join(inputs, 'upload.csv'), 12).toString()).toBe('a,b\n')
+  expect(() => start(join(outside, 'secret.txt'), 4)).toThrow('not in your workspace or uploads')
+  // Nor through a link that leads out of them.
+  expect(() => start('escape/secret.txt', 4)).toThrow(ContainedFileError)
+})
+
+posix('a Docker turn’s file is read by its first bytes, or whole up to its reader’s limit', () => {
+  const files = new ContainerPaths([
+    { target: '/workspace', source: workspace, writable: true },
+    { target: '/inputs', source: inputs, writable: false },
+  ])
+  expect(files.readStart('/workspace/notes.txt', 5).toString()).toBe('first')
+  expect(files.readStart('/inputs/upload.csv', 12).toString()).toBe('a,b\n')
+  expect(() => files.readStart('/workspace/escape/secret.txt', 4)).toThrow(
+    '/workspace/escape/secret.txt leads outside /workspace, /inputs and /skills.',
+  )
+  // Past the limit its reader names, a file is refused there as it is on the host.
+  expect(files.readFile('/workspace/notes.txt', 100).toString()).toBe('first line\nsecond line\n')
+  expect(() => files.readFile('/workspace/notes.txt', 4)).toThrow(ContainedFileError)
 })
 
 test('a small file is read whole under a cap as large as a provider upload limit', async () => {

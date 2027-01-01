@@ -971,7 +971,7 @@ export function disconnectProvider(ctx: SetupCtx, id: string): SetProviderModels
       if (!shared) writeSetting(db, authToken, field, '')
     }
     if (provider.id === 'openai-codex') clearOpenAICodexCredentials(db, authToken)
-    // Its models chosen under Images, Video, Music and sound, Speech and Transcription go too,
+    // Its models chosen for an ability (Images, Speech, a voice to clone, Decisions, …) go too,
     // and those memory search was given: a local server would be asked at its usual address
     // still. Setup then says what the search misses.
     const stored = readStoredSettings(db, authToken)
