@@ -38,8 +38,11 @@ apart (a rule and its name in capitals); Manage's lists.
 
 ## Checks
 
+- `e2e/web-teams.e2e.test.ts`: light and dark, a Team's line has the page's ground, which the
+  list has not, and a heavier name than an Agent's, at the height it had; the Team in view has
+  the outline and no other; its own page open draws it as an open Agent's row; its name opens
+  it and its arrow folds its Agents.
+- `e2e/web-accessibility.e2e.test.ts`: the contrast of the band's text in each of those states
+  (axe), light and dark.
 - `e2e/pictures.e2e.test.ts`: every picture with the list is a new reference, taken on Linux in
   CI (`pnpm pictures:accept`).
-- `e2e/web-accessibility.e2e.test.ts`: contrast of the band's text, light and dark, in each of
-  its states (axe), and the keyboard walk through the list.
-- `e2e/web-teams.e2e.test.ts`: a Team's name opens it and its arrow folds it, as before.

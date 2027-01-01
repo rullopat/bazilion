@@ -285,6 +285,16 @@ Paths in this section are relative to `apps/daemon/`.
   all skills leave it out; it is never written under a name another Agent or a template
   points at, compared without case: keep all of these, they are what stops one misled Agent
   from steering the others.
+- An Agent and a Team are deleted by `src/lib/deletion.ts`, whichever route asks. An Agent is
+  held while it goes, as a turn holds it, so one that is working is refused with nothing
+  touched; its helpers and background jobs stop first, and what the home keeps about it outside
+  the database (the search index, its browser) goes after its rows. A Team goes with exactly
+  the Agents its owner was shown, the archived ones too (`agents` of `DELETE /api/teams/:id`,
+  which `teamDeleteAgents` in `src/core/team/delete.ts` compares again at the moment of
+  deleting): keep it so, an Agent that joined since is never deleted unseen. All of them are
+  held before anything of any is stopped (`holdingAll`), and their rows go in one transaction
+  with the Team's, the folders set aside first and put back when it fails: a Team goes whole or
+  stays whole.
 - The owner's devices are notified while Bazilion is closed (`src/lib/push/`, `docs/phone.md`):
   a browser subscribes with this home's key (kept with the secrets, never in a tool
   environment) under its session (`push_subscriptions`, gone with the session), and the daemon
