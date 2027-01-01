@@ -1,4 +1,6 @@
 import type {
+  Agent,
+  DeleteTeamRequest,
   RegisterTeamRequest,
   SetOrderRequest,
   SetTeamReadsAboutYouRequest,
@@ -114,14 +116,42 @@ const orderCmd = defineCommand({
 const rmCmd = defineCommand({
   meta: {
     name: 'rm',
-    description: 'Delete an empty team and its workspace directory (a --link target is kept)',
+    description:
+      'Delete a Team with its folder and memory (a --link target is kept); --with-agents deletes its Agents too',
   },
-  args: { id: teamArg, yes: yesFlag },
+  args: {
+    id: teamArg,
+    'with-agents': {
+      type: 'boolean',
+      description: 'Delete its Agents with it: their conversations and files, for good',
+    },
+    yes: yesFlag,
+  },
   async run({ args }) {
-    const question = `Delete Team ${args.id} and its folder (a project it links to is kept)?`
+    const client = createClient()
+    const team = await client.get<Team>(apiPath('teams', args.id))
+    // All of them, the archived ones too: they are what the daemon deletes, and only these.
+    const agents = (await client.get<Agent[]>('/api/agents?includeArchived=true')).filter(
+      (agent) => agent.teamId === team.id,
+    )
+    const names = agents.map((agent) => agent.name).join(', ')
+    const theirs = agents.length === 1 ? 'its Agent' : `its ${agents.length} Agents`
+    if (agents.length > 0 && !args['with-agents']) {
+      throw new UsageError(
+        `Team ${team.id} still has ${agents.length === 1 ? 'an Agent' : `${agents.length} Agents`}: ${names}. To delete ${agents.length === 1 ? 'it' : 'them'} with the Team: bazilion team rm ${team.id} --with-agents`,
+      )
+    }
+    const question =
+      agents.length === 0
+        ? `Delete Team ${team.id} and its folder (a project it links to is kept)?`
+        : `Delete Team ${team.id} with ${theirs} (${names}), their conversations and files, for good? The Team's folder and memory go too (a project it links to is kept).`
     if (!(await askFirst(args.yes, question))) return console.log('nothing was changed')
-    await createClient().del(apiPath('teams', args.id))
-    console.log(`removed team ${args.id}`)
+    const body: DeleteTeamRequest | undefined =
+      agents.length === 0 ? undefined : { agents: agents.map((agent) => agent.id) }
+    await client.del(apiPath('teams', team.id), body)
+    console.log(
+      agents.length === 0 ? `removed team ${team.id}` : `removed team ${team.id} and ${theirs}`,
+    )
   },
 })
 

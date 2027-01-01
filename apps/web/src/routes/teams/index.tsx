@@ -4,15 +4,14 @@ import { createServerFn } from '@tanstack/react-start'
 import { UsersRound } from 'lucide-react'
 import { useState } from 'react'
 import { Button } from '../../components/Button'
-import { ConfirmDialog } from '../../components/ConfirmDialog'
 import { Dialog } from '../../components/Dialog'
 import { ManagePage } from '../../components/ManagePage'
 import { AvatarStack } from '../../components/manage/AvatarStack'
 import { TeamForm } from '../../components/TeamForm'
+import { DeleteTeamDialog } from '../../components/team/DeleteTeamDialog'
 import { CardEmpty, CardList, Chip, ListRow, RowMenu, SetupCard } from '../../components/ui/parts'
-import { api } from '../../lib/api'
 import { daemonClient } from '../../lib/daemon-client'
-import { count, teamRemoveBlocker } from '../../lib/manage'
+import { count } from '../../lib/manage'
 import { MODE_NAME, MODE_SENTENCE } from '../../lib/team-policy'
 
 const fetchTeams = createServerFn({ method: 'GET' }).handler(async () => {
@@ -72,7 +71,6 @@ function TeamsPage() {
               const members = agents.filter((agent) => agent.teamId === team.id)
               const current = members.filter((agent) => agent.status !== 'archived')
               const archived = members.length - current.length
-              const blocker = teamRemoveBlocker(members.length)
               return (
                 <ListRow
                   inline
@@ -136,9 +134,8 @@ function TeamsPage() {
                             void navigate({ to: '/', search: { team: team.id, view: 'changes' } }),
                         },
                         {
-                          label: 'Remove…',
+                          label: 'Delete…',
                           danger: true,
-                          disabledReason: blocker,
                           onSelect: () => setRemoving(team),
                         },
                       ]}
@@ -173,26 +170,13 @@ function TeamsPage() {
           />
         </Dialog>
       )}
-      <ConfirmDialog
-        open={removing !== null}
-        onOpenChange={(open) => {
-          if (!open) setRemoving(null)
-        }}
-        title={`Remove ${removing?.name ?? 'the Team'}?`}
-        description={
-          <p className="m-0">
-            This removes the empty Team, its notes about you and shared memory, and its folder in
-            the Bazilion home. When the Team links to a project folder, only the link is removed,
-            never the folder.
-          </p>
-        }
-        confirmLabel="Remove Team"
-        onConfirm={async () => {
-          if (!removing) return
-          await api(`/api/teams/${encodeURIComponent(removing.id)}`, { method: 'DELETE' })
-          await router.invalidate({ sync: true })
-        }}
-      />
+      {removing && (
+        <DeleteTeamDialog
+          team={removing}
+          onClose={() => setRemoving(null)}
+          onDeleted={() => router.invalidate({ sync: true })}
+        />
+      )}
     </ManagePage>
   )
 }

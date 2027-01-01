@@ -526,11 +526,18 @@ test('the timeline at the right of a conversation marks your messages, the days 
     // end, so what comes in next is followed.
     const messagesNow = () => log.locator('[data-message]').count()
     const messages = await messagesNow()
+    // In a column this narrow a turn's buttons are under the message box, and the view above
+    // is that much lower while it runs: the rail is as long as it stays, and each mark where
+    // it stays, once the page has heard the turn's end too and Send is back.
+    const turnOver = () =>
+      pw(page.getByRole('button', { name: 'Send', exact: true })).toBeVisible({ timeout: 10_000 })
     await instance.chat(almanac.id, 'A note for later: the printer wants the files by Friday.')
     await pw.poll(messagesNow, { timeout: 10_000 }).toBe(messages + 2)
+    await turnOver()
     await pw.poll(left).toBeLessThan(2)
     await pw(marks).toHaveCount(await log.locator('[data-mark]').count())
     const latest = marks.nth(await markOf(log.locator('[data-mark="turn"]').last()))
+    await (await latest.elementHandle())?.waitForElementState('stable')
     const latestAt = await latest.boundingBox()
     if (!latestAt) throw new Error('no mark')
     await page.mouse.click(latestAt.x + latestAt.width / 2, latestAt.y + latestAt.height / 2)
@@ -539,6 +546,7 @@ test('the timeline at the right of a conversation marks your messages, the days 
     expect(await left(), 'the latest message comes no further up').toBeLessThan(2)
     await instance.chat(almanac.id, 'And one more: the cover is approved.')
     await pw.poll(messagesNow, { timeout: 10_000 }).toBe(messages + 4)
+    await turnOver()
     await pw.poll(left).toBeLessThan(2)
     await pw(page.getByRole('button', { name: /new messages?$/ })).toHaveCount(0)
     await pw(way).toHaveCount(0)

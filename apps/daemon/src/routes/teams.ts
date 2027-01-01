@@ -4,6 +4,7 @@
 
 import type {
   Agent,
+  DeleteTeamRequest,
   RegisterTeamRequest,
   SetOrderRequest,
   SetTeamReadsAboutYouRequest,
@@ -11,9 +12,9 @@ import type {
   TeamDayResponse,
   UpdateTeamRequest,
 } from '@bazilion/api-types'
-import { agentRepo, deleteTeam, registerTeam, renameTeam, teamRepo } from '../core/index.ts'
+import { agentRepo, registerTeam, renameTeam, teamRepo } from '../core/index.ts'
 import { getCtx } from '../lib/ctx.ts'
-import { forgetTeamMemory } from '../lib/memory/service.ts'
+import { deleteTeamForGood } from '../lib/deletion.ts'
 import { startOfToday, teamDay } from '../lib/team-day.ts'
 import { syncTeamTopicNames } from '../lib/telegram/topic-rename.ts'
 import { USER_MD_MAX_BYTES } from '../lib/user-md-host.ts'
@@ -114,13 +115,15 @@ teamsRouter.patch('/:id', async (c) => {
 teamsRouter.delete('/:id', async (c) => {
   const { db, paths } = getCtx()
   const { id } = routeTeam(c)
-  deleteTeam(db, paths, id)
-  // Its notes leave the home's search index too.
-  await forgetTeamMemory(db, paths, id).catch((error) =>
-    console.warn(`memory: the deleted Team ${id} stays in the index: ${(error as Error).message}`),
-  )
+  const agents = (await jsonBody<DeleteTeamRequest>(c))?.agents
+  if (agents !== undefined && !(Array.isArray(agents) && agents.every(isString))) {
+    return c.json({ error: 'agents must be a list of Agent ids' }, 400)
+  }
+  await deleteTeamForGood(db, paths, id, agents)
   return c.body(null, 204)
 })
+
+const isString = (value: unknown): value is string => typeof value === 'string'
 
 teamsRouter.put('/:id/user-md', async (c) => {
   const body = await jsonBody<SetTeamUserMdRequest>(c)

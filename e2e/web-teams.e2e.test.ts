@@ -731,6 +731,308 @@ test('a Team is renamed in its settings, and keeps its ID', async () => {
   }
 })
 
+/**
+ * What the list draws, line by line under its name: a line's ground and edge, those of the box
+ * it is in (a Team's band), how heavy its name is and how tall the box; with the page's ground
+ * and the one the list is on. Run in the page.
+ */
+const LIST_DRAWN = `(() => {
+  const nav = document.querySelector('[aria-label="Teams and Agents"]')
+  const ground = (box) => getComputedStyle(box).backgroundColor
+  let behind = ''
+  for (let box = nav; box && !behind; box = box.parentElement) {
+    if (ground(box) !== 'rgba(0, 0, 0, 0)') behind = ground(box)
+  }
+  const lines = {}
+  for (const link of nav.querySelectorAll('a')) {
+    const name = link.querySelector('span.truncate')
+    const band = link.parentElement
+    if (!name || !band) continue
+    lines[name.textContent] = {
+      ground: ground(link),
+      edge: getComputedStyle(link).borderTopColor,
+      bandGround: ground(band),
+      bandEdge: getComputedStyle(band).borderTopColor,
+      weight: Number(getComputedStyle(name).fontWeight),
+      height: band.getBoundingClientRect().height,
+    }
+  }
+  return { page: ground(document.body), behind, lines }
+})()`
+
+interface ListDrawn {
+  page: string
+  behind: string
+  lines: Record<
+    string,
+    {
+      ground: string
+      edge: string
+      bandGround: string
+      bandEdge: string
+      weight: number
+      height: number
+    }
+  >
+}
+
+test('in the list a Team is a band apart from its Agents: outlined when in view, tinted when its page is open', async () => {
+  for (const dark of [false, true]) {
+    const session = await open({ dark })
+    const page = session.page
+    const rail = page.getByRole('navigation', { name: 'Teams and Agents' })
+    const team = (name: string) => rail.getByRole('link', { name: new RegExp(`^${name}`) })
+    // Read with the pointer off the list: a line that is pointed at is drawn as one, whichever
+    // it is.
+    const drawn = async () => {
+      await page.mouse.move(700, 450)
+      await page.evaluate(ANIMATIONS_OVER)
+      return (await page.evaluate(LIST_DRAWN)) as ListDrawn
+    }
+    const NONE = 'rgba(0, 0, 0, 0)'
+
+    // An Agent is open: its Team is the one in view. A Team that is not starts folded: its line
+    // is all there is of it.
+    await session.go(`/?agent=${ids.mira}`)
+    const fold = rail.getByRole('button', { name: 'Agents of Research' })
+    await pw(fold).toHaveAttribute('aria-expanded', 'false')
+    await pw(rail.getByRole('link', { name: /Scout/ })).toBeHidden()
+    await fold.click()
+    await pw(fold).toHaveAttribute('aria-expanded', 'true')
+    const list = await drawn()
+    const { Launch: launch, Research: research, Mira: mira, Scout: scout } = list.lines
+    if (!launch || !research || !mira || !scout) throw new Error(JSON.stringify(list))
+    // Every Team is a band in the page's colour, which the list it is on is not; an Agent that
+    // is not open has no ground of its own.
+    expect(research.bandGround).toBe(list.page)
+    expect(research.bandGround).not.toBe(list.behind)
+    expect(launch.bandGround).toBe(research.bandGround)
+    expect(scout.ground).toBe(NONE)
+    // Its name is heavier than an Agent's, and the line is no taller than it was.
+    expect(research.weight).toBeGreaterThan(scout.weight)
+    expect(research.height).toBe(32)
+    // The Team in view has an outline, and the others none.
+    expect(launch.bandEdge).not.toBe(NONE)
+    expect(research.bandEdge).toBe(NONE)
+    await pw(team('Launch')).not.toHaveAttribute('aria-current', 'page')
+
+    // Its name opens the Team's own page: then it is what is open, drawn as an open Agent is.
+    await team('Research').click()
+    await pw(page).toHaveURL(/team=research/)
+    await pw(team('Research')).toHaveAttribute('aria-current', 'page')
+    const opened = await drawn()
+    expect(opened.lines.Research?.bandGround).toBe(mira.ground)
+    expect(opened.lines.Research?.bandEdge).toBe(mira.edge)
+    expect(opened.lines.Research?.bandGround).not.toBe(research.bandGround)
+    expect(opened.lines.Launch?.bandEdge).toBe(NONE)
+
+    // The arrow folds its Agents away again; the band stays, as it was drawn.
+    await fold.click()
+    await pw(fold).toHaveAttribute('aria-expanded', 'false')
+    await pw(rail.getByRole('link', { name: /Scout/ })).toBeHidden()
+    await pw(team('Research')).toBeVisible()
+    expect((await drawn()).lines.Research?.bandGround).toBe(opened.lines.Research?.bandGround)
+    expect(session.problems).toEqual([])
+  }
+})
+
+/** A Team made for one test, with Agents by name; those in `archived` are archived. */
+async function makeTeam(id: string, name: string, agents: string[] = [], archived: string[] = []) {
+  await instance.api('/api/teams', { body: { id, name } })
+  const made: Record<string, string> = {}
+  for (const agent of agents) {
+    const spawned = await instance.api<{ agent: { id: string } }>('/api/agents', {
+      body: { profileId: 'default', name: agent, teamId: id },
+    })
+    made[agent] = spawned.agent.id
+    if (archived.includes(agent)) {
+      await instance.api(`/api/agents/${spawned.agent.id}/archive`, { method: 'POST' })
+    }
+  }
+  return made
+}
+
+const agentsOf = async (team: string) =>
+  (
+    await instance.api<Array<{ id: string; name: string; teamId: string }>>(
+      '/api/agents?includeArchived=true',
+    )
+  ).filter((agent) => agent.teamId === team)
+
+const teamIds = async () =>
+  (await instance.api<Array<{ id: string }>>('/api/teams')).map((team) => team.id)
+
+/** What a test left: the Team and whatever Agents it still has, stopped first. */
+async function dropTeam(id: string): Promise<void> {
+  if (!(await teamIds()).includes(id)) return
+  const agents = (await agentsOf(id)).map((agent) => agent.id)
+  for (const agent of agents) {
+    await instance.api(`/api/agents/${agent}/cancel`, { method: 'POST' }).catch(() => {})
+  }
+  await instance.api(`/api/teams/${id}`, { method: 'DELETE', body: { agents } }).catch(() => {})
+}
+
+test('a Team is deleted with its Agents from the list: they are named first, and one that joined since is shown before anything goes', async () => {
+  const session = await open()
+  const page = session.page
+  try {
+    const made = await makeTeam('trial', 'Trial', ['Ada', 'Bo', 'Cy'], ['Cy'])
+    // One of its Agents is open: the Team that goes is the one in view.
+    await session.go(`/?agent=${made.Ada}`)
+    const rail = page.getByRole('navigation', { name: 'Teams and Agents' })
+    const ask = async () => {
+      await rail.getByRole('link', { name: /^Trial/ }).hover()
+      await page.getByRole('button', { name: 'More for Trial' }).click()
+      await page.getByRole('menuitem', { name: 'Delete…' }).click()
+    }
+    await ask()
+    const dialog = page.getByRole('dialog', { name: 'Delete Trial and its 3 Agents?' })
+    const listed = dialog.getByRole('list', { name: 'Agents of Trial' }).getByRole('listitem')
+    // Each with its picture before its name. The archived one is not in the list beside it, and
+    // goes too: it is named here.
+    await pw(listed).toHaveText([/Ada$/, /Bo$/, /Cy\s*archived$/])
+    await pw(dialog).toContainText(
+      'with their conversations, messages, schedules and private files',
+    )
+    await pw(dialog).toContainText('A project folder it links to is kept.')
+    await pw(dialog).toContainText('This cannot be undone.')
+    await page.evaluate(ANIMATIONS_OVER)
+    expect(await accessibilityProblems(page, 'deleting a Team with its Agents')).toEqual([])
+    await dialog.getByRole('button', { name: 'Cancel' }).click()
+    await pw(dialog).toHaveCount(0)
+    expect(await agentsOf('trial')).toHaveLength(3)
+
+    // An Agent joins while the question is open: what was shown is no longer what would go.
+    await ask()
+    await pw(listed).toHaveCount(3)
+    await instance.api('/api/agents', {
+      body: { profileId: 'default', name: 'Dee', teamId: 'trial' },
+    })
+    await dialog.getByRole('button', { name: 'Delete the Team and its 3 Agents' }).click()
+    const again = page.getByRole('dialog', { name: 'Delete Trial and its 4 Agents?' })
+    await pw(again.getByRole('alert')).toHaveText(
+      'The Agents of Trial changed while this was open, so nothing was deleted. The list above shows them as they are now.',
+    )
+    await pw(again.getByRole('list', { name: 'Agents of Trial' }).getByRole('listitem')).toHaveText(
+      [/Ada$/, /Bo$/, /Cy\s*archived$/, /Dee$/],
+    )
+    expect(await agentsOf('trial')).toHaveLength(4)
+    expect(await teamIds()).toContain('trial')
+
+    await again.getByRole('button', { name: 'Delete the Team and its 4 Agents' }).click()
+    await pw(again).toHaveCount(0)
+    await pw(rail.getByRole('link', { name: /^Trial/ })).toHaveCount(0)
+    // Nothing of it is open any more: the page is the overview.
+    await pw(page).not.toHaveURL(/agent=|team=/)
+    expect(await teamIds()).not.toContain('trial')
+    expect(await agentsOf('trial')).toEqual([])
+    for (const team of ['default', 'launch', 'research']) expect(await teamIds()).toContain(team)
+    // The one refusal is the delete of Agents that were not the ones shown.
+    const refused = /HTTP 409 DELETE \/api\/teams\/trial|status of 409/
+    expect(session.problems.filter((problem) => !refused.test(problem))).toEqual([])
+    expect(session.problems.filter((problem) => problem.startsWith('HTTP'))).toHaveLength(1)
+  } finally {
+    await dropTeam('trial')
+  }
+})
+
+test('a Team is not deleted while one of its Agents works: the question says who, and it goes once the Agent is stopped', async () => {
+  const session = await open()
+  const page = session.page
+  try {
+    const made = await makeTeam('busy', 'Busy', ['Fay', 'Gus'])
+    const working = async () =>
+      (await instance.api<{ turnActive: boolean }>(`/api/agents/${made.Fay}/queue`)).turnActive
+    // A reply the model holds back: the turn stays in progress.
+    const turn = instance.chat(made.Fay as string, 'Find out what our competitors charge.')
+    turn.catch(() => {})
+    await expect.poll(working, { timeout: 30_000 }).toBe(true)
+
+    await session.go('/teams')
+    await page
+      .getByRole('listitem')
+      .filter({ hasText: 'Busy' })
+      .getByRole('button', { name: 'More for Busy' })
+      .click()
+    await page.getByRole('menuitem', { name: 'Delete…' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Delete Busy and its 2 Agents?' })
+    const go = dialog.getByRole('button', { name: 'Delete the Team and its 2 Agents' })
+    await go.click()
+    await pw(dialog.getByRole('alert')).toHaveText(
+      'Fay is working. Stop it or wait until it is done, then delete the Team.',
+    )
+    // Nothing of the Team went, and nothing of the Agent's turn was touched.
+    expect(await agentsOf('busy')).toHaveLength(2)
+    expect(await working()).toBe(true)
+    await page.evaluate(ANIMATIONS_OVER)
+    expect(await accessibilityProblems(page, 'a Team whose Agent is working')).toEqual([])
+
+    await instance.api(`/api/agents/${made.Fay}/cancel`, { method: 'POST' })
+    await expect.poll(working, { timeout: 30_000 }).toBe(false)
+    await go.click()
+    await pw(dialog).toHaveCount(0)
+    expect(await teamIds()).not.toContain('busy')
+    expect(await agentsOf('busy')).toEqual([])
+    const refused = /HTTP 409 DELETE \/api\/teams\/busy|status of 409/
+    expect(session.problems.filter((problem) => !refused.test(problem))).toEqual([])
+  } finally {
+    await dropTeam('busy')
+  }
+})
+
+test('a Team is deleted from Manage and from its own settings, with or without Agents', async () => {
+  const session = await open()
+  const page = session.page
+  try {
+    await makeTeam('spare', 'Spare')
+    await makeTeam('pilot', 'Pilot', ['Eve'])
+    await session.go('/teams')
+    const row = (name: string) => page.getByRole('listitem').filter({ hasText: name })
+    // A Team with an Agent is no longer refused: it asks, with the Agent named.
+    await row('Pilot').getByRole('button', { name: 'More for Pilot' }).click()
+    await page.getByRole('menuitem', { name: 'Delete…' }).click()
+    const withOne = page.getByRole('dialog', { name: 'Delete Pilot and its Agent?' })
+    await pw(
+      withOne.getByRole('list', { name: 'Agents of Pilot' }).getByRole('listitem'),
+    ).toHaveText([/Eve$/])
+    await pw(withOne).toContainText('This Agent is deleted with it, with its conversations')
+    await withOne.getByRole('button', { name: 'Cancel' }).click()
+
+    await row('Spare').getByRole('button', { name: 'More for Spare' }).click()
+    await page.getByRole('menuitem', { name: 'Delete…' }).click()
+    const empty = page.getByRole('dialog', { name: 'Delete Spare?' })
+    await pw(empty.getByRole('list')).toHaveCount(0)
+    await pw(empty).toContainText('its folder in the Bazilion home go. A project folder')
+    await page.evaluate(ANIMATIONS_OVER)
+    expect(await accessibilityProblems(page, 'deleting a Team without Agents')).toEqual([])
+    await empty.getByRole('button', { name: 'Delete the Team', exact: true }).click()
+    await pw(row('Spare')).toHaveCount(0)
+    await pw(row('Pilot')).toHaveCount(1)
+    expect(await teamIds()).not.toContain('spare')
+
+    // From the Team's own settings, which are no more afterwards: the page is the overview.
+    await session.go('/?team=pilot&panel=team&section=settings')
+    const card = page.getByRole('region', { name: 'Delete this Team' })
+    await card.getByRole('button', { name: 'Delete…' }).click()
+    await page
+      .getByRole('dialog', { name: 'Delete Pilot and its Agent?' })
+      .getByRole('button', { name: 'Delete the Team and its Agent' })
+      .click()
+    await pw(page).not.toHaveURL(/team=|section=/)
+    await pw(
+      page
+        .getByRole('navigation', { name: 'Teams and Agents' })
+        .getByRole('link', { name: /^Pilot/ }),
+    ).toHaveCount(0)
+    expect(await teamIds()).not.toContain('pilot')
+    expect(await agentsOf('pilot')).toEqual([])
+    expect(session.problems).toEqual([])
+  } finally {
+    await dropTeam('spare')
+    await dropTeam('pilot')
+  }
+})
+
 test('a Team template is exported to its file and imported back from one', async () => {
   const session = await open()
   const page = session.page

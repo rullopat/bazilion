@@ -17,6 +17,18 @@ export interface UpdateTeamRequest {
   name: string
 }
 
+/**
+ * Body for `DELETE /api/teams/:id`; none is needed for a Team without Agents. A Team that has
+ * Agents is deleted with them, and only with exactly those named here: the ones its owner was
+ * shown. When they are no longer the Team's Agents the delete is refused (409, code
+ * `team_agents_changed`), and without `agents` a Team that has some is refused too (400, code
+ * `team_has_agents`).
+ */
+export interface DeleteTeamRequest {
+  /** The ids of all the Team's Agents, the archived ones too. */
+  agents?: string[]
+}
+
 /** Body for `PUT /api/teams/:id/user-md`. */
 export interface SetTeamUserMdRequest {
   userMd: string

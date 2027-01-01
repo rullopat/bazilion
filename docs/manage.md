@@ -11,7 +11,7 @@ with the reason.
 | Page | Address | What you do there | CLI |
 | --- | --- | --- | --- |
 | Agents | `/agents` | Find an Agent, add one, archive, restore, move to another Team, delete | `bazilion agent list\|spawn\|archive\|unarchive\|move\|rm` |
-| Teams | `/teams` | Create a Team in a new folder or on a project folder; remove an empty one (rename one in its settings) | `bazilion team add\|edit\|list\|rm` |
+| Teams | `/teams` | Create a Team in a new folder or on a project folder; delete one, with the Agents it has (rename one in its settings) | `bazilion team add\|edit\|list\|rm` |
 | Agent templates | `/templates/agents` | Create a template, or save an Agent as one; edit its settings, files and schedules; add an Agent from it; delete an unused one | `bazilion agent-template create\|save\|list\|show\|edit\|file\|schedule\|rm` |
 | Team templates | `/templates/teams` | Create a roster; arrange its Agents and connections; use it for a Team; export and import it as a file | `bazilion team-template list\|create\|show\|spawn\|save\|export\|import\|rm` |
 | Skills | `/skills` | Import from OpenClaw, a folder or a ZIP file; see what Agents wrote for themselves; read and edit a skill; read the scan's findings; remove ([skills](skills.md)) | `bazilion skill list\|show\|set\|import\|rm` |
@@ -58,9 +58,20 @@ left blank is the ID, numbered when another Team is called that (`launch 2`), as
 Default Team is. **Name** in the Team's settings
 (workspace, **Team** tab, settings) renames it, as does `bazilion team edit <team> --name "New
 name"`; the ID never changes, since commands, addresses and its folder use it.
-Removing a Team removes only the link to a project folder, never the folder. A Team can be
-removed once it has no Agents. Its members, its notes about you, memory and connections are in the
-workspace's **Team** tab.
+Its members, its notes about you, memory and connections are in the workspace's **Team** tab.
+
+**Delete…** deletes a Team: in its row's menu here, in its menu in the workspace's list, and
+under its settings. The Team goes with its notes about you, its memory, the files saved for it
+and its folder in the Bazilion home; a project folder it links to is kept, only the link goes. A
+Team that has Agents is deleted with them, the archived ones too. The question names each of
+them first, and each goes as **Delete permanently** removes it: its conversations, messages,
+schedules and private files, with whatever helpers and background jobs it had running stopped.
+Only the Agents you were shown are deleted: when one joined or left the Team meanwhile, nothing
+goes, and the question lists them again. Nothing goes either while one of them is working: the
+refusal names it, and you stop it or wait. None of it can be undone.
+From a terminal, `bazilion team rm <team>` deletes a Team without Agents and refuses one that
+has some, naming them; `bazilion team rm <team> --with-agents` deletes them with it. Both ask
+first, and `--yes` answers.
 
 ## Agent templates
 

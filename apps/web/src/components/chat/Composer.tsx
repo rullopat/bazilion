@@ -1,6 +1,6 @@
 import type { Attachment, ContextUse } from '@bazilion/api-types'
 import { FileText, Paperclip } from 'lucide-react'
-import { memo, type RefObject, useLayoutEffect, useRef, useState } from 'react'
+import { memo, type RefObject, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Button } from '../Button'
 import { DictationButton } from './Dictation'
 import { isImageMime } from './entries'
@@ -28,6 +28,21 @@ function fileToAttachment(file: File): Promise<Attachment> {
 
 export function encodeFiles(files: FileList | File[]): Promise<Attachment[]> {
   return Promise.all(Array.from(files).map(fileToAttachment))
+}
+
+/**
+ * Make the field as tall as its text needs at the width it has, up to the most it grows to. It
+ * is measured folded to one line. The form around it keeps its height meanwhile: shorter for
+ * that moment, it would leave the conversation above taller, and one at its end would be pulled
+ * up to fit and left there, a jolt at every key once the field had lines.
+ */
+function fitToText(element: HTMLTextAreaElement): void {
+  const form = element.closest('form')
+  const held = form?.style.minHeight ?? ''
+  if (form) form.style.minHeight = `${form.offsetHeight}px`
+  element.style.height = 'auto'
+  element.style.height = `${Math.min(element.scrollHeight, MAX_INPUT_HEIGHT)}px`
+  if (form) form.style.minHeight = held
 }
 
 /**
@@ -98,18 +113,31 @@ export function Composer({
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: resize whenever the text, or the placeholder naming the Agent, changes.
   useLayoutEffect(() => {
+    if (inputRef.current) fitToText(inputRef.current)
+  }, [value, agentName])
+
+  // How many lines a text takes goes by how wide the field is too, and that changes with no key
+  // typed: a turn's buttons come and go beside it, the side panel opens, the window is resized.
+  // A draft kept the height it had wrapped to, in a field twice as wide since.
+  useEffect(() => {
     const element = inputRef.current
     if (!element) return
-    // The field is measured folded to one line. The form around it keeps its height meanwhile:
-    // shorter for that moment, it would leave the conversation above taller, and one at its end
-    // would be pulled up to fit and left there, a jolt at every key once the field had lines.
-    const form = element.parentElement
-    const held = form?.style.minHeight ?? ''
-    if (form) form.style.minHeight = `${form.offsetHeight}px`
-    element.style.height = 'auto'
-    element.style.height = `${Math.min(element.scrollHeight, MAX_INPUT_HEIGHT)}px`
-    if (form) form.style.minHeight = held
-  }, [value, agentName])
+    let width = element.offsetWidth
+    let frame = 0
+    const resized = new ResizeObserver(() => {
+      if (element.offsetWidth === width) return
+      width = element.offsetWidth
+      // At the next frame: a size changed inside the call that reports sizes is one the browser
+      // cannot report in turn, and says so as an error.
+      window.cancelAnimationFrame(frame)
+      frame = window.requestAnimationFrame(() => fitToText(element))
+    })
+    resized.observe(element)
+    return () => {
+      resized.disconnect()
+      window.cancelAnimationFrame(frame)
+    }
+  }, [inputRef])
 
   return (
     <>
@@ -164,8 +192,12 @@ export function Composer({
         </div>
       )}
 
+      {/* One row while it holds everything. The field is where a message is written, so it is
+          never squeezed to a few words: when what stands beside it would leave it less than its
+          share, that goes under it. A working Agent's turn brings up to three buttons, and what
+          is written then is told to it, so the field asks for more room while one runs. */}
       <form
-        className="grid shrink-0 grid-cols-[auto_minmax(0,1fr)] items-end gap-2 border-t border-frost bg-ivory px-2.5 py-2 sm:grid-cols-[auto_minmax(0,1fr)_auto]"
+        className="flex shrink-0 flex-wrap items-end justify-end gap-2 border-t border-frost bg-ivory px-2.5 py-2"
         onSubmit={(event) => {
           event.preventDefault()
           onSubmit()
@@ -181,7 +213,7 @@ export function Composer({
             event.target.value = ''
           }}
         />
-        <div className="flex gap-2">
+        <div className={`flex min-w-0 grow items-end gap-2 ${agentBusy ? 'basis-96' : 'basis-64'}`}>
           <button
             type="button"
             onClick={() => fileInput.current?.click()}
@@ -204,38 +236,38 @@ export function Composer({
               onError={setDictationError}
             />
           )}
+          <textarea
+            ref={inputRef}
+            // The / shortcut brings the keyboard here.
+            data-composer="true"
+            rows={1}
+            value={value}
+            onChange={(event) => onChange(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+                event.preventDefault()
+                onSubmit()
+              }
+            }}
+            onPaste={(event) => {
+              const files = Array.from(event.clipboardData.files)
+              if (files.some((file) => isImageMime(file.type))) {
+                event.preventDefault()
+                onAddFiles(files)
+              }
+            }}
+            placeholder={`Message ${agentName}`}
+            title={
+              agentBusy && tellable
+                ? 'Enter tells the Agent now: it reads it after the step it is at. Shift+Enter adds a line.'
+                : 'Enter sends, Shift+Enter adds a line, /help lists commands. Paste or attach files with the paperclip.'
+            }
+            autoComplete="off"
+            aria-label={`Message ${agentName}`}
+            className="max-h-[200px] min-h-10 [@media(hover:none)]:min-h-11 min-w-0 flex-1 resize-none overflow-y-auto rounded-md border-[1.5px] border-frost bg-snow px-3 py-2 text-[0.93em] leading-[1.45] text-chocolate outline-none transition-colors focus:border-sapphire focus:shadow-[0_0_0_3px_var(--color-sapphire-glow)]"
+          />
         </div>
-        <textarea
-          ref={inputRef}
-          // The / shortcut brings the keyboard here.
-          data-composer="true"
-          rows={1}
-          value={value}
-          onChange={(event) => onChange(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
-              event.preventDefault()
-              onSubmit()
-            }
-          }}
-          onPaste={(event) => {
-            const files = Array.from(event.clipboardData.files)
-            if (files.some((file) => isImageMime(file.type))) {
-              event.preventDefault()
-              onAddFiles(files)
-            }
-          }}
-          placeholder={`Message ${agentName}`}
-          title={
-            agentBusy && tellable
-              ? 'Enter tells the Agent now: it reads it after the step it is at. Shift+Enter adds a line.'
-              : 'Enter sends, Shift+Enter adds a line, /help lists commands. Paste or attach files with the paperclip.'
-          }
-          autoComplete="off"
-          aria-label={`Message ${agentName}`}
-          className="max-h-[200px] min-h-10 [@media(hover:none)]:min-h-11 min-w-0 flex-1 resize-none overflow-y-auto rounded-md border-[1.5px] border-frost bg-snow px-3 py-2 text-[0.93em] leading-[1.45] text-chocolate outline-none transition-colors focus:border-sapphire focus:shadow-[0_0_0_3px_var(--color-sapphire-glow)]"
-        />
-        <div className="col-span-2 flex flex-wrap items-center justify-end gap-2 sm:col-span-1 sm:flex-nowrap">
+        <div className="flex flex-wrap items-center justify-end gap-2">
           <WindowMeter context={context} className="mx-1 text-xs text-mocha-light" />
           <Button
             variant="primary"
@@ -268,7 +300,7 @@ export function Composer({
           )}
         </div>
         {dictationError && (
-          <p role="alert" className="col-span-full m-0 text-xs text-danger">
+          <p role="alert" className="m-0 w-full text-xs text-danger">
             {dictationError}
           </p>
         )}

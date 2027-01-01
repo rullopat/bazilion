@@ -36,7 +36,6 @@ import {
   skillUseSentence,
   slugify,
   slugProblem,
-  teamRemoveBlocker,
   templateDeleteBlocker,
   templateName,
   templateUseLine,
@@ -219,8 +218,6 @@ test('a Team template is described by its roster', () => {
   expect(rosterCounts(roster('pair', 'Pair', ['default', 'writer'], 1))).toBe(
     '2 Agents · 1 connection',
   )
-  expect(teamRemoveBlocker(0)).toBeNull()
-  expect(teamRemoveBlocker(4)).toBe('Move or delete its 4 Agents first.')
 })
 
 test('a skill says where it came from, what the scan found, and who chose it', () => {
