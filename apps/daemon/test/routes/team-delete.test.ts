@@ -14,6 +14,7 @@ import * as teamRepo from '../../src/core/repos/teams.ts'
 import * as webTokens from '../../src/core/repos/webTokens.ts'
 import { registerTeam } from '../../src/core/team/register.ts'
 import { isActiveAgent, registerAgent, unregisterAgent } from '../../src/lib/agent-cancel.ts'
+import { closeMemory } from '../../src/lib/memory/service.ts'
 import { makeTestEnv, type TestEnv } from '../core/helpers.ts'
 
 let env: TestEnv
@@ -56,8 +57,11 @@ beforeEach(() => {
   stopped.helpers.length = 0
   stopped.jobs.length = 0
 })
-afterEach(() => {
+afterEach(async () => {
   for (const id of [mira, dev, quill, otto]) unregisterAgent(id)
+  // A deleted Team's notes leave the search index, which that opens: Windows removes no home
+  // with an open file in it.
+  await closeMemory(env.db)
   env.cleanup()
 })
 
