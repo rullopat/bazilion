@@ -27,6 +27,13 @@ const middleOf = (rail: Rail) => (rail.handle.top + rail.handle.bottom) / 2
 const wayOf = (rail: Rail) =>
   (rail.handle.top - rail.top) / (rail.bottom - rail.top - (rail.handle.bottom - rail.handle.top))
 
+/** Where the meter's parts are drawn, its figures and then its bar. Run in the page. */
+const METER_PARTS = `(() =>
+  Array.from(document.querySelector('[role="meter"]').children).map((part) => {
+    const around = part.getBoundingClientRect()
+    return { left: around.left, right: around.right, top: around.top, bottom: around.bottom }
+  }))()`
+
 /** One of the parts a compacted conversation had before the one it opens with. */
 interface Part {
   from: number
@@ -146,8 +153,9 @@ test('a compacted conversation keeps its earlier messages under a divider, the A
   await pw(log).toContainText(/summarized messages holds? every word of "dark-mode"/)
   await pw(log).toContainText('#1 · user')
 
-  // At laptop widths beside the side panel, on a wide screen and on a phone, the meter under the
-  // composer shows its figures whole, and the bar keeps its panel button.
+  // At laptop widths beside the side panel, on a wide screen and on a phone, the meter beside
+  // the message box shows its figures whole over its bar, and the bar above the conversation
+  // keeps its panel button.
   for (const [width, panel] of [
     [1280, true],
     [1366, true],
@@ -167,6 +175,20 @@ test('a compacted conversation keeps its earlier messages under a divider, the A
       ),
     )
     expect(cut, `the meter is cut at ${width}`).toBe(false)
+    // The figures are over the bar, which is as wide as they are: the meter takes the row no
+    // more than its figures do.
+    const [figures, bar] = (await page.evaluate(METER_PARTS)) as Array<{
+      left: number
+      right: number
+      top: number
+      bottom: number
+    }>
+    if (!figures || !bar) throw new Error(`the meter has no bar at ${width}`)
+    expect(bar.top, `the bar under the figures at ${width}`).toBeGreaterThanOrEqual(figures.bottom)
+    expect(
+      Math.abs(bar.left - figures.left) + Math.abs(bar.right - figures.right),
+      `the bar as wide as the figures at ${width}`,
+    ).toBeLessThan(1)
     const box = await meter.boundingBox()
     if (!box) throw new Error(`no meter at ${width}`)
     expect(box.x + box.width, `width ${width}`).toBeLessThanOrEqual(width)

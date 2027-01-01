@@ -1,6 +1,6 @@
 // The bar above a conversation: who it is with, in which Team, on which model, which of the
 // Agent's conversations it is, and the switch for the side panel. How full the model's window is
-// shows under the composer (chat/WindowMeter.tsx), where it always has room.
+// shows beside the message box (chat/WindowMeter.tsx), where it always has room.
 //
 // The bar wraps by its own width, not the window's: the column beside the list and the side panel
 // can be narrow on a wide screen. Each part asks for what it needs before it shares a line: the

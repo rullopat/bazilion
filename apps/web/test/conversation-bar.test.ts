@@ -31,6 +31,11 @@ test('the window meter writes its figures whole, in the one unit of every token 
   expect(html).toContain('aria-valuetext="230k / 272k tokens"')
   // Past 80% it turns amber.
   expect(html).toContain('bg-warning')
+  // The figures are over the bar, which has no width of its own: it takes theirs.
+  expect(html).toContain('flex-col')
+  expect(html.indexOf('>230k / 272k<')).toBeGreaterThan(0)
+  expect(html.indexOf('>230k / 272k<')).toBeLessThan(html.indexOf('bg-frost'))
+  expect(html).not.toMatch(/[" ]w-\d/)
   expect(
     renderToStaticMarkup(createElement(WindowMeter, { context: { tokens: null, window: null } })),
   ).toBe('')
