@@ -1,5 +1,11 @@
 # bazilion
 
+## 0.106.1
+
+### Patch Changes
+
+- [#298](https://github.com/rullopat/bazilion/pull/298) [`bdba439`](https://github.com/rullopat/bazilion/commit/bdba43913f6353134dbfe1a6e39f1c07ebfbf4e1) Thanks [@rullopat](https://github.com/rullopat)! - The meter beside the message box takes less of the row. How full the model's window is was written as a bar and, beside it, its figures (`41k / 272k`). The figures are now over the bar, which is as wide as they are, and the message box has the width the bar took.
+
 ## 0.106.0
 
 ### Minor Changes
