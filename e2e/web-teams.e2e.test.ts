@@ -731,59 +731,81 @@ test('a Team is renamed in its settings, and keeps its ID', async () => {
   }
 })
 
+/**
+ * What the list draws, line by line under its name: a line's ground and edge, those of the box
+ * it is in (a Team's band), how heavy its name is and how tall the box; with the page's ground
+ * and the one the list is on. Run in the page.
+ */
+const LIST_DRAWN = `(() => {
+  const nav = document.querySelector('[aria-label="Teams and Agents"]')
+  const ground = (box) => getComputedStyle(box).backgroundColor
+  let behind = ''
+  for (let box = nav; box && !behind; box = box.parentElement) {
+    if (ground(box) !== 'rgba(0, 0, 0, 0)') behind = ground(box)
+  }
+  const lines = {}
+  for (const link of nav.querySelectorAll('a')) {
+    const name = link.querySelector('span.truncate')
+    const band = link.parentElement
+    if (!name || !band) continue
+    lines[name.textContent] = {
+      ground: ground(link),
+      edge: getComputedStyle(link).borderTopColor,
+      bandGround: ground(band),
+      bandEdge: getComputedStyle(band).borderTopColor,
+      weight: Number(getComputedStyle(name).fontWeight),
+      height: band.getBoundingClientRect().height,
+    }
+  }
+  return { page: ground(document.body), behind, lines }
+})()`
+
+interface ListDrawn {
+  page: string
+  behind: string
+  lines: Record<
+    string,
+    {
+      ground: string
+      edge: string
+      bandGround: string
+      bandEdge: string
+      weight: number
+      height: number
+    }
+  >
+}
+
 test('in the list a Team is a band apart from its Agents: outlined when in view, tinted when its page is open', async () => {
   for (const dark of [false, true]) {
     const session = await open({ dark })
     const page = session.page
     const rail = page.getByRole('navigation', { name: 'Teams and Agents' })
     const team = (name: string) => rail.getByRole('link', { name: new RegExp(`^${name}`) })
-    // What is drawn: the ground and the edge of a line, and how heavy its name is. Read with the
-    // pointer off the list: a line that is pointed at is drawn as one, whichever it is.
-    const drawn = async (line: ReturnType<typeof team>) => {
+    // Read with the pointer off the list: a line that is pointed at is drawn as one, whichever
+    // it is.
+    const drawn = async () => {
       await page.mouse.move(700, 450)
       await page.evaluate(ANIMATIONS_OVER)
-      return await line.evaluate((link) => {
-        const band = link.parentElement ?? link
-        const own = getComputedStyle(link)
-        const around = getComputedStyle(band)
-        const name = link.querySelector('span.truncate') ?? link
-        return {
-          ground: own.backgroundColor,
-          edge: own.borderTopColor,
-          bandGround: around.backgroundColor,
-          bandEdge: around.borderTopColor,
-          weight: Number(getComputedStyle(name).fontWeight),
-          height: band.getBoundingClientRect().height,
-        }
-      })
+      return (await page.evaluate(LIST_DRAWN)) as ListDrawn
     }
     const NONE = 'rgba(0, 0, 0, 0)'
-    const ground = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor)
 
-    // An Agent is open: its Team is the one in view.
+    // An Agent is open: its Team is the one in view. A Team that is not starts folded: its line
+    // is all there is of it.
     await session.go(`/?agent=${ids.mira}`)
-    const list = await rail.evaluate((nav) => {
-      // The box the list is drawn on: the first ground behind a Team's line that is not clear.
-      for (let box: Element | null = nav; box; box = box.parentElement) {
-        const colour = getComputedStyle(box).backgroundColor
-        if (colour !== 'rgba(0, 0, 0, 0)') return colour
-      }
-      return ''
-    })
-    const launch = await drawn(team('Launch'))
-    const research = await drawn(team('Research'))
-    const mira = await drawn(rail.getByRole('link', { name: /Mira/ }))
-    // A Team that is not the one in view starts folded: its line is all there is of it.
     const fold = rail.getByRole('button', { name: 'Agents of Research' })
     await pw(fold).toHaveAttribute('aria-expanded', 'false')
     await pw(rail.getByRole('link', { name: /Scout/ })).toBeHidden()
     await fold.click()
     await pw(fold).toHaveAttribute('aria-expanded', 'true')
-    const scout = await drawn(rail.getByRole('link', { name: /Scout/ }))
+    const list = await drawn()
+    const { Launch: launch, Research: research, Mira: mira, Scout: scout } = list.lines
+    if (!launch || !research || !mira || !scout) throw new Error(JSON.stringify(list))
     // Every Team is a band in the page's colour, which the list it is on is not; an Agent that
     // is not open has no ground of its own.
-    expect(research.bandGround).toBe(await ground())
-    expect(research.bandGround).not.toBe(list)
+    expect(research.bandGround).toBe(list.page)
+    expect(research.bandGround).not.toBe(list.behind)
     expect(launch.bandGround).toBe(research.bandGround)
     expect(scout.ground).toBe(NONE)
     // Its name is heavier than an Agent's, and the line is no taller than it was.
@@ -798,18 +820,18 @@ test('in the list a Team is a band apart from its Agents: outlined when in view,
     await team('Research').click()
     await pw(page).toHaveURL(/team=research/)
     await pw(team('Research')).toHaveAttribute('aria-current', 'page')
-    const opened = await drawn(team('Research'))
-    expect(opened.bandGround).toBe(mira.ground)
-    expect(opened.bandEdge).toBe(mira.edge)
-    expect(opened.bandGround).not.toBe(research.bandGround)
-    expect((await drawn(team('Launch'))).bandEdge).toBe(NONE)
+    const opened = await drawn()
+    expect(opened.lines.Research?.bandGround).toBe(mira.ground)
+    expect(opened.lines.Research?.bandEdge).toBe(mira.edge)
+    expect(opened.lines.Research?.bandGround).not.toBe(research.bandGround)
+    expect(opened.lines.Launch?.bandEdge).toBe(NONE)
 
     // The arrow folds its Agents away again; the band stays, as it was drawn.
     await fold.click()
     await pw(fold).toHaveAttribute('aria-expanded', 'false')
     await pw(rail.getByRole('link', { name: /Scout/ })).toBeHidden()
     await pw(team('Research')).toBeVisible()
-    expect((await drawn(team('Research'))).bandGround).toBe(opened.bandGround)
+    expect((await drawn()).lines.Research?.bandGround).toBe(opened.lines.Research?.bandGround)
     expect(session.problems).toEqual([])
   }
 })
