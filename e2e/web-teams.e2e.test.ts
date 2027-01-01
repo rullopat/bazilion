@@ -840,10 +840,13 @@ const agentsOf = async (team: string) =>
 const teamIds = async () =>
   (await instance.api<Array<{ id: string }>>('/api/teams')).map((team) => team.id)
 
-/** What a test left: the Team and whatever Agents it still has. */
+/** What a test left: the Team and whatever Agents it still has, stopped first. */
 async function dropTeam(id: string): Promise<void> {
   if (!(await teamIds()).includes(id)) return
   const agents = (await agentsOf(id)).map((agent) => agent.id)
+  for (const agent of agents) {
+    await instance.api(`/api/agents/${agent}/cancel`, { method: 'POST' }).catch(() => {})
+  }
   await instance.api(`/api/teams/${id}`, { method: 'DELETE', body: { agents } }).catch(() => {})
 }
 
@@ -908,6 +911,50 @@ test('a Team is deleted with its Agents from the list: they are named first, and
     expect(session.problems.filter((problem) => problem.startsWith('HTTP'))).toHaveLength(1)
   } finally {
     await dropTeam('trial')
+  }
+})
+
+test('a Team is not deleted while one of its Agents works: the question says who, and it goes once the Agent is stopped', async () => {
+  const session = await open()
+  const page = session.page
+  try {
+    const made = await makeTeam('busy', 'Busy', ['Fay', 'Gus'])
+    const working = async () =>
+      (await instance.api<{ turnActive: boolean }>(`/api/agents/${made.Fay}/queue`)).turnActive
+    // A reply the model holds back: the turn stays in progress.
+    const turn = instance.chat(made.Fay as string, 'Find out what our competitors charge.')
+    turn.catch(() => {})
+    await expect.poll(working, { timeout: 30_000 }).toBe(true)
+
+    await session.go('/teams')
+    await page
+      .getByRole('listitem')
+      .filter({ hasText: 'Busy' })
+      .getByRole('button', { name: 'More for Busy' })
+      .click()
+    await page.getByRole('menuitem', { name: 'Delete…' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Delete Busy and its 2 Agents?' })
+    const go = dialog.getByRole('button', { name: 'Delete the Team and its 2 Agents' })
+    await go.click()
+    await pw(dialog.getByRole('alert')).toHaveText(
+      'Fay is working. Stop it or wait until it is done, then delete the Team.',
+    )
+    // Nothing of the Team went, and nothing of the Agent's turn was touched.
+    expect(await agentsOf('busy')).toHaveLength(2)
+    expect(await working()).toBe(true)
+    await page.evaluate(ANIMATIONS_OVER)
+    expect(await accessibilityProblems(page, 'a Team whose Agent is working')).toEqual([])
+
+    await instance.api(`/api/agents/${made.Fay}/cancel`, { method: 'POST' })
+    await expect.poll(working, { timeout: 30_000 }).toBe(false)
+    await go.click()
+    await pw(dialog).toHaveCount(0)
+    expect(await teamIds()).not.toContain('busy')
+    expect(await agentsOf('busy')).toEqual([])
+    const refused = /HTTP 409 DELETE \/api\/teams\/busy|status of 409/
+    expect(session.problems.filter((problem) => !refused.test(problem))).toEqual([])
+  } finally {
+    await dropTeam('busy')
   }
 })
 

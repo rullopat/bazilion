@@ -55,4 +55,4 @@ while its Agents work (Stop them first).
   `test/lib/jobs.test.ts`: an Agent's jobs stop together, another's run on.
 - `apps/cli/test/team.test.ts`: with and without the flag, on a real daemon.
 - `e2e/web-teams.e2e.test.ts`: from the list with an Agent that joins meanwhile, from Manage,
-  from the settings; the page ends on the overview.
+  from the settings; with an Agent at work, then stopped; the page ends on the overview.
