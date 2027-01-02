@@ -1,5 +1,6 @@
-// Which model does each of an Agent's media abilities (images, video, music and sound,
-// transcription, speech), and which one steps in when the first cannot take a request. Each is
+// Which model does each of an Agent's abilities other than chat (images, video, music and sound,
+// transcription, speech, and those of BAZ-167: a voice described or cloned, a picture as SVG,
+// decisions, moderation), and which one steps in when the first cannot take a request. Each is
 // chosen like Chat's: by the Agent, else by its template, else in Setup.
 
 import {
@@ -13,7 +14,16 @@ import type { BazilionDb } from './db/client.ts'
 import { DomainError } from './errors.ts'
 import { IMAGE_ROUTES } from './image-generation-config.ts'
 import { swapModelOf } from './llama-swap.ts'
-import { AUDIO_ROUTES, SPEECH_ROUTES, VIDEO_ROUTES } from './media-routes.ts'
+import {
+  AUDIO_ROUTES,
+  DECISION_ROUTES,
+  MODERATION_ROUTES,
+  SPEECH_ROUTES,
+  SVG_ROUTES,
+  VIDEO_ROUTES,
+  VOICE_CLONING_ROUTES,
+  VOICE_DESIGN_ROUTES,
+} from './media-routes.ts'
 import * as abilityModelRepo from './repos/abilityModels.ts'
 import * as agentRepo from './repos/agents.ts'
 import { TRANSCRIPTION_ROUTES } from './transcription-config.ts'
@@ -33,6 +43,20 @@ export const ABILITY_SETTINGS: Record<MediaAbility, { model: string; fallback: s
     fallback: 'BAZILION_TRANSCRIPTION_FALLBACK_MODEL',
   },
   speech: { model: 'BAZILION_SPEECH_MODEL', fallback: 'BAZILION_SPEECH_FALLBACK_MODEL' },
+  'voice-design': {
+    model: 'BAZILION_VOICE_DESIGN_MODEL',
+    fallback: 'BAZILION_VOICE_DESIGN_FALLBACK_MODEL',
+  },
+  'voice-cloning': {
+    model: 'BAZILION_VOICE_CLONING_MODEL',
+    fallback: 'BAZILION_VOICE_CLONING_FALLBACK_MODEL',
+  },
+  svg: { model: 'BAZILION_SVG_MODEL', fallback: 'BAZILION_SVG_FALLBACK_MODEL' },
+  decisions: { model: 'BAZILION_DECISIONS_MODEL', fallback: 'BAZILION_DECISIONS_FALLBACK_MODEL' },
+  moderation: {
+    model: 'BAZILION_MODERATION_MODEL',
+    fallback: 'BAZILION_MODERATION_FALLBACK_MODEL',
+  },
 }
 
 const ROUTES: Record<MediaAbility, readonly { id: string }[]> = {
@@ -41,6 +65,11 @@ const ROUTES: Record<MediaAbility, readonly { id: string }[]> = {
   audio: AUDIO_ROUTES,
   transcription: TRANSCRIPTION_ROUTES,
   speech: SPEECH_ROUTES,
+  'voice-design': VOICE_DESIGN_ROUTES,
+  'voice-cloning': VOICE_CLONING_ROUTES,
+  svg: SVG_ROUTES,
+  decisions: DECISION_ROUTES,
+  moderation: MODERATION_ROUTES,
 }
 
 /** The two models an ability has now; `fallback` is `off` when it is the model itself. */
@@ -124,7 +153,7 @@ export function abilityChoices(raw: unknown): AbilityChoicesPatch {
       else
         throw new DomainError(
           400,
-          `${String(value)} is not a model for ${name}: one of ${ROUTES[ability].map(({ id }) => id).join(', ')}, llama-swap:<model>, or "${NO_MODEL}" for none`,
+          `${String(value)} is not a model for ${name}: one of ${[...ROUTES[ability].map(({ id }) => id), 'llama-swap:<model>'].join(', ')}, or "${NO_MODEL}" for none`,
         )
     }
     patch[ability] = choice

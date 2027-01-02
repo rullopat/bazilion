@@ -1,11 +1,14 @@
-// llama-swap (BAZ-148, BAZ-158): many local models behind one address. Its `GET /v1/models` says
-// what each model reads and makes (`architecture`, `capabilities`), loaded or not, and where
-// multi-gufo wrote its configuration, under `meta.llamaswap.multi_gufo`, each model's kind and
-// routes. Each model goes to the setting for what it makes, never by its name: every stack names
-// its own models, and serves any subset.
+// llama-swap (BAZ-148, BAZ-158, BAZ-167): many local models behind one address. Its
+// `GET /v1/models` says what each model reads and makes (`architecture`, `capabilities`), loaded or
+// not, and where multi-gufo wrote its configuration, under `meta.llamaswap.multi_gufo`, each
+// model's kind and routes and what the kind does not say (`task`, `questions`,
+// `reference_audio`). Each model goes to the settings for what it does, never by its name: every
+// stack names its own models, and serves any subset.
 
 import {
   type CatalogModel,
+  MEDIA_ABILITIES,
+  type MediaAbility,
   MODEL_REASONING_LEVELS,
   type ModelReasoningLevel,
 } from '@bazilion/api-types'
@@ -39,23 +42,31 @@ export function swapServer(env: Env): SwapServer {
   }
 }
 
-/** What a listed model is for: chat, a media setting, memory search, or reranking. */
+/**
+ * What a listed model is: one that chats, makes something, hears or speaks, searches memory,
+ * draws a picture again as SVG, answers questions with a probability, or says whether a text is
+ * safe.
+ */
 export type ModelKind =
-  'chat' | 'images' | 'video' | 'audio' | 'speech' | 'transcription' | 'embeddings' | 'reranking'
+  | 'chat'
+  | 'images'
+  | 'video'
+  | 'audio'
+  | 'speech'
+  | 'transcription'
+  | 'embeddings'
+  | 'reranking'
+  | 'svg'
+  | 'decisions'
+  | 'moderation'
 
-/** The settings media models go under, as Setup names its abilities. */
-export type MediaKind = Extract<
-  ModelKind,
-  'images' | 'video' | 'audio' | 'speech' | 'transcription'
->
+/**
+ * The settings models go under, as Setup names its abilities. A speech model goes under up to
+ * three of them, by how it is told its voice (`offeredFor`).
+ */
+export type MediaKind = MediaAbility
 
-export const MEDIA_KINDS: readonly MediaKind[] = [
-  'images',
-  'video',
-  'audio',
-  'speech',
-  'transcription',
-]
+export const MEDIA_KINDS: readonly MediaKind[] = MEDIA_ABILITIES
 
 export interface SortedModel {
   id: string
@@ -68,6 +79,15 @@ export interface SortedModel {
   also: string[]
   /** A speech model's voices that are voices: what `voice` names without anything more. */
   voices: string[]
+  /** A speech model that speaks in a voice a request describes in words. */
+  designs?: true
+  /**
+   * A speech model that speaks in the voice of a recording a request sends: `required` when it
+   * speaks no other way, `optional` when it also speaks without one.
+   */
+  clones?: 'required' | 'optional'
+  /** The types of question a decision model answers, as its listing names them. */
+  questions?: string[]
   /** A chat model's context window, as the listing states it (loaded or not, from 0.4.1). */
   window?: number
   /** Whether a chat model reads pictures; absent when the listing does not say what it reads. */
@@ -89,11 +109,14 @@ export interface SortedModel {
   description?: string
 }
 
+/** Gufo's speech "voice" that is a voice described in the request's `instructions`. */
+export const DESIGNED_VOICE = 'voice-design'
+
 /**
- * Gufo's speech "voices" that are a way to make a voice: one described in `instructions`, one
- * cloned from a recording. Speech offers named voices only; these come later (issue #256).
+ * Gufo's speech "voices" that are a way to make a voice: one described in words, one cloned from
+ * a recording. Neither is a voice to choose by name: Voice design and Voice cloning take them.
  */
-const MADE_VOICES = new Set(['voice-design', 'voice-clone'])
+const MADE_VOICES = new Set([DESIGNED_VOICE, 'voice-clone'])
 
 /** Whether a speech voice is one by name, which `voice` chooses without anything more. */
 export function isNamedVoice(voice: string): boolean {
@@ -118,7 +141,18 @@ interface ListedEntry {
       targets?: unknown
       /** How a selector chooses one of them at a request. */
       strategy?: unknown
-      multi_gufo?: { modality?: unknown; route?: unknown; also?: unknown; voices?: unknown }
+      multi_gufo?: {
+        modality?: unknown
+        route?: unknown
+        also?: unknown
+        voices?: unknown
+        /** What a model is for when its modality does not say (multi-gufo 0.9.0). */
+        task?: unknown
+        /** The types of question a decision model answers. */
+        questions?: unknown
+        /** A speech model that clones from a request's recording: `required` or `optional`. */
+        reference_audio?: unknown
+      }
     }
   }
 }
@@ -126,14 +160,34 @@ interface ListedEntry {
 const strings = (value: unknown): string[] =>
   Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : []
 
-/** What a listed model is for, from what the listing says it reads and makes. */
+/** What a decision model is, by the task its listing names; nothing says it otherwise. */
+const DECISION_TASKS = new Map<string, ModelKind>([
+  ['questions', 'decisions'],
+  ['moderation', 'moderation'],
+])
+
+/** What a model that writes text is instead of a chat model, by the task its listing names. */
+const TEXT_TASKS = new Map<string, ModelKind>([['picture-to-svg', 'svg']])
+
+/**
+ * What a listed model is for, from what the listing says it reads and makes, and from its `task`
+ * where that alone does not say. A task Bazilion has no use for is none of its kinds: a model
+ * made for one thing is not offered for another.
+ */
 export function modelKind(entry: ListedEntry): ModelKind | undefined {
   const reads = strings(entry.architecture?.input_modalities)
   const makes = strings(entry.architecture?.output_modalities)
   const flags = entry.capabilities ?? {}
-  const modality = entry.meta?.llamaswap?.multi_gufo?.modality
+  const gufo = entry.meta?.llamaswap?.multi_gufo
+  const modality = gufo?.modality
+  const task = typeof gufo?.task === 'string' ? gufo.task : undefined
   if (flags.embeddings === true) return 'embeddings'
   if (flags.reranker === true) return 'reranking'
+  // Every decision model answers at the same route, whatever it answers: only its task tells a
+  // model that takes questions from one that gives a verdict.
+  if (makes.includes('decisions') || flags.decisions === true)
+    return task ? DECISION_TASKS.get(task) : undefined
+  if (task) return makes.includes('text') ? TEXT_TASKS.get(task) : undefined
   if (makes.includes('text')) {
     // A model that reads text and audio and writes text chats: only Gufo's speech recognition,
     // or a model that reads no text, transcribes.
@@ -313,6 +367,9 @@ export function sortListing(body: unknown): SortedModel[] {
     const kind = modelKind(raw)
     const reasoning = kind === 'chat' ? listedReasoning(raw) : undefined
     const window = kind === 'chat' ? (tokens(raw.context_window) ?? tokens(raw.meta?.n_ctx)) : null
+    const voices = strings(gufo?.voices)
+    const clones = gufo?.reference_audio
+    const questions = strings(gufo?.questions)
     return [
       {
         id: raw.id,
@@ -320,7 +377,12 @@ export function sortListing(body: unknown): SortedModel[] {
         aliases: strings(raw.meta?.llamaswap?.aliases),
         ...(typeof gufo?.route === 'string' && gufo.route ? { route: gufo.route } : {}),
         also: strings(gufo?.also),
-        voices: strings(gufo?.voices).filter(isNamedVoice),
+        voices: voices.filter(isNamedVoice),
+        ...(kind === 'speech' && voices.includes(DESIGNED_VOICE) ? { designs: true as const } : {}),
+        ...(kind === 'speech' && (clones === 'required' || clones === 'optional')
+          ? { clones }
+          : {}),
+        ...(kind === 'decisions' && questions.length > 0 ? { questions } : {}),
         ...(window ? { window } : {}),
         ...(kind === 'chat' && Array.isArray(raw.architecture?.input_modalities)
           ? { images: strings(raw.architecture.input_modalities).includes('image') }
@@ -399,26 +461,54 @@ export function answeredByReady(model: SortedModel, ready: ReadonlySet<string>):
   }
 }
 
-/** Whether a model goes under a media setting: a speech model needs a voice to be named. */
+/**
+ * Whether a model goes under a setting. A speech model goes under each way it is told its voice:
+ * Speech when it has one to name, Voice design when it takes a description, Voice cloning when
+ * it takes a recording.
+ */
 export function offeredFor(model: SortedModel, kind: MediaKind): boolean {
-  return model.kind === kind && (kind !== 'speech' || model.voices.length > 0)
+  switch (kind) {
+    case 'speech':
+      return model.kind === 'speech' && model.voices.length > 0
+    case 'voice-design':
+      return model.kind === 'speech' && model.designs === true
+    case 'voice-cloning':
+      return model.kind === 'speech' && model.clones !== undefined
+    default:
+      return model.kind === kind
+  }
 }
 
-/** The setting each kind of model is chosen under, as `llama-swap:<id>`. */
-const SETTING: Partial<Record<ModelKind, string>> = {
+/** The setting each ability's model is chosen under, as `llama-swap:<id>`. */
+const SETTING: Record<MediaKind, string> = {
   images: 'BAZILION_IMAGE_MODEL',
+  svg: 'BAZILION_SVG_MODEL',
   video: 'BAZILION_VIDEO_MODEL',
   audio: 'BAZILION_AUDIO_MODEL',
-  speech: 'BAZILION_SPEECH_MODEL',
   transcription: 'BAZILION_TRANSCRIPTION_MODEL',
+  speech: 'BAZILION_SPEECH_MODEL',
+  'voice-design': 'BAZILION_VOICE_DESIGN_MODEL',
+  'voice-cloning': 'BAZILION_VOICE_CLONING_MODEL',
+  decisions: 'BAZILION_DECISIONS_MODEL',
+  moderation: 'BAZILION_MODERATION_MODEL',
+}
+
+/** The settings of memory search, which take a model by its kind alone. */
+const MEMORY_SETTING: Partial<Record<ModelKind, string>> = {
   embeddings: 'BAZILION_MEMORY_EMBEDDINGS',
   reranking: 'BAZILION_MEMORY_RERANKER',
 }
 
-/** The setting that takes a model: none for a speech model without a named voice. */
-export function settingFor(model: SortedModel): string | undefined {
-  if (!model.kind || (model.kind === 'speech' && !offeredFor(model, 'speech'))) return undefined
-  return SETTING[model.kind]
+/**
+ * The settings that take a model, in the order Setup lists them: none for a speech model that
+ * speaks in no way Bazilion asks for, several for one that speaks in several.
+ */
+export function settingsFor(model: SortedModel): string[] {
+  const memory = model.kind ? MEMORY_SETTING[model.kind] : undefined
+  return [
+    ...MEDIA_KINDS.filter((kind) => offeredFor(model, kind)).map((kind) => SETTING[kind]),
+    ...(memory ? [memory] : []),
+  ]
 }
 
 /**

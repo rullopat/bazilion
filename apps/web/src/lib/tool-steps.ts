@@ -208,13 +208,55 @@ export function describeStep(tool: string, args: Record<string, unknown> | null)
         kind: 'deliver',
       }
     }
-    case 'speak':
+    case 'speak': {
+      // In the voice of a recording, in one it describes, or in one that has a name (BAZ-167).
+      const like = str(args?.like)
+      if (like)
+        return {
+          doing: `reading a text out in the voice of ${baseName(like)}`,
+          verb: 'Read a text out in the voice of',
+          target: like,
+          icon: 'file',
+          kind: 'deliver',
+        }
+      const described = str(args?.describe) !== null
       return {
-        doing: 'reading a text out',
-        verb: 'Read a text out',
+        doing: described ? 'reading a text out in a voice it describes' : 'reading a text out',
+        verb: described ? 'Read a text out in a voice it described' : 'Read a text out',
         target: null,
         icon: 'file',
         kind: 'deliver',
+      }
+    }
+    // What a small model of its own draws, decides or checks for it (BAZ-167).
+    case 'picture_to_svg':
+      return {
+        doing: path ? `drawing ${file} as an SVG` : 'drawing a picture as an SVG',
+        verb: 'Made an SVG of',
+        target: path,
+        icon: 'image',
+        kind: 'deliver',
+      }
+    case 'decide': {
+      const count = Array.isArray(args?.questions) ? args.questions.length : 0
+      const questions = count === 0 ? '' : count === 1 ? ' 1 question' : ` ${count} questions`
+      return {
+        doing: `asking a decision model${questions}`,
+        // A count is no name of a thing: it is part of the sentence, not its target.
+        verb: `Asked a decision model${questions}`,
+        target: null,
+        // Not the icon of a question to the owner: nobody is asked but a model.
+        icon: 'tool',
+        kind: 'other',
+      }
+    }
+    case 'moderate':
+      return {
+        doing: 'checking whether a text is safe',
+        verb: 'Checked whether a text is safe',
+        target: null,
+        icon: 'tool',
+        kind: 'other',
       }
     case 'transcribe':
       return {

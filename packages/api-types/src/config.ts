@@ -270,12 +270,25 @@ export interface ProviderCatalogResponse {
   others?: OtherModel[]
 }
 
-/** A model a server lists for something other than chat, and the setting that takes it. */
+/** A model a server lists for something other than chat, and the settings that take it. */
 export interface OtherModel {
   id: string
-  kind: 'images' | 'video' | 'audio' | 'speech' | 'transcription' | 'embeddings' | 'reranking'
-  /** The setting that takes it, as `<provider>:<id>`; absent when no setting does. */
-  setting?: string
+  kind:
+    | 'images'
+    | 'video'
+    | 'audio'
+    | 'speech'
+    | 'transcription'
+    | 'embeddings'
+    | 'reranking'
+    | 'svg'
+    | 'decisions'
+    | 'moderation'
+  /**
+   * The settings that take it, as `<provider>:<id>`: a speech model goes under Speech, Voice
+   * design and Voice cloning, each when it speaks that way. None when no setting takes it.
+   */
+  settings: string[]
 }
 
 /** `POST /api/config/providers/:id/catalog`: list with field values that are not saved yet. */
@@ -377,14 +390,37 @@ export interface ModelUsers {
 
 /**
  * What Agents can do with a provider's account (BAZ-127): think and write (`chat`), or one of the
- * media abilities, each of which one model does for every Agent.
+ * abilities a model of its own does for every Agent: what they make and hear, and (BAZ-167) a
+ * voice they describe or clone, a picture as SVG, and what a small model decides or checks.
  */
-export type Ability = 'chat' | 'images' | 'video' | 'audio' | 'speech' | 'transcription'
+export type Ability =
+  | 'chat'
+  | 'images'
+  | 'svg'
+  | 'video'
+  | 'audio'
+  | 'transcription'
+  | 'speech'
+  | 'voice-design'
+  | 'voice-cloning'
+  | 'decisions'
+  | 'moderation'
 
 /** An ability other than thinking: each has a model and a fallback, chosen as Chat's are. */
 export type MediaAbility = Exclude<Ability, 'chat'>
 
-export const MEDIA_ABILITIES = ['images', 'video', 'audio', 'transcription', 'speech'] as const
+export const MEDIA_ABILITIES = [
+  'images',
+  'svg',
+  'video',
+  'audio',
+  'transcription',
+  'speech',
+  'voice-design',
+  'voice-cloning',
+  'decisions',
+  'moderation',
+] as const satisfies readonly MediaAbility[]
 
 /**
  * What an Agent template or an Agent chose for a media ability: a `provider:model`, `off` for none,
@@ -532,6 +568,16 @@ export interface ModelsResponse {
   speech: AbilityEntry & { voice: string | null }
   /** What voice notes and audio you send are transcribed with, before the turn. */
   transcription: AbilityEntry
+  /** What Agents speak with in a voice they describe in words (BAZILION_VOICE_DESIGN_MODEL). */
+  'voice-design': AbilityEntry
+  /** What Agents speak with in the voice of a recording (BAZILION_VOICE_CLONING_MODEL). */
+  'voice-cloning': AbilityEntry
+  /** What turns a picture into an SVG drawing (BAZILION_SVG_MODEL). */
+  svg: AbilityEntry
+  /** What answers an Agent's questions with a probability (BAZILION_DECISIONS_MODEL). */
+  decisions: AbilityEntry
+  /** What says whether a text is safe (BAZILION_MODERATION_MODEL). */
+  moderation: AbilityEntry
   /**
    * The model that takes a turn over when a provider refuses a reply (BAZ-128):
    * BAZILION_FALLBACK_MODEL, unless an Agent chose its own.

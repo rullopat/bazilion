@@ -418,6 +418,10 @@ model ([workspace](workspace.md#what-an-agent-is-doing)):
   result. `transcribe` reads a file of the workspace or uploads, up to what the transcription model
   takes, and gives its lines with their times when the model gives them. See [video and
   sound](video-and-sound.md) and [speech](speech.md).
+- `picture_to_svg`, `decide` and `moderate`, and `speak` with a voice described (`describe`) or
+  cloned from a recording (`like`): each while a model of the llama-swap server is chosen for it,
+  asked as its list says (`lib/media/svg.ts`, `decisions.ts`, `speech.ts`). `speak` declares only
+  the ways that have a model. See [more kinds of models](more-kinds-of-models.md).
 - `progress`, `screen`, `theme` and `canvas`: the Agent in the workspace
   (`runtime/tools/workspace.ts`). `progress` is a card of steps that later calls update by its id
   (one Telegram message, edited); `screen` opens a panel tab, a view or one of the Agent's sheets,

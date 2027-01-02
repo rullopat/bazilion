@@ -40,6 +40,8 @@ Start with the [README](../README.md): install, first run and the CLI.
 - [Change review and live tool output](change-review.md)
 - [Results](results.md), [image generation](image-generation.md), [video and sound](video-and-sound.md)
   and [speech](speech.md): voices, Read aloud, dictation and transcripts
+- [More kinds of models](more-kinds-of-models.md): a voice described or cloned, a picture as SVG,
+  decisions and moderation, on a model server of your own
 - [Web research](web-research.md), the [managed browser](browser-research.md) and [MCP](mcp.md)
 - [Telegram](telegram.md) and [Attention notifications](attention-notifications.md)
 

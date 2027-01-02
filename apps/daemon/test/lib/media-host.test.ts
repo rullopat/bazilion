@@ -55,6 +55,7 @@ function options() {
       if (maxBytes !== undefined && bytes.length > maxBytes) throw new Error('too large')
       return bytes
     },
+    readStart: (path: string, bytes: number) => (files[path] ?? Buffer.alloc(0)).subarray(0, bytes),
     fetch: fetcher,
     // No wait between looks at a job, but a turn of the event loop, and a stop ends it.
     pause: (_ms: number, signal?: AbortSignal) =>
@@ -366,7 +367,7 @@ test('a llama-swap model not loaded yet is said under the tool before it is call
   // The tool shows it as the call's live output, then makes the call.
   const shown: string[] = []
   const speak = vi.fn(async () => ({ model: 'speech', files: [] }))
-  await speakTool({ ...host, speak }).invoke(
+  await speakTool({ speech: { ...host, speak } }).invoke(
     { text: 'Hello' },
     { toolCallId: 'call-1', progress: (text) => shown.push(text) },
   )

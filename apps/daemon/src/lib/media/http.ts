@@ -43,8 +43,15 @@ function errorCode(body: unknown): string {
   return [code, type].filter((each) => typeof each === 'string').join(' ')
 }
 
-/** Throw with the status and the provider's reason when `response` is not a success. */
-export async function requireOk(response: Response, what: string): Promise<void> {
+/**
+ * Throw with the status and the provider's reason when `response` is not a success. `failed`
+ * says what kind of error it is: `refusal` unless the caller's model refuses nothing by failing.
+ */
+export async function requireOk(
+  response: Response,
+  what: string,
+  failed: typeof refusal = refusal,
+): Promise<void> {
   if (response.ok) return
   const text = await response.text().catch(() => '')
   let reason = ''
@@ -56,7 +63,7 @@ export async function requireOk(response: Response, what: string): Promise<void>
   } catch {
     reason = text.slice(0, 300)
   }
-  throw refusal(
+  throw failed(
     `${what} answered ${response.status}${reason ? `: ${reason}` : ''}`,
     response.status,
     `${reason} ${code}`,
@@ -64,8 +71,12 @@ export async function requireOk(response: Response, what: string): Promise<void>
 }
 
 /** The JSON body of a successful response. */
-export async function okJson<T>(response: Response, what: string): Promise<T> {
-  await requireOk(response, what)
+export async function okJson<T>(
+  response: Response,
+  what: string,
+  failed: typeof refusal = refusal,
+): Promise<T> {
+  await requireOk(response, what, failed)
   return (await response.json()) as T
 }
 
@@ -158,6 +169,9 @@ export async function madeBytes(
     await options.wait(every, options.signal)
   }
 }
+
+/** How many of a file's first bytes `mediaType` looks at. */
+export const MEDIA_TYPE_BYTES = 12
 
 /** What a media file's first bytes say it is; null when none of these. */
 export function mediaType(bytes: Uint8Array): { mimeType: string; extension: string } | null {

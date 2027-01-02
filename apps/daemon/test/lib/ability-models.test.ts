@@ -45,6 +45,7 @@ function options() {
     signal: new AbortController().signal,
     env: () => config,
     readFile: () => Buffer.alloc(0),
+    readStart: () => Buffer.alloc(0),
     fetch: fetcher,
     pause: () => new Promise<void>((resolve) => setImmediate(resolve)),
   }

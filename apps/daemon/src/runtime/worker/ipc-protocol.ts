@@ -99,13 +99,27 @@ export interface RpcMethods {
   generateVideo: { args: VideoInput; result: MediaOutput }
   generateAudio: { args: AudioInput; result: MediaOutput }
   speak: { args: SpeakInput; result: MediaOutput }
+  speakDescribed: { args: SpeakDescribedInput; result: MediaOutput }
+  speakLike: { args: SpeakLikeInput; result: MediaOutput }
   transcribeFile: { args: TranscribeInput; result: TranscribeOutput }
+  pictureToSvg: { args: SvgInput; result: MediaOutput }
+  decide: { args: DecideInput; result: DecideOutput }
+  moderate: { args: ModerateInput; result: ModerateOutput }
   /** What a media tool says before its call while the chosen model loads (BAZ-148). */
   mediaLoading: { args: { what: LoadingMedia }; result: string | null }
 }
 
 /** The media tools that wait for their model in the turn: each says when it loads first. */
-export type LoadingMedia = 'images' | 'audio' | 'speech' | 'transcription'
+export type LoadingMedia =
+  | 'images'
+  | 'audio'
+  | 'speech'
+  | 'voice-design'
+  | 'voice-cloning'
+  | 'transcription'
+  | 'svg'
+  | 'decisions'
+  | 'moderation'
 
 /** A host whose model may have to be loaded first; null when it need not be, or none can say. */
 interface Loads {
@@ -148,6 +162,69 @@ export interface SpeakInput {
   name?: string
 }
 
+/** `speak` with `describe` (BAZ-167): text said in a voice made from a description. */
+export interface SpeakDescribedInput {
+  toolCallId: string
+  text: string
+  /** Who speaks, and how, in words. */
+  describe: string
+  name?: string
+}
+
+/** `speak` with `like` (BAZ-167): text said in the voice of a recording. */
+export interface SpeakLikeInput {
+  toolCallId: string
+  text: string
+  /** The recording, as a path the Agent sees (workspace or uploads). */
+  like: string
+  /** What is said in it, when the Agent knows. */
+  likeText?: string
+  name?: string
+}
+
+/** `picture_to_svg` (BAZ-167): a picture of the Agent's, as a path it sees. */
+export interface SvgInput {
+  toolCallId: string
+  /** The picture, as the Agent's file tools name it. */
+  path: string
+  name?: string
+}
+
+/** `decide` (BAZ-167): questions about a text, and about pictures when some are given. */
+export interface DecideInput {
+  toolCallId: string
+  about: string
+  questions: Array<{ id: string; type: string; question: string; options?: string[] }>
+  /** Pictures the questions are about too, as paths the Agent sees. */
+  images?: string[]
+}
+
+export interface DecideOutput {
+  model: string
+  /** The model's answers, by question id, as it gives them. */
+  answers: Record<string, unknown>
+  /** Why another model than the chosen one answered. */
+  note?: string
+}
+
+/** `moderate` (BAZ-167): a text, and the message it answers when it is a reply. */
+export interface ModerateInput {
+  toolCallId: string
+  text: string
+  replyTo?: string
+}
+
+export interface ModerateOutput {
+  model: string
+  label: string
+  flagged: boolean
+  categories: string[]
+  scores?: Record<string, number>
+  refusal?: string
+  /** Why another model than the chosen one rated it. */
+  note?: string
+}
+
 /** What a media tool saved; the bytes stay in the daemon's result store. */
 export interface MediaOutput {
   model: string
@@ -187,6 +264,57 @@ export interface SpeechHost extends Loads {
 }
 export interface TranscriptionHost extends Loads {
   transcribe(input: TranscribeInput, signal?: AbortSignal): Promise<TranscribeOutput>
+}
+export interface VoiceDesignHost extends Loads {
+  speak(input: SpeakDescribedInput, signal?: AbortSignal): Promise<MediaOutput>
+}
+export interface VoiceCloningHost extends Loads {
+  speak(input: SpeakLikeInput, signal?: AbortSignal): Promise<MediaOutput>
+}
+export interface SvgHost extends Loads {
+  trace(input: SvgInput, signal?: AbortSignal): Promise<MediaOutput>
+}
+export interface DecisionHost extends Loads {
+  decide(input: DecideInput, signal?: AbortSignal): Promise<DecideOutput>
+}
+export interface ModerationHost extends Loads {
+  moderate(input: ModerateInput, signal?: AbortSignal): Promise<ModerateOutput>
+}
+
+/**
+ * The hosts of the tools a model of its own does, each present only while that model, or its
+ * fallback, is chosen and ready (BAZ-095, BAZ-096, BAZ-167).
+ */
+export interface MediaHosts {
+  videoHost?: VideoHost
+  audioHost?: AudioHost
+  speechHost?: SpeechHost
+  voiceDesignHost?: VoiceDesignHost
+  voiceCloningHost?: VoiceCloningHost
+  transcriptionHost?: TranscriptionHost
+  svgHost?: SvgHost
+  decisionHost?: DecisionHost
+  moderationHost?: ModerationHost
+}
+
+/** Their names, for what passes them on. */
+export const MEDIA_HOSTS = [
+  'videoHost',
+  'audioHost',
+  'speechHost',
+  'voiceDesignHost',
+  'voiceCloningHost',
+  'transcriptionHost',
+  'svgHost',
+  'decisionHost',
+  'moderationHost',
+] as const satisfies readonly (keyof MediaHosts)[]
+
+/** The media hosts among `hosts`, each only when it is there. */
+export function mediaHostsOf(hosts: MediaHosts): MediaHosts {
+  return Object.fromEntries(
+    MEDIA_HOSTS.flatMap((name) => (hosts[name] ? [[name, hosts[name]]] : [])),
+  )
 }
 
 /** How many browsers were connected when `screen` or `theme` was sent. */
@@ -727,7 +855,7 @@ export interface XSearchHost {
  * The daemon hosts that serve one worker. The worker offers a tool only when its host is
  * present: the spawner tells it which ones are (`WorkerInput.hosts`).
  */
-export interface WorkerHosts {
+export interface WorkerHosts extends MediaHosts {
   messagingHost?: MessagingHost
   userMdHost?: UserMdHost
   resultHost?: ResultHost
@@ -754,11 +882,6 @@ export interface WorkerHosts {
   secretHost?: Pick<SecretHost, 'list'>
   helperHost?: HelperHost
   workspaceHost?: WorkspaceHost
-  /** Each present only while its model is chosen and ready (BAZ-095, BAZ-096). */
-  videoHost?: VideoHost
-  audioHost?: AudioHost
-  speechHost?: SpeechHost
-  transcriptionHost?: TranscriptionHost
   /** Present only for `openai-codex`, whose access token expires during long turns. */
   apiKeyRefreshHost?: ApiKeyRefreshHost
 }

@@ -323,13 +323,15 @@ const modelsCmd = defineCommand({
     if (catalog.others?.length) {
       console.log('\n## other models')
       printRows(
-        catalog.others.map((model) => [
-          `  ${model.id}`,
-          OTHER_KIND[model.kind],
-          model.setting
-            ? `bazilion config set ${model.setting} ${p.id}:${model.id}`
-            : '(not used by Bazilion)',
-        ]),
+        // A line for each setting that takes the model: a speech model can go under three.
+        catalog.others.flatMap((model) => {
+          const row = (use: string) => [`  ${model.id}`, OTHER_KIND[model.kind], use]
+          return model.settings.length > 0
+            ? model.settings.map((setting) =>
+                row(`bazilion config set ${setting} ${p.id}:${model.id}`),
+              )
+            : [row('(not used by Bazilion)')]
+        }),
         '',
       )
     }
@@ -344,6 +346,9 @@ const OTHER_KIND: Record<OtherModel['kind'], string> = {
   transcription: 'transcription',
   embeddings: 'memory search by meaning',
   reranking: 'memory search, reranked',
+  svg: 'picture to SVG',
+  decisions: 'decisions',
+  moderation: 'moderation',
 }
 
 async function saveModels(provider: string, list: string): Promise<void> {

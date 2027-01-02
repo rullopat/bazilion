@@ -351,14 +351,26 @@ const RPC_HANDLERS: RpcHandlers = {
   generateVideo: (args, { hosts }) => host(hosts.videoHost, 'video').generate(args),
   generateAudio: (args, ctx) => host(ctx.hosts.audioHost, 'audio').generate(args, ctx.signal),
   speak: (args, ctx) => host(ctx.hosts.speechHost, 'speech').speak(args, ctx.signal),
+  speakDescribed: (args, ctx) =>
+    host(ctx.hosts.voiceDesignHost, 'voice design').speak(args, ctx.signal),
+  speakLike: (args, ctx) =>
+    host(ctx.hosts.voiceCloningHost, 'voice cloning').speak(args, ctx.signal),
   transcribeFile: (args, ctx) =>
     host(ctx.hosts.transcriptionHost, 'transcription').transcribe(args, ctx.signal),
+  pictureToSvg: (args, ctx) => host(ctx.hosts.svgHost, 'picture to SVG').trace(args, ctx.signal),
+  decide: (args, ctx) => host(ctx.hosts.decisionHost, 'decision').decide(args, ctx.signal),
+  moderate: (args, ctx) => host(ctx.hosts.moderationHost, 'moderation').moderate(args, ctx.signal),
   mediaLoading: async ({ what }, ctx) => {
     const loads = {
       images: ctx.hosts.imageGenerationHost,
       audio: ctx.hosts.audioHost,
       speech: ctx.hosts.speechHost,
+      'voice-design': ctx.hosts.voiceDesignHost,
+      'voice-cloning': ctx.hosts.voiceCloningHost,
       transcription: ctx.hosts.transcriptionHost,
+      svg: ctx.hosts.svgHost,
+      decisions: ctx.hosts.decisionHost,
+      moderation: ctx.hosts.moderationHost,
     }[what]
     return (await loads?.loading?.(ctx.signal)) ?? null
   },

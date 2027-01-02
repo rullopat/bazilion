@@ -23,7 +23,7 @@ import { hasCredentials, loadAccessToken } from '../runtime/auth/openai-codex.ts
 import { spawnWorkerTurn } from '../runtime/index.ts'
 import type { QuietMail } from '../runtime/pi/message-notes.ts'
 import { rememberLocalModelWindow } from '../runtime/providers/pi-runtime.ts'
-import { readFromRoots } from '../runtime/safe-files.ts'
+import { readFromRoots, startFromRoots } from '../runtime/safe-files.ts'
 import { loadPromptSkills } from '../runtime/session/prompt.ts'
 import { ContainerPaths } from '../runtime/shell/container-paths.ts'
 import {
@@ -613,25 +613,31 @@ function turnHosts(
       })),
     })
   }
-  // A path the Agent names, read as its file tools would: container paths in Docker. A picture up
-  // to what the image models take; a recording to transcribe up to what its model takes, or whole
-  // when its model states no limit (`undefined`, which a default would have turned into a picture's).
-  const readAgentFile = (path: string, maxBytes: number | undefined): Buffer => {
-    if (!turn.docker) {
-      // The workspace and the Agent's uploads only, links resolved, as deliver_file reads.
-      return readFromRoots(
-        path,
-        [agent.team.path, join(agent.agent.dir, 'uploads')],
-        agent.team.path,
-        maxBytes,
-      )
-    }
+  // Where a path the Agent names is read, as its file tools would: on the host its workspace and
+  // its uploads only, links resolved, as deliver_file reads; in Docker the container's paths.
+  const hostRoots = [agent.team.path, join(agent.agent.dir, 'uploads')]
+  const containerFiles = () => {
     const current = sandbox()
-    const files = new ContainerPaths([
+    return new ContainerPaths([
       { target: CONTAINER_WORKSPACE, source: current.workspace, writable: true },
       ...current.readOnlyMounts.map((mount) => ({ ...mount, writable: false })),
     ])
-    return files.readFile(posix.resolve(containerWorkdir(turn.docker.cwd), path))
+  }
+  // A picture up to what the image models take; a recording to transcribe up to what its model
+  // takes, or whole when its model states no limit (`undefined`, which a default would have
+  // turned into a picture's). A larger file is refused, on the host and in Docker alike.
+  const readAgentFile = (path: string, maxBytes: number | undefined): Buffer => {
+    if (!turn.docker) return readFromRoots(path, hostRoots, agent.team.path, maxBytes)
+    return containerFiles().readFile(
+      posix.resolve(containerWorkdir(turn.docker.cwd), path),
+      maxBytes,
+    )
+  }
+  // Its first bytes alone, which say what kind of file it is: a tool that takes one kind looks
+  // at them before the rest of a file of any size is read.
+  const readAgentFileStart = (path: string, bytes: number): Buffer => {
+    if (!turn.docker) return startFromRoots(path, hostRoots, agent.team.path, bytes)
+    return containerFiles().readStart(posix.resolve(containerWorkdir(turn.docker.cwd), path), bytes)
   }
   const codexConnected = hasCredentials(db, authToken)
   const search = searchBackends(env, agent.model, codexConnected)
@@ -782,6 +788,7 @@ function turnHosts(
       signal,
       env: secretsEnv,
       readFile: readAgentFile,
+      readStart: readAgentFileStart,
       ...callModel,
     }),
     // Its schedules: what it adds runs in this conversation, in any kind of turn.

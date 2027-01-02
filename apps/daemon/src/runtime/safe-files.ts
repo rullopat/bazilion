@@ -97,6 +97,27 @@ export function readContainedFile(path: string, realRoot: string, maxBytes: numb
   }
 }
 
+/**
+ * The first `bytes` of a regular file whose real path stays inside `realRoot`, fewer when it is
+ * shorter, opened as `openContainedFile` does: what says which kind of file it is, without the
+ * rest of it in memory.
+ */
+export function readContainedStart(path: string, realRoot: string, bytes: number): Buffer {
+  const { fd } = openContainedFile(path, realRoot)
+  try {
+    const buffer = Buffer.alloc(bytes)
+    let length = 0
+    while (length < bytes) {
+      const count = readSync(fd, buffer, length, bytes - length, null)
+      if (count === 0) break
+      length += count
+    }
+    return buffer.subarray(0, length)
+  } finally {
+    closeSync(fd)
+  }
+}
+
 /** How much of a file is held in memory at a time while it is copied. */
 const COPY_CHUNK = 1024 * 1024
 /** One piece of an open file, read without holding the process up. */
@@ -278,6 +299,28 @@ export function readFromRoots(
     }
     if (isContained(root, wanted) || isContained(real, wanted)) {
       return readContainedFile(wanted, real, maxBytes ?? statSync(wanted).size)
+    }
+  }
+  throw new Error(`${path} is not in your workspace or uploads`)
+}
+
+/** The same file's first `bytes` alone (`readContainedStart`), for what only asks its kind. */
+export function startFromRoots(
+  path: string,
+  roots: readonly string[],
+  cwd: string,
+  bytes: number,
+): Buffer {
+  const wanted = resolve(cwd, expandTilde(path))
+  for (const root of roots) {
+    let real: string
+    try {
+      real = realpathSync(root)
+    } catch {
+      continue
+    }
+    if (isContained(root, wanted) || isContained(real, wanted)) {
+      return readContainedStart(wanted, real, bytes)
     }
   }
   throw new Error(`${path} is not in your workspace or uploads`)

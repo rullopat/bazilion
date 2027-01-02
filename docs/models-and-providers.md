@@ -181,7 +181,9 @@ behind it, and a choice of its own for any Agent template or Agent.
 | One Agent | the same page, or **Pictures, sound and speech** in its Agent tab | `bazilion agent edit mira --ability images=… --ability-fallback images=…` |
 
 The abilities are `images`, `video`, `audio`, `transcription` and `speech`; the settings are
-`BAZILION_<IMAGE|VIDEO|AUDIO|TRANSCRIPTION|SPEECH>_MODEL` and `…_FALLBACK_MODEL`.
+`BAZILION_<IMAGE|VIDEO|AUDIO|TRANSCRIPTION|SPEECH>_MODEL` and `…_FALLBACK_MODEL`. Five more are
+done only by models of a llama-swap server of your own (`voice-design`, `voice-cloning`, `svg`,
+`decisions`, `moderation`): see [more kinds of models](more-kinds-of-models.md).
 
 - An Agent follows its template, and a template follows Setup, each for the model and for the
   fallback apart, until you choose. **None** (`off`) is a choice too: that Agent does not have the
@@ -217,7 +219,11 @@ Bazilion goes by that, never by a model's name:
   and a new connection starts with `chat`.
 - **Images, Video, Music and sound, Speech, Transcription** each offer the models it lists for that
   ability, as `llama-swap:<model>`, asked when the page opens. A speech model is offered when
-  it names its voices; one that makes a voice from words or a recording is not used yet.
+  it names its voices.
+- **Voice design, Voice cloning, Picture to SVG, Decisions, Moderation** are
+  [abilities only its models do](more-kinds-of-models.md): a speech model that takes a description
+  of the voice or a recording of it, a model that writes a picture as SVG, and its decision models
+  by what the list says each is for. Their lines show once it lists a model for them.
 - **Memory search** can run on its embedding model and its reranker (`llama-swap:embed`,
   `llama-swap:rerank`): its page has them in its menus, under both of their names, and the
   server adds the embedding model's own words for a question and for a note.
@@ -239,8 +245,9 @@ conversation you expect to be very long; the plain one is compacted near its win
 other. A turn reads the window from the listing, so it knows it before the model is loaded.
 
 Its page, after **Refresh**, and `bazilion provider models llama-swap` say where each
-of its other models is chosen, and which ones Bazilion does not use (a speech model without
-named voices). Its safety checks and frame upscalers are not listed.
+of its other models is chosen (a speech model under every way it speaks), and which ones Bazilion
+does not use. A decision model whose list does not say what it is for, and its frame upscalers,
+are not listed.
 
 ```sh
 bazilion provider connect llama-swap

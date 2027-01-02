@@ -18,7 +18,7 @@ import { ReasoningField } from '../ReasoningField'
 import {
   type Abilities,
   type AbilityDrafts,
-  AbilityRows,
+  AbilityGroups,
   abilityChanges,
   abilityDrafts,
 } from '../setup/AbilityRows'
@@ -274,20 +274,23 @@ export function agentDraftSections({
             disabled={busy}
             onChange={(reasoning) => set({ reasoning })}
           />
-          <FieldGroup label="Pictures, sound and speech" className="sm:col-span-2">
-            <AbilityRows
-              abilities={abilities}
-              value={draft.abilities}
-              whose="its Agents"
-              disabled={busy}
-              onChange={(ability, value) =>
-                onChange((current) => ({
-                  ...current,
-                  abilities: { ...current.abilities, [ability]: value },
-                }))
-              }
-            />
-          </FieldGroup>
+          <AbilityGroups
+            abilities={abilities}
+            value={draft.abilities}
+            whose="its Agents"
+            disabled={busy}
+            onChange={(ability, value) =>
+              onChange((current) => ({
+                ...current,
+                abilities: { ...current.abilities, [ability]: value },
+              }))
+            }
+            group={(title, rows) => (
+              <FieldGroup label={title} className="sm:col-span-2">
+                {rows}
+              </FieldGroup>
+            )}
+          />
         </div>
       ),
     },

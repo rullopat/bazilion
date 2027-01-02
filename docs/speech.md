@@ -32,6 +32,8 @@ bazilion speech say "Good morning" --output hello.mp3
 
 - **`speak`:** the Agent reads text out in the chosen voice, or one it names. The audio is saved
   as a result, played in the chat, and sent to a bound Agent's Telegram topic as a voice note.
+  With a model of your own server it also speaks in a voice it describes in words, or in the
+  voice of a recording you give it: [voice design and voice cloning](more-kinds-of-models.md).
 - **Read aloud:** the speaker button under an Agent message plays it, with that Agent's model. Only
   its prose is read: code blocks and tables are left out, links and emphasis read as their words.
   The audio is made when you press it and is not saved; one message plays at a time.

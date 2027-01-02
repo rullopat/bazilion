@@ -6,7 +6,7 @@ import { type ImageRoute, imageRoute } from '../core/image-generation-config.ts'
 import { LLAMA_SWAP } from '../core/llama-swap.ts'
 import type { Paths } from '../core/paths.ts'
 import * as results from '../core/repos/results.ts'
-import { MAX_PICTURE_BYTES, pictureType } from '../runtime/tools/pictures.ts'
+import { pictureType } from '../runtime/tools/pictures.ts'
 import type {
   ImageGenerationHost,
   ImageGenerationInput,
@@ -25,6 +25,7 @@ import {
   routePair,
 } from './media/fallback.ts'
 import { requireOk } from './media/http.ts'
+import { modelPicture } from './media/pictures.ts'
 import {
   assertOk,
   CODEX_RESPONSES_URL,
@@ -353,12 +354,8 @@ export function createImageGenerationHost(opts: ImageHostOptions): ImageGenerati
 function readReference(opts: ImageHostOptions, path: string): Reference {
   if (typeof path !== 'string' || !path) throw new Error('A reference is a path to a picture')
   if (!opts.readReference) throw new Error('This turn cannot read reference pictures')
-  const bytes = opts.readReference(path)
-  if (bytes.length > MAX_PICTURE_BYTES) throw new Error(`${path} is larger than 25 MiB`)
-  const type = pictureType(bytes)
-  // The image models take these three; a GIF is not one of them.
-  if (!type || type.mimeType === 'image/gif')
-    throw new Error(`${path} is not a PNG, JPEG or WebP picture`)
+  const read = opts.readReference
+  const { bytes, type } = modelPicture(path, () => read(path))
   return { bytes, mimeType: type.mimeType, name: `reference.${type.extension}` }
 }
 

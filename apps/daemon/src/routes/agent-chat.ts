@@ -444,10 +444,17 @@ agentChatRouter.get('/:id/chat/context', (c) =>
         : {}),
       ...(xSearchReady(env) ? { xSearchHost: { search: reportOnly } } : {}),
       ...(ready('images') ? { imageGenerationHost: { generate: reportOnly } } : {}),
-      ...(ready('video') ? { videoHost: { generate: reportOnly } } : {}),
-      ...(ready('audio') ? { audioHost: { generate: reportOnly } } : {}),
-      ...(ready('speech') ? { speechHost: { speak: reportOnly } } : {}),
-      ...(ready('transcription') ? { transcriptionHost: { transcribe: reportOnly } } : {}),
+      mediaHosts: {
+        ...(ready('video') ? { videoHost: { generate: reportOnly } } : {}),
+        ...(ready('audio') ? { audioHost: { generate: reportOnly } } : {}),
+        ...(ready('speech') ? { speechHost: { speak: reportOnly } } : {}),
+        ...(ready('voice-design') ? { voiceDesignHost: { speak: reportOnly } } : {}),
+        ...(ready('voice-cloning') ? { voiceCloningHost: { speak: reportOnly } } : {}),
+        ...(ready('transcription') ? { transcriptionHost: { transcribe: reportOnly } } : {}),
+        ...(ready('svg') ? { svgHost: { trace: reportOnly } } : {}),
+        ...(ready('decisions') ? { decisionHost: { decide: reportOnly } } : {}),
+        ...(ready('moderation') ? { moderationHost: { moderate: reportOnly } } : {}),
+      },
     }
     const turn = describeTurn(options, conversation.getBranch())
     const sectionChars = (sectionId: PromptSection['id']) =>

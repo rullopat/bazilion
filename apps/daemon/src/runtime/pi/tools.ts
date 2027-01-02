@@ -37,23 +37,20 @@ import { type WebFetchSecret, webFetchTool, webSearchTool } from '../tools/web.t
 import { workspaceTools } from '../tools/workspace.ts'
 import { xSearchTool } from '../tools/x-search.ts'
 import type {
-  AudioHost,
   BrowserHost,
   HelperHost,
   ImageGenerationHost,
   InjectedMcpTool,
   JobHost,
   McpHost,
+  MediaHosts,
   MessagingHost,
   ResultContent,
   ScheduleHost,
   SecretHost,
   SkillHost,
-  SpeechHost,
   TeamHost,
-  TranscriptionHost,
   UserMdHost,
-  VideoHost,
   WebSearchHost,
   WorkspaceHost,
   XSearchHost,
@@ -148,11 +145,11 @@ export interface BazilionCustomToolsOpts {
   helperHost?: HelperHost
   /** screen and theme; progress always, canvas with the file sink. */
   workspaceHost?: WorkspaceHost
-  /** video_generate, audio_generate, speak and transcribe, each while its model is ready. */
-  videoHost?: VideoHost
-  audioHost?: AudioHost
-  speechHost?: SpeechHost
-  transcriptionHost?: TranscriptionHost
+  /**
+   * video_generate, audio_generate, speak, transcribe, picture_to_svg, decide and moderate, each
+   * while its model is ready.
+   */
+  mediaHosts?: MediaHosts
   /** Merged env (process.env + secrets). */
   env?: NodeJS.ProcessEnv
   /** Commands run in Docker: paths the Agent is told are the container's. */
@@ -205,12 +202,7 @@ export function createBazilionCustomTools(opts: BazilionCustomToolsOpts): ToolDe
   if (opts.secretHost) handlers.push(...secretTools(opts.secretHost))
   if (opts.helperHost) handlers.push(...helperTools(opts.helperHost))
   handlers.push(
-    ...mediaTools({
-      ...(opts.videoHost ? { videoHost: opts.videoHost } : {}),
-      ...(opts.audioHost ? { audioHost: opts.audioHost } : {}),
-      ...(opts.speechHost ? { speechHost: opts.speechHost } : {}),
-      ...(opts.transcriptionHost ? { transcriptionHost: opts.transcriptionHost } : {}),
-    }),
+    ...mediaTools(opts.mediaHosts ?? {}),
     ...workspaceTools({
       ...(opts.workspaceHost ? { host: opts.workspaceHost } : {}),
       ...(opts.fileSink ? { fileSink: opts.fileSink } : {}),

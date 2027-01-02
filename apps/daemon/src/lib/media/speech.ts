@@ -1,15 +1,19 @@
 // Speech (BAZ-096): text read out in a voice of the chosen model, for `speak`, Read aloud in the web
 // chat, and voice replies on Telegram. The voices are the provider's own list where it has one.
-// Endpoints and fields as each provider documented them on 2026-11-27.
+// Endpoints and fields as each provider documented them on 2026-11-27. A voice described in words
+// and one cloned from a recording (BAZ-167) are asked of a llama-swap server's models alone, with
+// the fields Gufo's speech route takes (its guide of 2027-01-01, tried that day).
 
 import type { SpeechVoice } from '@bazilion/api-types'
-import { isNamedVoice } from '../../core/llama-swap.ts'
-import type { ChosenRoute, SpeechRouteDef } from '../../core/media-routes.ts'
+import { DESIGNED_VOICE, isNamedVoice } from '../../core/llama-swap.ts'
+import type { ChosenRoute, MediaRouteDef, SpeechRouteDef } from '../../core/media-routes.ts'
 import { routeOf, swapFetch, swapModel } from '../llama-swap.ts'
 import { refusal } from './fallback.ts'
 import { type Fetch, mediaType, okBytes, okJson, wavFromPcm } from './http.ts'
 
 type Ready = Extract<ChosenRoute<SpeechRouteDef>, { ready: true }>
+/** A model chosen for a voice that is described or cloned: one of a llama-swap server's. */
+type ReadyMade = Extract<ChosenRoute<MediaRouteDef>, { ready: true }>
 
 export interface Spoken {
   bytes: Buffer
@@ -162,9 +166,11 @@ export async function listVoices(
 }
 
 /**
- * A llama-swap speech model's voices: its server's own list (`GET /v1/audio/voices?model=`, which
- * loads nothing), else the ones its listing names. Only named voices: a voice described in words
- * or cloned from a recording is not offered here.
+ * A llama-swap speech model's voices: its server's own list (`GET /v1/audio/voices?model=`), else
+ * the ones its listing names. That list loads nothing for a model whose listing states its
+ * voices, which are the models Setup offers for Speech; for one set from a terminal whose listing
+ * states none, a server may load the model to say them. Only named voices: one described in
+ * words or cloned from a recording is another setting's.
  */
 async function swapVoices(chosen: Ready, options: SpeechOptions): Promise<SpeechVoice[]> {
   const { server } = chosen
@@ -228,6 +234,98 @@ function asSpeech(bytes: Buffer, model: string): Spoken {
   return { bytes, ...type }
 }
 
+/**
+ * What a llama-swap speech model says for `body`, asked at the route its listing names, as WAV.
+ * `way` is the setting the model was chosen under: one the server no longer lists for it is said
+ * before anything is asked of it, and the fallback can step in.
+ */
+async function swapSpeech(
+  chosen: ReadyMade,
+  way: 'speech' | 'voice-design' | 'voice-cloning',
+  body: Record<string, unknown>,
+  options: SpeechOptions,
+): Promise<Spoken> {
+  const { server } = chosen
+  if (!server) throw new Error(`${chosen.route.model} is not a model of a llama-swap server`)
+  const ask = options.fetch ?? swapFetch
+  const listed = await swapModel(server, chosen.modelId, way, {
+    fetch: ask,
+    ...withSignal(options.signal),
+  })
+  return asSpeech(
+    await okBytes(
+      await ask(routeOf(server, listed.route ?? '/v1/audio/speech'), {
+        method: 'POST',
+        headers: { ...server.headers, 'content-type': 'application/json' },
+        body: JSON.stringify({ model: listed.id, ...body, response_format: 'wav' }),
+        ...withSignal(options.signal),
+      }),
+      `llama-swap's ${listed.id}`,
+    ),
+    chosen.route.model,
+  )
+}
+
+function said(text: string): string {
+  const words = text.trim()
+  if (!words) throw new Error('There is nothing to say')
+  return words
+}
+
+/** `text` said in a voice the model makes from `description`: who speaks, and how. */
+export async function speakDescribed(
+  chosen: ReadyMade,
+  text: string,
+  description: string,
+  options: SpeechOptions = {},
+): Promise<Spoken> {
+  const voice = description.trim()
+  if (!voice) throw new Error('The voice needs a description')
+  return swapSpeech(
+    chosen,
+    'voice-design',
+    { input: said(text), voice: DESIGNED_VOICE, instructions: voice },
+    options,
+  )
+}
+
+/** A recording of a voice, and what is said in it when that is known. */
+export interface VoiceRecording {
+  /** A WAV file: the only form the servers take a recording in. */
+  wav: Buffer
+  /** Its words: with them the voice is matched more closely. */
+  words?: string
+}
+
+/**
+ * `text` said in the voice of a recording. Without the recording's words the model is asked to
+ * go by the speaker's voice alone, which not every model does: its refusal says so.
+ */
+export async function speakLike(
+  chosen: ReadyMade,
+  text: string,
+  recording: VoiceRecording,
+  options: SpeechOptions = {},
+): Promise<Spoken> {
+  const words = recording.words?.trim()
+  return swapSpeech(
+    chosen,
+    'voice-cloning',
+    {
+      input: said(text),
+      // The servers take this address form and no other; the model's own voice stays unnamed.
+      reference_audio: `data:audio/wav;base64,${recording.wav.toString('base64')}`,
+      ...(words ? { reference_text: words } : { voice_clone_mode: 'speaker_embedding_only' }),
+    },
+    options,
+  )
+}
+
+/** Whether a file's first bytes say it is a WAV recording. */
+export function isWav(bytes: Uint8Array): boolean {
+  return mediaType(bytes)?.mimeType === 'audio/wav'
+}
+
 /** `text` read out in `voice` (the model's first voice when none is given). */
 export async function synthesize(
   chosen: Ready,
@@ -237,37 +335,12 @@ export async function synthesize(
 ): Promise<Spoken> {
   const fetchImpl = options.fetch ?? fetch
   const model = chosen.route.model
-  const words = text.trim()
-  if (!words) throw new Error('There is nothing to say')
+  const words = said(text)
   const named = voice?.trim() || (await listVoices(chosen, options))[0]?.id
   if (!named) throw new Error(`${model} lists no voice`)
   switch (chosen.route.provider) {
-    case 'llama-swap': {
-      const { server } = chosen
-      if (!server) throw new Error('llama-swap has no address')
-      const ask = options.fetch ?? swapFetch
-      const listed = await swapModel(server, chosen.modelId, 'speech', {
-        fetch: ask,
-        ...withSignal(options.signal),
-      })
-      return asSpeech(
-        await okBytes(
-          await ask(routeOf(server, listed.route ?? '/v1/audio/speech'), {
-            method: 'POST',
-            headers: { ...server.headers, 'content-type': 'application/json' },
-            body: JSON.stringify({
-              model: listed.id,
-              input: words,
-              voice: named,
-              response_format: 'wav',
-            }),
-            ...withSignal(options.signal),
-          }),
-          `llama-swap's ${listed.id}`,
-        ),
-        model,
-      )
-    }
+    case 'llama-swap':
+      return swapSpeech(chosen, 'speech', { input: words, voice: named }, options)
     case 'elevenlabs':
       return asSpeech(
         await okBytes(

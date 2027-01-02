@@ -22,6 +22,15 @@ vi.mock('../../src/lib/ctx.ts', () => ({
   getCtx: () => ({ db: env.db, paths: env.paths, authToken: 'test-only' }),
 }))
 
+/** The kinds only a model server of the owner's own has (BAZ-167), with their settings. */
+const NEW_KINDS = {
+  'voice-design': 'BAZILION_VOICE_DESIGN_MODEL',
+  'voice-cloning': 'BAZILION_VOICE_CLONING_MODEL',
+  svg: 'BAZILION_SVG_MODEL',
+  decisions: 'BAZILION_DECISIONS_MODEL',
+  moderation: 'BAZILION_MODERATION_MODEL',
+} as const
+
 const SETTINGS = [
   'LLAMA_SWAP_URL',
   'LLAMA_SWAP_API_KEY',
@@ -37,6 +46,10 @@ const SETTINGS = [
   'BAZILION_MEMORY_RERANKER',
   'BAZILION_MEMORY_EMBEDDINGS_FALLBACK',
   'BAZILION_MEMORY_RERANKER_FALLBACK',
+  ...Object.values(NEW_KINDS).flatMap((setting) => [
+    setting,
+    setting.replace('_MODEL', '_FALLBACK_MODEL'),
+  ]),
 ]
 
 beforeEach(async () => {
@@ -92,24 +105,37 @@ test('its chat models are the ones that chat, each with its other names, startin
     { id: 'qwen4-35b-1m', ...whole, suggested: false },
     { id: 'chat-1m', aliasOf: 'qwen4-35b-1m', ...whole, suggested: false },
   ])
+  // Each with the settings that take it: a speech model goes where its way of speaking is
+  // asked for (BAZ-167).
   expect(catalog.others).toEqual([
-    { id: 'qwen-image-2.1-turbo', kind: 'images', setting: 'BAZILION_IMAGE_MODEL' },
-    { id: 'qwen3-tts-customvoice', kind: 'speech', setting: 'BAZILION_SPEECH_MODEL' },
-    { id: 'qwen3-tts-voicedesign', kind: 'speech' },
-    { id: 'qwen3-asr', kind: 'transcription', setting: 'BAZILION_TRANSCRIPTION_MODEL' },
-    { id: 'minimax-h3', kind: 'video', setting: 'BAZILION_VIDEO_MODEL' },
-    { id: 'yue2-3b', kind: 'audio', setting: 'BAZILION_AUDIO_MODEL' },
-    { id: 'embeddinggemma-2', kind: 'embeddings', setting: 'BAZILION_MEMORY_EMBEDDINGS' },
-    { id: 'qwen3-reranker-0.6b', kind: 'reranking', setting: 'BAZILION_MEMORY_RERANKER' },
+    { id: 'qwen-image-2.1-turbo', kind: 'images', settings: ['BAZILION_IMAGE_MODEL'] },
+    { id: 'qwen3-tts-customvoice', kind: 'speech', settings: ['BAZILION_SPEECH_MODEL'] },
+    { id: 'qwen3-tts-voicedesign', kind: 'speech', settings: ['BAZILION_VOICE_DESIGN_MODEL'] },
+    { id: 'qwen3-tts-base', kind: 'speech', settings: ['BAZILION_VOICE_CLONING_MODEL'] },
+    { id: 'qwen3-asr', kind: 'transcription', settings: ['BAZILION_TRANSCRIPTION_MODEL'] },
+    { id: 'minimax-h3', kind: 'video', settings: ['BAZILION_VIDEO_MODEL'] },
+    { id: 'yue2-3b', kind: 'audio', settings: ['BAZILION_AUDIO_MODEL'] },
+    { id: 'embeddinggemma-2', kind: 'embeddings', settings: ['BAZILION_MEMORY_EMBEDDINGS'] },
+    { id: 'qwen3-reranker-0.6b', kind: 'reranking', settings: ['BAZILION_MEMORY_RERANKER'] },
+    { id: 'qwen3guard-gen-4b', kind: 'moderation', settings: ['BAZILION_MODERATION_MODEL'] },
+    { id: 'pplx-decider-flash-v1.3', kind: 'decisions', settings: ['BAZILION_DECISIONS_MODEL'] },
+    { id: 'unlimited-svg', kind: 'svg', settings: ['BAZILION_SVG_MODEL'] },
   ])
+  // The picture-to-SVG model is listed as a chat model is, and is none.
+  expect(catalog.models.map((model) => model.id)).not.toContain('unlimited-svg')
   const { providers } = await get<ProviderConfigResponse>('/providers')
   expect(providers.find((entry) => entry.id === 'llama-swap')?.gives).toEqual([
     'chat',
     'images',
+    'svg',
     'video',
     'audio',
     'speech',
+    'voice-design',
+    'voice-cloning',
     'transcription',
+    'decisions',
+    'moderation',
   ])
 })
 
@@ -324,6 +350,75 @@ test('connected, its models are offered under the setting for what they make', a
   expect(offered(away.images.routes)).toEqual(['llama-swap:sketch'])
   expect(away.images.routes.at(-1)?.billing).toMatch(/^llama-swap does not answer: /)
   swap = await startSwap()
+})
+
+test('what only a server of one’s own does is offered from its listing, and goes with it (BAZ-167)', async () => {
+  const kinds = Object.keys(NEW_KINDS) as (keyof typeof NEW_KINDS)[]
+  // No hosted account gives any of them: before a server is connected there is nothing to list.
+  const before = await get<ModelsResponse>('/models')
+  for (const kind of kinds)
+    expect(before[kind]).toEqual({ selected: 'off', fallback: 'off', routes: [], chosenBy: [] })
+  await connect()
+  const models = await get<ModelsResponse>('/models')
+  // Each model by its own name, then the other names the server gives it.
+  expect(
+    Object.fromEntries(kinds.map((kind) => [kind, models[kind].routes.map(({ id }) => id)])),
+  ).toEqual({
+    'voice-design': ['llama-swap:qwen3-tts-voicedesign', 'llama-swap:speech-design'],
+    'voice-cloning': ['llama-swap:qwen3-tts-base', 'llama-swap:speech-clone'],
+    svg: ['llama-swap:unlimited-svg', 'llama-swap:svg'],
+    decisions: ['llama-swap:pplx-decider-flash-v1.3', 'llama-swap:decide'],
+    moderation: ['llama-swap:qwen3guard-gen-4b', 'llama-swap:guard'],
+  })
+  // Speech keeps the models with a voice to name, and the chat models are the ones that chat.
+  expect(models.speech.routes.map(({ model }) => model)).not.toContain('qwen3-tts-base')
+  for (const [kind, setting] of Object.entries(NEW_KINDS)) {
+    const [model, alias] = models[kind as keyof typeof NEW_KINDS].routes
+    expect((await setField(setting, alias?.id ?? '')).status).toBe(200)
+    const fallback = setting.replace('_MODEL', '_FALLBACK_MODEL')
+    expect((await setField(fallback, model?.id ?? '')).status).toBe(200)
+  }
+  const chosen = await get<ModelsResponse>('/models')
+  expect(chosen.svg).toMatchObject({
+    selected: 'llama-swap:svg',
+    fallback: 'llama-swap:unlimited-svg',
+  })
+  // Another provider's model is refused, with what the setting takes.
+  const refused = await setField('BAZILION_SVG_MODEL', 'openai:gpt-image-2')
+  expect(refused.status).toBe(400)
+  expect(((await refused.json()) as { error: string }).error).toMatch(
+    /off, or llama-swap:<model> for a model it lists$/,
+  )
+  // A speech model that only has named voices is said not to be one that clones.
+  expect((await setField('BAZILION_VOICE_CLONING_MODEL', 'llama-swap:speech')).status).toBe(200)
+  expect((await get<ModelsResponse>('/models'))['voice-cloning'].routes.at(-1)).toMatchObject({
+    id: 'llama-swap:speech',
+    billing: 'llama-swap lists it, but not for this',
+  })
+  // `bazilion config list` has them, each with its fallback.
+  const { functions } = await get<ToolsResponse>('/tools')
+  expect(
+    functions
+      .filter((card) => card.fields.some((entry) => entry.envVar === NEW_KINDS.decisions))
+      .map((card) => [card.displayName, card.fields.map((entry) => [entry.envVar, entry.value])]),
+  ).toEqual([
+    [
+      'Decisions',
+      [
+        ['BAZILION_DECISIONS_MODEL', 'llama-swap:decide'],
+        ['BAZILION_DECISIONS_FALLBACK_MODEL', 'llama-swap:pplx-decider-flash-v1.3'],
+      ],
+    ],
+  ])
+  // The server gone, nothing is chosen from it any more.
+  expect((await configRouter.request('/providers/llama-swap', { method: 'DELETE' })).status).toBe(
+    200,
+  )
+  const config = openConfig(env.db).getAll()
+  for (const setting of Object.values(NEW_KINDS)) {
+    expect(config[setting] ?? '').toBe('')
+    expect(config[setting.replace('_MODEL', '_FALLBACK_MODEL')] ?? '').toBe('')
+  }
 })
 
 test('the media settings take a model llama-swap lists, and lose it when llama-swap goes', async () => {

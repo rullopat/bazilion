@@ -69,16 +69,87 @@ export const MEDIA: Record<MediaAbility, MediaInfo> = {
     description:
       'What Agents speak with: the speak tool, Read aloud in the chat, and voice replies when you send a voice note on Telegram.',
   },
+  'voice-design': {
+    name: 'Voice design',
+    field: 'BAZILION_VOICE_DESIGN_MODEL',
+    fallbackField: 'BAZILION_VOICE_DESIGN_FALLBACK_MODEL',
+    offText: 'Agents speak only in voices that have a name.',
+    description:
+      'What Agents speak with in a voice they describe in words: who speaks, and how. The speak tool takes the description.',
+  },
+  'voice-cloning': {
+    name: 'Voice cloning',
+    field: 'BAZILION_VOICE_CLONING_MODEL',
+    fallbackField: 'BAZILION_VOICE_CLONING_FALLBACK_MODEL',
+    offText: 'Agents cannot speak in the voice of a recording.',
+    description:
+      'What Agents speak with in the voice of a recording you give them: a short WAV file of one person speaking. The speak tool takes the recording.',
+  },
+  svg: {
+    name: 'Picture to SVG',
+    field: 'BAZILION_SVG_MODEL',
+    fallbackField: 'BAZILION_SVG_FALLBACK_MODEL',
+    offText: 'Agents have no tool that draws a picture again as an SVG.',
+    description:
+      'What draws a picture again as an SVG: a logo, an icon or a diagram as shapes that scale and can be edited.',
+  },
+  decisions: {
+    name: 'Decisions',
+    field: 'BAZILION_DECISIONS_MODEL',
+    fallbackField: 'BAZILION_DECISIONS_FALLBACK_MODEL',
+    offText: 'Agents have no decision tool: they answer such questions themselves.',
+    description:
+      'A small, quick model Agents ask yes or no, a choice or a score, each answered with how sure it is: for sorting or checking many things alike.',
+  },
+  moderation: {
+    name: 'Moderation',
+    field: 'BAZILION_MODERATION_MODEL',
+    fallbackField: 'BAZILION_MODERATION_FALLBACK_MODEL',
+    offText: 'Agents have no safety model to ask.',
+    description: 'A model Agents ask whether a text is safe, before they publish it or pass it on.',
+  },
 }
 
 /** The media abilities in the order every page lists them. */
 export const MEDIA_ORDER: readonly MediaAbility[] = [
   'images',
+  'svg',
   'video',
   'audio',
   'transcription',
   'speech',
+  'voice-design',
+  'voice-cloning',
+  'decisions',
+  'moderation',
 ]
+
+/**
+ * The groups an Agent's or a template's own models are shown in, each under its title: what a
+ * small model decides or checks is neither a picture, a sound nor speech.
+ */
+export const CHOICE_GROUPS: readonly { title: string; abilities: readonly MediaAbility[] }[] = [
+  {
+    title: 'Pictures, sound and speech',
+    abilities: MEDIA_ORDER.filter((id) => id !== 'decisions' && id !== 'moderation'),
+  },
+  { title: 'Decisions and moderation', abilities: ['decisions', 'moderation'] },
+]
+
+/**
+ * Whether an ability is listed: one that has a model to choose, or has one chosen. The abilities
+ * only a model server of your own does (a voice described or cloned, a picture as SVG,
+ * decisions, moderation) are listed once a connected server has a model for them.
+ */
+export function abilityListed(entry: AbilityEntry): boolean {
+  return entry.routes.length > 0 || entry.selected !== OFF || entry.chosenBy.length > 0
+}
+
+/** An ability's name inside a sentence: "music and sound", "picture to SVG". */
+export function abilityWords(ability: Ability): string {
+  const name = ABILITY_NAMES[ability]
+  return name.charAt(0).toLowerCase() + name.slice(1)
+}
 
 /** Every ability's name, for chips and filters. */
 export const ABILITY_NAMES: Record<Ability, string> = {
@@ -127,7 +198,9 @@ export function mediaState(entry: AbilityEntry): AbilityState {
     return {
       text: entry.routes.some((route) => route.ready)
         ? `No model chosen${chosenApart}`
-        : `Needs ${orList(accountsFor(entry))}`,
+        : entry.routes.length > 0
+          ? `Needs ${orList(accountsFor(entry))}`
+          : `No connected account has a model for it${chosenApart}`,
       status: { label: 'Off', tone: 'neutral' },
     }
   }
@@ -317,12 +390,9 @@ export function readsLine(model: Pick<ChatModelEntry, 'images'>): string {
 }
 
 /** Setup's models for the abilities but chat, of all it has. */
-export function mediaOf({
-  images,
-  video,
-  audio,
-  transcription,
-  speech,
-}: ModelsResponse): Pick<ModelsResponse, MediaAbility> {
-  return { images, video, audio, transcription, speech }
+export function mediaOf(models: ModelsResponse): Pick<ModelsResponse, MediaAbility> {
+  return Object.fromEntries(MEDIA_ORDER.map((ability) => [ability, models[ability]])) as Pick<
+    ModelsResponse,
+    MediaAbility
+  >
 }

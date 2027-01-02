@@ -202,5 +202,8 @@ test('abilities are chosen for a template and an Agent, followed, and taken into
 
   const typo = await server.cli(['agent', 'edit', vera, '--ability', 'pictures=off'])
   expect(typo.exitCode).not.toBe(0)
-  expect(typo.stderr).toContain('one of images, video, audio, transcription, speech')
+  // Every ability there is, those only a server of one's own does among them (BAZ-167).
+  expect(typo.stderr).toContain(
+    'one of images, svg, video, audio, transcription, speech, voice-design, voice-cloning, decisions, moderation: got pictures=off',
+  )
 })

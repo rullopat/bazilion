@@ -213,3 +213,39 @@ test('what a model of its own makes reads as what is made', () => {
   })
   expect(describeStep('transcribe', null).doing).toBe('transcribing a recording')
 })
+
+test('what a small model of its own draws, decides or checks says so (BAZ-167)', () => {
+  expect(
+    describeStep('speak', { text: 'Hello', like: 'uploads/my-voice.wav', like_text: 'Testing.' }),
+  ).toMatchObject({
+    doing: 'reading a text out in the voice of my-voice.wav',
+    verb: 'Read a text out in the voice of',
+    target: 'uploads/my-voice.wav',
+  })
+  expect(describeStep('speak', { text: 'Hello', describe: 'A calm woman.' })).toMatchObject({
+    doing: 'reading a text out in a voice it describes',
+    verb: 'Read a text out in a voice it described',
+    target: null,
+  })
+  expect(describeStep('picture_to_svg', { path: 'art/logo.png' })).toMatchObject({
+    doing: 'drawing logo.png as an SVG',
+    verb: 'Made an SVG of',
+    target: 'art/logo.png',
+    kind: 'deliver',
+  })
+  expect(describeStep('picture_to_svg', null).doing).toBe('drawing a picture as an SVG')
+  const question = { id: 'a', type: 'noul', question: 'Is it late?' }
+  expect(describeStep('decide', { about: 'x', questions: [question] })).toMatchObject({
+    doing: 'asking a decision model 1 question',
+    verb: 'Asked a decision model 1 question',
+    target: null,
+  })
+  expect(describeStep('decide', { about: 'x', questions: [question, question] }).verb).toBe(
+    'Asked a decision model 2 questions',
+  )
+  expect(describeStep('decide', null).verb).toBe('Asked a decision model')
+  expect(describeStep('moderate', { text: 'Hello' })).toMatchObject({
+    doing: 'checking whether a text is safe',
+    verb: 'Checked whether a text is safe',
+  })
+})

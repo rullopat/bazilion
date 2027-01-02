@@ -560,6 +560,74 @@ test('what runs on multi-gufo goes on at its default reasoning, and the rest kee
   }
 })
 
+test('the models templates and Agents chose stay, and five more abilities can have one', () => {
+  const path = join(home, 'bazilion.db')
+  const seed = openDb(path)
+  // A home as 0.106.1 left it: schema 23.
+  for (const migration of shipped.migrations.slice(0, 23)) seed.raw.exec(migration.sql)
+  seed.raw.exec(`
+    PRAGMA user_version = 23;
+    INSERT INTO teams (id, name, created_at) VALUES ('team', 'Team', 1);
+    INSERT INTO profiles (id, name, default_model, created_at, updated_at)
+      VALUES ('writer', 'Writer', 'lmstudio:test', 1, 1);
+    INSERT INTO agents (id, profile_id, name, status, team_id, created_at)
+      VALUES ('ada', 'writer', 'Ada', 'idle', 'team', 1);
+    INSERT INTO profile_ability_models (profile_id, ability, model, fallback_model) VALUES
+      ('writer', 'images', 'openai:gpt-image-2', 'llama-swap:image'),
+      ('writer', 'speech', 'off', NULL);
+    INSERT INTO agent_ability_models (agent_id, ability, model, fallback_model) VALUES
+      ('ada', 'transcription', 'llama-swap:transcribe', NULL),
+      ('ada', 'video', NULL, 'xai:grok-imagine-video-1.5');
+  `)
+  // What 0.106.1 refused, so that the test says what the migration changes.
+  expect(() =>
+    seed.raw.exec(
+      "INSERT INTO agent_ability_models (agent_id, ability, model) VALUES ('ada', 'svg', 'off')",
+    ),
+  ).toThrow(/CHECK constraint failed/)
+  seed.close()
+  const db = openDb(path)
+  try {
+    initSchema(db, { copyDir: join(home, 'upgrades') })
+    const chosen = (table: string, owner: string) =>
+      db.raw
+        .query<
+          { owner: string; ability: string; model: string | null; fallback: string | null },
+          []
+        >(
+          `SELECT ${owner} AS owner, ability, model, fallback_model AS fallback FROM ${table} ORDER BY ability`,
+        )
+        .all()
+        .map((row) => [row.owner, row.ability, row.model, row.fallback])
+    expect(chosen('profile_ability_models', 'profile_id')).toEqual([
+      ['writer', 'images', 'openai:gpt-image-2', 'llama-swap:image'],
+      ['writer', 'speech', 'off', null],
+    ])
+    expect(chosen('agent_ability_models', 'agent_id')).toEqual([
+      ['ada', 'transcription', 'llama-swap:transcribe', null],
+      ['ada', 'video', null, 'xai:grok-imagine-video-1.5'],
+    ])
+    for (const ability of ['voice-design', 'voice-cloning', 'svg', 'decisions', 'moderation']) {
+      db.raw
+        .query('INSERT INTO profile_ability_models (profile_id, ability, model) VALUES (?, ?, ?)')
+        .run('writer', ability, 'llama-swap:a-model')
+      db.raw
+        .query('INSERT INTO agent_ability_models (agent_id, ability, model) VALUES (?, ?, ?)')
+        .run('ada', ability, 'llama-swap:a-model')
+    }
+    // Still only the abilities there are, and a choice goes with whoever made it.
+    expect(() =>
+      db.raw.exec(
+        "INSERT INTO agent_ability_models (agent_id, ability, model) VALUES ('ada', 'dance', 'off')",
+      ),
+    ).toThrow(/CHECK constraint failed/)
+    db.raw.exec("DELETE FROM agents WHERE id = 'ada'")
+    expect(chosen('agent_ability_models', 'agent_id')).toEqual([])
+  } finally {
+    db.close()
+  }
+})
+
 test('what a home holds under multi-gufo moves to llama-swap, and the rest stays', () => {
   const path = join(home, 'bazilion.db')
   const seed = openDb(path)

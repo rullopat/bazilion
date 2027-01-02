@@ -80,6 +80,11 @@ test('five tools on a new home, each with what it is doing', async () => {
     'audio-generation',
     'speech',
     'transcription',
+    'voice-design',
+    'voice-cloning',
+    'picture-to-svg',
+    'decisions',
+    'moderation',
     'fallback',
     'command-review',
   ])

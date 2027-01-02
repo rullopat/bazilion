@@ -164,12 +164,32 @@ export function chosenRoute<R extends MediaRouteDef>(
   return { ready: true, route, modelId: chosen.slice(chosen.indexOf(':') + 1), apiKey }
 }
 
+/**
+ * What only a model of the owner's own server does so far (BAZ-167): no hosted route is offered
+ * for these, so their tables are empty and a choice names a llama-swap model.
+ */
+export const VOICE_DESIGN_ROUTES: readonly MediaRouteDef[] = []
+export const VOICE_CLONING_ROUTES: readonly MediaRouteDef[] = []
+export const SVG_ROUTES: readonly MediaRouteDef[] = []
+export const DECISION_ROUTES: readonly MediaRouteDef[] = []
+export const MODERATION_ROUTES: readonly MediaRouteDef[] = []
+
 export const videoRoute = (env: Env, model = env.BAZILION_VIDEO_MODEL) =>
   chosenRoute(VIDEO_ROUTES, model, 'Video generation is off.', env)
 export const audioRoute = (env: Env, model = env.BAZILION_AUDIO_MODEL) =>
   chosenRoute(AUDIO_ROUTES, model, 'Music and sound are off.', env)
 export const speechRoute = (env: Env, model = env.BAZILION_SPEECH_MODEL) =>
   chosenRoute(SPEECH_ROUTES, model, 'Speech is off.', env)
+export const voiceDesignRoute = (env: Env, model = env.BAZILION_VOICE_DESIGN_MODEL) =>
+  chosenRoute(VOICE_DESIGN_ROUTES, model, 'Voice design is off.', env)
+export const voiceCloningRoute = (env: Env, model = env.BAZILION_VOICE_CLONING_MODEL) =>
+  chosenRoute(VOICE_CLONING_ROUTES, model, 'Voice cloning is off.', env)
+export const svgRoute = (env: Env, model = env.BAZILION_SVG_MODEL) =>
+  chosenRoute(SVG_ROUTES, model, 'Picture to SVG is off.', env)
+export const decisionRoute = (env: Env, model = env.BAZILION_DECISIONS_MODEL) =>
+  chosenRoute(DECISION_ROUTES, model, 'Decisions are off.', env)
+export const moderationRoute = (env: Env, model = env.BAZILION_MODERATION_MODEL) =>
+  chosenRoute(MODERATION_ROUTES, model, 'Moderation is off.', env)
 
 /** Media models are chosen on their own cards, never as chat models. */
 export function isMediaModel(provider: string, model: string): boolean {

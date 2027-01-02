@@ -430,7 +430,14 @@ Daemon paths are again relative to `apps/daemon/`.
 - A media model: a route in `src/core/image-generation-config.ts`, `media-routes.ts` or
   `transcription-config.ts`. Setup, templates and Agents choose from it by themselves
   (`src/core/ability-models.ts`); a provider call that refuses throws `refusal`
-  (`src/lib/media/fallback.ts`), which decides whether the fallback steps in.
+  (`src/lib/media/fallback.ts`), which decides whether the fallback steps in. An ability only a
+  llama-swap server does (`docs/more-kinds-of-models.md`) has no route: its models are those the
+  server's list says are of its kind (`modelKind`, `offeredFor` in `src/core/llama-swap.ts`),
+  never those of a name, and one model can be offered for several settings (`settingsFor`). A
+  turn gets one host for each ability whose model is ready (`MediaHosts` in
+  `src/runtime/worker/ipc-protocol.ts`), and a tool declares only the parameters whose host the
+  turn has (`speak`): with a speech model alone it is declared word for word as it was, since
+  every request carries it.
 - An Agent tool: a handler in `src/runtime/tools/`, added in `src/runtime/pi/tools.ts`. When it
   needs the daemon (the database, credentials, a long-lived resource), add a host in `src/lib/`,
   an RPC method and the worker-side proxy. A browser tool waits for a conversation's first browser

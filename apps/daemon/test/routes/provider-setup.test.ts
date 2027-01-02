@@ -1,13 +1,15 @@
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import type {
-  ConnectProviderResponse,
-  LocalProvidersResponse,
-  ModelsResponse,
-  ProviderCatalogResponse,
-  ProviderConfigEntry,
-  ProviderConfigResponse,
-  TestProviderResponse,
+import {
+  type Ability,
+  type ConnectProviderResponse,
+  type LocalProvidersResponse,
+  MEDIA_ABILITIES,
+  type ModelsResponse,
+  type ProviderCatalogResponse,
+  type ProviderConfigEntry,
+  type ProviderConfigResponse,
+  type TestProviderResponse,
 } from '@bazilion/api-types'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { spawnAgent } from '../../src/core/agent/spawn.ts'
@@ -620,7 +622,16 @@ test('each provider says what Agents can do with it', async () => {
   expect(gives.lmstudio).toEqual(['chat'])
   // Every media ability has a provider that gives it.
   const all = new Set(Object.values(gives).flat())
-  expect([...all].sort()).toEqual(['audio', 'chat', 'images', 'speech', 'transcription', 'video'])
+  expect([...all].sort()).toEqual([...MEDIA_ABILITIES, 'chat'].sort())
+  // What only a model server of the owner's own does is given by no hosted account (BAZ-167).
+  const hosted = new Set(
+    Object.entries(gives).flatMap(([id, abilities]) => (id === 'llama-swap' ? [] : abilities)),
+  )
+  expect(
+    ['voice-design', 'voice-cloning', 'svg', 'decisions', 'moderation'].filter((ability) =>
+      hosted.has(ability as Ability),
+    ),
+  ).toEqual([])
 })
 
 test('a chat model’s window comes from the catalog, its server, or the value set by hand', async () => {

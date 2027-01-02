@@ -507,26 +507,24 @@ function mediaUses(
   })
 }
 
-/** Where a server's models that are not for chat are chosen: "image under Images, …". */
-const OTHER_PLACE: Record<OtherModel['kind'], string | null> = {
-  images: 'Images',
-  video: 'Video',
-  audio: 'Music and sound',
-  speech: 'Speech',
-  transcription: 'Transcription',
-  embeddings: 'Memory search',
-  reranking: 'Memory search',
-}
+/** Where each setting that takes a server's model is chosen, by the setting's name. */
+const SETTING_PLACE = new Map<string, string>([
+  ...MEDIA_ORDER.map((ability): [string, string] => [MEDIA[ability].field, MEDIA[ability].name]),
+  ['BAZILION_MEMORY_EMBEDDINGS', 'Memory search'],
+  ['BAZILION_MEMORY_RERANKER', 'Memory search'],
+])
 
+/** Where a server's models that are not for chat are chosen: "image under Images; …". */
 function othersLine(others: readonly OtherModel[]): string {
   const chosen = new Map<string, string[]>()
   const unused: string[] = []
   for (const model of others) {
-    const place = model.setting ? OTHER_PLACE[model.kind] : null
-    if (place) chosen.set(place, [...(chosen.get(place) ?? []), model.id])
-    else unused.push(model.id)
+    // A speech model is chosen wherever it speaks the way that is asked for there.
+    const places = new Set(model.settings.flatMap((setting) => SETTING_PLACE.get(setting) ?? []))
+    if (places.size === 0) unused.push(model.id)
+    for (const place of places) chosen.set(place, [...(chosen.get(place) ?? []), model.id])
   }
-  const places = [...chosen].map(([place, ids]) => `${ids.join(' and ')} under ${place}`)
+  const places = [...chosen].map(([place, ids]) => `${andList(ids)} under ${place}`)
   return [
     places.length > 0 ? `Its other models are chosen elsewhere: ${places.join('; ')}.` : '',
     unused.length > 0 ? `Bazilion does not use ${unused.join(', ')}.` : '',

@@ -65,7 +65,9 @@ and a long conversation's summary made ahead of time, between two turns (BAZ-163
 what a working Agent is at, drafted and built on 2027-01-01: what its model is doing, with how
 far a server of one's own has read what it was sent, and what a script is for (BAZ-164). 0.106.0,
 of the same day, deletes a Team with the Agents it has, after saying what goes (BAZ-165), and
-sets a Team apart from its Agents in the list (BAZ-166).
+sets a Team apart from its Agents in the list (BAZ-166). 0.107.0 gives the models only a server
+of one's own serves their place: a voice described or cloned, a picture written as SVG, decisions
+and moderation (BAZ-167).
 
 | ID | Story | Release |
 | --- | --- | --- |
@@ -200,3 +202,4 @@ sets a Team apart from its Agents in the list (BAZ-166).
 | [BAZ-164](done/BAZ-164-what-an-agent-is-doing.md) | What an Agent is doing | 0.105.0 | [workspace](../workspace.md#what-an-agent-is-doing), [agent engine](../agent-engine.md#while-a-turn-runs) |
 | [BAZ-165](done/BAZ-165-delete-a-team-with-its-agents.md) | Delete a Team with its Agents | 0.106.0 | [manage](../manage.md#teams) |
 | [BAZ-166](done/BAZ-166-a-team-stands-out-in-the-list.md) | A Team stands out in the list | 0.106.0 | [workspace](../workspace.md) |
+| [BAZ-167](done/BAZ-167-more-kinds-of-models.md) | More kinds of models: voices made, pictures as SVG, decisions, moderation | 0.107.0 | [more kinds of models](../more-kinds-of-models.md) |
