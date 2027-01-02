@@ -6,7 +6,14 @@ import { Button } from './Button'
 import { ConfirmDialog } from './ConfirmDialog'
 
 /** One provider setting, saved on its own (secrets are stored encrypted). */
-export function FieldRow({ field }: { field: ServiceFieldState }) {
+export function FieldRow({
+  field,
+  onSaved,
+}: {
+  field: ServiceFieldState
+  /** The value was saved, and the page has read what is saved again. */
+  onSaved?: () => void
+}) {
   const router = useRouter()
   const path = `/api/config/fields/${encodeURIComponent(field.envVar)}`
   const inputId = useId()
@@ -36,6 +43,7 @@ export function FieldRow({ field }: { field: ServiceFieldState }) {
       // A secret is never echoed back: clear the input; the reload updates the "set" pill.
       if (field.kind === 'secret') setValue('')
       await router.invalidate()
+      onSaved?.()
     } catch (e) {
       setErr(errorMessage(e))
     } finally {

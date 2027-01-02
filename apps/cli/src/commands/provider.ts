@@ -439,7 +439,11 @@ async function takeAll(name: string): Promise<void> {
     apiPath('config', 'providers', p.id, 'catalog'),
   )
   if (catalog.listError) {
-    throw new Error(`${p.displayName} does not answer: ${catalog.listError}. Nothing was changed.`)
+    throw new Error(
+      catalog.listRefused
+        ? `${p.displayName} answers and does not list its models: ${catalog.listError}. It asks for an API key, or for another one than the one saved. Nothing was changed.`
+        : `${p.displayName} does not answer: ${catalog.listError}. Nothing was changed.`,
+    )
   }
   const news = notInUse(catalog)
   if (!news) {

@@ -627,6 +627,9 @@ The daemon and the packed CLI pin `@earendil-works/pi-ai`, `pi-agent-core`, `pi-
   short reply and only then saves the fields and models and switches the provider on. Turns,
   compaction and the provider test refuse a provider that is switched off, and one cannot be
   switched on without credentials. See [models and providers](models-and-providers.md).
+  A local server's list is asked with the fields of the form that are not saved yet, the
+  address and a typed key, and storing nothing; one that answers and refuses (401, 403) is said
+  apart from one that is away (`listRefused`), since it wants a key and not to be started.
   A server that says what its models are for (llama-swap) is taken whole
   ([connecting takes all of it](models-and-providers.md#connecting-takes-all-of-it)): its
   catalog suggests every chat name, the one a connection starts with first, and lists as `fills`

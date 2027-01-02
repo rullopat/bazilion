@@ -75,7 +75,7 @@ export function ProviderConnect({
 }) {
   const more = provider.media ? [] : provider.gives.filter((ability) => ability !== 'chat')
   const [values, setValues] = useState(() => initialValues(provider))
-  // What the provider's own list is asked with: the address, once it has been typed.
+  // What a local server's own list is asked with: the address and the key, once typed.
   const [lookup, setLookup] = useState(() => changedLookup(provider, initialValues(provider)))
   const [picked, setPicked] = useState<Set<string> | null>(null)
   // The lines the server would fill that are left as they are: none, until one is unticked.
@@ -164,6 +164,14 @@ export function ProviderConnect({
   const signin = provider.connect === 'signin'
   const mainFields = provider.fields.filter((field) => !field.advanced)
   const advancedFields = provider.fields.filter((field) => field.advanced)
+  // A server that answers and refuses its list asks for a key, or for another one than the
+  // list was asked with: the field for it is shown, since it is among the rarer settings.
+  const refused = local && catalog.data?.listRefused === true
+  const keyField = provider.fields.find((field) => field.kind === 'secret')
+  const keyAdvanced = keyField?.advanced === true
+  useEffect(() => {
+    if (refused && keyAdvanced) setShowMore(true)
+  }, [refused, keyAdvanced])
   const credentialsReady =
     signin ||
     provider.configured ||
@@ -323,6 +331,7 @@ export function ProviderConnect({
                   onChange={(value) =>
                     setValues((current) => ({ ...current, [field.envVar]: value }))
                   }
+                  onCommit={local ? () => setLookup(changedLookup(provider, values)) : undefined}
                 />
               ))}
             </div>
@@ -347,8 +356,28 @@ export function ProviderConnect({
           {local && catalog.data?.listError && (
             <div className="mb-2 flex flex-wrap items-center gap-3 rounded-md border border-warning/35 bg-warning/10 px-3 py-2 text-sm">
               <span className="min-w-0 flex-1">
-                Nothing answers at {values[mainFields[0]?.envVar ?? ''] || 'that address'}. Start{' '}
-                {provider.displayName} and switch its server on.
+                {refused ? (
+                  <Refused
+                    provider={provider}
+                    address={values[mainFields[0]?.envVar ?? ''] || 'that address'}
+                    // The key the list was asked with: one typed here, else the saved one.
+                    sent={
+                      keyField === undefined
+                        ? 'none'
+                        : lookup[keyField.envVar]
+                          ? 'typed'
+                          : keyField.set
+                            ? 'saved'
+                            : 'none'
+                    }
+                    where={keyAdvanced ? ' under More settings' : ''}
+                  />
+                ) : (
+                  <>
+                    Nothing answers at {values[mainFields[0]?.envVar ?? ''] || 'that address'}.
+                    Start {provider.displayName} and switch its server on.
+                  </>
+                )}
               </span>
               <Button
                 variant="ghost"
@@ -522,17 +551,43 @@ export function ProviderConnect({
   )
 }
 
-/** The config fields being typed, for asking a local server at an address that is not saved. */
+/**
+ * What a local server's own list is asked with where that is not what is saved: the address
+ * being typed, and a key typed beside it, since a server that asks for one lists nothing to a
+ * request without it. Nothing of it is stored by looking.
+ */
 function changedLookup(
   provider: ProviderConfigEntry,
   values: Record<string, string>,
 ): Record<string, string> {
-  if (provider.connect !== 'local') return {}
-  const changed = changedFields(provider, values)
-  return Object.fromEntries(
-    Object.entries(changed).filter(([name]) =>
-      provider.fields.some((field) => field.envVar === name && field.kind === 'config'),
-    ),
+  return provider.connect === 'local' ? changedFields(provider, values) : {}
+}
+
+/** A server that answered and would not list its models: what it wants, in place of "start it". */
+function Refused({
+  provider,
+  address,
+  sent,
+  where,
+}: {
+  provider: ProviderConfigEntry
+  address: string
+  sent: 'typed' | 'saved' | 'none'
+  where: string
+}) {
+  if (sent === 'none') {
+    return (
+      <>
+        {provider.displayName} at {address} asks for an API key. Type it{where}.
+      </>
+    )
+  }
+  return (
+    <>
+      {provider.displayName} at {address} does not take {sent === 'typed' ? 'this' : 'the saved'}{' '}
+      API key. Type {sent === 'typed' ? 'another' : 'the one it asks for'}
+      {where}.
+    </>
   )
 }
 

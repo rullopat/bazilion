@@ -105,9 +105,14 @@ export function ProviderDetail({
       catalog: keep && current && 'catalog' in current ? current.catalog : null,
     }))
     try {
-      const catalog = await api<ProviderCatalogResponse>(`${path}/catalog`, {
-        signal: request.signal,
-      })
+      // The page's own part is read with the list, so that what the list is held against (what
+      // is in Chat) is no older than the list: nothing tells an open page what a terminal
+      // changed meanwhile.
+      const [catalog] = await Promise.all([
+        api<ProviderCatalogResponse>(`${path}/catalog`, { signal: request.signal }),
+        onChanged(),
+      ])
+      if (request.signal.aborted) return
       setListing({ state: 'read', catalog })
     } catch (cause) {
       if (!request.signal.aborted) setListing({ state: 'failed', error: errorMessage(cause) })
@@ -118,16 +123,11 @@ export function ProviderDetail({
     () => new Set(listed?.models.filter((model) => model.notListed).map((model) => model.id)),
     [listed],
   )
-  // What is in Chat by the list's word or by the page's, whichever is newer: a model added
-  // since the other was read, here or from a terminal, is not offered again.
-  const inUse = useMemo(
-    () =>
-      new Set([
-        ...provider.models,
-        ...(listed?.models.filter((model) => model.selected).map((model) => model.id) ?? []),
-      ]),
-    [provider.models, listed],
-  )
+  // What is in Chat is what this page shows as in Chat: every change made here reads it again,
+  // and so does each reading of the list, so it is never older than the list. The list is the
+  // server's word on what it has, not on what is in use: by the time it is looked at, a model
+  // it called chosen may have been taken out of Chat, and is then one more that is not in use.
+  const inUse = useMemo(() => new Set(provider.models), [provider.models])
   // Models by their own names: one in Chat by another name the server gives it is in Chat.
   const notInChat = useMemo(() => {
     if (!listed || listed.listError) return []
@@ -389,12 +389,19 @@ export function ProviderDetail({
                   {listing.error}
                 </p>
               )}
-              {listed?.listError && (
-                <p role="status" className="m-0 text-sm text-warning">
-                  Nothing answers at its address: {listed.listError}. Start {provider.displayName}{' '}
-                  and switch its server on.
-                </p>
-              )}
+              {listed?.listError &&
+                (listed.listRefused ? (
+                  <p role="status" className="m-0 text-sm text-warning">
+                    {provider.displayName} answers and does not list its models: {listed.listError}.
+                    It asks for an API key, or for another one than the one saved: see Settings,
+                    below.
+                  </p>
+                ) : (
+                  <p role="status" className="m-0 text-sm text-warning">
+                    Nothing answers at its address: {listed.listError}. Start {provider.displayName}{' '}
+                    and switch its server on.
+                  </p>
+                ))}
               {news &&
                 (news.chat.length === 0 && news.fills.length === 0 ? (
                   unsaid.length === 0 && (
@@ -486,7 +493,15 @@ export function ProviderDetail({
             onChange={(enabled) => void setEnabled(enabled)}
           />
           {advancedFields.map((field) => (
-            <FieldRow key={field.envVar} field={field} />
+            <FieldRow
+              key={field.envVar}
+              field={field}
+              // A list the server would not give was asked with the settings as they were: it
+              // is asked again with what was just saved, which may be the key it wanted.
+              onSaved={() => {
+                if (listed?.listError) void refresh()
+              }}
+            />
           ))}
           {provider.fields.length > 0 && (
             <p className="m-0 text-xs text-muted-foreground">
@@ -524,8 +539,8 @@ export function ProviderDetail({
           reading={listing?.state === 'reading'}
           onClose={() => setTaking(false)}
           onStale={() => {
-            // What was refused was changed somewhere else: the page reads its own part again too.
-            void onChanged()
+            // What was refused was changed somewhere else: the list is read again, and the
+            // page's own part with it.
             void refresh(true)
           }}
           onSaved={async () => {

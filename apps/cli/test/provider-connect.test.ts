@@ -430,6 +430,39 @@ test('llama-swap connects with everything it lists, and a connected one gives wh
   }
 })
 
+test('a llama-swap that asks for a key connects with --key, and a list it refuses is said as refused', async () => {
+  const swap = await startSwap()
+  swap.key = 'the-key-it-asks-for'
+  try {
+    // Without its key nothing is connected: what the server answered is said, nothing is saved.
+    const refused = await server.cli(['provider', 'connect', 'llama-swap', '--url', swap.url])
+    expect(refused.exitCode).not.toBe(0)
+    expect(refused.stderr).toContain('llama-swap asked for a key it did not get')
+    expect(refused.stderr).toContain('details: 401 Unauthorized\nNothing was saved.')
+    // With it, everything the server lists is taken, as from a server that asks for none.
+    const keyed = ['provider', 'connect', 'llama-swap', '--url', swap.url]
+    const connected = await server.cli([...keyed, '--key', 'the-key-it-asks-for'])
+    expect(connected.exitCode).toBe(0)
+    expect(connected.stdout).toMatch(/chat answered in \d+\.\d s/)
+    expect(connected.stdout).toContain('models: chat, qwen4-35b, qwen4, qwen4-35b-1m, chat-1m\n')
+    expect(connected.stdout).toContain('    BAZILION_IMAGE_MODEL llama-swap:image')
+    // The key is never printed.
+    expect(`${connected.stdout}${connected.stderr}`).not.toContain('the-key-it-asks-for')
+
+    // The server is given another key: its list is refused, which is said as that, and not as
+    // a server that does not answer.
+    swap.key = 'another-key'
+    const later = await server.cli(['provider', 'models', 'llama-swap', '--all'])
+    expect(later.exitCode).not.toBe(0)
+    expect(later.stderr).toContain(
+      'llama-swap answers and does not list its models: 401 Unauthorized. It asks for an API key, or for another one than the one saved. Nothing was changed.',
+    )
+  } finally {
+    await server.cli(['provider', 'disconnect', 'llama-swap', '--yes'])
+    await swap.stop()
+  }
+})
+
 test('llama-swap connected with --no-abilities takes its chat models and leaves every other setting (BAZ-168)', async () => {
   const swap = await startSwap()
   try {

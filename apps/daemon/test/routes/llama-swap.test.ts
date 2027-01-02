@@ -746,6 +746,67 @@ test('a stack that names no model for a line gives the first it lists for it, an
   })
 })
 
+test('a server that asks for a key says so in place of its list, and lists everything to a key typed beside its address: looking stores neither', async () => {
+  swap.key = 'the-key-it-asks-for'
+  const keyOf = (providers: ProviderConfigResponse['providers']) =>
+    providers
+      .find((provider) => provider.id === 'llama-swap')
+      ?.fields.find((field) => field.envVar === 'LLAMA_SWAP_API_KEY')
+  // Without its key the server answers and refuses: said as that, and not as a server that is
+  // away, which is told to be started.
+  const refused = await catalogAt()
+  expect(refused).toEqual({ models: [], listError: '401 Unauthorized', listRefused: true })
+  expect(await catalogAt({ LLAMA_SWAP_URL: swap.url, LLAMA_SWAP_API_KEY: 'another' })).toEqual({
+    models: [],
+    listError: '401 Unauthorized',
+    listRefused: true,
+  })
+  // A server that is away refuses nothing.
+  const away = await catalogAt({ LLAMA_SWAP_URL: 'http://127.0.0.1:9/v1' })
+  expect(away.listError).toBeTruthy()
+  expect(away.listRefused).toBeUndefined()
+
+  // With the key, typed and not saved, it lists as any other: every chat name, every line.
+  const fields = { LLAMA_SWAP_URL: swap.url, LLAMA_SWAP_API_KEY: 'the-key-it-asks-for' }
+  const listed = await catalogAt(fields)
+  expect(listed.listError).toBeUndefined()
+  expect(listed.listRefused).toBeUndefined()
+  const models = listed.models.filter((model) => model.suggested).map((model) => model.id)
+  expect(models).toEqual(['chat', 'qwen4-35b', 'qwen4', 'qwen4-35b-1m', 'chat-1m'])
+  expect(Object.assign({}, ...(listed.fills ?? []).map((fill) => fill.values))).toEqual(EVERYTHING)
+  expect(swap.received.at(-1)?.headers.get('authorization')).toBe('Bearer the-key-it-asks-for')
+  // Looking stored nothing: no address, and no key.
+  expect(openConfig(env.db).getAll()).toEqual({})
+  expect(keyOf((await get<ProviderConfigResponse>('/providers')).providers)?.set).toBe(false)
+
+  // The connection made from that list is tested with the key and stores it with the rest.
+  const settings = Object.assign({}, ...(listed.fills ?? []).map((fill) => fill.values))
+  const known = swap.received.length
+  const connected = (await (
+    await configRouter.request(
+      '/providers/llama-swap/connect',
+      json('POST', { fields, models, settings }),
+    )
+  ).json()) as ConnectProviderResponse
+  expect(connected).toMatchObject({ connected: true, check: { ok: true, model: 'chat' } })
+  const chat = swap.received.filter((request) => request.path === '/v1/chat/completions')
+  expect(chat.map((request) => request.headers.get('authorization'))).toEqual([
+    'Bearer the-key-it-asks-for',
+  ])
+  expect(openConfig(env.db).getAll()).toMatchObject({ LLAMA_SWAP_URL: swap.url, ...EVERYTHING })
+  expect(keyOf((await get<ProviderConfigResponse>('/providers')).providers)?.set).toBe(true)
+  // Its page reads the list with the saved key from then on.
+  const saved = await get<ProviderCatalogResponse>('/providers/llama-swap/catalog')
+  expect(saved.listError).toBeUndefined()
+  expect(saved.fills).toEqual([])
+  // No request it was sent went without the key, once the key was known.
+  const since = swap.received.slice(known)
+  expect(since.length).toBeGreaterThan(1)
+  expect(since.map((request) => request.headers.get('authorization'))).toEqual(
+    since.map(() => 'Bearer the-key-it-asks-for'),
+  )
+})
+
 test('a line that has something keeps it: another model, none by the owner’s choice, or what the environment names', async () => {
   const config = openConfig(env.db)
   // None, chosen on the line's own page.

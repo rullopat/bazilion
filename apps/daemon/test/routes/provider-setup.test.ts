@@ -470,6 +470,26 @@ test('asked again, a local server says which chosen models it no longer lists', 
   expect(down.models).toEqual([{ id: 'qwen3-coder-30b', selected: true, suggested: false }])
 })
 
+test('a local server that answers and refuses its list is said to refuse it; one that fails another way is not', async () => {
+  let status = 401
+  mock = await startMockServer(() => new Response('no', { status }))
+  const url = `${mock.url}/v1`
+  const look = async () =>
+    (await (
+      await configRouter.request(
+        '/providers/llamacpp/catalog',
+        json('POST', { fields: { LLAMACPP_URL: url } }),
+      )
+    ).json()) as ProviderCatalogResponse
+  // It asks for a key (401), or the key it was sent may not list its models (403).
+  expect(await look()).toEqual({ models: [], listError: '401 Unauthorized', listRefused: true })
+  status = 403
+  expect(await look()).toEqual({ models: [], listError: '403 Forbidden', listRefused: true })
+  // Any other failure is the server's own, and no key mends it.
+  status = 500
+  expect(await look()).toEqual({ models: [], listError: '500 Internal Server Error' })
+})
+
 test('local servers are found at their addresses', async () => {
   const url = await modelServer({ models: ['qwen3-coder-30b'] })
   vi.stubEnv('LMSTUDIO_URL', url)

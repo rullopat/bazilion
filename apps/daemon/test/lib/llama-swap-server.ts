@@ -321,6 +321,11 @@ export interface SwapStandIn {
   beforeChat: (() => void) | null
   /** What happens while its list is waited for (the server disconnected in another window). */
   beforeList: (() => Promise<void>) | null
+  /**
+   * The API key it asks of every request, as a llama-swap with keys does: one without it, or
+   * with another, is refused as llama-swap refuses it. null: it asks for none.
+   */
+  key: string | null
   stop(): Promise<void>
 }
 
@@ -458,6 +463,7 @@ export async function startSwap(): Promise<SwapStandIn> {
     chatFails: null,
     beforeChat: null,
     beforeList: null,
+    key: null,
   }
   // Settled once the status stream was asked for: a chat that waits for a load waits for it.
   let watched: () => void = () => {}
@@ -492,6 +498,12 @@ export async function startSwap(): Promise<SwapStandIn> {
       received.json = (await request.json()) as Record<string, unknown>
     if (type.startsWith('multipart/form-data')) received.form = await request.formData()
     state.received.push(received)
+    if (state.key !== null && request.headers.get('authorization') !== `Bearer ${state.key}`) {
+      return Response.json(
+        { error: 'unauthorized: invalid or missing API key' },
+        { status: 401, headers: { 'www-authenticate': 'Bearer' } },
+      )
+    }
     const path = url.pathname
     if (path === '/v1/models') {
       await state.beforeList?.()
