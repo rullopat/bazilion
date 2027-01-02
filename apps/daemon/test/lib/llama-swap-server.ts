@@ -315,6 +315,10 @@ export interface SwapStandIn {
   /** What the picture-to-SVG model writes, and why it stopped writing. */
   svg: string
   svgEnds: 'stop' | 'length'
+  /** What a chat is refused with, in place of a reply; null: it replies. */
+  chatFails: string | null
+  /** What happens while a chat waits for its reply (a setting changed in another window). */
+  beforeChat: (() => void) | null
   stop(): Promise<void>
 }
 
@@ -449,6 +453,8 @@ export async function startSwap(): Promise<SwapStandIn> {
     reads: [],
     svg: `Here is the drawing.\n${SVG}\n`,
     svgEnds: 'stop',
+    chatFails: null,
+    beforeChat: null,
   }
   // Settled once the status stream was asked for: a chat that waits for a load waits for it.
   let watched: () => void = () => {}
@@ -526,6 +532,10 @@ export async function startSwap(): Promise<SwapStandIn> {
       return Response.json({ error: { message: 'not a decision model' } }, { status: 400 })
     }
     if (request.method === 'POST' && path === '/v1/chat/completions') {
+      state.beforeChat?.()
+      if (state.chatFails !== null) {
+        return Response.json({ error: { message: state.chatFails } }, { status: 500 })
+      }
       // The model is loaded first: the request is held until then, as llama-swap holds it.
       if (state.loads?.length) {
         await watching

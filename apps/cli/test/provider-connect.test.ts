@@ -397,12 +397,30 @@ test('llama-swap connects with everything it lists, and a connected one gives wh
     )
     expect(after.stdout).not.toContain('## not in use yet')
 
+    // A model its list says nothing of may be one that embeds or transcribes: it is offered,
+    // said to be so, and not taken with the rest.
+    models.push({ id: 'plain-model', meta: { llamaswap: { type: 'model', aliases: [] } } })
+    const plain = await server.cli(['provider', 'models', 'llama-swap'])
+    expect(plain.stdout).toMatch(/\n\s+plain-model\s+the server does not say what it is for\n/)
+    expect(plain.stdout).not.toContain('## not in use yet')
+    const left = await server.cli(['provider', 'models', 'llama-swap', '--all'])
+    expect(left.exitCode).toBe(0)
+    expect(left.stdout).toBe(
+      'not taken: plain-model (the server does not say what it is for; if it is a chat model, it is chosen by name: bazilion provider models llama-swap <list>)\n',
+    )
+    expect((await server.cli(['provider', 'models', 'llama-swap'])).stdout).not.toMatch(
+      /## in use\n(?:.*\n)*?\s+plain-model\s+context/,
+    )
+
     // A server that does not answer changes nothing, and says so.
     await swap.stop()
     const away = await server.cli(['provider', 'models', 'llama-swap', '--all'])
     expect(away.exitCode).not.toBe(0)
     expect(away.stderr).toMatch(/llama-swap does not answer: .+\. Nothing was changed\./)
-    // A provider whose list says nothing of what its models are for is not taken whole.
+    // A provider whose list says nothing of what its models are for is not taken whole: LM
+    // Studio, connected here so that this does not count on another test.
+    const studio = ['provider', 'connect', 'lmstudio', '--url', mock.url, '--no-test']
+    expect((await server.cli([...studio, '--models', 'qwen3-coder-30b'])).exitCode).toBe(0)
     const other = await server.cli(['provider', 'models', 'lmstudio', '--all'])
     expect(other.exitCode).not.toBe(0)
     expect(other.stderr).toContain('--all is for a server that says what its models are for')

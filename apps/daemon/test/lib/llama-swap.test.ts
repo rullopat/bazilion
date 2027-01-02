@@ -4,6 +4,7 @@
 import { afterEach, beforeEach, expect, test } from 'vitest'
 import { imageRoute } from '../../src/core/image-generation-config.ts'
 import {
+  chatNames,
   describesModels,
   firstChatModel,
   firstModelFor,
@@ -208,6 +209,22 @@ test('each use starts with the model its stack names for it, else with the first
   // Nothing the listing has is for it.
   expect(firstModelFor(plain, 'video')).toBeUndefined()
   expect(firstModelFor(plain, 'embeddings')).toBeUndefined()
+
+  // A name the use's setting does not take is no model to start with: the next listed is, and
+  // with no other there is none.
+  const oneWord = (name: string) => !/\s/.test(name)
+  const spaced = [speech('first voices', [], ['ada']), speech('second-voices', [], ['ben'])]
+  expect(firstModelFor(sortListing({ data: spaced }), 'speech', oneWord)).toEqual({
+    name: 'second-voices',
+    model: 'second-voices',
+  })
+  expect(
+    firstModelFor(sortListing({ data: spaced.slice(0, 1) }), 'speech', oneWord),
+  ).toBeUndefined()
+  expect(firstModelFor(sorted, 'images', (name) => name !== 'image')).toEqual({
+    name: 'qwen-image-2.1-turbo',
+    model: 'qwen-image-2.1-turbo',
+  })
 })
 
 test('a setting chooses a llama-swap model by name, ready with no key, at the server it names', () => {
@@ -667,6 +684,8 @@ test('a selector says only what every model behind it says', () => {
     id: 'with-silent',
     selector: true,
     kind: 'chat',
+    // A chat model on no word of the listing, and so is a name that may answer with it.
+    assumed: true,
     aliases: [],
     also: [],
     voices: [],
@@ -680,6 +699,18 @@ test('a selector says only what every model behind it says', () => {
     reasoning: { levels: ['low'], each: true },
   })
   expect(sortedAs(body, 'with-no-window')).not.toHaveProperty('window')
+  expect(sortedAs(body, 'with-no-window')).not.toHaveProperty('assumed')
+  expect(sortedAs(body, 'silent')).toMatchObject({ kind: 'chat', assumed: true })
+  expect(sortedAs(body, 'small')).not.toHaveProperty('assumed')
+  // The names the listing says are for chat: none that it says nothing of.
+  const said = chatNames(sortListing(body))
+  expect(said).toEqual(expect.arrayContaining(['small', 'large', 'no-window', 'with-no-window']))
+  expect(said).not.toContain('silent')
+  expect(said).not.toContain('with-silent')
+  expect(said).not.toContain('embedder')
+  // A connection starts with one the listing says is a chat model, wherever it is listed.
+  expect(firstChatModel(sortListing({ data: [chatModel('silent'), small] }))).toBe(small.id)
+  expect(firstChatModel(sortListing({ data: [chatModel('silent')] }))).toBe('silent')
   expect(sortedAs(body, 'twice')).toMatchObject({ oneOf: ['small'], window: 32_768 })
   // One that stands for a model that does not chat, for one the server does not list, for another
   // selector or for nothing is none of Bazilion's kinds: it is not offered, and stays a selector.

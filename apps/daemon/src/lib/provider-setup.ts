@@ -50,6 +50,7 @@ import {
   writeModelWindow,
 } from '../core/index.ts'
 import {
+  chatNames,
   findListed,
   firstChatModel,
   firstModelFor,
@@ -106,7 +107,7 @@ import {
   type ServerModel,
   testProviderModel,
 } from '../runtime/index.ts'
-import { MEMORY_EMBEDDINGS, MEMORY_SEARCH } from './memory/settings.ts'
+import { MEMORY_EMBEDDINGS, MEMORY_RERANKER, MEMORY_SEARCH } from './memory/settings.ts'
 import { describeProviderFailure } from './provider-failure.ts'
 import {
   fieldStates,
@@ -578,6 +579,7 @@ export async function providerCatalog(
       ...(model.images === undefined ? {} : { images: model.images }),
       ...reasoningFacts(model.reasoning),
       ...selectorFacts(model),
+      ...(model.assumed ? { assumed: true } : {}),
     }
     swapChat.set(model.id, facts)
     for (const alias of model.aliases)
@@ -599,9 +601,13 @@ export async function providerCatalog(
   const suggested = new Set<string>(suggestedModels(provider))
   if (provider.local && selected.length === 0 && first && listed.includes(first))
     suggested.add(first)
-  // A llama-swap server is taken whole (BAZ-168): every name it lists for chat is ticked to
-  // begin with, its models, their other names and the names for several of them.
-  if (sorted && selected.length === 0) for (const model of listed) suggested.add(model)
+  // A llama-swap server is taken whole (BAZ-168): every name its list says is for chat is
+  // ticked to begin with, its models, their other names and the names for several of them. A
+  // model the list says nothing of is offered for chat, as any local server's is, and is not
+  // ticked: it may be one that embeds or transcribes.
+  if (sorted && selected.length === 0) {
+    for (const model of chatNames(sorted)) if (listed.includes(model)) suggested.add(model)
+  }
   // What a local server has is its own list: a chosen model it no longer lists is said, once the
   // list could be read (a server that does not answer says nothing about its models).
   const serverHas =
@@ -645,7 +651,12 @@ function swapFills(models: readonly SortedModel[], env: NodeJS.ProcessEnv): Sett
   const unset = (setting: string) => !env[setting]?.trim()
   const first = (use: ModelUse) => {
     const setting = settingOf(use)
-    const found = unset(setting) ? firstModelFor(models, use) : undefined
+    const field = findFieldByEnvVar(setting)
+    // Only a name the setting takes: what is offered here is stored as it is, and one line that
+    // could not be would refuse the whole connection.
+    const takes = (name: string) =>
+      field !== undefined && !('error' in normalizeSetting(field, `${LLAMA_SWAP}:${name}`))
+    const found = unset(setting) ? firstModelFor(models, use, takes) : undefined
     return found
       ? {
           setting,
@@ -686,11 +697,17 @@ function swapFills(models: readonly SortedModel[], env: NodeJS.ProcessEnv): Sett
   return fills
 }
 
+/** The settings a server taken whole can fill: each use's own, never its fallback. */
+const FILLED_SETTINGS: ReadonlySet<string> = new Set(
+  ([...MEDIA_KINDS, 'embeddings', 'reranking'] as const).map(settingOf),
+)
+
 /**
- * The settings a connection stores beside the provider's own (BAZ-168), each checked as
+ * The settings a request asks to store beside the provider's own (BAZ-168), each checked as
  * `PUT /api/config/fields` checks it: this provider's model for an ability or for memory
  * search, and how notes are searched then. Anything else is refused, and so is an empty value:
- * a connection gives what had nothing, and is no other way to write or clear a setting.
+ * a connection gives what had nothing, and is no other way to write or clear a setting. Whether
+ * each is still what the server would fill is asked where it is stored (`refuseUnoffered`).
  */
 function connectionSettings(
   provider: ProviderDef,
@@ -700,16 +717,11 @@ function connectionSettings(
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     throw new DomainError(400, 'settings must be an object of setting names and values')
   }
-  const models = new Map(
-    [...listedModelFields(provider.id), ...memoryModelFields()].map((field) => [
-      field.envVar,
-      field,
-    ]),
-  )
-  const searches = provider.embeddings || provider.reranking
   return Object.entries(raw).map(([name, given]) => {
     const field =
-      models.get(name) ?? (name === MEMORY_SEARCH && searches ? findFieldByEnvVar(name) : undefined)
+      provider.id === LLAMA_SWAP && (FILLED_SETTINGS.has(name) || name === MEMORY_SEARCH)
+        ? findFieldByEnvVar(name)
+        : undefined
     if (!field) {
       throw new DomainError(
         400,
@@ -721,7 +733,7 @@ function connectionSettings(
     }
     const checked = normalizeSetting(field, given)
     if ('error' in checked) throw new DomainError(400, checked.error)
-    if (models.has(name) && !checked.value.startsWith(`${provider.id}:`)) {
+    if (name !== MEMORY_SEARCH && !checked.value.startsWith(`${provider.id}:`)) {
       throw new DomainError(
         400,
         `${name} must name a model of ${provider.displayName}, as ${provider.id}:<model>`,
@@ -729,6 +741,59 @@ function connectionSettings(
     }
     return { field, value: checked.value }
   })
+}
+
+/**
+ * The server's list as it is now, for a request that stores something of it: what it names is
+ * held against this, never against what a page read earlier. A server that does not answer
+ * gives nothing to take.
+ */
+async function listingNow(
+  provider: ProviderDef,
+  env: NodeJS.ProcessEnv,
+  signal?: AbortSignal,
+): Promise<readonly SortedModel[]> {
+  const limit = AbortSignal.timeout(LIST_TIMEOUT_MS)
+  const live = await listLiveModels(
+    provider.id,
+    env,
+    signal ? AbortSignal.any([signal, limit]) : limit,
+  )
+  if (!live || live.error) {
+    throw new DomainError(
+      409,
+      `${provider.displayName} does not answer${live?.error ? ` (${live.error})` : ''}, so nothing of what it lists can be taken. Nothing was saved.`,
+    )
+  }
+  return live.sorted ?? []
+}
+
+/**
+ * Refuse settings that are not, each line whole, what the server's list and this home would
+ * give at this moment (`fills`, just worked out). This is what keeps a choice: a line that got
+ * a value since a page read the list (another model, none, a value in the daemon's environment)
+ * is in no fill any more, and a request that still names it stores nothing at all. The same
+ * goes for a model the list no longer gives that use, and for a line named in part.
+ */
+function refuseUnoffered(
+  provider: ProviderDef,
+  fills: readonly SettingFill[],
+  settings: readonly { field: ServiceField; value: string }[],
+): void {
+  const asked = new Map(settings.map(({ field, value }) => [field.envVar, value]))
+  const given = new Set<string>()
+  for (const fill of fills) {
+    const values = Object.entries(fill.values)
+    if (values.every(([name, value]) => asked.get(name) === value)) {
+      for (const [name] of values) given.add(name)
+    }
+  }
+  const stale = [...asked.keys()].filter((name) => !given.has(name))
+  if (stale.length === 0) return
+  throw new DomainError(
+    409,
+    `${stale.join(', ')} ${stale.length === 1 ? 'is' : 'are'} not what ${provider.displayName} would fill now: a setting that has a value keeps it, and one without gets the model the server’s list names for it today. Nothing was saved.`,
+  )
 }
 
 /** Store what `connectionSettings` accepted; inside the transaction of what it is stored with. */
@@ -739,29 +804,72 @@ function storeSettings(
   for (const { field, value } of settings) writeSetting(db, authToken, field, value)
 }
 
-/**
- * Replace the chat models Agents may use from one provider; a changed list is untested. With
- * `settings`, what a connected server has a model for since is stored with the list, all of it
- * or nothing.
- */
+/** Replace the chat models Agents may use from one provider; a changed list is untested. */
 export function setProviderModels(
   ctx: SetupCtx,
   id: string,
   models: readonly string[],
-  settings?: unknown,
 ): SetProviderModelsResponse {
-  const accepted = connectionSettings(requireProvider(id), settings)
+  requireProvider(id)
   if (models.some((model) => isImageModel(id, model.trim()))) {
     throw new DomainError(400, IMAGE_MODEL_AS_CHAT)
   }
-  let saved: SetProviderModelsResponse = { models: [], movedTemplates: [] }
-  ctx.db.raw.transaction(() => {
-    storeSettings(ctx, accepted)
-    saved = replaceCuratedModels(ctx.db, id, [...models])
-  })()
+  const saved = replaceCuratedModels(ctx.db, id, [...models])
   const check = readProviderChecks(ctx.db)[id]
   // The test named one model; once that model is gone it proves nothing about the rest.
   if (check && !saved.models.includes(check.model)) writeProviderCheck(ctx.db, id, null)
+  ensureSetupSeeded(ctx.db, ctx.paths)
+  return saved
+}
+
+/**
+ * Take what a connected server lists and is not in use yet (BAZ-168): `add` after the chat
+ * models there are, which all stay, and `settings` for the lines that still have nothing, all
+ * of it or nothing. The server is asked for its list here, and only what that list says is
+ * taken: a name it lists for chat, and for a setting the model it would be given now.
+ */
+export async function addProviderModels(
+  ctx: SetupCtx,
+  id: string,
+  add: unknown,
+  settings: unknown,
+  signal?: AbortSignal,
+): Promise<SetProviderModelsResponse> {
+  const provider = requireProvider(id)
+  if (id !== LLAMA_SWAP) {
+    throw new DomainError(
+      400,
+      `add is for a server whose list says what its models are for (llama-swap): give ${provider.displayName} its whole list as models`,
+    )
+  }
+  const names = cleanModels(add, 'add')
+  const accepted = connectionSettings(provider, settings)
+  if (!providerStateRepo.listEnabled(ctx.db).has(id)) {
+    throw new DomainError(
+      409,
+      `${provider.displayName} is not in use: connect it, or switch it on, first`,
+    )
+  }
+  const listing = await listingNow(provider, effectiveEnv(ctx), signal)
+  const chat = new Set(chatNames(listing))
+  const unlisted = names.filter((name) => !chat.has(name))
+  if (unlisted.length > 0) {
+    throw new DomainError(
+      409,
+      `${unlisted.join(', ')} ${unlisted.length === 1 ? 'is not a name' : 'are not names'} ${provider.displayName} lists for chat now. Nothing was saved.`,
+    )
+  }
+  let saved: SetProviderModelsResponse = { models: [], movedTemplates: [] }
+  ctx.db.raw.transaction(() => {
+    // Held against the home as it is at this moment: nothing else writes while this does.
+    refuseUnoffered(provider, swapFills(listing, effectiveEnv(ctx)), accepted)
+    storeSettings(ctx, accepted)
+    const current = providerModelRepo.list(ctx.db, id)
+    saved = replaceCuratedModels(ctx.db, id, [
+      ...current,
+      ...names.filter((name) => !current.includes(name)),
+    ])
+  })()
   ensureSetupSeeded(ctx.db, ctx.paths)
   return saved
 }
@@ -936,9 +1044,9 @@ function missingCredentials(provider: ProviderDef): ProviderFailure {
       }
 }
 
-function cleanModels(models: unknown): string[] {
+function cleanModels(models: unknown, what = 'models'): string[] {
   if (!Array.isArray(models) || models.some((model) => typeof model !== 'string')) {
-    throw new DomainError(400, 'models must be an array of strings')
+    throw new DomainError(400, `${what} must be an array of strings`)
   }
   return [...new Set((models as string[]).map((model) => model.trim()).filter(Boolean))]
 }
@@ -966,6 +1074,10 @@ export async function connectProvider(
   if (!hasCredentials(provider, env, codex.connected)) {
     return { connected: false, failure: missingCredentials(provider) }
   }
+  // What it names of other settings is what the server, at the address being connected, and
+  // this home would give now: asked before a model is, and again where it is stored.
+  const listing = settings.length > 0 ? await listingNow(provider, env, signal) : undefined
+  if (listing) refuseUnoffered(provider, swapFills(listing, env), settings)
 
   const saved = providerModelRepo.list(db, id)
   const models =
@@ -1001,6 +1113,10 @@ export async function connectProvider(
   const kept = models.filter((model) => !dropped.some((entry) => entry.model === model))
   let movedTemplates: SetProviderModelsResponse['movedTemplates'] = []
   db.raw.transaction(() => {
+    // A choice made while the model was asked is kept: nothing else writes while this does.
+    if (listing) {
+      refuseUnoffered(provider, swapFills(listing, effectiveEnv(ctx, overrides)), settings)
+    }
     for (const [name, value] of Object.entries(overrides)) {
       const field = provider.fields.find((candidate) => candidate.envVar === name)
       if (field) writeSetting(db, authToken, field, value)
@@ -1115,6 +1231,21 @@ export function disconnectProvider(ctx: SetupCtx, id: string): SetProviderModels
     // and those memory search was given: a local server would be asked at its usual address
     // still. Setup then says what the search misses.
     const stored = readStoredSettings(db, authToken)
+    // Notes found by meaning and reranked with this provider's two models: that way of
+    // searching goes with them, since a connection may have set it where nothing was chosen
+    // (BAZ-168) and it cannot be kept without its models anyway. The next connection offers it
+    // again. Chosen with another provider's model beside, it stays, and Setup says what is
+    // missing.
+    const search = findFieldByEnvVar(MEMORY_SEARCH)
+    const own = (name: string) => stored.config[name]?.startsWith(`${id}:`) === true
+    if (
+      search &&
+      stored.config[MEMORY_SEARCH] === 'reranked' &&
+      own(MEMORY_EMBEDDINGS) &&
+      own(MEMORY_RERANKER)
+    ) {
+      writeSetting(db, authToken, search, '')
+    }
     for (const field of [...listedModelFields(id), ...memoryModelFields()])
       if (stored.config[field.envVar]?.startsWith(`${id}:`)) writeSetting(db, authToken, field, '')
     result = replaceCuratedModels(db, id, [])

@@ -336,6 +336,7 @@ const modelsCmd = defineCommand({
         reasoningText(model),
         model.price ? `$${model.price.input} in, $${model.price.output} out per 1M` : '',
         model.suggested ? 'suggested' : '',
+        model.assumed ? 'the server does not say what it is for' : '',
       ]),
       '  (nothing listed)',
     )
@@ -377,6 +378,23 @@ const modelsCmd = defineCommand({
   },
 })
 
+/**
+ * The names a server's list says nothing of and that are not in Chat, in a line: they are not
+ * taken with the rest, since such a model may be one that embeds or transcribes. Undefined when
+ * there is none.
+ */
+function unsaidLine(provider: string, catalog: ProviderCatalogResponse): string | undefined {
+  const unsaid = catalog.models
+    .filter((model) => model.assumed && !model.selected && !model.notListed)
+    .map((model) => model.id)
+  if (unsaid.length === 0) return undefined
+  const what =
+    unsaid.length === 1
+      ? 'the server does not say what it is for; if it is a chat model, it is chosen by name'
+      : 'the server does not say what they are for; a chat model among them is chosen by name'
+  return `not taken: ${unsaid.join(', ')} (${what}: bazilion provider models ${provider} <list>)`
+}
+
 /** The settings some fills store, together. */
 function settingsOf(fills: readonly SettingFill[]): Record<string, string> {
   return Object.assign({}, ...fills.map((fill) => fill.values))
@@ -393,9 +411,10 @@ function fillLines(fills: readonly SettingFill[]): string[] {
 }
 
 /**
- * What a server that says what its models are for has and Bazilion does not use yet: the chat
- * names it lists that are not in Chat, and what it would fill. Undefined for a provider whose
- * list says no such thing: its whole catalog is not there to be taken at once.
+ * What a server that says what its models are for has and Bazilion does not use yet: the names
+ * its list says are for chat that are not in Chat, and what it would fill. A model the list
+ * says nothing of is none of them (`assumed`): it is chosen by name. Undefined for a provider
+ * whose list says no such thing: its whole catalog is not there to be taken at once.
  */
 function notInUse(
   catalog: ProviderCatalogResponse,
@@ -403,7 +422,7 @@ function notInUse(
   if (!catalog.fills || catalog.listError) return undefined
   return {
     chat: catalog.models
-      .filter((model) => !model.selected && !model.notListed)
+      .filter((model) => !model.selected && !model.notListed && !model.assumed)
       .map((model) => model.id),
     fills: catalog.fills,
   }
@@ -428,18 +447,17 @@ async function takeAll(name: string): Promise<void> {
       `--all is for a server that says what its models are for (llama-swap); choose ${p.id}'s chat models by name`,
     )
   }
+  const unsaid = unsaidLine(p.id, catalog)
   if (news.chat.length === 0 && news.fills.length === 0) {
-    console.log(`everything ${p.id} lists is in use`)
+    console.log(unsaid ?? `everything ${p.id} lists is in use`)
     return
   }
+  // Added to what is in Chat, which the daemon reads at that moment: nothing there is replaced.
   const body: SetProviderModelsRequest = {
-    models: [...p.models, ...news.chat],
+    add: news.chat,
     ...(news.fills.length > 0 ? { settings: settingsOf(news.fills) } : {}),
   }
-  const saved = await client.put<SetProviderModelsResponse>(
-    apiPath('config', 'providers', p.id, 'models'),
-    body,
-  )
+  await client.put<SetProviderModelsResponse>(apiPath('config', 'providers', p.id, 'models'), body)
   if (news.chat.length > 0) {
     console.log(`added ${news.chat.length} chat model(s) to ${p.id}`)
     for (const model of news.chat) console.log(`  ${model}`)
@@ -448,7 +466,7 @@ async function takeAll(name: string): Promise<void> {
     console.log('set, for what had no model:')
     for (const line of fillLines(news.fills)) console.log(`  ${line}`)
   }
-  for (const t of saved.movedTemplates) console.log(`template ${t.id} now uses ${t.model}`)
+  if (unsaid) console.log(unsaid)
 }
 
 const OTHER_KIND: Record<OtherModel['kind'], string> = {

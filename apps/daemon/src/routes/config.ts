@@ -21,6 +21,7 @@ import { getCtx } from '../lib/ctx.ts'
 import { memorySettingsChanged } from '../lib/memory/service.ts'
 import { MEMORY_SETTINGS } from '../lib/memory/settings.ts'
 import {
+  addProviderModels,
   connectProvider,
   disconnectProvider,
   discoverLocalProviders,
@@ -105,16 +106,28 @@ configRouter.put('/providers/:name/enabled', async (c) => {
   return c.json({ name, enabled } satisfies SetProviderEnabledResponse)
 })
 
-// The chat models Agents may use from one provider.
+// The chat models Agents may use from one provider: the whole list (`models`), or what a
+// connected server lists that is not in use yet (`add`, with the settings of lines that have no
+// model), which adds to the list and is held against the server's list as it is now.
 configRouter.put('/providers/:name/models', async (c) => {
   const body = await jsonBody<SetProviderModelsRequest>(c)
+  const name = c.req.param('name')
+  if (body?.add !== undefined) {
+    if (body.models !== undefined) {
+      return c.json({ error: 'give models or add, not both' }, 400)
+    }
+    const saved = await addProviderModels(getCtx(), name, body.add, body.settings, c.req.raw.signal)
+    settingsStored(Object.keys(body.settings ?? {}))
+    return c.json(saved)
+  }
   if (!Array.isArray(body?.models)) {
     return c.json({ error: 'models must be an array of strings' }, 400)
   }
+  if (body.settings !== undefined) {
+    return c.json({ error: 'settings are stored with add, not with a whole list of models' }, 400)
+  }
   const models = body.models.filter((m): m is string => typeof m === 'string')
-  const saved = setProviderModels(getCtx(), c.req.param('name'), models, body.settings)
-  settingsStored(Object.keys(body.settings ?? {}))
-  return c.json(saved)
+  return c.json(setProviderModels(getCtx(), name, models))
 })
 
 // ─── Models by function ──────────────────────────────────────────────────

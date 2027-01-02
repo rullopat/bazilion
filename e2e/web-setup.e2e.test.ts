@@ -361,13 +361,14 @@ test('connecting llama-swap takes everything it lists, each part with a tick bef
     // Its page, once the server lists a model more: what is not in use is said, and added from
     // one dialog where everything is ticked.
     const listed: unknown[] = swap.listed.data
-    listed.push({
-      id: 'newcomer',
+    const chatModel = (id: string) => ({
+      id,
       architecture: { input_modalities: ['text'], output_modalities: ['text'] },
       context_window: 131_072,
       meta: { llamaswap: { type: 'model', aliases: [] } },
       status: { value: 'unloaded' },
     })
+    listed.push(chatModel('newcomer'))
     await session.go('/config/accounts?open=llama-swap')
     const sheet = page.getByRole('region', { name: 'Chat models' })
     await sheet.getByRole('button', { name: 'Refresh' }).click()
@@ -394,11 +395,152 @@ test('connecting llama-swap takes everything it lists, each part with a tick bef
     expect(after.video?.selected).toBe('llama-swap:video')
     expect(after.chat.map((entry) => entry.value)).toContain('llama-swap:newcomer')
     expect(session.problems).toEqual([])
+
+    // What the dialog shows is held against the server's list and the settings when it saves.
+    // The server lists one model more, and Video is without a model again.
+    listed.push(chatModel('latecomer'))
+    await instance.api('/api/config/fields/BAZILION_VIDEO_MODEL', { method: 'DELETE' })
+    await sheet.getByRole('button', { name: 'Refresh' }).click()
+    await pw(sheet).toContainText(
+      'Not in use yet: 1 chat model (latecomer), and a model for Video.',
+    )
+    await sheet.getByRole('button', { name: 'Add everything' }).click()
+    await pw(take.getByRole('checkbox')).toHaveCount(2)
+    // Meanwhile, elsewhere: Video gets None, and a terminal adds a model the server lists since.
+    listed.push(chatModel('from-a-terminal'))
+    await instance.api('/api/config/fields/BAZILION_VIDEO_MODEL', {
+      method: 'PUT',
+      body: { value: 'off' },
+    })
+    await instance.api('/api/config/providers/llama-swap/models', {
+      method: 'PUT',
+      body: { add: ['from-a-terminal'] },
+    })
+    await take.getByRole('button', { name: 'Add 2' }).click()
+    // Nothing is saved; the dialog says why, and shows what the list says now.
+    await pw(take.getByRole('alert')).toContainText(
+      'BAZILION_VIDEO_MODEL is not what llama-swap would fill now',
+    )
+    await pw(take.getByRole('alert')).toContainText(
+      'Nothing was saved. This is what its list says now.',
+    )
+    await pw(take.getByRole('checkbox')).toHaveCount(1)
+    await pw(take.getByRole('checkbox', { name: /^latecomer/ })).toBeChecked()
+    expect((await models()).chat.map((entry) => entry.value)).not.toContain('llama-swap:latecomer')
+    await page.evaluate(ANIMATIONS_OVER)
+    expect(await accessibilityProblems(page, 'a refused addition, read again')).toEqual([])
+    await take.getByRole('button', { name: 'Add 1' }).click()
+    await pw(take).toBeHidden()
+    // None stays None, and the model the terminal added is in Chat beside the new one.
+    const kept = await models()
+    expect(kept.video?.selected).toBe('off')
+    expect(kept.chat.map((entry) => entry.value)).toEqual(
+      expect.arrayContaining([
+        'llama-swap:newcomer',
+        'llama-swap:from-a-terminal',
+        'llama-swap:latecomer',
+      ]),
+    )
+    await pw(sheet).toContainText('Everything the server lists is in use.')
+
+    // Connected again over its page, the page no longer says what it read of the server
+    // before: another address is another server's list.
+    await page.getByRole('button', { name: 'Change the address' }).click()
+    const again = page.getByRole('dialog', { name: 'Connect llama-swap' })
+    await pw(again.getByRole('checkbox').first()).toBeChecked()
+    await again.getByRole('button', { name: 'Connect and test' }).click()
+    const redone = page.getByRole('dialog', { name: 'llama-swap', exact: true })
+    await redone.getByRole('button', { name: 'Done' }).click()
+    await pw(redone).toBeHidden()
+    await pw(sheet.getByRole('button', { name: 'Refresh' })).toBeVisible()
+    await pw(sheet).not.toContainText('Everything the server lists is in use.')
+    // The refusal is the only request that failed.
+    expect(session.problems.filter((problem) => !/\b409\b/.test(problem))).toEqual([])
   } finally {
-    // Removing it takes its models out of the settings that chose them; how notes are searched
-    // is a choice of its own, and goes back to what it was.
+    // Removing it takes its models out of the settings that chose them, and the way of
+    // searching notes that it set with them.
     await instance.api('/api/config/providers/llama-swap', { method: 'DELETE' })
-    await instance.api('/api/config/fields/BAZILION_MEMORY_SEARCH', { method: 'DELETE' })
+    await instance.api('/api/config/fields/BAZILION_VIDEO_MODEL', { method: 'DELETE' })
+    await swap.stop()
+  }
+})
+
+test('llama-swap is taken whole by what its list says: a long list shows every name it ticks, and models the list says nothing of wait to be chosen', async () => {
+  const swap = await startSwap()
+  try {
+    const session = await open()
+    const { page } = session
+    const form = async () => {
+      await session.go('/config/accounts')
+      await page.getByRole('button', { name: 'Add', exact: true }).click()
+      const all = page.getByRole('dialog', { name: 'Add an account or app' })
+      await all.getByRole('searchbox', { name: 'Search accounts and apps' }).fill('llama-swap')
+      await all.getByRole('button', { name: /^llama-swap/ }).click()
+      const dialog = page.getByRole('dialog', { name: 'Connect llama-swap' })
+      const address = dialog.getByLabel('Address')
+      await address.fill(swap.url)
+      await address.press('Enter')
+      return dialog
+    }
+    const entry = (id: string) => ({ id, meta: { llamaswap: { type: 'model', aliases: [] } } })
+
+    // More chat models than a long catalog shows at once: each is ticked, so each is shown.
+    swap.listed.data = Array.from({ length: 64 }, (_, index) => ({
+      ...entry(`model-${String(index + 1).padStart(2, '0')}`),
+      architecture: { input_modalities: ['text'], output_modalities: ['text'] },
+      context_window: 131_072,
+    })) as unknown as typeof swap.listed.data
+    const long = await form()
+    const boxes = long
+      .getByRole('group', { name: /^Models your Agents can use/ })
+      .getByRole('checkbox')
+    await pw(boxes).toHaveCount(64)
+    await pw(boxes.last()).toBeChecked()
+    await pw(long.getByRole('checkbox', { name: /^model-64/ })).toBeChecked()
+    await pw(long).not.toContainText('search to narrow them down')
+    await long.getByRole('button', { name: 'Close' }).click()
+    await pw(long).toBeHidden()
+
+    // A list that says nothing of its models, as a llama-swap configured without such facts
+    // gives it: they are offered for chat as any server's are, one is suggested, none is taken.
+    const names = [
+      'llama3-8b',
+      'nomic-embed-text',
+      'bge-reranker',
+      'whisper-large',
+      'phi-4-mini',
+      'gemma-3-4b',
+      'mistral-small',
+      'qwen3-4b',
+    ]
+    swap.listed.data = names.map(entry) as unknown as typeof swap.listed.data
+    const dialog = await form()
+    const chat = dialog.getByRole('group', { name: /^Models your Agents can use/ })
+    await pw(chat.getByRole('checkbox')).toHaveCount(1)
+    await pw(chat.getByRole('checkbox', { name: /^llama3-8b/ })).toBeChecked()
+    await pw(chat.getByRole('button', { name: 'See all 8' })).toBeVisible()
+    await pw(
+      dialog.getByRole('group', { name: /^What else your Agents can do with it/ }),
+    ).toHaveCount(0)
+    await dialog.getByRole('button', { name: 'Connect and test' }).click()
+    const done = page.getByRole('dialog', { name: 'llama-swap', exact: true })
+    await pw(done.getByRole('status')).toContainText('llama-swap is connected')
+    await pw(done.getByRole('status')).toContainText('1 model is in Chat.')
+    await done.getByRole('button', { name: 'Open it' }).click()
+
+    // Its page says which models it cannot place, and offers no way to add them unseen.
+    const sheet = page.getByRole('region', { name: 'Chat models' })
+    await sheet.getByRole('button', { name: 'Refresh' }).click()
+    await pw(sheet).toContainText(
+      `Its list does not say what 7 models are for, so they are not added with the rest: ${names.slice(1).join(', ')}. Choose models to add the ones that are chat models.`,
+    )
+    await pw(sheet.getByRole('button', { name: 'Add everything' })).toHaveCount(0)
+    await pw(sheet).not.toContainText('Everything the server lists is in use.')
+    await page.evaluate(ANIMATIONS_OVER)
+    expect(await accessibilityProblems(page, 'a server whose list says nothing')).toEqual([])
+    expect(session.problems).toEqual([])
+  } finally {
+    await instance.api('/api/config/providers/llama-swap', { method: 'DELETE' })
     await swap.stop()
   }
 })
@@ -1116,6 +1258,16 @@ test('an app that is signed out says so, is signed in from its page, renamed and
     await pw(page.getByText('calendar_and_mail is signed out.')).toBeVisible()
     await pw(page.getByRole('link', { name: /^Accounts and apps/ })).toContainText('signed out')
     expect(await accessibilityProblems(page, 'accounts with an app signed out')).toEqual([])
+    // The bell counts it, in a window and where a narrow bar shows the bell alone.
+    const bell = { name: /^Attention, \d+ open items?$/ }
+    await pw(page.getByRole('link', bell)).toBeVisible()
+    const phone = await open({ width: 390, height: 844, touch: true })
+    await phone.go('/config/accounts')
+    await pw(phone.page.getByRole('link', bell)).toBeVisible()
+    expect(
+      await accessibilityProblems(phone.page, 'accounts with an app signed out, on a phone'),
+    ).toEqual([])
+    expect(phone.problems).toEqual([])
     await page.getByRole('link', { name: 'Sign in to calendar_and_mail' }).click()
     const card = page.getByRole('region', { name: 'It is signed out' })
     await card.getByRole('button', { name: 'Sign in' }).click()

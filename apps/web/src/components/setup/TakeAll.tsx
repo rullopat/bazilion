@@ -1,6 +1,8 @@
 // What a connected model server lists that is not in use yet (BAZ-168): its chat models that are
 // not in Chat, and the lines of What Agents can do it would fill. Everything is ticked; saving
-// stores the ticked ones together, and nothing before that.
+// stores the ticked ones together, and nothing before that. What is ticked is added to what is
+// there: the daemon reads the server's list and the settings again when it saves, and refuses
+// what is no longer so, and then this reads the list again.
 
 import type {
   CatalogModel,
@@ -11,7 +13,7 @@ import type {
 } from '@bazilion/api-types'
 import { useCallback, useState } from 'react'
 import { fillSettings } from '../../lib/abilities'
-import { api, errorMessage } from '../../lib/api'
+import { ApiError, api, errorMessage } from '../../lib/api'
 import { Button } from '../Button'
 import { Dialog } from '../Dialog'
 import { ModelRow } from './provider-parts'
@@ -31,7 +33,9 @@ export function TakeAll({
   provider,
   chat,
   fills,
+  reading,
   onClose,
+  onStale,
   onSaved,
 }: {
   provider: ProviderConfigEntry
@@ -39,13 +43,17 @@ export function TakeAll({
   chat: readonly CatalogModel[]
   /** The lines it would fill. */
   fills: readonly SettingFill[]
+  /** The list is being read again: what is shown may change, so nothing is added meanwhile. */
+  reading: boolean
   onClose: () => void
+  /** The daemon refused what was shown here as no longer so: read the list again. */
+  onStale: () => void
   onSaved: () => Promise<void>
 }) {
   const [skipped, setSkipped] = useState(NONE)
   const [left, setLeft] = useState(NONE)
   const [saving, setSaving] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<{ message: string; stale: boolean } | null>(null)
   const skip = useCallback((id: string) => setSkipped((current) => toggled(current, id)), [])
   const leave = useCallback((place: string) => setLeft((current) => toggled(current, place)), [])
   const names = chat.filter((model) => !skipped.has(model.id)).map((model) => model.id)
@@ -57,8 +65,8 @@ export function TakeAll({
     setError(null)
     try {
       const body: SetProviderModelsRequest = {
-        // After the ones in Chat, which stay in their order.
-        models: [...provider.models, ...names],
+        // After the ones in Chat, whichever they are by now: the daemon replaces none of them.
+        add: names,
         ...(Object.keys(settings).length > 0 ? { settings } : {}),
       }
       await api<SetProviderModelsResponse>(
@@ -67,8 +75,12 @@ export function TakeAll({
       )
       await onSaved()
     } catch (cause) {
-      setError(errorMessage(cause))
+      // Refused as no longer so (a line got a model meanwhile, the server lists other names):
+      // nothing was saved, and what is shown here is read again.
+      const stale = cause instanceof ApiError && cause.status === 409
+      setError({ message: errorMessage(cause), stale })
       setSaving(false)
+      if (stale) onStale()
     }
   }
 
@@ -114,16 +126,27 @@ export function TakeAll({
           <FillChecks fills={fills} left={left} disabled={saving} onToggle={leave} />
         </fieldset>
       )}
+      {chat.length === 0 && fills.length === 0 && (
+        <p role="status" className="m-0 text-sm text-muted-foreground">
+          Everything {provider.displayName} lists is in use: nothing is left to add.
+        </p>
+      )}
       {error && (
         <p role="alert" className="m-0 rounded-md bg-danger/10 px-3 py-2 text-sm text-danger">
-          {error}
+          {error.message}
+          {error.stale &&
+            (reading ? ' Reading its list again…' : ' This is what its list says now.')}
         </p>
       )}
       <div className="flex flex-wrap items-center justify-end gap-x-4 gap-y-2 border-t border-frost pt-4">
         <Button variant="ghost" disabled={saving} onClick={onClose}>
           Cancel
         </Button>
-        <Button variant="primary" disabled={saving || count === 0} onClick={() => void save()}>
+        <Button
+          variant="primary"
+          disabled={saving || reading || count === 0}
+          onClick={() => void save()}
+        >
           {saving ? 'Saving…' : count === 0 ? 'Add' : `Add ${count}`}
         </Button>
       </div>

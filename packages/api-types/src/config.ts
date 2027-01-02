@@ -259,6 +259,12 @@ export interface CatalogModel {
   oneOf?: string[]
   /** What the server says a name that stands for several models is for, when it says. */
   description?: string
+  /**
+   * Offered as a chat model only because its server's list says nothing of it (a llama-swap
+   * configuration that states nothing of the model): it may be of another kind. It is never
+   * ticked to begin with, and is none of what a connected server has that is not in use yet.
+   */
+  assumed?: boolean
 }
 
 /** `GET|POST /api/config/providers/:id/catalog`. */
@@ -271,7 +277,9 @@ export interface ProviderCatalogResponse {
   /**
    * What the server has a model for and nothing is chosen for yet (llama-swap, BAZ-168): each
    * with the settings that would give it the server's model, which a connection stores when its
-   * request names them (`settings`). Nothing here is stored by looking.
+   * request names them (`settings`). Nothing here is stored by looking, and what a request
+   * names is stored only while it is still what this list would say (a line whole, with the
+   * same values): a line that got a value meanwhile keeps it, and the request is refused (409).
    */
   fills?: SettingFill[]
 }
@@ -332,9 +340,10 @@ export interface ConnectProviderRequest {
   /** The chat models to offer. Left out: the provider's suggested models. */
   models?: string[]
   /**
-   * Other settings stored with the connection, by name, each checked as `PUT /api/config/fields`
-   * checks it: the server's models for what nothing is chosen for (the catalog's `fills`). All
-   * of it is saved together, or nothing is.
+   * Other settings stored with the connection, by name: the values of lines the catalog's
+   * `fills` gave, each line whole. They are stored only while the server's list and the home
+   * would still give them; otherwise the request is refused with 409 and nothing is saved, so
+   * that a choice made since is never replaced. All of it is saved together, or nothing is.
    */
   settings?: Record<string, string>
   /** `false` saves without asking a model for a reply. */
@@ -375,11 +384,21 @@ export interface LocalProvidersResponse {
   }[]
 }
 
+/**
+ * `PUT /api/config/providers/:id/models`: either the whole list (`models`), or what a connected
+ * server has that is not in use yet (`add`, with `settings`), never both.
+ */
 export interface SetProviderModelsRequest {
-  models: string[]
+  /** The chat models Agents may use from the provider, replacing the list there is. */
+  models?: string[]
   /**
-   * Other settings stored with the list, as a connection stores them (`ConnectProviderRequest`):
-   * what a connected server has a model for since, taken with its new chat models.
+   * Names to put after the ones in Chat, which all stay (BAZ-168): each a name the server's own
+   * list, read at that moment, says is for chat. One it does not list is refused (409).
+   */
+  add?: string[]
+  /**
+   * With `add`: other settings stored with the names, as a connection stores them
+   * (`ConnectProviderRequest`), under the same rule.
    */
   settings?: Record<string, string>
 }

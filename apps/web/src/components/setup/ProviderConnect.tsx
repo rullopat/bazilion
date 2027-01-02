@@ -11,7 +11,7 @@ import type {
 import { ChevronRight, Images, X } from 'lucide-react'
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { abilityWords, andList, fillSettings } from '../../lib/abilities'
-import { api, errorMessage } from '../../lib/api'
+import { ApiError, api, errorMessage } from '../../lib/api'
 import { cheapest, initialPicks, matchesModel, modelName } from '../../lib/model-facts'
 import { useResource } from '../../lib/use-resource'
 import { Button } from '../Button'
@@ -178,7 +178,12 @@ export function ProviderConnect({
         : shortlist,
     [browsing, models, query, picks, shortlist],
   )
-  const rows = useMemo(() => matching.slice(0, MAX_ROWS), [matching])
+  // Only a catalog that is searched is cut: what is suggested, in Chat or ticked is shown
+  // whole, since nothing beside that list would find a row left out of it.
+  const rows = useMemo(
+    () => (browsing ? matching.slice(0, MAX_ROWS) : matching),
+    [browsing, matching],
+  )
   // A server taken whole suggests every model it lists: the mark would be on each of them.
   const wholeList = useMemo(
     () => models.length > 1 && models.every((model) => model.suggested),
@@ -234,7 +239,11 @@ export function ProviderConnect({
         await onConnected({ ...result, filled: fills.filter((fill) => !left.has(fill.place)) })
       } else setFailure(result.failure)
     } catch (cause) {
-      if (!controller.signal.aborted) setError(errorMessage(cause))
+      if (controller.signal.aborted) return
+      setError(errorMessage(cause))
+      // Refused as no longer so (a line got a model since the list was read, the server lists
+      // other models now): nothing was saved, and the list is read again.
+      if (cause instanceof ApiError && cause.status === 409) void catalog.reload()
     } finally {
       if (request.current === controller) setPhase('idle')
     }

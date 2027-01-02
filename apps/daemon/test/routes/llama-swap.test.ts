@@ -863,6 +863,15 @@ test('a connection stores no setting that is not a model of its own server, and 
     400,
     'settings must be an object of setting names and values',
   ])
+  // A fallback is nothing a connection fills.
+  expect(await refused({ BAZILION_IMAGE_FALLBACK_MODEL: 'llama-swap:image' })).toEqual([
+    400,
+    'BAZILION_IMAGE_FALLBACK_MODEL is not a setting that connecting llama-swap stores',
+  ])
+  expect(await refused({ BAZILION_MEMORY_EMBEDDINGS_FALLBACK: 'llama-swap:embed' })).toEqual([
+    400,
+    'BAZILION_MEMORY_EMBEDDINGS_FALLBACK is not a setting that connecting llama-swap stores',
+  ])
   expect(openConfig(env.db).getAll()).toEqual({})
   const { providers } = await get<ProviderConfigResponse>('/providers')
   expect(providers.find((entry) => entry.id === 'llama-swap')).toMatchObject({
@@ -871,9 +880,9 @@ test('a connection stores no setting that is not a model of its own server, and 
   })
 
   // A connection that fails its test stores none of them.
-  await swap.stop()
-  const failed = (await (
-    await configRouter.request(
+  swap.chatFails = 'the model could not be loaded'
+  const connecting = () =>
+    configRouter.request(
       '/providers/llama-swap/connect',
       json('POST', {
         fields: { LLAMA_SWAP_URL: swap.url },
@@ -881,13 +890,231 @@ test('a connection stores no setting that is not a model of its own server, and 
         settings: { BAZILION_IMAGE_MODEL: 'llama-swap:image' },
       }),
     )
-  ).json()) as ConnectProviderResponse
+  const failed = (await (await connecting()).json()) as ConnectProviderResponse
   expect(failed.connected).toBe(false)
+  expect(openConfig(env.db).getAll()).toEqual({})
+
+  // A server that no longer answers has no list to hold them against: nothing is taken from it.
+  await swap.stop()
+  const away = await connecting()
+  expect(away.status).toBe(409)
+  expect(((await away.json()) as { error: string }).error).toMatch(
+    /^llama-swap does not answer \(.+\), so nothing of what it lists can be taken\. Nothing was saved\.$/,
+  )
   expect(openConfig(env.db).getAll()).toEqual({})
   swap = await startSwap()
 })
 
-test('a connected server gives what it lists since: new chat models and the lines that still have nothing, saved together', async () => {
+/** The daemon's word for settings that are not what the server's list would give now. */
+const notOffered = (...names: string[]) =>
+  `${names.join(', ')} ${names.length === 1 ? 'is' : 'are'} not what llama-swap would fill now: a setting that has a value keeps it, and one without gets the model the server’s list names for it today. Nothing was saved.`
+
+test('a connection stores only what the server’s list gives a line now, each line whole: another model, a line in part or a way of searching alone is refused', async () => {
+  const refused = async (settings: unknown) => {
+    const response = await configRouter.request(
+      '/providers/llama-swap/connect',
+      json('POST', { fields: { LLAMA_SWAP_URL: swap.url }, models: ['chat'], settings }),
+    )
+    const { error } = (await response.json()) as { error: string }
+    return [response.status, error]
+  }
+  // A chat model where a video model goes.
+  expect(await refused({ BAZILION_VIDEO_MODEL: 'llama-swap:chat' })).toEqual([
+    409,
+    notOffered('BAZILION_VIDEO_MODEL'),
+  ])
+  // A model of the right kind that is not the one the line would get.
+  expect(await refused({ BAZILION_IMAGE_MODEL: 'llama-swap:qwen-image-2.1-turbo' })).toEqual([
+    409,
+    notOffered('BAZILION_IMAGE_MODEL'),
+  ])
+  // How notes are searched, without the models that way asks for.
+  expect(await refused({ BAZILION_MEMORY_SEARCH: 'keywords' })).toEqual([
+    409,
+    notOffered('BAZILION_MEMORY_SEARCH'),
+  ])
+  expect(await refused({ BAZILION_MEMORY_SEARCH: 'reranked' })).toEqual([
+    409,
+    notOffered('BAZILION_MEMORY_SEARCH'),
+  ])
+  // Memory search in part: its line is taken whole or left.
+  expect(
+    await refused({
+      BAZILION_IMAGE_MODEL: 'llama-swap:image',
+      BAZILION_MEMORY_EMBEDDINGS: 'llama-swap:embed',
+    }),
+  ).toEqual([409, notOffered('BAZILION_MEMORY_EMBEDDINGS')])
+  // Refused before a model is asked for a reply, and nothing is stored.
+  expect(swap.received.some((request) => request.path === '/v1/chat/completions')).toBe(false)
+  expect(openConfig(env.db).getAll()).toEqual({})
+  const { providers } = await get<ProviderConfigResponse>('/providers')
+  expect(providers.find((entry) => entry.id === 'llama-swap')).toMatchObject({
+    enabled: false,
+    models: [],
+  })
+})
+
+test('a line that got a value after the list was read keeps it: the connection that still names it stores nothing, and the list read again gives the rest', async () => {
+  const catalog = await catalogAt()
+  const models = catalog.models.filter((model) => model.suggested).map((model) => model.id)
+  const settings = Object.assign({}, ...(catalog.fills ?? []).map((fill) => fill.values))
+  expect(settings).toEqual(EVERYTHING)
+  // Meanwhile, in another window: no pictures, another account's video model, notes found by
+  // their words; and the daemon's environment names the model for music.
+  const config = openConfig(env.db)
+  config.set('BAZILION_IMAGE_MODEL', 'off')
+  config.set('BAZILION_VIDEO_MODEL', 'google:veo-3.1-generate-preview')
+  config.set('BAZILION_MEMORY_SEARCH', 'keywords')
+  vi.stubEnv('BAZILION_AUDIO_MODEL', 'llama-swap:yue2-3b')
+  const chosen = config.getAll()
+  const connecting = (body: Record<string, string>) =>
+    configRouter.request(
+      '/providers/llama-swap/connect',
+      json('POST', { fields: { LLAMA_SWAP_URL: swap.url }, models, settings: body }),
+    )
+  const stale = await connecting(settings)
+  expect(stale.status).toBe(409)
+  expect(((await stale.json()) as { error: string }).error).toBe(
+    notOffered(
+      'BAZILION_IMAGE_MODEL',
+      'BAZILION_VIDEO_MODEL',
+      'BAZILION_AUDIO_MODEL',
+      'BAZILION_MEMORY_EMBEDDINGS',
+      'BAZILION_MEMORY_RERANKER',
+      'BAZILION_MEMORY_SEARCH',
+    ),
+  )
+  expect(config.getAll()).toEqual(chosen)
+  expect(swap.received.some((request) => request.path === '/v1/chat/completions')).toBe(false)
+  const { providers } = await get<ProviderConfigResponse>('/providers')
+  expect(providers.find((entry) => entry.id === 'llama-swap')).toMatchObject({
+    enabled: false,
+    models: [],
+  })
+
+  // Read again, the list gives the lines that still have nothing.
+  const again = await catalogAt()
+  expect(again.fills?.map((fill) => fill.place)).toEqual([
+    'svg',
+    'transcription',
+    'speech',
+    'voice-design',
+    'voice-cloning',
+    'decisions',
+    'moderation',
+  ])
+  const rest = Object.assign({}, ...(again.fills ?? []).map((fill) => fill.values))
+  const saved = await connecting(rest)
+  expect(saved.status).toBe(200)
+  expect(((await saved.json()) as ConnectProviderResponse).connected).toBe(true)
+  // What was chosen is as it was, and nothing is written under what the environment names.
+  expect(config.getAll()).toEqual({
+    ...chosen,
+    ...rest,
+    LLAMA_SWAP_URL: swap.url,
+    // The reply the connection asked for, as Setup shows it.
+    PROVIDER_CHECKS: expect.any(String),
+  })
+  expect(config.get('BAZILION_AUDIO_MODEL')).toBeUndefined()
+})
+
+test('a choice made while the model is asked for its reply is kept too: the connection stores nothing', async () => {
+  const catalog = await catalogAt()
+  const settings = Object.assign({}, ...(catalog.fills ?? []).map((fill) => fill.values))
+  const config = openConfig(env.db)
+  // While the short message is answered, Images gets None in another window.
+  swap.beforeChat = () => config.set('BAZILION_IMAGE_MODEL', 'off')
+  const response = await configRouter.request(
+    '/providers/llama-swap/connect',
+    json('POST', { fields: { LLAMA_SWAP_URL: swap.url }, models: ['chat'], settings }),
+  )
+  expect(response.status).toBe(409)
+  expect(((await response.json()) as { error: string }).error).toBe(
+    notOffered('BAZILION_IMAGE_MODEL'),
+  )
+  // The model was asked, and answered: it is the store that held the request against the home.
+  expect(swap.received.some((request) => request.path === '/v1/chat/completions')).toBe(true)
+  expect(config.getAll()).toEqual({ BAZILION_IMAGE_MODEL: 'off' })
+  const { providers } = await get<ProviderConfigResponse>('/providers')
+  expect(providers.find((entry) => entry.id === 'llama-swap')).toMatchObject({
+    enabled: false,
+    models: [],
+  })
+})
+
+test('a line whose only model has a name its setting does not take is not offered, and the connection goes through', async () => {
+  const entries = swap.listed.data as { id: string; meta: { llamaswap: { aliases: string[] } } }[]
+  const image = entries.find((each) => each.id === 'qwen-image-2.1-turbo')
+  if (!image) throw new Error('the stand-in lists no image model')
+  // A name with a blank in it, and no other name: a setting holds one word after its provider.
+  image.id = 'sd xl turbo'
+  image.meta.llamaswap.aliases = []
+  const catalog = await catalogAt()
+  expect(catalog.fills?.map((fill) => fill.place)).not.toContain('images')
+  expect(catalog.fills?.map((fill) => fill.place)).toContain('video')
+  const settings = Object.assign({}, ...(catalog.fills ?? []).map((fill) => fill.values))
+  const connected = await configRouter.request(
+    '/providers/llama-swap/connect',
+    json('POST', { fields: { LLAMA_SWAP_URL: swap.url }, models: ['chat'], settings }),
+  )
+  expect(connected.status).toBe(200)
+  expect(((await connected.json()) as ConnectProviderResponse).connected).toBe(true)
+  expect(openConfig(env.db).get('BAZILION_IMAGE_MODEL')).toBeUndefined()
+  expect(openConfig(env.db).get('BAZILION_VIDEO_MODEL')).toBe('llama-swap:video')
+})
+
+test('a llama-swap whose list says nothing of its models is not taken whole: one is suggested as on any server, and none is what is not in use yet', async () => {
+  // As a llama-swap lists models whose configuration states nothing of them.
+  const silent = (id: string) => ({ id, meta: { llamaswap: { type: 'model', aliases: [] } } })
+  const names = ['llama3-8b', 'nomic-embed-text', 'bge-reranker', 'whisper-large']
+  swap.listed.data = names.map(silent) as unknown as typeof swap.listed.data
+  const facts = async () =>
+    (await catalogAt()).models.map((model) => [model.id, model.suggested, model.assumed === true])
+  expect(await facts()).toEqual([
+    ['llama3-8b', true, true],
+    ['nomic-embed-text', false, true],
+    ['bge-reranker', false, true],
+    ['whisper-large', false, true],
+  ])
+  expect((await catalogAt()).fills).toEqual([])
+  // Beside a model the list does say is for chat, that one is what a connection starts with.
+  ;(swap.listed.data as unknown[]).push({
+    ...silent('qwen4-mini'),
+    architecture: { input_modalities: ['text'], output_modalities: ['text'] },
+  })
+  expect(await facts()).toEqual([
+    ['qwen4-mini', true, false],
+    ['llama3-8b', false, true],
+    ['nomic-embed-text', false, true],
+    ['bge-reranker', false, true],
+    ['whisper-large', false, true],
+  ])
+
+  const put = (body: unknown) =>
+    configRouter.request('/providers/llama-swap/models', json('PUT', body))
+  expect(
+    (
+      await configRouter.request(
+        '/providers/llama-swap/connect',
+        json('POST', { fields: { LLAMA_SWAP_URL: swap.url }, models: ['qwen4-mini'] }),
+      )
+    ).status,
+  ).toBe(200)
+  // Taken with the rest it is not: the list does not say it is a chat model.
+  const taken = await put({ add: ['nomic-embed-text'] })
+  expect(taken.status).toBe(409)
+  expect(((await taken.json()) as { error: string }).error).toBe(
+    'nomic-embed-text is not a name llama-swap lists for chat now. Nothing was saved.',
+  )
+  // Chosen by its name, as on any server of one's own, it is the owner's word that it chats.
+  expect((await put({ models: ['qwen4-mini', 'llama3-8b'] })).status).toBe(200)
+  expect((await get<ModelsResponse>('/models')).chat.map((entry) => entry.value)).toEqual([
+    'llama-swap:qwen4-mini',
+    'llama-swap:llama3-8b',
+  ])
+})
+
+test('a connected server gives what it lists since: new chat names are added to the ones in Chat, with the lines that still have nothing', async () => {
   expect((await connect()).connected).toBe(true)
   const config = openConfig(env.db)
   config.set('BAZILION_IMAGE_MODEL', 'llama-swap:image')
@@ -902,27 +1129,184 @@ test('a connected server gives what it lists since: new chat models and the line
   ])
   expect(catalog.fills?.map((fill) => fill.place)).not.toContain('images')
   const settings = Object.assign({}, ...(catalog.fills ?? []).map((fill) => fill.values))
-  const put = (body: unknown) =>
-    configRouter.request('/providers/llama-swap/models', json('PUT', body))
+  const put = async (body: unknown) => {
+    const response = await configRouter.request('/providers/llama-swap/models', json('PUT', body))
+    const answer = (await response.json()) as { error?: string; models?: string[] }
+    return [response.status, answer.error ?? answer.models]
+  }
+  const chat = async () => (await get<ModelsResponse>('/models')).chat.map((entry) => entry.value)
+  const before = config.getAll()
 
+  // A whole list replaces the list and stores no setting; the two ways are not mixed.
+  expect(await put({ models: ['chat', 'qwen4-35b-1m'], settings })).toEqual([
+    400,
+    'settings are stored with add, not with a whole list of models',
+  ])
+  expect(await put({ models: ['chat'], add: ['qwen4-35b-1m'] })).toEqual([
+    400,
+    'give models or add, not both',
+  ])
+  expect(await put({ add: 'qwen4-35b-1m' })).toEqual([400, 'add must be an array of strings'])
   // One setting that cannot be stored: the list stays as it was, and so does every setting.
-  const bad = await put({
-    models: ['chat', 'qwen4-35b-1m'],
-    settings: { ...settings, BAZILION_VIDEO_MODEL: 'video' },
-  })
-  expect(bad.status).toBe(400)
+  expect(
+    await put({ add: ['qwen4-35b-1m'], settings: { ...settings, BAZILION_VIDEO_MODEL: 'video' } }),
+  ).toEqual([400, expect.stringContaining('BAZILION_VIDEO_MODEL must be one of')])
+  // A name the server does not list for chat: its image model by the stack's name, or nothing.
+  expect(await put({ add: ['qwen4-35b-1m', 'image'], settings })).toEqual([
+    409,
+    'image is not a name llama-swap lists for chat now. Nothing was saved.',
+  ])
+  expect(await put({ add: ['gone', 'image'] })).toEqual([
+    409,
+    'gone, image are not names llama-swap lists for chat now. Nothing was saved.',
+  ])
+  // A line that has a model by now, named as if it had none.
+  expect(
+    await put({
+      add: ['qwen4-35b-1m'],
+      settings: { ...settings, BAZILION_IMAGE_MODEL: 'llama-swap:image' },
+    }),
+  ).toEqual([409, notOffered('BAZILION_IMAGE_MODEL')])
+  expect(config.getAll()).toEqual(before)
+  expect(await chat()).toEqual(['llama-swap:chat'])
+
+  // Meanwhile a terminal put another model in Chat, and Video got None in another window: the
+  // request made from the list read before stores nothing.
+  expect(await put({ models: ['chat', 'qwen4'] })).toEqual([200, ['chat', 'qwen4']])
+  config.set('BAZILION_VIDEO_MODEL', 'off')
+  expect(await put({ add: ['qwen4-35b-1m'], settings })).toEqual([
+    409,
+    notOffered('BAZILION_VIDEO_MODEL'),
+  ])
+  expect(config.getAll()).toEqual({ ...before, BAZILION_VIDEO_MODEL: 'off' })
+  expect(await chat()).toEqual(['llama-swap:chat', 'llama-swap:qwen4'])
+
+  // What the list says now, added after what is in Chat: the model added meanwhile stays.
+  const now = await get<ProviderCatalogResponse>('/providers/llama-swap/catalog')
+  expect(now.fills?.map((fill) => fill.place)).not.toContain('video')
+  const rest = Object.assign({}, ...(now.fills ?? []).map((fill) => fill.values))
+  expect(await put({ add: ['qwen4-35b-1m', 'qwen4'], settings: rest })).toEqual([
+    200,
+    ['chat', 'qwen4', 'qwen4-35b-1m'],
+  ])
+  const { BAZILION_IMAGE_MODEL: _, BAZILION_VIDEO_MODEL: __, ...others } = EVERYTHING
   expect(config.getAll()).toEqual({
     LLAMA_SWAP_URL: swap.url,
     BAZILION_IMAGE_MODEL: 'llama-swap:image',
+    BAZILION_VIDEO_MODEL: 'off',
+    ...others,
   })
-  expect((await get<ModelsResponse>('/models')).chat.map((entry) => entry.value)).toEqual([
-    'llama-swap:chat',
-  ])
-
-  const saved = await put({ models: ['chat', 'qwen4-35b-1m'], settings })
-  expect(saved.status).toBe(200)
-  expect(await saved.json()).toMatchObject({ models: ['chat', 'qwen4-35b-1m'] })
-  const { BAZILION_IMAGE_MODEL: _, ...rest } = EVERYTHING
-  expect(config.getAll()).toMatchObject({ ...rest, BAZILION_IMAGE_MODEL: 'llama-swap:image' })
   expect((await get<ProviderCatalogResponse>('/providers/llama-swap/catalog')).fills).toEqual([])
+  // Asked again, there is nothing to store: the same names change nothing, the same settings
+  // are no longer what the list would give.
+  expect(await put({ add: ['qwen4-35b-1m'] })).toEqual([200, ['chat', 'qwen4', 'qwen4-35b-1m']])
+  expect(await put({ add: [], settings: rest })).toEqual([409, notOffered(...Object.keys(rest))])
+
+  // Only a connected server is added to.
+  await configRouter.request('/providers/llama-swap/enabled', json('PUT', { enabled: false }))
+  expect(await put({ add: ['chat-1m'] })).toEqual([
+    409,
+    'llama-swap is not in use: connect it, or switch it on, first',
+  ])
+  expect(
+    await (
+      await configRouter.request('/providers/lmstudio/models', json('PUT', { add: ['x'] }))
+    ).json(),
+  ).toEqual({
+    error:
+      'add is for a server whose list says what its models are for (llama-swap): give LM Studio its whole list as models',
+  })
+})
+
+test('notes written before a connection are embedded once it stores the models for memory search, and again found by their words once it is gone', async () => {
+  const [team] = teamRepo.list(env.db, env.paths)
+  if (!team) throw new Error('the test home has no Team')
+  const memory = teamMemory(env.db, env.paths, team)
+  await memory.write('trip.md', '# Trip\n\nWe take the night train to the coast.')
+  await memory.write('car.md', '# Car\n\nThe car needs new tyres before winter.')
+  expect(await memorySearchStatus(env.db, env.paths)).toMatchObject({
+    chosen: 'meaning',
+    inUse: 'keywords',
+    notes: 2,
+  })
+  const catalog = await catalogAt()
+  const settings = Object.assign({}, ...(catalog.fills ?? []).map((fill) => fill.values))
+  const connected = await configRouter.request(
+    '/providers/llama-swap/connect',
+    json('POST', { fields: { LLAMA_SWAP_URL: swap.url }, models: ['chat'], settings }),
+  )
+  expect(connected.status).toBe(200)
+  // The search is told at once: nobody has to open its page or write a note first.
+  const embedded = () => swap.received.filter((request) => request.path === '/v1/embeddings').length
+  await vi.waitFor(() => expect(embedded()).toBeGreaterThan(0))
+  await vi.waitFor(async () =>
+    expect(await memorySearchStatus(env.db, env.paths)).toMatchObject({
+      chosen: 'reranked',
+      inUse: 'reranked',
+      embeddings: 'llama-swap:embed',
+      reranker: 'llama-swap:rerank',
+      missing: [],
+      notes: 2,
+      waiting: 0,
+    }),
+  )
+
+  // Disconnected, the home searches as before anything was connected: the way of searching the
+  // connection set goes with the two models it was set for.
+  expect((await configRouter.request('/providers/llama-swap', json('DELETE'))).status).toBe(200)
+  expect(openConfig(env.db).getAll()).toEqual({})
+  expect(await memorySearchStatus(env.db, env.paths)).toMatchObject({
+    chosen: 'meaning',
+    inUse: 'keywords',
+  })
+})
+
+test('notes are embedded as soon as a connected server’s models for memory search are added', async () => {
+  const [team] = teamRepo.list(env.db, env.paths)
+  if (!team) throw new Error('the test home has no Team')
+  await teamMemory(env.db, env.paths, team).write('trip.md', '# Trip\n\nThe night train.')
+  expect((await connect()).connected).toBe(true)
+  const catalog = await get<ProviderCatalogResponse>('/providers/llama-swap/catalog')
+  const settings = Object.assign({}, ...(catalog.fills ?? []).map((fill) => fill.values))
+  const added = await configRouter.request(
+    '/providers/llama-swap/models',
+    json('PUT', { add: [], settings }),
+  )
+  expect(added.status).toBe(200)
+  await vi.waitFor(() =>
+    expect(swap.received.some((request) => request.path === '/v1/embeddings')).toBe(true),
+  )
+  await vi.waitFor(async () =>
+    expect(await memorySearchStatus(env.db, env.paths)).toMatchObject({
+      inUse: 'reranked',
+      notes: 1,
+      waiting: 0,
+    }),
+  )
+})
+
+test('disconnecting leaves a way of searching that does not rest on its two models alone', async () => {
+  const config = openConfig(env.db)
+  const disconnected = async (search: string, embeddings: string, reranker: string) => {
+    expect((await connect()).connected).toBe(true)
+    config.set('BAZILION_MEMORY_SEARCH', search)
+    config.set('BAZILION_MEMORY_EMBEDDINGS', embeddings)
+    config.set('BAZILION_MEMORY_RERANKER', reranker)
+    expect((await configRouter.request('/providers/llama-swap', json('DELETE'))).status).toBe(200)
+    const left = config.getAll()
+    for (const name of Object.keys(left)) config.remove(name)
+    return left
+  }
+  // Another account's embedding model beside its reranker: the search stays as chosen, and
+  // Setup says what it misses.
+  expect(await disconnected('reranked', 'llamacpp:bge-m3', 'llama-swap:rerank')).toEqual({
+    BAZILION_MEMORY_SEARCH: 'reranked',
+    BAZILION_MEMORY_EMBEDDINGS: 'llamacpp:bge-m3',
+  })
+  // By meaning, which no connection sets: the owner's choice.
+  expect(await disconnected('meaning', 'llama-swap:embed', 'llama-swap:rerank')).toEqual({
+    BAZILION_MEMORY_SEARCH: 'meaning',
+  })
+  // Reranked with its two models: as before anything was chosen.
+  expect(await disconnected('reranked', 'llama-swap:embed', 'llama-swap:rerank')).toEqual({})
 })

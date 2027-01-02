@@ -18,7 +18,7 @@ const SECONDS: Record<string, number> = {
   'web-following.e2e.test.ts': 70,
   'web-long-conversation.e2e.test.ts': 100,
   'web-pages.e2e.test.ts': 125,
-  'web-setup.e2e.test.ts': 100,
+  'web-setup.e2e.test.ts': 115,
   'web-shell.e2e.test.ts': 60,
   'web-sign-in.e2e.test.ts': 35,
   'web-teams.e2e.test.ts': 95,
