@@ -746,6 +746,79 @@ test('another name llama-swap lists beside its model is that model, not one more
   ])
 })
 
+test('a model that calls tools or reasons is a chat model on the listing’s own word, and only one it says nothing of is assumed', () => {
+  const entry = (id: string, said: Record<string, unknown> = {}) => ({
+    id,
+    meta: { llamaswap: { type: 'model', aliases: [] } },
+    ...said,
+  })
+  // As llama-swap lists a model whose configuration states that much and no modality, before it
+  // has loaded it: `capabilities` without `architecture`, or a `reasoning` block alone.
+  const body = {
+    data: [
+      entry('calls-tools', { capabilities: { function_calling: true } }),
+      entry('reasons', { reasoning: { mandatory: false, supported_efforts: ['low', 'high'] } }),
+      entry('reasons-plainly', { reasoning: { mandatory: true } }),
+      entry('silent'),
+      entry('embedder', { capabilities: { embeddings: true } }),
+      entry('reranker', { capabilities: { reranker: true } }),
+      // What it makes is said, and is nothing Bazilion has a use for: tools do not make it chat.
+      entry('shapes', {
+        architecture: { input_modalities: ['text'], output_modalities: ['mesh'] },
+        capabilities: { function_calling: true },
+      }),
+      // A flag of something else alone says no kind.
+      entry('flagged', { capabilities: { vision: true } }),
+    ],
+  }
+  const sorted = sortListing(body)
+  const of = (id: string) => sorted.find((model) => model.id === id)
+  for (const id of ['calls-tools', 'reasons', 'reasons-plainly']) {
+    expect(of(id)).toMatchObject({ kind: 'chat' })
+    expect(of(id)).not.toHaveProperty('assumed')
+  }
+  expect(of('reasons')).toMatchObject({ reasoning: { levels: ['low', 'high'] } })
+  expect(of('silent')).toMatchObject({ kind: 'chat', assumed: true })
+  expect(of('embedder')).toMatchObject({ kind: 'embeddings' })
+  expect(of('reranker')).toMatchObject({ kind: 'reranking' })
+  expect(of('shapes')).not.toHaveProperty('kind')
+  expect(of('flagged')).not.toHaveProperty('kind')
+  // Ticked with the rest: what the listing says is a chat model, and not the one it is silent on.
+  expect(chatNames(sorted)).toEqual(['calls-tools', 'reasons', 'reasons-plainly'])
+  expect(firstChatModel(sorted)).toBe('calls-tools')
+})
+
+test('a name with blanks around it is none of what the server offers: it could not be asked for as it is', () => {
+  const chat = (id: string, aliases: string[] = []) => ({
+    id,
+    architecture: { input_modalities: ['text'], output_modalities: ['text'] },
+    meta: { llamaswap: { type: 'model', aliases } },
+  })
+  const sorted = sortListing({
+    data: [
+      chat('first ', ['one']),
+      chat(' second'),
+      chat('third', ['chat ', 'three', ' ', '']),
+      {
+        id: 'sd-xl-turbo ',
+        architecture: { input_modalities: ['text'], output_modalities: ['image'] },
+        meta: { llamaswap: { type: 'model', aliases: [] } },
+      },
+      selector('either', ['first ', 'third']),
+    ],
+  })
+  expect(sorted.map((model) => [model.id, model.aliases])).toEqual([
+    ['third', ['three']],
+    ['either', []],
+  ])
+  // A selector of a model that is not offered stands for one the server does not list: no kind.
+  expect(sorted.find((model) => model.id === 'either')).not.toHaveProperty('kind')
+  expect(chatNames(sorted)).toEqual(['third', 'three'])
+  expect(firstModelFor(sorted, 'images')).toBeUndefined()
+  // A blank inside a name is another matter: the model is listed, and a setting refuses it.
+  expect(sortListing({ data: [chat('two words')] }).map((model) => model.id)).toEqual(['two words'])
+})
+
 test('a list is llama-swap’s by its own details, whether or not it says what its models are for', () => {
   // A stack that describes nothing: llama-swap's all the same, with every model a chat model.
   const bare = {

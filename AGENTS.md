@@ -445,7 +445,8 @@ Daemon paths are again relative to `apps/daemon/`.
   `src/lib/provider-setup.ts`). A new setting that takes a server's model gets its stack's name
   in `STACK_NAMES` (`src/core/llama-swap.ts`): a name only chooses among the models the listing
   says are for that use. Keep these: a setting with any value is never offered, a saved `off`
-  included, since that was the owner's choice; looking at a catalog stores nothing; a model the
+  included, and one saved under an empty variable of the daemon's environment (`savedWith`),
+  since that was the owner's choice; looking at a catalog stores nothing; a model the
   listing says nothing of (`assumed`) is offered for chat and never taken unasked; and what a
   connection or an `add` of `PUT …/models` stores beside the provider's own is only what the
   server's list and the home would give at that moment, each line whole (`refuseUnoffered`,

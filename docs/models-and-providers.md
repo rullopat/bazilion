@@ -229,7 +229,11 @@ Bazilion goes by that, never by a model's name:
   server adds the embedding model's own words for a question and for a note.
 
 A model its configuration says nothing of is a chat model, as on any other local server, and its
-context window is read when a turn loads it.
+context window is read when a turn loads it. One its list says calls tools or reasons, and
+nothing of what it writes, is a chat model by that word. Where llama-swap works out by itself
+what a model reads and writes once it has loaded it, it takes a llama.cpp model for one that
+writes text: say `embeddings` or `reranker` among the capabilities of a model that embeds or
+reranks, in the server's configuration, or it is listed, and offered, as a chat model.
 
 From multi-gufo 0.4.1 each model has its own name (`qwen4-35b`), and what it is for is another
 name the server gives it (`chat`, `image`, `video`). Both can be chosen, and the pages say
@@ -307,7 +311,7 @@ on a llama-swap request; stopping the turn ends it. What the server refuses (no 
 a length its video model does not take) reaches the Agent in its words. A model chosen and then
 no longer listed stays chosen, and the page says it is not listed now. Disconnecting
 llama-swap turns off the media abilities that chose its models, and a memory search that was
-**By meaning, reranked** with its two models is again what it is before anything is chosen.
+**By meaning, reranked** with its reranker is again what it is before anything is chosen.
 
 ### Whichever model is loaded
 

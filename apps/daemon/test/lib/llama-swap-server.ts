@@ -319,6 +319,8 @@ export interface SwapStandIn {
   chatFails: string | null
   /** What happens while a chat waits for its reply (a setting changed in another window). */
   beforeChat: (() => void) | null
+  /** What happens while its list is waited for (the server disconnected in another window). */
+  beforeList: (() => Promise<void>) | null
   stop(): Promise<void>
 }
 
@@ -455,6 +457,7 @@ export async function startSwap(): Promise<SwapStandIn> {
     svgEnds: 'stop',
     chatFails: null,
     beforeChat: null,
+    beforeList: null,
   }
   // Settled once the status stream was asked for: a chat that waits for a load waits for it.
   let watched: () => void = () => {}
@@ -490,8 +493,10 @@ export async function startSwap(): Promise<SwapStandIn> {
     if (type.startsWith('multipart/form-data')) received.form = await request.formData()
     state.received.push(received)
     const path = url.pathname
-    if (path === '/v1/models')
+    if (path === '/v1/models') {
+      await state.beforeList?.()
       return Response.json({ ...state.listed, data: [...state.listed.data, ...state.selectors] })
+    }
     if (path === '/running') {
       if (!state.running) return new Response('not found', { status: 404 })
       return Response.json({

@@ -467,20 +467,24 @@ test('connecting llama-swap takes everything it lists, each part with a tick bef
 
 test('llama-swap is taken whole by what its list says: a long list shows every name it ticks, and models the list says nothing of wait to be chosen', async () => {
   const swap = await startSwap()
+  // An address where a server was and is no more: nothing answers there.
+  const gone = await startSwap()
+  const away = gone.url
+  await gone.stop()
   try {
     const session = await open()
     const { page } = session
-    const form = async () => {
-      await session.go('/config/accounts')
-      await page.getByRole('button', { name: 'Add', exact: true }).click()
-      const all = page.getByRole('dialog', { name: 'Add an account or app' })
-      await all.getByRole('searchbox', { name: 'Search accounts and apps' }).fill('llama-swap')
-      await all.getByRole('button', { name: /^llama-swap/ }).click()
-      const dialog = page.getByRole('dialog', { name: 'Connect llama-swap' })
-      const address = dialog.getByLabel('Address')
-      await address.fill(swap.url)
-      await address.press('Enter')
-      return dialog
+    // The form of a llama-swap whose saved address is `saved`, opened from its page: the form
+    // asks that address first, whatever answers at the usual one on this computer.
+    const form = async (saved: string) => {
+      await instance.api('/api/config/fields/LLAMA_SWAP_URL', {
+        method: 'PUT',
+        body: { value: saved },
+      })
+      await session.go('/config/accounts?open=llama-swap')
+      const status = page.getByRole('status').filter({ hasText: 'Saved, not in use' })
+      await status.getByRole('button', { name: 'Connect' }).click()
+      return page.getByRole('dialog', { name: 'Connect llama-swap' })
     }
     const entry = (id: string) => ({ id, meta: { llamaswap: { type: 'model', aliases: [] } } })
 
@@ -490,7 +494,14 @@ test('llama-swap is taken whole by what its list says: a long list shows every n
       architecture: { input_modalities: ['text'], output_modalities: ['text'] },
       context_window: 131_072,
     })) as unknown as typeof swap.listed.data
-    const long = await form()
+    // Nothing answers at the address the form has, and it says so. The address corrected, the
+    // list that arrives is shown as it is for a server that answered at once: the empty list
+    // before it decides nothing.
+    const long = await form(away)
+    await pw(long).toContainText(`Nothing answers at ${away}`)
+    const address = long.getByLabel('Address')
+    await address.fill(swap.url)
+    await address.press('Enter')
     const boxes = long
       .getByRole('group', { name: /^Models your Agents can use/ })
       .getByRole('checkbox')
@@ -498,6 +509,7 @@ test('llama-swap is taken whole by what its list says: a long list shows every n
     await pw(boxes.last()).toBeChecked()
     await pw(long.getByRole('checkbox', { name: /^model-64/ })).toBeChecked()
     await pw(long).not.toContainText('search to narrow them down')
+    await pw(long.getByRole('searchbox')).toHaveCount(0)
     await long.getByRole('button', { name: 'Close' }).click()
     await pw(long).toBeHidden()
 
@@ -514,7 +526,7 @@ test('llama-swap is taken whole by what its list says: a long list shows every n
       'qwen3-4b',
     ]
     swap.listed.data = names.map(entry) as unknown as typeof swap.listed.data
-    const dialog = await form()
+    const dialog = await form(swap.url)
     const chat = dialog.getByRole('group', { name: /^Models your Agents can use/ })
     await pw(chat.getByRole('checkbox')).toHaveCount(1)
     await pw(chat.getByRole('checkbox', { name: /^llama3-8b/ })).toBeChecked()

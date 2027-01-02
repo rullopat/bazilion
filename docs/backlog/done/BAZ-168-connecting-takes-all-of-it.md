@@ -17,10 +17,10 @@ that had no model has the server's, each shown with a tick before anything is sa
 
 ## As built
 
-- **Every chat name is ticked**: the models its list says are for chat, the other names the
-  server gives them and its selectors. The name a connection starts with (`chat`) is first, so
-  the test asks that one and a first run's Default template starts with it. A model the list
-  says nothing of is offered, not ticked with them: it may be one that embeds or transcribes.
+- **Every chat name is ticked**: the models its list says are for chat (one it says calls tools
+  or reasons is one), their other names and its selectors, `chat` first: the test asks that one
+  and a first run's Default template starts with it. A model the list says nothing of is
+  offered, not ticked with them: it may be one that embeds or transcribes.
 - **Each line without a model gets the server's**, for the ten abilities and for memory search:
   the name its stack gives that use (`image`, `video`, `music`, `speech`, `speech-design`,
   `speech-clone`, `transcribe`, `svg`, `decide`, `moderation`, `embed`, `rerank`), else the
@@ -38,7 +38,7 @@ that had no model has the server's, each shown with a tick before anything is sa
 - `bazilion provider connect llama-swap` takes all of it on a first connection and prints what
   it set (`--models` names the chat models, `--no-abilities` leaves the other settings);
   `bazilion provider models llama-swap --all` adds what a connected server lists since.
-- Disconnecting takes back a search that was reranked with the server's two models.
+- Disconnecting takes back a search that was reranked with the server's reranker.
 
 **Not in this story:** fallbacks and the Speech voice, which stay as they are; other local
 servers, whose lists do not say what a model is for; choosing another model of a kind in the

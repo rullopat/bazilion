@@ -82,8 +82,8 @@ export function ProviderConnect({
   const [left, setLeft] = useState<ReadonlySet<string>>(NO_PICKS)
   const [extra, setExtra] = useState<string[]>([])
   const [typedModel, setTypedModel] = useState('')
-  // Whether the whole list is shown; decided once the list is known, then only by the reader.
-  const [showAll, setShowAll] = useState<boolean | null>(null)
+  // The reader asked for the whole catalog, where a long one shows what is suggested.
+  const [seeAll, setSeeAll] = useState(false)
   const [showMore, setShowMore] = useState(false)
   const [query, setQuery] = useState('')
   const [phase, setPhase] = useState<'idle' | 'signin' | 'connecting'>('idle')
@@ -133,9 +133,14 @@ export function ProviderConnect({
       }
       return new Set(initialPicks(listed))
     })
-    // A short list, or one with nothing to suggest, is shown whole. Ticking never changes this:
-    // the rows stay where they are while they are being chosen.
-    setShowAll((current) => current ?? (listed.length <= 6 || initialPicks(listed).length === 0))
+  }, [catalog.data])
+  // A short list, or one with nothing to suggest, is shown whole. It goes by the list that is
+  // there: the one of a server that answers after none did, or at another address, is judged
+  // for itself, and not by the empty one before it. Ticking never changes this: the rows stay
+  // where they are while they are being chosen.
+  const whole = useMemo(() => {
+    const listed = catalog.data?.models
+    return listed !== undefined && (listed.length <= 6 || initialPicks(listed).length === 0)
   }, [catalog.data])
 
   const picks = picked ?? NO_PICKS
@@ -167,7 +172,7 @@ export function ProviderConnect({
     () => models.filter((model) => model.suggested || model.selected || picks.has(model.id)),
     [models, picks],
   )
-  const browsing = showAll === true
+  const browsing = seeAll || whole
   const matching = useMemo(
     () =>
       browsing
@@ -408,7 +413,7 @@ export function ProviderConnect({
             {!browsing && models.length > shortlist.length && (
               <button
                 type="button"
-                onClick={() => setShowAll(true)}
+                onClick={() => setSeeAll(true)}
                 className="text-sm font-semibold text-primary"
               >
                 See all {models.length}

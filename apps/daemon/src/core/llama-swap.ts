@@ -166,6 +166,17 @@ interface ListedEntry {
 const strings = (value: unknown): string[] =>
   Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : []
 
+/**
+ * Whether a name can be kept as the server gives it. Whatever takes a model's name (a setting,
+ * the list of chat models) takes it without the blanks around it, so a name that has them would
+ * be asked for as another one: it is none of what the server offers.
+ */
+const keeps = (name: string): boolean => name !== '' && name === name.trim()
+
+/** Whether a listing says a model reasons, which only a chat model does. */
+const listsReasoning = (entry: ListedEntry): boolean =>
+  typeof entry.reasoning === 'object' && entry.reasoning !== null
+
 /** What a decision model is, by the task its listing names; nothing says it otherwise. */
 const DECISION_TASKS = new Map<string, ModelKind>([
   ['questions', 'decisions'],
@@ -210,6 +221,11 @@ export function modelKind(entry: ListedEntry): ModelKind | undefined {
     // modality tells them apart, and music reads no text.
     return modality === 'audio-generation' || !reads.includes('text') ? 'audio' : 'speech'
   }
+  // Only a chat model calls tools or reasons: a listing that says so of a model, and nothing of
+  // what it makes, lists a chat model (llama-swap, of one whose configuration states that much
+  // and that it has not loaded yet).
+  if (makes.length === 0 && (flags.function_calling === true || listsReasoning(entry)))
+    return 'chat'
   // A listing that says nothing of a model (its configuration states nothing of it) lists
   // chat models, as any local server's does.
   return saysNothing(entry) ? 'chat' : undefined
@@ -217,7 +233,7 @@ export function modelKind(entry: ListedEntry): ModelKind | undefined {
 
 /** Whether a listing says neither what a model reads and makes nor what it can do. */
 function saysNothing(entry: ListedEntry): boolean {
-  return !entry.architecture && !entry.capabilities
+  return !entry.architecture && !entry.capabilities && !listsReasoning(entry)
 }
 
 /** A whole number of tokens above 0, or null. */
@@ -365,13 +381,12 @@ export function sortListing(body: unknown): SortedModel[] {
   if (!Array.isArray(data)) return []
   const listed = data.filter(
     (raw: ListedEntry): raw is ListedEntry & { id: string } =>
-      typeof raw?.id === 'string' && raw.id !== '',
+      typeof raw?.id === 'string' && keeps(raw.id),
   )
+  const aliasesOf = (raw: ListedEntry) => strings(raw.meta?.llamaswap?.aliases).filter(keeps)
   // llama-swap can list a model's other names as entries of their own: one a listed model already
   // gives as its alias is that model, not one more.
-  const aliases = new Set(
-    listed.flatMap((raw) => (isSelector(raw) ? [] : strings(raw.meta?.llamaswap?.aliases))),
-  )
+  const aliases = new Set(listed.flatMap((raw) => (isSelector(raw) ? [] : aliasesOf(raw))))
   const models = listed.flatMap((raw): SortedModel[] => {
     if (isSelector(raw)) return []
     if (raw.meta?.llamaswap?.type === 'alias' && aliases.has(raw.id)) return []
@@ -387,7 +402,7 @@ export function sortListing(body: unknown): SortedModel[] {
         id: raw.id,
         ...(kind ? { kind } : {}),
         ...(kind === 'chat' && saysNothing(raw) ? { assumed: true as const } : {}),
-        aliases: strings(raw.meta?.llamaswap?.aliases),
+        aliases: aliasesOf(raw),
         ...(typeof gufo?.route === 'string' && gufo.route ? { route: gufo.route } : {}),
         also: strings(gufo?.also),
         voices: voices.filter(isNamedVoice),
