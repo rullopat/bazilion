@@ -268,6 +268,35 @@ export interface ProviderCatalogResponse {
   listError?: string
   /** The models a server lists that are not chat models, when it says what each is (llama-swap). */
   others?: OtherModel[]
+  /**
+   * What the server has a model for and nothing is chosen for yet (llama-swap, BAZ-168): each
+   * with the settings that would give it the server's model, which a connection stores when its
+   * request names them (`settings`). Nothing here is stored by looking.
+   */
+  fills?: SettingFill[]
+}
+
+/**
+ * One line of Setup → What Agents can do that a server's models would fill: an ability, or
+ * memory search, whose settings have no value yet.
+ */
+export interface SettingFill {
+  /** The ability, as Setup names it; `memory-search` for the search of notes. */
+  place: MediaAbility | 'memory-search'
+  /** The settings to store, by name, as `PUT /api/config/fields` takes them. */
+  values: Record<string, string>
+  /** The models those settings name, in the order the line says them. */
+  models: FilledModel[]
+}
+
+/** A server's model as a setting names it. */
+export interface FilledModel {
+  /** The setting it goes to. */
+  setting: string
+  /** The name the setting is given, without its provider: the model's own, or another the server gives it. */
+  name: string
+  /** The model that name stands for now, when it is another name the server gives one. */
+  now?: string
 }
 
 /** A model a server lists for something other than chat, and the settings that take it. */
@@ -302,6 +331,12 @@ export interface ConnectProviderRequest {
   fields?: Record<string, string>
   /** The chat models to offer. Left out: the provider's suggested models. */
   models?: string[]
+  /**
+   * Other settings stored with the connection, by name, each checked as `PUT /api/config/fields`
+   * checks it: the server's models for what nothing is chosen for (the catalog's `fills`). All
+   * of it is saved together, or nothing is.
+   */
+  settings?: Record<string, string>
   /** `false` saves without asking a model for a reply. */
   test?: boolean
 }
@@ -342,6 +377,11 @@ export interface LocalProvidersResponse {
 
 export interface SetProviderModelsRequest {
   models: string[]
+  /**
+   * Other settings stored with the list, as a connection stores them (`ConnectProviderRequest`):
+   * what a connected server has a model for since, taken with its new chat models.
+   */
+  settings?: Record<string, string>
 }
 
 export interface SetProviderModelsResponse {

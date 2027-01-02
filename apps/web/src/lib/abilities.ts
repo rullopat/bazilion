@@ -7,9 +7,11 @@ import type {
   AbilityEntry,
   AgentRef,
   ChatModelEntry,
+  FilledModel,
   MediaAbility,
   MediaRouteEntry,
   ModelsResponse,
+  SettingFill,
 } from '@bazilion/api-types'
 import { modelName, type Tone, windowLine } from './model-facts'
 
@@ -395,4 +397,40 @@ export function mediaOf(models: ModelsResponse): Pick<ModelsResponse, MediaAbili
     ModelsResponse,
     MediaAbility
   >
+}
+
+// ─── What a model server of your own would fill (BAZ-168) ─────────────────
+
+/** The line a fill is for, as Setup names it. */
+export function fillName(fill: SettingFill): string {
+  return fill.place === 'memory-search' ? 'Memory search' : MEDIA[fill.place].name
+}
+
+/** A model as its setting will name it, with the model that name stands for now. */
+function filledAs(model: FilledModel): string {
+  return model.now ? `${model.name}, now ${model.now}` : model.name
+}
+
+/** The models a line gets: one, or for memory search the one that embeds and the one that reranks. */
+export function fillModels(fill: SettingFill): string {
+  if (fill.place !== 'memory-search') return fill.models.map(filledAs).join(' · ')
+  const embeds = fill.models.find((model) => model.setting === 'BAZILION_MEMORY_EMBEDDINGS')
+  const reranks = fill.models.find((model) => model.setting === 'BAZILION_MEMORY_RERANKER')
+  return [
+    embeds ? `by meaning with ${filledAs(embeds)}` : '',
+    reranks ? `reranked by ${filledAs(reranks)}` : '',
+  ]
+    .filter(Boolean)
+    .join(' · ')
+}
+
+/** The settings the fills that are not left out store, together. */
+export function fillSettings(
+  fills: readonly SettingFill[],
+  left: ReadonlySet<string>,
+): Record<string, string> {
+  return Object.assign(
+    {},
+    ...fills.filter((fill) => !left.has(fill.place)).map((fill) => fill.values),
+  )
 }

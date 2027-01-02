@@ -22,6 +22,7 @@ import type {
   SetModelWindowRequest,
   SetModelWindowResponse,
   SetProviderModelsResponse,
+  SettingFill,
   TestProviderResponse,
 } from '@bazilion/api-types'
 import { providerAbilities } from '../core/abilities.ts'
@@ -51,11 +52,15 @@ import {
 import {
   findListed,
   firstChatModel,
+  firstModelFor,
   LLAMA_SWAP,
+  MEDIA_KINDS,
   type MediaKind,
+  type ModelUse,
   offeredFor,
   reasoningFacts,
   type SortedModel,
+  settingOf,
   settingsFor,
   swapModelOf,
   swapRoute,
@@ -80,7 +85,12 @@ import {
   providersUsingField,
   suggestedModels,
 } from '../core/providers.ts'
-import { listedModelFields, memoryModelFields } from '../core/services.ts'
+import {
+  findFieldByEnvVar,
+  listedModelFields,
+  memoryModelFields,
+  type ServiceField,
+} from '../core/services.ts'
 import { TRANSCRIPTION_ROUTES } from '../core/transcription-config.ts'
 import {
   type CatalogEntry,
@@ -96,9 +106,11 @@ import {
   type ServerModel,
   testProviderModel,
 } from '../runtime/index.ts'
+import { MEMORY_EMBEDDINGS, MEMORY_SEARCH } from './memory/settings.ts'
 import { describeProviderFailure } from './provider-failure.ts'
 import {
   fieldStates,
+  normalizeSetting,
   readStoredSettings,
   type StoredSettings,
   writeSetting,
@@ -571,9 +583,13 @@ export async function providerCatalog(
     for (const alias of model.aliases)
       if (!swapChat.has(alias)) swapChat.set(alias, { ...facts, aliasOf: model.id })
   }
-  const listed = (sorted ? [...swapChat.keys()] : (live?.models ?? [])).filter(
-    (model) => !isImageModel(id, model) && !isMediaModel(id, model),
-  )
+  // A local server suggests nothing by name: offer what it lists first, or llama-swap's `chat`.
+  const first = sorted ? firstChatModel(sorted) : live?.models[0]
+  // That one leads the list: a connection asks its first model for a reply and saves it first,
+  // and a first run gives the first saved model to the Default template.
+  const listed = (
+    sorted ? [...new Set([...(first ? [first] : []), ...swapChat.keys()])] : (live?.models ?? [])
+  ).filter((model) => !isImageModel(id, model) && !isMediaModel(id, model))
   const selected = providerModelRepo.list(ctx.db, id)
   const catalog = provider.local ? [] : chatCatalog(id)
   const facts = new Map(catalog.map((model) => [model.id, model]))
@@ -581,9 +597,11 @@ export async function providerCatalog(
   const ids = [...new Set([...facts.keys(), ...listed, ...selected])]
   const dated = datedCopies(ids)
   const suggested = new Set<string>(suggestedModels(provider))
-  // A local server suggests nothing by name: offer what it lists first, or llama-swap's `chat`.
-  const first = sorted ? firstChatModel(sorted) : listed[0]
-  if (provider.local && selected.length === 0 && first) suggested.add(first)
+  if (provider.local && selected.length === 0 && first && listed.includes(first))
+    suggested.add(first)
+  // A llama-swap server is taken whole (BAZ-168): every name it lists for chat is ticked to
+  // begin with, its models, their other names and the names for several of them.
+  if (sorted && selected.length === 0) for (const model of listed) suggested.add(model)
   // What a local server has is its own list: a chosen model it no longer lists is said, once the
   // list could be read (a server that does not answer says nothing about its models).
   const serverHas =
@@ -608,22 +626,139 @@ export async function providerCatalog(
             if (!model.kind || model.kind === 'chat') return []
             return [{ id: model.id, kind: model.kind, settings: settingsFor(model) }]
           }),
+          fills: swapFills(sorted, env),
         }
       : {}),
   }
 }
 
-/** Replace the chat models Agents may use from one provider; a changed list is untested. */
+/** The ways notes are searched that the owner can have chosen. */
+const SEARCH_CHOSEN = new Set(['keywords', 'meaning', 'reranked'])
+
+/**
+ * What a llama-swap server has a model for and nothing is chosen for (BAZ-168): each ability
+ * whose setting has no value, then memory search. A setting that has a value keeps it: another
+ * account's model, `off` (the owner's own choice of none), or what the daemon's environment
+ * names. Nothing is stored here: a connection stores what its request names.
+ */
+function swapFills(models: readonly SortedModel[], env: NodeJS.ProcessEnv): SettingFill[] {
+  const unset = (setting: string) => !env[setting]?.trim()
+  const first = (use: ModelUse) => {
+    const setting = settingOf(use)
+    const found = unset(setting) ? firstModelFor(models, use) : undefined
+    return found
+      ? {
+          setting,
+          value: `${LLAMA_SWAP}:${found.name}`,
+          name: found.name,
+          ...(found.name === found.model ? {} : { now: found.model }),
+        }
+      : undefined
+  }
+  const fills: SettingFill[] = []
+  for (const kind of MEDIA_KINDS) {
+    const found = first(kind)
+    if (!found) continue
+    const { value, ...model } = found
+    fills.push({ place: kind, values: { [model.setting]: value }, models: [model] })
+  }
+  // Notes are found by meaning unless the owner chose otherwise: found by their words because
+  // they said so, no model is asked; and a reranker sorts only what an embedding model found,
+  // where the owner did not choose the search without one.
+  const search = env[MEMORY_SEARCH]?.trim()
+  const chosen = search && SEARCH_CHOSEN.has(search) ? search : undefined
+  if (chosen !== 'keywords') {
+    const embeds = first('embeddings')
+    const reranks =
+      (embeds || !unset(MEMORY_EMBEDDINGS)) && chosen !== 'meaning' ? first('reranking') : undefined
+    const found = [embeds, reranks].flatMap((each) => (each ? [each] : []))
+    if (found.length > 0) {
+      fills.push({
+        place: 'memory-search',
+        values: {
+          ...Object.fromEntries(found.map(({ setting, value }) => [setting, value])),
+          ...(reranks && !chosen ? { [MEMORY_SEARCH]: 'reranked' } : {}),
+        },
+        models: found.map(({ value: _, ...model }) => model),
+      })
+    }
+  }
+  return fills
+}
+
+/**
+ * The settings a connection stores beside the provider's own (BAZ-168), each checked as
+ * `PUT /api/config/fields` checks it: this provider's model for an ability or for memory
+ * search, and how notes are searched then. Anything else is refused, and so is an empty value:
+ * a connection gives what had nothing, and is no other way to write or clear a setting.
+ */
+function connectionSettings(
+  provider: ProviderDef,
+  raw: unknown,
+): { field: ServiceField; value: string }[] {
+  if (raw === undefined) return []
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    throw new DomainError(400, 'settings must be an object of setting names and values')
+  }
+  const models = new Map(
+    [...listedModelFields(provider.id), ...memoryModelFields()].map((field) => [
+      field.envVar,
+      field,
+    ]),
+  )
+  const searches = provider.embeddings || provider.reranking
+  return Object.entries(raw).map(([name, given]) => {
+    const field =
+      models.get(name) ?? (name === MEMORY_SEARCH && searches ? findFieldByEnvVar(name) : undefined)
+    if (!field) {
+      throw new DomainError(
+        400,
+        `${name} is not a setting that connecting ${provider.displayName} stores`,
+      )
+    }
+    if (typeof given !== 'string' || given.trim() === '') {
+      throw new DomainError(400, `${name} must have a value`)
+    }
+    const checked = normalizeSetting(field, given)
+    if ('error' in checked) throw new DomainError(400, checked.error)
+    if (models.has(name) && !checked.value.startsWith(`${provider.id}:`)) {
+      throw new DomainError(
+        400,
+        `${name} must name a model of ${provider.displayName}, as ${provider.id}:<model>`,
+      )
+    }
+    return { field, value: checked.value }
+  })
+}
+
+/** Store what `connectionSettings` accepted; inside the transaction of what it is stored with. */
+function storeSettings(
+  { db, authToken }: SetupCtx,
+  settings: readonly { field: ServiceField; value: string }[],
+): void {
+  for (const { field, value } of settings) writeSetting(db, authToken, field, value)
+}
+
+/**
+ * Replace the chat models Agents may use from one provider; a changed list is untested. With
+ * `settings`, what a connected server has a model for since is stored with the list, all of it
+ * or nothing.
+ */
 export function setProviderModels(
   ctx: SetupCtx,
   id: string,
   models: readonly string[],
+  settings?: unknown,
 ): SetProviderModelsResponse {
-  requireProvider(id)
+  const accepted = connectionSettings(requireProvider(id), settings)
   if (models.some((model) => isImageModel(id, model.trim()))) {
     throw new DomainError(400, IMAGE_MODEL_AS_CHAT)
   }
-  const saved = replaceCuratedModels(ctx.db, id, [...models])
+  let saved: SetProviderModelsResponse = { models: [], movedTemplates: [] }
+  ctx.db.raw.transaction(() => {
+    storeSettings(ctx, accepted)
+    saved = replaceCuratedModels(ctx.db, id, [...models])
+  })()
   const check = readProviderChecks(ctx.db)[id]
   // The test named one model; once that model is gone it proves nothing about the rest.
   if (check && !saved.models.includes(check.model)) writeProviderCheck(ctx.db, id, null)
@@ -811,7 +946,9 @@ function cleanModels(models: unknown): string[] {
 /**
  * Connect a provider in one step: check the credentials are there, ask the cheapest chosen model
  * for a short reply, and only then save the fields and models and switch the provider on. A model
- * the provider refuses for this account is left out and the next one is asked.
+ * the provider refuses for this account is left out and the next one is asked. What the request
+ * names of other settings (`settings`: the server's models for what nothing is chosen for) is
+ * saved in the same step.
  */
 export async function connectProvider(
   ctx: SetupCtx,
@@ -822,6 +959,8 @@ export async function connectProvider(
   const { db, authToken, paths } = ctx
   const provider = requireProvider(id)
   const overrides = providerOverrides(provider, request.fields)
+  // Checked before anything is asked: a setting that cannot be stored saves nothing.
+  const settings = connectionSettings(provider, request.settings)
   const env = effectiveEnv(ctx, overrides)
   const codex = getOpenAICodexStatus(db, authToken)
   if (!hasCredentials(provider, env, codex.connected)) {
@@ -866,6 +1005,7 @@ export async function connectProvider(
       const field = provider.fields.find((candidate) => candidate.envVar === name)
       if (field) writeSetting(db, authToken, field, value)
     }
+    storeSettings(ctx, settings)
     movedTemplates = replaceCuratedModels(db, id, kept).movedTemplates
     providerStateRepo.setEnabled(db, id, true)
     writeProviderCheck(db, id, check)

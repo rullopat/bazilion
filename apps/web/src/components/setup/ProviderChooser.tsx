@@ -251,7 +251,11 @@ export function ProviderChooser({
 export function ConnectedSummary({ result }: { result: Connected }) {
   const { provider, check, dropped, movedTemplates } = result
   const count = provider.models.length
-  const more = provider.gives.filter((ability) => ability !== 'chat')
+  // What its models were chosen for with the connection, and what they can still be chosen for.
+  const filled = result.filled ?? []
+  const more = provider.gives.filter(
+    (ability) => ability !== 'chat' && !filled.some((fill) => fill.place === ability),
+  )
   return (
     <div role="status" className="flex items-start gap-4">
       <span
@@ -287,6 +291,17 @@ export function ConnectedSummary({ result }: { result: Connected }) {
               {entry.model} was left out: this account cannot use it.
             </li>
           ))}
+          {filled.length > 0 && (
+            <li>
+              Its models now do{' '}
+              {andList(
+                filled.map((fill) =>
+                  fill.place === 'memory-search' ? 'memory search' : abilityWords(fill.place),
+                ),
+              )}
+              .
+            </li>
+          )}
           {more.length > 0 && <li>It can also be chosen for {andList(more.map(abilityWords))}.</li>}
           {movedTemplates.map((template) => (
             <li key={template.id}>

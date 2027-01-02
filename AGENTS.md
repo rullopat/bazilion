@@ -438,6 +438,16 @@ Daemon paths are again relative to `apps/daemon/`.
   `src/runtime/worker/ipc-protocol.ts`), and a tool declares only the parameters whose host the
   turn has (`speak`): with a speech model alone it is declared word for word as it was, since
   every request carries it.
+- Connecting a llama-swap server takes all of it (`docs/models-and-providers.md`): its catalog
+  suggests every chat name, the one a connection starts with first, since the first ticked is
+  the one asked for a reply and a first run's default; and lists as `fills` each setting that
+  has no value and that it has a model for (`swapFills` in `src/lib/provider-setup.ts`). A new
+  setting that takes a server's model gets its stack's name in `STACK_NAMES`
+  (`src/core/llama-swap.ts`): a name only chooses among the models the listing says are for that
+  use. Keep these: a setting with any value is never offered, a saved `off` included, since that
+  was the owner's choice; looking at a catalog stores nothing; and what a connection or
+  `PUT …/models` stores beside the provider's own is only that provider's models for those
+  settings (`connectionSettings`), all of it or none.
 - An Agent tool: a handler in `src/runtime/tools/`, added in `src/runtime/pi/tools.ts`. When it
   needs the daemon (the database, credentials, a long-lived resource), add a host in `src/lib/`,
   an RPC method and the worker-side proxy. A browser tool waits for a conversation's first browser

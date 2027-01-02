@@ -1176,6 +1176,9 @@ const SHIPPED_MIGRATIONS: Record<string, string> = {
   '022-llama-swap.sql': 'cf68ccf015a32ad2e31510f90b7e8dbfa3d13ee4fe3a762a1e21fdfe9b6422d0',
   // 0.104.0: what waits for the owner and the turns that run, kept through a stop.
   '023-turns-that-last.sql': '680658dc77e4c1a502be30e63c08fcd4c4ffadc75e1f7cc10feb3799fdd8beab',
+  // 0.107.0: the five abilities only a server of one's own does, for templates and Agents.
+  '024-more-kinds-of-models.sql':
+    'abed9a339855503f53d9abe3bcea8ad676416ab5e55dfd5c2327da2a76443a32',
 }
 
 test('migrations that releases shipped are unchanged', () => {

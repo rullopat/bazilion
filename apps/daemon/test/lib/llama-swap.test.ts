@@ -6,12 +6,14 @@ import { imageRoute } from '../../src/core/image-generation-config.ts'
 import {
   describesModels,
   firstChatModel,
+  firstModelFor,
   isSwapListing,
   listedReasoning,
   listedSelector,
   modelKind,
   offeredFor,
   reasoningFacts,
+  settingOf,
   settingsFor,
   sortListing,
 } from '../../src/core/llama-swap.ts'
@@ -161,6 +163,51 @@ test('each model goes to what its listing says it makes, never by its name', () 
       architecture: { input_modalities: ['image', 'video'], output_modalities: ['image', 'video'] },
     }),
   ).toBeUndefined()
+})
+
+test('each use starts with the model its stack names for it, else with the first listed for it (BAZ-168)', () => {
+  const sorted = sortListing(listing())
+  expect(firstModelFor(sorted, 'images')).toEqual({ name: 'image', model: 'qwen-image-2.1-turbo' })
+  expect(firstModelFor(sorted, 'audio')).toEqual({ name: 'music', model: 'yue2-3b' })
+  expect(firstModelFor(sorted, 'voice-cloning')).toEqual({
+    name: 'speech-clone',
+    model: 'qwen3-tts-base',
+  })
+  // The second of the names a stack may give its safety model, where it gives that one.
+  expect(firstModelFor(sorted, 'moderation')).toEqual({
+    name: 'guard',
+    model: 'qwen3guard-gen-4b',
+  })
+  expect(firstModelFor(sorted, 'embeddings')).toEqual({
+    name: 'embed',
+    model: 'embeddinggemma-2',
+  })
+  expect(firstModelFor(sorted, 'reranking')).toEqual({
+    name: 'rerank',
+    model: 'qwen3-reranker-0.6b',
+  })
+  expect(settingOf('reranking')).toBe('BAZILION_MEMORY_RERANKER')
+  expect(settingOf('voice-design')).toBe('BAZILION_VOICE_DESIGN_MODEL')
+
+  const speech = (id: string, aliases: string[], voices: string[]) => ({
+    id,
+    architecture: { input_modalities: ['text'], output_modalities: ['audio'] },
+    meta: { llamaswap: { type: 'model', aliases, multi_gufo: { modality: 'tts', voices } } },
+  })
+  const plain = sortListing({
+    data: [
+      // Named `speech` by its stack, and it speaks in no voice that has a name: the name is
+      // taken only for a model the listing says is for that use.
+      speech('describes', ['speech'], ['voice-design']),
+      speech('first-voices', [], ['ada']),
+      speech('second-voices', [], ['ben']),
+    ],
+  })
+  expect(firstModelFor(plain, 'speech')).toEqual({ name: 'first-voices', model: 'first-voices' })
+  expect(firstModelFor(plain, 'voice-design')).toEqual({ name: 'describes', model: 'describes' })
+  // Nothing the listing has is for it.
+  expect(firstModelFor(plain, 'video')).toBeUndefined()
+  expect(firstModelFor(plain, 'embeddings')).toBeUndefined()
 })
 
 test('a setting chooses a llama-swap model by name, ready with no key, at the server it names', () => {

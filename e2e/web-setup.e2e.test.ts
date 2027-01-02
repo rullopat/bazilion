@@ -188,8 +188,10 @@ test('llama-swap’s models are offered on the page of what they make, and its o
     await session.go('/config/accounts?open=llama-swap')
     const sheet = page.getByRole('region', { name: 'Chat models' })
     await sheet.getByRole('button', { name: 'Refresh' }).click()
+    // Every name it lists for chat that is not in Chat, and the lines it has a model for that
+    // have none (BAZ-168): Images has one, chosen above.
     await pw(sheet).toContainText(
-      'The server also lists 1 model that is not in Chat: qwen4-35b-1m. Choose models to add it.',
+      'Not in use yet: 4 chat models (qwen4-35b, qwen4, qwen4-35b-1m, chat-1m), and a model for Picture to SVG, Video, Music and sound, Transcription, Speech, Voice design, Voice cloning, Decisions, Moderation and Memory search.',
     )
     await pw(sheet).toContainText(
       'Its other models are chosen elsewhere: qwen-image-2.1-turbo under Images; qwen3-tts-customvoice under Speech; qwen3-tts-voicedesign under Voice design; qwen3-tts-base under Voice cloning; qwen3-asr under Transcription; minimax-h3 under Video; yue2-3b under Music and sound; embeddinggemma-2 and qwen3-reranker-0.6b under Memory search; qwen3guard-gen-4b under Moderation; pplx-decider-flash-v1.3 under Decisions; unlimited-svg under Picture to SVG.',
@@ -237,6 +239,166 @@ test('llama-swap’s models are offered on the page of what they make, and its o
   } finally {
     // Removing it takes its models out of the settings that chose them.
     await instance.api('/api/config/providers/llama-swap', { method: 'DELETE' })
+    await swap.stop()
+  }
+})
+
+test('connecting llama-swap takes everything it lists, each part with a tick before anything is saved, and a connected one adds what it lists since', async () => {
+  const swap = await startSwap()
+  const models = () => instance.api<ModelsSaved>('/api/config/models')
+  type ModelsSaved = { chat: { value: string }[] } & Record<string, { selected?: string }>
+  try {
+    const session = await open()
+    const { page } = session
+    await session.go('/config/accounts')
+    await page.getByRole('button', { name: 'Add', exact: true }).click()
+    const all = page.getByRole('dialog', { name: 'Add an account or app' })
+    await all.getByRole('searchbox', { name: 'Search accounts and apps' }).fill('llama-swap')
+    await all.getByRole('button', { name: /^llama-swap/ }).click()
+    const dialog = page.getByRole('dialog', { name: 'Connect llama-swap' })
+    // The stand-in answers at an address of its own: typed, its list is read.
+    const address = dialog.getByLabel('Address')
+    await address.fill(swap.url)
+    await address.press('Enter')
+    const chat = dialog.getByRole('group', { name: /^Models your Agents can use/ })
+    const boxes = chat.getByRole('checkbox')
+    await pw(boxes).toHaveCount(5)
+    // Every name it lists for chat is ticked, the one that is asked for a reply first; a mark
+    // that every row would carry is on none.
+    await pw(chat.locator('label')).toContainText([
+      /^chat/,
+      /^qwen4-35b/,
+      /^qwen4/,
+      /^qwen4-35b-1m/,
+      /^chat-1m/,
+    ])
+    for (const box of await boxes.all()) await pw(box).toBeChecked()
+    await pw(chat).not.toContainText('Suggested')
+    await pw(dialog).toContainText(
+      'The test sends one short message to chat, the first one ticked.',
+    )
+
+    // Each line of What Agents can do that has no model, with the model it would get.
+    const fills = dialog.getByRole('group', { name: /^What else your Agents can do with it/ })
+    await pw(fills.locator('label')).toHaveText([
+      /^Images\s*image, now qwen-image-2\.1-turbo$/,
+      /^Picture to SVG\s*svg, now unlimited-svg$/,
+      /^Video\s*video, now minimax-h3$/,
+      /^Music and sound\s*music, now yue2-3b$/,
+      /^Transcription\s*transcribe, now qwen3-asr$/,
+      /^Speech\s*speech, now qwen3-tts-customvoice$/,
+      /^Voice design\s*speech-design, now qwen3-tts-voicedesign$/,
+      /^Voice cloning\s*speech-clone, now qwen3-tts-base$/,
+      /^Decisions\s*decide, now pplx-decider-flash-v1\.3$/,
+      /^Moderation\s*guard, now qwen3guard-gen-4b$/,
+      /^Memory search\s*by meaning with embed, now embeddinggemma-2 · reranked by rerank, now qwen3-reranker-0\.6b$/,
+    ])
+    for (const box of await fills.getByRole('checkbox').all()) await pw(box).toBeChecked()
+    await page.evaluate(ANIMATIONS_OVER)
+    expect(await accessibilityProblems(page, 'connecting llama-swap, everything ticked')).toEqual(
+      [],
+    )
+    // Looking stored nothing; one line is left as it is.
+    expect((await models()).images?.selected).toBe('off')
+    await fills.getByRole('checkbox', { name: /^Video/ }).uncheck()
+    await dialog.getByRole('button', { name: 'Connect and test' }).click()
+
+    const done = page.getByRole('dialog', { name: 'llama-swap', exact: true })
+    await pw(done.getByRole('status')).toContainText('llama-swap is connected')
+    await pw(done.getByRole('status')).toContainText('5 models are in Chat.')
+    await pw(done.getByRole('status')).toContainText(
+      'Its models now do images, picture to SVG, music and sound, transcription, speech, voice design, voice cloning, decisions, moderation and memory search.',
+    )
+    await pw(done.getByRole('status')).toContainText('It can also be chosen for video.')
+    const asked = swap.received.filter((request) => request.path === '/v1/chat/completions')
+    expect(asked.map((request) => request.json?.model)).toEqual(['chat'])
+    const saved = await models()
+    expect(
+      saved.chat.map((entry) => entry.value).filter((value) => value.startsWith('llama-swap:')),
+    ).toEqual([
+      'llama-swap:chat',
+      'llama-swap:qwen4-35b',
+      'llama-swap:qwen4',
+      'llama-swap:qwen4-35b-1m',
+      'llama-swap:chat-1m',
+    ])
+    expect(
+      [
+        'images',
+        'svg',
+        'video',
+        'audio',
+        'transcription',
+        'speech',
+        'voice-design',
+        'voice-cloning',
+        'decisions',
+        'moderation',
+      ].map((ability) => saved[ability]?.selected),
+    ).toEqual([
+      'llama-swap:image',
+      'llama-swap:svg',
+      'off',
+      'llama-swap:music',
+      'llama-swap:transcribe',
+      'llama-swap:speech',
+      'llama-swap:speech-design',
+      'llama-swap:speech-clone',
+      'llama-swap:decide',
+      'llama-swap:guard',
+    ])
+    const search = await instance.api<{ chosen: string; embeddings?: string; reranker?: string }>(
+      '/api/config/memory-search',
+    )
+    expect(search).toMatchObject({
+      chosen: 'reranked',
+      embeddings: 'llama-swap:embed',
+      reranker: 'llama-swap:rerank',
+    })
+    await done.getByRole('button', { name: 'Done' }).click()
+    await pw(done).toBeHidden()
+
+    // Its page, once the server lists a model more: what is not in use is said, and added from
+    // one dialog where everything is ticked.
+    const listed: unknown[] = swap.listed.data
+    listed.push({
+      id: 'newcomer',
+      architecture: { input_modalities: ['text'], output_modalities: ['text'] },
+      context_window: 131_072,
+      meta: { llamaswap: { type: 'model', aliases: [] } },
+      status: { value: 'unloaded' },
+    })
+    await session.go('/config/accounts?open=llama-swap')
+    const sheet = page.getByRole('region', { name: 'Chat models' })
+    await sheet.getByRole('button', { name: 'Refresh' }).click()
+    await pw(sheet).toContainText('Not in use yet: 1 chat model (newcomer), and a model for Video.')
+    await sheet.getByRole('button', { name: 'Add everything' }).click()
+    const take = page.getByRole('dialog', { name: 'Add what llama-swap lists' })
+    await pw(take.getByRole('checkbox', { name: /^newcomer/ })).toBeChecked()
+    await pw(take.getByRole('checkbox', { name: /^Video/ })).toBeChecked()
+    await pw(take.getByRole('checkbox')).toHaveCount(2)
+    await page.evaluate(ANIMATIONS_OVER)
+    expect(await accessibilityProblems(page, 'adding what a connected server lists')).toEqual([])
+    // Unticked, nothing is left to add; ticked again, both are saved together.
+    await take.getByRole('checkbox', { name: /^newcomer/ }).uncheck()
+    await take.getByRole('checkbox', { name: /^Video/ }).uncheck()
+    await pw(take.getByRole('button', { name: 'Add', exact: true })).toBeDisabled()
+    expect((await models()).video?.selected).toBe('off')
+    await take.getByRole('checkbox', { name: /^newcomer/ }).check()
+    await take.getByRole('checkbox', { name: /^Video/ }).check()
+    await take.getByRole('button', { name: 'Add 2' }).click()
+    await pw(take).toBeHidden()
+    await pw(sheet).toContainText('Everything the server lists is in use.')
+    await pw(sheet.getByRole('button', { name: 'Add everything' })).toHaveCount(0)
+    const after = await models()
+    expect(after.video?.selected).toBe('llama-swap:video')
+    expect(after.chat.map((entry) => entry.value)).toContain('llama-swap:newcomer')
+    expect(session.problems).toEqual([])
+  } finally {
+    // Removing it takes its models out of the settings that chose them; how notes are searched
+    // is a choice of its own, and goes back to what it was.
+    await instance.api('/api/config/providers/llama-swap', { method: 'DELETE' })
+    await instance.api('/api/config/fields/BAZILION_MEMORY_SEARCH', { method: 'DELETE' })
     await swap.stop()
   }
 })

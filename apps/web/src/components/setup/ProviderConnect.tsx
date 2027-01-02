@@ -6,18 +6,23 @@ import type {
   ProviderConfigEntry,
   ProviderFailure,
   ServiceFieldState,
+  SettingFill,
 } from '@bazilion/api-types'
 import { ChevronRight, Images, X } from 'lucide-react'
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { abilityWords, andList } from '../../lib/abilities'
+import { abilityWords, andList, fillSettings } from '../../lib/abilities'
 import { api, errorMessage } from '../../lib/api'
 import { cheapest, initialPicks, matchesModel, modelName } from '../../lib/model-facts'
 import { useResource } from '../../lib/use-resource'
 import { Button } from '../Button'
 import { SearchField, Waiting } from '../ui/parts'
 import { FailureBox, ModelRow } from './provider-parts'
+import { FillChecks } from './ServerFills'
 
-export type Connected = Extract<ConnectProviderResponse, { connected: true }>
+/** A connection that was saved, with the lines of What Agents can do it filled. */
+export type Connected = Extract<ConnectProviderResponse, { connected: true }> & {
+  filled?: readonly SettingFill[]
+}
 
 /** Rows of a long catalog shown at once; typing narrows it down. */
 const MAX_ROWS = 60
@@ -56,7 +61,10 @@ function changedFields(
 
 /**
  * Connect a provider in one step: its key, sign-in or address, the models Agents may use, and one
- * button that tests before anything is saved. Used by "Add a provider" and by the first run.
+ * button that tests before anything is saved. Used by "Add a provider" and by the first run. A
+ * model server that says what its models are for (llama-swap) is taken whole (BAZ-168): every
+ * chat model it lists is ticked, and so is each line of What Agents can do that has no model
+ * and that it has one for.
  */
 export function ProviderConnect({
   provider,
@@ -70,6 +78,8 @@ export function ProviderConnect({
   // What the provider's own list is asked with: the address, once it has been typed.
   const [lookup, setLookup] = useState(() => changedLookup(provider, initialValues(provider)))
   const [picked, setPicked] = useState<Set<string> | null>(null)
+  // The lines the server would fill that are left as they are: none, until one is unticked.
+  const [left, setLeft] = useState<ReadonlySet<string>>(NO_PICKS)
   const [extra, setExtra] = useState<string[]>([])
   const [typedModel, setTypedModel] = useState('')
   // Whether the whole list is shown; decided once the list is known, then only by the reader.
@@ -129,6 +139,17 @@ export function ProviderConnect({
   }, [catalog.data])
 
   const picks = picked ?? NO_PICKS
+  const fills = catalog.data?.fills ?? NO_FILLS
+  const leave = useCallback(
+    (place: string) =>
+      setLeft((current) => {
+        const next = new Set(current)
+        if (next.has(place)) next.delete(place)
+        else next.add(place)
+        return next
+      }),
+    [],
+  )
   // What the list shows, worked out when the list, the ticks or the search change: not at each
   // key typed in a field beside it (the API key, the address).
   const chosen = useMemo(() => models.filter((model) => picks.has(model.id)), [models, picks])
@@ -158,6 +179,11 @@ export function ProviderConnect({
     [browsing, models, query, picks, shortlist],
   )
   const rows = useMemo(() => matching.slice(0, MAX_ROWS), [matching])
+  // A server taken whole suggests every model it lists: the mark would be on each of them.
+  const wholeList = useMemo(
+    () => models.length > 1 && models.every((model) => model.suggested),
+    [models],
+  )
   // The same for the life of the form: a key typed beside the list draws none of its rows.
   const toggle = useCallback(
     (id: string) =>
@@ -191,9 +217,11 @@ export function ProviderConnect({
         setSignedIn(true)
       }
       setPhase('connecting')
+      const settings = fillSettings(fills, left)
       const body: ConnectProviderRequest = {
         fields: changedFields(provider, values),
         models: chosen.map((model) => model.id),
+        ...(Object.keys(settings).length > 0 ? { settings } : {}),
         // A test needs a model to ask: with none ticked this only saves.
         ...(test && chosen.length > 0 ? {} : { test: false }),
       }
@@ -202,8 +230,9 @@ export function ProviderConnect({
         { body, signal: controller.signal },
       )
       if (controller.signal.aborted) return
-      if (result.connected) await onConnected(result)
-      else setFailure(result.failure)
+      if (result.connected) {
+        await onConnected({ ...result, filled: fills.filter((fill) => !left.has(fill.place)) })
+      } else setFailure(result.failure)
     } catch (cause) {
       if (!controller.signal.aborted) setError(errorMessage(cause))
     } finally {
@@ -355,6 +384,7 @@ export function ProviderConnect({
                 checked={picks.has(model.id)}
                 disabled={busy}
                 onToggle={toggle}
+                plain={wholeList}
                 className="px-3 last:border-b-0"
               />
             ))}
@@ -401,7 +431,21 @@ export function ProviderConnect({
         </fieldset>
       )}
 
-      {more.length > 0 && (
+      {fills.length > 0 && (
+        <fieldset className="m-0 min-w-0 border-0 p-0">
+          <legend className="mb-2 flex w-full flex-wrap items-baseline gap-x-2 p-0">
+            <span className="text-sm font-semibold text-foreground">
+              What else your Agents can do with it
+            </span>
+            <span className="text-xs text-muted-foreground">
+              Each has no model yet, and gets the server’s. You can change this later.
+            </span>
+          </legend>
+          <FillChecks fills={fills} left={left} disabled={busy} onToggle={leave} />
+        </fieldset>
+      )}
+
+      {more.length > 0 && fills.length === 0 && (
         <p className="m-0 flex items-start gap-2 text-sm text-muted-foreground">
           <Images className="mt-0.5 size-4 shrink-0 text-accent-foreground" aria-hidden="true" />
           <span>
@@ -530,6 +574,7 @@ function FieldInput({
 }
 
 const NO_PICKS: ReadonlySet<string> = new Set()
+const NO_FILLS: readonly SettingFill[] = []
 
 /** The ticked models, each a way to untick it: drawn again when the ticks change. */
 const Ticked = memo(function Ticked({

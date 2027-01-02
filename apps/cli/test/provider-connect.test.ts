@@ -163,7 +163,7 @@ test('a local server that is off is not saved as connected', async () => {
   expect((await server.cli(['provider', 'disconnect', 'ollama', '--yes'])).exitCode).toBe(0)
 })
 
-test('llama-swap connects with its `chat` model, and says which setting takes each of its other models', async () => {
+test('llama-swap connects with the models it is told alone, and says which setting takes each of its other models', async () => {
   const swap = await startSwap()
   // Two more models, as a server may list them: a speech model that speaks every way, and one
   // of a server that does not say yet whether it takes a recording.
@@ -186,16 +186,22 @@ test('llama-swap connects with its `chat` model, and says which setting takes ea
     speech('older-cloner', { voices: ['voice-clone'] }),
   )
   try {
+    // Told its chat models and to leave the rest, it takes nothing else (BAZ-168).
     const connected = await server.cli([
       'provider',
       'connect',
       'llama-swap',
       '--url',
       swap.url,
+      '--models',
+      'chat',
+      '--no-abilities',
       '--no-test',
     ])
     expect(connected.exitCode).toBe(0)
-    expect(connected.stdout).toContain('models: chat')
+    expect(connected.stdout).toContain('models: chat\n')
+    expect(connected.stdout).not.toContain('also set')
+    expect((await server.cli(['config', 'list'])).stdout).not.toContain('llama-swap:image')
     const shown = await server.cli(['provider', 'models', 'llama-swap'])
     // Its chat models only, each with its other names; its window from the server's listing, before
     // the model is loaded.
@@ -203,7 +209,7 @@ test('llama-swap connects with its `chat` model, and says which setting takes ea
       /## in use\n\s+chat\s+context: 524,288 tokens \(the server\)\s+sees images\s+reasoning: off, low, high, xhigh \(default high\)\s+now qwen4-35b; follows whichever model the server gives this name\n/,
     )
     expect(shown.stdout).toMatch(
-      /## offered\n\s+qwen4-35b\s+524k\s+sees images\s+reasoning: off, low, high, xhigh \(default high\)\s*\n\s+chat\s+now qwen4-35b; follows whichever model the server gives this name\s+524k\s+sees images\s+reasoning: off, low, high, xhigh \(default high\)\s*\n/,
+      /## offered\n\s+chat\s+now qwen4-35b; follows whichever model the server gives this name\s+524k\s+sees images\s+reasoning: off, low, high, xhigh \(default high\)\s*\n\s+qwen4-35b\s+524k\s+sees images\s+reasoning: off, low, high, xhigh \(default high\)\s*\n/,
     )
     expect(shown.stdout).toMatch(
       /\n\s+qwen4-35b-1m\s+1M\s+sees images\s+reasoning: off, low, high, xhigh\s*\n\s+chat-1m\s+now qwen4-35b-1m;/,
@@ -240,6 +246,18 @@ test('llama-swap connects with its `chat` model, and says which setting takes ea
       ])
     }
     expect(shown.stdout).toMatch(/\n\s+older-cloner\s+speech\s+\(not used by Bazilion\)/)
+    // What the server has that is not in use, and the one command that takes it all.
+    expect(shown.stdout).toContain(
+      [
+        '## not in use yet',
+        '  chat: qwen4-35b, qwen4, qwen4-35b-1m, chat-1m',
+        '  BAZILION_IMAGE_MODEL llama-swap:image (now qwen-image-2.1-turbo)',
+      ].join('\n'),
+    )
+    expect(shown.stdout).toContain('\n  BAZILION_MEMORY_SEARCH reranked\n')
+    expect(shown.stdout.trimEnd().split('\n').at(-1)).toBe(
+      '  take all of it: bazilion provider models llama-swap --all',
+    )
     // The picture-to-SVG model is listed as a chat model is, and is not offered as one.
     expect(shown.stdout).not.toMatch(/## offered\n(?:.*\n)*?\s+unlimited-svg\s+33k/)
 
@@ -296,6 +314,133 @@ test('llama-swap connects with its `chat` model, and says which setting takes ea
     expect(chosen.exitCode).toBe(0)
     const fields = await server.cli(['config', 'list'])
     expect(fields.stdout).toContain('llama-swap:<model> (a model llama-swap lists)')
+  } finally {
+    await server.cli(['provider', 'disconnect', 'llama-swap', '--yes'])
+    await swap.stop()
+  }
+})
+
+test('llama-swap connects with everything it lists, and a connected one gives what it lists since (BAZ-168)', async () => {
+  const swap = await startSwap()
+  try {
+    const connected = await server.cli(['provider', 'connect', 'llama-swap', '--url', swap.url])
+    expect(connected.exitCode).toBe(0)
+    // One short message, to the name its list starts with; every name it lists for chat is taken.
+    expect(connected.stdout).toMatch(/chat answered in \d+\.\d s/)
+    expect(connected.stdout).toContain('models: chat, qwen4-35b, qwen4, qwen4-35b-1m, chat-1m\n')
+    expect(connected.stdout).toContain(
+      [
+        '  also set, for what had no model:',
+        '    BAZILION_IMAGE_MODEL llama-swap:image (now qwen-image-2.1-turbo)',
+        '    BAZILION_SVG_MODEL llama-swap:svg (now unlimited-svg)',
+        '    BAZILION_VIDEO_MODEL llama-swap:video (now minimax-h3)',
+        '    BAZILION_AUDIO_MODEL llama-swap:music (now yue2-3b)',
+        '    BAZILION_TRANSCRIPTION_MODEL llama-swap:transcribe (now qwen3-asr)',
+        '    BAZILION_SPEECH_MODEL llama-swap:speech (now qwen3-tts-customvoice)',
+        '    BAZILION_VOICE_DESIGN_MODEL llama-swap:speech-design (now qwen3-tts-voicedesign)',
+        '    BAZILION_VOICE_CLONING_MODEL llama-swap:speech-clone (now qwen3-tts-base)',
+        '    BAZILION_DECISIONS_MODEL llama-swap:decide (now pplx-decider-flash-v1.3)',
+        '    BAZILION_MODERATION_MODEL llama-swap:guard (now qwen3guard-gen-4b)',
+        '    BAZILION_MEMORY_EMBEDDINGS llama-swap:embed (now embeddinggemma-2)',
+        '    BAZILION_MEMORY_RERANKER llama-swap:rerank (now qwen3-reranker-0.6b)',
+        '    BAZILION_MEMORY_SEARCH reranked',
+      ].join('\n'),
+    )
+    const chats = swap.received.filter((request) => request.path === '/v1/chat/completions')
+    expect(chats.map((request) => request.json?.model)).toEqual(['chat'])
+    const status = await server.cli(['memory', 'status'])
+    expect(status.stdout).toContain('llama-swap:embed')
+    expect(status.stdout).toContain('llama-swap:rerank')
+    const whole = await server.cli(['provider', 'models', 'llama-swap'])
+    expect(whole.stdout).not.toContain('## not in use yet')
+    expect((await server.cli(['provider', 'models', 'llama-swap', '--all'])).stdout).toBe(
+      'everything llama-swap lists is in use\n',
+    )
+
+    // The server lists a model more, and a line has lost its model: both are said, and taken
+    // together.
+    const models: unknown[] = swap.listed.data
+    models.push({
+      id: 'newcomer',
+      architecture: { input_modalities: ['text'], output_modalities: ['text'] },
+      context_window: 131_072,
+      meta: { llamaswap: { type: 'model', aliases: [] } },
+      status: { value: 'unloaded' },
+    })
+    expect((await server.cli(['config', 'rm', 'BAZILION_VIDEO_MODEL'])).exitCode).toBe(0)
+    const since = await server.cli(['provider', 'models', 'llama-swap'])
+    expect(since.stdout).toContain(
+      [
+        '## not in use yet',
+        '  chat: newcomer',
+        '  BAZILION_VIDEO_MODEL llama-swap:video (now minimax-h3)',
+        '  take all of it: bazilion provider models llama-swap --all',
+      ].join('\n'),
+    )
+    const both = await server.cli(['provider', 'models', 'llama-swap', 'chat', '--all'])
+    expect(both.exitCode).not.toBe(0)
+    expect(both.stderr).toContain('give a list of models or --all, not both')
+    const taken = await server.cli(['provider', 'models', 'llama-swap', '--all'])
+    expect(taken.exitCode).toBe(0)
+    expect(taken.stdout).toBe(
+      [
+        'added 1 chat model(s) to llama-swap',
+        '  newcomer',
+        'set, for what had no model:',
+        '  BAZILION_VIDEO_MODEL llama-swap:video (now minimax-h3)',
+        '',
+      ].join('\n'),
+    )
+    const after = await server.cli(['provider', 'models', 'llama-swap'])
+    expect(after.stdout).toMatch(
+      /## in use\n\s+chat\s+context(?:.*\n)+?\s+newcomer\s+context: 131,072 tokens/,
+    )
+    expect(after.stdout).not.toContain('## not in use yet')
+
+    // A server that does not answer changes nothing, and says so.
+    await swap.stop()
+    const away = await server.cli(['provider', 'models', 'llama-swap', '--all'])
+    expect(away.exitCode).not.toBe(0)
+    expect(away.stderr).toMatch(/llama-swap does not answer: .+\. Nothing was changed\./)
+    // A provider whose list says nothing of what its models are for is not taken whole.
+    const other = await server.cli(['provider', 'models', 'lmstudio', '--all'])
+    expect(other.exitCode).not.toBe(0)
+    expect(other.stderr).toContain('--all is for a server that says what its models are for')
+  } finally {
+    await server.cli(['provider', 'disconnect', 'llama-swap', '--yes'])
+    await swap.stop()
+  }
+})
+
+test('llama-swap connected with --no-abilities takes its chat models and leaves every other setting (BAZ-168)', async () => {
+  const swap = await startSwap()
+  try {
+    const connected = await server.cli([
+      'provider',
+      'connect',
+      'llama-swap',
+      '--url',
+      swap.url,
+      '--no-abilities',
+      '--no-test',
+    ])
+    expect(connected.exitCode).toBe(0)
+    expect(connected.stdout).toContain('models: chat, qwen4-35b, qwen4, qwen4-35b-1m, chat-1m\n')
+    expect(connected.stdout).not.toContain('also set')
+    // Every line is still without a model, and still offered.
+    const listed = await server.cli(['provider', 'models', 'llama-swap'])
+    expect(listed.stdout).toContain(
+      [
+        '## not in use yet',
+        '  BAZILION_IMAGE_MODEL llama-swap:image (now qwen-image-2.1-turbo)',
+      ].join('\n'),
+    )
+    expect(listed.stdout).toContain(
+      '  BAZILION_MEMORY_EMBEDDINGS llama-swap:embed (now embeddinggemma-2)\n',
+    )
+    expect((await server.cli(['memory', 'status'])).stdout).toContain(
+      'Missing: an embedding model is not chosen.',
+    )
   } finally {
     await server.cli(['provider', 'disconnect', 'llama-swap', '--yes'])
     await swap.stop()

@@ -6,8 +6,11 @@ Five abilities are done only by models of a
 account gives them. Each has a line on **Setup → What Agents can do** once the connected server
 lists a model for it, with a model for every Agent, a fallback behind it, and a choice of its own
 for any template or Agent, as the
-[other abilities](models-and-providers.md#a-model-and-a-fallback-for-each-ability) have. All are
-off until you choose.
+[other abilities](models-and-providers.md#a-model-and-a-fallback-for-each-ability) have. Each is
+off until it has a model.
+[Connecting the server](models-and-providers.md#connecting-takes-all-of-it) gives each the
+server's, unless you untick it, and a server connected before is given them with **Add
+everything** on its page.
 
 | Setup | Setting | The Agent's tool |
 | --- | --- | --- |
@@ -24,6 +27,7 @@ their own, **Decisions and moderation**.
 
 ```sh
 bazilion provider models llama-swap     # which setting takes each of the server's models
+bazilion provider models llama-swap --all   # give each line that has no model the server's
 bazilion config set BAZILION_VOICE_CLONING_MODEL llama-swap:speech-clone
 bazilion agent edit mira --ability decisions=llama-swap:decide
 ```

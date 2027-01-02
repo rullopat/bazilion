@@ -627,6 +627,15 @@ The daemon and the packed CLI pin `@earendil-works/pi-ai`, `pi-agent-core`, `pi-
   short reply and only then saves the fields and models and switches the provider on. Turns,
   compaction and the provider test refuse a provider that is switched off, and one cannot be
   switched on without credentials. See [models and providers](models-and-providers.md).
+  A server that says what its models are for (llama-swap) is taken whole
+  ([connecting takes all of it](models-and-providers.md#connecting-takes-all-of-it)): its
+  catalog suggests every chat name, the one a connection starts with first, and lists as `fills`
+  the settings that have no value and that it has a model for (`swapFills`; the stack's name
+  for a use, `firstModelFor` in `core/llama-swap.ts`, and only on a model the listing says is
+  for that use). Looking stores nothing. A connection and `PUT …/models` take such `settings`
+  and store them in the same transaction as the models: only the provider's own models, for
+  the abilities and memory search, and how notes are found (`connectionSettings`); anything
+  else refuses the whole request.
 - **Model list.** Each provider's chat models (`bazilion provider models <id> <models>`)
   feed the model pickers. `PUT /api/config/models/window` (`bazilion provider window`) sets the
   context window of one whose window neither the catalog nor its server says; taking a model out

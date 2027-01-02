@@ -523,6 +523,61 @@ export function firstChatModel(models: readonly SortedModel[]): string | undefin
     : chat[0]?.id
 }
 
+/** What a server's models go under beside chat: Setup's abilities, and memory search's two. */
+export type ModelUse = MediaKind | 'embeddings' | 'reranking'
+
+/**
+ * The names a stack gives the model it means for each use, as multi-gufo writes them: a setting
+ * that holds one goes on working when the stack gives the name to another model. Such a name
+ * never says what a model is: it counts only where the listing gives it to a model that is for
+ * that use, and chooses among several that are.
+ */
+const STACK_NAMES: Record<ModelUse, readonly string[]> = {
+  images: ['image'],
+  svg: ['svg'],
+  video: ['video'],
+  audio: ['music'],
+  transcription: ['transcribe'],
+  speech: ['speech'],
+  'voice-design': ['speech-design'],
+  'voice-cloning': ['speech-clone'],
+  decisions: ['decide'],
+  moderation: ['moderation', 'guard'],
+  embeddings: ['embed'],
+  reranking: ['rerank'],
+}
+
+/** Whether the listing says a model is for a use. Memory search takes a model by its kind alone. */
+function isFor(model: SortedModel, use: ModelUse): boolean {
+  return use === 'embeddings' || use === 'reranking' ? model.kind === use : offeredFor(model, use)
+}
+
+/**
+ * The model a use starts with when its server is connected (BAZ-168), as a setting names it
+ * (`name`) and as the server does (`model`): the name the stack gives its model for that use,
+ * where the listing gives it to one; else the first model the listing has for it. Undefined
+ * when the listing has none.
+ */
+export function firstModelFor(
+  models: readonly SortedModel[],
+  use: ModelUse,
+): { name: string; model: string } | undefined {
+  const offered = models.filter((model) => isFor(model, use))
+  for (const name of STACK_NAMES[use]) {
+    const named = offered.find((model) => model.id === name || model.aliases.includes(name))
+    if (named) return { name, model: named.id }
+  }
+  const [first] = offered
+  return first ? { name: first.id, model: first.id } : undefined
+}
+
+/** The setting each use's model is chosen under. */
+export function settingOf(use: ModelUse): string {
+  return use === 'embeddings' || use === 'reranking'
+    ? (MEMORY_SETTING[use] as string)
+    : SETTING[use]
+}
+
 /** A llama-swap model as a media route: what a setting's value `llama-swap:<id>` chooses. */
 export function swapRoute(modelId: string): MediaRouteDef & { provider: typeof LLAMA_SWAP } {
   return {

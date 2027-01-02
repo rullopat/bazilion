@@ -1,16 +1,18 @@
 import type {
+  CatalogModel,
   MediaAbility,
   ModelsResponse,
   OtherModel,
   ProviderCatalogResponse,
   ProviderConfigEntry,
   SetProviderModelsResponse,
+  SettingFill,
   TestProviderResponse,
 } from '@bazilion/api-types'
 import { Link } from '@tanstack/react-router'
 import { Boxes, Check, KeyRound, MessageSquare, SlidersHorizontal, Trash2 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { andList, MEDIA, MEDIA_ORDER, routeUse } from '../../lib/abilities'
+import { andList, fillName, MEDIA, MEDIA_ORDER, routeUse } from '../../lib/abilities'
 import { api, errorMessage } from '../../lib/api'
 import { ago, modelName } from '../../lib/model-facts'
 import { Button } from '../Button'
@@ -20,6 +22,7 @@ import { SwitchRow } from '../ui/form'
 import { CardBody, CardList, Chip, ListRow, SetupCard, Waiting } from '../ui/parts'
 import { ChatModels } from './ChatModels'
 import { FailureBox } from './provider-parts'
+import { TakeAll } from './TakeAll'
 
 /**
  * One provider: whether it answers, its credentials, its models in Chat, what else it is used for,
@@ -58,6 +61,8 @@ export function ProviderDetail({
   >(null)
   const reading = useRef<AbortController | null>(null)
   useEffect(() => () => reading.current?.abort(), [])
+  // The dialog that adds what the server lists and is not in use yet.
+  const [taking, setTaking] = useState(false)
   const path = `/api/config/providers/${encodeURIComponent(provider.id)}`
   const { state, check } = provider
   const signin = provider.connect === 'signin'
@@ -118,6 +123,16 @@ export function ProviderDetail({
     return listed.models.filter(
       (model) => !model.aliasOf && !model.notListed && !inChat.has(model.id),
     )
+  }, [listed])
+
+  // A server that says what its models are for (llama-swap) is taken whole (BAZ-168): every name
+  // it lists for chat that is not in Chat, and the lines of What Agents can do it would fill.
+  const news = useMemo(() => {
+    if (!listed?.fills || listed.listError) return undefined
+    return {
+      chat: listed.models.filter((model) => !model.selected && !model.notListed),
+      fills: listed.fills,
+    }
   }, [listed])
 
   async function disconnect() {
@@ -350,7 +365,25 @@ export function ProviderDetail({
                   and switch its server on.
                 </p>
               )}
-              {listed && !listed.listError && (
+              {news &&
+                (news.chat.length === 0 && news.fills.length === 0 ? (
+                  <p role="status" className="m-0 text-sm text-muted-foreground">
+                    Everything the server lists is in use.
+                  </p>
+                ) : (
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                    <p
+                      role="status"
+                      className="m-0 min-w-0 flex-1 basis-64 text-sm text-muted-foreground"
+                    >
+                      {newsLine(news)}
+                    </p>
+                    <Button variant="primary" onClick={() => setTaking(true)}>
+                      Add everything
+                    </Button>
+                  </div>
+                ))}
+              {listed && !listed.listError && !news && (
                 <p role="status" className="m-0 text-sm text-muted-foreground">
                   {notInChat.length === 0
                     ? 'Everything the server lists is in Chat.'
@@ -446,6 +479,21 @@ export function ProviderDetail({
         }
       />
 
+      {taking && news && (
+        <TakeAll
+          provider={provider}
+          chat={news.chat}
+          fills={news.fills}
+          onClose={() => setTaking(false)}
+          onSaved={async () => {
+            await onChanged()
+            setTaking(false)
+            // The list is read again: what was added is no longer offered.
+            void refresh()
+          }}
+        />
+      )}
+
       <ConfirmDialog
         open={confirmDisconnect}
         onOpenChange={setConfirmDisconnect}
@@ -505,6 +553,17 @@ function mediaUses(
       },
     ]
   })
+}
+
+/** What a server lists that is not in use yet, in a sentence. */
+function newsLine(news: { chat: readonly CatalogModel[]; fills: readonly SettingFill[] }): string {
+  const names = news.chat.map((model) => modelName(model)).join(', ')
+  const chat =
+    news.chat.length === 0
+      ? ''
+      : `${news.chat.length === 1 ? '1 chat model' : `${news.chat.length} chat models`} (${names})`
+  const lines = news.fills.length === 0 ? '' : `a model for ${andList(news.fills.map(fillName))}`
+  return `Not in use yet: ${[chat, lines].filter(Boolean).join(', and ')}.`
 }
 
 /** Where each setting that takes a server's model is chosen, by the setting's name. */

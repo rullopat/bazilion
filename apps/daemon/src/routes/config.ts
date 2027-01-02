@@ -78,7 +78,9 @@ configRouter.post('/providers/:name/catalog', async (c) => {
 // Save, switch on and test in one step; a failed test saves nothing.
 configRouter.post('/providers/:name/connect', async (c) => {
   const body = (await jsonBody<ConnectProviderRequest>(c)) ?? {}
-  return c.json(await connectProvider(getCtx(), c.req.param('name'), body, c.req.raw.signal))
+  const result = await connectProvider(getCtx(), c.req.param('name'), body, c.req.raw.signal)
+  if (result.connected) settingsStored(Object.keys(body.settings ?? {}))
+  return c.json(result)
 })
 
 // Ask the provider's cheapest chosen model again; the outcome is remembered.
@@ -110,7 +112,9 @@ configRouter.put('/providers/:name/models', async (c) => {
     return c.json({ error: 'models must be an array of strings' }, 400)
   }
   const models = body.models.filter((m): m is string => typeof m === 'string')
-  return c.json(setProviderModels(getCtx(), c.req.param('name'), models))
+  const saved = setProviderModels(getCtx(), c.req.param('name'), models, body.settings)
+  settingsStored(Object.keys(body.settings ?? {}))
+  return c.json(saved)
 })
 
 // ─── Models by function ──────────────────────────────────────────────────
