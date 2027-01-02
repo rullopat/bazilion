@@ -666,6 +666,15 @@ test('a llama-swap that asks for a key is connected with the key typed in its fo
     await pw(sheet).not.toContainText('Nothing answers')
     await page.evaluate(ANIMATIONS_OVER)
     expect(await accessibilityProblems(page, 'a server that refuses the saved key')).toEqual([])
+
+    // The key it now asks for, saved under Settings: the list is asked again with it, without
+    // Refresh, so the refusal is not left standing over a setting that answers it.
+    const settings = page.getByRole('region', { name: 'Settings' })
+    await settings.getByLabel('API key (only if llama-swap asks for one)').fill('a-key-given-later')
+    await settings.getByRole('button', { name: 'save', exact: true }).click()
+    await pw(sheet).toContainText('Not in use yet: 1 chat model (chat-1m).')
+    await pw(sheet).not.toContainText('does not list its models')
+    expect(await page.content()).not.toContain('a-key-given-later')
     expect(session.problems).toEqual([])
   } finally {
     await instance.api('/api/config/providers/llama-swap', { method: 'DELETE' })

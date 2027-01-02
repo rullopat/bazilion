@@ -493,7 +493,15 @@ export function ProviderDetail({
             onChange={(enabled) => void setEnabled(enabled)}
           />
           {advancedFields.map((field) => (
-            <FieldRow key={field.envVar} field={field} />
+            <FieldRow
+              key={field.envVar}
+              field={field}
+              // A list the server would not give was asked with the settings as they were: it
+              // is asked again with what was just saved, which may be the key it wanted.
+              onSaved={() => {
+                if (listed?.listError) void refresh()
+              }}
+            />
           ))}
           {provider.fields.length > 0 && (
             <p className="m-0 text-xs text-muted-foreground">

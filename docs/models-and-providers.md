@@ -38,7 +38,7 @@ configuration lists API keys) lists nothing to a request without it. The form sa
 for one and shows the key's field under **More settings**: the list is read with the key once it
 is typed there, and nothing is saved until you connect. From a terminal, `--key` gives it. A
 server given another key later says on its page that it does not list its models, not that
-nothing answers: type the new key under **Settings** there.
+nothing answers: save the new key under **Settings** there, and the page asks for the list again.
 
 **Add** lists every provider, app and web service in one place; the chips above the list (Chat,
 Images, Video, …) narrow it to the ones that give one. `bazilion provider list` has the same
