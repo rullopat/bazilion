@@ -12,7 +12,7 @@ const SECONDS: Record<string, number> = {
   'performance.e2e.test.ts': 105,
   'pictures.e2e.test.ts': 45,
   'templates.e2e.test.ts': 20,
-  'web-accessibility.e2e.test.ts': 125,
+  'web-accessibility.e2e.test.ts': 235,
   'web-agents.e2e.test.ts': 105,
   'web-conversation.e2e.test.ts': 65,
   'web-following.e2e.test.ts': 70,

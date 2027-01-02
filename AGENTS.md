@@ -504,10 +504,11 @@ Daemon paths are again relative to `apps/daemon/`.
   (`model-server.ts`, scripted per conversation), with the Paperboat demo (`demo.ts`); the
   instance has a stand-in registry too (`instance.release` says which release is the latest). A test
   fails on any page error, console error or failed request. Every page also passes axe-core's
-  WCAG 2.1 A/AA rules, light and dark (`accessibility.ts`), and a keyboard walk. The web UI's tests
-  are in files by subject (`web-*.e2e.test.ts`), each with a Bazilion of its own (`startWeb` in
-  `web.ts`): a test counts on no other file, and a file passes alone. CI shares the files out by
-  the seconds `vitest.e2e.config.ts` gives them: add a new one there.
+  WCAG 2.1 A/AA rules, light and dark, in a window and at a phone's width (`accessibility.ts`:
+  what a narrow page shows as an icon alone still needs its name), and a keyboard walk. The web
+  UI's tests are in files by subject (`web-*.e2e.test.ts`), each with a Bazilion of its own
+  (`startWeb` in `web.ts`): a test counts on no other file, and a file passes alone. CI shares
+  the files out by the seconds `vitest.e2e.config.ts` gives them: add a new one there.
   `scripts/site-pictures.ts` uses the same harness for the website's pictures.
 - `e2e/performance*.e2e.test.ts` grow a home large (`e2e/large.ts`) and check that what is done
   beside a long collection (a key typed, another Agent at work, a choice) does not draw the
