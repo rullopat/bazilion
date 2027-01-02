@@ -557,6 +557,122 @@ test('llama-swap is taken whole by what its list says: a long list shows every n
   }
 })
 
+test('a llama-swap that asks for a key is connected with the key typed in its form, and a model taken out of Chat afterwards is not in use at once', async () => {
+  const swap = await startSwap()
+  swap.key = 'the-key-it-asks-for'
+  try {
+    const session = await open()
+    const { page } = session
+    // Its form, opened from its page with the stand-in's address saved: the form asks that
+    // address, whatever answers at the usual one on this computer.
+    await instance.api('/api/config/fields/LLAMA_SWAP_URL', {
+      method: 'PUT',
+      body: { value: swap.url },
+    })
+    await session.go('/config/accounts?open=llama-swap')
+    const status = page.getByRole('status').filter({ hasText: 'Saved, not in use' })
+    await status.getByRole('button', { name: 'Connect' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Connect llama-swap' })
+
+    // The server answers and refuses its list: the form says what it wants, which is not a
+    // server to start, and shows the field for it among the rarer settings.
+    await pw(dialog).toContainText(
+      `llama-swap at ${swap.url} asks for an API key. Type it under More settings.`,
+    )
+    await pw(dialog).not.toContainText('Nothing answers')
+    const key = dialog.getByLabel('API key (only if llama-swap asks for one)')
+    await pw(key).toBeVisible()
+    const chat = dialog.getByRole('group', { name: /^Models your Agents can use/ })
+    await pw(chat.getByRole('checkbox')).toHaveCount(0)
+    await pw(dialog.getByRole('button', { name: 'Connect', exact: true })).toBeDisabled()
+    await page.evaluate(ANIMATIONS_OVER)
+    expect(await accessibilityProblems(page, 'a server that asks for a key')).toEqual([])
+
+    // A key that is not the server's is said as that.
+    await key.fill('another-key')
+    await key.press('Enter')
+    await pw(dialog).toContainText(
+      `llama-swap at ${swap.url} does not take this API key. Type another under More settings.`,
+    )
+    // Its own, typed and not saved: the list is read with it, and everything is ticked as for
+    // a server that asks for none.
+    await key.fill('the-key-it-asks-for')
+    await key.press('Enter')
+    await pw(chat.getByRole('checkbox')).toHaveCount(5)
+    await pw(chat.getByRole('checkbox', { name: /^chat\b/ }).first()).toBeChecked()
+    await pw(dialog).not.toContainText('API key. Type')
+    const more = dialog.getByRole('group', { name: /^What else your Agents can do with it/ })
+    await pw(more.getByRole('checkbox', { name: /^Images/ })).toBeChecked()
+    // Looking saved nothing: the key is still only in the form.
+    const fields = async () =>
+      (
+        await instance.api<{
+          providers: Array<{ id: string; fields: Array<{ envVar: string; set: boolean }> }>
+        }>('/api/config/providers')
+      ).providers
+        .find((provider) => provider.id === 'llama-swap')
+        ?.fields.find((field) => field.envVar === 'LLAMA_SWAP_API_KEY')
+    expect((await fields())?.set).toBe(false)
+
+    await dialog.getByRole('button', { name: 'Connect and test' }).click()
+    const done = page.getByRole('dialog', { name: 'llama-swap', exact: true })
+    await pw(done.getByRole('status')).toContainText('llama-swap is connected')
+    await pw(done.getByRole('status')).toContainText('5 models are in Chat.')
+    expect((await fields())?.set).toBe(true)
+    // The short message of the test went with the key, and the key is nowhere on the page.
+    const asked = swap.received.filter((request) => request.path === '/v1/chat/completions')
+    expect(asked.map((request) => request.headers.get('authorization'))).toEqual([
+      'Bearer the-key-it-asks-for',
+    ])
+    expect(await page.content()).not.toContain('the-key-it-asks-for')
+    await done.getByRole('button', { name: 'Open it' }).click()
+
+    // Its page reads the list with the saved key.
+    const sheet = page.getByRole('region', { name: 'Chat models' })
+    await sheet.getByRole('button', { name: 'Refresh' }).click()
+    await pw(sheet).toContainText('Everything the server lists is in use.')
+
+    // A model taken out of Chat is one more the server has that is not in use: said at once,
+    // by the list the page has, and added again from there.
+    // (Nobody runs on it, so it leaves without a question.)
+    await sheet.getByRole('button', { name: 'Remove qwen4-35b-1m from Chat' }).click()
+    await pw(sheet).toContainText('Not in use yet: 1 chat model (qwen4-35b-1m).')
+    await pw(sheet).not.toContainText('Everything the server lists is in use.')
+    await sheet.getByRole('button', { name: 'Add everything' }).click()
+    const take = page.getByRole('dialog', { name: 'Add what llama-swap lists' })
+    await pw(take.getByRole('checkbox')).toHaveCount(1)
+    await pw(take.getByRole('checkbox', { name: /^qwen4-35b-1m/ })).toBeChecked()
+    await take.getByRole('button', { name: 'Add 1' }).click()
+    await pw(take).toBeHidden()
+    await pw(sheet).toContainText('Everything the server lists is in use.')
+    await pw(sheet.getByRole('button', { name: 'Remove qwen4-35b-1m from Chat' })).toBeVisible()
+
+    // Refresh reads the page's own part with the list: what a terminal took out of Chat since
+    // the page was opened is one more that is not in use, and its row is gone.
+    await instance.api('/api/config/providers/llama-swap/models', {
+      method: 'PUT',
+      body: { models: ['chat', 'qwen4-35b', 'qwen4', 'qwen4-35b-1m'] },
+    })
+    await sheet.getByRole('button', { name: 'Refresh' }).click()
+    await pw(sheet).toContainText('Not in use yet: 1 chat model (chat-1m).')
+    await pw(sheet.getByRole('button', { name: 'Remove chat-1m from Chat' })).toHaveCount(0)
+
+    // The server is given another key: its page says that it refuses, not that nothing answers.
+    swap.key = 'a-key-given-later'
+    await sheet.getByRole('button', { name: 'Refresh' }).click()
+    await pw(sheet).toContainText(
+      'llama-swap answers and does not list its models: 401 Unauthorized. It asks for an API key, or for another one than the one saved: see Settings, below.',
+    )
+    await pw(sheet).not.toContainText('Nothing answers')
+    await page.evaluate(ANIMATIONS_OVER)
+    expect(await accessibilityProblems(page, 'a server that refuses the saved key')).toEqual([])
+    expect(session.problems).toEqual([])
+  } finally {
+    await instance.api('/api/config/providers/llama-swap', { method: 'DELETE' })
+    await swap.stop()
+  }
+})
+
 test('what only a server of one’s own does has its line once the server lists a model for it', async () => {
   const swap = await startSwap()
   const session = await open()

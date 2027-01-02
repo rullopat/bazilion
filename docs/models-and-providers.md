@@ -33,6 +33,13 @@ provider refuses for your account is left out and the next one is asked. With no
 because a local server is off or lists none, nothing is saved either. **Save without testing**
 (`--no-test`) skips the request and leaves the provider "not tested".
 
+A local server that asks for an API key (llama.cpp started with `--api-key`, a llama-swap whose
+configuration lists API keys) lists nothing to a request without it. The form says that it asks
+for one and shows the key's field under **More settings**: the list is read with the key once it
+is typed there, and nothing is saved until you connect. From a terminal, `--key` gives it. A
+server given another key later says on its page that it does not list its models, not that
+nothing answers: type the new key under **Settings** there.
+
 **Add** lists every provider, app and web service in one place; the chips above the list (Chat,
 Images, Video, …) narrow it to the ones that give one. `bazilion provider list` has the same
 column.
@@ -82,7 +89,9 @@ the catalog does not know are listed by id. A local server lists what it has loa
 list opens: **Refresh** on its part of the list, and on its own page beside **Choose models**, asks
 it again, the ticks kept. Its page then says what it lists that is not in Chat, and marks a model in
 Chat it no longer lists (it stays there until you take it out); `bazilion provider models <id>` asks
-it each time and marks such a model too.
+it each time and marks such a model too. What is in Chat is what the page shows there: a model you
+take out is among those not in Chat at once, and **Refresh** also reads what a terminal changed
+since the page was opened.
 
 ```sh
 bazilion provider models anthropic                         # in use, and offered

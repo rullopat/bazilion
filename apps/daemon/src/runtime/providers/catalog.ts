@@ -92,6 +92,11 @@ export interface LiveFetchResult {
   models: string[]
   /** Set when the listing failed, so the UI can say so instead of showing nothing. */
   error?: string
+  /**
+   * The server answered and refused the request (401, 403): it asks for a key, or for another
+   * one than it was sent. Not a server that is away, so it is not said as one.
+   */
+  refused?: true
   /** Each model with what the listing says of it: a listing that says it, or llama-swap's. */
   sorted?: SortedModel[]
   /** The listing says what its models are for, so each goes where it belongs (BAZ-148). */
@@ -116,7 +121,13 @@ async function fetchLiveModels(
     const headers: Record<string, string> = { accept: 'application/json' }
     if (apiKey) headers.authorization = `Bearer ${apiKey}`
     const res = await undiciFetch(`${baseUrl.replace(/\/$/, '')}/models`, { headers, signal })
-    if (!res.ok) return { models: [], error: `${res.status} ${res.statusText}` }
+    if (!res.ok) {
+      return {
+        models: [],
+        error: `${res.status} ${res.statusText}`,
+        ...(res.status === 401 || res.status === 403 ? { refused: true as const } : {}),
+      }
+    }
     const body = (await res.json()) as { data?: Array<{ id?: string }> } | null
     return {
       models: (body?.data ?? []).flatMap((model) => (model.id ? [model.id] : [])),

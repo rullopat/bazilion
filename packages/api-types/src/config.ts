@@ -272,6 +272,11 @@ export interface ProviderCatalogResponse {
   models: CatalogModel[]
   /** Why the provider's own model list could not be read, when it has one. */
   listError?: string
+  /**
+   * The provider answered and refused the request for its list (401, 403): it asks for a key,
+   * or for another one than it was sent. Beside `listError`, which says its status.
+   */
+  listRefused?: true
   /** The models a server lists that are not chat models, when it says what each is (llama-swap). */
   others?: OtherModel[]
   /**

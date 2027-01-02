@@ -635,6 +635,7 @@ export async function providerCatalog(
         : {}),
     })),
     ...(live?.error ? { listError: live.error } : {}),
+    ...(live?.refused ? { listRefused: true as const } : {}),
     ...(sorted && !live?.error
       ? {
           others: sorted.flatMap((model) => {
