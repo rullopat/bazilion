@@ -72,6 +72,12 @@ export interface SortedModel {
   id: string
   /** What the listing says it is for; absent when it is none of Bazilion's kinds. */
   kind?: ModelKind
+  /**
+   * A chat model only because the listing says nothing of it, as any local server's models are
+   * taken: it may be an embedding model or one that transcribes. It is offered for chat and
+   * never taken unasked (BAZ-168). A selector of such models is one too.
+   */
+  assumed?: true
   aliases: string[]
   /** Its main route, a path under the server's host, as the listing names it. */
   route?: string
@@ -160,6 +166,17 @@ interface ListedEntry {
 const strings = (value: unknown): string[] =>
   Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : []
 
+/**
+ * Whether a name can be kept as the server gives it. Whatever takes a model's name (a setting,
+ * the list of chat models) takes it without the blanks around it, so a name that has them would
+ * be asked for as another one: it is none of what the server offers.
+ */
+const keeps = (name: string): boolean => name !== '' && name === name.trim()
+
+/** Whether a listing says a model reasons, which only a chat model does. */
+const listsReasoning = (entry: ListedEntry): boolean =>
+  typeof entry.reasoning === 'object' && entry.reasoning !== null
+
 /** What a decision model is, by the task its listing names; nothing says it otherwise. */
 const DECISION_TASKS = new Map<string, ModelKind>([
   ['questions', 'decisions'],
@@ -204,9 +221,19 @@ export function modelKind(entry: ListedEntry): ModelKind | undefined {
     // modality tells them apart, and music reads no text.
     return modality === 'audio-generation' || !reads.includes('text') ? 'audio' : 'speech'
   }
+  // Only a chat model calls tools or reasons: a listing that says so of a model, and nothing of
+  // what it makes, lists a chat model (llama-swap, of one whose configuration states that much
+  // and that it has not loaded yet).
+  if (makes.length === 0 && (flags.function_calling === true || listsReasoning(entry)))
+    return 'chat'
   // A listing that says nothing of a model (its configuration states nothing of it) lists
   // chat models, as any local server's does.
-  return entry.architecture || entry.capabilities ? undefined : 'chat'
+  return saysNothing(entry) ? 'chat' : undefined
+}
+
+/** Whether a listing says neither what a model reads and makes nor what it can do. */
+function saysNothing(entry: ListedEntry): boolean {
+  return !entry.architecture && !entry.capabilities && !listsReasoning(entry)
 }
 
 /** A whole number of tokens above 0, or null. */
@@ -336,6 +363,7 @@ function selectorModel(raw: ListedEntry, id: string, models: readonly SortedMode
   return {
     ...base,
     kind: 'chat',
+    ...(targets.some((model) => model.assumed) ? { assumed: true as const } : {}),
     oneOf: targets.map((model) => model.id),
     ...(strategy ? { strategy } : {}),
     ...(windows.length === targets.length ? { window: Math.min(...windows) } : {}),
@@ -353,13 +381,12 @@ export function sortListing(body: unknown): SortedModel[] {
   if (!Array.isArray(data)) return []
   const listed = data.filter(
     (raw: ListedEntry): raw is ListedEntry & { id: string } =>
-      typeof raw?.id === 'string' && raw.id !== '',
+      typeof raw?.id === 'string' && keeps(raw.id),
   )
+  const aliasesOf = (raw: ListedEntry) => strings(raw.meta?.llamaswap?.aliases).filter(keeps)
   // llama-swap can list a model's other names as entries of their own: one a listed model already
   // gives as its alias is that model, not one more.
-  const aliases = new Set(
-    listed.flatMap((raw) => (isSelector(raw) ? [] : strings(raw.meta?.llamaswap?.aliases))),
-  )
+  const aliases = new Set(listed.flatMap((raw) => (isSelector(raw) ? [] : aliasesOf(raw))))
   const models = listed.flatMap((raw): SortedModel[] => {
     if (isSelector(raw)) return []
     if (raw.meta?.llamaswap?.type === 'alias' && aliases.has(raw.id)) return []
@@ -374,7 +401,8 @@ export function sortListing(body: unknown): SortedModel[] {
       {
         id: raw.id,
         ...(kind ? { kind } : {}),
-        aliases: strings(raw.meta?.llamaswap?.aliases),
+        ...(kind === 'chat' && saysNothing(raw) ? { assumed: true as const } : {}),
+        aliases: aliasesOf(raw),
         ...(typeof gufo?.route === 'string' && gufo.route ? { route: gufo.route } : {}),
         also: strings(gufo?.also),
         voices: voices.filter(isNamedVoice),
@@ -513,14 +541,81 @@ export function settingsFor(model: SortedModel): string[] {
 
 /**
  * The chat model a new connection starts with: `chat`, the name the stack gives its default chat
- * model, which follows that model when the stack changes it; else the first chat model.
+ * model, which follows that model when the stack changes it; else the first chat model, one the
+ * listing says is for chat before one it says nothing of.
  */
 export function firstChatModel(models: readonly SortedModel[]): string | undefined {
   // A model, not a selector: what a selector stands for is the owner's to choose.
   const chat = models.filter((model) => model.kind === 'chat' && !model.oneOf)
-  return chat.some((model) => model.id === 'chat' || model.aliases.includes('chat'))
-    ? 'chat'
-    : chat[0]?.id
+  if (chat.some((model) => model.id === 'chat' || model.aliases.includes('chat'))) return 'chat'
+  return (chat.find((model) => !model.assumed) ?? chat[0])?.id
+}
+
+/** What a server's models go under beside chat: Setup's abilities, and memory search's two. */
+export type ModelUse = MediaKind | 'embeddings' | 'reranking'
+
+/**
+ * The names a stack gives the model it means for each use, as multi-gufo writes them: a setting
+ * that holds one goes on working when the stack gives the name to another model. Such a name
+ * never says what a model is: it counts only where the listing gives it to a model that is for
+ * that use, and chooses among several that are.
+ */
+const STACK_NAMES: Record<ModelUse, readonly string[]> = {
+  images: ['image'],
+  svg: ['svg'],
+  video: ['video'],
+  audio: ['music'],
+  transcription: ['transcribe'],
+  speech: ['speech'],
+  'voice-design': ['speech-design'],
+  'voice-cloning': ['speech-clone'],
+  decisions: ['decide'],
+  moderation: ['moderation', 'guard'],
+  embeddings: ['embed'],
+  reranking: ['rerank'],
+}
+
+/** Whether the listing says a model is for a use. Memory search takes a model by its kind alone. */
+function isFor(model: SortedModel, use: ModelUse): boolean {
+  return use === 'embeddings' || use === 'reranking' ? model.kind === use : offeredFor(model, use)
+}
+
+/**
+ * The model a use starts with when its server is connected (BAZ-168), as a setting names it
+ * (`name`) and as the server does (`model`): the name the stack gives its model for that use,
+ * where the listing gives it to one; else the first model the listing has for it. Undefined
+ * when the listing has none. `takes` says whether the use's setting takes a name: one it
+ * refuses (a name with a blank in it) is no model to start with, since it could not be stored.
+ */
+export function firstModelFor(
+  models: readonly SortedModel[],
+  use: ModelUse,
+  takes: (name: string) => boolean = () => true,
+): { name: string; model: string } | undefined {
+  const offered = models.filter((model) => isFor(model, use))
+  for (const name of STACK_NAMES[use]) {
+    const named = offered.find((model) => model.id === name || model.aliases.includes(name))
+    if (named && takes(name)) return { name, model: named.id }
+  }
+  const first = offered.find((model) => takes(model.id))
+  return first ? { name: first.id, model: first.id } : undefined
+}
+
+/**
+ * The names a listing says are for chat, in its order: each chat model, then the other names
+ * the server gives it, then the names that stand for several of them. A model that is a chat
+ * model only because the listing says nothing of it (`assumed`) is none of them.
+ */
+export function chatNames(models: readonly SortedModel[]): string[] {
+  const said = models.filter((model) => model.kind === 'chat' && !model.assumed)
+  return [...new Set(said.flatMap((model) => [model.id, ...model.aliases]))]
+}
+
+/** The setting each use's model is chosen under. */
+export function settingOf(use: ModelUse): string {
+  return use === 'embeddings' || use === 'reranking'
+    ? (MEMORY_SETTING[use] as string)
+    : SETTING[use]
 }
 
 /** A llama-swap model as a media route: what a setting's value `llama-swap:<id>` chooses. */

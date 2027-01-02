@@ -215,8 +215,8 @@ kind, set it up with `multi-gufo pull extended && multi-gufo gen`.
 Its list says what each model makes where its configuration says it, as multi-gufo's does, and
 Bazilion goes by that, never by a model's name:
 
-- **Chat** offers its chat models only, each with its context window and whether it reads pictures,
-  and a new connection starts with `chat`.
+- **Chat** offers its chat models only, each with its context window and whether it reads pictures.
+  A new connection has them all ticked, `chat` first, which is the one its test asks.
 - **Images, Video, Music and sound, Speech, Transcription** each offer the models it lists for that
   ability, as `llama-swap:<model>`, asked when the page opens. A speech model is offered when
   it names its voices.
@@ -229,7 +229,11 @@ Bazilion goes by that, never by a model's name:
   server adds the embedding model's own words for a question and for a note.
 
 A model its configuration says nothing of is a chat model, as on any other local server, and its
-context window is read when a turn loads it.
+context window is read when a turn loads it. One its list says calls tools or reasons, and
+nothing of what it writes, is a chat model by that word. Where llama-swap works out by itself
+what a model reads and writes once it has loaded it, it takes a llama.cpp model for one that
+writes text: say `embeddings` or `reranker` among the capabilities of a model that embeds or
+reranks, in the server's configuration, or it is listed, and offered, as a chat model.
 
 From multi-gufo 0.4.1 each model has its own name (`qwen4-35b`), and what it is for is another
 name the server gives it (`chat`, `image`, `video`). Both can be chosen, and the pages say
@@ -249,12 +253,53 @@ of its other models is chosen (a speech model under every way it speaks), and wh
 does not use. A decision model whose list does not say what it is for, and its frame upscalers,
 are not listed.
 
+### Connecting takes all of it
+
+The form that connects a llama-swap server has everything it lists ticked, and saves nothing
+until you connect:
+
+- **Models your Agents can use**: every name its list says is for chat, which is each chat
+  model, the other names the server gives them and its
+  [selectors](#whichever-model-is-loaded). `chat` comes first: the test asks that one, and on a
+  first run the Default template starts with it. A model the list says nothing of (a llama-swap
+  whose configuration states nothing about it) is not ticked with them, since it may be one
+  that embeds or transcribes: it is offered as on any other server of your own.
+- **What else your Agents can do with it**: each line of **What Agents can do** that has no
+  model yet and that the server has a model for, with the model it gets. That is the name the
+  stack gives the use (`image`, `video`, `music`, `speech`, `speech-design`, `speech-clone`,
+  `transcribe`, `svg`, `decide`, `moderation`), which follows whichever model the stack puts there,
+  or the first model listed for it where the server has no such name. **Memory search** is one
+  line: its embedding model (`embed`) and its reranker (`rerank`), and **By meaning, reranked**
+  in a home where how notes are found was never chosen. A search you set to **By their words**
+  is given nothing, and one set to **By meaning** no reranker.
+
+Untick what you want to leave out. A line that has something is not offered and stays as it
+is: a model of another account, a saved **None**, a value in the daemon's environment.
+Fallbacks and the Speech voice are not set. Every line can be changed on its own page later.
+
+What is ticked is held against the server's list and your settings once more when it is saved.
+A line that got a model meanwhile, in another window or from a terminal, keeps it: nothing is
+saved then, the form says which line it was and reads the list again.
+
+A server that was connected before, or that lists more since, is taken from its page: after
+**Refresh** it says what is not in use yet, its chat names that are not in Chat and the lines
+that still have no model, and **Add everything** opens them with the same ticks and adds them
+together to what is there, replacing nothing. Models its list says nothing of are named apart:
+**Choose models** adds the ones that are chat models.
+
 ```sh
-bazilion provider connect llama-swap
-bazilion provider models llama-swap
+bazilion provider connect llama-swap                 # all of it; prints what it set
+bazilion provider connect llama-swap --models chat --no-abilities   # one chat model, nothing else
+bazilion provider models llama-swap                  # in use, offered, and what is not in use yet
+bazilion provider models llama-swap --all            # add what is not in use yet
+bazilion provider models llama-swap chat,chat-1m     # exactly these in Chat
 bazilion config set BAZILION_IMAGE_MODEL llama-swap:image
-bazilion provider models llama-swap chat,chat-1m   # both sizes in Chat
 ```
+
+`provider connect` takes all of it on a first connection, and fills nothing when it connects a
+server again; `--models` names the chat models, and `--no-abilities` leaves the other settings
+alone. `provider models --all` adds to what is in Chat, and names the models it did not take
+because the list says nothing of them.
 
 A model is loaded when it is first asked, which takes from seconds to a few minutes: the
 Agent's line says so meanwhile (`loading qwen4-35b: loading weights, 45 s`, from llama-swap's
@@ -265,7 +310,8 @@ call when llama-swap says the model is not loaded yet. Bazilion sets no time lim
 on a llama-swap request; stopping the turn ends it. What the server refuses (no room on the GPU,
 a length its video model does not take) reaches the Agent in its words. A model chosen and then
 no longer listed stays chosen, and the page says it is not listed now. Disconnecting
-llama-swap turns off the media abilities that chose its models.
+llama-swap turns off the media abilities that chose its models, and a memory search that was
+**By meaning, reranked** with its reranker is again what it is before anything is chosen.
 
 ### Whichever model is loaded
 
@@ -347,8 +393,8 @@ Agent's or a tool's environment.
 | `GET /api/config/providers` | Every provider with its state; asks no provider anything |
 | `GET /api/config/models` | Chat models with who uses them, the fallback and how Agents are spread over it, the media routes |
 | `GET /api/config/providers/local` | Local model servers found at their addresses |
-| `GET`, `POST /api/config/providers/:id/catalog` | A provider's models; `POST` takes `fields` that are not saved yet |
-| `POST /api/config/providers/:id/connect` | `{ fields?, models?, test? }`: test, then save and switch on |
+| `GET`, `POST /api/config/providers/:id/catalog` | A provider's models; `POST` takes `fields` that are not saved yet. A llama-swap server's has `fills`: the lines without a model that it would fill |
+| `POST /api/config/providers/:id/connect` | `{ fields?, models?, settings?, test? }`: test, then save and switch on; `settings` are what a catalog's `fills` name, refused (409) once the list would no longer give them |
 | `POST /api/config/providers/:id/test` | Ask its cheapest model in Chat and remember the outcome |
-| `PUT /api/config/providers/:id/models`, `…/enabled` | Replace its chat models; pause or resume it |
+| `PUT /api/config/providers/:id/models`, `…/enabled` | Replace its chat models (`models`), or add what a connected llama-swap lists (`add`, with `settings` as above); pause or resume it |
 | `DELETE /api/config/providers/:id` | Disconnect |

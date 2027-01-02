@@ -55,6 +55,8 @@ export function FocusFrame({
                 to="/"
                 search={to({ view: id })}
                 aria-current={current ? 'page' : undefined}
+                // Named here: a narrow page shows the other views as their icons alone.
+                aria-label={VIEW[id].label}
                 className={`inline-flex h-7 items-center gap-1.5 rounded-[8px] px-2.5 text-sm font-semibold ${
                   current
                     ? 'bg-accent text-accent-foreground'

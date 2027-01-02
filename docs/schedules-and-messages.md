@@ -146,6 +146,12 @@ menus of the models your connected accounts have for it (`bazilion config set` t
 - **Reranker** (`BAZILION_MEMORY_RERANKER`): of llama-swap (`llama-swap:rerank`) or llama.cpp
   (llama-server started with `--reranking`).
 
+Connecting a llama-swap server gives memory search what it has nothing for: the embedding
+model, the reranker, and **By meaning, reranked** where how notes are found was never chosen
+([connecting takes all of it](models-and-providers.md#connecting-takes-all-of-it)). A search you
+set to **By their words** is given nothing, and one set to **By meaning** no reranker.
+Disconnected, a search that was reranked with its reranker is as before one was chosen.
+
 A server whose list says what each model is for (llama-swap, where its configuration says it,
 as multi-gufo's does) has in a menu the models that do it, each also under the other names
 the server gives it. LM Studio, Ollama and llama.cpp do not say, so a menu has every model

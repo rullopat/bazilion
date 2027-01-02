@@ -19,6 +19,7 @@ import {
   type SetProviderEnabledResponse,
   type SetProviderModelsRequest,
   type SetProviderModelsResponse,
+  type SettingFill,
   type TestProviderResponse,
 } from '@bazilion/api-types'
 import { defineCommand } from 'citty'
@@ -111,6 +112,12 @@ const connectCmd = defineCommand({
       default: true,
       description: 'Ask a model for a short reply before saving anything (--no-test skips it)',
     },
+    abilities: {
+      type: 'boolean',
+      default: true,
+      description:
+        'On a first connection to a server that says what its models are for (llama-swap), also give each ability and memory search that has no model one of its models (--no-abilities leaves them)',
+    },
   },
   async run({ args, rawArgs }) {
     const client = createClient()
@@ -157,19 +164,29 @@ const connectCmd = defineCommand({
         )
       }
     }
-    // A local server suggests what it has loaded: ask it, with the address being connected.
+    // A local server on its first connection is asked what it has, at the address being
+    // connected: the chat models to begin with (what it lists first; every one of a llama-swap
+    // server's), and what it has a model for that nothing is chosen for yet (BAZ-168). One
+    // connected before keeps what it has: `provider models <name> --all` takes what is new.
     let chosen = models
-    if (!chosen && provider.connect === 'local' && provider.models.length === 0) {
+    let fills: SettingFill[] = []
+    if (
+      provider.connect === 'local' &&
+      provider.models.length === 0 &&
+      (!chosen || args.abilities)
+    ) {
       const catalog = await client.post<ProviderCatalogResponse>(
         apiPath('config', 'providers', provider.id, 'catalog'),
         { fields },
       )
-      chosen = catalog.models.filter((model) => model.suggested).map((model) => model.id)
+      chosen ??= catalog.models.filter((model) => model.suggested).map((model) => model.id)
+      if (args.abilities) fills = catalog.fills ?? []
     }
 
     const body: ConnectProviderRequest = {
       ...(Object.keys(fields).length > 0 ? { fields } : {}),
       ...(provider.media ? { models: [] } : chosen ? { models: chosen } : {}),
+      ...(fills.length > 0 ? { settings: settingsOf(fills) } : {}),
       ...(args.test && !provider.media ? {} : { test: false }),
     }
     const result = await client.post<ConnectProviderResponse>(
@@ -186,6 +203,10 @@ const connectCmd = defineCommand({
     if (result.check) console.log(`  ${checkLine(result.check)}`)
     else console.log('  not tested')
     console.log(`  models: ${result.provider.models.join(', ') || '(none)'}`)
+    if (fills.length > 0) {
+      console.log('  also set, for what had no model:')
+      for (const line of fillLines(fills)) console.log(`    ${line}`)
+    }
     for (const dropped of result.dropped) console.log(`  left out: ${dropped.model}`)
     for (const t of result.movedTemplates) console.log(`  template ${t.id} now uses ${t.model}`)
     // On a new installation one thing is left before the first Agent, and nobody answers it
@@ -248,8 +269,17 @@ const modelsCmd = defineCommand({
       description:
         'The chat models Agents may use, comma-separated ("" clears them); leave out to show',
     },
+    all: {
+      type: 'boolean',
+      description:
+        'Take everything a connected server of your own lists (llama-swap): every chat model not in use yet, and one of its models for each ability and for memory search that has none',
+    },
   },
   async run({ args }) {
+    if (args.all) {
+      if (args.models !== undefined) throw new Error('give a list of models or --all, not both')
+      return takeAll(args.name)
+    }
     if (args.models !== undefined) return saveModels(args.name, args.models)
     const client = createClient()
     const p = await loadProvider(client, args.name)
@@ -306,6 +336,7 @@ const modelsCmd = defineCommand({
         reasoningText(model),
         model.price ? `$${model.price.input} in, $${model.price.output} out per 1M` : '',
         model.suggested ? 'suggested' : '',
+        model.assumed ? 'the server does not say what it is for' : '',
       ]),
       '  (nothing listed)',
     )
@@ -335,8 +366,108 @@ const modelsCmd = defineCommand({
         '',
       )
     }
+    // What a connected server has that is not in use: its new chat models, and a model for
+    // what still has none (BAZ-168).
+    const news = p.enabled ? notInUse(catalog) : undefined
+    if (news && (news.chat.length > 0 || news.fills.length > 0)) {
+      console.log('\n## not in use yet')
+      if (news.chat.length > 0) console.log(`  chat: ${news.chat.join(', ')}`)
+      for (const line of fillLines(news.fills)) console.log(`  ${line}`)
+      console.log(`  take all of it: bazilion provider models ${p.id} --all`)
+    }
   },
 })
+
+/**
+ * The names a server's list says nothing of and that are not in Chat, in a line: they are not
+ * taken with the rest, since such a model may be one that embeds or transcribes. Undefined when
+ * there is none.
+ */
+function unsaidLine(provider: string, catalog: ProviderCatalogResponse): string | undefined {
+  const unsaid = catalog.models
+    .filter((model) => model.assumed && !model.selected && !model.notListed)
+    .map((model) => model.id)
+  if (unsaid.length === 0) return undefined
+  const what =
+    unsaid.length === 1
+      ? 'the server does not say what it is for; if it is a chat model, it is chosen by name'
+      : 'the server does not say what they are for; a chat model among them is chosen by name'
+  return `not taken: ${unsaid.join(', ')} (${what}: bazilion provider models ${provider} <list>)`
+}
+
+/** The settings some fills store, together. */
+function settingsOf(fills: readonly SettingFill[]): Record<string, string> {
+  return Object.assign({}, ...fills.map((fill) => fill.values))
+}
+
+/** Each setting a fill stores, as `config set` takes it, with the model a name stands for now. */
+function fillLines(fills: readonly SettingFill[]): string[] {
+  return fills.flatMap((fill) =>
+    Object.entries(fill.values).map(([setting, value]) => {
+      const now = fill.models.find((model) => model.setting === setting)?.now
+      return `${setting} ${value}${now ? ` (now ${now})` : ''}`
+    }),
+  )
+}
+
+/**
+ * What a server that says what its models are for has and Bazilion does not use yet: the names
+ * its list says are for chat that are not in Chat, and what it would fill. A model the list
+ * says nothing of is none of them (`assumed`): it is chosen by name. Undefined for a provider
+ * whose list says no such thing: its whole catalog is not there to be taken at once.
+ */
+function notInUse(
+  catalog: ProviderCatalogResponse,
+): { chat: string[]; fills: SettingFill[] } | undefined {
+  if (!catalog.fills || catalog.listError) return undefined
+  return {
+    chat: catalog.models
+      .filter((model) => !model.selected && !model.notListed && !model.assumed)
+      .map((model) => model.id),
+    fills: catalog.fills,
+  }
+}
+
+/** `provider models <name> --all`: everything a connected server lists that is not in use. */
+async function takeAll(name: string): Promise<void> {
+  const client = createClient()
+  const p = await loadProvider(client, name)
+  if (!p.enabled) {
+    throw new Error(`${p.id} is not connected (see: bazilion provider connect ${p.id})`)
+  }
+  const catalog = await client.get<ProviderCatalogResponse>(
+    apiPath('config', 'providers', p.id, 'catalog'),
+  )
+  if (catalog.listError) {
+    throw new Error(`${p.displayName} does not answer: ${catalog.listError}. Nothing was changed.`)
+  }
+  const news = notInUse(catalog)
+  if (!news) {
+    throw new Error(
+      `--all is for a server that says what its models are for (llama-swap); choose ${p.id}'s chat models by name`,
+    )
+  }
+  const unsaid = unsaidLine(p.id, catalog)
+  if (news.chat.length === 0 && news.fills.length === 0) {
+    console.log(unsaid ?? `everything ${p.id} lists is in use`)
+    return
+  }
+  // Added to what is in Chat, which the daemon reads at that moment: nothing there is replaced.
+  const body: SetProviderModelsRequest = {
+    add: news.chat,
+    ...(news.fills.length > 0 ? { settings: settingsOf(news.fills) } : {}),
+  }
+  await client.put<SetProviderModelsResponse>(apiPath('config', 'providers', p.id, 'models'), body)
+  if (news.chat.length > 0) {
+    console.log(`added ${news.chat.length} chat model(s) to ${p.id}`)
+    for (const model of news.chat) console.log(`  ${model}`)
+  }
+  if (news.fills.length > 0) {
+    console.log('set, for what had no model:')
+    for (const line of fillLines(news.fills)) console.log(`  ${line}`)
+  }
+  if (unsaid) console.log(unsaid)
+}
 
 const OTHER_KIND: Record<OtherModel['kind'], string> = {
   images: 'images',

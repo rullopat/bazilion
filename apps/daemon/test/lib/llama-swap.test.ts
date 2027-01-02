@@ -4,14 +4,17 @@
 import { afterEach, beforeEach, expect, test } from 'vitest'
 import { imageRoute } from '../../src/core/image-generation-config.ts'
 import {
+  chatNames,
   describesModels,
   firstChatModel,
+  firstModelFor,
   isSwapListing,
   listedReasoning,
   listedSelector,
   modelKind,
   offeredFor,
   reasoningFacts,
+  settingOf,
   settingsFor,
   sortListing,
 } from '../../src/core/llama-swap.ts'
@@ -161,6 +164,67 @@ test('each model goes to what its listing says it makes, never by its name', () 
       architecture: { input_modalities: ['image', 'video'], output_modalities: ['image', 'video'] },
     }),
   ).toBeUndefined()
+})
+
+test('each use starts with the model its stack names for it, else with the first listed for it (BAZ-168)', () => {
+  const sorted = sortListing(listing())
+  expect(firstModelFor(sorted, 'images')).toEqual({ name: 'image', model: 'qwen-image-2.1-turbo' })
+  expect(firstModelFor(sorted, 'audio')).toEqual({ name: 'music', model: 'yue2-3b' })
+  expect(firstModelFor(sorted, 'voice-cloning')).toEqual({
+    name: 'speech-clone',
+    model: 'qwen3-tts-base',
+  })
+  // The second of the names a stack may give its safety model, where it gives that one.
+  expect(firstModelFor(sorted, 'moderation')).toEqual({
+    name: 'guard',
+    model: 'qwen3guard-gen-4b',
+  })
+  expect(firstModelFor(sorted, 'embeddings')).toEqual({
+    name: 'embed',
+    model: 'embeddinggemma-2',
+  })
+  expect(firstModelFor(sorted, 'reranking')).toEqual({
+    name: 'rerank',
+    model: 'qwen3-reranker-0.6b',
+  })
+  expect(settingOf('reranking')).toBe('BAZILION_MEMORY_RERANKER')
+  expect(settingOf('voice-design')).toBe('BAZILION_VOICE_DESIGN_MODEL')
+
+  const speech = (id: string, aliases: string[], voices: string[]) => ({
+    id,
+    architecture: { input_modalities: ['text'], output_modalities: ['audio'] },
+    meta: { llamaswap: { type: 'model', aliases, multi_gufo: { modality: 'tts', voices } } },
+  })
+  const plain = sortListing({
+    data: [
+      // Named `speech` by its stack, and it speaks in no voice that has a name: the name is
+      // taken only for a model the listing says is for that use.
+      speech('describes', ['speech'], ['voice-design']),
+      speech('first-voices', [], ['ada']),
+      speech('second-voices', [], ['ben']),
+    ],
+  })
+  expect(firstModelFor(plain, 'speech')).toEqual({ name: 'first-voices', model: 'first-voices' })
+  expect(firstModelFor(plain, 'voice-design')).toEqual({ name: 'describes', model: 'describes' })
+  // Nothing the listing has is for it.
+  expect(firstModelFor(plain, 'video')).toBeUndefined()
+  expect(firstModelFor(plain, 'embeddings')).toBeUndefined()
+
+  // A name the use's setting does not take is no model to start with: the next listed is, and
+  // with no other there is none.
+  const oneWord = (name: string) => !/\s/.test(name)
+  const spaced = [speech('first voices', [], ['ada']), speech('second-voices', [], ['ben'])]
+  expect(firstModelFor(sortListing({ data: spaced }), 'speech', oneWord)).toEqual({
+    name: 'second-voices',
+    model: 'second-voices',
+  })
+  expect(
+    firstModelFor(sortListing({ data: spaced.slice(0, 1) }), 'speech', oneWord),
+  ).toBeUndefined()
+  expect(firstModelFor(sorted, 'images', (name) => name !== 'image')).toEqual({
+    name: 'qwen-image-2.1-turbo',
+    model: 'qwen-image-2.1-turbo',
+  })
 })
 
 test('a setting chooses a llama-swap model by name, ready with no key, at the server it names', () => {
@@ -620,6 +684,8 @@ test('a selector says only what every model behind it says', () => {
     id: 'with-silent',
     selector: true,
     kind: 'chat',
+    // A chat model on no word of the listing, and so is a name that may answer with it.
+    assumed: true,
     aliases: [],
     also: [],
     voices: [],
@@ -633,6 +699,18 @@ test('a selector says only what every model behind it says', () => {
     reasoning: { levels: ['low'], each: true },
   })
   expect(sortedAs(body, 'with-no-window')).not.toHaveProperty('window')
+  expect(sortedAs(body, 'with-no-window')).not.toHaveProperty('assumed')
+  expect(sortedAs(body, 'silent')).toMatchObject({ kind: 'chat', assumed: true })
+  expect(sortedAs(body, 'small')).not.toHaveProperty('assumed')
+  // The names the listing says are for chat: none that it says nothing of.
+  const said = chatNames(sortListing(body))
+  expect(said).toEqual(expect.arrayContaining(['small', 'large', 'no-window', 'with-no-window']))
+  expect(said).not.toContain('silent')
+  expect(said).not.toContain('with-silent')
+  expect(said).not.toContain('embedder')
+  // A connection starts with one the listing says is a chat model, wherever it is listed.
+  expect(firstChatModel(sortListing({ data: [chatModel('silent'), small] }))).toBe(small.id)
+  expect(firstChatModel(sortListing({ data: [chatModel('silent')] }))).toBe('silent')
   expect(sortedAs(body, 'twice')).toMatchObject({ oneOf: ['small'], window: 32_768 })
   // One that stands for a model that does not chat, for one the server does not list, for another
   // selector or for nothing is none of Bazilion's kinds: it is not offered, and stays a selector.
@@ -666,6 +744,79 @@ test('another name llama-swap lists beside its model is that model, not one more
     ['chat', 'chat', 262_144],
     ['small', 'chat', 32_768],
   ])
+})
+
+test('a model that calls tools or reasons is a chat model on the listing’s own word, and only one it says nothing of is assumed', () => {
+  const entry = (id: string, said: Record<string, unknown> = {}) => ({
+    id,
+    meta: { llamaswap: { type: 'model', aliases: [] } },
+    ...said,
+  })
+  // As llama-swap lists a model whose configuration states that much and no modality, before it
+  // has loaded it: `capabilities` without `architecture`, or a `reasoning` block alone.
+  const body = {
+    data: [
+      entry('calls-tools', { capabilities: { function_calling: true } }),
+      entry('reasons', { reasoning: { mandatory: false, supported_efforts: ['low', 'high'] } }),
+      entry('reasons-plainly', { reasoning: { mandatory: true } }),
+      entry('silent'),
+      entry('embedder', { capabilities: { embeddings: true } }),
+      entry('reranker', { capabilities: { reranker: true } }),
+      // What it makes is said, and is nothing Bazilion has a use for: tools do not make it chat.
+      entry('shapes', {
+        architecture: { input_modalities: ['text'], output_modalities: ['mesh'] },
+        capabilities: { function_calling: true },
+      }),
+      // A flag of something else alone says no kind.
+      entry('flagged', { capabilities: { vision: true } }),
+    ],
+  }
+  const sorted = sortListing(body)
+  const of = (id: string) => sorted.find((model) => model.id === id)
+  for (const id of ['calls-tools', 'reasons', 'reasons-plainly']) {
+    expect(of(id)).toMatchObject({ kind: 'chat' })
+    expect(of(id)).not.toHaveProperty('assumed')
+  }
+  expect(of('reasons')).toMatchObject({ reasoning: { levels: ['low', 'high'] } })
+  expect(of('silent')).toMatchObject({ kind: 'chat', assumed: true })
+  expect(of('embedder')).toMatchObject({ kind: 'embeddings' })
+  expect(of('reranker')).toMatchObject({ kind: 'reranking' })
+  expect(of('shapes')).not.toHaveProperty('kind')
+  expect(of('flagged')).not.toHaveProperty('kind')
+  // Ticked with the rest: what the listing says is a chat model, and not the one it is silent on.
+  expect(chatNames(sorted)).toEqual(['calls-tools', 'reasons', 'reasons-plainly'])
+  expect(firstChatModel(sorted)).toBe('calls-tools')
+})
+
+test('a name with blanks around it is none of what the server offers: it could not be asked for as it is', () => {
+  const chat = (id: string, aliases: string[] = []) => ({
+    id,
+    architecture: { input_modalities: ['text'], output_modalities: ['text'] },
+    meta: { llamaswap: { type: 'model', aliases } },
+  })
+  const sorted = sortListing({
+    data: [
+      chat('first ', ['one']),
+      chat(' second'),
+      chat('third', ['chat ', 'three', ' ', '']),
+      {
+        id: 'sd-xl-turbo ',
+        architecture: { input_modalities: ['text'], output_modalities: ['image'] },
+        meta: { llamaswap: { type: 'model', aliases: [] } },
+      },
+      selector('either', ['first ', 'third']),
+    ],
+  })
+  expect(sorted.map((model) => [model.id, model.aliases])).toEqual([
+    ['third', ['three']],
+    ['either', []],
+  ])
+  // A selector of a model that is not offered stands for one the server does not list: no kind.
+  expect(sorted.find((model) => model.id === 'either')).not.toHaveProperty('kind')
+  expect(chatNames(sorted)).toEqual(['third', 'three'])
+  expect(firstModelFor(sorted, 'images')).toBeUndefined()
+  // A blank inside a name is another matter: the model is listed, and a setting refuses it.
+  expect(sortListing({ data: [chat('two words')] }).map((model) => model.id)).toEqual(['two words'])
 })
 
 test('a list is llama-swap’s by its own details, whether or not it says what its models are for', () => {

@@ -5,6 +5,7 @@ import type {
   MediaAbility,
   MediaRouteEntry,
   ModelsResponse,
+  SettingFill,
 } from '@bazilion/api-types'
 import { expect, test } from 'vitest'
 import {
@@ -16,6 +17,9 @@ import {
   chatShares,
   chatState,
   fallbackConcerns,
+  fillModels,
+  fillName,
+  fillSettings,
   followed,
   MEDIA,
   MEDIA_ORDER,
@@ -251,4 +255,48 @@ test('Chat’s line names the model most Agents run on and the one behind them',
   expect(chatState(models(CHAT, 'fireworks:auto')).text).toBe('GPT-6.2 Sol and 1 more, then auto')
   expect(chatState(models([auto], null)).text).toBe('1 model to choose from')
   expect(chatState(models([], null)).status.label).toBe('Needs an account')
+})
+
+test('what a server would fill is said by its line, with the model a name stands for now (BAZ-168)', () => {
+  const images: SettingFill = {
+    place: 'images',
+    values: { BAZILION_IMAGE_MODEL: 'llama-swap:image' },
+    models: [{ setting: 'BAZILION_IMAGE_MODEL', name: 'image', now: 'paper-painter-2' }],
+  }
+  const speech: SettingFill = {
+    place: 'voice-design',
+    values: { BAZILION_VOICE_DESIGN_MODEL: 'llama-swap:paper-voices' },
+    models: [{ setting: 'BAZILION_VOICE_DESIGN_MODEL', name: 'paper-voices' }],
+  }
+  const memory: SettingFill = {
+    place: 'memory-search',
+    values: {
+      BAZILION_MEMORY_EMBEDDINGS: 'llama-swap:embed',
+      BAZILION_MEMORY_RERANKER: 'llama-swap:rerank',
+      BAZILION_MEMORY_SEARCH: 'reranked',
+    },
+    models: [
+      { setting: 'BAZILION_MEMORY_EMBEDDINGS', name: 'embed', now: 'paper-embedder' },
+      { setting: 'BAZILION_MEMORY_RERANKER', name: 'rerank' },
+    ],
+  }
+  expect([images, speech, memory].map(fillName)).toEqual([
+    'Images',
+    'Voice design',
+    'Memory search',
+  ])
+  expect(fillModels(images)).toBe('image, now paper-painter-2')
+  expect(fillModels(speech)).toBe('paper-voices')
+  expect(fillModels(memory)).toBe('by meaning with embed, now paper-embedder · reranked by rerank')
+  // A reranker alone, for a search that has its embedding model already.
+  expect(fillModels({ ...memory, models: memory.models.slice(1) })).toBe('reranked by rerank')
+
+  // What is left out is not stored; the rest is, together.
+  expect(fillSettings([images, speech, memory], new Set(['voice-design']))).toEqual({
+    BAZILION_IMAGE_MODEL: 'llama-swap:image',
+    BAZILION_MEMORY_EMBEDDINGS: 'llama-swap:embed',
+    BAZILION_MEMORY_RERANKER: 'llama-swap:rerank',
+    BAZILION_MEMORY_SEARCH: 'reranked',
+  })
+  expect(fillSettings([images], new Set(['images']))).toEqual({})
 })

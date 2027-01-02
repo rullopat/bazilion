@@ -161,18 +161,24 @@ export function TopBar({ settled, line = true }: { settled: boolean; line?: bool
               className={navButtonClass(attentionActive)}
             >
               <BellRing className="size-4 shrink-0" aria-hidden="true" />
-              <span className="hidden sm:inline">Attention</span>
+              {/* What shows is for the eye: the word, which a narrow bar leaves out, and the
+                  count. The link's name is one sentence of its own, the same at every width. */}
+              <span className="hidden sm:inline" aria-hidden="true">
+                Attention
+              </span>
               {openAttention > 0 && (
-                <>
-                  <span
-                    className="inline-flex min-w-5 items-center justify-center rounded-full bg-danger px-1.5 py-0.5 text-xs font-semibold leading-4 text-primary-foreground"
-                    aria-hidden="true"
-                  >
-                    {openAttention > 99 ? '99+' : openAttention}
-                  </span>
-                  <span className="sr-only">, {openAttention} open items</span>
-                </>
+                <span
+                  className="inline-flex min-w-5 items-center justify-center rounded-full bg-danger px-1.5 py-0.5 text-xs font-semibold leading-4 text-primary-foreground"
+                  aria-hidden="true"
+                >
+                  {openAttention > 99 ? '99+' : openAttention}
+                </span>
               )}
+              <span className="sr-only">
+                {openAttention > 0
+                  ? `Attention, ${openAttention} open ${openAttention === 1 ? 'item' : 'items'}`
+                  : 'Attention'}
+              </span>
             </Link>
             <PlaceLink to="/agents" label="Manage" icon={LayoutGrid} roots={MANAGE_PATHS} />
           </>

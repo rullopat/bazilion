@@ -438,6 +438,21 @@ Daemon paths are again relative to `apps/daemon/`.
   `src/runtime/worker/ipc-protocol.ts`), and a tool declares only the parameters whose host the
   turn has (`speak`): with a speech model alone it is declared word for word as it was, since
   every request carries it.
+- Connecting a llama-swap server takes all of it (`docs/models-and-providers.md`): its catalog
+  suggests every name its list says is for chat, the one a connection starts with first, since
+  the first ticked is the one asked for a reply and a first run's default; and lists as `fills`
+  each setting that has no value and that it has a model for (`swapFills` in
+  `src/lib/provider-setup.ts`). A new setting that takes a server's model gets its stack's name
+  in `STACK_NAMES` (`src/core/llama-swap.ts`): a name only chooses among the models the listing
+  says are for that use. Keep these: a setting with any value is never offered, a saved `off`
+  included, and one saved under an empty variable of the daemon's environment (`savedWith`),
+  since that was the owner's choice; looking at a catalog stores nothing; a model the
+  listing says nothing of (`assumed`) is offered for chat and never taken unasked; and what a
+  connection or an `add` of `PUT …/models` stores beside the provider's own is only what the
+  server's list and the home would give at that moment, each line whole (`refuseUnoffered`,
+  asked again inside the transaction that stores it): a request made from an older list stores
+  nothing, so it never replaces a choice made since. `add` puts names after the ones in Chat
+  and removes none.
 - An Agent tool: a handler in `src/runtime/tools/`, added in `src/runtime/pi/tools.ts`. When it
   needs the daemon (the database, credentials, a long-lived resource), add a host in `src/lib/`,
   an RPC method and the worker-side proxy. A browser tool waits for a conversation's first browser
@@ -494,10 +509,11 @@ Daemon paths are again relative to `apps/daemon/`.
   (`model-server.ts`, scripted per conversation), with the Paperboat demo (`demo.ts`); the
   instance has a stand-in registry too (`instance.release` says which release is the latest). A test
   fails on any page error, console error or failed request. Every page also passes axe-core's
-  WCAG 2.1 A/AA rules, light and dark (`accessibility.ts`), and a keyboard walk. The web UI's tests
-  are in files by subject (`web-*.e2e.test.ts`), each with a Bazilion of its own (`startWeb` in
-  `web.ts`): a test counts on no other file, and a file passes alone. CI shares the files out by
-  the seconds `vitest.e2e.config.ts` gives them: add a new one there.
+  WCAG 2.1 A/AA rules, light and dark, in a window and at a phone's width (`accessibility.ts`:
+  what a narrow page shows as an icon alone still needs its name), and a keyboard walk. The web
+  UI's tests are in files by subject (`web-*.e2e.test.ts`), each with a Bazilion of its own
+  (`startWeb` in `web.ts`): a test counts on no other file, and a file passes alone. CI shares
+  the files out by the seconds `vitest.e2e.config.ts` gives them: add a new one there.
   `scripts/site-pictures.ts` uses the same harness for the website's pictures.
 - `e2e/performance*.e2e.test.ts` grow a home large (`e2e/large.ts`) and check that what is done
   beside a long collection (a key typed, another Agent at work, a choice) does not draw the

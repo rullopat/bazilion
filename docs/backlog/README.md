@@ -67,7 +67,8 @@ far a server of one's own has read what it was sent, and what a script is for (B
 of the same day, deletes a Team with the Agents it has, after saying what goes (BAZ-165), and
 sets a Team apart from its Agents in the list (BAZ-166). 0.107.0 gives the models only a server
 of one's own serves their place: a voice described or cloned, a picture written as SVG, decisions
-and moderation (BAZ-167).
+and moderation (BAZ-167). 0.108.0 (2027-01-02) has connecting such a server take all of it: every
+chat model, and each line of What Agents can do that had no model (BAZ-168).
 
 | ID | Story | Release |
 | --- | --- | --- |
@@ -203,3 +204,4 @@ and moderation (BAZ-167).
 | [BAZ-165](done/BAZ-165-delete-a-team-with-its-agents.md) | Delete a Team with its Agents | 0.106.0 | [manage](../manage.md#teams) |
 | [BAZ-166](done/BAZ-166-a-team-stands-out-in-the-list.md) | A Team stands out in the list | 0.106.0 | [workspace](../workspace.md) |
 | [BAZ-167](done/BAZ-167-more-kinds-of-models.md) | More kinds of models: voices made, pictures as SVG, decisions, moderation | 0.107.0 | [more kinds of models](../more-kinds-of-models.md) |
+| [BAZ-168](done/BAZ-168-connecting-takes-all-of-it.md) | Connecting a llama-swap server takes all of it | 0.108.0 | [models and providers](../models-and-providers.md#connecting-takes-all-of-it) |

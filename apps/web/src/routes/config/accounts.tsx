@@ -97,6 +97,14 @@ function AccountsPage() {
   // What is opened over a page closes to that page.
   const over = search.open ? { open: search.open } : {}
   const reload = () => router.invalidate({ sync: true })
+  // What the Add dialog saves over a provider's page (another address, models for the lines that
+  // had none) is not what the page read its server's list against: the page starts again,
+  // without that list.
+  const [connections, setConnections] = useState(0)
+  const connected = () => {
+    setConnections((count) => count + 1)
+    return reload()
+  }
   const listed = providers.filter((provider) => provider.listed)
 
   const server = servers.find((entry) => entry.id === search.open)
@@ -122,6 +130,7 @@ function AccountsPage() {
           status={providerStatus(provider, now)}
         >
           <ProviderDetail
+            key={connections}
             provider={provider}
             models={models}
             now={now}
@@ -161,7 +170,7 @@ function AccountsPage() {
           onClose={() =>
             search.back ? void navigate({ to: '/config', search: { open: search.back } }) : go(over)
           }
-          onChanged={reload}
+          onChanged={connected}
           {...(search.back
             ? {
                 afterConnect: () =>

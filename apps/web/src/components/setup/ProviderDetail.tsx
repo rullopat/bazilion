@@ -1,16 +1,18 @@
 import type {
+  CatalogModel,
   MediaAbility,
   ModelsResponse,
   OtherModel,
   ProviderCatalogResponse,
   ProviderConfigEntry,
   SetProviderModelsResponse,
+  SettingFill,
   TestProviderResponse,
 } from '@bazilion/api-types'
 import { Link } from '@tanstack/react-router'
 import { Boxes, Check, KeyRound, MessageSquare, SlidersHorizontal, Trash2 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { andList, MEDIA, MEDIA_ORDER, routeUse } from '../../lib/abilities'
+import { andList, fillName, MEDIA, MEDIA_ORDER, routeUse } from '../../lib/abilities'
 import { api, errorMessage } from '../../lib/api'
 import { ago, modelName } from '../../lib/model-facts'
 import { Button } from '../Button'
@@ -20,6 +22,7 @@ import { SwitchRow } from '../ui/form'
 import { CardBody, CardList, Chip, ListRow, SetupCard, Waiting } from '../ui/parts'
 import { ChatModels } from './ChatModels'
 import { FailureBox } from './provider-parts'
+import { TakeAll } from './TakeAll'
 
 /**
  * One provider: whether it answers, its credentials, its models in Chat, what else it is used for,
@@ -49,15 +52,18 @@ export function ProviderDetail({
   const [error, setError] = useState<string | null>(null)
   const [confirmDisconnect, setConfirmDisconnect] = useState(false)
   // A local server's list, read when Refresh is pressed: what it has that Chat has not, and the
-  // models in Chat it no longer has.
+  // models in Chat it no longer has. Read again under the dialog that shows it, it stays as it
+  // was until the new one is there (`catalog` while `reading`).
   const [listing, setListing] = useState<
-    | { state: 'reading' }
+    | { state: 'reading'; catalog: ProviderCatalogResponse | null }
     | { state: 'read'; catalog: ProviderCatalogResponse }
     | { state: 'failed'; error: string }
     | null
   >(null)
   const reading = useRef<AbortController | null>(null)
   useEffect(() => () => reading.current?.abort(), [])
+  // The dialog that adds what the server lists and is not in use yet.
+  const [taking, setTaking] = useState(false)
   const path = `/api/config/providers/${encodeURIComponent(provider.id)}`
   const { state, check } = provider
   const signin = provider.connect === 'signin'
@@ -90,11 +96,14 @@ export function ProviderDetail({
     run('switch', () => api(`${path}/enabled`, { method: 'PUT', body: { enabled } }))
   const signIn = () => run('signin', () => api('/api/auth/openai/login', { method: 'POST' }))
 
-  async function refresh() {
+  async function refresh(keep = false) {
     reading.current?.abort()
     const request = new AbortController()
     reading.current = request
-    setListing({ state: 'reading' })
+    setListing((current) => ({
+      state: 'reading',
+      catalog: keep && current && 'catalog' in current ? current.catalog : null,
+    }))
     try {
       const catalog = await api<ProviderCatalogResponse>(`${path}/catalog`, {
         signal: request.signal,
@@ -104,21 +113,57 @@ export function ProviderDetail({
       if (!request.signal.aborted) setListing({ state: 'failed', error: errorMessage(cause) })
     }
   }
-  const listed = listing?.state === 'read' ? listing.catalog : undefined
+  const listed = (listing && 'catalog' in listing ? listing.catalog : null) ?? undefined
   const unlisted = useMemo(
     () => new Set(listed?.models.filter((model) => model.notListed).map((model) => model.id)),
     [listed],
+  )
+  // What is in Chat by the list's word or by the page's, whichever is newer: a model added
+  // since the other was read, here or from a terminal, is not offered again.
+  const inUse = useMemo(
+    () =>
+      new Set([
+        ...provider.models,
+        ...(listed?.models.filter((model) => model.selected).map((model) => model.id) ?? []),
+      ]),
+    [provider.models, listed],
   )
   // Models by their own names: one in Chat by another name the server gives it is in Chat.
   const notInChat = useMemo(() => {
     if (!listed || listed.listError) return []
     const inChat = new Set(
-      listed.models.filter((model) => model.selected).map((model) => model.aliasOf ?? model.id),
+      listed.models
+        .filter((model) => inUse.has(model.id))
+        .map((model) => model.aliasOf ?? model.id),
     )
     return listed.models.filter(
       (model) => !model.aliasOf && !model.notListed && !inChat.has(model.id),
     )
-  }, [listed])
+  }, [listed, inUse])
+
+  // A server that says what its models are for (llama-swap) is taken whole (BAZ-168): every name
+  // its list says is for chat that is not in Chat, and the lines of What Agents can do it would
+  // fill. A model the list says nothing of is chosen by name under Choose models, never taken
+  // with the rest: it may not be a chat model.
+  const news = useMemo(() => {
+    if (!listed?.fills || listed.listError) return undefined
+    return {
+      chat: listed.models.filter(
+        (model) => !inUse.has(model.id) && !model.notListed && !model.assumed,
+      ),
+      fills: listed.fills,
+    }
+  }, [listed, inUse])
+  // What its list says nothing of and is not in Chat: said apart, and added by name.
+  const unsaid = useMemo(
+    () => (news ? notInChat.filter((model) => model.assumed) : []),
+    [news, notInChat],
+  )
+  // The dialog shows what the list says: without one (a read that failed, a server that no
+  // longer answers) it is closed, and does not open by itself at the next list.
+  useEffect(() => {
+    if (taking && !news) setTaking(false)
+  }, [taking, news])
 
   async function disconnect() {
     await api<SetProviderModelsResponse>(path, { method: 'DELETE' })
@@ -350,11 +395,36 @@ export function ProviderDetail({
                   and switch its server on.
                 </p>
               )}
-              {listed && !listed.listError && (
+              {news &&
+                (news.chat.length === 0 && news.fills.length === 0 ? (
+                  unsaid.length === 0 && (
+                    <p role="status" className="m-0 text-sm text-muted-foreground">
+                      Everything the server lists is in use.
+                    </p>
+                  )
+                ) : (
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                    <p
+                      role="status"
+                      className="m-0 min-w-0 flex-1 basis-64 text-sm text-muted-foreground"
+                    >
+                      {newsLine(news)}
+                    </p>
+                    <Button variant="primary" onClick={() => setTaking(true)}>
+                      Add everything
+                    </Button>
+                  </div>
+                ))}
+              {listed && !listed.listError && !news && (
                 <p role="status" className="m-0 text-sm text-muted-foreground">
                   {notInChat.length === 0
                     ? 'Everything the server lists is in Chat.'
                     : `The server also lists ${notInChat.length === 1 ? '1 model' : `${notInChat.length} models`} that ${notInChat.length === 1 ? 'is' : 'are'} not in Chat: ${notInChat.map((model) => modelName(model)).join(', ')}. Choose models to add ${notInChat.length === 1 ? 'it' : 'them'}.`}
+                </p>
+              )}
+              {news && unsaid.length > 0 && (
+                <p role="status" className="m-0 text-sm text-muted-foreground">
+                  {unsaidLine(unsaid)}
                 </p>
               )}
               {listed && !listed.listError && listed.others && listed.others.length > 0 && (
@@ -446,6 +516,27 @@ export function ProviderDetail({
         }
       />
 
+      {taking && news && (
+        <TakeAll
+          provider={provider}
+          chat={news.chat}
+          fills={news.fills}
+          reading={listing?.state === 'reading'}
+          onClose={() => setTaking(false)}
+          onStale={() => {
+            // What was refused was changed somewhere else: the page reads its own part again too.
+            void onChanged()
+            void refresh(true)
+          }}
+          onSaved={async () => {
+            await onChanged()
+            setTaking(false)
+            // The list is read again: what was added is no longer offered.
+            void refresh()
+          }}
+        />
+      )}
+
       <ConfirmDialog
         open={confirmDisconnect}
         onOpenChange={setConfirmDisconnect}
@@ -505,6 +596,25 @@ function mediaUses(
       },
     ]
   })
+}
+
+/** The models a server's list says nothing of and that are not in Chat, in a sentence. */
+function unsaidLine(models: readonly CatalogModel[]): string {
+  const names = models.map((model) => modelName(model)).join(', ')
+  return models.length === 1
+    ? `Its list does not say what ${names} is for, so it is not added with the rest. Choose models to add it, if it is a chat model.`
+    : `Its list does not say what ${models.length} models are for, so they are not added with the rest: ${names}. Choose models to add the ones that are chat models.`
+}
+
+/** What a server lists that is not in use yet, in a sentence. */
+function newsLine(news: { chat: readonly CatalogModel[]; fills: readonly SettingFill[] }): string {
+  const names = news.chat.map((model) => modelName(model)).join(', ')
+  const chat =
+    news.chat.length === 0
+      ? ''
+      : `${news.chat.length === 1 ? '1 chat model' : `${news.chat.length} chat models`} (${names})`
+  const lines = news.fills.length === 0 ? '' : `a model for ${andList(news.fills.map(fillName))}`
+  return `Not in use yet: ${[chat, lines].filter(Boolean).join(', and ')}.`
 }
 
 /** Where each setting that takes a server's model is chosen, by the setting's name. */
